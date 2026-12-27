@@ -1,6 +1,6 @@
 /**
- * When a run of an exact check means the code engine cannot run it on this server at all, which is
- * the only case another service may answer it (ADR-287).
+ * When a run of an exact check means the code engine cannot run it on this server at all, and what
+ * its reader is told (ADR-292).
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import {
@@ -42,12 +42,24 @@ export function exactCheckFailureKindOf(
 export const isEngineNotConfigured = (error: unknown): boolean =>
   error instanceof WorkflowEngineNotConfiguredError;
 
-/** The answer that hands the check to another service; its details are the reason. */
+const RUNS_AS_CODE = "This check runs as code, and";
+const WHY_UNAVAILABLE: Readonly<Record<ExactCheckUnavailability, string>> = {
+  settings_not_accepted:
+    "This check was saved with a setting it does not accept. Open the evaluator, correct its settings and save it.",
+  no_time_for_the_sandbox:
+    "This check runs as code, which takes longer to start than a streamed chunk can wait. Check the whole response instead.",
+  engine_not_configured: `${RUNS_AS_CODE} this LangWatch server has no NLP service to run it.`,
+  code_blocks_disabled: `${RUNS_AS_CODE} running code is switched off on this LangWatch server.`,
+  code_runner_missing: `${RUNS_AS_CODE} this LangWatch server has no Python to run it.`,
+  library_missing: `${RUNS_AS_CODE} this LangWatch server's Python has no library it needs.`,
+};
+
+/** The error of a check that cannot run on this server; its details say why, never the texts. */
 export const exactCheckUnavailableResultOf = (
   reason: ExactCheckUnavailability,
 ): SingleEvaluationResult => ({
   status: "error",
   error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-  details: reason,
+  details: WHY_UNAVAILABLE[reason],
   traceback: [],
 });

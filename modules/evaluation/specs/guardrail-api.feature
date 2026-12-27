@@ -38,10 +38,10 @@ Feature: Any evaluation answers as a guardrail
     Then the judge is handed the variable beside the image, and the contexts as they were sent
 
   @unit
-  Scenario: With the flag off a judge outside the app is handed what it always was
+  Scenario: With the flag off a judge still reads the variables its prompt names
     Given a project with release_online_evaluations_editor off
     When a guardrail call sends a variable the judge's prompt names
-    Then langevals is sent the judge's own fields alone
+    Then the judge reads the prompt with the variable filled in
 
   @unit
   Scenario: A judge whose prompt does not name the conversation still reads it

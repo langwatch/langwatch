@@ -170,7 +170,7 @@ function buildService({
       stableBlocks,
     }),
   });
-  return { service, evaluate, calls, isEnabled, augment };
+  return { service, evaluate, calls, augment };
 }
 
 const monitorWith = (engine: EvaluatorEngine | null) => ({
@@ -201,18 +201,13 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(calls).toEqual([expect.objectContaining({ onlineEvaluation })]);
       });
 
-      /** @scenario An LLM judge engine runs in TypeScript while the flag is on */
+      /** @scenario An LLM judge engine runs in TypeScript */
       it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
-        const { service, evaluate, calls, isEnabled } = buildService();
+        const { service, evaluate, calls } = buildService();
 
         const result = await service.execute(judgeRun);
 
         expect(evaluate).not.toHaveBeenCalled();
-        expect(isEnabled).toHaveBeenCalledWith("release_online_evaluations_editor", {
-          kind: "project",
-          projectId: "proj-1",
-          organizationId: "org-1",
-        });
         const call = calls[0];
         expect(call).toMatchObject({ projectId: "proj-1", model: MODEL });
         expect(call?.system).toContain("Return false when the output is rude");
@@ -260,24 +255,30 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
     });
 
-    describe("when a decision model judge, a specialised check or a run with no engine runs", () => {
-      /** @scenario Only the LLM judge engine moves; a decision model and other engines do not */
-      it("runs each on langevals as before", async () => {
+    describe("when the run's saved version names no engine", () => {
+      /** @scenario A judge saved with no engine runs as the judge its settings name */
+      it("asks judgeStructured with the model its settings name", async () => {
         const { service, evaluate, calls } = buildService();
 
-        await service.execute({
-          ...judgeRun,
-          monitor: monitorWith({ kind: "decision", resultType: "pass_fail" }),
-        });
+        await service.execute({ ...judgeRun, monitor: monitorWith(null) });
+
+        expect(calls).toMatchObject([{ model: judgeRun.settings.model }]);
+        expect(evaluate).not.toHaveBeenCalled();
+      });
+    });
+
+    describe("when a specialised check runs", () => {
+      /** @scenario A judge on a decision model and a specialised check do not run as an LLM judge */
+      it("never asks judgeStructured", async () => {
+        const { service, evaluate, calls } = buildService();
+
         await service.execute({
           ...judgeRun,
           evaluatorType: "openai/moderation",
           monitor: monitorWith({ kind: "specialised", evaluatorType: "openai/moderation" }),
         });
-        await service.execute({ ...judgeRun, monitor: monitorWith(null) });
-
         expect(calls).toHaveLength(0);
-        expect(evaluate).toHaveBeenCalledTimes(3);
+        expect(evaluate).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -578,33 +579,22 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
   });
 
-  describe("given a project with release_online_evaluations_editor off", () => {
-    /** @scenario The flag off keeps the LLM judge on langevals */
-    it("answers on langevals and never calls judgeStructured", async () => {
-      const { service, evaluate, calls } = buildService({ flag: async () => false });
-
-      const result = await service.execute(judgeRun);
-
-      expect(calls).toHaveLength(0);
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result).toMatchObject({ details: "langevals" });
-    });
-  });
-
-  describe("given a project whose flag read fails", () => {
-    /** @scenario A flag that cannot be read keeps the LLM judge on langevals */
-    it("answers on langevals and the run is not held up", async () => {
-      const { service, evaluate, calls } = buildService({
-        flag: async () => {
+  describe("given a project with release_online_evaluations_editor off, or an unreadable flag", () => {
+    /** @scenario The editor flag does not decide where an LLM judge runs */
+    it.each([
+      ["off", async () => false],
+      [
+        "unreadable",
+        async () => {
           throw new Error("flag store down");
         },
-      });
+      ],
+    ])("asks judgeStructured with the flag %s", async (_name, flag) => {
+      const { service, evaluate, calls } = buildService({ flag });
 
-      const result = await service.execute(judgeRun);
-
-      expect(calls).toHaveLength(0);
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(result.status).toBe("processed");
+      expect((await service.execute(judgeRun)).status).toBe("processed");
+      expect(calls).toHaveLength(1);
+      expect(evaluate).not.toHaveBeenCalled();
     });
   });
 

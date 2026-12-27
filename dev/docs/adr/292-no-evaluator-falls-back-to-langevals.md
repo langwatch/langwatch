@@ -1,0 +1,36 @@
+# ADR-292: No LLM judge and no exact check falls back to langevals
+
+**Date:** 2026-12-27
+
+**Status:** Accepted. Amends [ADR-238](./238-online-llm-judge-runs-in-typescript.md) and [ADR-287](./287-exact-checks-run-on-the-code-engine.md).
+
+> One line: an LLM judge always runs in the evaluation module, and an exact check that cannot run on a server is an error that says why.
+
+## Context
+
+- ADR-238 ran the LLM judges in TypeScript only while a project had `release_online_evaluations_editor` on. Off, or when the flag could not be read, langevals judged.
+- ADR-287 left langevals two exact checks: a streamed chunk that needs the code sandbox, and a server whose sandbox cannot run the program.
+- langevals is going away, so a fallback to it has to go first.
+
+## Decision
+
+1. **The flag no longer decides where a judge runs.** It still decides what it says elsewhere: the editor, a judge's extra questions, corrections and files, and whether a guardrail call with no verdict passes (ADR-282).
+2. **A judge saved with no engine runs as the judge its type and settings name.** Such an online evaluation was saved by an earlier release.
+3. **The competitor blocklist is answered in our process**, as exact match and plain basic rules are. It is the one check of the sandbox a streamed chunk has a use for. Names our process does not compare as Python does stay in the sandbox.
+4. **A check that cannot run is an error.** Its text names what is wrong: the settings, a streamed chunk, no NLP service, code switched off, no Python, or a missing library.
+
+## Consequences
+
+- A gateway guardrail on streamed chunks that runs a member's own pattern, a format check or a context check gives no verdict. The gateway lets the chunk through and names the guardrail as failed open, as it did when langevals did not answer within 50 ms.
+- A self-hosted installation with no NLP service, or with code switched off, no longer has those exact checks. Exact match, plain basic rules and the competitor blocklist need neither.
+- An app newer than its NLP service gives an error for the format and context checks that need a library, until that service is updated.
+- A judge's result on a project with the flag off comes from the same prompt and model, through our own call.
+
+## Alternatives
+
+- **Run a member's pattern in our process on a streamed chunk.** A slow pattern would hold the process for every request.
+
+## References
+
+- [`modules/evaluation/specs/exact-checks-on-code-engine.feature`](../../../modules/evaluation/specs/exact-checks-on-code-engine.feature)
+- [`modules/evaluation/specs/online-evaluation-llm-judge.feature`](../../../modules/evaluation/specs/online-evaluation-llm-judge.feature)

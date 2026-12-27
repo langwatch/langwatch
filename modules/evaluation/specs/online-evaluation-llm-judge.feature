@@ -4,38 +4,36 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   the answers I mark as bad
   So that a judge's verdict follows what I mean, and each run records what it cost
 
-  While a project has release_online_evaluations_editor on, an online evaluation whose
-  evaluator version resolves to the LLM judge engine is judged in the evaluation module through
-  `ModelProviderApi.judgeStructured` (ADR-236), not by the langevals service (ADR-238). The
-  variables are the trace data the monitor maps today. Off, every judge runs on langevals.
+  An online evaluation whose evaluator version resolves to the LLM judge engine is judged in the
+  evaluation module through `ModelProviderApi.judgeStructured` (ADR-236, ADR-238), whatever the
+  project's release_online_evaluations_editor says (ADR-292). The variables are the trace data
+  the monitor maps today.
 
   # --- Routing ---
 
   @unit
-  Scenario: An LLM judge engine runs in TypeScript while the flag is on
-    Given a project with release_online_evaluations_editor on
-    And a monitor whose evaluator version is the LLM judge engine with a pass/fail result
+  Scenario: An LLM judge engine runs in TypeScript
+    Given a monitor whose evaluator version is the LLM judge engine with a pass/fail result
     When an evaluation runs for a trace
     Then the judge is asked through judgeStructured with the evaluator's model
     And langevals is never called
 
   @unit
-  Scenario: The flag off keeps the LLM judge on langevals
-    Given a project with release_online_evaluations_editor off
+  Scenario: The editor flag does not decide where an LLM judge runs
+    Given a project with release_online_evaluations_editor off, or one whose flag read fails
     When an LLM judge evaluation runs for a trace
-    Then langevals answers it as before and judgeStructured is never called
+    Then the judge is asked through judgeStructured and langevals is never called
 
   @unit
-  Scenario: A flag that cannot be read keeps the LLM judge on langevals
-    Given a project whose release_online_evaluations_editor flag read fails
-    When an LLM judge evaluation runs for a trace
-    Then langevals answers it and the run is not held up
+  Scenario: A judge saved with no engine runs as the judge its settings name
+    Given an online evaluation of an earlier release whose saved version names no engine
+    When it runs an LLM judge for a trace
+    Then the judge is asked through judgeStructured with the model its settings name
 
   @unit
-  Scenario: Only the LLM judge engine moves; a decision model and other engines do not
-    Given a project with release_online_evaluations_editor on
-    When a judge on a decision model, a specialised check or a run with no engine evaluates a trace
-    Then each runs on the path it ran on before
+  Scenario: A judge on a decision model and a specialised check do not run as an LLM judge
+    When a judge on a decision model, or a specialised check, evaluates a trace
+    Then judgeStructured is never called
 
   @unit
   Scenario: The online run hands the execution the engine of the version it resolved

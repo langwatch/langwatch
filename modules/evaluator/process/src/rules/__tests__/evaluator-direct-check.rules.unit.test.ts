@@ -218,11 +218,57 @@ describe("given the program of basic rules", () => {
   });
 });
 
+const blocklistOf = (...competitors: string[]) =>
+  configOf({ evaluatorType: "langevals/competitor_blocklist", settings: { competitors } });
+
+describe("given the program of a competitor blocklist", () => {
+  /** @scenario "A competitor blocklist answered in our process has the program's own verdict" */
+  it("gives the same verdict, score and details for every list of names", () => {
+    const names = ["Acme", "Acme Cloud", "C++", "A.B (EU)", "café", "Åbo", "a|b", " ", '"', "\\d"];
+    const texts = [
+      "",
+      "acme ACME cloud",
+      "c++ or a.b (eu)?",
+      "AxB",
+      "CAFÉ café åbo",
+      "a a|B",
+      'say "5"\n\\D',
+      "😀 acmе",
+    ];
+    const lists = [...names.map((name) => [name]), names, names.toReversed()];
+
+    expect(
+      differencesFromPython({
+        configs: lists.map((list) => blocklistOf(...list)),
+        texts: texts.flatMap((input) => texts.map((output) => ({ input, output }))),
+      }),
+    ).toEqual([]);
+  });
+
+  /** @scenario "A competitor blocklist our process cannot judge as Python does runs in the sandbox" */
+  it.each([
+    ["a name in another alphabet", ["Ακμή"], "Paris"],
+    ["an empty name", ["Acme", ""], "Paris"],
+    ["no names", [], "Paris"],
+    ["a letter only Python reads as another's case", ["Kiwi"], "Kiwi"],
+    [
+      "a very long search",
+      Array.from({ length: 100 }, (_, at) => `name ${at}`),
+      "a".repeat(20_001),
+    ],
+  ])("leaves %s to the program", (_name, names, output) => {
+    const config = blocklistOf(...names);
+
+    expect(directAnswerOf({ config, data: { ...DATA, output } })).toEqual(LEFT);
+  });
+});
+
 describe("given code that is not a fixed program this process knows", () => {
   /** @scenario "A check with changed code runs in the sandbox" */
   it.each([
     ["exact match", configOf()],
     ["basic rules", rulesOf({ rule: "contains", value: "Paris" })],
+    ["competitor blocklist", blocklistOf("Acme")],
   ])("leaves an edited %s to the sandbox, and answers it again once undone", (_name, config) => {
     const edited = { ...config, code: `${config.code}\n# mine\n` };
 
@@ -239,12 +285,9 @@ describe("given code that is not a fixed program this process knows", () => {
   });
 
   /** @scenario "The other exact checks run in the sandbox" */
-  it.each(["langevals/competitor_blocklist", "langevals/valid_format"] as const)(
-    "leaves %s to the sandbox",
-    (evaluatorType) => {
-      const config = configOf({ evaluatorType, settings: {} });
+  it("leaves a format check to the sandbox", () => {
+    const config = configOf({ evaluatorType: "langevals/valid_format", settings: {} });
 
-      expect(directAnswerOf({ config, data: DATA })).toEqual(LEFT);
-    },
-  );
+    expect(directAnswerOf({ config, data: DATA })).toEqual(LEFT);
+  });
 });

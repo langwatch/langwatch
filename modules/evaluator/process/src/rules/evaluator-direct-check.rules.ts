@@ -11,6 +11,7 @@ import {
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 
 import { basicCheckAnswerOf } from "./evaluator-basic-check.rules.ts";
+import { competitorNamesAnswerOf } from "./evaluator-competitor-names.rules.ts";
 import { exactMatchAnswerOf } from "./evaluator-exact-match.rules.ts";
 
 type Texts = Readonly<Record<string, string>>;
@@ -33,6 +34,7 @@ type DirectCheck = Readonly<{
 const MAX_CODE_CHARACTERS = 100_000;
 
 const SWITCH = /^([A-Z_]+) = (True|False)$/gm;
+const NAME_LINE = /^ {4}("[^\n]*"),$/gm;
 const RULE_LINE = /^ {4}(\{[^\n]*\}),$/gm;
 const { shape } = evaluatorsSchema;
 
@@ -64,6 +66,19 @@ const DIRECT_CHECKS: readonly DirectCheck[] = [
       basicCheckAnswerOf({
         ...shape["langevals/basic"].shape.settings.parse(settings),
         texts: { input, output },
+      }),
+  },
+  {
+    evaluatorType: "langevals/competitor_blocklist",
+    maxCharacters: 250_000,
+    settingsOf: (code) => ({
+      competitors: [...code.matchAll(NAME_LINE)].map(([, name = ""]): unknown => JSON.parse(name)),
+    }),
+    judge: ({ settings, texts: { input = "", output = "" } }) =>
+      competitorNamesAnswerOf({
+        names: shape["langevals/competitor_blocklist"].shape.settings.parse(settings).competitors,
+        input,
+        output,
       }),
   },
 ];

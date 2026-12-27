@@ -8,8 +8,8 @@ import type {
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 /**
- * Runs an LLM judge, for a monitor or a caller, through `ModelProviderApi.judgeStructured` while
- * the project has release_online_evaluations_editor on (ADR-238). Off or unreadable: langevals.
+ * Runs an LLM judge, for a monitor or a caller, through `ModelProviderApi.judgeStructured`
+ * (ADR-238), whatever the project's release_online_evaluations_editor says (ADR-292).
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
@@ -34,8 +34,8 @@ import { withJudgeTokens } from "../../../rules/evaluation-judge-tokens.rules.ts
 import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
 import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budget.rules.ts";
 import {
-  callEngineReadingOf,
   callResultOf,
+  runEngineReadingOf,
   sentFieldsOf,
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
@@ -78,7 +78,7 @@ type EvaluationLlmJudgeDeps = Readonly<{
   stableBlocks?: Pick<MonitorErrorRateService, "stableBlockRepeats" | "stableBlockSent">;
 }>;
 
-/** The run judged here, or handed on to the path it took before ADR-238. */
+/** The run judged here, or handed on because its evaluator is not an LLM judge. */
 export type LlmJudgeHere =
   | { kind: "judged"; result: SingleEvaluationResult }
   | { kind: "elsewhere" };
@@ -162,7 +162,7 @@ export class EvaluationLlmJudgeService {
     private readonly editorFlag: EvaluationEditorFlagService,
   ) {}
 
-  /** Whether the project's LLM judges run here; an unreadable flag leaves them on langevals. */
+  /** Whether the project has the editor's judge options on; an unreadable flag is off. */
   isOn({
     projectId,
     organizationOf,
@@ -174,7 +174,7 @@ export class EvaluationLlmJudgeService {
     return this.editorFlag.isOn(projectId, organizationOf);
   }
 
-  /** A run's LLM judge engine judged here where the project has it on, else handed on. */
+  /** A run's LLM judge engine judged here; a run of any other engine is handed on. */
   async judgeHere({
     projectId,
     evaluatorType,
@@ -213,14 +213,15 @@ export class EvaluationLlmJudgeService {
     signal?: AbortSignal | undefined;
     onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   }): Promise<LlmJudgeHere> {
-    const reading = monitor
-      ? ({ kind: "engine", engine: monitor.engine } as const)
-      : callEngineReadingOf({ evaluatorType, settings: savedSettings });
+    const reading = runEngineReadingOf({
+      engine: monitor?.engine,
+      evaluatorType,
+      settings: savedSettings,
+    });
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
-    if (engine?.kind !== "llm_judge") return ELSEWHERE;
-    if (!(await this.isOn({ projectId }))) return ELSEWHERE;
-    // A call that names no model runs, and is checked, on the catalogue's, as in langevals.
+    if (engine.kind !== "llm_judge") return ELSEWHERE;
+    // A call that names no model runs, and is checked, on the catalogue's.
     const settings =
       monitor || savedSettings?.model
         ? savedSettings
@@ -259,7 +260,7 @@ export class EvaluationLlmJudgeService {
   }
 
   /**
-   * What langevals answers a call before asking a model: the thrown refusal of a model the project
+   * What a call is answered before a model is asked: the thrown refusal of a model the project
    * did not enable, or a skip when input, output and contexts are empty, whatever else was sent.
    * With judgesPlaceholders the other fields are content too.
    */

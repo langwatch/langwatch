@@ -135,7 +135,7 @@ export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];
 export const isExactCheckType = (evaluatorType: string): evaluatorType is ExactCheckType =>
   (EXACT_CHECK_TYPES as readonly string[]).includes(evaluatorType);
 
-/** The error type of a run the code engine cannot do here at all, so another service must. */
+/** The error type of a run the code engine cannot do on this server at all. */
 export const EXACT_CHECK_ENGINE_UNAVAILABLE = "ExactCheckEngineUnavailable";
 
 export const CODE_EVALUATOR_CHECK_PREFIX = "code/";
