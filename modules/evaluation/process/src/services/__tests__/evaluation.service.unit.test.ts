@@ -172,6 +172,10 @@ class FakeMonitorPerformanceRepository extends MonitorPerformanceRepository {
     return { rows: [], unreadServers: 0 };
   }
 
+  async findOnlineRunTallies() {
+    return [];
+  }
+
   async findTypeProjectRows(): Promise<EvaluatorProjectUsageRow[]> {
     return [];
   }

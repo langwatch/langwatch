@@ -1,3 +1,5 @@
+import type { EvaluationRunData } from "@langwatch/evaluation-contract";
+
 /** Goose 00141's Origin, read as NULL while the tenant's target lacks it (NO-HOLDS). */
 export const ORIGIN_LATE_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } as const;
 
@@ -8,3 +10,7 @@ export const ORIGIN_LATE_COLUMN = { Origin: "CAST(NULL AS Nullable(String))" } a
  */
 export const ONLINE_ORIGINS =
   "(Origin IN ('online', 'backfill') OR (Origin IS NULL AND IsGuardrail = 0))";
+
+/** The same rule over a run already read. */
+export const isOnlineRun = (run: Pick<EvaluationRunData, "origin" | "isGuardrail">): boolean =>
+  run.origin === "online" || run.origin === "backfill" || (run.origin == null && !run.isGuardrail);

@@ -105,6 +105,23 @@ export type EvaluatorVersionCoverageCount = {
   unreadServers: number;
 };
 
+/** Runs of one kind the judge answered or failed, the failed ones, and the ones it skipped. */
+export type EvaluationRunTally = {
+  readonly runs: number;
+  readonly errors: number;
+  /** Beside `runs`, not part of it. */
+  readonly skipped: number;
+};
+
+/**
+ * What the usage report counts (ADR-156 section 10): online runs answered, failed or skipped,
+ * per evaluator engine, with `other` for a customer's own workflow.
+ * @see modules/ops/specs/usage-report-online-evaluations.feature
+ */
+export type EvaluationUsageCount = EvaluationRunTally & {
+  readonly byEngine: Readonly<Record<string, EvaluationRunTally>>;
+};
+
 /** The most projects one per-project count of an evaluator type answers, busiest first. */
 export const EVALUATOR_PROJECT_USAGE_MAX_PROJECTS = 2000;
 
