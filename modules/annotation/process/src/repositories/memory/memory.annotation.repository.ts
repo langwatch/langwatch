@@ -18,7 +18,12 @@ import {
 } from "@langwatch/annotation-contract";
 import { nowInstant, toDate } from "@langwatch/time";
 
-import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
+import type {
+  AnnotationRepository,
+  EraseTracesInput,
+  EvaluationCorrectionInput,
+  SavedCorrection,
+} from "../annotation.repository.ts";
 
 export class MemoryAnnotationRepository implements AnnotationRepository {
   #annotations = new Map<string, Annotation>();
@@ -52,6 +57,24 @@ export class MemoryAnnotationRepository implements AnnotationRepository {
     this.#annotations.set(this.#key(annotation.projectId, annotation.id), annotation);
 
     return structuredClone(annotation);
+  }
+
+  async saveCorrection(input: EvaluationCorrectionInput): Promise<SavedCorrection> {
+    const { projectId, traceId, userId, anchorId, correction, comment } = input;
+    for (const row of this.#annotations.values()) {
+      if (row.projectId !== projectId || row.traceId !== traceId || row.userId !== userId) continue;
+      if (row.anchorKind === "evaluation" && row.anchorId === anchorId && row.correction) {
+        const annotation = await this.update({
+          id: row.id,
+          projectId,
+          traceId,
+          comment,
+          correction,
+        });
+        return { annotation, created: false };
+      }
+    }
+    return { annotation: await this.create(input), created: true };
   }
 
   async update(input: UpdateAnnotationInput): Promise<Annotation> {
