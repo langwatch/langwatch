@@ -237,9 +237,9 @@ export class InstantEvalEstimateService {
   }
 
   /**
-   * The routed run's estimate: its price is its ceiling at the markup, the most it can be charged.
-   * The ceiling is the judged tokens (the text once per question) at the ceiling rate, plus one
-   * row's worst case for the longest sampled text. None when the leaf says the run does not route.
+   * The routed run's estimate: its ceiling at the markup, the most it can be charged. The ceiling
+   * is the judged tokens (the text once per question, as the first models read it) at the ceiling
+   * rate, plus one row's worst case for the longest text. None when the run does not route.
    */
   async #routedEstimate({
     estimate,
@@ -258,16 +258,24 @@ export class InstantEvalEstimateService {
     if (call.outcome !== "routed") return undefined;
 
     const averageText = "x".repeat(instantEvalAverageTextBytes({ rows: sample, questionIds: ids }));
-    const perRowTokens = questions.reduce(
-      (sum, question) =>
-        sum +
-        estimateInstantEvalRequestTokens({
-          text: averageText,
-          questions: [question],
-          limits: this.judge.limits,
-        }),
-      0,
-    );
+    const average = await this.routing.routedSearchCall({
+      text: averageText,
+      questions,
+      coverage: "every_call",
+    });
+    const averageTokens = average.outcome === "routed" ? average.judgedTokens : undefined;
+    const perRowTokens =
+      averageTokens ??
+      questions.reduce(
+        (sum, question) =>
+          sum +
+          estimateInstantEvalRequestTokens({
+            text: averageText,
+            questions: [question],
+            limits: this.judge.limits,
+          }),
+        0,
+      );
     const ceilingNanoUsd = instantEvalRoutedRunCeilingNanoUsd({
       judgedTokens: perRowTokens * estimate.rows,
       askedQuestions: questions.length * estimate.rows,
