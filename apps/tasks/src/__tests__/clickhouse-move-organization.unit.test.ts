@@ -46,6 +46,16 @@ describe("given the flags of an operator", () => {
     expect(flags(...given)).toMatchObject({ organizationId: "org_1", label: "acme", ...meant });
   });
 
+  /** @scenario "The start of a copy that failed can be told, and never moves forward" */
+  it("reads when a copy began, and refuses a time without its zone", () => {
+    const { copyBeganAt } = flags("--copy-began-at", "2027-01-31T09:00:00Z");
+
+    expect(copyBeganAt?.toString()).toBe("2027-01-31T09:00:00Z");
+    expect(() => flags("--copy-began-at", "2027-01-31T09:00:00")).toThrow(
+      "--copy-began-at takes a time with its zone",
+    );
+  });
+
   /** @scenario "The copy takes little of the shared server unless told otherwise" */
   it.each([
     [[], { maxServerMemoryPercent: 80, minFreeDiskPercent: 10 }],

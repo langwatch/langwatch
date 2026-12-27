@@ -11,6 +11,7 @@ import {
 import { fromDate, nowInstant, type Instant } from "@langwatch/time";
 
 import { resumesOnSave } from "../rules/monitor-auto-pause.rules.ts";
+import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import {
   keepsMarkedSettings,
   monitorReadOf,
@@ -73,6 +74,7 @@ export class MonitorSaveService {
   private async createWrite(
     input: MonitorCreateInput,
   ): Promise<Parameters<MonitorService["create"]>[0]> {
+    assertMonitorCheckRunnable(input);
     const columns = await this.options.queries.columnsFor({
       projectId: input.projectId,
       write: input,
@@ -88,7 +90,8 @@ export class MonitorSaveService {
     };
   }
 
-  update(input: MonitorUpdateInput): Promise<Monitor> {
+  async update(input: MonitorUpdateInput): Promise<Monitor> {
+    assertMonitorCheckRunnable(input);
     return this.save({
       input,
       isFullSave: true,
@@ -108,20 +111,17 @@ export class MonitorSaveService {
 
   /** Refuses what {@link patch} refuses, and writes nothing. */
   async assertPatchable(input: MonitorPatchInput): Promise<void> {
-    const planned = await this.planned(await this.patchSave(input));
+    const save = await this.patchSave(input);
+    const planned = await this.planned(save);
     const { matchPlan: _matchPlan, cappedUntil: _cappedUntil, ...columns } = planned.columns;
-    await this.options.monitors.assertUpdatable({ ...planned.input, ...columns });
+    await this.options.monitors.assertUpdatable({ ...planned.input, ...columns, ...save.kept });
   }
 
   private async patchSave(input: MonitorPatchInput): Promise<MonitorSave> {
     const { id, projectId, changes, revision } = input;
     const existing = await this.options.monitors.getById({ id, projectId });
     await this.options.monitors.assertPatchParametersWillRun({ existing, changes });
-
-    // Settings that no longer parse against their evaluator's schema are
-    // replaced with an empty object rather than carried forward, so a monitor
-    // whose evaluator changed shape does not fail every later edit.
-    const existingParameters = monitorSettingsSchema.safeParse(existing.parameters);
+    assertPatchedCheckRunnable({ existing, changes });
 
     return {
       isFullSave: false,
@@ -136,8 +136,7 @@ export class MonitorSaveService {
         checkType: changes.checkType ?? existing.checkType,
         executionMode: changes.executionMode ?? existing.executionMode,
         preconditions: changes.preconditions ?? existing.preconditions,
-        parameters:
-          changes.parameters ?? (existingParameters.success ? existingParameters.data : {}),
+        parameters: patchedParametersOf({ existing, changes }),
         mappings: changes.mappings !== undefined ? changes.mappings : existing.mappings,
         sample: changes.sample ?? existing.sample,
         enabled: changes.enabled,
@@ -226,7 +225,9 @@ export class MonitorSaveService {
     const resumed = canResume && resumesOnSave({ existing, write: input });
     const addsFirstQuery = !existing?.query && typeof columns.query === "string";
     // The query-only mark reads the settings this write keeps, so it holds to the row (ADR-274).
-    const holds = revision !== undefined || keepsMarkedSettings({ input, columns });
+    // So does a save that says on: the upgrade may have switched PII detection off meanwhile.
+    const holds =
+      revision !== undefined || keepsMarkedSettings({ input, columns }) || input.enabled === true;
     const read = existing && holds && monitorReadOf(existing);
     try {
       return await this.asReaderSees(
@@ -246,7 +247,7 @@ export class MonitorSaveService {
     } catch (error) {
       if (!read || retried || !(error instanceof MonitorNotFoundError)) throw error;
       return this.save({
-        input: given,
+        input: retriedInput({ given, read: existing }),
         isFullSave,
         canResume,
         namesPreconditions,
@@ -256,6 +257,34 @@ export class MonitorSaveService {
       });
     }
   }
+}
+
+/**
+ * The settings a patch leaves: its own, else the stored ones. Stored settings that no longer parse
+ * become an empty object, so a monitor whose evaluator changed shape stays editable.
+ */
+function patchedParametersOf({
+  existing,
+  changes,
+}: Pick<MonitorPatchInput, "changes"> & { existing: Monitor }): MonitorUpdateInput["parameters"] {
+  if (changes.parameters) return changes.parameters;
+  const stored = monitorSettingsSchema.safeParse(existing.parameters);
+  return stored.success ? stored.data : {};
+}
+
+/** Checks what the patch leaves when it names the type or the settings; other edits stay free. */
+function assertPatchedCheckRunnable({
+  existing,
+  changes,
+}: {
+  existing: Monitor;
+  changes: MonitorPatchInput["changes"];
+}): void {
+  if (changes.checkType === undefined && changes.parameters === undefined) return;
+  assertMonitorCheckRunnable({
+    checkType: changes.checkType ?? existing.checkType,
+    parameters: patchedParametersOf({ existing, changes }),
+  });
 }
 
 function assertUnchanged({
@@ -269,6 +298,17 @@ function assertUnchanged({
   if (existing.updatedAt.getTime() !== revision.epochMilliseconds) {
     throw new MonitorChangedError(existing.id);
   }
+}
+
+/** What a stale save sends again: one that was on when read keeps the switch as stored now. */
+function retriedInput({
+  given,
+  read,
+}: {
+  given: MonitorUpdateInput;
+  read: Monitor;
+}): MonitorUpdateInput {
+  return read.enabled && given.enabled ? { ...given, enabled: undefined } : given;
 }
 
 /** The write as it lands: one that keeps the check type is judged by the stored one. */

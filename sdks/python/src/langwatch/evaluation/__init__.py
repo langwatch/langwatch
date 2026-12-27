@@ -165,8 +165,10 @@ def evaluate(
         settings: Evaluator-specific settings
         as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
             status="error" with passed=True, except on a timeout and for
-            "presidio/pii_detection", which answer passed=False. An answer from LangWatch that says passed=False is kept, whatever
-            a retry meets, and so is the refusal of a thread the API key may not read.
+            "presidio/pii_detection", which answer passed=False. A timeout counts on any try, so a
+            retry that errors too stays passed=False. An answer from LangWatch that says
+            passed=False is kept, whatever a retry meets, and so is the refusal of a thread the
+            API key may not read.
         thread_id: A guardrail whose evaluator reads the conversation is given this thread's
             stored turns. The API key needs traces:view. Also send the newest message in data.
             Evaluators that read the whole conversation need the full list, newest turn
@@ -227,7 +229,9 @@ def evaluate(
                 e, span, as_guardrail, slug, is_refused=refusals.received
             )
 
-        return _handle_response(response.json(), span, as_guardrail)
+        return _handle_response(
+            refusals.applied_to(response.json()), span, as_guardrail
+        )
 
     raise ValueError("Evaluate failed due to issue creating span")
 
@@ -252,8 +256,10 @@ async def async_evaluate(
         settings: Evaluator-specific settings
         as_guardrail: Whether to run as a guardrail. A guardrail that could not run answers
             status="error" with passed=True, except on a timeout and for
-            "presidio/pii_detection", which answer passed=False. An answer from LangWatch that says passed=False is kept, whatever
-            a retry meets, and so is the refusal of a thread the API key may not read.
+            "presidio/pii_detection", which answer passed=False. A timeout counts on any try, so a
+            retry that errors too stays passed=False. An answer from LangWatch that says
+            passed=False is kept, whatever a retry meets, and so is the refusal of a thread the
+            API key may not read.
         thread_id: A guardrail whose evaluator reads the conversation is given this thread's
             stored turns. The API key needs traces:view. Also send the newest message in data.
             Evaluators that read the whole conversation need the full list, newest turn
@@ -314,7 +320,9 @@ async def async_evaluate(
                 e, span, as_guardrail, slug, is_refused=refusals.received
             )
 
-        return _handle_response(response.json(), span, as_guardrail)
+        return _handle_response(
+            refusals.applied_to(response.json()), span, as_guardrail
+        )
 
     raise ValueError("Async evaluate failed due to issue creating span")
 
@@ -477,6 +485,7 @@ class _GuardrailRefusals:
         self._as_guardrail = as_guardrail
         self._asks_thread = asks_thread
         self.received = False
+        self._is_timed_out = False
 
     def note(self, response: httpx.Response) -> None:
         if not self._as_guardrail:
@@ -489,6 +498,7 @@ class _GuardrailRefusals:
             or _answers_not_passed(response)
         ):
             self.received = True
+            self._is_timed_out |= response.status_code in _TIMEOUT_STATUS_CODES
 
     @contextmanager
     def noting_timeouts(self) -> Iterator[None]:
@@ -498,7 +508,14 @@ class _GuardrailRefusals:
         except httpx.TimeoutException:
             if self._as_guardrail:
                 self.received = True
+                self._is_timed_out = True
             raise
+
+    def applied_to(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """The answer with passed=False where it errored after a try that ran out of time."""
+        if self._is_timed_out and body.get("status") == "error":
+            return {**body, "passed": False}
+        return body
 
 
 def _answers_not_passed(response: httpx.Response) -> bool:

@@ -20,6 +20,7 @@ import {
   parsePrivateReaderPasswords,
   privateReaderOf,
 } from "../../rules/lwql-private-reader.rules.ts";
+import { LwqlManagedServerOtherReaderError } from "../../services/langwatch-ql-managed-reader.service.ts";
 import {
   LwqlPrivateDatabaseNotReplicatedError,
   LwqlPrivateReplicasUnreachableError,
@@ -683,6 +684,29 @@ describe("given a private ClickHouse whose replicas its widest cluster does not 
     expect(String(warnings[0]?.message)).toContain(
       "system.replicas reports more replicas than any cluster holding this host reaches",
     );
+    expect(policyChecks).toEqual([]);
+  });
+});
+
+describe("given a managed private server whose database has another reader", () => {
+  /** @scenario "The upgrade says which reader to drop" */
+  it("warns naming the organisation, the database and the other reader", async () => {
+    const { done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" }],
+      converge: async () => {
+        throw new LwqlManagedServerOtherReaderError("acme_db", ["langwatch_lwql_0123456789ab"]);
+      },
+    });
+    await done;
+
+    const warnings = logCalls.filter((call) => call.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fields).toEqual({
+      organizationId: "org-acme",
+      database: "acme_db",
+      readers: ["langwatch_lwql_0123456789ab"],
+    });
+    expect(String(warnings[0]?.message)).toContain("already has another reader; drop that user");
     expect(policyChecks).toEqual([]);
   });
 });

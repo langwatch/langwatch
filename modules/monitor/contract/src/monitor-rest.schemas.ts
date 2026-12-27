@@ -198,6 +198,10 @@ export type MonitorRestResponse = z.infer<typeof monitorRestResponseSchema>;
 
 const monitorRestCreateInputSchemaDefinition = z.object({
   name: z.string().min(1, "name is required"),
+  enabled: z
+    .boolean()
+    .optional()
+    .describe("Send false to save it switched off, so nothing is judged until it is enabled."),
   checkType: z.string().min(1, "checkType is required"),
   executionMode: monitorExecutionModeSchema.default("ON_MESSAGE"),
   preconditions: monitorRestPreconditionsSchema.default([]),

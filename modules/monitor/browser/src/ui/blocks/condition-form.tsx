@@ -13,26 +13,26 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
+import {
+  conditionField,
+  type ConditionFieldKey,
+  type ConditionScope,
+  type ConditionWords,
+  CONVERSATION_ENDED_FIELD_KEY,
+  CUSTOM_FIELD_KEY,
+  customConditionWords,
+  describeConditionProblem,
+  detectProblemInput,
+  EVALUATION_FIELD_KEY,
+  isApplicationField,
+  isMicrobatchField,
+  offeredConditionFields,
+  type QueryCondition,
+} from "@langwatch/monitor-contract/draft";
 import { useId, useState } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import {
-  CONVERSATION_ENDED_FIELD_KEY,
-  CUSTOM_FIELD_KEY,
-  EVALUATION_FIELD_KEY,
-  conditionField,
-  customConditionWords,
-  conditionWordsProblem,
-  conditionWordsProblemInput,
-  type ConditionFieldKey,
-  type ConditionScope,
-  type ConditionWords,
-  isMicrobatchField,
-  isApplicationField,
-  offeredConditionFields,
-  type QueryCondition,
-} from "../../model/online-evaluation-query-words.ts";
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
 
@@ -286,8 +286,8 @@ export function ConditionForm({
   if (condition && !isOffered && !allowsCustom) {
     return <ConditionSql condition={condition} onRemove={onRemove} />;
   }
-  const problem = conditionWordsProblem(draft);
-  const problemInput = isTried ? conditionWordsProblemInput(draft) : undefined;
+  const problem = describeConditionProblem(draft);
+  const problemInput = isTried ? detectProblemInput(draft) : undefined;
 
   return (
     <VStack

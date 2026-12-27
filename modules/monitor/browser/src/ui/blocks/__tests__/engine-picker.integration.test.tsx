@@ -1,3 +1,4 @@
+import { ENGINE_CHOICES } from "@langwatch/monitor-contract/draft";
 /**
  * @vitest-environment jsdom
  *
@@ -8,7 +9,6 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ENGINE_CHOICES } from "../../../model/online-evaluation-judge.ts";
 import { renderWithMonitorHost } from "../../../testing.tsx";
 import { EnginePicker } from "../engine-picker.tsx";
 

@@ -30,8 +30,46 @@ export const PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS = 8_000;
 /** The published price: 0.00005 dollars per 100 characters sent to the model. */
 export const PII_REDACTION_NANO_USD_PER_CHARACTER = 500;
 
+/** The same price in dollars per million characters, the unit the pages quote it in. */
+export const PII_REDACTION_USD_PER_MILLION_CHARACTERS =
+  (PII_REDACTION_NANO_USD_PER_CHARACTER * 1_000_000) / 1_000_000_000;
+
 /** The rate identity a priced call carries, so a replay is told from a re-rating. */
 export const PII_REDACTION_RATE_VERSION = `pii_redaction@${PII_REDACTION_NANO_USD_PER_CHARACTER}nano_per_char`;
+
+export const PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE =
+  "lw.data_privacy.pii_checks_maximum_noticed" as const;
+
+/**
+ * An organization's PII checks neared their monthly maximum, or reached it and paused. Recorded
+ * once per UTC month, alert, maximum and payer. Spec: pii-checks-monthly-maximum.feature
+ */
+const piiChecksMaximumNoticedEventDataSchemaDefinition = z.object({
+  /** The organization, which the aggregate and its tenant are. */
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  organizationId: z.string().min(1),
+  /** `warning` at 80 percent, while checks run; `maximum` once they paused. */
+  alert: z.enum(["warning", "maximum"]),
+  /** The UTC month, as `2026-12`. */
+  month: z.string().regex(/^\d{4}-\d{2}$/),
+  usedNanoUsd: z.number().int().nonnegative(),
+  maximumNanoUsd: z.number().int().positive(),
+  /** Whether the organization pays for its checks. */
+  charged: z.boolean(),
+  /** Whether a PII guardrail ran this month: while paused, its texts pass unchecked. */
+  guardrails: z.boolean(),
+  /** When paused checks run again: the next UTC month's start, epoch ms. */
+  resumesAt: z.number().int().nonnegative(),
+});
+export interface PiiChecksMaximumNoticedEventDataSchema extends Named<
+  typeof piiChecksMaximumNoticedEventDataSchemaDefinition
+> {}
+export const piiChecksMaximumNoticedEventDataSchema: PiiChecksMaximumNoticedEventDataSchema =
+  piiChecksMaximumNoticedEventDataSchemaDefinition;
+export type PiiChecksMaximumNoticedEventData = z.infer<
+  typeof piiChecksMaximumNoticedEventDataSchema
+>;
 
 const piiRedactionSpendPricedEventDataSchemaDefinition = z.object({
   /** The organization, which the aggregate and its tenant are. */

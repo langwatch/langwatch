@@ -150,6 +150,34 @@ export class PiiChecksNotPaidError extends HandledError {
   }
 }
 
+/** The price for PII checks is accepted by an organization admin only, never by an API key. */
+export class PiiChecksPriceAdminOnlyError extends HandledError {
+  declare readonly code: "pii_checks_price_admin_only";
+
+  constructor() {
+    super(
+      "pii_checks_price_admin_only",
+      "Only an organization admin can accept the price for PII checks.",
+      { httpStatus: 403, meta: { requiredPermission: "organization:manage" } },
+    );
+    this.name = "PiiChecksPriceAdminOnlyError";
+  }
+}
+
+/** Staff cannot keep PII checks free once an organization admin accepted a price for them. */
+export class PiiChecksPriceAlreadyAcceptedError extends HandledError {
+  declare readonly code: "pii_checks_price_already_accepted";
+
+  constructor() {
+    super(
+      "pii_checks_price_already_accepted",
+      "An organization admin already accepted the price for PII checks; nothing was changed.",
+      { httpStatus: 409 },
+    );
+    this.name = "PiiChecksPriceAlreadyAcceptedError";
+  }
+}
+
 /**
  * An acceptance of the price that no bill could charge (pii-model-financing.feature). Nothing was
  * changed: LangWatch keeps paying, up to its monthly cap.
@@ -208,9 +236,14 @@ export class PiiModelPlanRequiredError extends HandledError {
     super(
       "pii_model_plan_required",
       selfHosted
-        ? "PII detection runs on the LangWatch PII model, which needs an Enterprise licence."
-        : "PII detection runs on the LangWatch PII model, which needs a paid plan.",
-      { httpStatus: 402, fault: "customer", ...remediation("pii_model_plan_required") },
+        ? "PII detection needs an Enterprise licence."
+        : "PII detection needs a paid plan.",
+      {
+        httpStatus: 402,
+        fault: "customer",
+        meta: { selfHosted },
+        ...remediation("pii_model_plan_required"),
+      },
     );
     this.name = "PiiModelPlanRequiredError";
   }

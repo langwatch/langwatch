@@ -11,6 +11,7 @@ import type {
   InstantEvalJudgeJob,
   InstantEvalJudgeLlmKind,
   InstantEvalJudgeReasoningEffort,
+  InstantEvalJudgeRouteTable,
   InstantEvalQuestion,
   InstantEvalScenarioJudgeTool,
   InstantEvalScoreQuestion,
@@ -163,6 +164,23 @@ export function instantEvalLlmJudgePromptOf({
     system: `${prompt.system} ${INSTANT_EVAL_LLM_SURENESS.framing}`,
     tool: instantEvalLlmToolWithSurenessOf(prompt.tool),
   };
+}
+
+/**
+ * The job whose prompt an LLM backend's question takes: the call's own, or the search one for an
+ * evaluator's yes or no question where the table says that backend asks it so.
+ */
+export function instantEvalLlmPromptJobOf({
+  backend,
+  job,
+  kind,
+}: {
+  backend: InstantEvalJudgeRouteTable["backends"][string] | undefined;
+  job: InstantEvalJudgeJob;
+  kind: InstantEvalQuestion["kind"];
+}): InstantEvalJudgeJob {
+  const isAsSearch = backend?.yesNoAsSearch === true && kind === "boolean" && job === "llm_judge";
+  return isAsSearch ? "search" : job;
 }
 
 function answerPromptOf({

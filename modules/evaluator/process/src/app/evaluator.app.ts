@@ -32,6 +32,9 @@ import {
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
   type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
@@ -49,9 +52,13 @@ import {
   type EvaluatorCaller,
   type EvaluatorCreationAllowance,
   type EvaluatorLabel,
+  type EvaluatorVersionRestore,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
+  type JudgeExample,
+  type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
+  type RestoreEvaluatorVersionInput,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   takesProjectModel,
@@ -83,6 +90,7 @@ import {
   type EngineMoveTenantOutcome,
 } from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
+import { EvaluatorExampleService } from "../services/evaluator-example.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -90,6 +98,7 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -146,8 +155,11 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  restores: EvaluatorRestoreService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
+  /** The corrected results a judge learns from. */
+  examples: EvaluatorExampleService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -242,6 +254,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
       }),
+      restores: EvaluatorRestoreService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
+      }),
       engineMoves: EvaluatorEngineMoveService.create({
         repository: repositories.evaluators,
         projects: dependencies.projects,
@@ -250,6 +266,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         models: dependencies.modelProviders,
         isSaas: config.isSaas,
       }),
+      examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
     });
   }
 
@@ -324,6 +341,16 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.countByModel(input);
   }
 
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    return this.#dependencies.evaluators.findModelUses(input);
+  }
+
+  findPromptConditions(
+    input: EvaluatorPromptConditionsQuery,
+  ): Promise<EvaluatorPromptConditions[]> {
+    return this.#dependencies.evaluators.findPromptConditions(input);
+  }
+
   findPinnedWorkflowVersionIds(): Promise<string[]> {
     return this.#dependencies.workflowVersions.findPinnedWorkflowVersionIds();
   }
@@ -376,6 +403,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.listVersions(input);
   }
 
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore> {
+    return this.#dependencies.restores.restoreVersion(input);
+  }
+
   /** Points a deploy label at one of the evaluator's versions. */
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
@@ -390,6 +424,36 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** The evaluator at a label, or the latest when no label is given or the label points nowhere. */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     return this.#dependencies.versions.atLabelOrLatest(input);
+  }
+
+  /** Keeps a corrected result on the judge as an example, as a new version (ADR-283). */
+  addJudgeExample(input: {
+    projectId: string;
+    evaluatorId: string;
+    example: JudgeExample;
+    caller: EvaluatorCaller;
+  }): Promise<JudgeExamplesHeld> {
+    return this.#dependencies.examples.add(input);
+  }
+
+  /** Brings the examples made from a correction in line with it, on every judge that holds one. */
+  followJudgeExample(input: {
+    projectId: string;
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+    caller: EvaluatorCaller;
+  }): Promise<void> {
+    return this.#dependencies.examples.follow(input);
+  }
+
+  /** Takes the example made from this correction off the judge, as a new version. */
+  removeJudgeExample(input: {
+    projectId: string;
+    evaluatorId: string;
+    annotationId: string;
+    caller: EvaluatorCaller;
+  }): Promise<JudgeExamplesHeld> {
+    return this.#dependencies.examples.remove(input);
   }
 
   /** The evaluator as given, with the variables the version it holds reads. */

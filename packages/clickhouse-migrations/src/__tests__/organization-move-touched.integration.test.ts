@@ -3,16 +3,13 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  * @vitest-environment node
  */
+import { nowInstant } from "@langwatch/time";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { rowsOf } from "../organization-copy.replicas.ts";
+import { type Compared, chooseRows } from "../organization-move.choice.ts";
 import { OrganizationMoveContents } from "../organization-move.contents.ts";
-import {
-  type Compared,
-  partitionsToCompare,
-  type PartitionsByTable,
-  partsSeenBy,
-} from "../organization-move.touched.ts";
+import { type PartitionsByTable, partsSeenBy, together } from "../organization-move.touched.ts";
 import type { MoveStep } from "../organization-move.ts";
 import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
 
@@ -31,7 +28,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
 
   const run = (query: string) =>
     harness.shared.command({ query, clickhouse_settings: { mutations_sync: "2" } });
-  const add = (row: { trace: string; tenant?: string }) =>
+  const add = (row: { trace: string; tenant?: string; into?: MoveHarness["own"] }) =>
     harness.add({ into: harness.shared, hoursAgo: OLD, ...row });
   const merge = () => run(`OPTIMIZE TABLE ${TABLE} FINAL`);
 
@@ -44,13 +41,15 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
     return row?.week ?? "";
   };
 
-  const compare = async (): Promise<Compared> => ({
-    seen: await partsSeenBy({ server: await harness.server("shared") }),
-    tenantIds: OURS,
-    differing: new Map(),
-  });
+  const compare = async (): Promise<Compared> => {
+    const source = await partsSeenBy({ server: await harness.server("shared") });
+    const seen = { source, target: await partsSeenBy({ server: await harness.server("own") }) };
+    const none = new Map();
+    const since = nowInstant().subtract({ minutes: 20 }).toString();
+    return { seen, older: seen, since, tenantIds: OURS, differing: none, onlyLately: none };
+  };
 
-  const chosen = async ({
+  const choose = async ({
     compared,
     changed = new Map(),
     tenantIds = OURS,
@@ -59,18 +58,25 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
     changed?: PartitionsByTable;
     tenantIds?: readonly string[];
   }) => {
-    const server = await harness.server("shared");
+    const [source, target] = [await harness.server("shared"), await harness.server("own")];
     const { tables } = await OrganizationMoveContents.open({
-      source: server,
-      target: await harness.server("own"),
+      source,
+      target,
       settings: {},
       tablesAtOnce: 8,
     });
-    return partitionsToCompare({ server, tables, changed, compared, tenantIds });
+    return chooseRows({ source, target, tables, changed, compared, tenantIds });
+  };
+
+  /** Every partition that is compared, by its recent rows or as a whole. */
+  const chosen = async (input: Parameters<typeof choose>[0]) => {
+    const { recent, full } = await choose(input);
+    return together(recent, full);
   };
 
   beforeEach(async () => {
     await run(`TRUNCATE TABLE ${TABLE}`);
+    await harness.own.command({ query: `TRUNCATE TABLE ${TABLE}` });
     for (const trace of ["t1", "t2"]) await add({ trace });
     await add({ trace: "g1", tenant: "project_guest" });
   });
@@ -127,17 +133,109 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
   it("compares the partition of an insert that ended after one with a later number", async () => {
     const compared = await compare();
     const week = await weekOf({ trace: "t1" });
-    const seen = compared.seen.tables.get(TABLE)?.get(week)?.parts ?? [];
+    const seen = compared.seen.source.tables.get(TABLE)?.get(week)?.parts ?? [];
     const second = seen.toSorted(([left], [right]) => left - right)[1];
     // As the parts were while the second insert, of the trace t2, had not ended.
     const parts = seen.filter((part) => part !== second);
-    const tables = new Map([[TABLE, new Map([[week, { parts, mutation: 0 }]])]]);
+    const byReplica = new Map();
+    const tables = new Map([[TABLE, new Map([[week, { parts, byReplica, mutation: 0 }]])]]);
+    const source = { tables, changing: new Set<string>() };
 
     expect(seen).toHaveLength(3);
-    expect(
-      await chosen({ compared: { ...compared, seen: { tables, changing: new Set() } } }),
-    ).toEqual(new Map([[TABLE, [week]]]));
+    expect(await chosen({ compared: { ...compared, seen: { ...compared.seen, source } } })).toEqual(
+      new Map([[TABLE, [week]]]),
+    );
   }, 60_000);
+
+  /** One row of a trace of three weeks ago, written now. */
+  const addNow = ({ into, trace }: { into: MoveHarness["own"]; trace: string }) =>
+    into.command({
+      query: `INSERT INTO ${TABLE} (TenantId, TraceId, OccurredAt, CreatedAt, UpdatedAt)
+        SELECT 'project_a', '${trace}', now64(3) - toIntervalHour(${OLD}), now64(3), now64(3)`,
+    });
+
+  /** @scenario "The hold compares a whole week where its recent rows do not tell enough" */
+  it.each([
+    { reason: "nothing but recent rows", act: async () => undefined, isFull: false },
+    {
+      reason: "a delete on the old server",
+      act: () => run(`ALTER TABLE ${TABLE} DELETE WHERE TenantId = 'project_a' AND TraceId = 't2'`),
+      isFull: true,
+    },
+    {
+      reason: "a delete on the new server",
+      act: () =>
+        harness.own.command({
+          query: `ALTER TABLE ${TABLE} DELETE WHERE TraceId = 't1'`,
+          clickhouse_settings: { mutations_sync: "2" },
+        }),
+      isFull: true,
+    },
+    {
+      reason: "a row that says it is older",
+      act: () => add({ trace: "t4" }),
+      isFull: true,
+    },
+  ])(
+    "compares the week by its recent rows or as a whole after $reason",
+    async ({ act, isFull }) => {
+      await add({ into: harness.own, trace: "t1" });
+      const week = await weekOf({ trace: "t1" });
+      const compared = await compare();
+      await addNow({ into: harness.shared, trace: "t3" });
+      await act();
+      const { recent, full } = await choose({ compared });
+
+      const named = new Map([[TABLE, [week]]]);
+      expect({ recent, full }).toEqual({
+        recent: isFull ? new Map() : named,
+        full: isFull ? named : new Map(),
+      });
+    },
+    60_000,
+  );
+
+  /** @scenario "The hold compares a whole week where its recent rows do not tell enough" */
+  it.each([
+    { what: "its older rows differed", name: "differing", isFull: true },
+    { what: "only its recent rows differed", name: "onlyLately", isFull: false },
+  ] as const)(
+    "chooses between a whole week and its recent rows where $what",
+    async ({ name, isFull }) => {
+      const week = await weekOf({ trace: "t1" });
+      const compared = { ...(await compare()), [name]: new Map([[TABLE, [week]]]) };
+      const unwritten = await choose({ compared });
+      await addNow({ into: harness.shared, trace: "t3" });
+      const written = await choose({ compared });
+
+      // A difference that no later insert explains is one of the whole week.
+      expect(unwritten.full).toEqual(new Map([[TABLE, [week]]]));
+      expect(written[isFull ? "full" : "recent"]).toEqual(new Map([[TABLE, [week]]]));
+      expect(written[isFull ? "recent" : "full"]).toEqual(new Map());
+    },
+    60_000,
+  );
+
+  /** @scenario "The hold compares a whole week where its recent rows do not tell enough" */
+  it.each([
+    { what: "does not say when a row was written", name: "gateway_spend" },
+    { what: "sums its rows", name: "trace_analytics_rollup" },
+  ])(
+    "compares every row of a partition of a table that $what",
+    async ({ name }) => {
+      const compared = await compare();
+      const table = (await harness.tablesTheAppWrites()).find((each) => each.name === name);
+      if (table === undefined) throw new Error(`No table ${name}`);
+      await harness.shared.command(
+        harness.madeUpInsertOf({ table })({ into: name, tenant: "project_a" }),
+      );
+      const { recent, full } = await choose({ compared });
+
+      expect([...recent.keys()]).not.toContain(name);
+      expect([...full.keys()]).toContain(name);
+    },
+    60_000,
+  );
 
   /** @scenario "The hold does not compare what did not change for the organization" */
   it.each([
@@ -166,9 +264,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
       ["trace_analytics_rollup", ["202602"]],
     ]);
 
-    expect(await chosen({ compared, changed })).toEqual(
-      new Map([["trace_analytics_rollup", ["202602"]], ...differing]),
-    );
+    expect(await chosen({ compared, changed })).toEqual(differing);
     expect(await chosen({ compared, changed, tenantIds: [...OURS, "project_new"] })).toEqual(
       new Map([...changed, ...differing]),
     );
@@ -182,7 +278,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
       const compared = await compare();
       const changed = new Map([[TABLE, ["202601"]]]);
 
-      expect([...compared.seen.changing]).toEqual([TABLE]);
+      expect([...compared.seen.source.changing]).toEqual([TABLE]);
       expect(await chosen({ compared, changed })).toEqual(changed);
     } finally {
       await run(`SYSTEM START MERGES ${TABLE}`);
@@ -209,71 +305,80 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that is about to hold the writes"
       params: {},
     });
 
+  let held: (PartitionsByTable | undefined)[] = [];
+
   /** @scenario "A change in an old week during the hold is not lost" */
   it.each([
     { change: "a new row", trace: "t3", rows: 3 },
     { change: "a new version of a row", trace: "t1", rows: 2 },
   ])(
-    "finds $change with an old write time, and copies its week again",
+    "copies $change with an old write time, and compares all of its week",
     async ({ trace, rows }) => {
-      let isChanged = false;
+      const compared: (PartitionsByTable | undefined)[] = [];
       const driver = await harness.driver({
         direction: "out",
-        timing: { holdAgainAfterMs: 100 },
+        onContents: (contents) => {
+          const read = contents.differences.bind(contents);
+          contents.differences = async (input) => {
+            compared.push(input.partitions);
+            return read(input);
+          };
+        },
         afterStep: async (step: MoveStep) => {
-          if (step !== "held" || isChanged) return;
-          isChanged = true;
-          await harness.add({ into: harness.shared, trace, hoursAgo: OLD - 1 });
+          if (step === "held") {
+            await harness.add({ into: harness.shared, trace, hoursAgo: OLD - 1 });
+            compared.length = 0;
+          }
+          if (step === "last copy") held = [...compared];
         },
       });
       await driver.run();
 
-      expect(harness.said).toContainEqual(
-        expect.stringMatching(/tries again: the servers differ in trace_summaries/),
-      );
+      expect(held).toEqual([new Map([[TABLE, [expect.any(String)]]])]);
       expect(await versionsOn("own")).toHaveLength(rows);
       expect(await versionsOn("own")).toEqual(await versionsOn("shared"));
     },
     180_000,
   );
 
-  /** @scenario "The estimate counts the partitions written in the last minutes" */
-  it("expects the hold to compare the week that the organization writes to", async () => {
-    const { shared, said } = harness;
-    await harness.add({ into: shared, trace: "g1", tenant: "project_guest", hoursAgo: 24 * 60 });
-    await (await harness.driver({ direction: "out" })).run();
-
-    // A view writes each trace to a second table, so both have a week of each organization.
-    expect(said).toContainEqual(
-      expect.stringMatching(/^Writes are expected.*comparing every replica in 2 partitions/),
-    );
-  }, 180_000);
-
-  /** @scenario "The last delta says how long the last copy takes" */
-  it("counts the time of the last delta for the last copy", async () => {
+  /** @scenario "A row the last copy does not bring over opens the writes again" */
+  it("finds a row that is not on the new server any more, and copies its week again", async () => {
+    let isLost = false;
     const driver = await harness.driver({
       direction: "out",
-      copyOf: ({ request: { kind }, copy }) => {
-        if (kind !== "last") return copy;
-        return {
-          plan: async () => {
-            await new Promise((resolve) => setTimeout(resolve, 5_000));
-            return copy.plan();
-          },
-          copy: () => copy.copy(),
-          addLacking: (input) => copy.addLacking(input),
-          dropReturned: (input) => copy.dropReturned(input),
-          dropHelperTables: () => copy.dropHelperTables(),
-        };
+      timing: { holdAgainAfterMs: 100 },
+      afterStep: async (step: MoveStep) => {
+        if (step !== "held" || isLost) return;
+        isLost = true;
+        await harness.own.command({
+          query: `ALTER TABLE ${TABLE} DELETE WHERE TraceId = 't1'`,
+          clickhouse_settings: { mutations_sync: "2" },
+        });
       },
     });
     await driver.run();
 
-    const delta = harness.said.find((line) => line.startsWith("Delta 1")) ?? "";
-    const copying = /, copying ([\d.]+ s)\)/.exec(delta)?.[1];
-    expect(copying).toBeDefined();
     expect(harness.said).toContainEqual(
-      expect.stringMatching(new RegExp(`^Writes are expected.*copying \\d+ tables ${copying},`)),
+      expect.stringMatching(/tries again: the servers differ in trace_summaries/),
+    );
+    expect(await versionsOn("own")).toEqual(await versionsOn("shared"));
+  }, 180_000);
+
+  /** @scenario "The estimate counts the partitions written in the last minutes" */
+  it("expects the hold to compare the week that the organization writes to", async () => {
+    const { shared, said } = harness;
+    const { recordCopied } = harness.ledger;
+    harness.ledger.recordCopied = async (input) => {
+      await recordCopied(input);
+      await harness.add({ into: shared, trace: "t3", hoursAgo: 0 });
+      await harness.add({ into: shared, trace: "g1", tenant: "project_guest", hoursAgo: 24 * 60 });
+    };
+    await (await harness.driver({ direction: "out" })).run();
+
+    expect(said).toContainEqual(
+      expect.stringMatching(
+        /comparing every replica in 1 partitions by their latest rows and 0 in/,
+      ),
     );
   }, 180_000);
 });

@@ -26,6 +26,7 @@ export type InstantEvalJudgeInputView = (typeof INSTANT_EVAL_JUDGE_INPUT_VIEWS)[
 const INSTANT_EVAL_JUDGE_BACKEND_KINDS = [
   "jev",
   "decisions",
+  "systemone",
   "anthropic_messages",
   "openai_responses",
   "gemini_generate_content",
@@ -44,6 +45,25 @@ export function isInstantEvalJudgeLlmKind(
   kind: InstantEvalJudgeBackendKind | undefined,
 ): kind is InstantEvalJudgeLlmKind {
   return kind !== undefined && (INSTANT_EVAL_JUDGE_LLM_KINDS as readonly string[]).includes(kind);
+}
+
+/**
+ * The kinds that answer with a probability for all of a call's questions at once: the hosted
+ * classifier, the Decisions API, and any other model behind the gateway's `/v1/systemone`.
+ */
+export const INSTANT_EVAL_JUDGE_DECISION_KINDS = [
+  "jev",
+  "decisions",
+  "systemone",
+] as const satisfies readonly InstantEvalJudgeBackendKind[];
+export type InstantEvalJudgeDecisionKind = (typeof INSTANT_EVAL_JUDGE_DECISION_KINDS)[number];
+
+export function isInstantEvalJudgeDecisionKind(
+  kind: InstantEvalJudgeBackendKind | undefined,
+): kind is InstantEvalJudgeDecisionKind {
+  return (
+    kind !== undefined && (INSTANT_EVAL_JUDGE_DECISION_KINDS as readonly string[]).includes(kind)
+  );
 }
 
 /** A decisions model with this prefix is Gemini's: its wire, to the gateway's Gemini surface. */
@@ -172,13 +192,33 @@ const routeGateSchema = z
   .readonly();
 export type InstantEvalJudgeRouteGate = z.infer<typeof routeGateSchema>;
 
+/** The most backends one entry may ask in a row. */
+const INSTANT_EVAL_JUDGE_MAX_STEPS = 3;
+
+/**
+ * One step of a route that may pass an unsure answer on more than once. An answer whose sureness
+ * is under the step's own `threshold` goes to the next step; the last step names none.
+ */
+const routeStepSchema = z
+  .object({
+    backend: z.string().min(1),
+    threshold: z.number().gt(0).lte(1).optional(),
+    /** The share of questions measured to reach the step, for estimates only; unset, all. */
+    expectedShare: z.number().gt(0).lte(1).optional(),
+  })
+  .strict()
+  .readonly();
+export type InstantEvalJudgeRouteStep = z.infer<typeof routeStepSchema>;
+
 /**
  * One way to answer: a primary, and either an escalation past a threshold, a parallel pair, or a
- * gate that picks between the primary and the escalation before either is asked.
+ * gate that picks between the primary and the escalation before either is asked. `steps` says it
+ * as an ordered list instead, read as the primary, the escalation and the step after it.
  */
 const routeEntrySchema = z
   .object({
-    primary: z.string().min(1),
+    primary: z.string().min(1).optional(),
+    steps: z.array(routeStepSchema).min(2).max(INSTANT_EVAL_JUDGE_MAX_STEPS).readonly().optional(),
     escalateTo: z.string().min(1).optional(),
     /**
      * Escalate when the answer's sureness is below it. Yes or no: |2p - 1|, so 0.7 escalates
@@ -188,6 +228,20 @@ const routeEntrySchema = z
     threshold: z.number().gt(0).lte(1).optional(),
     pairWith: z.string().min(1).optional(),
     gate: routeGateSchema.optional(),
+  })
+  .transform(({ primary, steps, ...entry }, ctx) => {
+    const [first, second] = steps ?? [];
+    const named = primary ?? first?.backend;
+    if (named === undefined) {
+      ctx.addIssue({ code: "custom", message: "an entry names a primary or steps" });
+      return z.NEVER;
+    }
+    const fromSteps = {
+      escalateTo: entry.escalateTo ?? second?.backend,
+      threshold: entry.threshold ?? first?.threshold,
+      steps,
+    };
+    return { ...entry, primary: named, ...(steps ? fromSteps : {}) };
   })
   .readonly();
 export type InstantEvalJudgeRouteEntry = z.infer<typeof routeEntrySchema>;
@@ -219,6 +273,13 @@ const backendSchema = z
     reasoningEffort: z.enum(INSTANT_EVAL_JUDGE_REASONING_EFFORTS).optional(),
     /** An LLM backend's output cap, reasoning included; unset, the leg's default cap. */
     maxOutputTokens: z.number().int().positive().optional(),
+    /**
+     * Sends once more, inside `timeoutMs`, what the provider refused with a 429 or a 5xx. A
+     * scenario judgement's shared verdict call is sent once: the next step answers it.
+     */
+    retries: z.number().int().min(0).max(1).optional(),
+    /** An LLM backend asks an evaluator's yes or no question with the search prompt. */
+    yesNoAsSearch: z.boolean().optional(),
   })
   .transform(({ timeoutMs, ...backend }) => ({
     ...backend,
@@ -413,6 +474,7 @@ function bucketIssues(buckets: RouteTableShape["buckets"]): string[] {
 /** The kinds that cannot answer without a model id in the table: there is no default. */
 const KINDS_NEEDING_A_MODEL: readonly InstantEvalJudgeBackendKind[] = [
   "decisions",
+  "systemone",
   ...INSTANT_EVAL_JUDGE_LLM_KINDS,
 ];
 
@@ -443,7 +505,7 @@ function backendIssues({
   return issues;
 }
 
-/** What the backend's kind allows: a model id, a reasoning effort, an output cap. */
+/** What the backend's kind allows: a model id, a reasoning effort, an output cap, a retry. */
 function backendKindIssues({
   name,
   backend,
@@ -477,6 +539,12 @@ function backendKindIssues({
   }
   if (backend.maxOutputTokens !== undefined && !KINDS_TAKING_AN_OUTPUT_CAP.includes(backend.kind)) {
     issues.push(`backend ${name}: a ${backend.kind} backend takes no maxOutputTokens`);
+  }
+  if (backend.retries !== undefined && backend.kind === "jev") {
+    issues.push(`backend ${name}: a jev backend takes no retries`);
+  }
+  if (backend.yesNoAsSearch !== undefined && !isInstantEvalJudgeLlmKind(backend.kind)) {
+    issues.push(`backend ${name}: a ${backend.kind} backend takes no yesNoAsSearch`);
   }
   return issues;
 }
@@ -528,6 +596,7 @@ function entryIssues({
     issues.push(`${where}: escalates ${entry.primary} to itself`);
   }
   if (entry.gate) issues.push(...gateIssues({ table, entry, gate: entry.gate, where }));
+  if (entry.steps) issues.push(...stepIssues({ table, entry, steps: entry.steps, where }));
   if (entry.escalateTo && entry.pairWith) {
     issues.push(`${where}: an entry escalates or pairs, not both`);
   }
@@ -535,6 +604,46 @@ function entryIssues({
     entry.pairWith !== undefined && pairMembersOf({ table, entry }).some(isLlmBackendOf(table));
   if (pairsAnLlm) {
     issues.push(`${where}: a pair or its fallbacks may not be an LLM backend`);
+  }
+  return issues;
+}
+
+/**
+ * Steps stand alone, each names its own backend and every one but the last its threshold. A step's
+ * fallbacks may not name another step: that one is asked in its own turn.
+ */
+function stepIssues({
+  table,
+  entry,
+  steps,
+  where,
+}: {
+  table: RouteTableShape;
+  entry: InstantEvalJudgeRouteEntry;
+  steps: readonly InstantEvalJudgeRouteStep[];
+  where: string;
+}): string[] {
+  const issues: string[] = [];
+  const names = steps.map((step) => step.backend);
+  const isOwnEntry =
+    entry.primary === steps[0]?.backend &&
+    entry.escalateTo === steps[1]?.backend &&
+    entry.threshold === steps[0]?.threshold;
+  if (!isOwnEntry || entry.pairWith || entry.gate) {
+    issues.push(`${where}: steps take no other primary, escalateTo or threshold, pair or gate`);
+  }
+  if (new Set(names).size !== names.length) issues.push(`${where}: steps name a backend twice`);
+  if (steps.slice(0, -1).some((step) => step.threshold === undefined)) {
+    issues.push(`${where}: every step but the last needs a threshold`);
+  }
+  if (steps.at(-1)?.threshold !== undefined) {
+    issues.push(`${where}: the last step takes no threshold`);
+  }
+  for (const name of names) {
+    const fallbacks = table.backends[name]?.fallbacks ?? [];
+    if (fallbacks.some((fallback) => names.includes(fallback))) {
+      issues.push(`${where}: ${name} falls back to another step`);
+    }
   }
   return issues;
 }
@@ -609,11 +718,33 @@ export function isInstantEvalJudgeLlmBackend({
   return isLlmBackendOf(table)(backend);
 }
 
+/**
+ * What an entry or a plan asks in a row: its steps, or its primary and the escalation as two. The
+ * last one's answer is final, so only it has no threshold.
+ */
+export function instantEvalJudgeStepsOf({
+  primary,
+  escalateTo,
+  threshold,
+  steps,
+}: Pick<
+  InstantEvalJudgeRouteEntry,
+  "primary" | "escalateTo" | "threshold" | "steps"
+>): readonly InstantEvalJudgeRouteStep[] {
+  if (steps) return steps;
+  if (escalateTo === undefined) return [{ backend: primary }];
+  return [{ backend: primary, threshold }, { backend: escalateTo }];
+}
+
 /** Every backend an entry may call, its gate included, in the order it may call them. */
 export function instantEvalJudgeEntryBackends(entry: InstantEvalJudgeRouteEntry): string[] {
-  return [entry.gate?.backend, entry.primary, entry.pairWith, entry.escalateTo].filter(
-    (backend): backend is string => backend !== undefined,
-  );
+  const later = instantEvalJudgeStepsOf(entry).slice(1);
+  return [
+    entry.gate?.backend,
+    entry.primary,
+    entry.pairWith,
+    ...later.map((step) => step.backend),
+  ].filter((backend): backend is string => backend !== undefined);
 }
 
 /** Whether every backend an entry may call is switched on; an entry with one off is unusable. */
@@ -754,14 +885,19 @@ export type InstantEvalJudgeRouteRequest = z.infer<typeof instantEvalJudgeRouteR
 export const SEARCH_ROUTE: InstantEvalJudgeRouteRequest = { job: "search" };
 
 /**
- * How long a guardrail check may take in all, and its first send while another model is left to
- * ask. An unsure answer's escalation ends by `escalateByMs`, so that answer can still be returned
- * before the gateway's own 12 s, which start up to 2 s earlier (ADR-190 decision 18).
- */
+ * A guardrail check's limits: in all, its first send while a retry is free (a gate's included),
+ * until when unsure answers escalate, and until when questions with no answer wait beside answered
+ * ones (`answerByMs`). Steps: ADR-190 decisions 18 and 21. */
 export const GUARDRAIL_JUDGE_LIMITS = {
   totalMs: 12_000,
   firstSendMs: 5_000,
+  gateSendMs: 2_000,
   escalateByMs: 9_000,
+  // Half a second before the total. A gateway's own 12 s can start up to 2 s earlier, so a check of
+  // several questions sent through it can end there before a partial answer is returned.
+  answerByMs: 11_500,
+  middleStepByMs: 6_000,
+  lastStepMinMs: 2_500,
 } as const;
 
 /** A short text for a table read: whether search routes does not depend on the text. */
@@ -772,8 +908,8 @@ export interface InstantEvalJudgeRouting {
   /** Verdicts each backend supplied, by backend name. */
   readonly answeredBy: Readonly<Record<string, number>>;
   /**
-   * Questions an unsure or failed primary sent to the escalation. A gate's hard branch is a
-   * routing choice, reported by the `gate:hard` flag, and is not counted here.
+   * Questions an unsure or failed primary sent on and a later step answered. A gate's hard branch
+   * is a routing choice, reported by the `gate:hard` flag, and is not counted here.
    */
   readonly escalated: number;
   readonly mode: InstantEvalJudgeMode;

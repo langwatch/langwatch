@@ -97,9 +97,9 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that has to stop or wait", () => 
       copyOf: ({ request, copy }) => ({
         plan: () => copy.plan(),
         dropHelperTables: () => copy.dropHelperTables(),
-        copy: () => {
+        copy: (hooks) => {
           seen.push(request.kind);
-          return copy.copy();
+          return copy.copy(hooks);
         },
       }),
     });

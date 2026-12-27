@@ -140,6 +140,82 @@ Feature: The usage report a self-hosted install sends
     And an install with many projects never overflows the ClickHouse query queue
 
   # ============================================================================
+  # A count that fails
+  # ============================================================================
+
+  @unit
+  Scenario: A failed count leaves only its own figures out of the report
+    Given one owner whose count fails or takes too long
+    When the report is taken
+    Then it is still taken with every other figure
+    And that owner's figures are absent rather than zero or null
+    And the log names the count and the kind of error, never its text
+
+  @unit
+  Scenario: A failed member list leaves only the member figures out of an organization's report
+    Given an organization whose members cannot be listed
+    When that organization's own figures are taken
+    Then its active users and its email domains are absent
+    And every other figure of the organization is there
+
+  @unit
+  Scenario: A failed lifetime count keeps the windows that were counted
+    Given an owner whose lifetime count takes too long and whose windows answer
+    When the report is taken
+    Then it carries that owner's seven day and twenty-eight day figures
+    And its lifetime figure and its first day are absent
+
+  @unit
+  Scenario: The report names each count it went without, once
+    Given two owners whose counts fail for every stretch of time
+    When the report is taken
+    Then both counts are named once beside the report
+    And a report that lacks nothing names none
+
+  @unit
+  Scenario: A report sent without some counts is kept with their names
+    Given a report whose trace and gateway counts failed
+    When it is sent
+    Then the install keeps the day it was sent
+    And it keeps the names of both counts for the checkup
+
+  @unit
+  Scenario: A ClickHouse that does not answer is not asked again for the same report
+    Given a ClickHouse that stops answering at the second owner
+    When the report is taken
+    Then the ClickHouse counts still to come are not asked
+    And they are named as counts the report went without
+    And the figures counted before, and those held elsewhere, are there
+
+  @unit
+  Scenario: A count over its time limit does not stop the ClickHouse counts after it
+    Given a ClickHouse that answers, and one count that runs over its time limit
+    When the report is taken
+    Then every other ClickHouse count is still asked
+
+  @unit
+  Scenario: A slow lifetime trace count leaves the rest of the report whole
+    Given a ClickHouse that answers, and a lifetime trace count over its time limit
+    When the report is taken
+    Then the seven day and twenty-eight day trace figures are there
+    And every other ClickHouse count is still asked
+    And traces are the only count the report names as missing
+
+  @unit
+  Scenario: Every ClickHouse count of the report ends on its own time limit
+    Given the counts of traces, scenarios, instant evals, coding agents, the gateway and online evaluations
+    When each is asked of ClickHouse
+    Then every statement has a time limit shorter than the client waits for an answer
+    And a count over that limit is not tried again
+
+  @integration
+  Scenario: A slow count fails on its time limit, not as a ClickHouse that does not answer
+    Given a statement whose time limit is shorter than the client's wait
+    When ClickHouse is still working on it at that limit
+    Then it fails once with ClickHouse's own time limit error
+    And the same statement without a limit is refused as a ClickHouse that does not answer
+
+  # ============================================================================
   # What they do, by family
   # ============================================================================
 

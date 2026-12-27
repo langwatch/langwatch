@@ -52,7 +52,7 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch to run the check, the check does not answer within the timeout, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
 The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
@@ -145,6 +145,10 @@ LangWatch checks the version at the label on every request. When the label moves
 A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
+
+PII Detection that is not paid for is the exception. When your plan does not include it, or LangWatch asks your organization to accept its price in Data privacy and no admin has yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+
+Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 

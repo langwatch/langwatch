@@ -76,7 +76,7 @@ export type GuardrailCheckAnswer =
 type GuardrailEvaluationDependencies = {
   repository: GatewayGuardrailRepository;
   monitors: MonitorApi;
-  evaluations: Pick<EvaluationApi, "checkGuardrail">;
+  evaluations: Pick<EvaluationApi, "checkGuardrail" | "isPiiGuardrailSwitchedOff">;
   guardrailEvaluators: Pick<GatewayGuardrailEvaluatorService, "readForCheck">;
 };
 
@@ -94,7 +94,7 @@ export class GatewayGuardrailEvaluationService {
   }: GuardrailEvaluationDependencies) {
     this.repository = repository;
     this.evaluations = evaluations;
-    this.plans = GatewayGuardrailPlanService.create({ monitors, guardrailEvaluators });
+    this.plans = GatewayGuardrailPlanService.create({ monitors, evaluations, guardrailEvaluators });
   }
 
   static create(input: GuardrailEvaluationDependencies): GatewayGuardrailEvaluationService {
@@ -234,6 +234,7 @@ export class GatewayGuardrailEvaluationService {
     try {
       const plan = await untilAborted({ signal, work: planning });
       if (plan.kind === "runs") return plan;
+      if (plan.kind === "switched_off") return { kind: "answered", outcome: ALLOW };
       return {
         kind: "answered",
         outcome: guardrailFailureVerdict({ guardrail, reason: plan.reason }),
@@ -345,7 +346,11 @@ export class GatewayGuardrailEvaluationService {
       return this.onStopped({ guardrail, signal, by: outcome.by });
     }
 
-    return this.verdictFor({ guardrail, result: outcome.result });
+    return this.verdictFor({
+      guardrail,
+      checkType: plan.run.checkType,
+      result: outcome.result,
+    });
   }
 
   /** A sibling's block decided it; a deadline passes or has no verdict; a cancel fails by mode. */
@@ -368,9 +373,11 @@ export class GatewayGuardrailEvaluationService {
 
   private verdictFor({
     guardrail,
+    checkType,
     result,
   }: {
     guardrail: GatewayGuardrailCheckRow;
+    checkType: string;
     result: SingleEvaluationResult;
   }): GuardrailCheckVerdict {
     if (result.status === "error") {
@@ -378,7 +385,7 @@ export class GatewayGuardrailEvaluationService {
       logger.warn({ guardrailId: guardrail.id, kind }, "guardrail evaluator could not run");
     }
 
-    return guardrailVerdictOf({ guardrail, result });
+    return guardrailVerdictOf({ guardrail, checkType, result });
   }
 }
 

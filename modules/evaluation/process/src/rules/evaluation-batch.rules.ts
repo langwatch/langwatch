@@ -12,7 +12,11 @@ import {
  * A batch-level online evaluation's pure rules: which windows of its schedule are due, how one
  * window pages its items, and what a batch item's command carries. ADR-261.
  */
-import { EVALUATION_SPEND_SKIP_REASONS } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_BUDGET_SKIP_REASON,
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_SPEND_SKIP_REASONS,
+} from "@langwatch/evaluation-contract";
 import {
   evaluatorRunsQueryEngine,
   evaluatorRunsTopicClustering,
@@ -344,6 +348,15 @@ export function batchWindowStatusOf({
   if (sent >= limit && matched > sent) return "limited";
   return "judged";
 }
+
+/**
+ * The spent limits after which a late trace is sent again. Not the monthly maximum of PII checks:
+ * like a trace that arrived in time, one it refused stays unchecked and is never billed later.
+ */
+export const BATCH_RESENT_SKIP_REASONS: readonly string[] = [
+  EVALUATION_DAILY_CAP_SKIP_REASON,
+  EVALUATION_BUDGET_SKIP_REASON,
+];
 
 /**
  * What a run counts as for its window, read off its status and reason code: a skip on a spent cap

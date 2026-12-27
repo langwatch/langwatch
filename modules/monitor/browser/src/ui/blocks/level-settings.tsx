@@ -6,18 +6,17 @@
  */
 import { Separator, Text, VStack } from "@langwatch/design-system/primitives";
 import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
-
 import {
-  scheduleOf,
   type BatchSchedule,
   type BatchSlot,
-} from "../../model/online-evaluation-batch.ts";
-import {
   DEFAULT_END_RULE,
+  type EditorLevel,
   type EndRuleDraft,
   type EndRuleIssues,
-} from "../../model/online-evaluation-end-rule.ts";
-import type { EditorLevel, LevelChoice } from "../../model/online-evaluation-query-words.ts";
+  type LevelChoice,
+  scheduleOf,
+} from "@langwatch/monitor-contract/draft";
+
 import { SettingRow } from "../elements/setting-row.tsx";
 import { BatchControls } from "./batch-controls.tsx";
 import { EndRuleControls } from "./end-rule-controls.tsx";

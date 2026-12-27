@@ -1,5 +1,7 @@
 import { isLegacyOnlineEvaluationWorkbenchState } from "@langwatch/experiment-contract";
 
+import { useMonitorHost } from "../model/monitor-host.ts";
+import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useModelNotices } from "./use-model-notices.ts";
 
@@ -17,6 +19,7 @@ export function useOnlineEvaluations({
   canViewAnalytics: boolean;
   canViewExperiments: boolean;
 }) {
+  const isPriced = useMonitorHost().isPiiPriced();
   const monitors = monitorApi.monitors.getAllForProject.useQuery(
     { projectId: projectId ?? "" },
     { enabled: !!projectId },
@@ -61,6 +64,7 @@ export function useOnlineEvaluations({
       autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
       autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
       executionMode: monitor.executionMode,
+      piiStatus: piiStatusOf({ ...monitor, isPriced }),
       createdByName: monitor.createdBy?.name ?? null,
       modelNotice: modelNotices.get(monitor.id),
       performance: performanceByMonitor.get(monitor.id),

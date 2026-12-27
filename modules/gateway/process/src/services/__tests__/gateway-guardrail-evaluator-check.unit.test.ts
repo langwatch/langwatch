@@ -3,10 +3,10 @@
  * Checking a call with a guardrail that names its evaluator and label itself.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
-import type {
-  EvaluationApi,
-  GuardrailCheckInput,
-  GuardrailCheckOutcome,
+import {
+  type EvaluationApi,
+  type GuardrailCheckInput,
+  type GuardrailCheckOutcome,
 } from "@langwatch/evaluation-contract";
 import type { GatewayGuardrailResource } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
@@ -66,11 +66,14 @@ function checkerOf({
   guardrail = {},
   outcome = PASSED,
   hangs = false,
+  checkType = "judge",
 }: {
   evaluator: SeededEvaluator;
   guardrail?: Partial<GatewayGuardrailResource>;
   outcome?: GuardrailCheckOutcome;
   hangs?: boolean;
+  /** What the monitor of a guardrail made on one runs. */
+  checkType?: string;
 }) {
   const ran: GuardrailCheckInput[] = [];
   const store = MemoryGatewayStore.create();
@@ -88,12 +91,13 @@ function checkerOf({
               if (evaluator.isUnreadable) throw new Error("the database is not there");
               return evaluator.isArchived
                 ? []
-                : [{ id: "mon-1", evaluatorId: "ev-1", checkType: "judge", parameters: {} }];
+                : [{ id: "mon-1", evaluatorId: "ev-1", checkType, parameters: {} }];
             },
           }
         : {},
     ),
     evaluations: createApiFixture<EvaluationApi>({
+      isPiiGuardrailSwitchedOff: async () => false,
       checkGuardrail: async (input) => {
         ran.push(input);
         if (hangs) {
@@ -125,6 +129,37 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
   afterEach(() => {
     vi.useRealTimers();
   });
+
+  /** @scenario "A gateway guardrail lets the call through at the maximum, and says so" */
+  it.each([
+    { failureMode: "FAIL_CLOSED", usesMonitor: false },
+    { failureMode: "FAIL_CLOSED", usesMonitor: true },
+    { failureMode: "FAIL_OPEN", usesMonitor: false },
+    { failureMode: "FAIL_OPEN", usesMonitor: true },
+  ] as const)(
+    "lets the call through with the reason at the PII maximum, $failureMode, on a monitor: $usesMonitor",
+    async (guardrail) => {
+      const details = "The text was not checked: this month's maximum for PII checks is reached.";
+      const { check } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail,
+        outcome: {
+          status: "evaluated",
+          result: { status: "skipped", details },
+        },
+      });
+
+      await expect(check()).resolves.toMatchObject({
+        verdict: {
+          decision: "allow",
+          reason: details,
+          policies_triggered: [],
+          failed_open: [{ id: "gr-1", reason: details }],
+        },
+      });
+    },
+  );
 
   /** @scenario "The check runs the evaluator version at the label" */
   it("runs the version at the label with its settings and number", async () => {
@@ -255,6 +290,46 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
       await expect(check()).resolves.toMatchObject({ verdict });
     },
   );
+
+  /** @scenario "PII detection that is not paid for lets the call through whatever the failure mode" */
+  it.each([
+    ["FAIL_CLOSED", false],
+    ["FAIL_CLOSED", true],
+    ["FAIL_OPEN", false],
+    ["FAIL_OPEN", true],
+  ] as const)(
+    "allows the call with the reason when PII detection is not paid for, %s, on a monitor: %s",
+    async (failureMode, usesMonitor) => {
+      const reason = "PII detection needs a paid plan.";
+      const { check, ran } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail: { failureMode, usesMonitor },
+        outcome: { status: "evaluated", result: { status: "skipped", details: reason } },
+      });
+
+      await expect(check()).resolves.toEqual({
+        status: "evaluated",
+        verdict: {
+          decision: "allow",
+          reason,
+          modified_content: null,
+          policies_triggered: [],
+          failed_open: [{ id: "gr-1", reason }],
+        },
+      });
+      expect(ran).toMatchObject([{ evaluatorType: "presidio/pii_detection" }]);
+    },
+  );
+
+  /** @scenario "PII detection that is not paid for lets the call through whatever the failure mode" */
+  it("still blocks on a fail-closed guardrail when PII detection could not run", async () => {
+    const { check } = checkerOf({ evaluator: PII, outcome: COULD_NOT_RUN });
+
+    await expect(check()).resolves.toMatchObject({
+      verdict: { decision: "block", policies_triggered: ["gr-1"], failed_open: [] },
+    });
+  });
 
   /** @scenario "An evaluator that answers only a label has not judged the call" */
   it.each([
@@ -430,6 +505,27 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
 
     expect(ran).toMatchObject([{ data: { input: "", output: REPLY.output } }]);
   });
+
+  /** @scenario "A guardrail whose check got no answer follows its failure mode" */
+  it.each([
+    ["FAIL_CLOSED", { status: "deadline_exceeded" }],
+    [
+      "FAIL_OPEN",
+      { status: "evaluated", verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] } },
+    ],
+  ] as const)(
+    "has no verdict from a check that got no answer, %s",
+    async (failureMode, expected) => {
+      const { check, ran } = checkerOf({
+        evaluator: { versions: [builtIn("langevals/basic")] },
+        guardrail: { failureMode },
+        outcome: { status: "stopped", by: "deadline" },
+      });
+
+      await expect(check()).resolves.toMatchObject(expected);
+      expect(ran).toMatchObject([{ evaluatorType: "langevals/basic" }]);
+    },
+  );
 
   /** @scenario "A slow evaluator follows the guardrail's failure mode" */
   it.each([

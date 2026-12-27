@@ -20,6 +20,7 @@ import { api } from "../../../../behavior/ops-api.ts";
 import {
   ACTIVITY_COLORS,
   ACTIVITY_LABELS,
+  isNeverReached,
   ONBOARDING_LADDER,
   reportNumber,
   reportText,
@@ -190,27 +191,40 @@ function LadderSection({ instance }: { instance: SelfHostedInstance }) {
   return (
     <Card title="Getting started" titleLevel={3}>
       <VStack align="start" gap={1} width="full">
-        {ONBOARDING_LADDER.map(({ field, label }) => {
-          const reached = reportText(instance.latestReport, field);
-          return (
-            <HStack key={field} gap={3} width="full">
-              <Status.Root
-                colorPalette={reached ? "green" : "gray"}
-                aria-label={reached ? "Reached" : "Not reached"}
-              >
-                <Status.Indicator />
-              </Status.Root>
-              <Text textStyle="sm" flex={1}>
-                {label}
-              </Text>
-              <Text textStyle="sm" color="fg.muted">
-                {reached ? <FormattedDate value={reached} display="date" /> : "never reached"}
-              </Text>
-            </HStack>
-          );
-        })}
+        {ONBOARDING_LADDER.map(({ field, label }) => (
+          <LadderRung key={field} report={instance.latestReport} field={field} label={label} />
+        ))}
       </VStack>
     </Card>
+  );
+}
+
+function LadderRung({
+  report,
+  field,
+  label,
+}: {
+  report: SelfHostedInstance["latestReport"];
+  field: string;
+  label: string;
+}) {
+  const reached = reportText(report, field);
+  const missing = isNeverReached(report, field) ? "never reached" : "not reported";
+  return (
+    <HStack gap={3} width="full">
+      <Status.Root
+        colorPalette={reached ? "green" : "gray"}
+        aria-label={reached ? "Reached" : missing}
+      >
+        <Status.Indicator />
+      </Status.Root>
+      <Text textStyle="sm" flex={1}>
+        {label}
+      </Text>
+      <Text textStyle="sm" color="fg.muted">
+        {reached ? <FormattedDate value={reached} display="date" /> : missing}
+      </Text>
+    </HStack>
   );
 }
 

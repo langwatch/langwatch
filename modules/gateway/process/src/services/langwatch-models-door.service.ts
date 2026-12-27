@@ -443,8 +443,11 @@ export class LangwatchModelsDoorService {
     };
     if (judgement.skippedReason) {
       // A routed step the judge paid for is charged even when no answer came back; say so.
-      if (priceUsd > 0) return { outcome: "refused", answer: incompleteAnswer(usage) };
-      const skipped = unchargedSkipRefusal(judgement.skippedReason);
+      const { skippedReason: reason, mayStillBeCharged } = judgement;
+      if (priceUsd > 0) {
+        return { outcome: "refused", answer: incompleteAnswer({ usage, mayStillBeCharged }) };
+      }
+      const skipped = unchargedSkipRefusal({ reason, mayStillBeCharged });
       return { outcome: "refused", answer: publicRefusal(skipped) };
     }
     return { outcome: "judged", judgement, usage };

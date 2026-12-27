@@ -277,6 +277,39 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
     input: z.object({ keptFree: z.boolean() }).strict(),
     output: z.object({ keptFree: z.boolean(), onFreeList: z.boolean() }).strict(),
   }),
+  "privacy.set_pii_check_terms": entry({
+    title: "Set what the organization's PII checks may use in a month (changes settings)",
+    scope: "org",
+    writes: true,
+    answers:
+      "Sets the monthly maximum of the organization's PII evaluators, guardrails and /v1/pii at " +
+      "list price; at the maximum they all pause until the 1st (UTC) and guardrails pass texts " +
+      "unchecked. kept_free: LangWatch pays up to the amount. maximum: the amount alone, whoever " +
+      "pays. none: back to the default of 100 USD. Each replaces the one before. Traces have no " +
+      "part in it, but free checks count towards the 30 USD a month LangWatch pays for the PII " +
+      "model of an organization on the free list, traces included.",
+    input: z
+      .object({
+        kind: z.enum(["kept_free", "maximum", "none"]),
+        /** Named for kept_free and maximum, left out for none. */
+        monthlyMaximumUsd: z.number().min(0.01).max(1_000_000).optional(),
+      })
+      .strict()
+      .refine(
+        ({ kind, monthlyMaximumUsd }) => (kind === "none") === (monthlyMaximumUsd === undefined),
+        {
+          message: "monthlyMaximumUsd goes with kept_free and maximum, and with neither when none",
+        },
+      ),
+    output: z
+      .object({
+        terms: z.enum(["not_accepted", "charged", "kept_free", "licensed"]),
+        monthlyMaximumNanoUsd: nanoUsd.nullable(),
+        usedNanoUsd: nanoUsd.nullable(),
+        pausedUntil: isoTime.nullable(),
+      })
+      .strict(),
+  }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 const STAFF_ACCESS_CORE_FUNCTIONS = {

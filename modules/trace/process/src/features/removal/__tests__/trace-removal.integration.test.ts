@@ -26,6 +26,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 
 import { traceQueryClientFor } from "../../../repositories/clickhouse/__tests__/support/authorized-clickhouse.support.ts";
 import {
+  migratedTraceClickHouseWithTimeout,
   startMigratedTraceClickHouse,
   testClickHouseConfigured,
 } from "../../../repositories/clickhouse/__tests__/support/clickhouse-endpoint.support.ts";
@@ -40,6 +41,7 @@ import type {
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
 import { TraceErasedWriteService } from "../services/trace-erased-write.service.ts";
+import { TraceErasureFailedService } from "../services/trace-erasure-failed.service.ts";
 import { TraceErasureRepeatService } from "../services/trace-erasure-repeat.service.ts";
 import { TraceRemovalService } from "../services/trace-removal.service.ts";
 import { TraceRemovalStorage } from "./support/trace-removal.clickhouse.ts";
@@ -93,9 +95,9 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
       await prisma?.$disconnect();
     });
 
-    function compose() {
+    function compose({ erasureClient = ch }: { erasureClient?: ClickHouseClient } = {}) {
       const erasureStorage = ClickHouseTraceErasureStorageRepository.create(
-        traceQueryClientFor(ch),
+        traceQueryClientFor(erasureClient, { mutationWaitMs: erasureClient === ch ? 10_000 : 100 }),
       );
       const harness = traceRemovalHarness({ removals, requests, storage: erasureStorage });
       open.push(harness);
@@ -121,7 +123,10 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         stateOf: async (traceId: string) =>
           (await removal.traceRemovalState({ projectId: SUPPORT, traceId })).state,
         /** Files a request as the api does: selected traces are marked with it. */
-        deleteForever: async (traceIds: string[]): Promise<string> => {
+        deleteForever: async (
+          traceIds: string[],
+          marking: { tracesFromMs?: number } = {},
+        ): Promise<string> => {
           const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
           const chunks = chunkTraceIds(traceIds);
           await commands.erasure.requestErasure.send({
@@ -138,6 +143,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
               projectId: SUPPORT,
               traceIds: chunk,
               chunk: { index, count: chunks.length },
+              ...marking,
             })),
           });
           return requestId;
@@ -185,6 +191,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           storage: erasureStorage,
           commands,
         }),
+        failed: TraceErasureFailedService.create({ requests, recovery: harness.recovery }),
         settle: () => queue.drain({ rounds: ALL_RETRIES }),
       };
     }
@@ -583,6 +590,38 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
       });
     });
 
+    describe("when a storage delete runs longer than every attempt waits", () => {
+      /** @scenario A delete that outlasts one attempt keeps the request erasing until it is done */
+      it("stays erasing past the last attempt, and is done from the one delete it sent", async () => {
+        const impatient = migratedTraceClickHouseWithTimeout(500);
+        const { deleteForever, recordOf, settle, queue } = compose({ erasureClient: impatient });
+        const traceIds = await seeded("slow-delete");
+        await ch.command({ query: "SYSTEM STOP MERGES stored_spans" });
+        let requestId: string;
+        try {
+          requestId = await deleteForever(traceIds);
+          await queue.drain({ rounds: ALL_RETRIES });
+
+          expect((await recordOf(requestId)).status).toBe("erasing");
+          expect(await storage.countDeletes({ table: "stored_spans", traceIds })).toBe(1);
+        } finally {
+          await ch.command({ query: "SYSTEM START MERGES stored_spans" });
+        }
+        await expect
+          .poll(() => storage.countRows({ table: "stored_spans", ...inSupport(traceIds) }), {
+            timeout: 30_000,
+          })
+          .toBe(0);
+        await settle();
+
+        const done = await recordOf(requestId);
+        expect(done.status).toBe("done");
+        expect(kindsOf(done)).not.toContain("failed");
+        expect(await storage.countDeletes({ table: "stored_spans", traceIds })).toBe(1);
+        await impatient.close();
+      }, 120_000);
+    });
+
     describe("when trace's own rows are erased but the media delete fails once", () => {
       /** @scenario Deleting forever also erases the traces' stored media */
       /** @scenario The request is done only when every owner erased every chunk */
@@ -608,6 +647,62 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await media.holdsBytes(own)).toBe(false);
         expect(await media.holdsBytes(shared)).toBe(true);
         expect((await recordOf(requestId)).status).toBe("done");
+      });
+    });
+
+    describe("when staff look for the request evaluation gave up on, and retry it", () => {
+      /** @scenario Staff find a failed request and retry it */
+      it("lists it without error text or trace ID, asks evaluation again and finishes", async () => {
+        const { deleteForever, recordOf, faults, settle, failed, askedOwners } = compose();
+        const traceIds = await seeded("evaluation-stuck-staff");
+        faults.owners.evaluation = TRACE_ERASURE_CHUNK_ATTEMPTS;
+        const requestId = await deleteForever(traceIds);
+        await settle();
+        const listed = async () =>
+          (await failed.findFailedErasures({ organizationId: ORG })).filter(
+            (request) => request.requestId === requestId,
+          );
+
+        const [found] = await listed();
+        expect(found).toMatchObject({
+          retries: 0,
+          traceCount: 1,
+          projects: [
+            {
+              projectId: SUPPORT,
+              failedChunks: 1,
+              failedOwners: ["evaluation"],
+              isMarkingStopped: false,
+            },
+          ],
+        });
+        expect(JSON.stringify(found)).not.toContain("refused the delete");
+        expect(JSON.stringify(found)).not.toContain(traceIds[0]);
+        const asked = askedOwners.length;
+
+        await failed.retryFailedErasure({ organizationId: ORG, requestId, callerUserId: ANA });
+        await settle();
+
+        expect(askedOwners.slice(asked)).toEqual(["evaluation"]);
+        expect((await recordOf(requestId)).status).toBe("done");
+        expect(await listed()).toEqual([]);
+      });
+
+      /** @scenario Failed requests are listed oldest first */
+      it("lists the request filed first before the one filed later", async () => {
+        const { deleteForever, faults, settle, failed } = compose();
+        const filed: string[] = [];
+        for (const seed of ["stuck-older", "stuck-newer"]) {
+          faults.owners.evaluation = TRACE_ERASURE_CHUNK_ATTEMPTS;
+          filed.push(await deleteForever(await seeded(seed)));
+          await settle();
+        }
+
+        const listed = await failed.findFailedErasures({ organizationId: ORG });
+
+        expect(listed.map(({ requestId }) => requestId).filter((id) => filed.includes(id))).toEqual(
+          filed,
+        );
       });
     });
 
@@ -686,6 +781,28 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           "done",
         ]);
         expect(await summariesLeft(traceIds)).toBe(0);
+      });
+    });
+
+    describe("when a failed request whose traces were marked with a start date is retried", () => {
+      /** @scenario A retry keeps the date the traces start from */
+      it("marks them again with the same date", async () => {
+        const { deleteForever, faults, settle, retry, eventsOf } = compose();
+        const traceIds = await seeded("dated");
+        faults.storageErase = TRACE_ERASURE_CHUNK_ATTEMPTS;
+        const tracesFromMs = 1_700_000_000_000;
+        const requestId = await deleteForever(traceIds, { tracesFromMs });
+        await settle();
+
+        await retry(requestId);
+        await settle();
+
+        const events = await eventsOf({ organizationId: ORG, requestId });
+        const marked = events.filter((event) => event.type === "lw.trace_erasure.traces_marked");
+        expect(marked.map((event) => event.data)).toEqual([
+          expect.objectContaining({ traceIds, tracesFromMs }),
+          expect.objectContaining({ traceIds, tracesFromMs }),
+        ]);
       });
     });
 

@@ -12,10 +12,9 @@ import type {
 } from "@langwatch/evaluation-contract";
 import { codeEvaluatorConfigSchema } from "@langwatch/evaluator-contract";
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
+import type { BatchSchedule, JudgeWrite } from "@langwatch/monitor-contract/draft";
 import { useRef, useState } from "react";
 
-import type { BatchSchedule } from "../model/online-evaluation-batch.ts";
-import type { JudgeWrite } from "../model/online-evaluation-judge.ts";
 import type { OwnInputs } from "../model/online-evaluation-own-inputs.ts";
 import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { testRequestsOf } from "../model/online-evaluation-test-range.ts";

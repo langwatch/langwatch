@@ -18,7 +18,7 @@ import {
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
 import {
@@ -797,7 +797,7 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
       expect(recorded).toEqual([
         expect.objectContaining({
           model: "langwatch-judge-preview",
-          requestId: "instantevaljudge_run-1:verdict",
+          requestId: "minted-1",
           organizationId: ORGANIZATION_ID,
           projectId: PROJECT_ID,
           costNanoUsd,
@@ -810,6 +810,38 @@ describe("given a scenario verdict call on LangWatch Cloud", () => {
         inputTokens: 3 * DECISION_TOKENS,
         priceUsd: (costNanoUsd * INSTANT_EVAL_PRICING.markup) / 1e9,
       });
+    });
+  });
+
+  describe("when the decision requests answer after their time ran out", () => {
+    /** @scenario "A criterion's decision request that answers too late is still billed" */
+    it("records what each late answer cost on a row of its own", async () => {
+      let land: () => void = () => undefined;
+      const late = new Promise<void>((resolve) => (land = resolve));
+      const { service, recorded } = harness({
+        table: syntheticScenarioRouteTable({
+          backends: {
+            "decision-a": { kind: "decisions", model: "decision-model-a", timeoutMs: 20 },
+          },
+        }),
+        toolCall: () =>
+          finishTest({ criterion_0: "true", criterion_1: "true", criterion_2: "true" }),
+        beforeDecision: () => late,
+      });
+
+      const answer = await service.judge(scenarioJudgeCall());
+      const before = recorded.length;
+      land();
+
+      expect(answer).toMatchObject({ outcome: "judged" });
+      await vi.waitFor(() => expect(recorded).toHaveLength(before + 3));
+      for (const row of recorded.slice(before)) {
+        expect(row).toMatchObject({
+          model: "langwatch-judge-preview",
+          inputTokens: DECISION_TOKENS,
+          costNanoUsd: DECISION_TOKENS * 1_000,
+        });
+      }
     });
   });
 
@@ -1007,6 +1039,25 @@ describe("given a scenario turn decision call", () => {
 
       expect(answer).toEqual({ outcome: "unavailable" });
       expect(llmJudge.calls).toHaveLength(0);
+    });
+  });
+});
+
+describe("given an LLM backend that sets a retry", () => {
+  describe("when the provider refuses the shared verdict call", () => {
+    /** @scenario "The shared verdict call is sent once to a backend that sets a retry" */
+    it("does not send it to that backend again", async () => {
+      const { service, llmJudge } = harness({
+        table: syntheticScenarioRouteTable({
+          backends: { "llm-a": { kind: "openai_responses", model: "llm-model-a", retries: 1 } },
+        }),
+        probabilities: { ...SURE, criterion_0: 0.6 },
+        toolCall: () => ({ ...LLM_DOWN, isRetryable: true }),
+      });
+
+      await service.judge(scenarioJudgeCall());
+
+      expect(llmJudge.calls).toHaveLength(1);
     });
   });
 });

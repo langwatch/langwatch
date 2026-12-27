@@ -9,7 +9,7 @@ import type { MonitorSaveService } from "./monitor-save.service.ts";
 import type { MonitorService } from "./monitor.service.ts";
 
 type MonitorSpendingServiceOptions = Readonly<{
-  monitors: Pick<MonitorService, "getById">;
+  monitors: Pick<MonitorService, "getById" | "assertSwitchableOn">;
   saves: Pick<MonitorSaveService, "assertCreatable" | "assertPatchable">;
   /** Whether release_online_evaluations_editor is on for the project. */
   isEnabled: (projectId: string) => Promise<boolean>;
@@ -40,6 +40,7 @@ export class MonitorSpendingService {
     const monitor = await this.options.monitors.getById({ id, projectId });
     if (monitor.enabled) return { name: monitor.name, starts: false, dailyCapUsd: null };
     if (changes) await this.options.saves.assertPatchable({ id, projectId, changes });
+    else await this.options.monitors.assertSwitchableOn({ id, projectId });
     return {
       name: monitor.name,
       starts: true,

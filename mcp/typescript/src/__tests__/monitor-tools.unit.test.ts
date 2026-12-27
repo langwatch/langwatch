@@ -703,3 +703,238 @@ describe("platform_list_monitors", () => {
     expect(week.text).toContain("last 7 days: 60% passed (6 of 10), 10 runs, cost 0.42 USD");
   });
 });
+
+const VIP = { field: "metadata.labels", rule: "contains", value: "vip" };
+
+describe("preconditions", () => {
+  /** @scenario Agent sets the conditions a match must also meet */
+  it("counts, saves and shows them", async () => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ preconditions: [VIP] });
+
+    await call("platform_check_monitor_query", { preconditions: [VIP] });
+    const { text } = await create({ preconditions: [VIP] });
+    await call("platform_update_monitor", { id: "monitor_1", preconditions: [] });
+    const read = await call("platform_get_monitor", { id: "monitor_1" });
+
+    expect(bodyOf("POST /api/v1/monitors/estimate")).toMatchObject({ preconditions: [VIP] });
+    expect(created()).toMatchObject({ preconditions: [VIP] });
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toEqual({ preconditions: [] });
+    expect(text).toContain('- Only when: metadata.labels contains "vip"');
+    expect(read.text).toContain('- Only when: metadata.labels contains "vip"');
+  });
+
+  /** @scenario Agent sets the conditions a match must also meet */
+  it("refuses them at batch level", async () => {
+    const batch = { level: "batch", schedule: { cron: "0 9 * * 1" }, preconditions: [VIP] };
+
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ level: "batch" });
+    const change = { id: "monitor_1", preconditions: [VIP] };
+
+    for (const answer of [
+      await create(batch),
+      await call("platform_check_monitor_query", batch),
+      await call("platform_update_monitor", change),
+    ]) {
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain("Put the condition in the query");
+    }
+    expect(created()).toBeUndefined();
+    expect(bodyOf("PATCH /api/v1/monitors/monitor_1")).toBeUndefined();
+  });
+
+  /** @scenario Agent sets the conditions a match must also meet */
+  it("shows a monitor whose saved condition cannot be read", async () => {
+    answers["GET /api/v1/monitors/monitor_1"] = () => saved({ preconditions: [null] });
+
+    const { text } = await call("platform_get_monitor", { id: "monitor_1" });
+
+    expect(text).toContain("- Only when: a condition that cannot be read");
+  });
+});
+
+describe("platform_create_monitor with enabled false", () => {
+  /** @scenario Agent creates an online evaluation switched off */
+  it("saves it switched off and says how to start it", async () => {
+    const { text } = await create({ enabled: false });
+
+    expect(created()).toMatchObject({ enabled: false });
+    expect(text).toContain("- Status: disabled");
+    expect(text).toContain('platform_update_monitor with id "monitor_1" and enabled true');
+  });
+
+  /** @scenario Agent creates an online evaluation switched off */
+  it("switches it off on an older LangWatch that started it", async () => {
+    answers["POST /api/v1/monitors"] = () => saved({ enabled: true });
+    answers["POST /api/v1/monitors/monitor_1/toggle"] = () => ({ enabled: false });
+
+    const { text } = await create({ enabled: false });
+
+    expect(bodyOf("POST /api/v1/monitors/monitor_1/toggle")).toEqual({ enabled: false });
+    expect(text).toContain("- Status: disabled");
+    expect(text).toContain("it may have judged a few items");
+  });
+
+  /** @scenario Agent creates an online evaluation switched off */
+  it("keeps the id and how to stop it when switching it off fails", async () => {
+    answers["POST /api/v1/monitors"] = () => saved({ enabled: true });
+
+    const { text, isError } = await create({ enabled: false });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("(id: monitor_1)");
+    expect(text).toContain("it may be running");
+    expect(text).toContain('platform_update_monitor with id "monitor_1" and enabled false');
+  });
+});
+
+describe("the template tools", () => {
+  /** @scenario Agent turns a template on */
+  it("list the templates with the tool spans, and turn one on", async () => {
+    const template = { id: "required-tool-called", name: "Required tool called" };
+    answers["GET /api/v1/evaluators/templates"] = () => [
+      { ...template, question: "Was it called?", level: "trace", span: { kind: "tool" } },
+    ];
+    answers["GET /api/v1/monitors/template-span-names"] = () => ({
+      names: [{ name: "search_orders", count: 4 }],
+    });
+    answers["POST /api/v1/monitors/templates/apply"] = () => ({
+      created: [{ name: template.name, monitorId: "monitor_9", evaluatorId: "evaluator_9" }],
+    });
+    const picked = { templateId: template.id, span: "search_orders" };
+
+    const listed = await call("platform_list_monitor_templates", {});
+    const applied = await call("platform_apply_monitor_template", picked);
+
+    expect(listed.text).toContain("required-tool-called: Required tool called (trace, needs span)");
+    expect(listed.text).toContain("search_orders");
+    expect(bodyOf("POST /api/v1/monitors/templates/apply")).toEqual({ templates: [picked] });
+    expect(applied.text).toContain("monitor: monitor_9, evaluator: evaluator_9");
+    expect(applied.text).toContain("enabled false");
+  });
+
+  /** @scenario Agent turns a template on */
+  it("lists the templates without the tool spans, and says where to find a missing one", async () => {
+    answers["GET /api/v1/evaluators/templates"] = () => [
+      { id: "task-resolved", name: "Task resolved", question: "Was it?", level: "conversation" },
+    ];
+    answers["POST /api/v1/monitors/templates/apply"] = () => {
+      throw new LangWatchApiError("Name the span.", 422, "", {
+        code: "monitor_template_needs_span",
+      });
+    };
+
+    const listed = await call("platform_list_monitor_templates", {});
+    const applied = await call("platform_apply_monitor_template", { templateId: "tool" });
+
+    expect(listed.text).toContain("task-resolved: Task resolved (conversation)");
+    expect(listed.text).toContain("could not be read");
+    expect(applied.isError).toBe(true);
+    expect(applied.text).toContain("Send span with a tool span name");
+  });
+});
+
+describe("the evaluator version tools", () => {
+  const OLD = {
+    id: "evaluator_1",
+    name: "Tone",
+    config: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "First" } },
+    failOn: ["false"],
+    decisionAsks: { questions: [{ id: "tone", kind: "boolean", instructions: "Polite?" }] },
+    version: 1,
+    labels: [{ label: "production", version: 3 }],
+  };
+  const evaluatorId = OLD.id;
+  const RESTORE = "POST /api/v1/evaluators/evaluator_1/versions/1/restore";
+  const restore = () => call("platform_restore_evaluator_version", { evaluatorId, version: 1 });
+
+  beforeEach(() => {
+    answers["GET /api/v1/evaluators/evaluator_1"] = () => OLD;
+    answers["PUT /api/v1/evaluators/evaluator_1"] = () => ({ ...OLD, version: 4 });
+    answers[RESTORE] = () => ({
+      saved: true,
+      restoredVersion: 1,
+      evaluator: { ...OLD, version: 4 },
+    });
+  });
+
+  /** @scenario Agent works with the versions of an evaluator */
+  it("list, read, restore and label", async () => {
+    answers["GET /api/v1/evaluators/evaluator_1/versions"] = () => ({
+      data: [{ version: 3, commitMessage: null, createdAt: "2026-12-01", labels: ["production"] }],
+    });
+    answers["PUT /api/v1/evaluators/evaluator_1/labels/production"] = (body) => ({
+      label: "production",
+      ...body,
+    });
+    const moved = { evaluatorId, label: "production", version: 4 };
+
+    const listed = await call("platform_list_evaluator_versions", { evaluatorId });
+    const read = await call("platform_get_evaluator", { idOrSlug: evaluatorId, version: 1 });
+    const restored = await restore();
+    const labelled = await call("platform_set_evaluator_label", moved);
+
+    expect(listed.text).toContain("- 3 [production] no message");
+    expect(sent.some(({ path }) => path.endsWith("/evaluator_1?version=1"))).toBe(true);
+    expect(read.text).toContain("**Labels**: production → 3");
+    expect(bodyOf(RESTORE)).toEqual({});
+    expect(restored.text).toContain("saved again as version 4");
+    expect(restored.text).toContain("Labels did not move: production → 3");
+    expect(labelled.text).toContain("production now points at version 4");
+  });
+
+  /** @scenario "A client says when a restore saved nothing" */
+  it("says the evaluator already is that version", async () => {
+    answers[RESTORE] = () => ({ saved: false, restoredVersion: 1, evaluator: OLD });
+
+    const { text, isError } = await restore();
+
+    expect(isError).toBe(false);
+    expect(text).toContain("already the same as version 1, so nothing was saved");
+  });
+
+  /** @scenario "A client stops when the server restored another version" */
+  it("fails on another version, and on a LangWatch without the restore", async () => {
+    answers[RESTORE] = () => ({ saved: true, restoredVersion: 3, evaluator: OLD });
+    const other = await restore();
+    delete answers[RESTORE];
+    const missing = await restore();
+
+    expect(other.isError && missing.isError).toBe(true);
+    expect(other.text).toContain("asked for version 1, but LangWatch restored version 3");
+    expect(missing.text).toContain("cannot restore evaluator versions yet, so nothing was saved");
+  });
+
+  /** @scenario Agent gives a decision model judge extra questions */
+  it("send the extra questions and the message, and show the questions", async () => {
+    const { decisionAsks, config } = OLD;
+    const change = { decisionAsks, commitMessage: "Ask the tone" };
+
+    await call("platform_create_evaluator", { name: "Tone", config, decisionAsks });
+    await call("platform_update_evaluator", { evaluatorId, ...change });
+    const read = await call("platform_get_evaluator", { idOrSlug: evaluatorId });
+
+    expect(bodyOf("POST /api/v1/evaluators")).toMatchObject({ decisionAsks });
+    expect(bodyOf("PUT /api/v1/evaluators/evaluator_1")).toEqual(change);
+    expect(read.text).toContain("## Extra questions and reasons");
+  });
+});
+
+describe("a cost with no price", () => {
+  /** @scenario Agent checks a query before saving it */
+  it("gives the platform's reason", async () => {
+    const none = { perDay: 0, isAtLeast: false };
+    answers["POST /api/v1/monitors/estimate"] = () => ({
+      valid: true,
+      window: { days: 7 },
+      traces: none,
+      matched: none,
+      calls: none,
+      costPerDayUsd: null,
+      pricing: { basis: "unpriced", detail: "hosted_off" },
+    });
+
+    const { text } = await call("platform_check_monitor_query", { evaluatorId: "evaluator_1" });
+
+    expect(text).toContain("- Cost: unknown, hosted models are off for this organization");
+  });
+});

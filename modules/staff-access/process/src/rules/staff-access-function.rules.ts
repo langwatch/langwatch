@@ -178,7 +178,7 @@ function compareKeys(a: string, b: string): number {
   return a < b ? -1 : 1;
 }
 
-function cursorOf({ key, name }: { key: string; name: string }): string {
+export function cursorOf({ key, name }: { key: string; name: string }): string {
   return Buffer.from(JSON.stringify({ f: name, k: key })).toString("base64url");
 }
 

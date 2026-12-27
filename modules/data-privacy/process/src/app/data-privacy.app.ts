@@ -19,6 +19,8 @@ import {
   type DataPrivacySnapshot,
   isGoogleDlpDisabled,
   type PiiCallInput,
+  type PiiCheckTerms,
+  type PiiCheckTermsWrite,
   type PiiModelScope,
   type PiiModelKeptFree,
   type PiiModelKeptFreeWrite,
@@ -72,7 +74,9 @@ import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.s
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
+import { PiiCheckNoticesService } from "../services/pii-check-notices.service.ts";
 import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
+import { PiiCheckTermsService } from "../services/pii-check-terms.service.ts";
 import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
 import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
@@ -201,6 +205,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #ruleWrites: DataPrivacyRuleWriteService;
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
+  #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
   #googleCredentials: GoogleCredentialsUse;
@@ -217,6 +222,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     ruleWrites: DataPrivacyRuleWriteService;
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
+    checkTerms: PiiCheckTermsService;
     gatewayCalls: PiiGatewayCallService;
     piiModel: PiiRedactionModelService;
     googleCredentials: GoogleCredentialsUse;
@@ -232,6 +238,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
     this.#ruleWrites = services.ruleWrites;
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
+    this.#checkTerms = services.checkTerms;
     this.#gatewayCalls = services.gatewayCalls;
     this.#piiModel = services.piiModel;
     this.#googleCredentials = services.googleCredentials;
@@ -327,6 +334,28 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const acceptance = PiiRedactionModelAcceptanceService.create({
       organizations: dependencies.organizations,
     });
+    const checkTerms = PiiCheckTermsService.create({
+      organizations: dependencies.organizations,
+      repository: repositories.financing,
+      usage: repositories.outcomes,
+      scopes: projectScopes,
+      permissions,
+      entitlements: dependencies.entitlements,
+      billing: dependencies.billing,
+      notices: PiiCheckNoticesService.create({
+        repository: repositories.financing,
+        billing: dependencies.billing,
+        recordNoticed: async (fact) => {
+          if (!spendBinding.commands) {
+            throw new PiiRedactionSpendNotConnectedError(
+              "the PII redaction spend pipeline is not connected",
+            );
+          }
+          await spendBinding.commands.recordChecksMaximumNoticed.send(fact);
+        },
+      }),
+      selfHosted: !config.isSaas,
+    });
     // One state read a minute per organization, shared by traces and the checks' payer.
     const financing = PiiModelFinancingService.create({
       repository: repositories.financing,
@@ -334,6 +363,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       featureFlags: dependencies.featureFlags,
       billing: dependencies.billing,
       acceptance,
+      checkTerms,
       permissions,
       rules: privacy,
       entitlements: dependencies.entitlements,
@@ -345,6 +375,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
       financing,
       acceptance,
       billing: dependencies.billing,
+      terms: checkTerms,
     });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
@@ -424,6 +455,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         dataPrivacy: privacy,
         nativePolicyEnforced: config.enforcement !== "off",
       }),
+      checkTerms,
       gatewayCalls: PiiGatewayCallService.create({
         model: piiModelCalls,
         acceptance,
@@ -542,6 +574,25 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree> {
     return this.#financing.setKeptFree(input);
+  }
+
+  setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
+    return this.#checkTerms.set(input);
+  }
+
+  acceptPiiChecksPrice(input: {
+    projectId: string;
+    userId: string | null;
+  }): Promise<PiiCheckTerms> {
+    return this.#checkTerms.accept(input);
+  }
+
+  getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms> {
+    return this.#checkTerms.describe(input);
+  }
+
+  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean> {
+    return this.#checkTerms.isLeftOn(input);
   }
 
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot> {

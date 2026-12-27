@@ -25,6 +25,12 @@ import {
 declare const performance: { now(): number };
 
 export const DEFAULT_CLICKHOUSE_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * A count's time limit, under the request timeout: a slow count then fails as ClickHouse's own
+ * time limit error, and only a server that does not answer is refused as unavailable. Sent with
+ * `retryOnTimeout: false`, as another try would run just as long.
+ */
+export const COUNT_SETTINGS = { max_execution_time: 25 } as const;
 export const DEFAULT_CLICKHOUSE_IDLE_SOCKET_TTL_MS = 1_500;
 export const DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT = 8;
 export const DEFAULT_MIN_STATEMENT_QUEUE_DEPTH = 64;

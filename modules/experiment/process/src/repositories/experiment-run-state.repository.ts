@@ -18,10 +18,10 @@ export abstract class ExperimentRunStateRepository<
     context: ProjectionStoreWriteContext,
   ): Promise<void>;
 
-  /** Deletes the run's row and waits for it; its items stay (ADR-217 §12). */
+  /** Deletes the run's row once per erasure and waits for it; its items stay (ADR-217 §12). */
   abstract deleteProjection(
     aggregateId: string,
-    context: ProjectionStoreWriteContext,
+    context: ProjectionStoreWriteContext & { erasureId: string },
   ): Promise<void>;
 
   abstract storeProjectionBatch?(

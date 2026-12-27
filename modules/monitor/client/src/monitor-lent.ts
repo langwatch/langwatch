@@ -1,6 +1,6 @@
 /**
- * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1).
- * Automation lends the follow-up actions block and the delete prompt's note.
+ * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1), and
+ * the PII price question monitor lends. Automation lends the follow-up actions and the notes.
  */
 import { uiTokens } from "@langwatch/module";
 
@@ -35,6 +35,20 @@ export const OnlineEvaluationFollowUpActionsToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
 
+/** The yes to the price as a save carries it; empty where PII detection has no price. */
+export type PiiPriceAnswer = { confirmsPiiPrice?: true };
+
+/** The price of PII detection, asked before a peer's form saves one that is on. */
+export type PiiPriceQuestionProps = {
+  projectId: string;
+  /** Called at once where there is no price to agree to. */
+  onConfirm: (answer: PiiPriceAnswer) => void;
+  onClose: () => void;
+};
+
+export const PiiPriceQuestionToken =
+  uiTokens("monitor").component<PiiPriceQuestionProps>("piiPriceQuestion");
+
 /** The evaluator page: How to judge beside Test it, with its own header and Save. */
 export type EvaluatorEditorPageProps = {
   projectId: string;
@@ -55,6 +69,23 @@ export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: st
 export const OnlineEvaluationDeleteNoteToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
+
+/** The form a person corrects one evaluation result with, lent to the trace drawer (ADR-283). */
+export type EvaluationCorrectionFormProps = {
+  projectId: string;
+  evaluationId: string;
+  /** Whether the person may change the judge (`evaluations:update`), and so teach it. */
+  canTeach: boolean;
+  onClose: () => void;
+  /** The correction is kept; its example may still be on its way. */
+  onCorrected: () => void;
+  /** Everything asked for is kept, said in words. */
+  onSaved: (words: string) => void;
+};
+
+export const EvaluationCorrectionFormToken = uiTokens(
+  "monitor",
+).component<EvaluationCorrectionFormProps>("evaluationCorrectionForm");
 
 /** A line in the replicate prompt, drawn once another project is picked, saying what stays. */
 export type OnlineEvaluationReplicateNoteProps = { projectId: string; monitorId: string };

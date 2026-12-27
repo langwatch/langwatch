@@ -34,6 +34,16 @@ export interface MonitorQueryFields {
   dailyCapUsd?: number | null;
 }
 
+/** One "Only when" condition: `field` is a trace field such as `input` or `metadata.labels`. */
+export interface MonitorPrecondition {
+  field: string;
+  rule: "contains" | "not_contains" | "matches_regex" | "is";
+  value: string;
+  /** Which key of the field is read, such as `plan` of `metadata.value`. */
+  key?: string;
+  subkey?: string;
+}
+
 /** One reason a query cannot be saved or counted. */
 export interface MonitorQueryIssue {
   field: string;
@@ -86,6 +96,8 @@ export interface EstimateMonitorBody {
   query: string;
   sample?: number;
   engine: MonitorEstimateEngine;
+  /** The "Only when" conditions the matches must also meet. */
+  preconditions?: MonitorPrecondition[];
 }
 
 interface MonitorDailyFigure {
@@ -107,6 +119,8 @@ export type MonitorEstimate =
       calls: MonitorDailyFigure;
       costPerCallUsd: number | null;
       costPerDayUsd: number | null;
+      /** How the cost was priced; absent from an older LangWatch. */
+      pricing?: { basis: string; detail?: string };
       countedAt: string;
       isCached: boolean;
     }
@@ -237,7 +251,7 @@ export interface MonitorResponse extends MonitorQueryFields {
   sample: number;
   level: string;
   evaluatorId: string | null;
-  preconditions: unknown[];
+  preconditions: MonitorPrecondition[];
   parameters: Record<string, unknown>;
   mappings: Record<string, unknown>;
   threadIdleTimeout: number | null;
@@ -250,12 +264,14 @@ export interface MonitorResponse extends MonitorQueryFields {
 export interface CreateMonitorBody extends MonitorQueryFields {
   name: string;
   checkType: string;
+  /** False saves it switched off; an older LangWatch ignores it. */
+  enabled?: boolean;
   executionMode?: string;
   sample?: number;
   level?: string;
   evaluatorId?: string;
   evaluatorLabel?: string | null;
-  preconditions?: unknown[];
+  preconditions?: MonitorPrecondition[];
   parameters?: Record<string, unknown>;
   mappings?: Record<string, unknown>;
 }
@@ -269,9 +285,25 @@ export interface UpdateMonitorBody extends MonitorQueryFields {
   enabled?: boolean;
   executionMode?: string;
   sample?: number;
-  preconditions?: unknown[];
+  preconditions?: MonitorPrecondition[];
   parameters?: Record<string, unknown>;
   mappings?: Record<string, unknown>;
+}
+
+/** A tool span seen in the last 7 days, which a template judging one tool can be pointed at. */
+export interface MonitorTemplateSpanName {
+  name: string;
+  count: number;
+}
+
+export interface ApplyMonitorTemplatesBody {
+  templates: { templateId: string; span?: string }[];
+  /** The models the judges run on; the project's defaults when left out. */
+  models?: { llmJudge?: string; decision?: string };
+}
+
+export interface AppliedMonitorTemplates {
+  created: { templateId: string; monitorId: string; evaluatorId: string; name: string }[];
 }
 
 export interface MonitorDeleteResponse {
@@ -430,6 +462,21 @@ export class MonitorsApiService {
     outcomeMonitorId?: string;
   }): Promise<MonitorTopics> {
     return this.request<MonitorTopics>(monitorPath({ id, read: "topics", params }));
+  }
+
+  /** The tool spans of the last 7 days, most frequent first. */
+  async listTemplateSpanNames(): Promise<{ names: MonitorTemplateSpanName[] }> {
+    return this.request<{ names: MonitorTemplateSpanName[] }>(
+      "/api/v1/monitors/template-span-names",
+    );
+  }
+
+  /** Creates an evaluator and a running monitor for each template named. */
+  async applyTemplates(body: ApplyMonitorTemplatesBody): Promise<AppliedMonitorTemplates> {
+    return this.request<AppliedMonitorTemplates>("/api/v1/monitors/templates/apply", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
   }
 
   async create(body: CreateMonitorBody): Promise<MonitorResponse> {

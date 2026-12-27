@@ -22,7 +22,10 @@ export type OffloadedInputObject = Readonly<{ key: string; sha256: string }>;
 export interface TraceRunsErasure {
   tenantId: string;
   traceIds: readonly string[];
-  /** Runs known to be of these traces, erased even when no read finds them yet. */
+  /**
+   * Runs of these traces stored just now, erased even when no read finds them yet. Their deletes
+   * are sent whatever was sent before, and not waited for: the traces' runs are hidden already.
+   */
   evaluationIds?: readonly string[] | undefined;
 }
 

@@ -201,6 +201,11 @@ export interface BillingApi {
    */
   noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
   /**
+   * An organization's PII checks near their monthly maximum, or paused at it: tells operators on
+   * the plan-limit Slack channel. False when nothing was sent; a failed send never throws.
+   */
+  noticePiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean>;
+  /**
    * Whether the organization's PII model use could be charged now: usable credits where they are
    * released, or a bill that carries the PII price. Read strictly: anything unread is `unknown`.
    */
@@ -231,6 +236,21 @@ export type PiiFinancingCapNotice = Readonly<{
   month: string;
   spentNanoUsd: number;
   capNanoUsd: number;
+}>;
+
+/** What an organization's PII checks used in a UTC month at list price, and their maximum. */
+export type PiiChecksMaximumNotice = Readonly<{
+  organizationId: string;
+  /** `warning`: at 80 percent, checks still run. `maximum`: they paused. */
+  alert: "warning" | "maximum";
+  /** When, to the minute in UTC, as `2026-12-25T16:30Z`. */
+  at: string;
+  /** The UTC month, as `2026-12`. */
+  month: string;
+  usedNanoUsd: number;
+  maximumNanoUsd: number;
+  /** Whether a guardrail ran this month: its texts pass unchecked while paused. */
+  guardrails: boolean;
 }>;
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

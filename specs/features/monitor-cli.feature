@@ -97,7 +97,7 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: Check a query that matches less than once a day
     When I check a query that matched three traces in seven days, with a model that has no price
     Then I see the count over the seven days, not a rate of zero a day
-    And the cost is said to be unknown, without a reason the answer does not give
+    And the cost is said to be unknown, with a reason only when the answer gives one
 
   @unit
   Scenario: Check a query on a project counted over one day
@@ -143,6 +143,34 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: Check the default query
     When I run "langwatch monitor check-query --level conversation" without a query
     Then the default query of that level is printed and checked
+
+  @unit
+  Scenario: Set the conditions a match must also meet
+    When I run "langwatch monitor check-query", "create" or "update" with --only-when and a JSON list of conditions
+    Then the check counts with them, and the create and the update save them
+    And "langwatch monitor get" shows them in words, and --only-when none removes them
+    And a value that is not such a list, or a condition at level batch, is refused before any request
+    And an update that only sends conditions to a saved batch is refused, and saves nothing
+    And a saved condition that cannot be read does not stop "langwatch monitor get"
+
+  @unit
+  Scenario: Create a monitor switched off
+    When I run "langwatch monitor create" with --disabled
+    Then it is saved switched off, and I see the command that starts it
+    And an older LangWatch that starts it anyway is asked to switch it off, and I read that it ran
+    And when that fails the error keeps the id, says it may be running and has the command to stop it
+
+  @unit
+  Scenario: List the templates
+    When I run "langwatch monitor templates"
+    Then I see each template's id, what it asks and whether it needs a span, and the project's tool spans
+    And when the tool spans cannot be read I still see the templates, and that the spans are missing
+
+  @unit
+  Scenario: Turn a template on
+    When I run "langwatch monitor apply-template" with an id and --span
+    Then I see the ids of the monitor and the evaluator, and the command that switches it off
+    And a template that needs a span and got none is refused by the platform's own error, with the flag to pass
 
   @unit
   Scenario: Check a query with a mistake

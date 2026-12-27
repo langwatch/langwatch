@@ -46,6 +46,13 @@ Feature: A completion is answered in the caller's JSON schema
     Then the answer is refused as "llm_unavailable" and nothing is recorded
 
   @unit
+  Scenario: A completion whose model timed out says it may still be charged
+    Given an LLM that did not answer in time and may report its usage later
+    When a schema that does not fit is asked on Evals
+    Then the answer is refused as "llm_unavailable", marked as one that may still be charged
+    And a model that refused the call leaves no such mark
+
+  @unit
   Scenario: A fitted call the judge skipped without charging is not answered, and charges nothing
     Given a schema that fits and a decision backend that fails
     When the completion is asked on Evals
@@ -105,7 +112,7 @@ Feature: A completion is answered in the caller's JSON schema
     Given a paid call with a request key
     When a schema that does not fit is answered on Judge
     Then one priced fact is recorded under "langwatch/judge-preview", billed as a model call
-    And the same request key sent twice records under the same spend id
+    And the same request key sent twice, charged twice by the provider, is two spend rows
 
   @unit
   Scenario: A capped organization's LLM completion holds its worst case before it sends

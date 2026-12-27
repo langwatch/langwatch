@@ -50,6 +50,8 @@ function unusedRepository(): EvaluatorRepository {
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
     countByModel: notUsedHere,
+    findModelUses: notUsedHere,
+    findPromptConditions: notUsedHere,
     findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
@@ -140,6 +142,31 @@ describe("EvaluatorCodeService execute", () => {
       });
 
       expect(waits).toEqual([timeoutMs]);
+    });
+  });
+
+  describe("when the run comes from the queue", () => {
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it.each([
+      [{ waitForPendingGrant: false }, true],
+      [{}, undefined],
+    ])("starts a run asked with %j as background: %s", async (options, isBackground) => {
+      const asked: (boolean | undefined)[] = [];
+      const service = buildService({
+        execute: async (call) => {
+          asked.push(call.isBackground);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        ...options,
+      });
+
+      expect(asked).toEqual([isBackground]);
     });
   });
 

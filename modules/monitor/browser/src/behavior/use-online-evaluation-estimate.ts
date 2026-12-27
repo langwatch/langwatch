@@ -7,8 +7,8 @@ import {
  * evaluations.estimateOnlineEvaluationCost once the statement parses and typing pauses (ADR-243).
  */
 import type { MonitorQueryLevel } from "@langwatch/monitor-contract";
+import type { EstimatedEngine } from "@langwatch/monitor-contract/draft";
 
-import type { EstimatedEngine } from "../model/online-evaluation-judge.ts";
 import type { CheckedCondition } from "../model/online-evaluation-preconditions.ts";
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";

@@ -7,6 +7,7 @@
 
 import {
   INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
+  type InstantEvalClassification,
   type InstantEvalJudgeCostCeiling,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
@@ -22,6 +23,7 @@ import type {
 } from "../channels/instant-eval-llm-judge.channel.ts";
 import {
   instantEvalJudgeCallCostOf,
+  instantEvalJudgeLateSpendOf,
   instantEvalJudgeLlmCallWorstCaseNanoUsd,
 } from "../rules/instant-eval-judge-route-cost.rules.ts";
 import { instantEvalJudgeLlmCallPermitOf } from "../rules/instant-eval-judge-route.rules.ts";
@@ -52,6 +54,7 @@ type ScenarioLlmVerdictInput = Readonly<{
   costCeiling?: InstantEvalJudgeCostCeiling | undefined;
   table: InstantEvalJudgeRouteTable;
   pricing: InstantEvalJudgeRoutePricing;
+  onLateSpend: NonNullable<InstantEvalClassification["onLateSpend"]>;
 }>;
 
 export class InstantEvalScenarioLlmVerdictService {
@@ -121,7 +124,7 @@ export class InstantEvalScenarioLlmVerdictService {
     // Unchanged when it lists no criteria or has its own field of that name, never a sureness.
     const isSurenessAsked = tools !== own.tools;
     if (tools.length === 0) return { outcome: "failed", reason: "classifier_failed" };
-    const { costCeiling, table, pricing } = this.input;
+    const { costCeiling, table, pricing, onLateSpend } = this.input;
     const heldNanoUsd = costCeiling
       ? instantEvalJudgeLlmCallWorstCaseNanoUsd({ backend, table, pricing, system, user, tools })
       : 0;
@@ -132,21 +135,29 @@ export class InstantEvalScenarioLlmVerdictService {
     try {
       await limiter.acquire(instantEvalJudgeLlmCallPermitOf({ projectId, system, user }), signal);
       const answer = await llmJudge.call(
-        { ...call, system, user, tools, forcedTool: INSTANT_EVAL_SCENARIO_VERDICT_TOOL },
+        {
+          ...call,
+          system,
+          user,
+          tools,
+          forcedTool: INSTANT_EVAL_SCENARIO_VERDICT_TOOL,
+          onLateUsage: (usage) =>
+            onLateSpend(instantEvalJudgeLateSpendOf({ backend, ...usage, pricing })),
+          // Out, its charge is unknown until it answers, so a stop keeps the whole hold.
+          onSent: () => {
+            costNanoUsd = heldNanoUsd;
+          },
+        },
         ...(signal ? [signal] : []),
       );
       const { inputTokens, outputTokens } = answer;
       paid({ inputTokens, outputTokens });
       const cost = instantEvalJudgeCallCostOf({ backend, pricing, inputTokens, outputTokens });
-      costNanoUsd = cost.outcome === "priced" ? cost.costNanoUsd : heldNanoUsd;
+      const isUsageUnread = answer.outcome === "skipped" && answer.isUsageUnread === true;
+      costNanoUsd = cost.outcome === "priced" && !isUsageUnread ? cost.costNanoUsd : heldNanoUsd;
       if (answer.outcome !== "answered") return { outcome: "failed", reason: answer.reason };
-      const reading = findInstantEvalScenarioVerdictReading(answer.input);
-      if (!reading) return { outcome: "failed", reason: "classifier_failed" };
       const key = sendKeyOf({ backend, asksSureness });
-      this.answered.add(key);
-      if (reading.reasoning) this.reasonings.set(key, reading.reasoning);
-      const statedPercents = isSurenessAsked ? reading.statedPercents : new Map<string, number>();
-      return { outcome: "read", ...reading, statedPercents };
+      return this.readingOf({ key, input: answer.input, isSurenessAsked });
     } catch (error) {
       if (signal?.aborted) throw error;
       this.input.logger.error(
@@ -157,6 +168,24 @@ export class InstantEvalScenarioLlmVerdictService {
     } finally {
       costCeiling?.settle({ heldNanoUsd, costNanoUsd });
     }
+  }
+
+  /** What an answer says of the criteria, and its explanation kept under the send that asked. */
+  private readingOf({
+    key,
+    input,
+    isSurenessAsked,
+  }: {
+    key: string;
+    input: unknown;
+    isSurenessAsked: boolean;
+  }): ScenarioLlmVerdict {
+    const reading = findInstantEvalScenarioVerdictReading(input);
+    if (!reading) return { outcome: "failed", reason: "classifier_failed" };
+    this.answered.add(key);
+    if (reading.reasoning) this.reasonings.set(key, reading.reasoning);
+    const statedPercents = isSurenessAsked ? reading.statedPercents : new Map<string, number>();
+    return { outcome: "read", ...reading, statedPercents };
   }
 }
 
