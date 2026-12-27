@@ -663,8 +663,8 @@ function useParameterRowActions({
 
   const setParameterRowsMode = useCallback(
     (wanted: boolean) => {
+      // The rows stay read off the line until one is edited, so they follow the agent too.
       if (wanted) {
-        setParameterRows(rows);
         setRowsRequested(true);
         return;
       }

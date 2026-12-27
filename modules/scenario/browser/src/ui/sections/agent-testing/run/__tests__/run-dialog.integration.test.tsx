@@ -1670,6 +1670,39 @@ describe("<RunDialog/>", () => {
     });
 
     /** @scenario "Switching agents never changes a typed line" */
+    it("keeps a name removed in a comparison row after the comparison closes", async () => {
+      const user = userEvent.setup();
+      mockScenariosGetAll.mockReturnValue(
+        casesDeclaring([{ name: "city", defaultValue: "Amsterdam" }]),
+      );
+      mockAgentsGetAll.mockReturnValue({ data: [WORLD_AGENT, TONE_AGENT] });
+      renderDialog(suiteSubject({ initialTarget: { type: "http", id: WORLD_AGENT.id } }));
+      await user.click(screen.getByTestId("customize-chip-params"));
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue(
+        "city=Amsterdam, world=calm",
+      );
+      await user.click(screen.getByTestId("customize-chip-compare"));
+      const row = screen.getByTestId("run-dialog-compare-parameters-0");
+      await user.clear(row);
+      await user.type(row, "city=Amsterdam");
+
+      await user.click(screen.getByRole("button", { name: "Remove the comparison" }));
+
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("city=Amsterdam");
+    });
+
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("lets unedited rows follow the agent too", async () => {
+      const { user } = await openOnWorldAgent();
+      await user.click(screen.getByTestId("run-dialog-secret-parameters"));
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(screen.getByTestId("run-dialog-parameter-name-0")).toHaveValue("tone");
+      expect(screen.getByTestId("run-dialog-parameter-value-0")).toHaveValue("formal");
+    });
+
+    /** @scenario "Switching agents never changes a typed line" */
     it("keeps a typed line as it was typed", async () => {
       const { user, line } = await openOnWorldAgent();
       await user.clear(line);
