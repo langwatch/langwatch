@@ -13,7 +13,6 @@ This repo publishes nine independently versioned components:
 | `python-sdk`                              | `sdks/python`                  | `sdks/python/.release-please-shim`                  |
 | `sdk-go`                                  | `sdks/go`                      | `sdks/go/.release-please-shim`                      |
 | `mcp-server`                              | `mcp/typescript`               | `mcp/typescript/.release-please-shim`               |
-| `langevals`                               | `services/langevals`           | `services/langevals/.release-please-shim`           |
 | `clickhouse-serverless`                   | `charts/clickhouse-serverless` | `charts/clickhouse-serverless/.release-please-shim` |
 | `skills`                                  | `skills`                       | `skills/.release-please-shim`                       |
 | `agent-plugin`                            | `plugins/langwatch`            | `plugins/langwatch/.release-please-shim`            |

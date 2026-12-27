@@ -51,13 +51,6 @@ build backend, release-please component, publish workflow and PyPI identity.
 shared lock. `uv build` needs `--out-dir dist` in workflows, because a
 workspace build otherwise lands in the root `dist/`.
 
-**`services/langevals` stays out deliberately.** A uv workspace resolves every
-member into one lockfile, and the evaluator packages are a dependency zoo
-(ragas, presidio and friends) with a prerelease cadence of their own;
-forcing them into the SDK's resolution would let an evaluator pin veto an SDK
-upgrade and vice versa. It is already its own multi-package workspace and
-keeps its own lock. Revisit if its dependency surface ever shrinks.
-
 The shared lock resolves against the intersection of the members'
 `requires-python`. That put ksuid-python's floor at 3.10 (from the SDK's
 `>=3.10,<3.14`); since Python 3.9 reached end of life in October 2025 and no

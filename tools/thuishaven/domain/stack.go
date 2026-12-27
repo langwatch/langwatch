@@ -229,7 +229,6 @@ var PerWorktreeServices = []struct{ Name, Role string }{
 	{DesignSystemService, "Design system — Storybook"},
 	{MailRoomService, "Mail studio — transactional message preview"},
 	{DocsService, "Docs site — built and mounted at app/docs"},
-	{LangevalsService, "Evaluators (Python)"},
 }
 
 // PerWorktreeIndex is name's position in PerWorktreeServices (its port's index

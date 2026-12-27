@@ -37,7 +37,7 @@
 224 cases: the ones in langevals' own tests, and more at the edges. langevals' answers are recorded in `exact-check-verdicts.json` (95) and `context-check-verdicts.json` (129), in `modules/evaluator/contract/src/__tests__/fixtures/`. Status, score, verdict and details are the same in all of them.
 
 - A test in the contract writes each program and runs the ones that need only Python against the record.
-- A test in `services/langevals` runs the real evaluators against the record, and the programs that need a library.
+- A test beside the sandbox (`services/nlpgo`) runs the programs that need a library, on the versions the sandbox pins.
 - A test in the evaluator module judges about 70 texts against each other with every exact match setting, and plain rules on texts with quotes, line breaks and accents, in TypeScript and with the Python program. It fails on any difference.
 
 While this was built, the two were also compared on the record and on generated texts. All 42 recorded exact match cases, and the 13 of the 22 basic ones that are answered in our process, gave langevals' answer. 240,000 generated exact match pairs and 120,000 generated basic checks gave no difference. About 2% of those pairs and 22% of those basic checks, which had many patterns, were left to the sandbox.

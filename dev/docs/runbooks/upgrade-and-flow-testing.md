@@ -443,7 +443,7 @@ to run each flow. It does not copy the rows.
 | Steps              | `haven sim telemetry send --preset llm-trace --seed 7 --batches 200`, then trigger a clustering run by hand                                                |
 | Assert             | run history shows a finished run; traces carry topic and subtopic names (`analytics-topics-page`)                                                          |
 | Failure signatures | warn-and-skip when `LANGEVALS_ENDPOINT` is unset; outbox retries (3 attempts, 12 min deadline)                                                             |
-| Bind to            | `modules/topic/specs/topic-manual-trigger.feature`, `run-history.feature`, `trace-assignment.feature`, `specs/nlp-go/topic-clustering.feature`             |
+| Bind to            | `modules/topic/specs/topic-manual-trigger.feature`, `run-history.feature`, `trace-assignment.feature`                                                      |
 
 ---
 

@@ -187,6 +187,30 @@ func TestReadSelectionMigratesTheOldDeveloperToolNames(t *testing.T) {
 	})
 }
 
+// A file naming a service haven does not run keeps every other choice in it,
+// and the next write leaves the unknown key out.
+func TestReadSelectionIgnoresAServiceItDoesNotKnow(t *testing.T) {
+	s, dir := New(t.TempDir()), t.TempDir()
+	writeSelectionJSON(t, dir, `{"mode":"saas","services":{"nlp":false,"langy":true,"langevals":true}}`)
+
+	want := domain.DefaultSelection()
+	want.Mode, want.NLP, want.Langy = "saas", false, true
+	got, ok := s.ReadSelection(dir)
+	if !ok || got != want {
+		t.Fatalf("read %+v, %v; want %+v", got, ok, want)
+	}
+	if err := s.WriteSelection(dir, got); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(selectionPath(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(written), "langevals") {
+		t.Errorf("the re-saved file still names langevals:\n%s", written)
+	}
+}
+
 // The read side keeps defaults for what a file does not state; the write side
 // must never lean on that, or a service haven itself turned off would come back
 // on the next read.

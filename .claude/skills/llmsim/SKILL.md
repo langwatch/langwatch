@@ -72,7 +72,7 @@ GET|PUT /_sim/api/settings      {"forcedError": 0|4xx|5xx, "seed": ""|"random"|"
   recorded request; larger bodies keep a size and a head).
 - A load run should hit the loopback port. By default the sim shares the `go` lane (one process) with the gateway, so a load run on it is gateway load too; `LANGWATCH_DEV_ONE_PROCESS=0` splits them (see `sims`).
 - SDK experiment runs on llmsim: `dev/scripts/dogfood/experiments/run.sh log_steps` (a small GEPA run, steps via
-  `/api/dspy/log_steps`) or `run.sh compare` (SDK comparison; the judge needs langevals). Each prints the experiment URL.
+  `/api/dspy/log_steps`) or `run.sh compare` (SDK comparison). Each prints the experiment URL.
 
 ## From a terminal or agent
 

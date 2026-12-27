@@ -207,9 +207,6 @@ export const reads = {
   ],
   "@langwatch/instant-eval-process": ["docs/pricing.mdx"],
   "@langwatch/langyworker": ["skills/guided-onboarding/SKILL.mdx"],
-  "@langwatch/experiment-browser": [
-    "services/langevals/evaluators/langevals/langevals_langevals/select_best_compare.py",
-  ],
   "@langwatch/enterprise-governance-process": ["enterprise/modules/governance/browser/src/**/*"],
   // The whole-tree policies read every source area and the root configuration they police.
   "@langwatch/architecture-enforcer": [

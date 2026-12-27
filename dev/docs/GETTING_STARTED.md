@@ -19,8 +19,7 @@ langwatch/
 │   └── server/     the `npx @langwatch/server` CLI
 ├── services/
 │   ├── aigateway/  Go, virtual-key traffic to providers   :5563
-│   ├── nlpgo/      Go, optimisation studio + evaluators   :5561
-│   └── langevals/  Python evaluators
+│   └── nlpgo/      Go, optimisation studio + evaluators   :5561
 ├── packages/
 │   ├── features/<name>/{contract,server,web}   one feature each
 │   └── ...         shared workspace packages
