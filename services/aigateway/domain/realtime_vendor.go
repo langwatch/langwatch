@@ -71,7 +71,7 @@ func RealtimeCatalogModel(cred Credential, model string) string {
 	if model == "" {
 		return ""
 	}
-	provider := ProviderOpenAI
+	var provider ProviderID
 	switch cred.ProviderID {
 	case ProviderAzure:
 		provider = ProviderAzure
@@ -79,6 +79,8 @@ func RealtimeCatalogModel(cred Credential, model string) string {
 		model = azureDeployedModel(cred, model)
 	case ProviderGemini:
 		provider = ProviderGemini
+	default:
+		provider = ProviderOpenAI
 	}
 	prefix := string(provider) + "/"
 	if strings.HasPrefix(model, prefix) {
