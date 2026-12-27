@@ -1,6 +1,7 @@
 import {
   type EvaluatorUnavailability,
   evaluatorUnavailabilitySchema,
+  PII_CHECKS_MAXIMUM_MAIL,
 } from "@langwatch/evaluation-contract";
 /**
  * What the PII body reads besides the draft: whether the PII model runs for this project (from the
@@ -12,10 +13,15 @@ import type { PiiRedactionLevel } from "@langwatch/monitor-contract/draft";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { monitorApi } from "./monitor-api.ts";
-import { usePiiCheckTerms } from "./use-pii-check-terms.ts";
 
 /** Where the Data privacy settings live, where the Turn on redaction action lands. */
 export const DATA_PRIVACY_SETTINGS_PATH = "/settings/data-privacy";
+
+/**
+ * What stops the model without stopping a member from choosing it: a price still to accept, which
+ * Save asks, and the monthly maximum, after which checks start again by themselves.
+ */
+const STILL_CHOSEN = [DATA_PRIVACY_SETTINGS_PATH, PII_CHECKS_MAXIMUM_MAIL];
 
 export type PiiModelAccess =
   | Readonly<{ status: "loading" }>
@@ -35,18 +41,12 @@ export function usePiiModelAccess({
   const read = evaluatorUnavailabilitySchema.safeParse(
     catalogue.data?.[PII_DETECTION_EVALUATOR]?.unavailable,
   );
-  // A price still to accept keeps the model from running and not from being chosen: Save asks it.
-  const isUnavailable = read.success && read.data.link?.href !== DATA_PRIVACY_SETTINGS_PATH;
-  const terms = usePiiCheckTerms({ projectId, enabled: enabled && isUnavailable });
   if (!catalogue.data) {
     if (!catalogue.isError) return { status: "loading" };
     return { status: "error", retry: () => void catalogue.refetch() };
   }
-  if (!isUnavailable) return { status: "ready", unavailable: undefined };
-  if (terms.status === "loading") return { status: "loading" };
-  // So does the monthly maximum: checks start again by themselves, and stay editable until then.
-  const isPaused = terms.status === "ready" && terms.terms.pausedUntil !== null;
-  return { status: "ready", unavailable: isPaused ? undefined : read.data };
+  const isChosen = !read.success || STILL_CHOSEN.includes(read.data.link?.href ?? "");
+  return { status: "ready", unavailable: isChosen ? undefined : read.data };
 }
 
 /** Why the PII model cannot run for this project; undefined while unknown or when it can. */

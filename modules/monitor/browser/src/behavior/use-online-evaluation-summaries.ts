@@ -3,7 +3,6 @@
 import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import { toEpochMs } from "@langwatch/time";
 
-import { useMonitorHost } from "../model/monitor-host.ts";
 import type { OnlineEvaluationSummaryRow } from "../model/online-evaluation-results-words.ts";
 import { piiStatusOf } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
@@ -42,7 +41,6 @@ export function useOnlineEvaluationSummaries({
   enabled: boolean;
   monitors: readonly ListedMonitor[] | undefined;
 }) {
-  const isPriced = useMonitorHost().isPiiPriced();
   const terms = usePiiStatusTerms({ projectId, monitors: enabled ? monitors : undefined });
   const summaries = monitorApi.evaluations.listOnlineEvaluationSummaries.useQuery(
     { projectId: projectId ?? "", timeZone },
@@ -62,7 +60,7 @@ export function useOnlineEvaluationSummaries({
     autoPausedReason: monitor.enabled ? null : (monitor.autoPausedReason ?? null),
     autoPausedCause: monitor.enabled ? null : (monitor.autoPausedCause ?? null),
     executionMode: monitor.executionMode,
-    piiStatus: piiStatusOf({ ...monitor, isPriced, terms }),
+    piiStatus: piiStatusOf({ ...monitor, terms }),
     createdByName: monitor.createdBy?.name ?? null,
     createdAt: monitor.createdAt ? toEpochMs(monitor.createdAt) : null,
     evaluator: monitor.evaluator,

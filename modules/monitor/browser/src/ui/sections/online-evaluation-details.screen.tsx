@@ -582,7 +582,7 @@ function PiiStatusLine({
   onConfirm,
 }: {
   monitor:
-    | (Omit<Parameters<typeof piiStatusOf>[0], "isPriced" | "terms"> & { id: string; name: string })
+    | (Omit<Parameters<typeof piiStatusOf>[0], "terms"> & { id: string; name: string })
     | undefined;
   projectId: string | undefined;
   canManage: boolean;
@@ -590,8 +590,7 @@ function PiiStatusLine({
 }) {
   const host = useMonitorHost();
   const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
-  const isPriced = host.isPiiPriced();
-  const status = monitor ? piiStatusOf({ ...monitor, isPriced, terms }) : null;
+  const status = monitor ? piiStatusOf({ ...monitor, terms }) : null;
   if (!monitor || !status) return null;
   if (status === "off_guardrail") {
     return (

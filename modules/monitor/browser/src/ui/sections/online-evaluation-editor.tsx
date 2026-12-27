@@ -29,6 +29,7 @@ import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
 import { useEvaluatorsLeft, type EvaluatorsLeft } from "../../behavior/use-evaluators-left.ts";
+import { useFollowedElsewhere } from "../../behavior/use-followed-elsewhere.ts";
 import { modelPriceOf, useJudgeEstimate } from "../../behavior/use-judge-estimate.ts";
 import { useLangyEdit } from "../../behavior/use-langy-edit.ts";
 import { useListedImages } from "../../behavior/use-listed-images.ts";
@@ -492,6 +493,29 @@ function asksPrice({
   return canSave && asksPiiPrice;
 }
 
+type SavePrice = {
+  projectId: string;
+  form: OnlineEvaluationForm;
+  origin: EditContext["origin"] | undefined;
+  asked: ReturnType<typeof usePiiPriceConfirm>;
+};
+
+function SavePriceDialog(props: SavePrice) {
+  return props.asked.pending ? <OpenSavePriceDialog {...props} /> : null;
+}
+
+/** Offers to save it switched off, unless the judge this save writes would start elsewhere. */
+function OpenSavePriceDialog({ projectId, form, origin, asked }: SavePrice) {
+  const writesVersion = form.keepsEvaluator && form.isJudgeChanged;
+  const isFollowedElsewhere = useFollowedElsewhere({
+    projectId,
+    monitorId: origin?.monitor.id,
+    evaluatorId: writesVersion ? origin?.evaluatorId : undefined,
+  });
+  const pending = asked.pending && { ...asked.pending, offersOff: !isFollowedElsewhere };
+  return <PiiPriceDialog projectId={projectId} asked={{ ...asked, pending }} />;
+}
+
 /** What to know before saving an evaluation set up before this editor. */
 function SaveNotes({ notes }: { notes: readonly string[] }) {
   if (notes.length === 0) return null;
@@ -799,7 +823,7 @@ export function OnlineEvaluationEditor({
           />
         </Flex>
 
-        <PiiPriceDialog projectId={projectId} asked={piiPrice} />
+        <SavePriceDialog projectId={projectId} form={form} origin={origin} asked={piiPrice} />
         {form.keepsEvaluator && origin?.evaluatorId && (
           <VersionDialogs
             projectId={projectId}

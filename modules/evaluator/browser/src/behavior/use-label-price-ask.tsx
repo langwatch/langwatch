@@ -27,6 +27,8 @@ export function useLabelPriceAsk({
       Question && piiLabels.length > 0
         ? new Promise((answer) => setMove({ labels: piiLabels, answer }))
         : Promise.resolve(true),
+    /** Drops a move nobody answered yet, so its labels are not saved later. */
+    cancel: () => answerWith(false),
     question:
       Question && move ? (
         <Question

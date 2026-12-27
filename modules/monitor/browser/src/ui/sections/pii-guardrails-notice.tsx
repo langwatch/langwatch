@@ -19,7 +19,7 @@ export function PiiGuardrailsNotice({ projectId }: PiiGuardrailsNoticeProps) {
   const piiPrice = usePiiPriceConfirm();
   if (read.status !== "ready") return null;
   const { kind, pausedUntil, ...use } = read.terms;
-  if (kind === "not_accepted" && host.isPiiPriced()) {
+  if (kind === "not_accepted") {
     return (
       <HStack gap={3} data-testid="pii-guardrails-notice">
         <Text textStyle="sm" color="fg.muted">

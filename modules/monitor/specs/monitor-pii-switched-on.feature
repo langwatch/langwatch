@@ -118,6 +118,18 @@ Feature: PII detection runs only once someone switches it on with its price know
     And it can be saved switched off, and an LLM judge is still switched on
 
   @unit
+  Scenario: Switching on PII detection that is on already asks nothing
+    Given PII detection that is on, in an organization where no admin has accepted the price
+    When it is switched on again
+    Then nothing is refused and it stays on
+
+  @unit
+  Scenario: Terms that cannot be read refuse the switch and say to try again
+    Given an organization with the plan whose terms for PII checks cannot be read
+    When a member switches PII detection on
+    Then it is refused with "pii_check_terms_unread", which says to try again, and nothing is written
+
+  @unit
   Scenario: Once the price is accepted anyone who may edit switches PII detection on
     Given an organization whose admin accepted the price, or that has PII checks free or by licence
     When a member or an API key switches PII detection on
@@ -182,10 +194,10 @@ Feature: PII detection runs only once someone switches it on with its price know
     And nothing offers to confirm a price
 
   @integration
-  Scenario: An organization on the free list that accepted the price is shown it
-    Given an organization LangWatch pays PII detection for on LangWatch Cloud
-    When Data privacy says an admin accepted the price or LangWatch never paid, or has not answered yet
-    Then switching PII detection on shows its price first
+  Scenario: An organization whose traces LangWatch pays for is asked the price of its checks
+    Given an organization whose traces are redacted at LangWatch's cost, where no admin accepted the price of PII checks
+    When a member switches PII detection on, or opens the list where it is on
+    Then its price is asked, or offered to confirm, by the terms of its checks alone
 
   @integration
   Scenario: A self-hosted server without the licence says only what it needs
@@ -205,7 +217,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: An admin accepts the price for the organization where a check is switched on
     Given an organization where no admin has accepted the price of PII checks
     When an organization admin switches PII detection on, or saves it switched on, and says yes to the price
-    Then the dialog said the yes counts for all PII checks in the organization
+    Then the dialog said that from now on the organization pays for its PII checks: online evaluations, gateway guardrails and API calls, up to its monthly maximum
     And the price is accepted for the whole organization first, and then the check is switched on
     And no other check in the organization asks an admin again
 
@@ -214,6 +226,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization admin who said yes to the price
     When the yes is refused or fails
     Then a notice says why, nothing is switched on and the dialog stays open
+    And while the yes is on its way the dialog cannot be cancelled or closed
 
   @integration
   Scenario: A member who may not accept the price is told to ask an admin
@@ -221,6 +234,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member who is not an organization admin switches PII detection on
     Then the dialog shows the price and says to ask an organization admin to accept it
     And from the editor and the drawer the evaluation can be saved switched off
+    And the editor does not offer that when another evaluation that is on or a gateway guardrail runs the evaluator it would change
 
   @integration
   Scenario: PII checks paused at the monthly maximum say until when
@@ -235,12 +249,31 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization that reached its monthly maximum for PII checks
     When a page asks for the terms of its PII checks
     Then the answer names the maximum, this month's use and when checks start again
+    And a member who may not see cost gets when checks start again without either amount
 
   @integration
   Scenario: PII checks paused at the monthly maximum can be edited and switched on
     Given an organization that reached its monthly maximum for PII checks
     When a member who may edit saves or switches on PII detection
     Then nothing says PII detection cannot run here, and it is saved
+
+  @integration
+  Scenario: A missing PII model is said also at the monthly maximum
+    Given an organization at its monthly maximum, on a server with no PII model
+    When a member picks PII detection in the editor
+    Then the page says the server has no PII model
+
+  @unit
+  Scenario: A page left open reads the terms again when the checks start again
+    Given PII checks paused until the end of the month
+    When the page stays open
+    Then the terms are read again every hour, and right after the pause ends
+
+  @integration
+  Scenario: The page shows an accepted price before it reads the terms again
+    Given PII detection that is on and whose price is still to accept
+    When an admin accepts the price
+    Then the terms the page holds say the price is accepted
 
   @integration
   Scenario: A PII guardrail that is off says what that means
@@ -390,6 +423,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member moves the label to one that does, in the evaluator's history
     Then the price is asked before the label moves, and closing the question moves none
     And no price is asked when the label's version detects personal data already
+
+  @integration
+  Scenario: Closing the deploy dialog drops a label move that is still asked about
+    Given a label move to PII detection whose price is still asked, or still being read
+    When the member closes the deploy dialog
+    Then the question closes with it and no label moves
 
   @integration
   Scenario: A label asks the price only where something follows it

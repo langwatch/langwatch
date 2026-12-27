@@ -39,7 +39,6 @@ import {
 } from "@langwatch/monitor-contract/draft";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { useMonitorHost } from "../model/monitor-host.ts";
 import {
   asksPiiPriceOnSave,
   versionRunsPiiOf,
@@ -57,11 +56,13 @@ import { ownInputsOf, type OwnInputs } from "../model/online-evaluation-own-inpu
 import { keptConditionsIssueOf } from "../model/online-evaluation-preconditions.ts";
 import { hasSpanSlot, type TemplateStart } from "../model/online-evaluation-templates.ts";
 import { upstreamVariablesOf } from "../model/online-evaluation-upstream.ts";
+import { piiChecksHavePrice } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 import type { HeldDraft } from "./open-drafts.store.ts";
 import { refreshOnlineEvaluationList } from "./refresh-online-evaluation-list.ts";
 import { useDefaultJudgeModel, type DefaultJudgeModel } from "./use-default-judge-model.ts";
 import { refreshEvaluatorsLeft } from "./use-evaluators-left.ts";
+import { usePiiCheckTerms } from "./use-pii-check-terms.ts";
 import { usePiiModelUnavailability } from "./use-pii-redaction.ts";
 import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
@@ -712,7 +713,6 @@ function usePiiPriceOnSave({
   label: string | undefined;
   isJudgeChanged: boolean;
 }): { asksPiiPrice: boolean; needsPriceAnswer: boolean } {
-  const isPriced = useMonitorHost().isPiiPriced();
   const evaluatorId = targetEvaluatorOf({ judge, origin });
   const writesVersion = isJudgeChanged && judge.engine !== "specialised";
   const versionRunsPii = useVersionRunsPii({
@@ -734,7 +734,9 @@ function usePiiPriceOnSave({
     savedVersionRunsPii,
     writesVersion,
   });
-  return { asksPiiPrice, needsPriceAnswer: isPriced && asksPiiPrice };
+  const read = usePiiCheckTerms({ projectId, enabled: asksPiiPrice });
+  const isFree = read.status === "ready" && !piiChecksHavePrice(read.terms);
+  return { asksPiiPrice, needsPriceAnswer: asksPiiPrice && !isFree };
 }
 
 /**

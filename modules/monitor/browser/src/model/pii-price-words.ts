@@ -59,24 +59,42 @@ export function piiStatusOf({
   enabled,
   executionMode,
   terms,
-  isPriced,
   ...engine
 }: Parameters<typeof engineBadgeOf>[0] & {
   enabled: boolean;
   executionMode: string;
   /** Undefined until read, when nothing is said of the price or the maximum. */
   terms: MonitorPiiCheckTerms | undefined;
-  /** Whether PII detection has a price in this project. */
-  isPriced: boolean;
 }): PiiStatus {
   if (engineBadgeOf(engine)?.kind !== "pii") return null;
   if (!enabled) return executionMode === "AS_GUARDRAIL" ? "off_guardrail" : null;
-  if (terms?.kind === "not_accepted" && isPriced) return "price_unconfirmed";
+  if (terms?.kind === "not_accepted") return "price_unconfirmed";
   return terms && terms.pausedUntil !== null ? "maximum_reached" : null;
 }
 
-/** What an admin's yes to the price covers. */
-export const PII_PRICE_COVERS = "Your yes counts for all PII checks in your organization.";
+const HOUR_MS = 3_600_000;
+
+/** When to read the terms again: at the end of a pause, by the hour as timers end within weeks. */
+export function nextTermsReadMs({
+  pausedUntil,
+  now,
+}: Pick<MonitorPiiCheckTerms, "pausedUntil"> & { now: number }): number | false {
+  if (pausedUntil === null) return false;
+  return Math.min(Math.max(pausedUntil - now, 0) + 1000, HOUR_MS);
+}
+
+/** Whether PII checks cost the organization something: not where staff or a licence cover them. */
+export function piiChecksHavePrice({ kind }: Pick<MonitorPiiCheckTerms, "kind">): boolean {
+  return kind === "not_accepted" || kind === "charged";
+}
+
+/** What an admin's yes to the price starts, for every PII check of the organization. */
+export function piiYesTextOf({
+  monthlyMaximumNanoUsd: maximum,
+}: Pick<MonitorPiiCheckTerms, "monthlyMaximumNanoUsd">): string {
+  const limit = maximum === null ? "" : `, up to ${dollarsOf(maximum)} a month`;
+  return `From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls${limit}.`;
+}
 
 /** The price in the reader's currency; only the euro price leaves VAT out. */
 export function piiDetectionPriceOf(currency: Currency): string {

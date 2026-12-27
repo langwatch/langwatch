@@ -66,13 +66,9 @@ describe("given guardrails that detect PII", () => {
   });
 
   /** @scenario "The guardrail list says when PII checks need a price or are paused" */
-  it.each([
-    { kind: "charged", piiPriced: true },
-    { kind: "licensed", piiPriced: false },
-    { kind: "not_accepted", piiPriced: false },
-  ])("says nothing under $kind with a price: $piiPriced", ({ kind, piiPriced }) => {
+  it.each(["charged", "kept_free", "licensed"])("says nothing under %s", (kind) => {
     state.terms = { ...CHARGED, kind };
-    show({ piiPriced });
+    show();
 
     expect(screen.queryByTestId("pii-guardrails-notice")).toBeNull();
   });

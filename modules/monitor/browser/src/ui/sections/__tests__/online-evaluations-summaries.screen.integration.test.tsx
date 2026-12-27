@@ -18,7 +18,11 @@ import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 const { state, calls } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
-    terms: { kind: "charged", pausedUntil: null as number | null },
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number | null;
+      pausedUntil: number | null;
+    },
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
@@ -44,7 +48,7 @@ type ListUtils = {
   monitors: {
     getAllForProject: Written;
     getById: Written;
-    getPiiCheckTerms: { invalidate: () => void };
+    getPiiCheckTerms: { invalidate: () => void; setData: () => void };
   };
   evaluations: {
     getOnlineEvaluationBackfill: { invalidate: () => void };
@@ -85,7 +89,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   name: "getAllForProject",
                   held: [{ id: "mon_judge", enabled: true }],
                 }),
-                getPiiCheckTerms: { invalidate: () => {} },
+                getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
                 getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
               },
               "utils.monitors",
@@ -994,7 +998,11 @@ describe("given PII detection in the list", () => {
   it("offers the price of one that is on, and tells a member to ask an admin", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitors = [pii({ enabled: true })];
-    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.terms = {
+      kind: "not_accepted",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      pausedUntil: null,
+    };
     renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
     await user.click(

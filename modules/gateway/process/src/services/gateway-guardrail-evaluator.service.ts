@@ -104,7 +104,7 @@ export class GatewayGuardrailEvaluatorService {
     return choiceOf(atLabel);
   }
 
-  /** The guardrails whose own evaluator, at their label, detects personal data. */
+  /** The guardrails naming their own evaluator that detect personal data at their label. */
   async idsDetectingPii({
     projectId,
     guardrails,

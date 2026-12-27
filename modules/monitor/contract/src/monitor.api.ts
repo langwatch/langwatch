@@ -138,7 +138,11 @@ export interface MonitorApi {
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
   /** Whether the price of the project's PII checks is accepted, and whether they are paused. */
-  getPiiCheckTerms(input: { projectId: string }): Promise<MonitorPiiCheckTerms>;
+  getPiiCheckTerms(input: {
+    projectId: string;
+    /** Reads both amounts as null without `cost:view`. */
+    viewer: Readonly<{ id: string }>;
+  }): Promise<MonitorPiiCheckTerms>;
   /** Refused with `pii_checks_price_admin_only` for anyone but an organization admin. */
   acceptPiiChecksPrice(input: { projectId: string; userId: string }): Promise<void>;
   /** One monitor, or `undefined` when the project has none. */

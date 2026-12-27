@@ -15,6 +15,7 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
+import { PII_CHECKS_MAXIMUM_MAIL } from "@langwatch/evaluation-contract";
 import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import {
   OnlineEvaluationFollowUpActionsToken,
@@ -181,7 +182,11 @@ const store = vi.hoisted(() => ({
   /** The project's PII redaction level, or "fail" when the read fails. */
   piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
   /** Why the PII model cannot run here, as the evaluator catalogue says it. */
-  piiTerms: { kind: "charged", pausedUntil: null as number | null },
+  piiTerms: { kind: "charged", pausedUntil: null } as {
+    kind: string;
+    monthlyMaximumNanoUsd?: number | null;
+    pausedUntil: number | null;
+  },
   piiUnavailable: undefined as
     | {
         reason: string;
@@ -448,7 +453,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           monitors: {
             getAllForProject: { invalidate: readListAgain },
             getById: invalidate,
-            getPiiCheckTerms: invalidate,
+            getPiiCheckTerms: { ...invalidate, setData: () => {} },
           },
           evaluations: {
             availableEvaluators: {
@@ -4279,11 +4284,10 @@ describe("given PII detection", () => {
 
   /** @scenario "Where PII detection has no price it is switched on without a question" */
   it("saves no yes when Save was pressed before the server said there is no price", async () => {
-    const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
-    renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+    renderNew();
     await name("Personal data");
     await pickEngine("pii");
-    vi.spyOn(host, "isPiiPriced").mockReturnValue(false);
+    store.piiTerms = { kind: "kept_free", pausedUntil: null };
     await save();
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
@@ -4357,7 +4361,11 @@ describe("given PII detection", () => {
 
   describe("when no admin has accepted the price of PII checks", () => {
     beforeEach(() => {
-      store.piiTerms = { kind: "not_accepted", pausedUntil: null };
+      store.piiTerms = {
+        kind: "not_accepted",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        pausedUntil: null,
+      };
       store.piiUnavailable = {
         reason: "PII checks are a paid feature on this plan.",
         howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
@@ -4399,6 +4407,45 @@ describe("given PII detection", () => {
       expect(wrote("monitors.create")[0]).toMatchObject({ enabled: false });
       expect(wrote("monitors.acceptPiiChecksPrice")).toEqual([]);
     });
+
+    const OTHER = { id: "monitor_other", name: "Other", evaluatorId: "evaluator_saved" };
+    const GUARDRAIL = { id: "gr_1", evaluatorId: "evaluator_saved", evaluatorLabel: null };
+
+    /** @scenario "A member who may not accept the price is told to ask an admin" */
+    it.each([
+      { by: "nothing", monitors: [], guardrails: [], isOffered: true },
+      {
+        by: "an evaluation that is off",
+        monitors: [{ ...OTHER, enabled: false }],
+        guardrails: [],
+        isOffered: true,
+      },
+      {
+        by: "an evaluation that is on",
+        monitors: [{ ...OTHER, enabled: true }],
+        guardrails: [],
+        isOffered: false,
+      },
+      {
+        by: "a guardrail",
+        monitors: [],
+        guardrails: [{ ...GUARDRAIL, usesMonitor: false }],
+        isOffered: false,
+      },
+    ])(
+      "offers to save an edit switched off: $isOffered, with its evaluator also run by $by",
+      async ({ monitors, guardrails, isOffered }) => {
+        store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
+        store.projectMonitors = monitors;
+        store.guardrails = guardrails;
+        renderEdit();
+        await pickEngine("pii");
+        await save();
+
+        const dialog = await screen.findByTestId("pii-price-dialog");
+        expect(within(dialog).queryByTestId("pii-save-off") !== null).toBe(isOffered);
+      },
+    );
   });
 
   /** @scenario "PII checks paused at the monthly maximum can be edited and switched on" */
@@ -4407,7 +4454,7 @@ describe("given PII detection", () => {
     store.piiUnavailable = {
       reason: "This month's maximum for PII checks is reached.",
       howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
-      link: { label: "Contact us", href: "mailto:support@langwatch.ai" },
+      link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
     };
     renderNew();
     await name("Personal data");
@@ -4418,6 +4465,22 @@ describe("given PII detection", () => {
     const dialog = await screen.findByTestId("pii-price-dialog");
     await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+  });
+
+  /** @scenario "A missing PII model is said also at the monthly maximum" */
+  it("says the server has no PII model while its checks are paused", async () => {
+    store.piiTerms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
+    store.piiUnavailable = {
+      reason: "This server has no PII model.",
+      howToEnable: "Set one up to use it.",
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      "This server has no PII model.",
+    );
   });
 
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */

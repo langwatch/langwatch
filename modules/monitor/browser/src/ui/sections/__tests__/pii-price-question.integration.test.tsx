@@ -26,7 +26,11 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       useUtils: () => ({}),
       monitors: {
         getAllForProject: { useQuery: () => lists.monitors },
-        getPiiCheckTerms: answer({ kind: "not_accepted", pausedUntil: null }),
+        getPiiCheckTerms: answer({
+          kind: "not_accepted",
+          monthlyMaximumNanoUsd: 100_000_000_000,
+          pausedUntil: null,
+        }),
         acceptPiiChecksPrice: { useMutation: () => ({ isPending: false, mutateAsync: vi.fn() }) },
       },
       evaluations: { availableEvaluators: answer({ "presidio/pii_detection": {} }) },
@@ -57,7 +61,6 @@ function moveProduction() {
       onClose={vi.fn()}
     />,
     new FakeMonitorHost({
-      piiPriced: true,
       scope: { organizationId: "org-1" },
       grants: new Set(["evaluations:manage", "organization:view"]),
     }),

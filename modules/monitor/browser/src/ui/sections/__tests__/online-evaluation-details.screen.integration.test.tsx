@@ -70,7 +70,7 @@ type DetailsClient = {
     monitors: {
       getAllForProject: Written;
       getById: Written;
-      getPiiCheckTerms: { invalidate: () => void };
+      getPiiCheckTerms: { invalidate: () => void; setData: () => void };
     };
     evaluations: {
       getOnlineEvaluationBackfill: { invalidate: () => void };
@@ -123,7 +123,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
             ],
           }),
           getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
-          getPiiCheckTerms: { invalidate: () => {} },
+          getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
         },
         evaluations: {
           getOnlineEvaluationBackfill: { invalidate: () => {} },
@@ -903,7 +903,11 @@ describe("given PII detection that is switched off", () => {
   it("offers the price of one that is on, and an admin's yes accepts it", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitor = { ...state.monitor, enabled: true };
-    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.terms = {
+      kind: "not_accepted",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      pausedUntil: null,
+    };
     const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ grants }));
 

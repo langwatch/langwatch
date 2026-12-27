@@ -3,9 +3,11 @@
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
+import { nowInstant } from "@langwatch/time";
 
 import { useMonitorHost } from "../model/monitor-host.ts";
 import { engineBadgeOf } from "../model/online-evaluation-results-words.ts";
+import { nextTermsReadMs } from "../model/pii-price-words.ts";
 import { monitorApi } from "./monitor-api.ts";
 
 /** Who data privacy lets accept the price: an organization's admins. */
@@ -27,7 +29,14 @@ export function usePiiCheckTerms({
 }): PiiCheckTermsRead {
   const read = monitorApi.monitors.getPiiCheckTerms.useQuery(
     { projectId: projectId ?? "" },
-    { enabled: enabled && !!projectId },
+    {
+      enabled: enabled && !!projectId,
+      refetchInterval: ({ state }) =>
+        nextTermsReadMs({
+          pausedUntil: state.data?.pausedUntil ?? null,
+          now: nowInstant().epochMilliseconds,
+        }),
+    },
   );
   if (read.data) return { status: "ready", terms: read.data };
   if (!read.isError) return { status: "loading" };
@@ -64,6 +73,11 @@ export function useAcceptPiiPrice({ projectId }: { projectId: string }) {
         host.failed({ error, fallbackTitle: "Couldn't accept the price" });
         return;
       }
+      // Written first: a read that fails now must not leave the price as still to accept.
+      utils.monitors.getPiiCheckTerms.setData(
+        { projectId },
+        (terms) => terms && { ...terms, kind: "charged" },
+      );
       void utils.monitors.getPiiCheckTerms.invalidate();
       void utils.evaluations.availableEvaluators.invalidate({ projectId });
       onAccepted();

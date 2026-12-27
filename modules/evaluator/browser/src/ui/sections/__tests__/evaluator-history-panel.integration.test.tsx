@@ -4,7 +4,7 @@
  */
 
 import type { PiiPriceQuestionProps } from "@langwatch/monitor-client";
-import { cleanup, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -256,6 +256,19 @@ describe("the evaluator history drawer", () => {
     expect(screen.queryByTestId("pii-price-question")).toBeNull();
     expect(calls.assignLabel).not.toHaveBeenCalled();
     expect(screen.getByTestId("evaluator-deploy-save")).toBeInTheDocument();
+  });
+
+  /** @scenario "Closing the deploy dialog drops a label move that is still asked about" */
+  it("moves no label once the deploy dialog is closed with the price still asked", async () => {
+    versions.versions[0]!.config = PII;
+    await moveProduction();
+    const question = await screen.findByTestId("pii-price-question");
+    const yes = within(question.parentElement!).getByText("Switch on");
+    fireEvent.click(screen.getByRole("button", { name: "Cancel", hidden: true }));
+
+    await waitFor(() => expect(screen.queryByTestId("pii-price-question")).toBeNull());
+    fireEvent.click(yes);
+    expect(calls.assignLabel).not.toHaveBeenCalled();
   });
 
   /** @scenario "Moving a deploy label to PII detection asks for the price" */

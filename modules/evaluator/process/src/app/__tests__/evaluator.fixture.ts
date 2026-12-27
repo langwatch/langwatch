@@ -16,6 +16,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 import { vi } from "vitest";
 
+import type { EvaluatorChannels } from "../../channels/evaluator.channels.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorModule, type EvaluatorGraph } from "../evaluator.app.ts";
 
@@ -84,6 +85,8 @@ export function createEvaluatorTestApp(
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
     privacy?: Partial<DataPrivacyApi>;
+    /** The checks that run the project's evaluators; none unless the case names them. */
+    channels?: Partial<EvaluatorChannels>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -110,6 +113,11 @@ export function createEvaluatorTestApp(
   const app = EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: repository },
+      channels: {
+        monitors: { list: async () => [] },
+        guardrails: { listGuardrails: async () => [] },
+        ...input.channels,
+      },
       dependencies: {
         permissions,
         auditLog:
@@ -135,6 +143,12 @@ export function createEvaluatorTestApp(
         }),
         privacy: createApiFixture<DataPrivacyApi>({
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
           ...input.privacy,
         }),
       },

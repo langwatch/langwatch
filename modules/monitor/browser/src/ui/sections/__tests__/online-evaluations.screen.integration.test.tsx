@@ -24,7 +24,11 @@ import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 const { state } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
-    terms: { kind: "charged", pausedUntil: null as number | null },
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number | null;
+      pausedUntil: number | null;
+    },
     monitorsLoading: false,
     performance: [] as Record<string, unknown>[],
     performanceError: false,
@@ -59,7 +63,7 @@ type ListUtils = {
   monitors: {
     getAllForProject: { setData: () => void; invalidate: () => void };
     getById: { setData: () => void; invalidate: () => void };
-    getPiiCheckTerms: { invalidate: () => void };
+    getPiiCheckTerms: { invalidate: () => void; setData: () => void };
   };
   evaluations: {
     getOnlineEvaluationBackfill: { invalidate: () => void };
@@ -91,7 +95,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             monitors: createApiFixture<ListUtils["monitors"]>(
               {
                 getAllForProject: { setData: () => {}, invalidate: () => {} },
-                getPiiCheckTerms: { invalidate: () => {} },
+                getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
                 getById: { setData: () => {}, invalidate: () => {} },
               },
               "utils.monitors",
@@ -337,10 +341,15 @@ describe("given a project with online evaluations and a guardrail", () => {
 
   describe("when PII detection is on", () => {
     /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    /** @scenario "An organization whose traces LangWatch pays for is asked the price of its checks" */
     it("offers the price in the list, and an admin's yes accepts it", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
-      state.terms = { kind: "not_accepted", pausedUntil: null };
+      state.terms = {
+        kind: "not_accepted",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        pausedUntil: null,
+      };
       const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
       renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost({ grants }));
 

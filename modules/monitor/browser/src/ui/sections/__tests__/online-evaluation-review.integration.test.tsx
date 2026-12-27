@@ -49,7 +49,7 @@ type Query = { useQuery: (input: { evaluationId: string }) => unknown };
 /** The slice of the monitor client the page calls on its Review tab. */
 type ReviewClient = {
   useUtils: () => unknown;
-  monitors: { getById: Query; toggle: Mutation };
+  monitors: { getById: Query; toggle: Mutation; getPiiCheckTerms: Query };
   experiments: { getAllByProjectId: Query };
   plan: { getActivePlan: Query };
   evaluations: {
@@ -143,6 +143,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         monitors: {
           getById: { useQuery: () => answered(monitor) },
           toggle: { useMutation: () => ({ mutate: () => {} }) },
+          getPiiCheckTerms: { useQuery: () => answered(undefined) },
         },
         experiments: { getAllByProjectId: { useQuery: () => answered([]) } },
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },

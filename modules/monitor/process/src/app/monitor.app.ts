@@ -310,9 +310,17 @@ export class MonitorModule implements MonitorApi {
     return this.#templates.previewTemplates(input);
   }
 
-  async getPiiCheckTerms(input: { projectId: string }): Promise<MonitorPiiCheckTerms> {
-    const { terms, ...maximum } = await this.#privacy.getPiiCheckTerms(input);
-    return { kind: terms.kind, ...maximum };
+  async getPiiCheckTerms(input: {
+    projectId: string;
+    viewer: Readonly<{ id: string }>;
+  }): Promise<MonitorPiiCheckTerms> {
+    const { projectId, viewer } = input;
+    const [{ terms, ...maximum }, canViewCost] = await Promise.all([
+      this.#privacy.getPiiCheckTerms({ projectId }),
+      this.#holds(viewer, projectId, "cost:view"),
+    ]);
+    const hidden = canViewCost ? {} : { monthlyMaximumNanoUsd: null, usedNanoUsd: null };
+    return { kind: terms.kind, ...maximum, ...hidden };
   }
 
   async acceptPiiChecksPrice(input: { projectId: string; userId: string }): Promise<void> {

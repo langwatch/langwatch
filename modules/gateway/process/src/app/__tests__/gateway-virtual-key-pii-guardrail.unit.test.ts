@@ -5,6 +5,7 @@
  */
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi, PiiCheckTerms } from "@langwatch/data-privacy-contract";
+import type { MonitorApi } from "@langwatch/monitor-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -45,7 +46,7 @@ async function gatewayUnder(terms: Terms) {
     scopes: [{ scopeType: "PROJECT", scopeId: "demo" }],
     traceProjectId: "demo",
   });
-  const guardrailOn = (evaluatorId: string) =>
+  const guardrailOn = (evaluatorId: string, usesMonitor = false) =>
     repositories.guardrails.create({
       projectId: "demo",
       actorUserId: "ian",
@@ -53,11 +54,12 @@ async function gatewayUnder(terms: Terms) {
       evaluatorId,
       evaluatorLabel: null,
       variables: { input: "input" },
-      usesMonitor: false,
+      usesMonitor,
       direction: "PRE",
     });
   const pii = await guardrailOn("pii");
   const judge = await guardrailOn("judge");
+  const watched = await guardrailOn("judge", true);
   const app = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
@@ -87,7 +89,15 @@ async function gatewayUnder(terms: Terms) {
         judge: { versions: [decisionJudge] },
       }),
       evaluations: createApiFixture({}),
-      monitors: createApiFixture({}),
+      monitors: createApiFixture<MonitorApi>({
+        listEnabledGuardrailMonitors: async ({ evaluatorIds }) =>
+          evaluatorIds.map((id) => ({
+            id: `monitor_${id}`,
+            evaluatorId: id,
+            checkType: "presidio/pii_detection",
+            parameters: {},
+          })),
+      }),
       organizations: createApiFixture({}),
       featureFlags: createApiFixture({}),
       modelProviders: createApiFixture({}),
@@ -142,16 +152,20 @@ async function gatewayUnder(terms: Terms) {
       actorUserId: "ian",
       config: configOf(...guardrailIds),
     });
-  const create = (...guardrailIds: string[]) =>
-    app.createVirtualKey({
-      organizationId: ORGANIZATION_ID,
-      actorUserId: "ian",
-      name: "new",
-      scopes: [{ scopeType: "PROJECT", scopeId: "demo" }],
-      traceProjectId: "demo",
-      config: configOf(...guardrailIds),
-    });
-  return { app, plan, keys, update, create, pii: pii.id, judge: judge.id };
+  const createIn =
+    (project: { traceProjectId?: string | null }) =>
+    (...guardrailIds: string[]) =>
+      app.createVirtualKey({
+        organizationId: ORGANIZATION_ID,
+        actorUserId: "ian",
+        name: "new",
+        scopes: [{ scopeType: "PROJECT", scopeId: "demo" }],
+        ...project,
+        config: configOf(...guardrailIds),
+      });
+  const create = createIn({ traceProjectId: "demo" });
+  const guardrails = { pii: pii.id, judge: judge.id, onMonitor: watched.id };
+  return { app, plan, keys, update, create, createIn, ...guardrails };
 }
 
 describe("given an organization where no admin has accepted the price of PII checks", () => {
@@ -162,6 +176,48 @@ describe("given an organization where no admin has accepted the price of PII che
     await expect(create(judge, pii)).rejects.toMatchObject(ADMIN_ONLY);
 
     expect(await keys()).toHaveLength(1);
+  });
+
+  /** @scenario "A key created with a guardrail that detects PII needs the accepted price" */
+  it.each([{}, { traceProjectId: null }])(
+    "refuses it in the project of its scope when it names %o",
+    async (project) => {
+      const { createIn, keys, pii, judge } = await gatewayUnder(NOT_ACCEPTED);
+      const create = createIn(project);
+
+      await expect(create(pii)).rejects.toMatchObject(ADMIN_ONLY);
+      expect(await keys()).toHaveLength(1);
+      await create(judge);
+      expect(await keys()).toHaveLength(2);
+    },
+  );
+
+  /** @scenario "A key created with a guardrail that detects PII needs the accepted price" */
+  it("refuses one whose online evaluation detects PII", async () => {
+    const { create, update, onMonitor } = await gatewayUnder(NOT_ACCEPTED);
+
+    await expect(create(onMonitor)).rejects.toMatchObject(ADMIN_ONLY);
+    await expect(update(onMonitor)).rejects.toMatchObject(ADMIN_ONLY);
+  });
+
+  /** @scenario "Attaching a guardrail that detects PII to a key needs the accepted price" */
+  it("refuses it when the same edit leaves the trace project to the key's scope", async () => {
+    const { app, plan, pii, judge, update } = await gatewayUnder(CHARGED);
+    const edit = {
+      id: "vk_demo",
+      organizationId: ORGANIZATION_ID,
+      actorUserId: "ian",
+      traceProjectId: null,
+    };
+    const attaching = (id: string) => ({
+      ...edit,
+      config: { guardrailAttachments: [{ direction: "pre" as const, guardrailIds: [id] }] },
+    });
+    plan.terms = NOT_ACCEPTED;
+
+    await expect(app.updateVirtualKey(attaching(pii))).rejects.toMatchObject(ADMIN_ONLY);
+    await expect(app.updateVirtualKey(attaching(judge))).resolves.toMatchObject({ id: "vk_demo" });
+    await expect(update(pii)).rejects.toMatchObject(ADMIN_ONLY);
   });
 
   /** @scenario "Attaching a guardrail that detects PII to a key needs the accepted price" */

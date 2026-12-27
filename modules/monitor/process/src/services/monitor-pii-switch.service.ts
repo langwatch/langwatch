@@ -47,10 +47,11 @@ export class MonitorPiiSwitchService {
     return this.switchOn(input);
   }
 
+  /** One that is on already switches nothing on. */
   async onToggle(input: MonitorToggleInput): Promise<PiiSwitch> {
     if (!input.enabled) return {};
     const monitor = await this.deps.repository.findById(input);
-    if (!monitor || !(await this.runsPii(monitor))) return {};
+    if (!monitor || monitor.enabled || !(await this.runsPii(monitor))) return {};
     return this.switchOn(input);
   }
 

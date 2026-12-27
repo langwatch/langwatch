@@ -228,7 +228,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           monitors: {
             getAllForProject: invalidate,
             getById: invalidate,
-            getPiiCheckTerms: invalidate,
+            getPiiCheckTerms: { ...invalidate, setData: () => {} },
           },
           evaluations: { availableEvaluators: invalidate },
           evaluators: { ...invalidate, getAll: invalidate, getCreationAllowance: invalidate },

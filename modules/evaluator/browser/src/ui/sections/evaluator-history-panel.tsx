@@ -100,7 +100,10 @@ export function EvaluatorHistoryPanel({
       )}
       <DeployLabelsDialog
         open={deployOpen}
-        onClose={() => setDeployOpen(false)}
+        onClose={() => {
+          piiPrice.cancel();
+          setDeployOpen(false);
+        }}
         entityName={evaluatorName}
         entityNoun="evaluator"
         state={{

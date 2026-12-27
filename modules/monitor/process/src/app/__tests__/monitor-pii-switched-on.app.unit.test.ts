@@ -3,8 +3,14 @@
  * Every write that switches paid PII detection on asks for the plan.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
-import type { PiiCheckTerms, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
+import {
+  type PiiCheckTerms,
+  PiiCheckTermsUnreadError,
+  type PiiEvaluationAccess,
+} from "@langwatch/data-privacy-contract";
 import type { MonitorCreateInput } from "@langwatch/monitor-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { fromDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
@@ -253,6 +259,37 @@ describe("given an organization whose admin has not accepted the price of PII ch
     expect(await isOn(on.id)).toBe(true);
   });
 
+  /** @scenario "Switching on PII detection that is on already asks nothing" */
+  it("keeps one on that is switched on again", async () => {
+    const { app, plan, isOn } = appWithPlan({ kind: "available" });
+    const { id } = await app.create(creation());
+    plan.terms = { kind: "not_accepted" };
+
+    await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+    expect(await isOn(id)).toBe(true);
+  });
+
+  /** @scenario "Terms that cannot be read refuse the switch and say to try again" */
+  it("refuses the switch by name while its terms cannot be read", async () => {
+    const app = createMonitorTestApp({
+      evaluators: new FakeMonitorEvaluators(["pii"], {
+        pii: { evaluatorType: PII_TYPE, settings: {} },
+      }),
+      privacy: {
+        getPiiCheckTerms: async () => {
+          throw new PiiCheckTermsUnreadError({ cause: new Error("the store is down") });
+        },
+      },
+    });
+    const { id } = await app.create(creation({ enabled: false }));
+
+    await expect(app.toggle({ id, projectId: PROJECT_ID, enabled: true })).rejects.toMatchObject({
+      code: "pii_check_terms_unread",
+    });
+    expect((await app.getById({ id, projectId: PROJECT_ID })).enabled).toBe(false);
+  });
+
   /** @scenario "Once the price is accepted anyone who may edit switches PII detection on" */
   it.each<Terms>([CHARGED, { kind: "kept_free" }, { kind: "licensed" }])(
     "switches it on under the terms $kind",
@@ -431,20 +468,28 @@ describe("given PII detection that is on since before its price", () => {
 });
 
 describe("given an organization that reached its monthly maximum for PII checks", () => {
+  const pausedUntil = Date.UTC(2027, 0, 1);
+  const amounts = { monthlyMaximumNanoUsd: 100_000_000_000, usedNanoUsd: 100_400_000_000 };
+  const termsFor = (permissions: AuthzApi["hasProjectPermission"]) =>
+    createMonitorTestApp({
+      permissions: createApiFixture<AuthzApi>({ hasProjectPermission: permissions }),
+      privacy: { getPiiCheckTerms: async () => ({ terms: CHARGED, ...amounts, pausedUntil }) },
+    }).getPiiCheckTerms({ projectId: PROJECT_ID, viewer: { id: "user_ada" } });
+
   /** @scenario "The page is told what the organization used of its maximum" */
   it("answers the maximum, what is used and until when, without who accepted the price", async () => {
-    const maximum = {
-      monthlyMaximumNanoUsd: 100_000_000_000,
-      usedNanoUsd: 100_400_000_000,
-      pausedUntil: Date.UTC(2027, 0, 1),
-    };
-    const app = createMonitorTestApp({
-      privacy: { getPiiCheckTerms: async () => ({ terms: CHARGED, ...maximum }) },
-    });
+    expect(await termsFor(async () => true)).toEqual({ kind: "charged", ...amounts, pausedUntil });
+  });
 
-    expect(await app.getPiiCheckTerms({ projectId: PROJECT_ID })).toEqual({
+  /** @scenario "The page is told what the organization used of its maximum" */
+  it("answers neither amount to a member who may not see cost", async () => {
+    const terms = await termsFor(async ({ permission }) => permission !== "cost:view");
+
+    expect(terms).toEqual({
       kind: "charged",
-      ...maximum,
+      monthlyMaximumNanoUsd: null,
+      usedNanoUsd: null,
+      pausedUntil,
     });
   });
 });

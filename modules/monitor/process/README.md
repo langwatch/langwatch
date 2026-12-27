@@ -107,7 +107,7 @@ findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpan
 Whether the price of the project's PII checks is accepted, and whether they are paused.
 
 ```typescript
-getPiiCheckTerms(input: { projectId: string }): Promise<MonitorPiiCheckTerms>;
+getPiiCheckTerms(input: { projectId: string; /** Reads both amounts as null without `cost:view`. */ viewer: Readonly<{ id: string }>; }): Promise<MonitorPiiCheckTerms>;
 ```
 
 #### `acceptPiiChecksPrice`

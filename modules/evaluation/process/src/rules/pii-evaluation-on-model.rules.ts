@@ -15,6 +15,7 @@ import { convertTo } from "@langwatch/dataset-contract";
 import {
   EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
   type EvaluatorUnavailability,
+  PII_CHECKS_MAXIMUM_MAIL,
 } from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
@@ -126,9 +127,6 @@ export function piiEvaluationResultOfAnswer({
 }
 
 const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
-
-const PII_CHECKS_MAXIMUM_MAIL =
-  "mailto:support@langwatch.ai?subject=Raise%20the%20PII%20checks%20maximum";
 
 const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
   reason: "PII detection needs a paid plan.",

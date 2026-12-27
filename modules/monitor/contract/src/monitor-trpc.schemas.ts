@@ -36,9 +36,9 @@ export const monitorApiMonitorInputSchema: MonitorApiMonitorInputSchema =
 /** What the page says about the price of PII checks, and about a monthly maximum reached. */
 const monitorPiiCheckTermsSchemaDefinition = z.object({
   kind: z.enum(["not_accepted", "charged", "kept_free", "licensed"]),
-  /** The most the organization's checks may use in a UTC month; null when self-hosted. */
+  /** The most the organization's checks may use in a UTC month; null when self-hosted or hidden. */
   monthlyMaximumNanoUsd: z.number().nullable(),
-  /** This UTC month's use; null when self-hosted or unread. */
+  /** This UTC month's use; null when self-hosted, unread or hidden. */
   usedNanoUsd: z.number().nullable(),
   /** Epoch milliseconds; null while checks run. */
   pausedUntil: z.number().nullable(),

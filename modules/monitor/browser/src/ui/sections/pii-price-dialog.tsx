@@ -4,18 +4,18 @@
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import { Dialog } from "@langwatch/design-system/dialog";
+import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
 import { useEffect, useRef } from "react";
 
-import {
-  type PiiCheckTermsRead,
-  useAcceptPiiPrice,
-  usePiiCheckTerms,
-} from "../../behavior/use-pii-check-terms.ts";
+import { useAcceptPiiPrice, usePiiCheckTerms } from "../../behavior/use-pii-check-terms.ts";
 import type { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { usePiiPriceCurrency } from "../../behavior/use-pii-price-currency.ts";
 import { usePiiModelAccess } from "../../behavior/use-pii-redaction.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
-import { PII_PRICE_COVERS, piiDetectionPriceOf } from "../../model/pii-price-words.ts";
+import {
+  piiChecksHavePrice,
+  piiDetectionPriceOf,
+  piiYesTextOf,
+} from "../../model/pii-price-words.ts";
 
 type Asked = Pick<ReturnType<typeof usePiiPriceConfirm>, "pending" | "confirm" | "close">;
 type AskedNow = Asked & { pending: NonNullable<Asked["pending"]> };
@@ -26,7 +26,6 @@ export function PiiPriceDialog({ projectId, asked }: { projectId: string; asked:
 }
 
 function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: AskedNow }) {
-  const isPriced = useMonitorHost().isPiiPriced();
   const access = usePiiModelAccess({ projectId, enabled: true });
   const terms = usePiiCheckTerms({ projectId, enabled: true });
   if (access.status === "error") {
@@ -58,24 +57,20 @@ function OpenPiiPriceDialog({ projectId, asked }: { projectId: string; asked: As
     );
   }
   const isReady = access.status === "ready" && terms.status === "ready";
-  if (terms.status === "ready" && !needsPrice({ ...terms.terms, isPriced })) {
+  if (terms.status === "ready" && !piiChecksHavePrice(terms.terms)) {
     return <SwitchWithoutPrice isReady={isReady} confirm={asked.confirm} />;
   }
   if (terms.status === "ready" && terms.terms.kind === "not_accepted") {
-    return <AcceptPriceDialog projectId={projectId} isReady={isReady} asked={asked} />;
+    return (
+      <AcceptPriceDialog
+        projectId={projectId}
+        isReady={isReady}
+        asked={asked}
+        terms={terms.terms}
+      />
+    );
   }
   return <QuotedPriceDialog isReady={isReady} asked={asked} />;
-}
-
-/** A price nobody accepted is always asked; an accepted one is shown where the host has a price. */
-function needsPrice({
-  kind,
-  isPriced,
-}: {
-  kind: Extract<PiiCheckTermsRead, { status: "ready" }>["terms"]["kind"];
-  isPriced: boolean;
-}): boolean {
-  return kind === "not_accepted" || (kind === "charged" && isPriced);
 }
 
 /** Nothing to agree to: goes ahead as soon as the model is known to run here. */
@@ -94,16 +89,23 @@ function AcceptPriceDialog({
   projectId,
   isReady,
   asked,
+  terms,
 }: {
   projectId: string;
   isReady: boolean;
   asked: AskedNow;
+  terms: MonitorPiiCheckTerms;
 }) {
   const { mayAccept, isAccepting, accept } = useAcceptPiiPrice({ projectId });
   if (mayAccept) {
     const confirm: Asked["confirm"] = (answer) => void accept(() => asked.confirm(answer));
     return (
-      <QuotedPriceDialog isReady={isReady && !isAccepting} asked={{ ...asked, confirm }} accepts />
+      <QuotedPriceDialog
+        isReady={isReady}
+        isAccepting={isAccepting}
+        asked={{ ...asked, confirm }}
+        accepts={piiYesTextOf(terms)}
+      />
     );
   }
   return <AskAnAdminDialog asked={asked} />;
@@ -130,13 +132,16 @@ function AskAnAdminDialog({ asked }: { asked: AskedNow }) {
 
 function QuotedPriceDialog({
   isReady,
+  isAccepting = false,
   asked,
-  accepts = false,
+  accepts,
 }: {
   isReady: boolean;
+  /** The yes is on its way: it can no longer be taken back, so the dialog cannot be closed. */
+  isAccepting?: boolean;
   asked: AskedNow;
-  /** Whether the yes also accepts the price, for the whole organization. */
-  accepts?: boolean;
+  /** What the yes starts, where it also accepts the price for the whole organization. */
+  accepts?: string;
 }) {
   const { currency, readAgain } = usePiiPriceCurrency();
   if (currency === "unknown") {
@@ -145,15 +150,16 @@ function QuotedPriceDialog({
     );
   }
   const isWaiting = currency === "loading";
-  const covers = accepts ? ` ${PII_PRICE_COVERS}` : "";
+  const starts = accepts ? ` ${accepts}` : "";
   return (
     <PriceDialog
       asked={asked}
-      description={isWaiting ? "Loading price" : `${piiDetectionPriceOf(currency)}${covers}`}
+      busy={isAccepting}
+      description={isWaiting ? "Loading price" : `${piiDetectionPriceOf(currency)}${starts}`}
       primaryAction={{
         label: asked.pending.isOn ? "Confirm price" : "Switch on",
         onClick: () => asked.confirm({}),
-        loading: isWaiting || !isReady,
+        loading: isWaiting || !isReady || isAccepting,
         "data-testid": "pii-switch-on",
       }}
     />
@@ -165,7 +171,7 @@ function PriceDialog({
   ...rest
 }: { asked: AskedNow } & Pick<
   Parameters<typeof Dialog>[0],
-  "description" | "error" | "primaryAction"
+  "busy" | "description" | "error" | "primaryAction"
 >) {
   return (
     <Dialog

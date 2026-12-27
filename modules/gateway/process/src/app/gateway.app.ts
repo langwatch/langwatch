@@ -422,6 +422,23 @@ type GatewayVirtualKeyOperations = Readonly<{
     /** Anything other than USER marks the key product-managed. */
     purpose?: "USER" | "LANGY" | "CONNECT";
   }): Promise<{ virtualKey: VirtualKeyWithScopes; secret: string }>;
+  /** The project a new key's traces go to, whose guardrails it runs. */
+  resolveNewTraceProject(input: {
+    organizationId: string;
+    scopes: GatewayVirtualKeyScope[];
+    traceProjectId?: string | null;
+  }): Promise<string>;
+  /** The same for a key after an edit. */
+  resolveNextTraceProject(input: {
+    existing: VirtualKeyWithScopes;
+    input: Readonly<{
+      id: string;
+      organizationId: string;
+      actorUserId: string;
+      scopes?: GatewayVirtualKeyScope[];
+      traceProjectId?: string | null;
+    }>;
+  }): Promise<string>;
   update(input: {
     id: string;
     organizationId: string;
@@ -2712,11 +2729,13 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     ...input
   }: GatewayVirtualKeyCreateInput &
     Readonly<{ revealOnce?: boolean }>): Promise<GatewayMintedVirtualKey> {
-    if (input.traceProjectId) {
+    const after = input.config?.guardrailAttachments ?? [];
+    if (after.length > 0) {
+      const projectId = await this.#dependencies.virtualKeys.resolveNewTraceProject(input);
       await this.#dependencies.budgetDecisions.guardrailsMayAttach({
-        projectId: input.traceProjectId,
+        projectId,
         before: [],
-        after: input.config?.guardrailAttachments ?? [],
+        after,
       });
     }
     const minted = await this.#dependencies.virtualKeys.create(input);
@@ -2743,16 +2762,21 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
   /** Asks of what the edit adds to the guardrails the key runs, by a new trace project too. */
   async #assertGuardrailsMayAttach(input: GatewayVirtualKeyUpdateInput): Promise<void> {
     const { id, organizationId, config } = input;
-    if (!config?.guardrailAttachments && !input.traceProjectId) return;
+    const movesProject = input.traceProjectId !== undefined || input.scopes !== undefined;
+    if (!config?.guardrailAttachments && !movesProject) return;
     const existing = await this.#dependencies.virtualKeys.findById(id, organizationId);
-    const projectId =
-      input.traceProjectId === undefined ? existing?.traceProjectId : input.traceProjectId;
-    if (!existing || !projectId) return;
+    if (!existing) return;
     const stored = parseVirtualKeyConfig(existing.config).guardrailAttachments;
+    const after = config?.guardrailAttachments ?? stored;
+    if (after.length === 0) return;
+    const projectId = await this.#dependencies.virtualKeys.resolveNextTraceProject({
+      existing,
+      input,
+    });
     await this.#dependencies.budgetDecisions.guardrailsMayAttach({
       projectId,
       before: projectId === existing.traceProjectId ? stored : [],
-      after: config?.guardrailAttachments ?? stored,
+      after,
     });
   }
 

@@ -17,6 +17,9 @@ import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
 import { CODE_CASE, JUDGE, KEPT, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: { gatewayGuardrails: { list: { useQuery: () => ({ data: [] }) } } },
+}));
 vi.mock("../../../behavior/monitor-api.ts", async () =>
   (await import("./online-evaluation-editor-api.fixture.ts")).monitorApiModule(),
 );
