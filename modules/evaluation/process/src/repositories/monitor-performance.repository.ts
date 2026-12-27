@@ -121,7 +121,7 @@ export type OnlineRunTallyRow = {
 
 export type OnlineRunTallyQuery = {
   tenantId: string;
-  /** The project's online evaluations; a run under any other id is a caller's own. */
+  /** The project's online evaluations: a run without an origin counts only under one of them. */
   evaluatorIds: string[];
   since: number;
 };

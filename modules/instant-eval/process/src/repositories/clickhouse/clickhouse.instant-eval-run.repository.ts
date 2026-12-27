@@ -1,3 +1,4 @@
+import { COUNT_SETTINGS } from "@langwatch/clickhouse-client";
 import type { InstantEvalDailyRunCount } from "@langwatch/instant-eval-contract";
 import { nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
@@ -168,6 +169,8 @@ export class ClickHouseInstantEvalRunRepository implements InstantEvalRunReposit
             query,
             query_params: since === undefined ? { tenantId } : { tenantId, since },
             format: "JSONEachRow",
+            clickhouse_settings: COUNT_SETTINGS,
+            retryOnTimeout: false,
           });
           return usageRowsSchema.parse(await result.json())[0];
         };

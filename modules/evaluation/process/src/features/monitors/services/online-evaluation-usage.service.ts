@@ -59,7 +59,6 @@ export class OnlineEvaluationUsageService {
     since: number;
   }): Promise<OnlineRunTallyRow[]> {
     const monitors = await this.deps.monitors.list({ projectId });
-    if (monitors.length === 0) return [];
     return this.deps.repository.findOnlineRunTallies({
       tenantId: projectId,
       evaluatorIds: monitors.map((monitor) => monitor.id),

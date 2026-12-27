@@ -90,6 +90,13 @@ Feature: The checkup page of a self-hosted install
     And the row names the refusal
 
   @unit
+  Scenario: The usage report row names the counts the last report went without
+    Given the last usage report was sent without the trace and the gateway counts
+    When the checkup runs
+    Then the usage report row reads fail
+    And the row names both counts
+
+  @unit
   Scenario: Usage reporting switched off is not checked rather than failed
     Given usage reporting is switched off with DISABLE_USAGE_STATS
     When the checkup runs
