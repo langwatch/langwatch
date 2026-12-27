@@ -389,6 +389,9 @@ export class EvaluationExecutionService {
           isThreadLevel,
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
+          ...(typeof normalizedSettings?.prompt === "string"
+            ? { prompt: normalizedSettings.prompt }
+            : {}),
         }),
     });
     if (read.kind === "hidden") {

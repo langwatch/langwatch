@@ -363,9 +363,17 @@ function contentOf(data: Record<string, unknown>): LlmJudgeContent {
   return { input: textOf(data.input), output: textOf(data.output), contexts };
 }
 
-/** Whether a run has an input, an output or a context to judge. */
-export function hasJudgeContent(data: Record<string, unknown>): boolean {
-  return !isBlankContent(contentOf(data));
+/** Whether a call has an input, an output, a context or the conversation its prompt names. */
+export function hasJudgeContent({
+  prompt,
+  data,
+}: {
+  prompt: string;
+  data: Record<string, unknown>;
+}): boolean {
+  if (!isBlankContent(contentOf(data))) return true;
+  const { conversation } = data;
+  return hasNamedVariableText({ prompt, data: { conversation } });
 }
 
 /** The sections of the content the prompt does not name, in langevals' order. */

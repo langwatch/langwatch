@@ -273,9 +273,9 @@ export class EvaluationLlmJudgeService {
   }
 
   /**
-   * What langevals answers a call before asking a model: the thrown refusal of a model the project
-   * did not enable, or a skip when input, output and contexts are empty, whatever else was sent.
-   * With judgesPlaceholders the other fields are content too.
+   * What a call is answered before a model is asked: the thrown refusal of a model the project
+   * did not enable, or a skip when input, output, contexts and the conversation the prompt names
+   * are empty, whatever else was sent. With judgesPlaceholders the other fields are content too.
    */
   private async callRefusalOf({
     projectId,
@@ -287,7 +287,9 @@ export class EvaluationLlmJudgeService {
     data: LlmJudgeRunData;
   }): Promise<CausedEvaluationResult | undefined> {
     await this.assertModelEnabled({ projectId, settings });
-    if (data.judgesPlaceholders || hasJudgeContent(data.data)) return undefined;
+    const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
+    const sent = sentFieldsOf(data.data);
+    if (data.judgesPlaceholders || hasJudgeContent({ prompt, data: sent })) return undefined;
     return {
       status: "skipped",
       details: "No content to evaluate",

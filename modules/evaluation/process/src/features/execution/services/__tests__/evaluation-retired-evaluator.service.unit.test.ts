@@ -177,7 +177,10 @@ function setup({
     projects,
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
-      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
+      models: createApiFixture<ModelProviderApi>({
+        judgeStructured,
+        assertEvaluatorModelEnabled: async () => {},
+      }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
       projects,
       evaluators,
@@ -315,6 +318,33 @@ describe("a run that names a retired evaluator", () => {
       expect(request).not.toContain(INSTRUCTIONS);
       expect(result).toMatchObject({ status: "processed", passed: false });
     });
+
+    const CONVERSATION = [{ input: "Where is my order?", output: "It ships tomorrow." }];
+    const CONVERSATION_JUDGE = {
+      evaluatorType: "langevals/llm_boolean",
+      settings: { model: PROJECT_MODEL, prompt: "Read {{conversation}}. Was all of it answered?" },
+    };
+
+    /** @scenario "A conversation alone is enough for a check that reads one" */
+    it.each([CONVERSATION_JUDGE])(
+      "asks the project's normal model about a conversation as $evaluatorType",
+      async (check) => {
+        const { run, sent } = setup({
+          isSaas: false,
+          judge: notSetUp,
+          projectModel: PROJECT_MODEL,
+          isEditorOn: true,
+        });
+
+        const judged = await run({ ...check, data: { conversation: CONVERSATION } });
+        const empty = await run({ ...check, data: { conversation: "[]" } });
+
+        expect(judged).toMatchObject({ status: "processed" });
+        expect(sent).toHaveLength(1);
+        expect(JSON.stringify(sent)).toContain("Where is my order?");
+        expect(empty).toMatchObject({ status: "skipped" });
+      },
+    );
 
     /** @scenario "With no model at all the result says what to set up" */
     it("answers an error that says what to set up when there is no model", async () => {

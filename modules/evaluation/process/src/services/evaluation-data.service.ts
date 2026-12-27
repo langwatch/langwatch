@@ -19,7 +19,12 @@ import {
   passesEvaluatorDataThrough,
   TraceNotEvaluatableError,
 } from "@langwatch/evaluation-contract";
-import { findEvaluatorDefinitions, isLlmJudgeEvaluator } from "@langwatch/evaluator-contract";
+import {
+  findEvaluatorDefinitions,
+  isLlmJudgeEvaluator,
+  promptVariablesOf,
+  requiredPromptVariablesOf,
+} from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
@@ -78,6 +83,29 @@ function emptyReadFieldsOf({
   return [...required, ...mapped].filter((field) => isEmptyValue({ field, value: data[field] }));
 }
 
+/**
+ * The fields an LLM judge's prompt names that a mapping fills beside the ones its type declares: a
+ * retired check moved to a judge still reads the expected output or the conversation it was given.
+ */
+function promptFieldsOf({
+  prompt,
+  mapped,
+  declared,
+  data,
+}: {
+  prompt: string;
+  mapped: readonly string[];
+  declared: readonly string[];
+  data: Record<string, unknown>;
+}): { read: string[]; required: string[] } {
+  const isRead = (field: string) => mapped.includes(field) && !declared.includes(field);
+  const isGiven = (field: string) => !isEmptyValue({ field, value: data[field] });
+  return {
+    read: promptVariablesOf(prompt).filter(isRead),
+    required: requiredPromptVariablesOf({ prompt, isGiven }).filter(isRead),
+  };
+}
+
 export class EvaluationDataService {
   static create(deps: EvaluationExecutionDeps): EvaluationDataService {
     return new EvaluationDataService(deps);
@@ -127,6 +155,8 @@ export class EvaluationDataService {
     protections?: ReadProtections;
     /** Tokens the AI-readable trace and thread sources are rendered under. */
     renderBudgetTokens: number;
+    /** The judge's own prompt, which may name a mapped field its type does not declare. */
+    prompt?: string;
   }): Promise<DataForEvaluation> {
     const {
       evaluatorType,
@@ -168,10 +198,13 @@ export class EvaluationDataService {
       throw new EvaluatorNotFoundError(evaluatorType);
     }
 
-    const fields = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const declared = [...evaluator.requiredFields, ...evaluator.optionalFields];
+    const mapped = Object.keys(mappings.mapping);
+    const prompt = isLlmJudgeEvaluator(evaluatorType) ? (params.prompt ?? "") : "";
+    const named = promptFieldsOf({ prompt, mapped, declared, data });
+    const fields = [...declared, ...named.read];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
     // A required field nothing maps fails every trace alike: a setup error the user can see.
-    const mapped = Object.keys(mappings.mapping);
     const unmapped = evaluator.requiredFields.find((field) => !mapped.includes(field));
     if (unmapped) {
       throw new EvaluatorConfigError(
@@ -182,8 +215,10 @@ export class EvaluationDataService {
     // A mapped field empty on this trace is skipped: a verdict on half the data reads as bad
     // quality. Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
     const [empty] = emptyReadFieldsOf({
-      required: evaluator.requiredFields,
-      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) => fields.includes(field)),
+      required: [...evaluator.requiredFields, ...named.required],
+      mapped: Object.keys(params.mappings?.mapping ?? {}).filter((field) =>
+        declared.includes(field),
+      ),
       data: filtered,
     });
     if (empty) throw new EvaluatorMissingFieldError(empty, evaluator.name, { onTrace: true });
