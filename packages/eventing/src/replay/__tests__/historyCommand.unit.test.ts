@@ -102,7 +102,7 @@ function worker({
       .withClickHouseMapProjection({
         name: "rows",
         eventTypes: [SCORED],
-        map: ({ id, data }) => ({ id, points: data.points }),
+        map: ({ id, data }: Scored) => ({ id, points: data.points }),
         store: {
           append: async ({ id, points }) => {
             write("rows");
@@ -117,7 +117,7 @@ function worker({
       .withClickHouseMapProjection({
         name: "sums",
         eventTypes: [SCORED],
-        map: ({ data }) => data.points,
+        map: ({ data }: Scored) => data.points,
         store: {
           addsUp: true,
           append: async (points) => {

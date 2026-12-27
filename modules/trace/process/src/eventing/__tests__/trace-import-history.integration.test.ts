@@ -4,6 +4,7 @@
  * @see modules/trace/specs/trace-import.feature
  */
 import type { ClickHouseClient } from "@clickhouse/client";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
   type EventSourcedQueueDefinition,
@@ -15,12 +16,14 @@ import {
   EventingClickHouseEventRepository,
   EventingClickHouseEventStore,
 } from "@langwatch/eventing/server";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
 import { nanoid } from "nanoid";
 import { beforeAll, describe, expect, it } from "vitest";
 
+import type { TraceTokenCounter } from "../../channels/token-counter.channel.ts";
 import { ownProofAuthorizer } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
 import { TraceHistoryHandOffService } from "../../features/ingestion/services/trace-history-hand-off.service.ts";
@@ -145,10 +148,10 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
   const definition = TraceProcessingRuntimeAdapter.create({
     role: "worker",
     authorizeFoldRead: ownProofAuthorizer,
-    tokenizer: createApiFixture({ countTokens: async () => 7 }),
+    tokenizer: createApiFixture<TraceTokenCounter>({ countTokens: async () => 7 }),
     peers: {
       apiKeys: createApiFixture(),
-      dataPrivacy: createApiFixture({
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
         redactSpans: async ({ spans }) => {
           for (const { span } of spans) {
             for (const { value } of span.attributes) {
@@ -164,7 +167,7 @@ function importer({ client, tenant }: { client: ClickHouseClient; tenant: string
         getResolvedForProject: async () => retention,
         getPlatformDefaultRetentionDays: () => 49,
       }),
-      featureFlags: createApiFixture({ isEnabled: async () => false }),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       modelProviders: createApiFixture({ listCosts: async () => [] }),
       projects: createApiFixture(),
     },

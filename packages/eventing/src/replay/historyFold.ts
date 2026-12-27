@@ -80,7 +80,9 @@ export async function foldHistory<E extends Event>({
     .digest("hex");
   const enabledMaps = maps.filter(({ definition }) => !definition.options?.disabled);
   const openMap = (sealed: SealedMapProjection<E>): ReplayAccumulator =>
-    sealed.open((map) => new MapAccumulator(map, { ...retention, deduplicationToken }));
+    sealed.open(
+      (map): ReplayAccumulator => new MapAccumulator(map, { ...retention, deduplicationToken }),
+    );
   const replaced: ReplayAccumulator[] = [
     ...folds
       .filter(({ definition }) => !definition.options?.disabled)
