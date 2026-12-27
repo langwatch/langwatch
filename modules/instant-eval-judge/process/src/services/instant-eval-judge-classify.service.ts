@@ -103,9 +103,11 @@ export class InstantEvalJudgeClassifyService {
       heldNanoUsd: instantEvalJudgeUnroutedWorstCaseNanoUsd({ text, questions, pricing }),
       signal,
       backend: "hosted_classifier",
-      send: async (bill) => {
+      send: async (bill, unread) => {
         const judgement = await this.dispatch(call);
-        const { inputTokens } = judgement;
+        const { inputTokens, skippedReason } = judgement;
+        // An answer always read some tokens: none reported is a usage that never came back.
+        if (inputTokens === 0 && skippedReason === undefined) unread();
         const costUsd = instantEvalCostUsd({ inputTokens, ...(pricing ? { pricing } : {}) });
         bill(Math.ceil(costUsd * NANO_USD_PER_USD));
         return judgement;

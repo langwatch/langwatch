@@ -3,10 +3,15 @@
  * with a route still caps the one send.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-hosted-switches.feature
  */
-import { instantEvalCostUsd, NANO_USD_PER_USD } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalCostUsd,
+  instantEvalSkipped,
+  NANO_USD_PER_USD,
+} from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  answered,
   call,
   routed,
   routedHoldHarness,
@@ -75,6 +80,32 @@ describe("given a metered routed call with a cost ceiling that loses its route",
     });
     // The free dollar holds that one send once, not once more for the ceiling.
     expect(heldWhileOut).toEqual([UNROUTED_HELD_NANO]);
+  });
+
+  /** @scenario "A run that loses its route keeps its cost ceiling" */
+  it.each([
+    {
+      name: "whole when an answer reports no usage",
+      skipped: {},
+      costNanoUsd: CLASSIFIER_WORST_CASE,
+    },
+    {
+      name: "at nothing when the send is skipped",
+      skipped: instantEvalSkipped("classifier_rate_limited"),
+      costNanoUsd: 0,
+    },
+  ])("settles the hold $name", async ({ skipped, costNanoUsd }) => {
+    const { service, classifier, seed } = routedHoldHarness({ isKeptOnClassifier: true });
+    await seed();
+    classifier.mockResolvedValue({ ...answered({ inputTokens: 0 }), ...skipped });
+    const costCeiling = ceiling();
+
+    await service.classifyUnmetered({ ...routed, costCeiling });
+
+    expect(costCeiling.settle).toHaveBeenCalledExactlyOnceWith({
+      heldNanoUsd: CLASSIFIER_WORST_CASE,
+      costNanoUsd,
+    });
   });
 
   /** @scenario "A run that loses its route keeps its cost ceiling" */

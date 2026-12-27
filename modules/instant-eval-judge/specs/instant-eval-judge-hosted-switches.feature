@@ -51,6 +51,7 @@ Feature: An organization can be kept on one hosted model, or off all of them
       And a run, judged query or judge call that sends a route and a cost ceiling
       When it classifies a text
       Then the classifier's worst case is held on the ceiling before the send, and settled at its cost
+      And an answer that reports no usage keeps the whole hold
       And a send the ceiling has no room for is skipped as query_cost_ceiling and never sent
 
     @unit
