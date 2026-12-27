@@ -13,6 +13,7 @@ import type {
 import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalRateLimiter } from "../channels/instant-eval-classifier.channel.ts";
+import { abortableSleep } from "../channels/instant-eval-late-answer.channel.ts";
 import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeChannel,
@@ -134,10 +135,13 @@ export class InstantEvalJudgeLlmLegService {
     let answer = await this.sendOne({ call, question, asksSureness, limitMs, onWaited });
     for (let retry = 0; retry < retries; retry++) {
       if (answer.outcome !== "skipped" || !answer.isRetryable) return answer;
-      const spentMs = Math.ceil(performance.now() - startedAt);
+      // The wait the refusal named is the send's own time, unlike one on the limiter.
+      const { retryAfterMs = 0 } = answer;
+      const spentMs = Math.ceil(performance.now() - startedAt) + retryAfterMs;
       const timeoutMs = Math.floor(call.timeoutMs - spentMs + waitedMs);
       const leftMs = limitMs === undefined ? undefined : limitMs - spentMs;
       if (Math.min(timeoutMs, leftMs ?? timeoutMs) <= 0) return answer;
+      if (retryAfterMs > 0) await abortableSleep(retryAfterMs, this.input.signal);
       const again = { ...call, timeoutMs };
       answer = await this.sendOne({
         call: again,
