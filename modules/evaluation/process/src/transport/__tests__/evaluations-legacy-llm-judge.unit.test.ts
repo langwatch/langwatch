@@ -127,6 +127,7 @@ function projectWith({
     evaluators,
     workflowExecutor: { run: unused },
     judges: { judge: unused, routedSearchCall: async () => ({ outcome: "unrouted" }) },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],

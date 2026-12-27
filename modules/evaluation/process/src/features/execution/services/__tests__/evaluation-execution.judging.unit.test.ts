@@ -130,6 +130,7 @@ function buildService({
       },
     },
     judges: { judge: judgeSpy, routedSearchCall },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: createApiFixture<ModelProviderApi>({
       resolveDecisionModel: resolveDecisionModel,
     }),

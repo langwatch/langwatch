@@ -97,6 +97,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],
