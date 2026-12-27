@@ -812,6 +812,7 @@
     "LlmModelNotSetError",
     "LwqlForeignTenantLimitError",
     "LwqlKeyMapSplitRouteError",
+    "LwqlManagedServerOtherReaderError",
     "LwqlManagedServerUnprovenError",
     "LwqlPrivateCollectionAbsentError",
     "LwqlPrivateDatabaseNotReplicatedError",

@@ -56,6 +56,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     When the move switches it off before that save writes
     Then the save is refused as out of date and starts again from the stored evaluation
     And the evaluation stays off, also when the save says it is on
+    And the save asks for no plan, because it switches nothing on
 
   @unit
   Scenario: The move leaves an evaluator that no longer detects personal data on
@@ -185,6 +186,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given a self-hosted server with the Enterprise licence, or an organization that has PII detection free
     When a member switches PII detection on
     Then no dialog opens, it is on, and no yes to a price is saved
+    And that also holds when Save is pressed before the server says there is no price
     And nothing offers to confirm a price
 
   @integration
@@ -270,6 +272,32 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given the previous drawer and an evaluator whose label points at another version than its latest
     When the member saves with that label
     Then the price is asked when the label's version is PII detection, and only then
+    And while the label's version is being read the save waits
+    And one that could not be read says so and is read again
+
+  @integration
+  Scenario: The previous drawer saves a rename while the versions cannot be read
+    Given the previous drawer, an evaluation at a label and versions that could not be read
+    When the member saves it with its evaluator and label as they were
+    Then it is saved without a question about the price
+
+  @integration
+  Scenario: The previous drawer reads no label of an evaluator that was taken off
+    Given the previous drawer, an evaluation at a label and versions that could not be read
+    When the member removes its evaluator and saves
+    Then the drawer asks for an evaluator and does not read the versions again
+
+  @integration
+  Scenario: The editor counts the gateway guardrails that name the evaluator
+    Given an evaluation that is paused, and a gateway guardrail that names its evaluator itself
+    When the member changes the judge to PII detection and saves the version
+    Then the price is asked before anything is written, and the save carries no yes for the evaluation
+
+  @integration
+  Scenario: The previous drawer goes by what runs, not by an old check type
+    Given PII detection that is on, whose evaluator's latest version no longer detects personal data
+    When the member gives it a label that points at PII detection and saves
+    Then the price is asked before anything is written
 
   @integration
   Scenario: Picking an evaluator that detects personal data asks for the price too
@@ -293,10 +321,30 @@ Feature: PII detection runs only once someone switches it on with its price know
     And the yes switches none of them on or off
 
   @integration
+  Scenario: The evaluator page keeps the yes until the label is moved
+    Given a label an online evaluation runs at could not be moved after the member said yes to the price
+    When the member saves again and the label is moved
+    Then the yes is kept on that evaluation then, and not before, with no second version
+
+  @integration
   Scenario: The evaluator page writes nothing when the price is declined
     Given the evaluator page asked the price
     When the member cancels it
     Then nothing is written and the save dialog is still open
+
+  @integration
+  Scenario: The evaluator page counts the gateway guardrails that name the evaluator
+    Given an evaluator that a gateway guardrail names itself, with no online evaluation on it
+    When a member saves a version of it that starts PII detection there
+    Then the price is asked before anything is written
+    And no price is asked for one made on a monitor, or at a label that stays
+
+  @integration
+  Scenario: The evaluator page asks the price when it cannot read the gateway guardrails
+    Given an evaluator, and gateway guardrails that could not be read or that the member may not see
+    When a member saves the first version of it that detects PII, or moves a label from another to it
+    Then the price is asked before anything is written
+    And a version that detects PII like the ones it replaces asks no price
 
   @integration
   Scenario: The evaluator page asks no price where no evaluation starts PII detection

@@ -4,6 +4,7 @@
  * evaluator version only when How to judge changed, as the query is not versioned with it.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
+import type { PiiPriceAnswer } from "@langwatch/monitor-client";
 import {
   acceptEvaluator,
   acceptQuery,
@@ -128,6 +129,8 @@ export type OnlineEvaluationForm = Readonly<{
   /** Whether an edit goes on running the evaluator it was saved with; false for a new one. */
   keepsEvaluator: boolean;
   save: (version?: SaveVersionInput) => Promise<boolean>;
+  /** What each press of Save got as an answer to the PII price; the save it leads to carries it. */
+  answerPrice: (answer: PiiPriceAnswer) => void;
   saveState: SaveState;
   /** Whether a save is writing, or waiting on the query check to write. */
   isSaving: boolean;
@@ -506,6 +509,7 @@ export function useOnlineEvaluationForm({
   const [start] = useState(openedStart);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
+  const priceAnswer = useRef<PiiPriceAnswer>({});
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
   // evaluator, so pressing Save again does not write a second one.
   const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
@@ -561,13 +565,11 @@ export function useOnlineEvaluationForm({
     isJudgeChanged,
   });
   const reused = reusedEvaluatorOf(origin ? undefined : start);
-  const writer: Omit<SaveWriter, "onWritten"> = {
+  const writer: Omit<SaveWriter, "onWritten" | "confirms"> = {
     projectId,
     write,
     savedWrite,
     isJudgeChanged,
-    // Save asks for the price first wherever this is true, so reaching a write is the yes.
-    confirms: needsPriceAnswer ? { confirmsPiiPrice: true } : {},
     adopted,
     keepsEvaluator,
     fields: {
@@ -598,9 +600,10 @@ export function useOnlineEvaluationForm({
   const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
+    const confirms = priceAnswer.current;
     const ok = origin
       ? await saveEdit({
-          writer: { ...writer, onWritten },
+          writer: { ...writer, onWritten, confirms },
           saved: origin,
           version,
           appended,
@@ -610,12 +613,16 @@ export function useOnlineEvaluationForm({
           onEvaluatorSaved: setSavedEvaluator,
         })
       : await saveNew({
-          writer: { ...writer, onWritten },
+          writer: { ...writer, onWritten, confirms },
           savedEvaluator,
           onEvaluatorSaved: setSavedEvaluator,
         });
     setSaveState(ok ? { status: "idle" } : { status: "failed" });
     return ok;
+  };
+
+  const answerPrice = (answer: PiiPriceAnswer) => {
+    priceAnswer.current = answer;
   };
 
   const isBusy = saveState.status === "saving" || saveState.status === "waiting";
@@ -656,6 +663,7 @@ export function useOnlineEvaluationForm({
     reusesEvaluator: keptEvaluatorOf({ write, reused, savedEvaluator }) !== undefined,
     keepsEvaluator,
     save,
+    answerPrice,
     saveState,
     write,
     written,
@@ -807,7 +815,7 @@ type SaveWriter = Readonly<{
   savedWrite: JudgeWrite | undefined;
   isJudgeChanged: boolean;
   /** The yes to the PII price, given in the dialog Save opened. */
-  confirms: Readonly<{ confirmsPiiPrice?: true }>;
+  confirms: PiiPriceAnswer;
   /** The evaluator of the project picked as it is; a save points at it and writes nothing to it. */
   adopted: SavedEvaluator | undefined;
   /** An edit goes on running the evaluator it was saved with. */
