@@ -23,9 +23,12 @@ function asked(): ReadonlyMap<string, TrpcAccess> {
 
 describe("given the procedures that answer or copy a correction", () => {
   /** @scenario Reading a result under review, or making an example, asks to read annotations */
-  it.each(["getResult", "addExample"])("asks for annotations:view on %s", (name) => {
-    expect(asked().get(`evaluationReviews.${name}`)).toMatchObject({
-      permissions: expect.arrayContaining(["annotations:view"]),
-    });
-  });
+  it.each(["getResult", "addExample", "getCorrections"])(
+    "asks for annotations:view on %s",
+    (name) => {
+      expect(asked().get(`evaluationReviews.${name}`)).toMatchObject({
+        permissions: expect.arrayContaining(["annotations:view"]),
+      });
+    },
+  );
 });

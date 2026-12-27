@@ -27,6 +27,8 @@ const { held, calls } = vi.hoisted(() => ({
     onClose: vi.fn(),
     onCorrected: vi.fn(),
     onSaved: vi.fn(),
+    correctionsReread: vi.fn(),
+    versionsReread: vi.fn(),
   },
 }));
 
@@ -65,7 +67,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
     monitorApi: createApiFixture<FormClient>(
       {
         useUtils: () => ({
-          evaluationReviews: { getReviews: { invalidate }, getResult: { invalidate } },
+          evaluationReviews: {
+            getReviews: { invalidate },
+            getResult: { invalidate },
+            getCorrections: { invalidate: calls.correctionsReread },
+          },
+          evaluators: { listVersions: { invalidate: calls.versionsReread } },
         }),
         evaluationReviews: {
           getResult: {
@@ -154,9 +161,17 @@ describe("given a result that passed", () => {
       annotationId: "annotation_1",
     });
     expect(calls.onCorrected).toHaveBeenCalledOnce();
+    expect(calls.correctionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
     expect(calls.onSaved).toHaveBeenCalledWith(
       "Saved as an annotation and as example 1 of this judge.",
     );
+  });
+
+  /** @scenario "Teaching the judge reads its versions again" */
+  it("reads the evaluator's versions again once the example is saved", async () => {
+    draw();
+    await userEvent.click(screen.getByRole("button", { name: "Save correction" }));
+    expect(calls.versionsReread).toHaveBeenCalledWith({ projectId: "proj-1" });
   });
 
   /** @scenario A person corrects a result without teaching the judge */

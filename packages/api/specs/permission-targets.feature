@@ -138,3 +138,18 @@ Feature: A route asks a permission at each of several targets before its handler
       Given a REST route asking a permission when its body carries a field
       When the field is not in the route's input schema
       Then the declaration is refused where it is written
+
+    @unit
+    Scenario: A procedure asks the field's permission only when the input holds the field
+      Given a tRPC procedure asking one permission, and a second one when the input holds "examples.add"
+      And a caller holding the first permission but not the second
+      When the caller sends no examples, or an empty list of them
+      Then the handler runs
+      When the caller sends an example
+      Then the answer is FORBIDDEN and the handler never runs
+
+    @unit
+    Scenario: A procedure's field permission names a field its input parses, once, after one permission
+      When a tRPC procedure's field permission names a field its input does not carry
+      Or the same field twice, or follows a set of permissions
+      Then the declaration is refused where it is written

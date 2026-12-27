@@ -51,6 +51,12 @@ Feature: People review what an online evaluation answered
     Then its question carries the example's text, answer and note after the instructions
 
   @unit
+  Scenario: A tested draft reads its examples as an online run does
+    Given a judge with an example, tested in the editor before it is saved
+    When the draft and an online run judge the same trace
+    Then the model is asked the same thing, the example included
+
+  @unit
   Scenario: Examples are read only while online evaluations are on
     Given a decision model judge with an example
     And release_online_evaluations_editor is off
@@ -151,6 +157,39 @@ Feature: People review what an online evaluation answered
     And deleting the correction, or clearing what it corrects, takes the example off
     And so it is once the result or its online evaluation is gone
     And a comment on anything else changes no judge
+
+  @unit
+  Scenario: The corrections of an evaluator's results are listed as examples
+    Given two people corrected results of an evaluator, and one corrected another evaluator's
+    When a person opens the evaluator to add examples
+    Then its own corrections are listed, newest first
+    And each has the judged text, the answer it should have had and the note
+
+  @unit
+  Scenario: Corrections left out of the list are said to be
+    Given an evaluator with 31 corrected results
+    When a person opens it to add examples
+    Then its newest 30 are listed, and the answer says there are older ones
+    And so it does when the project's newest 200 corrections are of other evaluators
+
+  @unit
+  Scenario: The corrections are listed for a member who may read annotations
+    Given a member who may change evaluators and read traces but not annotations
+    When they ask for an evaluator's corrections
+    Then they are refused, as each carries a teammate's note
+
+  @unit
+  Scenario: The corrections to pick examples from follow a correction changed elsewhere
+    Given a person picking examples from an evaluator's corrections
+    When a correction is made, changed or deleted elsewhere
+    Then the corrections are read again
+
+  @unit
+  Scenario: Corrections whose text cannot be read are not offered as examples
+    Given a corrected result whose text the person may not read, or which is gone
+    When they open the evaluator to add examples
+    Then that correction is not listed
+    And a long text is listed cut to what an example keeps
 
   @unit
   Scenario: The Review tab is read again when a correction changes elsewhere

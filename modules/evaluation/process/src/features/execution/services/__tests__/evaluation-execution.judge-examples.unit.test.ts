@@ -20,6 +20,7 @@ import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.t
 import { decisionExamplesTextOf } from "../../../../rules/evaluation-judge-examples.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
+import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROMPT = "Return false when the reply is rude";
 const LLM = "openai/gpt-6-luna";
@@ -96,6 +97,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
+    projectModels: { findModelToCall: async () => null },
     decisionModels: {
       resolveDecisionModel: async () => ({ kind: "langwatch" }),
       listDecisionModelsForProject: async () => [],
@@ -136,7 +138,19 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       mappings: null,
       monitor: { id: "monitor-1", isGuardrail: false, engine },
     });
-  return { judgeWith, asked, decided };
+  const testDraft = (engine: EvaluatorEngine) =>
+    EvaluationVerdictRunService.create({ execution: service }).runDraft({
+      projectId: "proj-1",
+      evaluatorType: "langevals/llm_boolean",
+      // What an online run without mappings hands the judge.
+      data: { type: "default", data: { output: trace.output?.value } },
+      settings: {
+        model: engine.kind === "decision" ? INSTANT_EVAL_JUDGE_MODEL_ID : LLM,
+        prompt: PROMPT,
+      },
+      engine,
+    });
+  return { judgeWith, testDraft, asked, decided };
 }
 
 const llmJudge = (examples: JudgeExample[], failOn?: string[]): EvaluatorEngine => ({
@@ -179,6 +193,30 @@ describe("Feature: A judge reads the results people corrected", () => {
       await judgeWith(llmJudge([example()], ["true"]));
 
       expect(answersIn(asked[0])).toEqual([{ reasoning: "It mocks the customer", result: true }]);
+    });
+  });
+
+  describe("given a judge with a corrected example, tested before it is saved", () => {
+    /** @scenario A tested draft reads its examples as an online run does */
+    it("asks an LLM judge what an online run asks it", async () => {
+      const { judgeWith, testDraft, asked } = buildService();
+
+      await judgeWith(llmJudge([example()]));
+      await testDraft(llmJudge([example()]));
+
+      expect(answersIn(asked[1])).toEqual([{ reasoning: "It mocks the customer", result: false }]);
+      expect(asked[1]?.messages).toEqual(asked[0]?.messages);
+    });
+
+    /** @scenario A tested draft reads its examples as an online run does */
+    it("asks a decision model what an online run asks it", async () => {
+      const { judgeWith, testDraft, decided } = buildService();
+
+      await judgeWith(decision([example()]));
+      await testDraft(decision([example()]));
+
+      expect(decided[1]?.questions[0]?.instructions).toContain("# Output\nTry looking harder.");
+      expect(decided[1]?.questions).toEqual(decided[0]?.questions);
     });
   });
 

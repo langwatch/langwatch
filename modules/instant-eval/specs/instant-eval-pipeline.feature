@@ -594,6 +594,13 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And a page on an own decision model sends no route and no ceiling
 
   @unit
+  Scenario: A routed run on long texts has room for every row an LLM reads in full
+    Given a run whose question an LLM answers first
+    When its texts are longer than the classifier's cut
+    Then its ceiling counts each text as the LLM keeps it, never as the classifier would cut it
+    And no row is skipped for want of room when each costs what its text and one answer cost
+
+  @unit
   Scenario: A routed run with no rows is created unrouted
     Given a run that routes whose statement matches no row
     When it is created

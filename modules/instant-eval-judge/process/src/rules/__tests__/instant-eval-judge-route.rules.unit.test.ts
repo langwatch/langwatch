@@ -597,6 +597,7 @@ describe("the query hold rate", () => {
     });
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: off,
+      hasHostedClassifier: false,
       pricing: {
         version: "t",
         backends: {
@@ -619,6 +620,7 @@ describe("the query hold rate", () => {
     });
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: off,
+      hasHostedClassifier: false,
       pricing: {
         version: "t",
         backends: {
@@ -644,7 +646,11 @@ describe("the query hold rate", () => {
       },
     };
     const scenarioOnLlmA = gatedRouteTable({ scenarioPrimary: "llm-a" });
-    const hold = instantEvalJudgeQueryHoldPricingOf({ table: scenarioOnLlmA, pricing });
+    const hold = instantEvalJudgeQueryHoldPricingOf({
+      table: scenarioOnLlmA,
+      pricing,
+      hasHostedClassifier: false,
+    });
     expect(hold.usdPerMillionInputTokens).toBe(3);
     // The boot check still asks a price for it: a scenario judgement is billed too.
     const { "llm-a": _dear, ...withoutScenarioPrice } = pricing.backends;
@@ -661,6 +667,7 @@ describe("the query hold rate", () => {
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
       pricing: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
+      hasHostedClassifier: false,
     });
     expect(hold).toEqual(INSTANT_EVAL_PRICING);
   });
