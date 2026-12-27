@@ -146,6 +146,33 @@ export function parseDecisionResponse({
   return parsed.success ? parsed.data : undefined;
 }
 
+const decisionUsageSchema = z.object({
+  usage: z.object({
+    input_tokens: instantEvalTokenCountSchema,
+    output_tokens: instantEvalTokenCountSchema,
+    total_input_tokens: instantEvalTokenCountSchema,
+    total_output_tokens: instantEvalTokenCountSchema,
+  }),
+});
+
+/** The tokens an answer reports under its wire's own names, whatever the rest of it looks like. */
+export function readDecisionUsage({
+  wire,
+  body,
+}: {
+  wire: InstantEvalDecisionWire;
+  body: unknown;
+}): { inputTokens: number; outputTokens: number | undefined } {
+  const usage = decisionUsageSchema.safeParse(body).data?.usage;
+  if (wire === "gemini_decisions") {
+    return {
+      inputTokens: usage?.total_input_tokens ?? 0,
+      outputTokens: usage?.total_output_tokens,
+    };
+  }
+  return { inputTokens: usage?.input_tokens ?? 0, outputTokens: usage?.output_tokens };
+}
+
 function parseGeminiDecision(body: unknown): ClassifierResponse | undefined {
   const envelope = geminiDecisionResponseSchema.safeParse(body);
   if (!envelope.success) return undefined;

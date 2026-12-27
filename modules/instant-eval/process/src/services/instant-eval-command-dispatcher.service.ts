@@ -43,13 +43,14 @@ export class InstantEvalCommandDispatcherService
     return this.#send("requestCancel", command);
   }
 
-  /** The five the pipeline's own intents record their outcomes through. */
+  /** What the pipeline's intents and the spend beside a run are recorded through. */
   outcomeCommands(): InstantEvalOutcomeCommands {
     return {
       recordPlanned: (args) => this.#send("recordPlanned", args),
       recordPageJudged: (args) => this.#send("recordPageJudged", args),
       recordFinished: (args) => this.#send("recordFinished", args),
       recordLatePageBilled: (args) => this.#send("recordLatePageBilled", args),
+      recordSpendBesideBilled: (args) => this.#send("recordSpendBesideBilled", args),
       recordPageFailed: (args) => this.#send("recordPageFailed", args),
     };
   }

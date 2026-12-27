@@ -368,6 +368,28 @@ describe("given a run that ended", () => {
       expect(harness.invalidate.instantEvalGet).toHaveBeenCalledTimes(1);
     });
   });
+
+  describe("when the second read brings the same counters and a new price", () => {
+    /** @scenario "A charge added after a run ended reaches the page that is open on it" */
+    it("reads the run once more, so it still settles, and shows the new price", () => {
+      const ended = progress({ status: "finished", progress: 6, matched: 0, priceUsd: 0 });
+      const charged = { ...ended, priceUsd: 0.02 };
+      harness.getResults = answer(ended);
+      const { rerender } = renderHook(() => useInstantEvalRunWatch());
+
+      harness.getResults = answer(charged);
+      rerender();
+      rerender();
+      expect(useInstantEvalRunStore.getState().runs["run-1"]?.priceUsd).toBe(0.02);
+      expect(harness.invalidate.instantEvalGet).toHaveBeenCalledTimes(2);
+
+      harness.getResults = answer(charged);
+      rerender();
+      rerender();
+      expect(useInstantEvalRunStore.getState().quiet["run-1"]).toBe(true);
+      expect(harness.invalidate.instantEvalGet).toHaveBeenCalledTimes(2);
+    });
+  });
 });
 
 describe("given a run that has judged every row but still reads as judging", () => {
