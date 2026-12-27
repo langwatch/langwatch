@@ -509,7 +509,7 @@ export function useOnlineEvaluationForm({
   const [start] = useState(openedStart);
   const [hasAttempted, setHasAttempted] = useState(false);
   const [saveState, setSaveState] = useState<SaveState>({ status: "idle" });
-  const priceAnswer = useRef<PiiPriceAnswer>({});
+  const givenAnswer = useRef<PiiPriceAnswer>({});
   // A new evaluation whose evaluator saved and whose online evaluation did not keeps that
   // evaluator, so pressing Save again does not write a second one.
   const [savedEvaluator, setSavedEvaluator] = useState<WrittenEvaluator | undefined>(undefined);
@@ -565,7 +565,7 @@ export function useOnlineEvaluationForm({
     isJudgeChanged,
   });
   const reused = reusedEvaluatorOf(origin ? undefined : start);
-  const writer: Omit<SaveWriter, "onWritten" | "confirms"> = {
+  const writer: Omit<SaveWriter, "onWritten" | "priceAnswer"> = {
     projectId,
     write,
     savedWrite,
@@ -600,10 +600,10 @@ export function useOnlineEvaluationForm({
   const commit = async (version: SaveVersionInput | undefined): Promise<boolean> => {
     refusal.clear();
     setSaveState({ status: "saving" });
-    const confirms = priceAnswer.current;
+    const priceAnswer = givenAnswer.current;
     const ok = origin
       ? await saveEdit({
-          writer: { ...writer, onWritten, confirms },
+          writer: { ...writer, onWritten, priceAnswer },
           saved: origin,
           version,
           appended,
@@ -613,7 +613,7 @@ export function useOnlineEvaluationForm({
           onEvaluatorSaved: setSavedEvaluator,
         })
       : await saveNew({
-          writer: { ...writer, onWritten, confirms },
+          writer: { ...writer, onWritten, priceAnswer },
           savedEvaluator,
           onEvaluatorSaved: setSavedEvaluator,
         });
@@ -622,7 +622,7 @@ export function useOnlineEvaluationForm({
   };
 
   const answerPrice = (answer: PiiPriceAnswer) => {
-    priceAnswer.current = answer;
+    givenAnswer.current = answer;
   };
 
   const isBusy = saveState.status === "saving" || saveState.status === "waiting";
@@ -814,8 +814,8 @@ type SaveWriter = Readonly<{
   write: JudgeWrite;
   savedWrite: JudgeWrite | undefined;
   isJudgeChanged: boolean;
-  /** The yes to the PII price, given in the dialog Save opened. */
-  confirms: PiiPriceAnswer;
+  /** What the PII price dialog Save opened adds: switched off, or nothing. */
+  priceAnswer: PiiPriceAnswer;
   /** The evaluator of the project picked as it is; a save points at it and writes nothing to it. */
   adopted: SavedEvaluator | undefined;
   /** An edit goes on running the evaluator it was saved with. */
@@ -1004,7 +1004,7 @@ async function saveNew({
   try {
     const created = await writer.api.createMonitor.mutateAsync({
       ...writer.fields,
-      ...writer.confirms,
+      ...writer.priceAnswer,
       checkType: checkTypeOf({ write: writer.write, evaluatorId: id, adopted: writer.adopted }),
       preconditions: [],
       evaluatorId: id,
@@ -1130,7 +1130,7 @@ async function updateSavedMonitor({
   try {
     await writer.api.updateMonitor.mutateAsync({
       ...writer.fields,
-      ...writer.confirms,
+      ...writer.priceAnswer,
       checkType,
       id: saved.monitor.id,
       preconditions: sentConditionsOf(writer.conditions),

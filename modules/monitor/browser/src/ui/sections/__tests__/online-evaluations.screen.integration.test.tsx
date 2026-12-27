@@ -24,6 +24,7 @@ import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 const { state } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
+    terms: { kind: "charged", pausedUntil: null as number | null },
     monitorsLoading: false,
     performance: [] as Record<string, unknown>[],
     performanceError: false,
@@ -48,6 +49,7 @@ vi.mock("@langwatch/browser-host/capabilities", async (importOriginal) => {
 const calls = vi.hoisted(() => ({
   performanceQuery: vi.fn(),
   toggle: vi.fn(),
+  accept: vi.fn(),
   remove: vi.fn(),
   copy: vi.fn(),
 }));
@@ -57,8 +59,12 @@ type ListUtils = {
   monitors: {
     getAllForProject: { setData: () => void; invalidate: () => void };
     getById: { setData: () => void; invalidate: () => void };
+    getPiiCheckTerms: { invalidate: () => void };
   };
-  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+  evaluations: {
+    getOnlineEvaluationBackfill: { invalidate: () => void };
+    availableEvaluators: { invalidate: () => void };
+  };
 };
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
@@ -85,11 +91,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             monitors: createApiFixture<ListUtils["monitors"]>(
               {
                 getAllForProject: { setData: () => {}, invalidate: () => {} },
+                getPiiCheckTerms: { invalidate: () => {} },
                 getById: { setData: () => {}, invalidate: () => {} },
               },
               "utils.monitors",
             ),
-            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
+            evaluations: {
+              getOnlineEvaluationBackfill: { invalidate: () => {} },
+              availableEvaluators: { invalidate: () => {} },
+            },
           },
           "utils",
         ),
@@ -107,6 +117,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             isSuccess: true,
             refetch: () => {},
           }),
+        },
+        getPiiCheckTerms: {
+          useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+            data: enabled ? state.terms : undefined,
+            isError: false,
+          }),
+        },
+        acceptPiiChecksPrice: {
+          useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
         },
         toggle: mutation(calls.toggle),
         delete: mutation(calls.remove),
@@ -150,6 +169,7 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   state.monitors = [monitor()];
+  state.terms = { kind: "charged", pausedUntil: null };
   state.monitorsLoading = false;
   state.performance = [];
   state.performanceError = false;
@@ -157,6 +177,7 @@ beforeEach(() => {
   state.providers = [{ provider: "openai", enabled: true, customModels: null }];
   calls.performanceQuery.mockReset();
   calls.toggle.mockReset();
+  calls.accept.mockReset();
   calls.remove.mockReset();
   calls.copy.mockReset();
 });
@@ -310,40 +331,31 @@ describe("given a project with online evaluations and a guardrail", () => {
         id: "mon_1",
         projectId: "proj-1",
         enabled: true,
-        confirmsPiiPrice: true,
       });
     });
   });
 
-  describe("when PII detection is on without a yes to its price", () => {
-    /** @scenario "PII detection that is on without a yes offers its price again" */
-    it("offers the price in the list, and confirming saves the yes", async () => {
+  describe("when PII detection is on", () => {
+    /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    it("offers the price in the list, and an admin's yes accepts it", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+      state.terms = { kind: "not_accepted", pausedUntil: null };
+      const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost({ grants }));
 
       await user.click(screen.getByRole("button", { name: /^Confirm the price of/ }));
       const dialog = await screen.findByTestId("pii-price-dialog");
       expect(dialog).toHaveTextContent("$0.50 per 1M characters");
       await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
 
-      expect(calls.toggle).toHaveBeenCalledWith({
-        id: "mon_1",
-        projectId: "proj-1",
-        enabled: true,
-        confirmsPiiPrice: true,
-      });
+      await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
+      expect(calls.toggle).not.toHaveBeenCalled();
     });
 
-    /** @scenario "PII detection that is on without a yes offers its price again" */
-    it("offers nothing once somebody said yes", () => {
-      state.monitors = [
-        monitor({
-          checkType: "presidio/pii_detection",
-          enabled: true,
-          piiPriceConfirmedAt: "2026-12-26T10:00:00.000Z",
-        }),
-      ];
+    /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    it("offers nothing once the price is accepted", () => {
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
       renderWithMonitorHost(<OnlineEvaluationsScreen />);
 
       expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();

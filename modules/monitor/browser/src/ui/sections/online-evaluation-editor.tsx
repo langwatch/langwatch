@@ -647,6 +647,7 @@ export function OnlineEvaluationEditor({
   const onSave = () =>
     piiPrice.ask({
       isPii: asksPrice(form),
+      offersOff: true,
       run: (answer) => {
         form.answerPrice(answer);
         save();

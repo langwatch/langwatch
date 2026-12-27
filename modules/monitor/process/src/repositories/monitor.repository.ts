@@ -114,7 +114,6 @@ export interface MonitorRepository {
       preconditionsAfterQuery?: true;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -135,7 +134,6 @@ export interface MonitorRepository {
       keepsCheckType?: true;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       /** The row as the caller read it; one a write changed since refuses. */
       read?: MonitorRead;
     },
@@ -155,7 +153,6 @@ export interface MonitorRepository {
       executionMode: MonitorExecutionMode;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       /** The published row as the caller read it; one gone or changed since refuses. */
       read?: MonitorRead;
     },

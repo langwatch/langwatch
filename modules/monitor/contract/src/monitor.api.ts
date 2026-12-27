@@ -18,6 +18,7 @@ import type {
   MonitorTemplateSpanNames,
   MonitorTemplatesPreview,
 } from "./monitor-template.ts";
+import type { MonitorPiiCheckTerms } from "./monitor-trpc.schemas.ts";
 import type {
   EnabledGuardrailMonitor,
   Monitor,
@@ -136,6 +137,10 @@ export interface MonitorApi {
   previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview>;
   /** The tool span names the project sent in the last 7 days, most sent first. */
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames>;
+  /** Whether the price of the project's PII checks is accepted, and whether they are paused. */
+  getPiiCheckTerms(input: { projectId: string }): Promise<MonitorPiiCheckTerms>;
+  /** Refused with `pii_checks_price_admin_only` for anyone but an organization admin. */
+  acceptPiiChecksPrice(input: { projectId: string; userId: string }): Promise<void>;
   /** One monitor, or `undefined` when the project has none. */
   findById(input: MonitorIdInput): Promise<MonitorWithEvaluator | undefined>;
   /** The project's monitor carrying this slug, or none. */

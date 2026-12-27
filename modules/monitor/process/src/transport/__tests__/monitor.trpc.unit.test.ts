@@ -103,6 +103,7 @@ describe("the monitors tRPC namespace", () => {
       const { router } = mount();
 
       expect(Object.keys(router._def.procedures).toSorted()).toEqual([
+        "acceptPiiChecksPrice",
         "applyTemplates",
         "copy",
         "create",
@@ -110,6 +111,7 @@ describe("the monitors tRPC namespace", () => {
         "describeQuery",
         "getAllForProject",
         "getById",
+        "getPiiCheckTerms",
         "isNameAvailable",
         "patch",
         "rewriteQuery",

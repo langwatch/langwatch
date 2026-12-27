@@ -102,6 +102,9 @@ export function monitorApiModule() {
                 ),
             },
             getById: { useQuery: () => answered(store.saved) },
+            getPiiCheckTerms: {
+              useQuery: () => answered({ kind: "charged", pausedUntil: null }),
+            },
             create: mutation("monitors.create", () => ({ id: "monitor_new" })),
             update: mutation("monitors.update", (input) => ({ id: input.id })),
           } as never,

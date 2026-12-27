@@ -18,6 +18,7 @@ import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 const { state, calls } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
+    terms: { kind: "charged", pausedUntil: null as number | null },
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
@@ -29,6 +30,7 @@ const { state, calls } = vi.hoisted(() => ({
     summariesRefetch: vi.fn(),
     performanceQuery: vi.fn(),
     toggle: vi.fn(),
+    accept: vi.fn(),
     written: vi.fn(),
   },
 }));
@@ -39,8 +41,15 @@ type Written = {
 };
 /** The cache writes the list's status switch makes, and nothing more. */
 type ListUtils = {
-  monitors: { getAllForProject: Written; getById: Written };
-  evaluations: { getOnlineEvaluationBackfill: { invalidate: () => void } };
+  monitors: {
+    getAllForProject: Written;
+    getById: Written;
+    getPiiCheckTerms: { invalidate: () => void };
+  };
+  evaluations: {
+    getOnlineEvaluationBackfill: { invalidate: () => void };
+    availableEvaluators: { invalidate: () => void };
+  };
 };
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
@@ -76,11 +85,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   name: "getAllForProject",
                   held: [{ id: "mon_judge", enabled: true }],
                 }),
+                getPiiCheckTerms: { invalidate: () => {} },
                 getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
               },
               "utils.monitors",
             ),
-            evaluations: { getOnlineEvaluationBackfill: { invalidate: () => {} } },
+            evaluations: {
+              getOnlineEvaluationBackfill: { invalidate: () => {} },
+              availableEvaluators: { invalidate: () => {} },
+            },
           },
           "utils",
         ),
@@ -98,6 +111,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             isSuccess: true,
             refetch: () => {},
           }),
+        },
+        getPiiCheckTerms: {
+          useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+            data: enabled ? state.terms : undefined,
+            isError: false,
+          }),
+        },
+        acceptPiiChecksPrice: {
+          useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
         },
         toggle: mutation(calls.toggle, () => state.toggleError),
         delete: mutation(vi.fn()),
@@ -188,6 +210,7 @@ const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
 
 beforeEach(() => {
   state.monitors = [monitor()];
+  state.terms = { kind: "charged", pausedUntil: null };
   state.summaries = [summary()];
   state.summariesError = false;
   state.summariesLoading = false;
@@ -967,29 +990,36 @@ describe("given PII detection in the list", () => {
   const pii = (overrides: Record<string, unknown>) =>
     monitor({ checkType: "presidio/pii_detection", ...overrides });
 
-  /** @scenario "PII detection that is on without a yes offers its price again" */
-  it("offers the price of one that is on without a yes, and saves the yes", async () => {
+  /** @scenario "A member who may not accept the price is told to ask an admin" */
+  it("offers the price of one that is on, and tells a member to ask an admin", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "not_accepted", pausedUntil: null };
     renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
     await user.click(
       within(rowOf("mon_judge")).getByRole("button", { name: /^Confirm the price of/ }),
     );
     const dialog = await screen.findByTestId("pii-price-dialog");
-    await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
 
-    expect(calls.toggle).toHaveBeenCalledWith({
-      id: "mon_judge",
-      projectId: "proj-1",
-      enabled: true,
-      confirmsPiiPrice: true,
-    });
+    expect(dialog).toHaveTextContent("Ask an organization admin to accept the price.");
+    expect(within(dialog).queryByRole("button", { name: "Confirm price" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Save switched off" })).toBeNull();
+    expect(calls.toggle).not.toHaveBeenCalled();
   });
 
-  /** @scenario "PII detection that is on without a yes offers its price again" */
-  it("offers nothing once somebody said yes", () => {
-    state.monitors = [pii({ enabled: true, piiPriceConfirmedAt: "2026-12-26T10:00:00.000Z" })];
+  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  it("says in its row that the monthly maximum is reached", () => {
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(within(rowOf("mon_judge")).getByText("Monthly maximum reached")).toBeInTheDocument();
+  });
+
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it("offers nothing once the price is accepted", () => {
+    state.monitors = [pii({ enabled: true })];
     renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
     expect(screen.queryByRole("button", { name: /^Confirm the price of/ })).toBeNull();

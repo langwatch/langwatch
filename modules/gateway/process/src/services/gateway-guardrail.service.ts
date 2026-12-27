@@ -12,6 +12,7 @@ import {
   type GatewayConfigGuardrailAttachment,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type UpdateGatewayGuardrailInput,
   parseVirtualKeyConfig,
   serializeRowForAudit,
@@ -46,7 +47,7 @@ type GuardrailDependencies = {
   evaluators: EvaluatorApi;
   guardrailEvaluators: GatewayGuardrailEvaluatorService;
   monitors: MonitorApi;
-  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
   projects: ProjectApi;
   audit: GatewayAuditRepository;
   virtualKeys: Pick<GatewayVirtualKeyRepository, "findUnrevokedInOrganization">;
@@ -92,8 +93,35 @@ export class GatewayGuardrailService {
     return this.repository.findAttached({ evaluatorIds, now: nowInstant() });
   }
 
-  list(projectId: string): Promise<GatewayGuardrailResource[]> {
-    return this.repository.findAll(projectId);
+  async list(projectId: string): Promise<ListedGatewayGuardrail[]> {
+    const guardrails = await this.repository.findAll(projectId);
+    const detecting = await this.guardrailEvaluators.idsDetectingPii({ projectId, guardrails });
+    return guardrails.map((row) => ({ ...row, detectsPii: detecting.has(row.id) }));
+  }
+
+  /**
+   * Asked before a key is written, whichever door it came through: a guardrail that detects
+   * personal data is attached only where the plan includes it and its price is accepted. One the
+   * key already runs asks nothing.
+   */
+  async assertMayAttach({
+    projectId,
+    before,
+    after,
+  }: {
+    projectId: string;
+    before: readonly GatewayConfigGuardrailAttachment[];
+    after: readonly GatewayConfigGuardrailAttachment[];
+  }): Promise<void> {
+    const held = new Set(before.flatMap(({ guardrailIds }) => guardrailIds));
+    const added = new Set(
+      after.flatMap(({ guardrailIds }) => guardrailIds.filter((id) => !held.has(id))),
+    );
+    if (added.size === 0) return;
+    const all = await this.repository.findAll(projectId);
+    const guardrails = all.filter(({ id }) => added.has(id));
+    const detecting = await this.guardrailEvaluators.idsDetectingPii({ projectId, guardrails });
+    if (detecting.size > 0) await this.piiPlan.assertIncluded({ projectId });
   }
 
   /** The project's guardrails a key's bundle carries, and its attachments that still name one. */

@@ -3,7 +3,7 @@
  * Every write that switches paid PII detection on asks for the plan.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
-import type { PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type { PiiCheckTerms, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { MonitorCreateInput } from "@langwatch/monitor-contract";
 import { fromDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
@@ -20,6 +20,7 @@ const PROJECT_ID = "project-1";
 const PII_TYPE = "presidio/pii_detection";
 const NOT_PAID: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
 const PLAN_REQUIRED = { code: "pii_model_plan_required" };
+const ADMIN_ONLY = { code: "pii_checks_price_admin_only", httpStatus: 403 };
 
 function creation(overrides: Partial<MonitorCreateInput> = {}): MonitorCreateInput {
   return {
@@ -38,15 +39,20 @@ function creation(overrides: Partial<MonitorCreateInput> = {}): MonitorCreateInp
 
 const judge = () => creation({ checkType: "langevals/llm_boolean", evaluatorId: "judge" });
 
+type Terms = PiiCheckTerms["terms"];
+
+const CHARGED: Terms = { kind: "charged", by: "checks_price", since: 0 };
+
 /** An app whose plan the test changes, as an organization's does between two writes. */
-function appWithPlan(access: PiiEvaluationAccess) {
-  const plan = { access };
+function appWithPlan(access: PiiEvaluationAccess, terms: Terms = CHARGED) {
+  const plan = { access, terms };
   const app = createMonitorTestApp({
     evaluators: new FakeMonitorEvaluators(["pii", "judge"], {
       pii: { evaluatorType: PII_TYPE, settings: {} },
       judge: { evaluatorType: "langevals/llm_boolean", settings: { prompt: "Polite?" } },
     }),
     piiAccess: () => plan.access,
+    piiTerms: () => plan.terms,
   });
   const isOn = async (id: string) => (await app.getById({ id, projectId: PROJECT_ID })).enabled;
   return { app, plan, isOn };
@@ -94,15 +100,14 @@ describe("given an organization without the plan PII detection needs", () => {
   });
 
   /** @scenario "PII detection cannot be switched on without the plan" */
-  it("refuses a free plan whose traces LangWatch pays for, never a price still to accept", async () => {
-    const { app, plan, isOn } = appWithPlan({ kind: "not_paid", reason: "plan_required" });
+  it("refuses a free plan whose traces LangWatch pays for", async () => {
+    const { app, isOn } = appWithPlan({ kind: "not_paid", reason: "plan_required" });
     const { id } = await app.create(creation({ enabled: false }));
-    const switchOn = () => app.toggle({ id, projectId: PROJECT_ID, enabled: true });
 
-    await expect(switchOn()).rejects.toMatchObject(PLAN_REQUIRED);
-    plan.access = { kind: "not_paid", reason: "price_not_accepted" };
-    await switchOn();
-    expect(await isOn(id)).toBe(true);
+    await expect(app.toggle({ id, projectId: PROJECT_ID, enabled: true })).rejects.toMatchObject(
+      PLAN_REQUIRED,
+    );
+    expect(await isOn(id)).toBe(false);
   });
 
   /** @scenario "PII detection cannot be switched on without the plan" */
@@ -213,6 +218,57 @@ describe("given an organization without the plan PII detection needs", () => {
   });
 });
 
+describe("given an organization whose admin has not accepted the price of PII checks", () => {
+  const notAccepted = () =>
+    appWithPlan({ kind: "not_paid", reason: "price_not_accepted" }, { kind: "not_accepted" });
+
+  /** @scenario "No write switches PII detection on before an admin accepted the price" */
+  it("refuses every write and preview that switches it on, and writes nothing", async () => {
+    const { app, isOn } = notAccepted();
+    const { id } = await app.create(creation({ enabled: false }));
+    const target = { id, projectId: PROJECT_ID };
+
+    const writes = [
+      () => app.create(creation()),
+      () => app.create(creation({ executionMode: "AS_GUARDRAIL" })),
+      () => app.toggle({ ...target, enabled: true }),
+      () => app.patch({ ...target, changes: { enabled: true } }),
+      () => app.update({ ...creation({ enabled: true }), mappings: {}, id }),
+      () => app.previewCreate(creation()),
+    ];
+    for (const write of writes) await expect(write()).rejects.toMatchObject(ADMIN_ONLY);
+
+    expect(await isOn(id)).toBe(false);
+    expect(await app.list({ projectId: PROJECT_ID })).toHaveLength(1);
+  });
+
+  /** @scenario "No write switches PII detection on before an admin accepted the price" */
+  it("saves it switched off, and an LLM judge switched on", async () => {
+    const { app, isOn } = notAccepted();
+
+    const off = await app.create(creation({ enabled: false }));
+    const on = await app.create(judge());
+
+    expect(await isOn(off.id)).toBe(false);
+    expect(await isOn(on.id)).toBe(true);
+  });
+
+  /** @scenario "Once the price is accepted anyone who may edit switches PII detection on" */
+  it.each<Terms>([CHARGED, { kind: "kept_free" }, { kind: "licensed" }])(
+    "switches it on under the terms $kind",
+    async (terms) => {
+      const { app, plan, isOn } = notAccepted();
+      const { id } = await app.create(creation({ enabled: false }));
+      plan.terms = terms;
+      plan.access = { kind: "available" };
+
+      await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
+
+      expect(await isOn(id)).toBe(true);
+    },
+  );
+});
+
 describe("given an organization with the plan", () => {
   /** @scenario "PII detection can be switched on with the plan" */
   it("switches it on", async () => {
@@ -222,101 +278,6 @@ describe("given an organization with the plan", () => {
     await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
 
     expect(await isOn(id)).toBe(true);
-  });
-});
-
-describe("given an organization with the plan and the PII price", () => {
-  const confirmedAt = async (
-    app: ReturnType<typeof appWithPlan>["app"],
-    id: string,
-  ): Promise<Date | null> =>
-    (await app.getById({ id, projectId: PROJECT_ID })).piiPriceConfirmedAt ?? null;
-
-  /** @scenario "A yes to the price is saved on the evaluation it was given for" */
-  it.each<["toggle" | "create" | "update"]>([["toggle"], ["create"], ["update"]])(
-    "saves the yes a %s carries, on that evaluation alone",
-    async (write) => {
-      const { app } = appWithPlan({ kind: "available" });
-      const other = await app.create(creation());
-      const { id } = await app.create(
-        creation(write === "create" ? { confirmsPiiPrice: true } : { enabled: true }),
-      );
-      if (write === "toggle") {
-        await app.toggle({ id, projectId: PROJECT_ID, enabled: true, confirmsPiiPrice: true });
-      }
-      if (write === "update")
-        await app.update({ ...creation(), mappings: {}, id, confirmsPiiPrice: true });
-
-      expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
-      expect(await confirmedAt(app, other.id)).toBeNull();
-    },
-  );
-
-  /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
-  it("keeps the yes and stays paused when it was paused before the yes came", async () => {
-    const { app, isOn } = appWithPlan({ kind: "available" });
-    const { id } = await app.create(creation());
-    await app.toggle({ id, projectId: PROJECT_ID, enabled: false });
-
-    await app.toggle({ id, projectId: PROJECT_ID, confirmsPiiPrice: true });
-
-    expect(await isOn(id)).toBe(false);
-    expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
-  });
-
-  /** @scenario "A yes to the price on its own leaves a paused evaluation paused" */
-  it("keeps the yes and when it was switched on when it is still on", async () => {
-    const { app, isOn } = appWithPlan({ kind: "available" });
-    const { id } = await app.create(creation());
-
-    await app.toggle({ id, projectId: PROJECT_ID, confirmsPiiPrice: true });
-
-    expect(await isOn(id)).toBe(true);
-    expect(await confirmedAt(app, id)).toBeInstanceOf(Date);
-    const { piiEnabledAt } = await app.getById({ id, projectId: PROJECT_ID });
-    expect(piiEnabledAt).toBeInstanceOf(Date);
-  });
-
-  it("refuses a switch that says neither on, off nor yes", async () => {
-    const { app } = appWithPlan({ kind: "available" });
-    const { id } = await app.create(creation());
-
-    await expect(app.toggle({ id, projectId: PROJECT_ID })).rejects.toThrow("confirm the price");
-  });
-
-  /** @scenario "PII detection switched on without a yes has none saved" */
-  it("switches on without a yes, and saves none", async () => {
-    const { app, isOn } = appWithPlan({ kind: "available" });
-    const { id } = await app.create(creation({ enabled: false }));
-
-    await app.toggle({ id, projectId: PROJECT_ID, enabled: true });
-
-    expect(await isOn(id)).toBe(true);
-    expect(await confirmedAt(app, id)).toBeNull();
-  });
-
-  /** @scenario "A yes to the price is saved on the evaluation it was given for" */
-  it("tells the gateway of a guardrail's yes, and saves none on another evaluator", async () => {
-    const { app } = appWithPlan({ kind: "available" });
-    await app.create(creation({ executionMode: "AS_GUARDRAIL", confirmsPiiPrice: true }));
-    const { id } = await app.create({ ...judge(), confirmsPiiPrice: true });
-
-    const [guardrail] = await app.listEnabledGuardrailMonitors({
-      projectId: PROJECT_ID,
-      evaluatorIds: ["pii"],
-    });
-    expect(guardrail?.piiPriceConfirmedAt).toBeInstanceOf(Date);
-    expect(await confirmedAt(app, id)).toBeNull();
-  });
-
-  /** @scenario "A yes on a save that leaves PII detection is not kept" */
-  it("saves no yes when the save turns PII detection into an LLM judge", async () => {
-    const { app } = appWithPlan({ kind: "available" });
-    const { id } = await app.create(creation());
-
-    await app.update({ ...judge(), mappings: {}, id, confirmsPiiPrice: true });
-
-    expect(await confirmedAt(app, id)).toBeNull();
   });
 });
 
@@ -409,19 +370,6 @@ describe("given PII detection that is on since before its price", () => {
       });
     return { app, repository, row, stored, switchOff };
   }
-
-  /** @scenario "A yes on PII detection that is already on counts as switching it on" */
-  it("records that it was switched on when a save carries the yes, and only then", async () => {
-    const { app, row, stored } = await appWithOldRow();
-
-    await app.update({ ...creation(), mappings: {}, id: row.id });
-    expect((await stored()).piiEnabledAt ?? null).toBeNull();
-    await app.update({ ...creation(), mappings: {}, id: row.id, confirmsPiiPrice: true });
-
-    const { piiEnabledAt, piiPriceConfirmedAt } = await stored();
-    expect(piiEnabledAt).toBeInstanceOf(Date);
-    expect(piiPriceConfirmedAt).toBeInstanceOf(Date);
-  });
 
   /** @scenario "A save that read PII detection on does not undo the move's switch-off" */
   it("stays off when the move switches it off before a save that says on writes", async () => {

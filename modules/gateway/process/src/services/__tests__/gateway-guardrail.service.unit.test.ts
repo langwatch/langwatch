@@ -3,7 +3,11 @@
  * Saving a guardrail on an evaluator at a label, over the memory catalogue.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
-import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type {
+  DataPrivacyApi,
+  PiiCheckTerms,
+  PiiEvaluationAccess,
+} from "@langwatch/data-privacy-contract";
 import type {
   CreateGatewayGuardrailInput,
   UpdateGatewayGuardrailInput,
@@ -40,16 +44,18 @@ function catalogueWith({
   isEditorOn = true,
   monitored = [],
   piiAccess = { kind: "available" },
+  piiTerms = { kind: "charged", by: "checks_price", since: 0 },
 }: {
   seeds: Record<string, SeededEvaluator>;
   isEditorOn?: boolean;
   /** The evaluators that have an enabled guardrail monitor. */
   monitored?: string[];
   piiAccess?: PiiEvaluationAccess;
+  piiTerms?: PiiCheckTerms["terms"];
 }) {
   const evaluators = evaluatorsOf(seeds);
   const flag = { isEditorOn };
-  const plan = { access: piiAccess };
+  const plan = { access: piiAccess, terms: piiTerms };
   const listEnabledGuardrailMonitors = vi.fn<MonitorApi["listEnabledGuardrailMonitors"]>(
     async ({ evaluatorIds }) =>
       evaluatorIds
@@ -66,6 +72,12 @@ function catalogueWith({
       monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors }),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => plan.access,
+        getPiiCheckTerms: async () => ({
+          terms: plan.terms,
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
       }),
       projects: createApiFixture<ProjectApi>({
         findWithTeam: async (projectId) =>
@@ -430,6 +442,22 @@ describe("GatewayGuardrailService", () => {
       await expect(edit({ id, evaluatorId: "pii" })).rejects.toMatchObject(refused);
     });
 
+    /** @scenario "A guardrail starts PII detection only once an admin accepted the price" */
+    it("refuses a new one and one moved to it until the price is accepted", async () => {
+      const { create, edit, plan } = catalogueWith({
+        seeds: SEEDS,
+        piiAccess: { kind: "not_paid", reason: "price_not_accepted" },
+        piiTerms: { kind: "not_accepted" },
+      });
+      const refused = { code: "pii_checks_price_admin_only" };
+
+      await expect(create({ evaluatorId: "pii" })).rejects.toMatchObject(refused);
+      const { id } = await create({ evaluatorId: "judge" });
+      await expect(edit({ id, evaluatorId: "pii" })).rejects.toMatchObject(refused);
+      plan.terms = { kind: "charged", by: "checks_price", since: 0 };
+      await expect(edit({ id, evaluatorId: "pii" })).resolves.toMatchObject({ evaluatorId: "pii" });
+    });
+
     /** @scenario "A guardrail on PII detection is saved when its plan is not known" */
     it.each<[string, PiiEvaluationAccess]>([
       ["no PII model", { kind: "not_configured" }],
@@ -456,6 +484,23 @@ describe("GatewayGuardrailService", () => {
         await expect(edit({ id, ...change })).resolves.toMatchObject(change);
       },
     );
+
+    /** @scenario "The guardrail list says which guardrails detect PII" */
+    it("lists which ones detect it, at their label and never on a monitor", async () => {
+      const { create, flag, service } = catalogueWith({ seeds: SEEDS, monitored: ["pii"] });
+      await create({ evaluatorId: "pii", name: "a" });
+      await create({ evaluatorId: "judge", name: "b" });
+      await create({ evaluatorId: "moved", name: "c", evaluatorLabel: "production" });
+      await create({ evaluatorId: "moved", name: "d" });
+      flag.isEditorOn = false;
+      await create({ evaluatorId: "pii", name: "e" });
+
+      const rows = await service().list(PROJECT_ID);
+
+      const detecting = rows.filter(({ detectsPii }) => detectsPii).map(({ name }) => name);
+      expect(rows).toHaveLength(5);
+      expect(detecting.toSorted()).toEqual(["a", "c"]);
+    });
 
     /** @scenario "PII detection is read at the guardrail's label" */
     it("needs the plan only at the label whose version detects it", async () => {

@@ -21,7 +21,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: The move leaves PII detection on where its price is accepted or staff keep it free
     Given an organization whose admin accepted a price that covers checks, or whose checks staff keep free
     When the move runs
-    Then its PII detection stays on, with any yes given before
+    Then its PII detection stays on
     And the report notes "pii_left_on" for it
 
   @unit
@@ -31,6 +31,25 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then nothing is written on it, the report says "pii_terms_unreadable" and the organization is held as pending
     And every other evaluation moves
     And the next pass that reads the terms decides it
+
+  @unit
+  Scenario: The move leaves PII detection on where a self-hosted server can run it
+    Given a self-hosted server with the Enterprise licence and a PII model
+    When the move runs
+    Then its PII evaluation and its PII guardrail stay on and the report notes "pii_left_on" for each
+
+  @unit
+  Scenario: The move says why it switches PII detection off on a self-hosted server
+    Given a self-hosted server without a PII model, or without the Enterprise licence
+    When the move runs
+    Then its PII evaluation and its PII guardrail are off
+    And the report notes "pii_switched_off" with "pii_model_missing" or "pii_licence_missing" for each
+
+  @unit
+  Scenario: A move that cannot read what a self-hosted server runs switches nothing off
+    Given a self-hosted server whose licence cannot be read
+    When the move runs
+    Then its PII evaluation and its PII guardrail stay on and the report says "pii_terms_unreadable" for each
 
   @unit
   Scenario: A second move leaves PII detection someone switched on
@@ -90,7 +109,19 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization without the paid plan or the licence
     When a member switches PII detection on, creates it, saves it on, or turns another evaluation into it
     Then the write is refused with "pii_model_plan_required" and nothing is written
-    And with the plan but the price of PII checks not accepted in Data privacy, it is switched on and its checks are skipped until an admin accepts
+
+  @unit
+  Scenario: No write switches PII detection on before an admin accepted the price
+    Given an organization with the plan where no admin has accepted the price of PII checks
+    When a member, an API key, the MCP server or the CLI switches PII detection on, creates it on or asks what that would start
+    Then the write is refused with "pii_checks_price_admin_only" and nothing is written
+    And it can be saved switched off, and an LLM judge is still switched on
+
+  @unit
+  Scenario: Once the price is accepted anyone who may edit switches PII detection on
+    Given an organization whose admin accepted the price, or that has PII checks free or by licence
+    When a member or an API key switches PII detection on
+    Then it is on
 
   @unit
   Scenario: Asking what a write would switch on refuses PII detection without the plan
@@ -130,45 +161,6 @@ Feature: PII detection runs only once someone switches it on with its price know
     When a member switches an LLM judge on
     Then it is on
 
-  # --- The yes to its price ---
-
-  @unit
-  Scenario: A yes to the price is saved on the evaluation it was given for
-    Given an organization with the paid plan
-    When a member confirms the price while switching PII detection on, creating it or saving it
-    Then that evaluation or guardrail keeps when the yes was given, and no other one does
-
-  @unit
-  Scenario: A yes on PII detection that is already on counts as switching it on
-    Given PII detection that is on since before its price
-    When a save carries a yes to the price
-    Then it also records that it was switched on, so a later move leaves it on with its yes
-
-  @unit
-  Scenario: A yes to the price on its own leaves a paused evaluation paused
-    Given PII detection another member paused, or that paused itself, after a member's page read it as on
-    When that member's yes to the price arrives without saying on or off
-    Then the yes is kept and the evaluation stays paused, with its reason
-    And one that is still on stays on and records that it was switched on
-
-  @unit
-  Scenario: PII detection switched on without a yes has none saved
-    Given an organization with the paid plan
-    When the API, the MCP server or the CLI switches PII detection on
-    Then it is on and no yes is saved
-
-  @unit
-  Scenario: The move clears a yes to the price
-    Given PII detection that is on with a yes
-    When the move switches it off
-    Then its yes is gone
-
-  @unit
-  Scenario: A yes on a save that leaves PII detection is not kept
-    Given PII detection that is on
-    When a save turns it into an LLM judge and carries a yes to the price
-    Then no yes is saved
-
   # --- On the page ---
 
   @integration
@@ -183,9 +175,9 @@ Feature: PII detection runs only once someone switches it on with its price know
 
   @integration
   Scenario: Where PII detection has no price it is switched on without a question
-    Given a self-hosted server with the Enterprise licence, or an organization that has PII detection free
+    Given a self-hosted server with the Enterprise licence, or an organization whose terms make PII checks free
     When a member switches PII detection on
-    Then no dialog opens, it is on, and no yes to a price is saved
+    Then no dialog opens and it is on
     And that also holds when Save is pressed before the server says there is no price
     And nothing offers to confirm a price
 
@@ -202,11 +194,47 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then the dialog says "PII detection needs an Enterprise licence." and names no price
 
   @integration
-  Scenario: PII detection that is on without a yes offers its price again
-    Given PII detection on LangWatch Cloud that is on with no yes to its price
+  Scenario: PII detection that is on with no accepted price offers the price again
+    Given PII detection on LangWatch Cloud that is on, where no admin has accepted the price
     When a member opens the list or its page
     Then it offers to confirm the price, in the same dialog
-    And confirming saves the yes and leaves it on
+    And an admin's yes accepts the price for the organization and writes nothing to the evaluation
+    And nothing is offered once the price is accepted
+
+  @integration
+  Scenario: An admin accepts the price for the organization where a check is switched on
+    Given an organization where no admin has accepted the price of PII checks
+    When an organization admin switches PII detection on, or saves it switched on, and says yes to the price
+    Then the dialog said the yes counts for all PII checks in the organization
+    And the price is accepted for the whole organization first, and then the check is switched on
+    And no other check in the organization asks an admin again
+
+  @integration
+  Scenario: A price that could not be accepted switches nothing on
+    Given an organization admin who said yes to the price
+    When the yes is refused or fails
+    Then a notice says why, nothing is switched on and the dialog stays open
+
+  @integration
+  Scenario: A member who may not accept the price is told to ask an admin
+    Given an organization where no admin has accepted the price of PII checks
+    When a member who is not an organization admin switches PII detection on
+    Then the dialog shows the price and says to ask an organization admin to accept it
+    And from the editor and the drawer the evaluation can be saved switched off
+
+  @integration
+  Scenario: PII checks paused at the monthly maximum say until when
+    Given an organization that reached its monthly maximum for PII checks
+    When a member opens the list or the page of PII detection that is on
+    Then the list says "Monthly maximum reached" and the page says how much of the maximum is used and on which day checks start again
+    And an evaluation's page says traces until then are not checked
+    And a guardrail's page says it lets everything through until then
+
+  @integration
+  Scenario: PII checks paused at the monthly maximum can be edited and switched on
+    Given an organization that reached its monthly maximum for PII checks
+    When a member who may edit saves or switches on PII detection
+    Then nothing says PII detection cannot run here, and it is saved
 
   @integration
   Scenario: A PII guardrail that is off says what that means
@@ -247,7 +275,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given a saved evaluation open in the editor with PII detection as its judge
     When the member saves it
     Then the price is asked when it was on with another judge, or had paused itself
-    And it is not asked when PII detection was already on, with a yes or without, or when it is off
+    And it is not asked when PII detection was already on, or when it is off
 
   @unit
   Scenario: The price is asked by the version the deploy label points at
@@ -259,13 +287,13 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: Dropping a label asks the price when the latest version is PII detection
     Given an evaluation that is on and follows a label at an LLM judge, and whose latest version is PII detection
     When the member picks the latest version in the editor and saves
-    Then the price is asked before anything is written, and the save carries the yes
+    Then the price is asked before anything is written
 
   @integration
   Scenario: The editor asks the price by the version the picked label points at
     Given an evaluator of the project whose label points at PII detection and whose latest version does not
     When the member picks it with that label for a new evaluation and saves
-    Then the price is asked before anything is written, and the save carries the yes
+    Then the price is asked before anything is written
 
   @integration
   Scenario: The previous drawer asks the price by the version the deploy label points at
@@ -291,7 +319,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: The editor counts the gateway guardrails that name the evaluator
     Given an evaluation that is paused, and a gateway guardrail that names its evaluator itself
     When the member changes the judge to PII detection and saves the version
-    Then the price is asked before anything is written, and the save carries no yes for the evaluation
+    Then the price is asked before anything is written
 
   @integration
   Scenario: The previous drawer goes by what runs, not by an old check type
@@ -303,28 +331,26 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: Picking an evaluator that detects personal data asks for the price too
     Given an evaluator of the project that runs PII detection
     When the member picks it in the editor for a new evaluation, or for one that is on, and saves
-    Then the price is asked before anything is written, and the save carries the yes
+    Then the price is asked before anything is written
 
   @integration
   Scenario: Turning an evaluation into PII detection asks for the price, then for the version
     Given an evaluation that is on with an LLM judge
     When the member changes the judge to PII detection and saves
     Then the price dialog comes first, and the version dialog after the yes
-    And the save carries the yes
 
   @integration
   Scenario: The evaluator page asks the price before a version starts PII detection
     Given an evaluator an online evaluation or guardrail that is on uses, and that does not detect PII
     When the member changes it to PII detection on its own page and saves the version
     Then the price is asked before anything is written
-    And after the yes the version is written, and the yes is kept on each of them that gets it
-    And the yes switches none of them on or off
+    And after the yes only the version is written
 
   @integration
-  Scenario: The evaluator page keeps the yes until the label is moved
-    Given a label an online evaluation runs at could not be moved after the member said yes to the price
-    When the member saves again and the label is moved
-    Then the yes is kept on that evaluation then, and not before, with no second version
+  Scenario: An accepted price holds when a label could not be moved
+    Given an admin accepted the price while saving a version of PII detection that also moves a label
+    When the version is saved, the label is not, and a later save moves it
+    Then the price is not asked again, as the yes counts for the whole organization
 
   @integration
   Scenario: The evaluator page writes nothing when the price is declined
@@ -351,6 +377,21 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given the evaluations that get the version are off, keep a label's version or run PII detection already
     When the member saves PII detection on the evaluator page
     Then the version is written without a question
+
+  @integration
+  Scenario: Moving a deploy label to PII detection asks for the price
+    Given an evaluator whose label points at a version that does not detect personal data
+    When a member moves the label to one that does, in the evaluator's history
+    Then the price is asked before the label moves, and closing the question moves none
+    And no price is asked when the label's version detects personal data already
+
+  @integration
+  Scenario: A label asks the price only where something follows it
+    Given a deploy label that is about to move to a version that detects personal data
+    When an online evaluation that is on or a gateway guardrail follows the label
+    Then the price is asked before the label moves
+    And a label that none of them follows moves without a question, for every member
+    And the price is asked when either list cannot be read or the member may not see it
 
   @integration
   Scenario: The previous drawer shows the price before it switches PII detection on

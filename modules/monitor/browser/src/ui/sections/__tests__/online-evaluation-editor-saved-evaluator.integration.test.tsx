@@ -142,7 +142,6 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       evaluatorId: PERSONAL_DATA.id,
-      confirmsPiiPrice: true,
     });
     expect(wrote("evaluators.create")).toEqual([]);
   });
@@ -277,7 +276,6 @@ describe("given Specialised model on a new evaluation", () => {
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
     expect(wrote("monitors.create")[0]).toMatchObject({
       evaluatorLabel: "production",
-      confirmsPiiPrice: true,
     });
   });
 
@@ -339,7 +337,6 @@ describe("given a saved evaluation with a judge of its own", () => {
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
     expect(wrote("monitors.update")[0]).toMatchObject({
       evaluatorLabel: null,
-      confirmsPiiPrice: true,
     });
     expect(wrote("evaluators.update")).toEqual([]);
   });

@@ -1,0 +1,72 @@
+/**
+ * The terms PII checks run under in this organization, and an admin's yes to their price.
+ * @see modules/monitor/specs/monitor-pii-switched-on.feature
+ */
+import type { MonitorPiiCheckTerms } from "@langwatch/monitor-contract";
+
+import { useMonitorHost } from "../model/monitor-host.ts";
+import { engineBadgeOf } from "../model/online-evaluation-results-words.ts";
+import { monitorApi } from "./monitor-api.ts";
+
+/** Who data privacy lets accept the price: an organization's admins. */
+const ACCEPT_PRICE_PERMISSION = "organization:manage";
+
+type RunningMonitor = Parameters<typeof engineBadgeOf>[0] & { enabled: boolean };
+
+export type PiiCheckTermsRead =
+  | Readonly<{ status: "loading" }>
+  | Readonly<{ status: "error"; retry: () => void }>
+  | Readonly<{ status: "ready"; terms: MonitorPiiCheckTerms }>;
+
+export function usePiiCheckTerms({
+  projectId,
+  enabled,
+}: {
+  projectId: string | undefined;
+  enabled: boolean;
+}): PiiCheckTermsRead {
+  const read = monitorApi.monitors.getPiiCheckTerms.useQuery(
+    { projectId: projectId ?? "" },
+    { enabled: enabled && !!projectId },
+  );
+  if (read.data) return { status: "ready", terms: read.data };
+  if (!read.isError) return { status: "loading" };
+  return { status: "error", retry: () => void read.refetch() };
+}
+
+/** The terms where one of the monitors runs PII detection and is on; undefined until read. */
+export function usePiiStatusTerms({
+  projectId,
+  monitors,
+}: {
+  projectId: string | undefined;
+  monitors: readonly RunningMonitor[] | undefined;
+}): MonitorPiiCheckTerms | undefined {
+  const runsPii = (monitors ?? []).some(
+    (monitor) => monitor.enabled && engineBadgeOf(monitor)?.kind === "pii",
+  );
+  const read = usePiiCheckTerms({ projectId, enabled: runsPii });
+  return read.status === "ready" ? read.terms : undefined;
+}
+
+/** Accepts the price for the whole organization, then goes on; a refusal shows a notice. */
+export function useAcceptPiiPrice({ projectId }: { projectId: string }) {
+  const host = useMonitorHost();
+  const utils = monitorApi.useUtils();
+  const mutation = monitorApi.monitors.acceptPiiChecksPrice.useMutation();
+  return {
+    mayAccept: host.hasPermission(ACCEPT_PRICE_PERMISSION),
+    isAccepting: mutation.isPending,
+    accept: async (onAccepted: () => void) => {
+      try {
+        await mutation.mutateAsync({ projectId });
+      } catch (error) {
+        host.failed({ error, fallbackTitle: "Couldn't accept the price" });
+        return;
+      }
+      void utils.monitors.getPiiCheckTerms.invalidate();
+      void utils.evaluations.availableEvaluators.invalidate({ projectId });
+      onAccepted();
+    },
+  };
+}

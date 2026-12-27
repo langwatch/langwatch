@@ -5,7 +5,11 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type {
+  DataPrivacyApi,
+  PiiCheckTerms,
+  PiiEvaluationAccess,
+} from "@langwatch/data-privacy-contract";
 import {
   EvaluatorNotFoundError,
   evaluatorSchema,
@@ -199,6 +203,8 @@ export function createMonitorTestApp(
     piiAccess?: () => PiiEvaluationAccess;
     /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
     piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
+    /** The terms its PII checks run under; absent, the price is accepted. */
+    piiTerms?: () => PiiCheckTerms["terms"];
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -246,6 +252,12 @@ export function createMonitorTestApp(
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
         isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
+        getPiiCheckTerms: async () => ({
+          terms: input.piiTerms?.() ?? { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
       }),
     },
     resources: new ResourceScope(),

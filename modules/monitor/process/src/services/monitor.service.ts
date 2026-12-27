@@ -67,7 +67,7 @@ type MonitorServiceOptions = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   users: Pick<UserApi, "getProfiles">;
   /** Whether the project's plan or licence includes paid PII detection. */
-  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
+  privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess" | "getPiiCheckTerms">;
   generateId: () => string;
   /** Where deleted and replicated facts are recorded; absent, none is (unit compositions). */
   lifecycleFacts?: Pick<

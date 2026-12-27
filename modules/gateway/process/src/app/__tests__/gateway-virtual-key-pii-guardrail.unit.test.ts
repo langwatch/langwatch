@@ -1,0 +1,198 @@
+/**
+ * @vitest-environment node
+ * A virtual key starts a guardrail that detects PII only once its price is accepted, by any door.
+ * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
+ */
+import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi, PiiCheckTerms } from "@langwatch/data-privacy-contract";
+import { ResourceScope } from "@langwatch/process";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { ScopedSecrets } from "@langwatch/secrets";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { describe, expect, it } from "vitest";
+
+import { memoryVirtualKeySeed } from "../../__tests__/support/gateway-memory-seeds.fixture.ts";
+import {
+  builtIn,
+  decisionJudge,
+  evaluatorsOf,
+} from "../../__tests__/support/guardrail-evaluators.fixture.ts";
+import { MemoryGatewayChannels } from "../../channels/memory/memory.gateway.channels.ts";
+import { MemoryGatewayRepositories } from "../../repositories/memory/memory.gateway.repositories.ts";
+import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
+import { GatewayModule } from "../gateway.app.ts";
+
+const ORGANIZATION_ID = "org_1";
+const ADMIN_ONLY = { code: "pii_checks_price_admin_only" };
+const secrets = new ScopedSecrets(async (handle, build) =>
+  build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
+);
+
+type Terms = PiiCheckTerms["terms"];
+
+const CHARGED: Terms = { kind: "charged", by: "checks_price", since: 0 };
+const NOT_ACCEPTED: Terms = { kind: "not_accepted" };
+
+/** A key without guardrails in "demo", which has one that detects PII and one that does not. */
+async function gatewayUnder(terms: Terms) {
+  const plan = { terms };
+  const store = MemoryGatewayStore.create({
+    teams: [{ id: "team_1", organizationId: ORGANIZATION_ID, name: "Platform", slug: "platform" }],
+  });
+  const { repositories } = new MemoryGatewayRepositories(store);
+  await repositories.virtualKeys.create({
+    ...memoryVirtualKeySeed({ id: "vk_demo", name: "demo", organizationId: ORGANIZATION_ID }),
+    scopes: [{ scopeType: "PROJECT", scopeId: "demo" }],
+    traceProjectId: "demo",
+  });
+  const guardrailOn = (evaluatorId: string) =>
+    repositories.guardrails.create({
+      projectId: "demo",
+      actorUserId: "ian",
+      name: evaluatorId,
+      evaluatorId,
+      evaluatorLabel: null,
+      variables: { input: "input" },
+      usesMonitor: false,
+      direction: "PRE",
+    });
+  const pii = await guardrailOn("pii");
+  const judge = await guardrailOn("judge");
+  const app = await GatewayModule.create({
+    channels: MemoryGatewayChannels.create(),
+    dependencies: {
+      authz: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
+      projects: createApiFixture<ProjectApi>({
+        findIdentity: async (id) => ({
+          id,
+          name: id,
+          slug: id,
+          teamId: "team_1",
+          organizationId: ORGANIZATION_ID,
+          isPersonal: false,
+          ownerUserId: null,
+          kind: "application",
+        }),
+        resolveTraceDestination: async () => ({
+          outcome: "resolved",
+          project: { id: "demo", teamId: "team_1", archivedAt: null, kind: "application" },
+        }),
+        listTraceDestinations: async (ids) =>
+          ids.map((id) => ({ id, teamId: "team_1", archivedAt: null, kind: "application" })),
+      }),
+      evaluators: evaluatorsOf({
+        pii: { versions: [builtIn("presidio/pii_detection")] },
+        judge: { versions: [decisionJudge] },
+      }),
+      evaluations: createApiFixture({}),
+      monitors: createApiFixture({}),
+      organizations: createApiFixture({}),
+      featureFlags: createApiFixture({}),
+      modelProviders: createApiFixture({}),
+      traces: createApiFixture({}),
+      oneTimeReveals: createApiFixture({}),
+      apiKeys: createApiFixture({}),
+      licensing: createApiFixture({}),
+      instantEvalJudge: createApiFixture({}),
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () =>
+          plan.terms.kind === "not_accepted"
+            ? { kind: "not_paid", reason: "price_not_accepted" }
+            : { kind: "available" },
+        getPiiCheckTerms: async () => ({
+          terms: plan.terms,
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+      }),
+      billing: createApiFixture({}),
+    },
+    repositories,
+    config: {
+      foldCacheTtlSeconds: 300,
+      spendSettlementGraceMs: void 0,
+      internalUrl: void 0,
+      controlPlaneUrl: void 0,
+      publicBaseUrl: "https://app.acme.example",
+      baseUrl: void 0,
+      publicUrl: void 0,
+      isSaas: false,
+      nodeEnvironment: void 0,
+      allowLoopbackVoiceProviders: false,
+      blockLocalHttpCalls: false,
+      allowedProxyHosts: [],
+      configSealingPublicKey: undefined,
+      internalStrict: false,
+      modelsOrgRpm: 0,
+    },
+    resources: new ResourceScope(),
+    secrets,
+  });
+  const configOf = (...guardrailIds: string[]) => ({
+    guardrailAttachments: [{ direction: "pre" as const, guardrailIds }],
+  });
+  const keys = () => repositories.virtualKeys.findUnrevokedInOrganization(ORGANIZATION_ID);
+  const update = (...guardrailIds: string[]) =>
+    app.updateVirtualKey({
+      id: "vk_demo",
+      organizationId: ORGANIZATION_ID,
+      actorUserId: "ian",
+      config: configOf(...guardrailIds),
+    });
+  const create = (...guardrailIds: string[]) =>
+    app.createVirtualKey({
+      organizationId: ORGANIZATION_ID,
+      actorUserId: "ian",
+      name: "new",
+      scopes: [{ scopeType: "PROJECT", scopeId: "demo" }],
+      traceProjectId: "demo",
+      config: configOf(...guardrailIds),
+    });
+  return { app, plan, keys, update, create, pii: pii.id, judge: judge.id };
+}
+
+describe("given an organization where no admin has accepted the price of PII checks", () => {
+  /** @scenario "A key created with a guardrail that detects PII needs the accepted price" */
+  it("refuses to create a key with one, and writes no key", async () => {
+    const { create, keys, pii, judge } = await gatewayUnder(NOT_ACCEPTED);
+
+    await expect(create(judge, pii)).rejects.toMatchObject(ADMIN_ONLY);
+
+    expect(await keys()).toHaveLength(1);
+  });
+
+  /** @scenario "Attaching a guardrail that detects PII to a key needs the accepted price" */
+  it("refuses to attach one to a key, and attaches any other", async () => {
+    const { update, pii, judge } = await gatewayUnder(NOT_ACCEPTED);
+
+    await expect(update(pii)).rejects.toMatchObject(ADMIN_ONLY);
+    await expect(update(judge)).resolves.toMatchObject({ id: "vk_demo" });
+  });
+
+  /** @scenario "Attaching a guardrail that detects PII to a key needs the accepted price" */
+  it("asks nothing of one the key already runs, nor of a rename", async () => {
+    const { app, update, plan, pii, judge } = await gatewayUnder(CHARGED);
+    await update(pii);
+    plan.terms = NOT_ACCEPTED;
+
+    await expect(update(pii, judge)).resolves.toMatchObject({ id: "vk_demo" });
+    const rename = { id: "vk_demo", organizationId: ORGANIZATION_ID, actorUserId: "ian" };
+    await expect(app.updateVirtualKey({ ...rename, name: "renamed" })).resolves.toMatchObject({
+      name: "renamed",
+    });
+  });
+});
+
+describe("given an organization whose admin accepted the price of PII checks", () => {
+  /** @scenario "A key created with a guardrail that detects PII needs the accepted price" */
+  it("creates a key with one", async () => {
+    const { create, keys, pii } = await gatewayUnder(CHARGED);
+
+    await create(pii);
+
+    expect(await keys()).toHaveLength(2);
+  });
+});

@@ -92,4 +92,16 @@ export const monitorTrpcTransport: TrpcRouterDeclaration<MonitorApi, typeof moni
     .procedure("templateSpanNames")
     .withPermission("evaluations:view")
     .handle(({ app, input }) => app.findTemplateSpanNames({ projectId: input.projectId }))
+
+    .procedure("getPiiCheckTerms")
+    .withPermission("evaluations:view")
+    .handle(({ app, input }) => app.getPiiCheckTerms({ projectId: input.projectId }))
+
+    // Data privacy asks whether the caller is an organization admin.
+    .procedure("acceptPiiChecksPrice")
+    .withPermission("evaluations:view")
+    .handle(async ({ app, input, actor }) => {
+      await app.acceptPiiChecksPrice({ projectId: input.projectId, userId: actor.id });
+      return { success: true };
+    })
     .build();
