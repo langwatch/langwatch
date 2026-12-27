@@ -12,7 +12,6 @@ function slicesWith(overrides: Partial<UiDeploymentSlices>): UiDeploymentSlices 
       nlp: true,
     },
     origin: "https://page.example",
-    hasLangevals: true,
     hasEmailProvider: true,
     passkeysEnabled: false,
     emailPasswordEnabled: false,

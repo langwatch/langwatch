@@ -57,7 +57,6 @@ function capabilitiesWith({ licensePaymentUrl }: { licensePaymentUrl?: string })
       isSaaS: false,
       appBaseUrl: "https://app.langwatch.test",
       hasNlpService: true,
-      hasLangevals: true,
       hasEmailProvider: false,
       hasCloudOps: false,
       ...(licensePaymentUrl ? { licensePaymentUrl } : {}),

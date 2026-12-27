@@ -68,9 +68,7 @@ describe("given a deployment that sets no LANGEVALS_ENDPOINT", () => {
   it("shows no banner saying evaluations are off, unless the workflow engine is missing", () => {
     const renderBody = (hasNlpService: boolean) =>
       renderWithDesignSystem(
-        <WithStubNavigationHost
-          readings={{ pathname: "/acme", deployment: { hasNlpService, hasLangevals: false } }}
-        >
+        <WithStubNavigationHost readings={{ pathname: "/acme", deployment: { hasNlpService } }}>
           <DashboardPageBody>page content</DashboardPageBody>
         </WithStubNavigationHost>,
       );

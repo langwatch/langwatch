@@ -86,7 +86,6 @@ function harness(scope: UiActiveScope, gatewayBaseUrl?: string) {
       isSaaS: false,
       appBaseUrl: "https://app.langwatch.test",
       hasNlpService: true,
-      hasLangevals: true,
       hasEmailProvider: false,
       hasCloudOps: false,
       ...(gatewayBaseUrl ? { gatewayBaseUrl } : {}),

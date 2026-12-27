@@ -35,7 +35,6 @@ export function uiDeploymentOf({
     ...config.auth,
     ...config.authz,
     ...config.billing,
-    ...config.evaluator,
     ...config.notification,
     hasCloudOps: config.ops.cloudOps,
     ...config.gateway,

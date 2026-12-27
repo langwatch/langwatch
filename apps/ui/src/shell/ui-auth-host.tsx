@@ -32,7 +32,6 @@ function authPublicEnvironment(config: UiFeatureConfig): AuthPublicEnvironment {
     RUM_ENABLED: config.ops.browserTracing,
     RUM_SAMPLE_RATIO: config.ops.sampleRatio,
     HAS_LANGWATCH_NLP_SERVICE: config.process.nlp,
-    HAS_LANGEVALS_ENDPOINT: config.evaluator.hasLangevals,
     STRIPE_LICENSE_PAYMENT_LINK_URL: config.billing.licensePaymentUrl,
     NEXTAUTH_PROVIDER: config.auth.authProvider,
     SIGN_UP_MODE: config.auth.signUpMode,
