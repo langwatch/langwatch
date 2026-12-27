@@ -182,21 +182,25 @@ export class UsageReportCollectionService {
     now: Instant;
   }): Promise<Record<string, unknown>> {
     const { peers } = this.deps;
-    const [scope, members] = await Promise.all([
+    const [scope, [members]] = await Promise.all([
       this.scopeOf({ organizationIds: [organizationId], now }),
-      peers.organizations.getAllMembers({ organizationId }),
+      findCount("members", () => peers.organizations.getAllMembers({ organizationId })),
     ]);
-    const memberUserIds = members.map((member) => member.id);
+    const memberUserIds = members?.map((member) => member.id);
     const { organizationIds } = scope;
     const [organizations, stored, ingested, providers, signedIn, domains] = await Promise.all([
       findCount("organizations", () => peers.organizations.countUsage({ organizationIds })),
       scope.projectIds.length > 0 ? this.stored(scope) : Promise.resolve({}),
       this.ingested(scope),
       findCount("model_providers", () => peers.modelProviders.countUsage({ organizationIds })),
-      findCount("active_users", () =>
-        peers.auth.countUsageForMembers({ memberUserIds, at: now.epochMilliseconds }),
-      ),
-      findCount("user_email_domains", () => peers.users.countUsageForMembers({ memberUserIds })),
+      memberUserIds
+        ? findCount("active_users", () =>
+            peers.auth.countUsageForMembers({ memberUserIds, at: now.epochMilliseconds }),
+          )
+        : Promise.resolve([]),
+      memberUserIds
+        ? findCount("user_email_domains", () => peers.users.countUsageForMembers({ memberUserIds }))
+        : Promise.resolve([]),
     ]);
 
     return {

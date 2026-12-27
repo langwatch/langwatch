@@ -597,23 +597,98 @@ describe("given an install where one owner cannot answer its count", () => {
       ["projects", ["first_project_at", "active_projects_28d"]],
       ["users", ["user_email_domains"]],
       ["auth", ["active_users_28d"]],
-      ["datasets", ["datasets", "batchEvaluations", "first_dataset_at", "first_evaluation_at"]],
-      ["annotations", ["annotations", "annotationQueues", "first_annotation_at"]],
-      ["monitors", ["monitors", "first_monitor_at"]],
-      ["experiments", ["experiments", "first_experiment_at"]],
-      ["prompts", ["prompts", "first_prompt_at"]],
-      ["workflows", ["workflows", "first_workflow_at"]],
-      ["automations", ["triggers", "first_trigger_at"]],
-      ["github", ["pull_requests"]],
-      ["langy", ["langy_turns", "langy_users", "first_langy_turn_at"]],
+      [
+        "datasets",
+        [
+          "datasets",
+          "datasets_7d",
+          "datasets_28d",
+          "datasetRecords",
+          "dataset_records_7d",
+          "dataset_records_28d",
+          "batchEvaluations",
+          "batch_evaluations_7d",
+          "batch_evaluations_28d",
+          "first_dataset_at",
+          "first_evaluation_at",
+        ],
+      ],
+      [
+        "annotations",
+        [
+          "annotations",
+          "annotations_7d",
+          "annotations_28d",
+          "annotationQueues",
+          "annotationQueueItems",
+          "annotationScores",
+          "first_annotation_at",
+        ],
+      ],
+      ["monitors", ["monitors", "monitors_7d", "monitors_28d", "first_monitor_at"]],
+      ["experiments", ["experiments", "experiments_7d", "experiments_28d", "first_experiment_at"]],
+      ["prompts", ["prompts", "prompts_7d", "prompts_28d", "first_prompt_at"]],
+      ["workflows", ["workflows", "workflows_7d", "workflows_28d", "first_workflow_at"]],
+      ["automations", ["triggers", "triggers_7d", "triggers_28d", "first_trigger_at"]],
+      ["github", ["pull_requests", "pull_requests_7d", "pull_requests_28d"]],
+      [
+        "langy",
+        [
+          "langy_turns",
+          "langy_turns_7d",
+          "langy_turns_28d",
+          "langy_users",
+          "langy_active_users_7d",
+          "langy_active_users_28d",
+          "first_langy_turn_at",
+        ],
+      ],
       ["dashboards", ["customGraphs"]],
       ["modelProviders", ["model_providers", "first_model_provider_at"]],
-      ["traces", ["totalTraces", "traces_7d", "traces_28d", "spans"]],
-      ["scenarios", ["totalScenarioEvents", "scenario_runs_7d"]],
-      ["instantEvals", ["instant_eval_runs", "first_instant_eval_run_at"]],
-      ["codingAgents", ["coding_agent_sessions", "first_coding_agent_session_at"]],
-      ["gateway", ["gateway_requests", "gateway_spend_usd", "first_gateway_request_at"]],
-      ["evaluations", ["online_evaluation_runs_7d", "online_evaluations_by_engine_7d"]],
+      ["traces", ["totalTraces", "traces_7d", "traces_28d", "spans", "spans_7d", "spans_28d"]],
+      ["scenarios", ["totalScenarioEvents", "scenario_runs_7d", "scenario_runs_28d"]],
+      [
+        "instantEvals",
+        [
+          "instant_eval_runs",
+          "instant_eval_runs_7d",
+          "instant_eval_runs_28d",
+          "instant_eval_judgments",
+          "instant_eval_judgments_7d",
+          "instant_eval_judgments_28d",
+          "first_instant_eval_run_at",
+        ],
+      ],
+      [
+        "codingAgents",
+        [
+          "coding_agent_sessions",
+          "coding_agent_sessions_7d",
+          "coding_agent_sessions_28d",
+          "first_coding_agent_session_at",
+        ],
+      ],
+      [
+        "gateway",
+        [
+          "gateway_requests",
+          "gateway_requests_7d",
+          "gateway_requests_28d",
+          "gateway_spend_usd",
+          "gateway_spend_usd_7d",
+          "gateway_spend_usd_28d",
+          "first_gateway_request_at",
+        ],
+      ],
+      [
+        "evaluations",
+        [
+          "online_evaluation_runs_7d",
+          "online_evaluation_errors_7d",
+          "online_evaluations_skipped_7d",
+          "online_evaluations_by_engine_7d",
+        ],
+      ],
     ] as const)(
       "goes without what %s counts, and carries every other figure",
       async (owner, own) => {
@@ -623,9 +698,11 @@ describe("given an install where one owner cannot answer its count", () => {
         const payload = await report({}, without(owner));
 
         const missing = Object.keys(whole).filter((key) => !(key in payload));
-        expect(missing).toEqual(expect.arrayContaining([...own]));
+        expect(missing.toSorted()).toEqual([...own].toSorted());
         expect(payload).toEqual(
-          Object.fromEntries(Object.entries(whole).filter(([key]) => !missing.includes(key))),
+          Object.fromEntries(
+            Object.entries(whole).filter(([key]) => !new Set<string>(own).has(key)),
+          ),
         );
         expect(log.warn).toHaveBeenCalled();
         for (const [fields] of log.warn.mock.calls) {
@@ -659,6 +736,26 @@ describe("given an install where one owner cannot answer its count", () => {
 
       expect(payload).not.toHaveProperty("totalTraces");
       expect(payload).toMatchObject({ projects: 1, gateway_requests: 0 });
+    });
+
+    /** @scenario "A failed member list leaves only the member figures out of an organization's report" */
+    it("goes without the member figures alone when its members cannot be listed", async () => {
+      const whole = await collector().collectForOrganization({ organizationId: "org-1", now: NOW });
+      const peers = state.peers();
+      const organizations = { ...peers.organizations, getAllMembers: failing };
+      log.warn.mockClear();
+
+      const payload = await collector({ ...peers, organizations }).collectForOrganization({
+        organizationId: "org-1",
+        now: NOW,
+      });
+
+      const { active_users_28d: activeUsers, user_email_domains: domains, ...others } = whole;
+      expect([activeUsers, domains]).toEqual([0, {}]);
+      expect(payload).toEqual(others);
+      expect(log.warn.mock.calls).toEqual([
+        [{ count: "members", errorName: "TypeError" }, expect.any(String)],
+      ]);
     });
   });
 });

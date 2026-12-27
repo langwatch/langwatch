@@ -152,6 +152,13 @@ Feature: The usage report a self-hosted install sends
     And the log names the count and the kind of error, never its text
 
   @unit
+  Scenario: A failed member list leaves only the member figures out of an organization's report
+    Given an organization whose members cannot be listed
+    When that organization's own figures are taken
+    Then its active users and its email domains are absent
+    And every other figure of the organization is there
+
+  @unit
   Scenario: A failed lifetime count keeps the windows that were counted
     Given an owner whose lifetime count takes too long and whose windows answer
     When the report is taken
