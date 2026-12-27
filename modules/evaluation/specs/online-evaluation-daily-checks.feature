@@ -24,6 +24,13 @@ Feature: An online evaluation's judge is checked once a day
     Then each tick sends a part of them, and by the sixth hour all were sent
 
   @unit
+  Scenario: The daily checks leave slots for new traces
+    Given a project whose evaluations are all being checked
+    When a trace of the project arrives
+    Then the checks hold only the project's share of slots for slow work
+    And the other scheduled runs of evaluations are not limited
+
+  @unit
   Scenario: Old checks are deleted
     Given a check and results judged again more than 90 days ago
     When the clock ticks

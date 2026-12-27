@@ -123,7 +123,9 @@ export function buildEvaluationBatchPipeline(
       handlerClass: RunOnlineEvaluationDailyChecksCommand,
       instance: deps.dailyChecks.runCommand,
       options: {
-        serializeByAggregate: true,
+        // A run calls a model up to 20 times, so new traces keep a part of the project's slots.
+        // Not `serializeByAggregate`: its group is shared, so every clock's runs would be limited.
+        limitedSlots: true,
         deduplication: {
           makeId: RunOnlineEvaluationDailyChecksCommand.makeJobId.bind(
             RunOnlineEvaluationDailyChecksCommand,
