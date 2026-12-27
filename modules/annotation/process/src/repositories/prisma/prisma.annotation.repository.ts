@@ -172,8 +172,13 @@ export class PrismaAnnotationRepository
         ...(input.startDate || input.endDate
           ? { createdAt: { gte: input.startDate, lte: input.endDate } }
           : {}),
+        // Under AND, so its anchor is asked beside the one above and does not replace it.
+        ...(input.isCorrection
+          ? { AND: [{ anchorKind: "evaluation", correction: { not: Prisma.AnyNull } }] }
+          : {}),
       },
       ...(input.order === void 0 ? {} : { orderBy: { createdAt: input.order } }),
+      ...(input.limit === void 0 ? {} : { take: input.limit }),
       select: annotationSelect,
     });
 

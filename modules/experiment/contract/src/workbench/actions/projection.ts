@@ -39,6 +39,8 @@ export type ProjectedDataset = {
   type: "inline" | "saved";
   columns: { id: string; name: string; type: string }[];
   rowCount: number;
+  /** The saved rows could not be read, so `rowCount` says nothing about them. */
+  rowsUnavailable?: true;
   sampleRows?: Record<string, string>[];
 };
 
@@ -159,7 +161,7 @@ const datasetRowCount = (dataset: ProjectableDataset): number => {
     if (columnValues.length === 0) return 0;
     return Math.max(...columnValues.map((v) => v.length));
   }
-  return dataset.savedRecords?.length ?? 0;
+  return dataset.savedRecordsCut?.totalRows ?? dataset.savedRecords?.length ?? 0;
 };
 
 const truncateCell = (value: unknown): string => {
@@ -172,7 +174,9 @@ const clipCell = (text: string): string => {
 };
 
 const sampleRowsOf = (dataset: ProjectableDataset): Record<string, string>[] => {
-  const rowCount = Math.min(datasetRowCount(dataset), SAMPLE_ROWS);
+  const loaded =
+    dataset.type === "saved" ? (dataset.savedRecords?.length ?? 0) : datasetRowCount(dataset);
+  const rowCount = Math.min(loaded, SAMPLE_ROWS);
   const rows: Record<string, string>[] = [];
   for (let index = 0; index < rowCount; index++) {
     const row: Record<string, string> = {};
@@ -219,6 +223,7 @@ const projectDataset = (dataset: ProjectableDataset): ProjectedDataset => ({
     type: column.type,
   })),
   rowCount: datasetRowCount(dataset),
+  ...(dataset.type === "saved" && !dataset.savedRecords ? { rowsUnavailable: true as const } : {}),
   sampleRows: sampleRowsOf(dataset),
 });
 

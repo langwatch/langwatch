@@ -303,7 +303,7 @@ startSavedRun(input: SavedRunRequest): Promise<SavedRunAnswer>;
 The saved workbench as an agent reads it when no page is open.
 
 ```typescript
-projectSavedWorkbench(input: { projectId: string; slug: string; includeResults?: boolean; }): Promise<SavedWorkbenchRead>;
+projectSavedWorkbench(input: { projectId: string; slug: string; includeResults?: boolean; /** Only for a caller that may read datasets: their row counts and first rows. */ includeDatasetRows?: boolean; }): Promise<SavedWorkbenchRead>;
 ```
 
 #### `saveWorkbenchState`

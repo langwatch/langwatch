@@ -120,8 +120,9 @@ func (r *BifrostRouter) dispatchRealtimeSession(
 	}
 }
 
-// mintOpenAIClientSecret posts the caller's session declaration to OpenAI's
-// client_secrets endpoint and returns the ephemeral secret verbatim.
+// mintOpenAIClientSecret posts the caller's session declaration to the
+// client_secrets endpoint of OpenAI, or of the Azure OpenAI resource, and
+// returns the ephemeral secret verbatim.
 //
 // The body is the caller's, forwarded as they wrote it apart from two edits:
 // the resolved model was written back into session.model by the model
@@ -133,21 +134,9 @@ func (r *BifrostRouter) mintOpenAIClientSecret(
 	req *domain.Request,
 	cred domain.Credential,
 ) (*domain.Response, error) {
-	body := clampOpenAIExpiry(req.Body)
-	endpoint := realtimeEndpoint(cred, openAIRealtimeDefaultBaseURL, openAIClientSecretsPath)
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{"reason": err.Error()})
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+cred.APIKey)
-
-	resp, err := r.doRealtimeMint(ctx, httpReq)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode >= 400 {
-		return resp, nil
+	resp, err := r.postClientSecret(ctx, clampOpenAIExpiry(req.Body), cred)
+	if err != nil || resp.StatusCode >= 400 {
+		return resp, err
 	}
 	// OpenAI mints a credential, not a conversation: no conversation id
 	// exists until the socket opens, and it opens without us. This vendor's
@@ -158,6 +147,23 @@ func (r *BifrostRouter) mintOpenAIClientSecret(
 	}
 	resp.Body = withLangWatchSessionEcho(resp.Body, req.RealtimeSession.SessionID)
 	return resp, nil
+}
+
+// postClientSecret sends a session declaration to the credential's own
+// client_secrets endpoint, with the models under the names that vendor uses.
+func (r *BifrostRouter) postClientSecret(ctx context.Context, body []byte, cred domain.Credential) (*domain.Response, error) {
+	body, err := withRealtimeWireNames(cred, body)
+	if err != nil {
+		return nil, herr.New(ctx, domain.ErrInternal, herr.M{"reason": err.Error(), "fault": "gateway"})
+	}
+	endpoint := OpenAIVoiceEndpoint(cred, openAIClientSecretsPath)
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
+	if err != nil {
+		return nil, herr.New(ctx, domain.ErrProviderError, herr.M{"reason": err.Error()})
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set(domain.RealtimeAuth(cred))
+	return r.doRealtimeMint(ctx, httpReq)
 }
 
 // mintElevenLabsSingleUseToken asks ElevenLabs for a token that opens one
