@@ -26,6 +26,8 @@ type langWatchStreamIterator struct {
 	usage   domain.Usage
 	err     error
 	done    bool
+	// finished marks that the dialect's final frame arrived (stream_end.go).
+	finished bool
 }
 
 func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
@@ -39,19 +41,19 @@ func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
 	}
 
 	frame, err := it.readFrame()
+	if len(frame) > 0 {
+		it.emit(frame)
+	}
 	if err != nil {
 		// The final frame may end at EOF without a trailing blank line, so
 		// what was read is still emitted; anything else is a real read error.
-		if !errors.Is(err, io.EOF) {
-			it.err = err
+		it.err = err
+		if errors.Is(err, io.EOF) {
+			it.err = endedEarly(ctx, it.finished)
 		}
 		it.close()
 	}
-	if len(frame) == 0 {
-		return false
-	}
-	it.emit(frame)
-	return true
+	return len(frame) > 0
 }
 
 // readFrame reads one SSE frame: the lines up to the blank line that
@@ -72,6 +74,7 @@ func (it *langWatchStreamIterator) readFrame() ([]byte, error) {
 
 func (it *langWatchStreamIterator) emit(frame []byte) {
 	it.current = frame
+	it.finished = it.finished || sseEnds(frame)
 	if usage, ok := parseLangWatchStreamUsage(frame); ok {
 		it.usage = usage
 	}

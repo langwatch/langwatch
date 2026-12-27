@@ -914,6 +914,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
+	}
 
 	return &bifrostStreamIterator{ch: ch, paramsDropped: dropped, asked: asked.chatStream()}, nil
 }
@@ -1001,10 +1004,14 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	if err := emptyMessagesStream(ch); err != nil {
+		return nil, err
+	}
 	return openPassthroughStream(ctx, &bifrostStreamIterator{
 		ch:         ch,
 		rawFraming: true,
 		parseUsage: parseAnthropicPassthroughUsage,
+		judgeRaw:   true,
 	})
 }
 
@@ -1135,6 +1142,9 @@ func (r *BifrostRouter) dispatchResponsesStream(
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
+	}
 	return &bifrostStreamIterator{ch: ch}, nil
 }
 
@@ -1201,6 +1211,9 @@ func (r *BifrostRouter) dispatchPassthroughStream(
 	ch, berr := r.bf.PassthroughStream(bfCtx, r.pinnedProvider(cred, provider), bfReq)
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
+	}
+	if err := emptyStream(ch); err != nil {
+		return nil, err
 	}
 	return openPassthroughStream(ctx, &bifrostStreamIterator{ch: ch, rawFraming: true})
 }
@@ -2583,6 +2596,11 @@ type bifrostStreamIterator struct {
 	// pending is a chunk already taken off ch (openPassthroughStream reads
 	// the first one for its status), handed out before ch is read again.
 	pending *bfschemas.BifrostStreamChunk
+	// finished marks that the stream's final event arrived (stream_end.go).
+	finished bool
+	// judgeRaw has a passthrough stream judged on its final event too. Off for
+	// the Gemini-native passthrough, which forwards Google's stream unjudged.
+	judgeRaw bool
 }
 
 func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
@@ -2604,6 +2622,7 @@ func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
 				return true
 			}
 			it.done = true
+			it.err = endedEarly(ctx, it.finished)
 			return false
 		}
 		return it.take(chunk)
@@ -2631,6 +2650,7 @@ func (it *bifrostStreamIterator) take(chunk *bfschemas.BifrostStreamChunk) bool 
 		it.done = true
 		return false
 	}
+	it.finished = it.finished || chunkEnds(chunk)
 	if chunk.BifrostChatResponse != nil {
 		it.asked.take(chunk.BifrostChatResponse)
 	}
@@ -2684,6 +2704,7 @@ func (it *bifrostStreamIterator) takePassthrough(body []byte) {
 		scan = append(it.usageTail, scan...)
 	}
 	it.usageTail = passthroughUsageTail(scan)
+	it.finished = it.finished || !it.judgeRaw || sseEnds(scan)
 	if u, ok := parser(scan); ok {
 		it.mergePassthroughUsage(u)
 	}

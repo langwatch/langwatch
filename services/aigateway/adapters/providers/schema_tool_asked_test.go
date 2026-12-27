@@ -392,8 +392,8 @@ func TestAskedSchema_StreamCutHalfway(t *testing.T) {
 			chat, responses := askedRequests(`,"stream":true`)
 			frames := append([]converseFrame{frameStart}, tc.frames...)
 			got, err := readChat(ctx, t, askedStreamOf(ctx, t, chat, frames))
-			require.NoError(t, err)
-			assert.Equal(t, chatAnswer{text: tc.text, calls: tc.calls}, got, "no finish reason: the answer is not whole")
+			assert.Equal(t, errStreamEndedEarly, err, "no finish reason: the answer is not whole")
+			assert.Equal(t, chatAnswer{text: tc.text, calls: tc.calls}, got, "the words that came still reach the caller")
 
 			text, err := readText(ctx, t, askedStreamOf(ctx, t, responses, frames))
 			assert.Equal(t, errStreamEndedEarly, err)

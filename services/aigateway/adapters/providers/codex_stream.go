@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 
 	"github.com/tidwall/gjson"
@@ -26,6 +27,8 @@ type codexStreamIterator struct {
 	usage   domain.Usage
 	err     error
 	done    bool
+	// finished marks that the answer's final event arrived (stream_end.go).
+	finished bool
 }
 
 func (it *codexStreamIterator) Next(ctx context.Context) bool {
@@ -46,15 +49,15 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 		frame.Write(line)
 		if err != nil {
 			// The final frame may end at EOF without a trailing blank line.
-			if err != io.EOF {
-				it.err = err
-			}
-			it.close()
 			if frame.Len() > 0 {
 				it.emit(frame.Bytes())
-				return true
 			}
-			return false
+			it.err = err
+			if errors.Is(err, io.EOF) {
+				it.err = endedEarly(ctx, it.finished)
+			}
+			it.close()
+			return frame.Len() > 0
 		}
 		// A blank line terminates one SSE frame.
 		if len(bytes.TrimRight(line, "\r\n")) == 0 && frame.Len() > len(line) {
@@ -66,6 +69,7 @@ func (it *codexStreamIterator) Next(ctx context.Context) bool {
 
 func (it *codexStreamIterator) emit(frame []byte) {
 	it.current = frame
+	it.finished = it.finished || sseEnds(frame)
 	if usage, ok := parseCodexUsage(frame); ok {
 		it.usage = usage
 	}
