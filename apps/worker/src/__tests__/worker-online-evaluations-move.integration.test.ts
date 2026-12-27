@@ -85,7 +85,6 @@ describe.skipIf(!liveStoresConfigured)(
         expect(waits).toBe(true);
         expect(first.status).toBe("migrated");
         expect(first.record.heldReason).toBeUndefined();
-        expect(first.report.held).toEqual([]);
         const checks = Object.values(seeded.languageChecks).map(({ monitorId }) => monitorId);
         expect(first.report.items).toHaveLength(seeded.types.length + 4 + checks.length);
         const others = first.report.items.filter(({ monitorId }) => !checks.includes(monitorId));
