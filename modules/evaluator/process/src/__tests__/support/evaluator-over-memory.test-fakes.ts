@@ -8,6 +8,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -61,11 +62,6 @@ export function evaluatorOverMemory({
     {
       repositories: {
         evaluators: savesEngines ? MemoryEvaluatorRepository.create() : withoutSavedEngines(),
-      },
-      channels: {
-        corrections: { getById: unreachable("a correction") },
-        monitors: { list: async () => [] },
-        guardrails: { listGuardrails: async () => [] },
       },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
@@ -132,6 +128,14 @@ export function evaluatorOverMemory({
             pausedUntil: null,
           }),
         }),
+      },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
+        }),
+        monitors: { list: async () => [], findRunningByEvaluator: async () => [] },
+        corrections: { getById: unreachable("a correction") },
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas },
       resources: new ResourceScope(),

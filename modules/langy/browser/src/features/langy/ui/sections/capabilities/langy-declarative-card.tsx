@@ -752,19 +752,22 @@ function dispatchedActionTitle(document: unknown): string | null {
 
 /**
  * The link a page action answered with: an action that ran with no page open
- * says where its effect can be seen. A link out of the app is dropped.
+ * says where its effect can be seen. A link out of the app is dropped. One the
+ * open page carried out needs no link: the reader is on that page.
  */
 function dispatchedActionLink(document: unknown): {
+  deepLink?: false;
   deepLinkHref?: string;
   deepLinkLabel?: string;
 } {
   if (!document || typeof document !== "object") return {};
   const record = document as Record<string, unknown>;
   if (typeof record.executedVia !== "string") return {};
+  const noLink = record.executedVia === "browser" ? ({ deepLink: false } as const) : {};
   const result = record.result;
-  if (!result || typeof result !== "object") return {};
+  if (!result || typeof result !== "object") return noLink;
   const { href, label } = result as Record<string, unknown>;
-  if (!isAppPath(href)) return {};
+  if (!isAppPath(href)) return noLink;
   return {
     deepLinkHref: href,
     ...(typeof label === "string" ? { deepLinkLabel: label } : {}),

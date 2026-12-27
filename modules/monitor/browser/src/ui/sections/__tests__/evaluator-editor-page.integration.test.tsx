@@ -312,6 +312,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
             listTemplates: { useQuery: () => read(store.templates) },
             create: mutation("evaluators.create", () => ({ id: "evaluator_new" })),
+            checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => {
               const { updateRefusal } = store;
               store.updateRefusal = undefined;
@@ -620,11 +621,13 @@ describe("given a new evaluator", () => {
     renderNew();
     expect(await screen.findByTestId("judge-prompt")).toHaveDisplayValue(/\{\{input\}\}/);
     expect(screen.getByTestId("judge-prompt")).toHaveDisplayValue(/\{\{output\}\}/);
-    for (const kind of ["llm_judge", "decision", "code", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
-    expect(screen.queryByTestId("engine-query")).not.toBeInTheDocument();
     expect(screen.queryByTestId("engine-topics")).not.toBeInTheDocument();
+    await user().click(screen.getByTestId("engine-exact_checks"));
+    const checks = within(screen.getByTestId("exact-check-picker")).getAllByRole("radio");
+    expect(checks.map((one) => one.getAttribute("value"))).toEqual(["exact_match", "text_rules"]);
   });
 
   /** @scenario "A price shows once a decision model is picked" */
@@ -1432,6 +1435,21 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await user().click(screen.getByTestId("save-version"));
     await waitFor(() => expect(written("evaluators.update")).toHaveLength(2));
     expect(written("monitors.patch")).toHaveLength(1);
+  });
+
+  /** @scenario "A judge the server would refuse leaves the query as it was" */
+  it("asks about the judge before the query is saved", async () => {
+    store.failNext = ["evaluators.checkUpdate"];
+    const { host } = renderSaved();
+    await row("trace_1");
+    await setPrompt(`${PROMPT} Say why.`);
+    await writeStatement(FILTERED);
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(written("monitors.patch")).toEqual([]);
+    expect(written("evaluators.update")).toEqual([]);
+    expect(screen.getByTestId("shared-query-changed")).toBeInTheDocument();
   });
 
   /** @scenario "Saving a changed judge writes a version" */

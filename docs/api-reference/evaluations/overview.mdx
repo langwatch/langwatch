@@ -19,4 +19,10 @@ The `{evaluator}` segment takes any of three things:
 
 ## Guardrails
 
-`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every outcome carries `passed`, including a skip and an evaluator error, so a request you are guarding is never blocked by the guard itself failing. Check `passed` and let the request through when it is true.
+`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
+
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`.
+
+PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+
+To tell an error from a verdict, read the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.

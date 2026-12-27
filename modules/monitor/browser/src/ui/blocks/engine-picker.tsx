@@ -2,20 +2,28 @@
  * The engine row of How to judge: seven compact tiles, each with its engine's colour. Every tile
  * says on hover or focus what its engine is good for, or why it cannot be picked here.
  */
-import { JudgeEngineMark } from "@langwatch/design-system/judge-engine-mark";
+import {
+  JudgeEngineMark,
+  type JudgeEngineMarkKind,
+} from "@langwatch/design-system/judge-engine-mark";
 import { Box, Button, Grid } from "@langwatch/design-system/primitives";
 import { Tooltip } from "@langwatch/design-system/tooltip";
 import {
   ENGINE_CHOICES,
   engineHintOf,
+  type EngineTile,
   isEngineOffered,
-  type JudgeEngineKind,
 } from "@langwatch/monitor-contract/draft";
 import type { FocusEvent } from "react";
 
-export type EngineKind = (typeof ENGINE_CHOICES)[number]["kind"];
+export type EngineKind = EngineTile;
 
-/** Equal tiles, except where a label's longest word needs more ("Deterministic"). */
+/** The mark a tile draws; Exact checks has the one its evaluators' badges have. */
+function markOf(tile: EngineTile): JudgeEngineMarkKind {
+  return tile === "exact_checks" ? "query" : tile;
+}
+
+/** Equal tiles, except where a label's longest word needs more ("Specialised"). */
 function tileColumnsOf(count: number) {
   return {
     base: `repeat(${Math.min(count, 4)}, minmax(min-content, 1fr))`,
@@ -45,8 +53,8 @@ export function EnginePicker({
   engines?: readonly EngineKind[] | undefined;
   /** Whether the evaluation runs at batch level, which Topic clustering needs. */
   isBatch?: boolean;
-  value: JudgeEngineKind | null;
-  onChange: (engine: JudgeEngineKind) => void;
+  value: EngineTile | null;
+  onChange: (tile: EngineTile) => void;
   /** Opens the ready-made evaluators where Specialised model is no engine of this form. */
   onOpenSpecialised?: (() => void) | undefined;
   disabled?: boolean;
@@ -110,7 +118,7 @@ export function EnginePicker({
             }}
             data-testid={`engine-${choice.kind}`}
           >
-            <JudgeEngineMark kind={choice.kind} dimmed={!isOffered} />
+            <JudgeEngineMark kind={markOf(choice.kind)} dimmed={!isOffered} />
             {choice.label}
           </Button>
         );

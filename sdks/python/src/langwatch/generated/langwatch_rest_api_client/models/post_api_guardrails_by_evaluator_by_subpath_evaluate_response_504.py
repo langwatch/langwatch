@@ -39,6 +39,7 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504:
         docs_url (str | Unset):
         fault (PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Fault | Unset):
         reasons (list[Any] | Unset):
+        passed (bool | Unset): Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
     """
 
     type_: str
@@ -53,6 +54,7 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504:
     docs_url: str | Unset = UNSET
     fault: PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504Fault | Unset = UNSET
     reasons: list[Any] | Unset = UNSET
+    passed: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -90,6 +92,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504:
         if not isinstance(self.reasons, Unset):
             reasons = self.reasons
 
+        passed = self.passed
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -116,6 +120,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504:
             field_dict["fault"] = fault
         if reasons is not UNSET:
             field_dict["reasons"] = reasons
+        if passed is not UNSET:
+            field_dict["passed"] = passed
 
         return field_dict
 
@@ -168,6 +174,8 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504:
 
         reasons = cast(list[Any], d.pop("reasons", UNSET))
 
+        passed = d.pop("passed", UNSET)
+
         post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504 = cls(
             type_=type_,
             code=code,
@@ -181,6 +189,7 @@ class PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse504:
             docs_url=docs_url,
             fault=fault,
             reasons=reasons,
+            passed=passed,
         )
 
         post_api_guardrails_by_evaluator_by_subpath_evaluate_response_504.additional_properties = d

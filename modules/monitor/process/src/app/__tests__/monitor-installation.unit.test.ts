@@ -5,6 +5,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { evaluatorSchema, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -65,6 +66,7 @@ function process(role: "api" | "worker") {
         token: FeatureFlagApi,
         instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       }),
+      testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),

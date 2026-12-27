@@ -488,6 +488,7 @@ export class LangyModule implements LangyApiContract {
       callers,
       catalog,
       authz: setup.dependencies.authz,
+      confirmations: deleteConfirmations,
       actions: LangyUiActionService.create({
         uiActions: setup.repositories.uiActions,
         conversations: { getById: (args) => langy.getById(args) },

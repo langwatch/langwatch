@@ -107,6 +107,7 @@ import { EvaluationBatchRunService } from "../features/batch/services/evaluation
 import { EvaluationBatchSettleService } from "../features/batch/services/evaluation-batch-settle.service.ts";
 import { EvaluationDependentDispatchService } from "../features/dependent/services/evaluation-dependent-dispatch.service.ts";
 import { EvaluationDependentPresenceService } from "../features/dependent/services/evaluation-dependent-presence.service.ts";
+import { OnlineEvaluationEstimateRatesService } from "../features/estimate/services/online-evaluation-estimate-rates.service.ts";
 import { OnlineEvaluationEstimateService } from "../features/estimate/services/online-evaluation-estimate.service.ts";
 import { AzureSafetyCredentialsService } from "../features/evaluators/services/azure-safety-credentials.service.ts";
 import { EvaluationSavedEvaluatorService } from "../features/evaluators/services/evaluation-saved-evaluator.service.ts";
@@ -127,6 +128,7 @@ import { EvaluationDraftPreconditionService } from "../features/execution/servic
 import { EvaluationDraftTestService } from "../features/execution/services/evaluation-draft-test.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionMetricsService } from "../features/execution/services/evaluation-execution-metrics.service.ts";
+import { EvaluationExecutionPreparationService } from "../features/execution/services/evaluation-execution-preparation.service.ts";
 import { EvaluationExecutionReceiptService } from "../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationFilterMatchingService } from "../features/execution/services/evaluation-filter-matching.service.ts";
@@ -158,8 +160,12 @@ import { MonitorErrorRateService } from "../features/monitors/services/monitor-e
 import { MonitorTrendService } from "../features/monitors/services/monitor-trend.service.ts";
 import { OnlineEvaluationUsageService } from "../features/monitors/services/online-evaluation-usage.service.ts";
 import { OnlineEvaluationResultsService } from "../features/results/services/online-evaluation-results.service.ts";
+import { EvaluationChecksService } from "../features/review/services/evaluation-checks.service.ts";
 import { EvaluationCorrectionService } from "../features/review/services/evaluation-correction.service.ts";
+import { EvaluationDailyCheckService } from "../features/review/services/evaluation-daily-check.service.ts";
 import { EvaluationExampleFollowService } from "../features/review/services/evaluation-example-follow.service.ts";
+import { EvaluationRejudgePlanService } from "../features/review/services/evaluation-rejudge-plan.service.ts";
+import { EvaluationRejudgeService } from "../features/review/services/evaluation-rejudge.service.ts";
 import { EvaluationReviewBatchService } from "../features/review/services/evaluation-review-batch.service.ts";
 import { EvaluatorCorrectionListService } from "../features/review/services/evaluator-correction-list.service.ts";
 import type { EvaluationRepositories } from "../repositories/evaluation.repositories.ts";
@@ -390,6 +396,8 @@ type EvaluationBatchLevel = Readonly<{
   results: EvaluationBatchResultsService;
   /** What a member does with a backfill, which runs on the same clock (ADR-277). */
   backfills: EvaluationBackfillService;
+  /** What the daily checks of a judge found, and the switch for judging again (ADR-283). */
+  dailyChecks: EvaluationChecksService;
 }>;
 
 /** The provider spend pipeline and the hand-off its sender binds. */
@@ -663,6 +671,7 @@ export class EvaluationModule implements EvaluationApiContract {
     const traceErasure = EvaluationTraceErasureService.create({
       runs: repositories.runs,
       inputs: repositories.inputs,
+      audits: repositories.dailyChecks,
       record: (fact) => lifecycle.traceRowsErased(fact),
       recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
     });
@@ -723,77 +732,6 @@ export class EvaluationModule implements EvaluationApiContract {
     const preconditions = EvaluationDraftPreconditionService.create({
       traces: dependencies.traces,
     });
-    const batch: EvaluationBatchLevel = {
-      results: batchResults,
-      backfills: EvaluationBackfillService.create({
-        backfills: repositories.backfills,
-        monitors: dependencies.monitors,
-        traces: dependencies.traces,
-        retention: EvaluationRetentionDaysService.create(dependencies.retention),
-        results: repositories.onlineResults,
-        estimates: OnlineEvaluationEstimateService.create({
-          analytics: dependencies.analytics,
-          readers,
-          monitors: dependencies.monitors,
-          modelProviders: dependencies.modelProviders,
-          projects: dependencies.projects,
-          routes: EvaluationJudgeRouteService.create({
-            judges: dependencies.judges,
-            judgeRouting: EvaluationJudgeRoutingService.create({
-              flags: dependencies.featureFlags,
-            }),
-          }),
-          judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
-          judges: dependencies.judges,
-          preconditions,
-          cache: repositories.estimateCache,
-        }),
-        settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
-        pages: backfillPages,
-        preconditions,
-      }),
-      clock: EvaluationBatchClockService.create({
-        backfills: repositories.backfills,
-        backfillRunner: EvaluationBackfillRunService.create({
-          backfills: repositories.backfills,
-          monitors: dependencies.monitors,
-          traces: dependencies.traces,
-          pages: backfillPages,
-          dispatch: (data) => commands.sendBackfillItem(data),
-        }),
-        runner: EvaluationBatchRunService.create({
-          windows: repositories.batchWindows,
-          monitors: dependencies.monitors,
-          projects: dependencies.projects,
-          authz: dependencies.authz,
-          analytics: dependencies.analytics,
-          budgets,
-          costs,
-          confirmedOrganization,
-          topics: channels.topics,
-          lateTraces: EvaluationBatchLateTracesService.create({
-            windows: repositories.batchWindows,
-            traces: dependencies.traces,
-            results: repositories.onlineResults,
-            analytics: dependencies.analytics,
-          }),
-          models,
-          dispatch: (data, retry) => commands.sendBatchItem(data, retry),
-        }),
-        monitors: dependencies.monitors,
-        windows: repositories.batchWindows,
-        settle: EvaluationBatchSettleService.create({
-          windows: repositories.batchWindows,
-          results: repositories.onlineResults,
-          lifecycle,
-        }),
-        stuckRuns: EvaluationStuckRunSweepService.create({
-          stuckRuns: repositories.stuckRuns,
-          commands,
-          erasedTraces,
-        }),
-      }),
-    };
     const monitorErrorRates = MonitorErrorRateService.create({
       counts: repositories.monitorErrorRates,
       lifecycle,
@@ -884,6 +822,144 @@ export class EvaluationModule implements EvaluationApiContract {
       traces: dependencies.traces,
       queue: microbatchQueue,
     });
+    const preparation = {
+      monitors: dependencies.monitors,
+      evaluators: dependencies.evaluators,
+      traces: dependencies.traces,
+      azureSafetyCredentials: azureSafety,
+      settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+      confirmedOrganization,
+      retiredJudges: EvaluationRetiredEvaluatorService.create({
+        decisionModels: dependencies.modelProviders,
+        projectModels: models,
+        isSaas: config.isSaas,
+      }),
+      queryMatch: EvaluationQueryMatchService.create({
+        flags: dependencies.featureFlags,
+        projects: dependencies.projects,
+        traces: dependencies.traces,
+        microbatchQueue,
+        conversationMarks: EvaluationConversationMarkService.create({
+          marks: repositories.conversationMarks,
+          runsOnTrace: async ({ projectId, traceId }) =>
+            repositories.runs.findByTraceId({
+              authorization: await dependencies.authz.authorizeInternal({
+                actor: internalActor("evaluation.conversation-mark"),
+                projectId,
+                permission: "traces:view",
+                purpose: { kind: "operator", entry: "EvaluationConversationMarkService.claim" },
+              }),
+              traceId,
+              lookbackDays: CONVERSATION_MARK_LOOKBACK_DAYS,
+            }),
+        }),
+      }),
+    };
+    const rejudgePlan = EvaluationRejudgePlanService.create({
+      models,
+      modelProviders: dependencies.modelProviders,
+      rates: OnlineEvaluationEstimateRatesService.create({
+        modelProviders: dependencies.modelProviders,
+        projects: dependencies.projects,
+      }),
+      results: repositories.onlineResults,
+      settingsRecovery: preparation.settingsRecovery,
+    });
+    const batch: EvaluationBatchLevel = {
+      results: batchResults,
+      dailyChecks: EvaluationChecksService.create({
+        checks: repositories.dailyChecks,
+        plan: rejudgePlan,
+        monitors: dependencies.monitors,
+        traces: dependencies.traces,
+      }),
+      backfills: EvaluationBackfillService.create({
+        backfills: repositories.backfills,
+        monitors: dependencies.monitors,
+        traces: dependencies.traces,
+        retention: EvaluationRetentionDaysService.create(dependencies.retention),
+        results: repositories.onlineResults,
+        estimates: OnlineEvaluationEstimateService.create({
+          analytics: dependencies.analytics,
+          readers,
+          monitors: dependencies.monitors,
+          modelProviders: dependencies.modelProviders,
+          projects: dependencies.projects,
+          routes: EvaluationJudgeRouteService.create({
+            judges: dependencies.judges,
+            judgeRouting: EvaluationJudgeRoutingService.create({
+              flags: dependencies.featureFlags,
+            }),
+          }),
+          judgeRouting: EvaluationJudgeRoutingService.create({ flags: dependencies.featureFlags }),
+          judges: dependencies.judges,
+          preconditions,
+          cache: repositories.estimateCache,
+        }),
+        settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
+        pages: backfillPages,
+        preconditions,
+      }),
+      clock: EvaluationBatchClockService.create({
+        backfills: repositories.backfills,
+        backfillRunner: EvaluationBackfillRunService.create({
+          backfills: repositories.backfills,
+          monitors: dependencies.monitors,
+          traces: dependencies.traces,
+          pages: backfillPages,
+          dispatch: (data) => commands.sendBackfillItem(data),
+        }),
+        runner: EvaluationBatchRunService.create({
+          windows: repositories.batchWindows,
+          monitors: dependencies.monitors,
+          projects: dependencies.projects,
+          authz: dependencies.authz,
+          analytics: dependencies.analytics,
+          budgets,
+          costs,
+          confirmedOrganization,
+          topics: channels.topics,
+          lateTraces: EvaluationBatchLateTracesService.create({
+            windows: repositories.batchWindows,
+            traces: dependencies.traces,
+            results: repositories.onlineResults,
+            analytics: dependencies.analytics,
+          }),
+          models,
+          dispatch: (data, retry) => commands.sendBatchItem(data, retry),
+        }),
+        monitors: dependencies.monitors,
+        windows: repositories.batchWindows,
+        settle: EvaluationBatchSettleService.create({
+          windows: repositories.batchWindows,
+          results: repositories.onlineResults,
+          lifecycle,
+        }),
+        dailyChecks: EvaluationDailyCheckService.create({
+          checks: repositories.dailyChecks,
+          monitors: dependencies.monitors,
+          rejudge: EvaluationRejudgeService.create({
+            checks: repositories.dailyChecks,
+            plan: rejudgePlan,
+            results: repositories.onlineResults,
+            traces: dependencies.traces,
+            pages: backfillPages,
+            preparation: EvaluationExecutionPreparationService.create(preparation),
+            execution,
+            budgets: channels.spend,
+            erasedTraces,
+          }),
+          traces: dependencies.traces,
+          runs: repositories.runs,
+          authz: dependencies.authz,
+        }),
+        stuckRuns: EvaluationStuckRunSweepService.create({
+          stuckRuns: repositories.stuckRuns,
+          commands,
+          erasedTraces,
+        }),
+      }),
+    };
 
     return EvaluationModule.fromInfrastructure({
       infrastructure: {
@@ -968,20 +1044,10 @@ export class EvaluationModule implements EvaluationApiContract {
         requests: langevalsRequests,
       }),
       executionIntent: EvaluationExecutionIntentService.create({
-        monitors: dependencies.monitors,
-        evaluators: dependencies.evaluators,
-        traces: dependencies.traces,
-        azureSafetyCredentials: azureSafety,
-        settingsRecovery: EvaluationSettingsRecoverySwitchService.create(dependencies.featureFlags),
-        confirmedOrganization,
+        ...preparation,
         inputsOffload: FlaggedEvaluationInputsOffloadService.create({
           inputs,
           flags: dependencies.featureFlags,
-        }),
-        retiredJudges: EvaluationRetiredEvaluatorService.create({
-          decisionModels: dependencies.modelProviders,
-          projectModels: models,
-          isSaas: config.isSaas,
         }),
         executionReceipt: EvaluationExecutionReceiptService.create({
           execution,
@@ -990,24 +1056,6 @@ export class EvaluationModule implements EvaluationApiContract {
         retryWindowMs: config.evaluatorRetryWindowMinutes * 60_000,
         retries: commands,
         monitorErrorRates,
-        queryMatch: EvaluationQueryMatchService.create({
-          traces: dependencies.traces,
-          microbatchQueue,
-          conversationMarks: EvaluationConversationMarkService.create({
-            marks: repositories.conversationMarks,
-            runsOnTrace: async ({ projectId, traceId }) =>
-              repositories.runs.findByTraceId({
-                authorization: await dependencies.authz.authorizeInternal({
-                  actor: internalActor("evaluation.conversation-mark"),
-                  projectId,
-                  permission: "traces:view",
-                  purpose: { kind: "operator", entry: "EvaluationConversationMarkService.claim" },
-                }),
-                traceId,
-                lookbackDays: CONVERSATION_MARK_LOOKBACK_DAYS,
-              }),
-          }),
-        }),
         dependents: EvaluationDependentPresenceService.create({
           monitors: dependencies.monitors,
         }),
@@ -1225,6 +1273,10 @@ export class EvaluationModule implements EvaluationApiContract {
     input,
     by,
   ) => this.#estimates.estimate(input, by);
+  findCachedOnlineEvaluationCosts: EvaluationApiContract["findCachedOnlineEvaluationCosts"] = (
+    input,
+    by,
+  ) => this.#estimates.findLastPrices(input, by);
   listOnlineEvaluationSummaries: EvaluationApiContract["listOnlineEvaluationSummaries"] = (
     input,
     by,
@@ -1237,6 +1289,10 @@ export class EvaluationModule implements EvaluationApiContract {
   /** The review door's two halves (ADR-283); no peer calls them, so neither is on the contract. */
   reviewBatches = (): EvaluationReviewBatchService => this.#reviewBatches;
   corrections = (): EvaluationCorrectionService => this.#corrections;
+  dailyChecks = (): EvaluationChecksService => {
+    if (!this.#batch) throw new Error("This evaluation app was composed without the batch level");
+    return this.#batch.dailyChecks;
+  };
   correctionLists = (): EvaluatorCorrectionListService => this.#correctionLists;
   getOnlineEvaluationResults: EvaluationApiContract["getOnlineEvaluationResults"] = (input, by) =>
     this.#onlineResults.getResults(input, by);

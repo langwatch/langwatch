@@ -16,7 +16,8 @@ const PURPOSES = {
   llm_judge: "A model reads each trace and answers a question you write in plain words.",
   decision: "Fast, low-cost answers to simple questions, on every trace.",
   code: "Your own Python code, for exact rules such as checking a format.",
-  query: "Checks facts the trace already holds, such as cost, latency or errors.",
+  exact_checks:
+    "Checks with one right answer: the same text, rules on the text, or a query result.",
   pii: "Finds personal data such as names, emails and card numbers.",
   topics: "Groups the traces of each batch by what they are about.",
   specialised: "Ready-made evaluators, such as RAG checks and content safety.",

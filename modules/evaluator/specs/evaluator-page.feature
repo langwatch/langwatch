@@ -15,7 +15,7 @@ Feature: The evaluator page
 
   @integration
   Scenario: An evaluator the page can write opens its page
-    When the member opens an LLM judge, a code, PII detection, Deterministic or topic clustering evaluator
+    When the member opens an LLM judge, a code, an exact match, a basic, PII detection, Deterministic or topic clustering evaluator
     Then the browser goes to that evaluator's page and no drawer opens
 
   @integration

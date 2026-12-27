@@ -17,8 +17,9 @@ Feature: The evaluator editor
   Scenario: A new evaluator starts as an LLM judge
     When the page opens on a new evaluator
     Then How to judge has LLM judge picked, with a prompt reading input and output
-    And it offers LLM judge, Decision model, Code, PII detection and Specialised model
-    And it does not offer Deterministic or Topic clustering, which read a query or a whole window
+    And it offers LLM judge, Decision model, Code, Exact checks, PII detection and Specialised model
+    And it does not offer Topic clustering, which reads a whole window
+    And Exact checks holds Exact match and Text rules there, without Query result, which reads a query
 
   @integration
   Scenario: A price shows once a decision model is picked
@@ -37,9 +38,10 @@ Feature: The evaluator editor
     And messages give the variables of every message
     And code gives the parameters of its __call__, without self
     And code with several classes gives those of the first, which is the one that runs
+    And a class inside another class or a function is not that one
     And code that takes **kwargs keeps its saved inputs beside the parameters it names
     And a name in a parameter's type or default is not one
-    And PII detection gives input and output
+    And PII detection gives input and output, Text rules what their rules read, Exact match the output and expected output
     And a prompt that names no variable gives input and output, as the judge is sent both
 
   @unit
@@ -490,6 +492,12 @@ Feature: The evaluator editor
     Given the query is saved and writing the version fails
     When the member saves again
     Then only the version is written
+
+  @integration
+  Scenario: A judge the server would refuse leaves the query as it was
+    Given a guardrail could not run the changed judge
+    When the member saves a changed query and the changed judge
+    Then the save is refused before the query is saved, and the page keeps both changes
 
   @integration
   Scenario: Leaving with a label left to move asks first

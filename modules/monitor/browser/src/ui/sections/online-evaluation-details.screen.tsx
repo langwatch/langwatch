@@ -223,6 +223,7 @@ function BatchList({
       {failure}
       <OnlineEvaluationBatchList
         batches={batches.data.batches}
+        query={monitor.query}
         timeZone={timeZone}
         emptyText={noBatchYetOf({
           schedule: schedule.success ? schedule.data : null,

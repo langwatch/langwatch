@@ -37,6 +37,7 @@ export function monitorsOverMemory({
 }): MonitorApi {
   return MonitorModule.create({
     repositories: { monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }) },
+    channels: { estimates: { findCachedOnlineEvaluationCosts: async () => [] } },
     config: { publicBaseUrl: "https://app.langwatch.test" },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),

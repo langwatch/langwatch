@@ -119,7 +119,13 @@ export const LLM_JUDGE_EVALUATOR_TYPES = [
 export const isLlmJudgeEvaluator = (evaluatorType: string): boolean =>
   (LLM_JUDGE_EVALUATOR_TYPES as readonly string[]).includes(evaluatorType);
 
-/** The evaluators besides LLM judges and code that are edited on their own page. */
+/** The checks the evaluator page writes from plain choices: Exact match and Text rules. */
+export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
+  "langevals/exact_match",
+  "langevals/basic",
+]);
+
+/** The evaluators besides LLM judges, code and plain checks that are edited on their own page. */
 const PAGE_EVALUATOR_TYPES: readonly string[] = [
   PII_DETECTION_EVALUATOR,
   QUERY_EVALUATOR_TYPE,
@@ -131,7 +137,8 @@ export function hasEvaluatorPage({ type, config }: { type?: string; config: unkn
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  return isLlmJudgeEvaluator(evaluatorType) || PAGE_EVALUATOR_TYPES.includes(evaluatorType);
+  if (isLlmJudgeEvaluator(evaluatorType) || PLAIN_CHECK_TYPES.has(evaluatorType)) return true;
+  return PAGE_EVALUATOR_TYPES.includes(evaluatorType);
 }
 
 /*

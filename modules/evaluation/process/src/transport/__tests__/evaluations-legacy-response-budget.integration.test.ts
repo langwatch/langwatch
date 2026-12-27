@@ -36,6 +36,8 @@ vi.mock("@langwatch/observability", async (importOriginal) => ({
 const ERROR_LEVEL = 50;
 const PROJECT_ID = "project-1";
 const EVALUATE_PATH = "/api/evaluations/langevals/exact_match/evaluate";
+const GUARDRAIL_PATH = "/api/guardrails/langevals%2Fexact_match/evaluate";
+const PII_GUARDRAIL_PATH = "/api/guardrails/presidio/pii_detection/evaluate";
 const PLAIN_JSON_WAIT_MS = 95_000;
 const RESULT_PREFIX = "event: result\ndata: ";
 
@@ -111,7 +113,11 @@ function slowJudgeDoor({
         ? canonicalErrorResponse(error, context)
         : context.json({ error: String(error) }, 500),
   });
-  const call = ({ path = EVALUATE_PATH, accept }: { path?: string; accept?: string } = {}) =>
+  const call = ({
+    path = EVALUATE_PATH,
+    accept,
+    extra = {},
+  }: { path?: string; accept?: string; extra?: Record<string, unknown> } = {}) =>
     app.fetch(
       new Request(`http://api.test${path}`, {
         method: "POST",
@@ -122,6 +128,7 @@ function slowJudgeDoor({
         body: JSON.stringify({
           data: { output: "hi", expected_output: "hi" },
           trace_id: "trace-1",
+          ...extra,
         }),
       }),
     );
@@ -166,6 +173,63 @@ describe("given a plain JSON evaluate call whose judge is still working", () => 
         message: expect.any(String),
       });
       expect(door.reported).toHaveLength(0);
+    });
+  });
+
+  describe.each([
+    ["the guardrail door", { path: GUARDRAIL_PATH }],
+    ["the evaluate door with as_guardrail", { extra: { as_guardrail: true } }],
+    ["the PII guardrail door", { path: PII_GUARDRAIL_PATH }],
+  ])("when 95 seconds pass on %s", (_door, request) => {
+    /** @scenario "A guardrail call whose judge outlasts the plain JSON wait still answers passed" */
+    it("answers the 504 with passed false, as any guardrail that ran out of time", async () => {
+      const door = slowJudgeDoor();
+      const answered = door.call(request);
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const response = await answered;
+
+      expect(response.status).toBe(504);
+      await expect(response.json()).resolves.toMatchObject({
+        code: "evaluation_response_timeout",
+        retryable: false,
+        passed: false,
+      });
+    });
+  });
+
+  describe("when 95 seconds pass on a plain evaluate call", () => {
+    /** @scenario "A plain evaluate call whose judge outlasts the wait carries no passed" */
+    it("answers the 504 without passed", async () => {
+      const door = slowJudgeDoor();
+      const answered = door.call();
+      await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+
+      await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+      const body = (await (await answered).json()) as Record<string, unknown>;
+
+      expect(body.code).toBe("evaluation_response_timeout");
+      expect(body).not.toHaveProperty("passed");
+    });
+  });
+
+  describe("when a guardrail call and a plain call both run out of the wait", () => {
+    /** @scenario "A guardrail call whose judge outlasts the plain JSON wait still answers passed" */
+    it("answers the guardrail the same body as the plain call, plus passed", async () => {
+      const bodyAfterTheWait = async (request: { path?: string }) => {
+        const door = slowJudgeDoor();
+        const answered = door.call(request);
+        await vi.waitFor(() => expect(door.runs).toHaveLength(1));
+        await vi.advanceTimersByTimeAsync(PLAIN_JSON_WAIT_MS);
+        return (await (await answered).json()) as Record<string, unknown>;
+      };
+
+      const { passed, ...guardrail } = await bodyAfterTheWait({ path: GUARDRAIL_PATH });
+      const plain = await bodyAfterTheWait({});
+
+      expect(passed).toBe(false);
+      expect(guardrail).toEqual(plain);
     });
   });
 

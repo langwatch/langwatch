@@ -121,8 +121,12 @@ conditions> AND <window>`, capped by the pass's LIMIT. Before each read the esti
    - **What the price leaves out.** A fallback after a failure, an escalation and a gated plan's
      hard branch are not counted, so on a table that has them a call the judge finds hard is
      charged more than shown.
-   - **No price is cached.** The cache holds counts and sizes, and the route is read on every ask,
-     so a flag change reprices a cached draft at once.
+   - **An estimate reads no cached price.** It reads cached counts and sizes, and the route on every
+     ask, so a flag change reprices a cached draft at once.
+   - **The last price quoted is kept beside it, for 5 minutes.** Langy's card before it spends shows
+     it, and only it: a card cannot wait for a count. The key holds the whole draft (project, level,
+     query, conditions, share, evaluator settings) and who asked: the person, or the key that no
+     person owns. Another draft or another person finds nothing, and the card shows no price.
 8. **A batch draft is described with a nominal schedule.** The monitor module asks a batch for
    its schedule; the estimate supplies a daily one, since its own window replaces the period.
 9. **The debounce is the editor's.** The contract exports `ONLINE_EVALUATION_ESTIMATE_DEBOUNCE_MS

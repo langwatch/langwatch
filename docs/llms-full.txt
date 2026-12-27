@@ -4402,6 +4402,7 @@ An update that leaves `runParameters` out keeps the declarations the agent alrea
 
 The parameter fields in the run dialog read every declaration in scope: the scenarios of the run, and the agent behind each target.
 
+- **Add parameters** fills the line with every declared default. Picking another agent afterwards swaps in that agent's defaults; a line you have typed in stays as you typed it.
 - The key field suggests every declared name, with its description, its default and where it was declared.
 - The value field offers the options when the parameter has a closed list, and the default otherwise.
 - Free text always commits. The server refuses what is invalid when the run starts.
@@ -24028,7 +24029,13 @@ The `{evaluator}` segment takes any of three things:
 
 ## Guardrails
 
-`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every outcome carries `passed`, including a skip and an evaluator error, so a request you are guarding is never blocked by the guard itself failing. Check `passed` and let the request through when it is true.
+`POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
+
+The call answers within 30 seconds. An evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`.
+
+PII detection that is not paid for, or a guardrail that is switched off, answers `status: "skipped"` with `passed: true` and no `code`, and its text goes through unchecked.
+
+To tell an error from a verdict, read the result's `status`: an evaluator error can also answer HTTP 200 with `status: "error"`.
 
 ---
 
@@ -91766,6 +91773,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -91808,15 +91835,21 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \
@@ -95622,6 +95655,26 @@ langwatch evaluator list --format json
 
 Read recent traces only when they are needed to determine the query, level, sampling, or realistic evaluator inputs. Do not send production data to a different project.
 
+## Fill In the Open Editor
+
+When the turn context says the online evaluation editor is open and accepts live actions, fill in that form instead of creating an evaluation from the CLI. The user watches it happen, checks it and saves it.
+
+```bash
+langwatch ui call monitor.getState --payload '{}'
+langwatch ui call monitor.update --payload-file update.json
+langwatch ui call monitor.preview --payload '{}'
+langwatch ui call monitor.test --payload '{}'
+```
+
+1. Read the state first. It holds the fields as the user left them and the `revision` to send back.
+2. Send the name, the query and the judge in one update, with `revision`. Change only what the user asked for. Run `langwatch ui actions` for the exact fields.
+3. Read `matchedPerDay` and `issues` in the answer. Nothing matched means the condition is wrong or there is no such traffic: say which.
+4. Preview the matching traces and check that they are the ones the user meant.
+5. Offer a test. The user is asked first, with the price. Then read each verdict with `monitor.getState` and say where the judge was wrong.
+6. Tell the user the form is ready, and which button saves it: "Turn on" for a new online evaluation, "Save changes" for an existing one. You cannot press it.
+
+Outside Langy, or with no editor open, create the evaluation as below.
+
 ## Create an Online Evaluation
 
 Discover the installed CLI contract first:
@@ -95664,15 +95717,21 @@ An online evaluation has three parts: a level, a query that chooses what to judg
 
    To read what it matches, run the same query with a `LIMIT` through `langwatch query run`. To judge only some matches, pass `--only-when '[{"field":"metadata.labels","rule":"contains","value":"vip"}]'` to the check and to the create. A batch does not read it: put the condition in the query.
 
-4. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+4. **Say what it costs.** Run the same check with the `--sample` you will create with. Tell the user the `costPerDayUsd` it answers before you create, enable, or raise the cost of an online evaluation that is on. When `calls.isAtLeast` is true, say it costs at least that. When it is null or there is no estimate, say in the chat that the cost is not known, and never guess one. The price is for the newest version of the evaluator, so for an online evaluation that runs a deploy label (`evaluatorLabel`), or that names its own model in `parameters`, say that the cost is not known. Another level, query, evaluator or sample is another cost: check again.
 
    ```bash
-   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --format json
+   langwatch monitor check-query --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
+   ```
+
+5. **Create.** Start with a conservative `--sample` or a `--daily-cap` for expensive evaluators on high-volume traffic. Leave the execution mode at `ON_MESSAGE`. Add `--disabled` when the user wants to look at it first, then `langwatch monitor update <monitorId> --enabled true`.
+
+   ```bash
+   langwatch monitor create "Request solved" --level conversation --query-file query.sql --evaluator-id <id> --sample 0.5 --format json
    ```
 
    Tell the user what `scope` in the answer says it judges.
 
-5. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
+6. **Follow up.** When the user wants to be told about failures, add an automation on the results. `EvaluatorId` is the monitor's id:
 
    ```bash
    langwatch trigger create "Request not solved" --monitor-id <monitorId> \

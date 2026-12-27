@@ -5,6 +5,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { isMonitorKind, monitorEditorLink } from "../../../rules/langy-monitor-away.rules.ts";
 import { extractTransformRefusalCode } from "../../../rules/langy-ui-action-refusal.rules.ts";
 import { LangyExplorerActionService } from "../../../services/langy-explorer-action.service.ts";
 import type { LangyUiActionDefinition } from "./langy-ui-action-catalog.service.ts";
@@ -146,6 +147,8 @@ export class LangyUiActionBackendService {
     if (this.explorer.isExplorerKind(kind)) {
       return this.explorer.run({ projectSlug, kind, payload });
     }
+
+    if (isMonitorKind(kind)) return monitorEditorLink({ projectSlug });
 
     if (!experimentSlug) {
       throw new LangyUiExperimentRequiredError(kind);

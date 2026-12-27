@@ -78,6 +78,9 @@ export class EvaluationBatchResultsService {
           startedAt: window.startedAtMs,
           finishedAt: window.finishedAtMs,
           ...(areBatchResultsGone({ window, counts: read, nowMs }) ? { resultsGone: true } : {}),
+          ...(window.byConversation === null
+            ? {}
+            : { item: window.byConversation ? ("conversation" as const) : ("trace" as const) }),
         };
       }),
       ...(showsText ? {} : { contentHidden: true as const }),

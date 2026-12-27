@@ -5,7 +5,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Test it sits beside them and the cost strip with the daily cap sits under them. How to judge
   picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
-  Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
+  Exact checks (online-evaluation-editor-exact-checks.feature), whose Query result reads a column of
+  the query (ADR-247), or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
@@ -21,12 +22,12 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
-    Then How to judge offers LLM judge, Decision model, Code, Deterministic and PII detection
+    Then How to judge offers LLM judge, Decision model, Code, Exact checks and PII detection
     And Specialised model is shown as a way to the form for ready-made evaluators
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
-  # Deterministic (ADR-247)
+  # Query result (ADR-247)
 
   @integration
   Scenario: Every engine's tile says what the engine is good for
@@ -44,14 +45,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the project's evaluators are listed to pick from, and no drawer opens
 
   @integration
-  Scenario: The editor offers Deterministic
-    When the editor opens
-    Then How to judge offers Deterministic beside LLM judge, Decision model and Code
+  Scenario: The editor offers Query result
+    When the member picks Exact checks
+    Then it offers Query result beside Exact match and Text rules
 
   @integration
-  Scenario: Deterministic over the default query asks for a true or false column
+  Scenario: Query result over the default query asks for a true or false column
     Given the query selects only the trace's input and output, as a new evaluation does
-    When the member picks Deterministic
+    When the member picks Query result
     Then the sentence reads "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched."
     And with the result type Score it reads "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
@@ -65,15 +66,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: The plain-words sentence fits the engine picked
     Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
-    When the member picks LLM judge, then Code, then Deterministic
+    When the member picks LLM judge, then Code, then Query result
     Then the sentence reads "the judge reads", then "the code reads"
-    And with Deterministic it reads "Every trace is matched when TotalPromptTokenCount > 50000."
+    And with Query result it reads "Every trace is matched when TotalPromptTokenCount > 50000."
     And with the result type Score it reads "Every trace is scored by TotalPromptTokenCount > 50000."
 
   @integration
-  Scenario: Deterministic reads Matched or No match from a column the query selects
+  Scenario: Query result reads Matched or No match from a column the query selects
     Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
-    When the member picks Deterministic
+    When the member picks Query result
     Then How to judge says no model is called and the query computes the result
     And the result is "Matched or No match" on the column matched, and a match counts as a fail
     And the cost strip shows no model calls and no daily cap
@@ -81,21 +82,21 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A deterministic score reads a numeric column
     Given the query selects TraceId and "TotalPromptTokenCount AS tokens"
-    When the member picks Deterministic and the result type "Score" on the column tokens
+    When the member picks Query result and the result type "Score" on the column tokens
     And names it and presses Save
     Then the evaluator is written with the type langwatch/query, reading tokens as a score
     And the online evaluation's check type is langwatch/query
 
   @integration
   Scenario: A deterministic column follows the query when the query stops selecting it
-    Given the member picked Deterministic on the column tokens
+    Given the member picked Query result on the column tokens
     When the member edits the query to select "TotalPromptTokenCount > 50000 AS matched" instead
     Then the result column is matched
     And saving writes the evaluator reading matched
 
   @integration
   Scenario: A deterministic column the form moved to stays when the old column comes back
-    Given the member picked Deterministic on the column tokens
+    Given the member picked Query result on the column tokens
     And the member edited the query to select only "TotalPromptTokenCount > 50000 AS matched"
     When the member edits the query to select both tokens and matched
     Then the result column is still matched
@@ -104,14 +105,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A deterministic column the query does not select is refused
     Given the query selects only TraceId
-    When the member picks Deterministic and presses Save
+    When the member picks Query result and presses Save
     Then nothing is written
     And How to judge says to select a column for the result in the query
 
   @integration
   Scenario: A deterministic query without TraceId is refused
     Given the Query tab reads "SELECT TotalPromptTokenCount > 50000 AS matched FROM traces"
-    When the member picks Deterministic and presses Save
+    When the member picks Query result and presses Save
     Then nothing is written
     And How to judge shows the refusal the query's parse answers for a deterministic check, to select TraceId
 
@@ -119,7 +120,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A saved deterministic evaluation opens with its column and result type
     Given a saved online evaluation whose evaluator reads the column matched, where a match passes
     When the member opens it to edit
-    Then How to judge shows Deterministic on the column matched, and a match counts as a pass
+    Then How to judge shows Query result on the column matched, and a match counts as a pass
 
   @integration
   Scenario: Test it shows Matched and No match without a model call
@@ -711,7 +712,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given Test it judged a trace and the member disagreed with it
     When the member presses Ask Langy
     Then a Code judge sends its code, and PII detection the kinds of data it looks for
-    And a Deterministic check and Topic clustering send the query
+    And a query result check and Topic clustering send the query
     And none of them sends a prompt it never reads
 
   @integration
@@ -1026,7 +1027,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And two more, the newer passing a match where the older failed it
     When the member compares each newer one
     Then the first shows the Column before and after, the second what counts as a fail
-    And a version that moved from an LLM judge reads its engine as Deterministic
+    And a version that moved from an LLM judge reads its engine as Query result
 
   @unit
   Scenario: Compare shows the stored settings of a judge the editor cannot read
@@ -1274,7 +1275,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When LLM judge is picked
     Then no line under the prompt or the answers explains how they work
     And that holds when the prompt stops reading {{input}}
-    And a score judge's range and a Deterministic column have no line under them either
+    And a score judge's range and a Query result column have no line under them either
 
   @integration
   Scenario: Follow-up actions say they cannot be set up yet

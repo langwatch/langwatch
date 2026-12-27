@@ -180,6 +180,13 @@ Feature: Guardrails Drawer
     Then it sends "input" beside the thread's id
     And it adds no "input" when the prompt already names {{input}} or {{output}}
 
+  @unit
+  Scenario: The Go and curl examples treat an error status as an error, not a failed guardrail
+    Given the guardrail code in Go or curl, in the guardrails drawer or the evaluator's manual integration
+    When LangWatch answers with an error status (4xx or 5xx), such as 504 evaluation_response_timeout
+    Then the Go example returns an error with the status before it reads passed
+    And the curl example exits with an error and prints the answer
+
   Scenario: API key placeholder in code
     Given the guardrails code block is displayed
     Then the code should include a placeholder for the API key

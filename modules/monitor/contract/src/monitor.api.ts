@@ -5,6 +5,7 @@ import type { MonitorQueryDefaults } from "./monitor-default-query.ts";
 import type { MonitorMoveInput, MonitorMoveReport } from "./monitor-move.ts";
 import type {
   MonitorBatchSchedule,
+  MonitorPlace,
   MonitorDescribeQueryInput,
   MonitorLevelInput,
   MonitorQueryDescription,
@@ -29,7 +30,8 @@ import type {
   MonitorIdInput,
   MonitorNameAvailabilityInput,
   MonitorPatchInput,
-  MonitorPreviewEnableInput,
+  MonitorRunningEvaluator,
+  MonitorSpendingAsker,
   MonitorSpendingPreview,
   MonitorReplicationInput,
   MonitorSummary,
@@ -155,7 +157,10 @@ export interface MonitorApi {
   /** Refuses, before anything is written, a check type or settings no run can use. */
   create(input: MonitorCreateInput): Promise<Monitor>;
   /** What {@link create} would switch on, after the same checks and the same refusals. */
-  previewCreate(input: MonitorCreateInput): Promise<MonitorSpendingPreview>;
+  previewCreate(
+    input: MonitorCreateInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview>;
   update(input: MonitorUpdateInput): Promise<Monitor>;
   /**
    * Applies a partial change, keeping every field the caller did not mention. A query sent with
@@ -163,8 +168,12 @@ export interface MonitorApi {
    * @throws MonitorChangedError when `revision` is sent and the monitor was written since.
    */
   patch(input: MonitorPatchInput): Promise<Monitor>;
-  /** What enabling would switch on; changes sent with it are refused as {@link patch} does. */
-  previewEnable(input: MonitorPreviewEnableInput): Promise<MonitorSpendingPreview>;
+  /** What a patch would switch on or let cost more, refused as {@link patch} refuses it. */
+  previewPatch(input: MonitorPatchInput, by: MonitorSpendingAsker): Promise<MonitorSpendingPreview>;
+  /** What {@link toggle} would switch on when it enables. */
+  previewEnable(input: MonitorIdInput, by: MonitorSpendingAsker): Promise<MonitorSpendingPreview>;
+  /** The monitors that are on and run this evaluator, for whoever asks before it changes. */
+  findRunningByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorRunningEvaluator[]>;
   upsertForExperiment(input: MonitorExperimentUpsertInput): Promise<Monitor>;
   toggle(input: MonitorToggleInput): Promise<{ success: true }>;
   delete(input: MonitorIdInput): Promise<{ success: true }>;
@@ -174,6 +183,8 @@ export interface MonitorApi {
    * projects, oldest id first, for the batch clock (ADR-261).
    */
   listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
+  /** Every enabled evaluation of arriving traces, across projects, by id, for the daily checks. */
+  listOnMessageMonitors(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]>;
   /** The enabled per-message evaluations whose query reads this one's result (ADR-254). */
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]>;
   listEnabledGuardrailMonitors(

@@ -253,6 +253,8 @@ describe("given the evaluator editor's pages", () => {
     { evaluatorType: "presidio/pii_detection" },
     { evaluatorType: "langwatch/query" },
     { evaluatorType: "langwatch/topic_clustering" },
+    { evaluatorType: "langevals/exact_match" },
+    { evaluatorType: "langevals/basic" },
     { type: "code" },
   ])("goes to the evaluator's page for $evaluatorType$type", async ({ type, ...config }) => {
     state.evaluators = [evaluator({ type: type ?? "evaluator", config })];

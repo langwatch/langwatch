@@ -185,6 +185,8 @@ export function useQueryRows({
   const read = (name: string, expression: string) =>
     what.editParts(withVariableReading({ parts: what.parts, name, expression }));
   return {
+    /** The draft `what` is read from. */
+    held,
     what,
     picks,
     rows,

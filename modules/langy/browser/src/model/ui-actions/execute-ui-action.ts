@@ -1,3 +1,5 @@
+import { nowEpochMs } from "@langwatch/time";
+
 import { reserveNavigate } from "../langy-navigate-dedup.ts";
 import type { LangyUiActionHandlers } from "./langy-ui-action-types.ts";
 
@@ -126,6 +128,7 @@ export async function executeUiAction({
    */
   onHandlerError?: (info: { kind: string; message: string; error: unknown }) => void;
 }): Promise<UiActionExecution> {
+  const arrivedAt = nowEpochMs();
   const key = uiActionDedupKey({ turnId, actionId: entry.actionId });
   if (!reserveNavigate({ seen, key })) return "duplicate";
 
@@ -164,7 +167,7 @@ export async function executeUiAction({
 
   let result: unknown;
   try {
-    result = await handler.run(parsed.data as never);
+    result = await handler.run(parsed.data as never, { arrivedAt });
   } catch (error) {
     const { errorCode, message } = readHandlerFailure(error);
     await reportOutcome({

@@ -12,6 +12,7 @@ import {
   type RestConfirmation,
   type RestDoorCredential,
   type RestSpendingConfirmation,
+  type RestSpendingStart,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -33,16 +34,22 @@ import {
   type Monitor,
   type MonitorCreateInput,
   type MonitorRestResponse,
+  type MonitorSpendingPreview,
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
 import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
 import {
+  changeWords,
   dailyLimitSentence,
+  estimateSentence,
   templatesCost,
   templatesTitle,
 } from "../rules/monitor-spending-card.rules.ts";
+
+/** What a card calls a monitor: the name the product shows. */
+const ONLINE_EVALUATION = "online evaluation";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -52,7 +59,7 @@ const notFound = documentedResponses({ 404: badRequestSchema });
  */
 function monitorConfirmation(action: "delete" | "disable"): RestConfirmation<MonitorApi> {
   return {
-    resource: "monitor",
+    resource: ONLINE_EVALUATION,
     action,
     idParam: "id",
     ...(action === "disable" ? { when: (input) => input.enabled === false } : {}),
@@ -91,15 +98,26 @@ function createInputOf({
   };
 }
 
+/** One that starts to run: what it is expected to cost, and where it stops. */
+function switchedOn({
+  name,
+  dailyCapUsd,
+  estimated,
+  runsOn,
+}: MonitorSpendingPreview): RestSpendingStart {
+  return { name, ...estimateSentence(estimated), cost: dailyLimitSentence(dailyCapUsd), runsOn };
+}
+
 /** Asks before a create that would be saved and switched on. */
 const createSpends: RestSpendingConfirmation<MonitorApi> = {
-  resource: "monitor",
+  resource: ONLINE_EVALUATION,
   action: "create",
-  starts: async ({ app, projectId, input }) => {
-    const { name, starts, dailyCapUsd } = await app.previewCreate(
+  starts: async ({ app, projectId, input, askerId }) => {
+    const preview = await app.previewCreate(
       createInputOf({ input: monitorRestCreateInputSchema.parse(input), projectId }),
+      { askerId },
     );
-    return starts ? { name, cost: dailyLimitSentence(dailyCapUsd) } : null;
+    return preview.starts ? switchedOn(preview) : null;
   },
 };
 
@@ -121,24 +139,42 @@ const applyTemplatesSpends: RestSpendingConfirmation<MonitorApi> = {
   },
 };
 
-/** Asks only when the call turns on a monitor that is off, with the cap it would then have. */
-function enableSpends(call: "update" | "toggle"): RestSpendingConfirmation<MonitorApi> {
-  return {
-    resource: "monitor",
-    action: "enable",
-    starts: async ({ app, projectId, input }) => {
-      if (input.enabled !== true) return null;
-      const { id } = monitorRestIdParamsSchema.parse(input);
-      const { name, starts, dailyCapUsd } = await app.previewEnable({
-        id,
-        projectId,
-        // A toggle saves nothing else, so only switching on can be refused.
-        ...(call === "update" ? { changes: monitorRestUpdateInputSchema.parse(input) } : {}),
-      });
-      return starts ? { name, recordId: id, cost: dailyLimitSentence(dailyCapUsd) } : null;
-    },
-  };
-}
+/** Asks when the update switches one on, or lets one that is on cost more. */
+const updateSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: ONLINE_EVALUATION,
+  action: "enable",
+  starts: async ({ app, projectId, input, askerId }) => {
+    if (input.enabled === false) return null;
+    const { id } = monitorRestIdParamsSchema.parse(input);
+    const changes = monitorRestUpdateInputSchema.parse(input);
+    const preview = await app.previewPatch({ id, projectId, changes }, { askerId });
+    if (preview.starts) return { ...switchedOn(preview), recordId: id };
+    if (preview.changes.length === 0) return null;
+
+    const { cost, ...start } = switchedOn(preview);
+    // A change of the limit already says where it stops.
+    const namesLimit = preview.changes.some(({ kind }) => kind === "daily_cap");
+    return {
+      ...start,
+      ...(namesLimit ? {} : { cost }),
+      action: "change",
+      recordId: id,
+      change: changeWords(preview.changes),
+    };
+  },
+};
+
+/** Asks only when the toggle turns on one that is off. */
+const toggleSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: ONLINE_EVALUATION,
+  action: "enable",
+  starts: async ({ app, projectId, input, askerId }) => {
+    if (input.enabled !== true) return null;
+    const { id } = monitorRestIdParamsSchema.parse(input);
+    const preview = await app.previewEnable({ id, projectId }, { askerId });
+    return preview.starts ? { ...switchedOn(preview), recordId: id } : null;
+  },
+};
 
 /** Where an online evaluation opens in the platform. */
 function monitorWire(params: {
@@ -335,7 +371,7 @@ export function createMonitorsRest(): Readonly<{
       .withPermission("evaluations:update")
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
-      .confirmsSpending(enableSpends("update"))
+      .confirmsSpending(updateSpends)
       .withOutput(monitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
@@ -362,7 +398,7 @@ export function createMonitorsRest(): Readonly<{
       .withInput(monitorRestToggleInputSchema)
       .withPermission("evaluations:update")
       .withConfirmation(monitorConfirmation("disable"))
-      .confirmsSpending(enableSpends("toggle"))
+      .confirmsSpending(toggleSpends)
       .withOutput(monitorRestToggledSchema)
       .withDocs({
         tags: ["Monitors"],

@@ -1,6 +1,7 @@
 import type { AuthzPermission } from "@langwatch/authorization";
 import { WORKBENCH_ACTIONS } from "@langwatch/experiment-contract";
 import { LangyUiActionUnknownError, type LangyUiActionListing } from "@langwatch/langy-contract";
+import { MONITOR_ACTIONS, MONITOR_TEST_STEPS } from "@langwatch/monitor-contract/draft";
 import { EXPLORER_ACTIONS } from "@langwatch/trace-contract";
 import { z } from "zod";
 
@@ -39,6 +40,18 @@ export type LangyUiActionDefinition = Readonly<{
   };
   /** The permission the DOOR enforces before a dispatch reaches this service. */
   requiredPermission: AuthzPermission;
+  /** Permissions the door asks for beside it. */
+  alsoRequires?: readonly AuthzPermission[];
+  /** Set on an action that spends: the page quotes it, and the person says yes to the quote. */
+  confirms?: LangyUiActionConfirmation;
+}>;
+
+/** The two steps the server sends the page, and the words of the card between them. */
+export type LangyUiActionConfirmation = Readonly<{
+  quoteKind: string;
+  startKind: string;
+  resource: string;
+  action: string;
 }>;
 
 /** Looks one action kind up across every page family this process serves.
@@ -57,14 +70,25 @@ export interface LangyUiActionCatalog {
 const PAGE_ACTION_MANIFESTS = {
   workbench: WORKBENCH_ACTIONS,
   explorer: EXPLORER_ACTIONS,
+  monitor: MONITOR_ACTIONS,
 } as const;
+
+/** Steps the server takes itself inside an action that asks first. No caller may name one. */
+const SERVER_STEPS: Readonly<Record<string, LangyUiActionDefinition>> = MONITOR_TEST_STEPS;
 
 type PageManifest = (typeof PAGE_ACTION_MANIFESTS)[keyof typeof PAGE_ACTION_MANIFESTS];
 
+const familyOf = (kind: string): string => kind.split(".")[0] ?? "";
+
 function manifestFor(kind: string): Readonly<Record<string, LangyUiActionDefinition>> {
-  const domain = kind.split(".")[0] ?? "";
   const families: Readonly<Record<string, PageManifest>> = PAGE_ACTION_MANIFESTS;
-  return families[domain] ?? {};
+  return families[familyOf(kind)] ?? {};
+}
+
+function definitionOf(kind: string): LangyUiActionDefinition {
+  const definition = manifestFor(kind)[kind];
+  if (!definition) throw new LangyUiActionUnknownError(kind);
+  return definition;
 }
 
 /** Every page family's actions, looked up by kind and listed for `langwatch ui actions`. */
@@ -77,9 +101,14 @@ export class LangyUiActionCatalogService implements LangyUiActionCatalog {
 
   /** Refuses a kind no page family serves: naming one is a client mistake, not an absence. */
   getByKind(kind: string): LangyUiActionDefinition {
-    const definition = manifestFor(kind)[kind];
-    if (!definition) throw new LangyUiActionUnknownError(kind);
-    return definition;
+    return Object.hasOwn(SERVER_STEPS, kind)
+      ? (SERVER_STEPS[kind] ?? definitionOf(kind))
+      : definitionOf(kind);
+  }
+
+  /** What a caller may name: a kind of a page family, and no server step. */
+  getOffered(kind: string): LangyUiActionDefinition {
+    return definitionOf(kind);
   }
 
   /**

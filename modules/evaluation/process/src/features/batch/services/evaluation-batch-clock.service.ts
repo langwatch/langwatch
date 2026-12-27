@@ -9,6 +9,8 @@ import {
   type EvaluationBatchPipeline,
 } from "../../../eventing/evaluation-batch.pipeline.ts";
 import type { RunOnlineEvaluationBatchCommandData } from "../../../eventing/evaluation-batch.process.ts";
+import { RunOnlineEvaluationDailyChecksCommand } from "../../../eventing/evaluation-daily-check.commands.ts";
+import type { RunOnlineEvaluationDailyChecksCommandData } from "../../../eventing/evaluation-daily-check.process.ts";
 import type { EvaluationBackfillRepository } from "../../../repositories/evaluation-backfill.repository.ts";
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import { BACKFILL_RUNS_PER_TICK } from "../../../rules/evaluation-backfill.rules.ts";
@@ -22,6 +24,7 @@ import {
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationBackfillRunService } from "../../backfill/services/evaluation-backfill-run.service.ts";
 import type { EvaluationStuckRunSweepService } from "../../execution/services/evaluation-stuck-run-sweep.service.ts";
+import type { EvaluationDailyCheckService } from "../../review/services/evaluation-daily-check.service.ts";
 import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.ts";
 import type { EvaluationBatchSettleService } from "./evaluation-batch-settle.service.ts";
 
@@ -34,6 +37,8 @@ type EvaluationBatchClockDeps = Readonly<{
   /** The running backfills and what runs one, on this pipeline's own clock (ADR-277). */
   backfills: Pick<EvaluationBackfillRepository, "findRunning">;
   backfillRunner: Pick<EvaluationBackfillRunService, "run">;
+  /** What each online evaluation's judge is checked with once a day (ADR-283). */
+  dailyChecks: Pick<EvaluationDailyCheckService, "findDue" | "run">;
   /** Ends the runs that stopped making progress, on this pipeline's own clock. */
   stuckRuns: Pick<EvaluationStuckRunSweepService, "sweep">;
 }>;
@@ -68,6 +73,13 @@ export class EvaluationBatchClockService {
         tick: {
           findRunning: () => this.deps.backfills.findRunning({ limit: BACKFILL_RUNS_PER_TICK }),
           sendRun: (data) => this.sendBackfillRun(data),
+        },
+      },
+      dailyChecks: {
+        runCommand: RunOnlineEvaluationDailyChecksCommand.create(this.deps.dailyChecks),
+        tick: {
+          findDue: (input) => this.deps.dailyChecks.findDue(input),
+          sendRun: (data) => this.sendDailyChecks(data),
         },
       },
       sweepStuckRuns: (input) => this.deps.stuckRuns.sweep(input),
@@ -135,6 +147,13 @@ export class EvaluationBatchClockService {
       throw new Error("evaluation_batch registered no runOnlineEvaluationBatch sender");
     }
     await this.#commands.runOnlineEvaluationBatch.send(data);
+  }
+
+  private async sendDailyChecks(data: RunOnlineEvaluationDailyChecksCommandData): Promise<void> {
+    if (!this.#commands) {
+      throw new Error("evaluation_batch registered no runOnlineEvaluationDailyChecks sender");
+    }
+    await this.#commands.runOnlineEvaluationDailyChecks.send(data);
   }
 
   private async sendBackfillRun(data: RunOnlineEvaluationBackfillCommandData): Promise<void> {
