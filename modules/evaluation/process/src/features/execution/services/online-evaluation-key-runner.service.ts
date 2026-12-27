@@ -18,6 +18,7 @@ import {
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { EvaluationDraftBacktestService } from "./evaluation-draft-backtest.service.ts";
+import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { EvaluationDraftTestService } from "./evaluation-draft-test.service.ts";
 import type { EvaluationDraftTraceReadDeps } from "./evaluation-draft-trace-read.service.ts";
 import { EvaluationTraceBacktestService } from "./evaluation-trace-backtest.service.ts";
@@ -61,6 +62,11 @@ const REFUSED_ROWS = {
   closed: REQUEST_CLOSED,
   out_of_time: OUT_OF_TIME,
 } as const satisfies Record<SpendingRefusal, unknown>;
+
+/** A key's judge is read at the version it runs, so its engine already holds its examples. */
+const JUDGE_WITH_ITS_OWN_EXAMPLES: Pick<EvaluationDraftExamplesService, "taught"> = {
+  taught: async ({ draft }) => draft,
+};
 
 /** The key as a cost row names it; an access token acts as its person. */
 function payerOf(credential: RestProjectCredentialPrincipal): {
@@ -110,6 +116,7 @@ export class OnlineEvaluationKeyRunnerService {
       runner,
       costs,
       topics: gatedTopics({ topics: deps.topics, gate }),
+      examples: JUDGE_WITH_ITS_OWN_EXAMPLES,
     });
     return {
       by: { id },
