@@ -280,6 +280,7 @@
 /api-reference/evaluators-config/list-evaluator-templates
 /api-reference/evaluators-config/list-evaluators
 /api-reference/evaluators-config/overview
+/api-reference/evaluators-config/restore-an-evaluator-version
 /api-reference/evaluators-config/update-evaluators
 /api-reference/evaluators-config/update-labels
 /api-reference/evaluators/azure-content-safety

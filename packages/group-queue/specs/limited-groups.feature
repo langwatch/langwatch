@@ -89,6 +89,32 @@ Feature: Slow jobs hold only part of a tenant's slots
       When a second job is staged into the follow-up group
       Then the group is still the next to be dispatched
 
+    @integration
+    Scenario: The periodic check keeps a follow-up job ahead of the evaluations
+      Given a project whose evaluations hold their share
+      And older evaluations and a follow-up job waiting
+      When a slot gets free and the periodic check runs before the next claim
+      Then the follow-up job is dispatched, and an older evaluation only when there is room for it
+
+    @integration
+    Scenario: A follow-up job that waits a second time keeps its due time
+      Given a follow-up job that left the parked set for a free slot
+      When another claim takes that slot first
+      Then the follow-up job waits again, ahead of the evaluations
+      And the time it was due has not changed
+
+    @integration
+    Scenario: An earlier job staged into a restored follow-up group moves its due time
+      Given a follow-up job that left the parked set for a free slot
+      When a job that is due earlier is staged into its group before the claim
+      Then the group is dispatched first, at the earlier due time
+
+    @integration
+    Scenario: Turning the cap off gives a follow-up job its due time back
+      Given older evaluations and a follow-up job waiting over the share, or restored for a free slot
+      When the workers restart with a cap of 0
+      Then all of them are dispatched in the order they were due
+
   Rule: Existing cap settings keep their meaning
 
     @integration
@@ -195,6 +221,12 @@ Feature: Slow jobs hold only part of a tenant's slots
       And its longest wait is that of the oldest job, not of the follow-up job that goes first
       And its groups are paged in the order they leave, oldest first within each kind
       And a follow-up job shows the time it was due
+
+    @integration
+    Scenario: The Queues page shows when a follow-up job that goes first was due
+      Given a follow-up job that left the parked set and is not claimed yet
+      When an operator opens the queue
+      Then the job shows the time it was due
 
   Rule: A pipeline says which commands are limited
 
