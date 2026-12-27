@@ -22,7 +22,10 @@ import {
 import { generate } from "@langwatch/ksuid";
 import { z } from "zod";
 
-import type { AnnotationRepository } from "../repositories/annotation.repository.ts";
+import type {
+  AnnotationRepository,
+  EvaluationCorrectionInput,
+} from "../repositories/annotation.repository.ts";
 import type { AnnotationFactsService } from "./annotation-facts.service.ts";
 
 const correctableSchema = z
@@ -53,7 +56,12 @@ export class AnnotationService {
   }
 
   create(input: CreateAnnotationInput): Promise<Annotation> {
-    return this.#recordCreated(this.#repository.create(createAnnotationInputSchema.parse(input)));
+    const parsed = createAnnotationInputSchema.parse(input);
+    const { userId, anchorKind, anchorId, correction } = parsed;
+    if (userId && anchorKind === "evaluation" && anchorId && correction) {
+      return this.#saveCorrection({ ...parsed, userId, anchorKind, anchorId, correction });
+    }
+    return this.#recordCreated(this.#repository.create(parsed));
   }
 
   createUnattributed(input: CreateUnattributedAnnotationInput): Promise<Annotation> {
@@ -100,6 +108,13 @@ export class AnnotationService {
   }: Pick<UpdateAnnotationInput, "id" | "projectId" | "correction">): Promise<void> {
     const { anchorKind } = await this.#repository.findById({ id, projectId });
     correctableSchema.parse({ anchorKind, correction });
+  }
+
+  async #saveCorrection(input: EvaluationCorrectionInput): Promise<Annotation> {
+    const { annotation, created } = await this.#repository.saveCorrection(input);
+    if (created) await this.#facts.annotationCreated({ annotation });
+    else await this.#facts.annotationUpdated({ annotation });
+    return annotation;
   }
 
   async #recordCreated(write: Promise<Annotation>): Promise<Annotation> {
