@@ -5,16 +5,17 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
-import type { StudioClientEvent, WorkflowRunAnswer } from "@langwatch/workflow-contract";
+import type { WorkflowApi, WorkflowRunAnswer } from "@langwatch/workflow-contract";
+import { fixedProgramEventOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";
+import { directAnswerOf } from "../rules/evaluator-direct-check.rules.ts";
 import {
   exactCheckFailureKindOf,
   exactCheckUnavailableResultOf,
   isEngineNotConfigured,
 } from "../rules/evaluator-exact-check.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
-import { EvaluatorCodeService } from "./evaluator-code.service.ts";
 
 const TRACE_KSUID_KIND = "exactchecktrace";
 const WORKFLOW_KSUID_KIND = "exactcheckworkflow";
@@ -25,13 +26,14 @@ type ExactCheckExecution = ExactCheckRun & {
 };
 
 type ExactCheckOptions = Readonly<{
+  workflows: Pick<WorkflowApi, "executeFixedProgramSync">;
   codeExecution: EvaluatorCodeExecution;
   generateId: (kind: string) => string;
 }>;
 
 /**
- * An exact check as the Python program of its settings, on the code engine (ADR-287). The program
- * is ours, so its run is prepared with no key, no project secret and no trace.
+ * An exact check as the Python program of its settings (ADR-287). This process answers the programs
+ * it knows; the code engine runs the others with no key, no project secret and no trace.
  */
 export class EvaluatorExactCheckService {
   static create(options: ExactCheckOptions): EvaluatorExactCheckService {
@@ -43,6 +45,10 @@ export class EvaluatorExactCheckService {
   async execute(input: ExactCheckExecution): Promise<SingleEvaluationResult> {
     const program = exactCheckProgramOf(input);
     if (program.kind === "refused") return exactCheckUnavailableResultOf("settings_not_accepted");
+
+    const direct = directAnswerOf({ config: program.config, data: input.data });
+    if (direct.kind === "answered") return codeEngineResultOf(direct.answer);
+    if (input.isDirectOnly) return exactCheckUnavailableResultOf("no_time_for_the_sandbox");
 
     let answer: WorkflowRunAnswer;
     try {
@@ -65,32 +71,17 @@ export class EvaluatorExactCheckService {
     input: ExactCheckExecution;
     config: CodeEvaluatorConfig;
   }): Promise<WorkflowRunAnswer> {
-    const texts = config.inputs.map(({ identifier }) => {
-      const value = input.data[identifier];
-      return [identifier, typeof value === "string" ? value : ""];
+    const { projectId, evaluatorType: name, data, timeoutMs, signal } = input;
+    const program = { name, config, data, timeoutMs };
+    const held = { projectId, ...(signal ? { signal } : {}) };
+    if (input.isGuardrail) {
+      return this.options.workflows.executeFixedProgramSync({ ...held, program });
+    }
+    const event = fixedProgramEventOf({
+      program,
+      traceId: this.options.generateId(TRACE_KSUID_KIND),
+      workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
     });
-    const event: StudioClientEvent = {
-      type: "execute_flow",
-      payload: {
-        trace_id: this.options.generateId(TRACE_KSUID_KIND),
-        workflow: EvaluatorCodeService.buildDsl({
-          name: input.evaluatorType,
-          config,
-          workflowId: this.options.generateId(WORKFLOW_KSUID_KIND),
-          timeoutMs: input.timeoutMs,
-        }),
-        inputs: [Object.fromEntries(texts)],
-        manual_execution_mode: false,
-        do_not_trace: true,
-        run_evaluations: false,
-        origin: "evaluation",
-      },
-    };
-    return this.options.codeExecution.execute({
-      projectId: input.projectId,
-      event,
-      causalityDepth: 0,
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
+    return this.options.codeExecution.execute({ ...held, event, causalityDepth: 0 });
   }
 }
