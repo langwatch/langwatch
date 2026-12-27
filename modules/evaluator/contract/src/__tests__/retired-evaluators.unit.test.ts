@@ -7,6 +7,7 @@ import {
   evaluatorSettingsSchemaFor,
   LANGUAGE_DETECTION,
   RIGHT_LANGUAGE_PROMPT,
+  SAME_MEANING_PROMPT,
   findEvaluatorDefinitions,
   readRetiredEvaluator,
   refusedEvaluatorTypeMessage,
@@ -38,6 +39,21 @@ describe("the retired evaluators table", () => {
     );
     expect(refusedEvaluatorTypeMessage(LANGUAGE_DETECTION)).toContain("template");
   });
+
+  /** @scenario "The BLEU and ROUGE scores ask whether the two texts say the same" */
+  it.each(["ragas/bleu_score", "ragas/rouge_score"])(
+    "asks one question for %s",
+    (evaluatorType) => {
+      const read = readRetiredEvaluator({ evaluatorType, settings: { rouge_type: "rougeL" } });
+      if (read.kind !== "retired") throw new Error("expected a retired evaluator");
+
+      expect(read.judgeOn({ model: "openai/gpt-6-luna", kind: "llm_judge" })).toEqual({
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "openai/gpt-6-luna", prompt: SAME_MEANING_PROMPT },
+        engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["false"] },
+      });
+    },
+  );
 
   it("answers current for an evaluator that still runs as itself", () => {
     for (const evaluatorType of ["langevals/llm_boolean", "toString"]) {
