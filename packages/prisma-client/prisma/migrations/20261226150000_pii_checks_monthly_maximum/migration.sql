@@ -9,4 +9,6 @@ ALTER TABLE "Organization"
 ALTER TABLE "PiiModelFinancing"
   ADD COLUMN IF NOT EXISTS "checksFreeMonthlyNanoUsd" BIGINT,
   ADD COLUMN IF NOT EXISTS "checksMaximumNanoUsd" BIGINT,
-  ADD COLUMN IF NOT EXISTS "checksNoticedMonth" DATE;
+  ADD COLUMN IF NOT EXISTS "checksNoticedMonth" DATE,
+  ADD COLUMN IF NOT EXISTS "checksNoticedMaximumNanoUsd" BIGINT,
+  ADD COLUMN IF NOT EXISTS "checksNoticedCharged" BOOLEAN;

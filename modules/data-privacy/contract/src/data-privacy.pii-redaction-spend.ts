@@ -42,7 +42,7 @@ export const PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE =
 
 /**
  * An organization's PII checks neared their monthly maximum, or reached it and paused. Recorded
- * once per UTC month, alert and maximum. Spec: pii-checks-monthly-maximum.feature
+ * once per UTC month, alert, maximum and payer. Spec: pii-checks-monthly-maximum.feature
  */
 const piiChecksMaximumNoticedEventDataSchemaDefinition = z.object({
   /** The organization, which the aggregate and its tenant are. */

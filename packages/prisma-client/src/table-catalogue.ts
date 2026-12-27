@@ -4290,6 +4290,8 @@ export const prismaModelFieldCatalogue = {
     "checksFreeMonthlyNanoUsd",
     "checksMaximumNanoUsd",
     "checksNoticedMonth",
+    "checksNoticedMaximumNanoUsd",
+    "checksNoticedCharged",
     "updatedAt"
   ]
 } as const;

@@ -9388,5 +9388,8 @@ model PiiModelFinancing {
   checksMaximumNanoUsd     BigInt?
   /// The last maximum notice sent for checks, kept as capNoticedMonth is.
   checksNoticedMonth       DateTime? @db.Date
+  /// The maximum that notice named, and whether the checks were paid for; another has its own.
+  checksNoticedMaximumNanoUsd BigInt?
+  checksNoticedCharged        Boolean?
   updatedAt       DateTime  @updatedAt
 }

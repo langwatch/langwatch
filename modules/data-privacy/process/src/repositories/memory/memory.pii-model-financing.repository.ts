@@ -1,9 +1,18 @@
 import {
   type PiiCheckMarks,
+  type PiiChecksNoticeClaim,
   PiiModelFinancingRepository,
 } from "../pii-model-financing.repository.ts";
 
-type Notice = { organizationId: string; noticeDay: number };
+function isSameMaximum({
+  last,
+  claim,
+}: {
+  last: PiiChecksNoticeClaim;
+  claim: PiiChecksNoticeClaim;
+}): boolean {
+  return last.maximumNanoUsd === claim.maximumNanoUsd && last.charged === claim.charged;
+}
 
 /** In-memory twin of the Postgres financing records. */
 export class MemoryPiiModelFinancingRepository extends PiiModelFinancingRepository {
@@ -11,7 +20,7 @@ export class MemoryPiiModelFinancingRepository extends PiiModelFinancingReposito
   private readonly keptFree = new Map<string, boolean>();
   private readonly noticedMonths = new Map<string, number>();
   private readonly checkMarks = new Map<string, PiiCheckMarks>();
-  private readonly checksNoticedMonths = new Map<string, number>();
+  private readonly checksNotices = new Map<string, PiiChecksNoticeClaim>();
 
   static create(): MemoryPiiModelFinancingRepository {
     return new MemoryPiiModelFinancingRepository();
@@ -90,19 +99,17 @@ export class MemoryPiiModelFinancingRepository extends PiiModelFinancingReposito
     this.checkMarks.set(organizationId, marks);
   }
 
-  async claimChecksNotice({ organizationId, noticeDay }: Notice): Promise<boolean> {
-    if ((this.checksNoticedMonths.get(organizationId) ?? -Infinity) >= noticeDay) return false;
-    this.checksNoticedMonths.set(organizationId, noticeDay);
+  async claimChecksNotice(claim: PiiChecksNoticeClaim): Promise<boolean> {
+    const last = this.checksNotices.get(claim.organizationId);
+    if (last && isSameMaximum({ last, claim }) && last.noticeDay >= claim.noticeDay) return false;
+    this.checksNotices.set(claim.organizationId, claim);
     return true;
   }
 
-  async releaseChecksNotice({ organizationId, noticeDay }: Notice): Promise<void> {
-    if (this.checksNoticedMonths.get(organizationId) === noticeDay) {
-      this.checksNoticedMonths.delete(organizationId);
+  async releaseChecksNotice(claim: PiiChecksNoticeClaim): Promise<void> {
+    const last = this.checksNotices.get(claim.organizationId);
+    if (last && isSameMaximum({ last, claim }) && last.noticeDay === claim.noticeDay) {
+      this.checksNotices.delete(claim.organizationId);
     }
-  }
-
-  async clearChecksNotice({ organizationId }: { organizationId: string }): Promise<void> {
-    this.checksNoticedMonths.delete(organizationId);
   }
 }

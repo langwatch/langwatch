@@ -77,7 +77,7 @@ type FinancingDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   billing: Pick<BillingApi, "noticePiiFinancingCapReached"> & AcceptanceBilling;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "accept">;
-  checkTerms: Pick<PiiCheckTermsService, "acceptOrganizationPrice">;
+  checkTerms: Pick<PiiCheckTermsService, "forgetStates">;
   permissions: Pick<DataPrivacyPermissionsService, "canManageOrganization">;
   rules: Pick<DataPrivacyService, "listOrganizationRules">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
@@ -359,11 +359,16 @@ export class PiiModelFinancingService {
     this.#states.clear();
   }
 
-  #accept({ organizationId, userId }: { organizationId: string; userId: string }): Promise<void> {
-    return this.deps.checkTerms.acceptOrganizationPrice({
-      organizationId,
-      record: () => this.deps.acceptance.accept({ organizationId, userId }),
-    });
+  /** The price covers PII checks too, so their terms are read again. */
+  async #accept({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    await this.deps.acceptance.accept({ organizationId, userId });
+    this.deps.checkTerms.forgetStates();
   }
 
   /** Refuses what `writeRule` would refuse without an acceptance, before anything is saved. */

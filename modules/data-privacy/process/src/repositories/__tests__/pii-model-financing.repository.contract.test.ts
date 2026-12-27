@@ -20,6 +20,7 @@ import type { PiiModelFinancingRepository } from "../pii-model-financing.reposit
 import { PrismaPiiModelFinancingRepository } from "../prisma/prisma.pii-model-financing.repository.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
+const FREE_AT_100_USD = { maximumNanoUsd: 100_000_000_000, charged: false };
 const DECEMBER = Date.UTC(2026, 11, 1);
 const JANUARY = Date.UTC(2027, 0, 1);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -110,7 +111,7 @@ function contractCases(backend: Backend): void {
     it("gives the month's notice to one of them, apart from the traces' cap notice", async () => {
       const repository = backend.repository();
       const organizationId = backend.organization("acme");
-      const december = { organizationId, noticeDay: DECEMBER };
+      const december = { organizationId, noticeDay: DECEMBER, ...FREE_AT_100_USD };
       await repository.claimCapNotice(december);
 
       const claims = await Promise.all(
@@ -119,22 +120,38 @@ function contractCases(backend: Backend): void {
 
       expect(claims.filter(Boolean)).toHaveLength(1);
       await expect(
-        repository.claimChecksNotice({ organizationId, noticeDay: DECEMBER + DAY_MS }),
+        repository.claimChecksNotice({ ...december, noticeDay: DECEMBER + DAY_MS }),
       ).resolves.toBe(true);
       await expect(repository.claimChecksNotice(december)).resolves.toBe(false);
     });
 
     /** @scenario "A notice that could not be sent is tried again" */
-    it("lets a notice that was given back, or forgotten, be taken again", async () => {
+    it("lets a notice that was given back be taken again, and gives back no other", async () => {
       const repository = backend.repository();
-      const december = { organizationId: backend.organization("acme"), noticeDay: DECEMBER };
+      const organizationId = backend.organization("acme");
+      const december = { organizationId, noticeDay: DECEMBER, ...FREE_AT_100_USD };
       await repository.claimChecksNotice(december);
+
+      await repository.releaseChecksNotice({ ...december, charged: true });
+      await expect(repository.claimChecksNotice(december)).resolves.toBe(false);
 
       await repository.releaseChecksNotice(december);
       await expect(repository.claimChecksNotice(december)).resolves.toBe(true);
+    });
 
-      await repository.clearChecksNotice({ organizationId: december.organizationId });
-      await expect(repository.claimChecksNotice(december)).resolves.toBe(true);
+    /** @scenario "A new maximum has warnings of its own" */
+    it("gives another maximum, or checks now paid for, a notice of its own", async () => {
+      const repository = backend.repository();
+      const organizationId = backend.organization("acme");
+      const paused = { organizationId, noticeDay: DECEMBER + DAY_MS, ...FREE_AT_100_USD };
+      const charged = { ...paused, noticeDay: DECEMBER, charged: true };
+      const raised = { ...charged, maximumNanoUsd: 250_000_000_000 };
+      await repository.claimChecksNotice(paused);
+
+      for (const claim of [charged, raised]) {
+        await expect(repository.claimChecksNotice(claim)).resolves.toBe(true);
+        await expect(repository.claimChecksNotice(claim)).resolves.toBe(false);
+      }
     });
   });
 

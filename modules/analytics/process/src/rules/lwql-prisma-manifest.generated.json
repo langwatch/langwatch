@@ -36283,6 +36283,24 @@
           "documentation": "The last maximum notice sent for checks, kept as capNoticedMonth is."
         },
         {
+          "name": "checksNoticedMaximumNanoUsd",
+          "columnName": "checksNoticedMaximumNanoUsd",
+          "type": "BigInt",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "The maximum that notice named, and whether the checks were paid for; another has its own."
+        },
+        {
+          "name": "checksNoticedCharged",
+          "columnName": "checksNoticedCharged",
+          "type": "Boolean",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": ""
+        },
+        {
           "name": "updatedAt",
           "columnName": "updatedAt",
           "type": "DateTime",

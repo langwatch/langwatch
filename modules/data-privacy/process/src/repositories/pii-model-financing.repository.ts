@@ -5,6 +5,17 @@ export type PiiCheckMarks = Readonly<{
 }>;
 
 /**
+ * One notice of the checks' maximum, kept under a day of its month as a cap notice is. Another
+ * maximum, or checks that are now paid for, has notices of its own.
+ */
+export type PiiChecksNoticeClaim = Readonly<{
+  organizationId: string;
+  noticeDay: number;
+  maximumNanoUsd: number;
+  charged: boolean;
+}>;
+
+/**
  * What data-privacy keeps about an organization whose PII model LangWatch pays for: when an admin
  * ended that by accepting to pay, whether staff keep it free anyway, and the last alert operators
  * got about its cost. Beside them, what staff set for its PII checks and their last notice.
@@ -39,15 +50,9 @@ export abstract class PiiModelFinancingRepository {
   /** Replaces both marks. */
   abstract setCheckMarks(input: { organizationId: string; marks: PiiCheckMarks }): Promise<void>;
 
-  /** Takes one notice of the checks' maximum, kept under a day of its month as a cap notice is. */
-  abstract claimChecksNotice(input: {
-    organizationId: string;
-    noticeDay: number;
-  }): Promise<boolean>;
+  /** Takes the notice; false when it, or a later one for the same maximum, was already taken. */
+  abstract claimChecksNotice(claim: PiiChecksNoticeClaim): Promise<boolean>;
 
   /** Gives a notice that failed to send back. */
-  abstract releaseChecksNotice(input: { organizationId: string; noticeDay: number }): Promise<void>;
-
-  /** Forgets the checks' last notice: a new maximum has notices of its own. */
-  abstract clearChecksNotice(input: { organizationId: string }): Promise<void>;
+  abstract releaseChecksNotice(claim: PiiChecksNoticeClaim): Promise<void>;
 }

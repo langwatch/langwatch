@@ -3,6 +3,7 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
 import {
   type PiiCheckMarks,
+  type PiiChecksNoticeClaim,
   PiiModelFinancingRepository,
 } from "../pii-model-financing.repository.ts";
 
@@ -135,39 +136,37 @@ export class PrismaPiiModelFinancingRepository extends PiiModelFinancingReposito
   async claimChecksNotice({
     organizationId,
     noticeDay,
-  }: {
-    organizationId: string;
-    noticeDay: number;
-  }): Promise<boolean> {
+    maximumNanoUsd,
+    charged,
+  }: PiiChecksNoticeClaim): Promise<boolean> {
     const claimed = await this.database.$executeRaw`
-      INSERT INTO "PiiModelFinancing" ("organizationId", "checksNoticedMonth", "updatedAt")
-      VALUES (${organizationId}, ${new Date(noticeDay)}::date, now())
+      INSERT INTO "PiiModelFinancing" AS "last" ("organizationId", "checksNoticedMonth",
+        "checksNoticedMaximumNanoUsd", "checksNoticedCharged", "updatedAt")
+      VALUES (${organizationId}, ${new Date(noticeDay)}::date, ${maximumNanoUsd}, ${charged}, now())
       ON CONFLICT ("organizationId") DO UPDATE SET
         "checksNoticedMonth" = EXCLUDED."checksNoticedMonth",
+        "checksNoticedMaximumNanoUsd" = EXCLUDED."checksNoticedMaximumNanoUsd",
+        "checksNoticedCharged" = EXCLUDED."checksNoticedCharged",
         "updatedAt" = now()
-      WHERE "PiiModelFinancing"."checksNoticedMonth" IS NULL
-        OR "PiiModelFinancing"."checksNoticedMonth" < EXCLUDED."checksNoticedMonth"`;
+      WHERE "last"."checksNoticedMonth" IS NULL
+        OR "last"."checksNoticedMonth" < EXCLUDED."checksNoticedMonth"
+        OR "last"."checksNoticedMaximumNanoUsd" <> EXCLUDED."checksNoticedMaximumNanoUsd"
+        OR "last"."checksNoticedCharged" <> EXCLUDED."checksNoticedCharged"`;
     return claimed > 0;
   }
 
   async releaseChecksNotice({
     organizationId,
     noticeDay,
-  }: {
-    organizationId: string;
-    noticeDay: number;
-  }): Promise<void> {
+    maximumNanoUsd,
+    charged,
+  }: PiiChecksNoticeClaim): Promise<void> {
     await this.database.$executeRaw`
       UPDATE "PiiModelFinancing"
       SET "checksNoticedMonth" = NULL, "updatedAt" = now()
       WHERE "organizationId" = ${organizationId}
-        AND "checksNoticedMonth" = ${new Date(noticeDay)}::date`;
-  }
-
-  async clearChecksNotice({ organizationId }: { organizationId: string }): Promise<void> {
-    await this.database.$executeRaw`
-      UPDATE "PiiModelFinancing"
-      SET "checksNoticedMonth" = NULL, "updatedAt" = now()
-      WHERE "organizationId" = ${organizationId}`;
+        AND "checksNoticedMonth" = ${new Date(noticeDay)}::date
+        AND "checksNoticedMaximumNanoUsd" = ${maximumNanoUsd}
+        AND "checksNoticedCharged" = ${charged}`;
   }
 }

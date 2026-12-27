@@ -40,7 +40,7 @@ export const piiChecksMaximumNoticedEventSchema = z.object({
 });
 export type PiiChecksMaximumNoticedEvent = z.infer<typeof piiChecksMaximumNoticedEventSchema>;
 
-/** Records that PII checks near or reached their maximum, once per month, alert and maximum. */
+/** Records that checks near or reached their maximum: once per month, alert, maximum and payer. */
 export class RecordPiiChecksMaximumNoticedCommand implements CommandHandler<
   Command<PiiChecksMaximumNoticedEventData>,
   PiiChecksMaximumNoticedEvent
@@ -63,7 +63,7 @@ export class RecordPiiChecksMaximumNoticedCommand implements CommandHandler<
         data,
         metadata: {},
         occurredAt: data.occurredAt,
-        idempotencyKey: `${data.organizationId}:pii-checks-maximum-noticed:${data.month}:${data.alert}:${data.maximumNanoUsd}`,
+        idempotencyKey: `${data.organizationId}:pii-checks-maximum-noticed:${data.month}:${data.alert}:${data.maximumNanoUsd}:${data.charged ? "charged" : "free"}`,
       }),
     ];
   }

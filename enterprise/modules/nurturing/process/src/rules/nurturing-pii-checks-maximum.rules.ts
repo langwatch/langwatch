@@ -16,7 +16,7 @@ const NANO_USD_PER_USD = 1_000_000_000;
 
 /**
  * Data privacy's fact as the signal every admin of the organization is told, once per UTC month,
- * alert and maximum, however often it is recorded.
+ * alert, maximum and payer, however often it is recorded.
  */
 export function piiChecksMaximumSignal({
   data,
@@ -25,10 +25,10 @@ export function piiChecksMaximumSignal({
   data: PiiChecksMaximumNoticedEventData;
   adminUserIds: string[];
 }>): PiiChecksMaximumSignal {
-  const { organizationId, month, alert, usedNanoUsd, maximumNanoUsd } = data;
+  const { organizationId, month, alert, usedNanoUsd, maximumNanoUsd, charged } = data;
   return {
     kind: "pii_checks_maximum_noticed",
-    sourceEventId: `${organizationId}:${month}:${alert}:${maximumNanoUsd}`,
+    sourceEventId: `${organizationId}:${month}:${alert}:${maximumNanoUsd}:${charged ? "charged" : "free"}`,
     tenantId: data.tenantId,
     occurredAt: data.occurredAt,
     organizationId,
@@ -37,7 +37,7 @@ export function piiChecksMaximumSignal({
     month,
     usedUsd: usedNanoUsd / NANO_USD_PER_USD,
     maximumUsd: maximumNanoUsd / NANO_USD_PER_USD,
-    charged: data.charged,
+    charged,
     guardrails: data.guardrails,
     resumesAt: data.resumesAt,
   };

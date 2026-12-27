@@ -202,11 +202,10 @@ Feature: PII checks have a price of their own and a monthly maximum
       And accepting the price again repeats no notice
 
     @integration
-    Scenario: An acceptance whose notices cannot be renewed is not saved
-      Given an organization told that its checks paused at the amount staff keep free
-      When an admin accepts a price while its notices cannot be renewed
-      Then the acceptance is refused and nothing is saved
-      And accepting again saves it and warns at 80 USD
+    Scenario: A price accepted at the same maximum gives notices of its own
+      Given an organization warned at 80 percent of the 100 USD staff keep free
+      When an organization admin accepts the price
+      Then its admins and LangWatch's team are warned again, now that it pays
 
   Rule: What a price of its own asks before a PII check stays switched on
 

@@ -659,36 +659,37 @@ describe("given an organization told that its free checks paused", () => {
     ]);
   });
 
-  /** @scenario "An acceptance whose notices cannot be renewed is not saved" */
-  it.each([
-    {
-      way: "for the whole organization",
-      accept: (org: Organization) => org.app.acceptPiiRedactionModel(ACCEPT_ALL),
-    },
-    {
-      way: "for checks alone",
-      accept: (org: Organization) => org.app.acceptPiiChecksPrice(ACCEPT),
-    },
-  ])(
-    "saves no acceptance $way whose notices stay, and gives both when tried again",
-    async (example) => {
-      const org = await dataPrivacyOverMemory({ checksUsedUsd: 2.35 });
-      await org.app.setPiiCheckTerms(KEEP_FREE);
-      await org.app.evaluatePiiOnModel(CHECK);
-      await settled();
-      vi.spyOn(org.financing, "clearChecksNotice").mockRejectedValueOnce(new Error("no database"));
+  /** @scenario "A price accepted at the same maximum gives notices of its own" */
+  it("tells the admins and operators again once checks kept free at 100 USD are paid for", async () => {
+    const org = await dataPrivacyOverMemory({ checksUsedUsd: 80 });
+    await org.app.setPiiCheckTerms({ ...KEEP_FREE, monthlyMaximumUsd: 100 });
+    await org.app.evaluatePiiOnModel(CHECK);
+    await settled();
 
-      await expect(example.accept(org)).rejects.toThrow("no database");
-      expect(org.acceptances).toEqual({ organizationAcceptedAt: null, checksAcceptedAt: null });
-      await example.accept(org);
-      await checkAfterUsing(org, 80);
+    await org.app.acceptPiiRedactionModel(ACCEPT_ALL);
+    await checkAfterUsing(org, 1);
 
-      expect(alertsOf(org)).toEqual([
-        ["maximum", 2.35],
-        ["warning", 100],
-      ]);
-    },
-  );
+    expect(alertsOf(org)).toEqual([
+      ["warning", 100],
+      ["warning", 100],
+    ]);
+    await expect(org.checksNoticed()).resolves.toMatchObject([
+      { alert: "warning", charged: false },
+      { alert: "warning", charged: true },
+    ]);
+  });
+
+  /** @scenario "The price for the whole organization gives the maximum notices of its own" */
+  it("says nothing again when checks already paid for get a price of their own", async () => {
+    const org = await dataPrivacyOverMemory({ accepted: true, checksUsedUsd: 80 });
+    await org.app.evaluatePiiOnModel(CHECK);
+    await settled();
+
+    await org.app.acceptPiiChecksPrice(ACCEPT);
+    await checkAfterUsing(org, 1);
+
+    expect(alertsOf(org)).toEqual([["warning", 100]]);
+  });
 
   /** @scenario "The price for the whole organization gives the maximum notices of its own" */
   it("says nothing twice when the price is accepted again", async () => {

@@ -61,10 +61,7 @@ type ReadTerms = StoredCheckTerms & Readonly<{ checksPriceAccepted: boolean }>;
 
 type CheckTermsDependencies = {
   organizations: Pick<OrganizationApi, "getPiiPriceAcceptances" | "recordPiiChecksPriceAcceptance">;
-  repository: Pick<
-    PiiModelFinancingRepository,
-    "getCheckMarks" | "setCheckMarks" | "clearChecksNotice"
-  >;
+  repository: Pick<PiiModelFinancingRepository, "getCheckMarks" | "setCheckMarks">;
   usage: Pick<PiiRedactionOutcomeRepository, "sumCheckCharacters">;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
   permissions: Pick<DataPrivacyPermissionsService, "canManageOrganization">;
@@ -136,41 +133,13 @@ export class PiiCheckTermsService {
     const plan = await this.deps.entitlements.getActivePlan({ organizationId });
     if (plan.free) throw new PiiModelPlanRequiredError({ selfHosted: false });
     await this.#charge.assertChargeable({ organizationId });
-    await this.#recordFirstPrice({
-      organizationId,
-      record: () =>
-        this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId }),
-    });
+    await this.deps.organizations.recordPiiChecksPriceAcceptance({ organizationId, userId });
+    this.forgetStates();
     return this.#describe({ organizationId });
   }
 
-  /**
-   * Records the acceptance for the whole organization, which covers checks. One that ends free
-   * checks, or the first price of all, leaves a maximum with notices of its own.
-   */
-  async acceptOrganizationPrice({
-    organizationId,
-    record,
-  }: {
-    organizationId: string;
-    record: () => Promise<void>;
-  }): Promise<void> {
-    if (this.deps.selfHosted) return record();
-    const { terms } = await this.#termsOf({ organizationId });
-    if (terms.kind === "charged") return record();
-    await this.#recordFirstPrice({ organizationId, record });
-  }
-
-  /** Notices first: a failure there saves no acceptance, so accepting again does all of it. */
-  async #recordFirstPrice({
-    organizationId,
-    record,
-  }: {
-    organizationId: string;
-    record: () => Promise<void>;
-  }): Promise<void> {
-    await this.deps.repository.clearChecksNotice({ organizationId });
-    await record();
+  /** After a price or a maximum changed: the next check reads it, not up to a minute later. */
+  forgetStates(): void {
     this.#states.clear();
   }
 
@@ -183,13 +152,7 @@ export class PiiCheckTermsService {
       if (terms.kind === "charged") throw new PiiChecksPriceAlreadyAcceptedError();
     }
     await this.deps.repository.setCheckMarks({ organizationId, marks: checkMarksOf(write) });
-    return this.#changed({ organizationId });
-  }
-
-  /** After a write: a new maximum is read at once here, and has notices of its own. */
-  async #changed({ organizationId }: { organizationId: string }): Promise<PiiCheckTerms> {
-    this.#states.clear();
-    await this.deps.repository.clearChecksNotice({ organizationId });
+    this.forgetStates();
     return this.#describe({ organizationId });
   }
 

@@ -3698,6 +3698,8 @@ export interface LwqlPrismaRows {
     readonly checksFreeMonthlyNanoUsd: "BigInt?";
     readonly checksMaximumNanoUsd: "BigInt?";
     readonly checksNoticedMonth: "DateTime?";
+    readonly checksNoticedMaximumNanoUsd: "BigInt?";
+    readonly checksNoticedCharged: "Boolean?";
     readonly updatedAt: "DateTime";
   };
 }

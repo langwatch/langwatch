@@ -8,7 +8,10 @@ import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import type { PiiModelFinancingRepository } from "../repositories/pii-model-financing.repository.ts";
+import type {
+  PiiChecksNoticeClaim,
+  PiiModelFinancingRepository,
+} from "../repositories/pii-model-financing.repository.ts";
 import {
   alertDayOf,
   monthNameOf,
@@ -47,20 +50,21 @@ export class PiiCheckNoticesService {
     });
   }
 
-  /** Organizations whose unsent notice could not be given back yet, by the day it is kept under. */
-  readonly #unreleased = new Map<string, number>();
+  /** The unsent notices that could not be given back yet, one per organization. */
+  readonly #unreleased = new Map<string, PiiChecksNoticeClaim>();
 
   private constructor(private readonly deps: CheckNoticesDependencies) {}
 
   /** Never throws. A notice that did not reach operators is given back and tried again. */
   async tell({ monthStart, ...notice }: CheckNotice): Promise<void> {
-    const { organizationId, alert } = notice;
+    const { organizationId, alert, maximumNanoUsd, charged } = notice;
     const noticeDay = alertDayOf({ monthStart, alert: alert === "maximum" ? "cap" : "warning" });
+    const claim = { organizationId, noticeDay, maximumNanoUsd, charged };
     try {
       await this.#releaseUnsent({ organizationId });
-      if (!(await this.deps.repository.claimChecksNotice({ organizationId, noticeDay }))) return;
+      if (!(await this.deps.repository.claimChecksNotice(claim))) return;
       if (await this.#send({ notice, monthStart })) return;
-      this.#unreleased.set(organizationId, noticeDay);
+      this.#unreleased.set(organizationId, claim);
       await this.#releaseUnsent({ organizationId });
     } catch (error) {
       logger.error({ organizationId, error }, "could not record the PII checks maximum notice");
@@ -102,9 +106,9 @@ export class PiiCheckNoticesService {
   }
 
   async #releaseUnsent({ organizationId }: { organizationId: string }): Promise<void> {
-    const noticeDay = this.#unreleased.get(organizationId);
-    if (noticeDay === undefined) return;
-    await this.deps.repository.releaseChecksNotice({ organizationId, noticeDay });
+    const claim = this.#unreleased.get(organizationId);
+    if (!claim) return;
+    await this.deps.repository.releaseChecksNotice(claim);
     this.#unreleased.delete(organizationId);
   }
 }
