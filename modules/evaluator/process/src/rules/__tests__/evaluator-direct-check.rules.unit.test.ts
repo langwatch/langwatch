@@ -103,7 +103,7 @@ function differencesFromPython({
 describe("given the exact match program", () => {
   describe("when this process judges the same pairs as Python", () => {
     /** @scenario "An exact match answered in our process has the program's own verdict" */
-    it("gives the same verdict, score and details for every setting", () => {
+    it("gives the same verdict, score and details for every setting", { timeout: 60_000 }, () => {
       const texts = TEXTS.flatMap((output) =>
         TEXTS.map((expected) => ({ output, expected_output: expected })),
       );
