@@ -180,7 +180,7 @@ A session past its open window with no close is settled by LangWatch:
 
 A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-You can still report its usage after it closed. The report is recorded with its real cost and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
+You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
 
 On a key with a blocking budget, at most [25 sessions per budget period](/ai-gateway/budgets#the-limit-of-unreported-sessions) may have no usage report. Past that, the mint answers `403 realtime_usage_unreported`.
 

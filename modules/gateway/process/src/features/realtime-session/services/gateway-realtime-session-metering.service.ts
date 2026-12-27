@@ -20,6 +20,7 @@ import {
   isEmptyRealtimeUsage,
   realtimeReportSpendRecordId,
   REALTIME_FINAL_REPORT_KEY,
+  REALTIME_LATE_TOTAL_REPORT_KEY,
   REALTIME_REPORT_REQUEST_TYPE,
   REALTIME_UNNAMED_TRANSCRIPTION_MODEL,
   remainingRealtimeUsage,
@@ -259,7 +260,9 @@ export class GatewayRealtimeSessionMeteringService {
       return params.receipt("closed", { costNanoUsd: 0 });
     }
 
-    const reportKey = storedReportKey({ reportKey: params.reportKey ?? REALTIME_FINAL_REPORT_KEY });
+    const reportKey = isTotal
+      ? REALTIME_LATE_TOTAL_REPORT_KEY
+      : storedReportKey({ reportKey: params.reportKey ?? REALTIME_FINAL_REPORT_KEY });
     const recorded = await this.recordReport({
       session,
       reportKey,
@@ -282,11 +285,9 @@ export class GatewayRealtimeSessionMeteringService {
       });
     }
     await restate();
-    if (recorded.status === "duplicate") return params.receipt("duplicate", { costNanoUsd: 0 });
+    const costNanoUsd = recorded.status === "recorded" ? recorded.costNanoUsd : 0;
 
-    return params.receipt(isClosing ? "closed" : "recorded", {
-      costNanoUsd: recorded.costNanoUsd,
-    });
+    return params.receipt(isClosing ? "closed" : recorded.status, { costNanoUsd });
   }
 
   /** What a session total holds beyond the reports already recorded. */

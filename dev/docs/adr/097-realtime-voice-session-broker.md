@@ -209,7 +209,7 @@ Amended 2026-12-27. A session the client meters, with no usage report by the end
 
 The settlement span is a point at the start of the session, with no cost and `langwatch.usage_not_reported`. How long the call ran is not known either, so the trace does not claim a duration.
 
-A report that arrives after the session closed is accepted while the session has none. It is recorded like any other report, it debits the budget period it arrives in, and it adds a span with the real cost and `langwatch.usage_reported_late` to the same trace. The report that carries the total, or `final`, ends this: later posts answer `already_closed`.
+A report that arrives after the session closed is accepted while the session has none. It is recorded like any other report, it debits the budget period it arrives in, and it adds a span with the real cost and `langwatch.usage_reported_late` to the same trace. A report whose model has no price adds its quantities without either, so the trace's cost stays unknown. The report that carries the total, or `final`, ends this: later posts answer `already_closed`.
 
 ### A key with a blocking budget may hold 25 unreported sessions
 

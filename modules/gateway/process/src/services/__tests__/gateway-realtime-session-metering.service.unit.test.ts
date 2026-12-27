@@ -913,7 +913,7 @@ describe("a report that arrives after its session closed unreported", () => {
       sessionCostNanoUsd: costOf(usage),
     });
     expect(after).toMatchObject({ status: "already_closed", costNanoUsd: 0 });
-    expect(sessions.reports.map((stored) => stored.reportKey)).toEqual(["resp_1", "final"]);
+    expect(sessions.reports.map((stored) => stored.reportKey)).toEqual(["resp_1", "session.total"]);
     expect(row().closeReason).toBe("usage reported by the client");
   });
 
@@ -935,6 +935,33 @@ describe("a report that arrives after its session closed unreported", () => {
     expect(after).toMatchObject({ status: "already_closed", costNanoUsd: 0 });
     expect(priced()).toBe(1);
     expect(row().closeReason).toBe("usage reported by the client");
+  });
+
+  it("keeps a client's own key named final apart from the total", async () => {
+    const { report } = await openSession();
+    await report({ final: true });
+    await report({ reportKey: "final", usage: { input_audio_tokens: 100 } });
+
+    const total = await report({ usage });
+
+    expect(total).toMatchObject({
+      status: "closed",
+      costNanoUsd: costOf({ output_audio_tokens: 50 }),
+      sessionCostNanoUsd: costOf(usage),
+    });
+  });
+
+  it("answers closed when a report sent again is now marked final", async () => {
+    const { report } = await openSession();
+    await report({ final: true });
+    await report({ reportKey: "resp_1", usage });
+
+    const last = await report({ reportKey: "resp_1", usage, final: true });
+
+    expect(last).toMatchObject({ status: "closed", costNanoUsd: 0 });
+    expect(await report({ reportKey: "resp_2", usage })).toMatchObject({
+      status: "already_closed",
+    });
   });
 
   /** @scenario "A late report with no known cost leaves the trace's cost unknown" */

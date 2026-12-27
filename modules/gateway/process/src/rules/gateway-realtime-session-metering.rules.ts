@@ -18,6 +18,8 @@ export const REALTIME_UNNAMED_TRANSCRIPTION_MODEL = "transcription-model-not-nam
 const REALTIME_REPORT_KEY_MAX_LENGTH = 128;
 /** The report key of a closing report that named none. */
 export const REALTIME_FINAL_REPORT_KEY = "final";
+/** The report key of a late session total; the dot keeps it apart from every client's key. */
+export const REALTIME_LATE_TOTAL_REPORT_KEY = "session.total";
 /** Sessions settled per reconcile tick. */
 export const REALTIME_SETTLEMENT_BATCH_SIZE = 25;
 /** How recent a report must be for the budget ledger to possibly not hold its debit yet. */

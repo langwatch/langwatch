@@ -135,7 +135,7 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | No debit: the cost is not known. A key with a blocking budget may have 25 such sessions per period, then the next is refused. | 25 sessions. See [The limit of unreported sessions](#the-limit-of-unreported-sessions). |
+| Never reported | Either client-metered route | No debit: the cost is not known. A key with a blocking budget may have 25 such sessions per period, then the next is refused. | 25 sessions, while the budgets can be read. See [The limit of unreported sessions](#the-limit-of-unreported-sessions). |
 
 The next session create on a key past its budget's limit answers HTTP 402. One past the limit of unreported sessions answers HTTP 403.
 
@@ -145,7 +145,7 @@ Two settings keep a client-metered session small: a short credential lifetime on
 
 ### The limit of unreported sessions
 
-When a client connects a voice session directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A key with a blocking budget may have at most 25 sessions without a usage report in the budget's current period. Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. A key without a blocking budget has no such limit.
+When a client connects a voice session directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A key with a blocking budget may have at most 25 sessions without a usage report in the budget's current period. Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. A key without a blocking budget has no such limit. When the only blocking budget is per end user, the 25 are counted for each end user. If the budgets cannot be read when a session is created, it is created without the check.
 
 From the 20th session on, the mint still succeeds and carries a warning:
 

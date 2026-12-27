@@ -1234,7 +1234,7 @@ function HeaderMetricsRow({
       id: "cost-not-known",
       node: (
         <Tooltip
-          content="The usage of this voice session was not reported, so its cost is not known."
+          content="The cost of this voice session is not known: its usage was not reported or has no price."
           positioning={{ placement: "top" }}
         >
           <Box>
