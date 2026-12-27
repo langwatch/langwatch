@@ -22,6 +22,8 @@ export const store = {
   refusals: {} as Record<string, string>,
   /** Settles before a query Langy sends is read, for a check the test holds back. */
   queryRead: Promise.resolve() as Promise<void>,
+  /** Settles before a write is answered, for a save the test holds back. */
+  written: Promise.resolve() as Promise<void>,
   /** The traces Test it lists. */
   listed: [LISTED] as readonly Readonly<Record<string, unknown>>[],
   /** The cost strip's figures; undefined while they are counted. */
@@ -49,6 +51,7 @@ export function resetStore(): void {
   store.evaluatorRead = Promise.resolve();
   store.refusals = {};
   store.queryRead = Promise.resolve();
+  store.written = Promise.resolve();
   store.listed = [LISTED];
   store.estimate = undefined;
   store.answer = undefined;
@@ -75,6 +78,7 @@ export function monitorApiModule() {
       isPending: false,
       mutateAsync: async (input: Record<string, unknown>) => {
         store.writes.push({ procedure, input });
+        await store.written;
         return answer(input);
       },
     }),

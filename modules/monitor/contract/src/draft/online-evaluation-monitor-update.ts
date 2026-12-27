@@ -213,12 +213,16 @@ function judgeSent({
   judge,
   update,
   picked,
+  read,
 }: {
   judge: JudgeDraft;
   update: MonitorUpdate;
   picked: SavedEvaluator | undefined;
+  read: MonitorDraft["judge"];
 }): JudgeAfterUpdate {
-  if (update.judge) return judgeAfterUpdate({ judge, update: update.judge });
+  if (update.judge) {
+    return judgeAfterUpdate({ judge, update: update.judge, now: read?.config ?? {} });
+  }
   if (!picked) return { kind: "judge", judge };
   return { kind: "judge", judge: { ...judge, engine: "specialised", saved: picked } };
 }
@@ -238,6 +242,7 @@ export function writeMonitorUpdate({
   given,
   selection,
   picked,
+  read,
 }: {
   draft: EditorDraft;
   update: MonitorUpdate;
@@ -247,12 +252,14 @@ export function writeMonitorUpdate({
   selection: QuerySelection;
   /** The evaluator `evaluatorId` names. */
   picked?: SavedEvaluator | undefined;
+  /** The judge as Langy reads it: what it sends back as it was is no setting to refuse. */
+  read: MonitorDraft["judge"];
 }): MonitorUpdateWritten {
   const what = writeWhatUpdate({ draft, update, shown });
   const issues = levelIssuesOf({ update, level: savedLevelOf(what.what) });
   const fitted = acceptQuery({ draft: what, given, selection });
   const now = judgeOverSelection({ source: fitted.form.judge, selection });
-  const sent = judgeSent({ judge: now, update, picked });
+  const sent = judgeSent({ judge: now, update, picked, read });
   if (sent.kind === "refused") issues.push({ field: "judge", message: sent.reason });
   if (sent.kind === "refused" || issues.length > 0) return { kind: "refused", issues };
   let next = editJudge({ draft: fitted, shown: now, next: sent.judge, selection });

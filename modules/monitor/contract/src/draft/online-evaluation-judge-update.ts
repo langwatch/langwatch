@@ -31,10 +31,10 @@ const judgeUpdateSchemaDefinition = z
         'What the evaluators API takes. An LLM judge: {"evaluatorType": "langevals/llm_boolean" (pass or fail), "langevals/llm_score" or "langevals/llm_category", "settings": {"model", "prompt", "categories": [{"name", "description"}], "min", "max"}}. A decision model is the same with a decision model as the model. The prompt reads the query\'s variables as {{input}}. Code: {"code": "class Code:\\n    def __call__(self, input: str = None):\\n ..."}. Settings left out stay as they are.',
       ),
     failOn: judgeFailOnSchema
-      .optional()
+      .nullish()
       .describe('The answers that count as failing, such as ["false"] for pass or fail.'),
     decisionAsks: decisionAsksSchema
-      .optional()
+      .nullish()
       .describe("A decision model's extra questions, and the reasons it picks from on a fail."),
   })
   .describe("How to judge. Send only what changes.");
@@ -141,14 +141,17 @@ function judgeWithUpdate({
 export function judgeAfterUpdate({
   judge,
   update,
+  now,
 }: {
   judge: JudgeDraft;
   update: JudgeUpdate;
+  /** The judge's config as Langy reads it, which it may send back whole. */
+  now: Readonly<Record<string, unknown>>;
 }): JudgeAfterUpdate {
   const reading = readUpdate({ judge, update });
   if (reading.kind === "read_only") return { kind: "refused", reason: reading.reason };
   const next = judgeWithUpdate({ judge, read: reading.judge, update });
-  const unheld = findUnheldNames({ judge: next, update });
+  const unheld = findUnheldNames({ judge: next, now, update });
   if (unheld.length === 0) return { kind: "judge", judge: next };
   const place =
     next.engine === "code" ? "Code goes in config.code" : "Settings go in config.settings";

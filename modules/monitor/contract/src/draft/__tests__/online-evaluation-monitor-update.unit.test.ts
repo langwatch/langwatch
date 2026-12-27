@@ -34,14 +34,23 @@ const LLM = { engine: "llm_judge", llmModel: "openai/gpt-5.5" } as const;
 const parsed = (update: object): MonitorUpdate =>
   monitorUpdatePayloadSchema.parse({ revision: "a:0", ...update });
 
+type Base = NonNullable<Parameters<typeof monitorDraftOf>[0]["base"]>;
+
+/** The judge as monitor.getState answers it. */
+const readJudgeOf = (draft: EditorDraft, base?: Base) =>
+  monitorDraftOf({ draft, variables: NAMES, base }).fields.judge;
+
 const write = ({
   draft,
   update,
   names = NAMES,
+  base,
 }: {
   draft: EditorDraft;
   update: object;
   names?: readonly string[];
+  /** The evaluator the draft was opened on. */
+  base?: Base;
 }) =>
   writeMonitorUpdate({
     draft,
@@ -52,6 +61,7 @@ const write = ({
     },
     given: givenOf(names),
     selection: { level: draft.what.level, variables: names },
+    read: readJudgeOf(draft, base),
   });
 
 const writtenOf = (input: Parameters<typeof write>[0]): EditorDraft => {
@@ -187,13 +197,40 @@ describe("writing an update", () => {
     });
   });
 
-  it("takes back a judge as the state answers it", () => {
-    const start = opened({ ...LLM, resultType: "score", failOn: [] });
-    const { fields } = monitorDraftOf({ draft: start, variables: NAMES });
-    const { config } = fields.judge ?? {};
-    expect(judgeOf(writtenOf({ draft: start, update: { judge: { config } } }))).toEqual(
+  const CODE = { engine: "code", code: "class Code: ..." } as const;
+  const SAVED = {
+    type: "evaluator",
+    config: {
+      evaluatorType: "langevals/llm_boolean",
+      settings: { model: "openai/gpt-5.5", prompt: "Polite?", max_tokens: 400 },
+    },
+  };
+
+  /** @scenario "A judge sent back as Langy read it is taken" */
+  it.each<[string, Partial<JudgeDraft>, Base?]>([
+    ["a score", { ...LLM, resultType: "score", failOn: [] }],
+    ["code, with its inputs", CODE],
+    ["a saved judge, with a limit the form does not show", LLM, SAVED],
+    ["a decision", { engine: "decision", decisionModel: "langwatch/instant-evals" }],
+    ["personal data", { engine: "pii" }],
+  ])("takes back %s as the state answers it", (_, judge, base) => {
+    const start = opened(judge);
+    const read = readJudgeOf(start, base);
+    expect(judgeOf(writtenOf({ draft: start, update: { judge: read }, base }))).toEqual(
       judgeOf(start),
     );
+  });
+
+  /** @scenario "A judge setting the form does not hold is refused by name" */
+  it("refuses a setting the form does not show once its value differs", () => {
+    const limited = boolean({ ...SAVED.config.settings, max_tokens: 800 });
+    expect(write({ draft: opened(LLM), update: { judge: limited }, base: SAVED })).toMatchObject({
+      issues: [{ message: expect.stringContaining("no judge.config.settings.max_tokens for") }],
+    });
+    const code = { type: "code", config: { code: "x", inputs: [] } };
+    expect(write({ draft: opened(CODE), update: { judge: code } })).toMatchObject({
+      issues: [{ message: expect.stringContaining("no judge.config.inputs for") }],
+    });
   });
 
   it("starts an LLM judge with no model, for the project's default to fill in", () => {

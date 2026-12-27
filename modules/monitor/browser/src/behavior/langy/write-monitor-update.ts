@@ -29,7 +29,7 @@ import {
 } from "../../model/online-evaluation-evaluator-picker.ts";
 import { labelAfterJudge } from "../../model/online-evaluation-evaluator-target.ts";
 import { type GivenToJudge, givenToJudgeOf } from "../../model/online-evaluation-given.ts";
-import { type OpenEditor, type ReadEditor, writeWindowOf } from "./open-editor.ts";
+import { type OpenEditor, type ReadEditor, stateOf, writeWindowOf } from "./open-editor.ts";
 import { wordsBeforeOf } from "./use-langy-edit.ts";
 
 type Refused = Readonly<{ kind: "refused"; issues: readonly DraftIssue[] }>;
@@ -199,6 +199,7 @@ function writeAtOnce({
   picked: SavedEvaluator | undefined;
 }): UpdateOutcome {
   const { held, what, form } = editor;
+  const { judge } = stateOf(editor).draft;
   // A page that closed meanwhile holds no draft to write.
   let outcome: UpdateOutcome = { kind: "draft_changed", changed: sentFieldsOf(update) };
   held.edit((draft) => {
@@ -218,6 +219,7 @@ function writeAtOnce({
       given: read?.given.given ?? form.given,
       selection: read?.given.selection ?? form.selection,
       picked,
+      read: judge,
     });
     if (written.kind === "refused") {
       outcome = written;

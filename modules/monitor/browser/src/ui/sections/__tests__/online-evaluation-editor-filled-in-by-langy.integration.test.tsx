@@ -15,8 +15,10 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
+import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
 import { resetStore, store, wrote } from "./online-evaluation-editor-api.fixture.ts";
+import { JUDGE, saved } from "./online-evaluation-editor-moved.fixture.ts";
 
 type Handler = Readonly<{
   payloadSchema: Readonly<{ parse: (payload: unknown) => unknown }>;
@@ -280,6 +282,66 @@ describe("given the member pressed Save", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(await update({ name: "Later" })).toMatchObject({ status: "written" });
     expect(wrote("monitors.create")).toEqual([]);
+  });
+
+  /** @scenario "Langy writes nothing behind a save" */
+  it("refuses an update until the dialog for the new version is closed", async () => {
+    store.saved = saved({ ...JUDGE, mappings: null }, { query: QUERY });
+    renderWithMonitorHost(
+      <EditOnlineEvaluationScreen />,
+      new FakeMonitorHost({
+        params: { monitorId: "monitor_1" },
+        grants: GRANTS,
+        editorEnabled: true,
+      }),
+    );
+    await pause();
+    const { judge } = (await read()).draft;
+    const settings = { ...(judge?.config.settings as object), prompt: PROMPT };
+    const sent = { ...judge, config: { ...judge?.config, settings } };
+    expect(await update({ judge: sent })).toMatchObject({ status: "written" });
+    await pause();
+    await user().click(screen.getByTestId("save-evaluation"));
+    await screen.findByTestId("save-version-dialog");
+
+    expect(await update({ name: "Later" })).toMatchObject({
+      status: "refused",
+      issues: [{ field: "save" }],
+      state: { draft: { name: "Price told" } },
+    });
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+    expect(await update({ name: "Later" })).toMatchObject({ status: "written" });
+    expect(wrote("monitors.update")).toEqual([]);
+  });
+
+  /** @scenario "Langy writes nothing behind a save" */
+  it("refuses an update whose query was still being checked when Save was pressed", async () => {
+    await open();
+    await update({ name: "Apologies", query: QUERY, judge: judged(PROMPT) });
+    await pause();
+    const { revision } = await read();
+    let release = () => {};
+    store.queryRead = new Promise((resolve) => {
+      release = resolve;
+    });
+    let saveEnds = () => {};
+    store.written = new Promise((resolve) => {
+      saveEnds = resolve;
+    });
+    const { payloadSchema, run } = page.handlers["monitor.update"] as Handler;
+    const answer = run(payloadSchema.parse({ revision, name: "Later", query: OTHER_QUERY }));
+    await user().click(screen.getByTestId("save-evaluation"));
+    release();
+
+    expect(await answerOf(answer)).toMatchObject({
+      status: "refused",
+      issues: [{ field: "save" }],
+      state: { draft: { name: "Apologies", query: QUERY } },
+    });
+    await act(async () => saveEnds());
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+    expect(wrote("monitors.create")[0]).toMatchObject({ name: "Apologies", query: QUERY });
   });
 });
 

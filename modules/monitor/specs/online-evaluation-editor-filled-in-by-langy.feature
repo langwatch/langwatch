@@ -54,6 +54,13 @@ Feature: Langy fills in the online evaluation editor
     Then nothing is written
     And the refusal names what it sent
 
+  @unit
+  Scenario: A judge sent back as Langy read it is taken
+    Given the state answers a judge with parts the form does not show, such as a token limit
+    When Langy sends that judge back with a new prompt and the rest unchanged
+    Then the prompt is written
+    And a part the form does not show is refused only when its value differs
+
   @integration
   Scenario: A query the server refuses is not written
     When Langy writes a query that names a column that does not exist
