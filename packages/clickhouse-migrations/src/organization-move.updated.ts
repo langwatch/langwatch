@@ -8,10 +8,12 @@ import type { ClickHouseClient, ClickHouseSettings } from "@clickhouse/client";
 import { rowsOf } from "./organization-copy.replicas.ts";
 import { literal } from "./organization-copy.sql.ts";
 
-/** How many keys are sent to the other server; a partition with more is read as a whole. */
-const MOST_KEYS = 10_000;
+/** How many keys may be written again or be new; a partition with more is read as a whole. */
+export const MOST_KEYS = 1_000_000;
+/** How many keys one statement names. */
+const KEYS_AT_ONCE = 50_000;
 /** Room for that many keys and versions in the text of a statement. */
-const MOST_LETTERS = String(4 * 1_024 * 1_024);
+const MOST_LETTERS = String(16 * 1_024 * 1_024);
 
 export interface ReplicaContent {
   readonly replica: string;
@@ -89,14 +91,34 @@ export async function isOlderSameButUpdated({
 }
 
 /** The target's older rows of the keys written again, where the source has none lower. */
-function outdatedOn({
-  target: { client, from, where, replica, hash, key, version, params, settings },
+async function outdatedOn({
+  target,
   isOlder,
   content: { keys, versionType },
 }: {
   target: PartitionRead;
   isOlder: string;
   content: OlderAndUpdated;
+}): Promise<ReplicaContent[]> {
+  let found: ReplicaContent[] = [];
+  for (let from = 0; from < keys.length; from += KEYS_AT_ONCE) {
+    const some = keys.slice(from, from + KEYS_AT_ONCE);
+    found = addUp([
+      ...found,
+      ...(await outdatedAmong({ target, isOlder, keys: some, versionType })),
+    ]);
+  }
+  return found;
+}
+
+function outdatedAmong({
+  target: { client, from, where, replica, hash, key, version, params, settings },
+  isOlder,
+  keys,
+  versionType,
+}: Pick<OlderAndUpdated, "keys" | "versionType"> & {
+  target: PartitionRead;
+  isOlder: string;
 }): Promise<ReplicaContent[]> {
   const names = keys.map(([name]) => name);
   const newer = keys.map(([, each]) => literal({ value: each }));
@@ -138,16 +160,32 @@ export async function isRecentSameButNewer({
   });
   if (contents.length !== replicas.source) return false;
   if (contents.some(({ keys }) => keys.length > MOST_KEYS)) return false;
+  const all = await newestOf({ read: target, isNewer: "0", more: "" });
   for (const content of contents) {
-    const { keys } = content;
-    const isKept = keys.length === 0 ? "1" : `${target.key} NOT IN (${keys.join(",")})`;
-    const read = { ...target, where: `${target.where} AND ${isKept}` };
-    const held = await newestOf({ read, isNewer: "0", more: "" });
-    // A replica with no such row sends no line.
-    const answered = held.length === replicas.target || content.rows === 0;
+    const newer = await newestAmong({ read: target, keys: content.keys });
+    const held = all.map((each) => without({ held: each, outdated: newer }));
+    // A replica with no recent row sends no line.
+    const answered = all.length === replicas.target || content.rows === 0;
     if (!answered || !held.every((each) => isEqual(each, content))) return false;
   }
   return true;
+}
+
+/** The newest recent row of each of these keys. */
+async function newestAmong({
+  read,
+  keys,
+}: {
+  read: PartitionRead;
+  keys: readonly string[];
+}): Promise<ReplicaContent[]> {
+  let found: ReplicaContent[] = [];
+  for (let from = 0; from < keys.length; from += KEYS_AT_ONCE) {
+    const isNamed = `${read.key} IN (${keys.slice(from, from + KEYS_AT_ONCE).join(",")})`;
+    const some = { ...read, where: `${read.where} AND ${isNamed}` };
+    found = addUp([...found, ...(await newestOf({ read: some, isNewer: "0", more: "" }))]);
+  }
+  return found;
 }
 
 /** The newest recent row of each key, but for the keys with one that is newer still. */
@@ -171,6 +209,17 @@ function newestOf<More = object>({
     params,
     settings: { ...settings, max_query_size: MOST_LETTERS },
   });
+}
+
+/** The counts and hashes of each replica, summed: no key is in two of them. */
+function addUp(contents: readonly ReplicaContent[]): ReplicaContent[] {
+  const sums = new Map<string, ReplicaContent>();
+  for (const { replica, rows, hash } of contents) {
+    const known = sums.get(replica) ?? { rows: 0, hash: "0" };
+    const sum = BigInt.asUintN(64, BigInt(known.hash) + BigInt(hash)).toString();
+    sums.set(replica, { replica, rows: known.rows + rows, hash: sum });
+  }
+  return [...sums.values()];
 }
 
 function without({

@@ -13,6 +13,7 @@ import {
   applyQueryIdOf,
   catchUpStatements,
   COPY_TABLE_ROLES,
+  copyQueryPrefix,
   copyTablePrefix,
   type CopyTableRole,
   type CopyTableStatement,
@@ -369,11 +370,16 @@ export class ClickHouseOrganizationCopy {
 
   /**
    * Plans over the migrated target, refuses before writing anything if any table is refused, then
-   * copies and verifies. `beforeWrite` runs once the plan is accepted, before the first write.
+   * copies and verifies. `beforeWrite` runs once the plan is accepted, before the first write, and
+   * `beforeRows` once the rows a full copy replaces are deleted, before the first one is copied.
    */
   async copy({
     beforeWrite,
-  }: { beforeWrite?: () => Promise<void> } = {}): Promise<OrganizationCopyReport> {
+    beforeRows,
+  }: {
+    beforeWrite?: () => Promise<void>;
+    beforeRows?: () => Promise<void>;
+  } = {}): Promise<OrganizationCopyReport> {
     const isCounted = !this.options.isComparedLater;
     const planned = await this.planWith({ migrated: true, isCounted });
     if (planned.refusals.length > 0) throw new OrganizationCopyRefusedError(planned);
@@ -384,6 +390,7 @@ export class ClickHouseOrganizationCopy {
     await this.settleApplying();
     if (this.options.again !== undefined) await this.dropHelperTables();
     else if (this.options.replaceExisting) await this.deleteExistingRows({ planned });
+    await beforeRows?.();
     const refills = planned.tables.flatMap(({ plan }) => (plan.action === "refill" ? [plan] : []));
     await this.eachTable({
       items: planned.tables,
@@ -600,6 +607,10 @@ export class ClickHouseOrganizationCopy {
   /** The organization's own id, which the task lists before its project ids. */
   private organizationId(): string {
     return this.options.tenantIds[0] ?? "";
+  }
+
+  private newQueryId(): string {
+    return `${copyQueryPrefix({ organizationId: this.organizationId() })}${randomUUID()}`;
   }
 
   private windowed(): boolean {
@@ -865,7 +876,7 @@ export class ClickHouseOrganizationCopy {
     partition: string;
     isRowByRow: boolean;
   }): Promise<boolean> {
-    const queryId = `langwatch-copy-${randomUUID()}`;
+    const queryId = this.newQueryId();
     const label = `${plan.table}, partition ${partition}`;
     try {
       await this.insertPartition({ plan, partition, isRowByRow, queryId });
@@ -1044,15 +1055,15 @@ export class ClickHouseOrganizationCopy {
         );
         return;
       }
+      if (plan.replace && plan.repeatable) {
+        await this.replaceByPartition({ plan });
+        return;
+      }
       if (plan.replace) {
-        for (const cleared of [
-          { table: plan.table, tenantColumn: plan.tenantColumn },
-          ...plan.clears,
-        ])
-          await this.deleteOrganizationRows(cleared);
         const marks = [pending, applying, done];
         const engine = this.copyTableEngine();
-        await run(replaceStatements({ into, base, marks, transport, columns, where, engine }));
+        const of = { into, base, marks, transport, columns, where, engine };
+        await this.replaceWithBase({ plan, params, statements: replaceStatements(of) });
         return;
       }
       if (plan.partitions.length > 0) await this.deleteOrganizationRows(plan);
@@ -1070,6 +1081,58 @@ export class ClickHouseOrganizationCopy {
       }
     } catch (error) {
       throw this.redacted({ error, table: plan.table });
+    }
+  }
+
+  /**
+   * Copies a whole table again, one partition a statement. It keeps no base: its rows may arrive
+   * twice, so a later delta needs none.
+   */
+  private async replaceByPartition({ plan }: { plan: FullCopyPlan }): Promise<void> {
+    const { source: client, sourceDatabase } = this.options;
+    await this.deleteWithCleared({ plan });
+    const from = `${quoted({ identifier: sourceDatabase })}.${quoted({ identifier: plan.table })}`;
+    const { where, params } = this.filterOf({ plan, timeColumn: null });
+    for (const partition of await partitionsWith({ client, from, where, params })) {
+      await this.copyPartition({ plan, refills: [], partition, isRowByRow: false });
+    }
+  }
+
+  /** Replaces a table and its base, and does both once more where that took too much memory. */
+  private async replaceWithBase({
+    plan,
+    params,
+    statements,
+  }: {
+    plan: FullCopyPlan;
+    params: Record<string, unknown>;
+    statements: readonly CopyTableStatement[];
+  }): Promise<void> {
+    const { table } = plan;
+    let queryId = "";
+    await this.deleteWithCleared({ plan });
+    try {
+      for (const statement of statements) {
+        queryId = this.newQueryId();
+        await this.runStatements({ table, params, statements: [statement], queryId });
+      }
+    } catch (error) {
+      if (this.options.limit !== undefined || !isOutOfMemory(error)) throw error;
+      this.options.say(`Copying ${table} again, one row at a time: it took too much memory`);
+      const { target: client, targetCluster: cluster } = this.options;
+      await untilStatementEnded({ client, cluster, queryId });
+      await this.deleteWithCleared({ plan });
+      const byRow = statements.map((statement) => ({
+        ...statement,
+        isRowByRow: statement.query.startsWith("INSERT"),
+      }));
+      await this.runStatements({ table, params, statements: byRow });
+    }
+  }
+
+  private async deleteWithCleared({ plan }: { plan: FullCopyPlan }): Promise<void> {
+    for (const { table, tenantColumn } of [plan, ...plan.clears]) {
+      await this.deleteOrganizationRows({ table, tenantColumn });
     }
   }
 
@@ -1238,9 +1301,7 @@ export class ClickHouseOrganizationCopy {
       const [client, cluster] =
         runsOn === "source" ? [source, sourceCluster] : [target, targetCluster];
       const queryId =
-        pendingId === undefined
-          ? (givenId ?? `langwatch-copy-${randomUUID()}`)
-          : applyQueryIdOf({ pendingId });
+        pendingId === undefined ? (givenId ?? this.newQueryId()) : applyQueryIdOf({ pendingId });
       const command = {
         query,
         query_params: params,

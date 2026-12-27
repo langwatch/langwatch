@@ -55,7 +55,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that stops while a server is away
       timing: { leftoversWithinMs: 500 },
       copyOf: ({ copy }) => ({
         plan: () => copy.plan(),
-        copy: () => copy.copy(),
+        copy: (hooks) => copy.copy(hooks),
         addLacking: (input) => copy.addLacking(input),
         dropReturned: (input) => copy.dropReturned(input),
         dropHelperTables: () => new Promise(() => undefined),

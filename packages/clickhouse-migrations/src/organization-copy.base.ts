@@ -34,6 +34,11 @@ export function copyBeganTable({ organizationId }: { organizationId: string }): 
   return `_org_copy_began_${hashOf(organizationId)}`;
 }
 
+/** How the id of each statement of an organization's copy begins. */
+export function copyQueryPrefix({ organizationId }: { organizationId: string }): string {
+  return `langwatch-copy-of-${hashOf(organizationId)}-`;
+}
+
 function hashOf(organizationId: string): string {
   return createHash("md5").update(organizationId).digest("hex").slice(0, 12);
 }

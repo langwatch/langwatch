@@ -4,6 +4,7 @@
  */
 import type { ClickHouseClient } from "@clickhouse/client";
 
+import { copyQueryPrefix } from "./organization-copy.base.ts";
 import { everyReplicaOf, pause, rowsOf } from "./organization-copy.replicas.ts";
 import { literal, quoted } from "./organization-copy.sql.ts";
 
@@ -26,32 +27,44 @@ interface CopyServer {
 
 /**
  * Ends the inserts of a copy whose driver died: a server runs one to its end, and its rows would
- * land beside those of the copy that begins now. `database` is the target's.
+ * land beside those of the copy that begins now. `database` is the target's. An id that names no
+ * organization may be of this one.
  */
 export async function endStoppedInserts({
   source,
   target,
   database,
+  organizationId,
 }: {
   source: CopyServer;
   target: CopyServer;
   database: string;
+  organizationId: string;
 }): Promise<void> {
-  const running = async ({ client, cluster }: CopyServer) =>
-    rowsOf<{ id: string }>({
-      client,
-      query: `SELECT DISTINCT initial_query_id AS id
-        FROM ${everyReplicaOf({ cluster, table: "system.processes" })}
-        WHERE startsWith(initial_query_id, 'langwatch-copy-') AND query_kind = 'Insert'
-          AND position(query, {database:String}) > 0`,
-      params: { database },
-    });
-  const found = (await Promise.all([source, target].map(running))).flat().map(({ id }) => id);
-  for (const queryId of new Set(found)) {
-    // Whether it ended is asked below, whatever the server says to this.
-    await killStatement({ ...source, queryId }).catch(() => undefined);
-    await untilStatementEnded({ ...source, queryId });
-    await untilStatementEnded({ ...target, queryId });
+  const servers = [source, target];
+  const found = await Promise.all(
+    servers.map(({ client, cluster }) =>
+      rowsOf<{ id: string; isFirst: number }>({
+        client,
+        query: `SELECT initial_query_id AS id, max(query_id = initial_query_id) AS isFirst
+          FROM ${everyReplicaOf({ cluster, table: "system.processes" })}
+          WHERE query_kind = 'Insert' AND position(query, {database:String}) > 0
+            AND startsWith(initial_query_id, 'langwatch-copy-')
+            AND (startsWith(initial_query_id, {own:String})
+              OR NOT startsWith(initial_query_id, 'langwatch-copy-of-'))
+          GROUP BY id`,
+        params: { database, own: copyQueryPrefix({ organizationId }) },
+      }),
+    ),
+  );
+  for (const [index, server] of servers.entries()) {
+    for (const { id: queryId, isFirst } of found[index] ?? []) {
+      // The server that was sent it ends it. Whether it did is asked below, whatever that says.
+      if (isFirst === 1) await killStatement({ ...server, queryId }).catch(() => undefined);
+    }
+  }
+  for (const queryId of new Set(found.flat().map(({ id }) => id))) {
+    for (const server of servers) await untilStatementEnded({ ...server, queryId });
   }
 }
 

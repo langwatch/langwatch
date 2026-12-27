@@ -43,6 +43,16 @@ function hangOnce({
   });
 }
 
+/** Adds a row once writes stop for the first time, so the hold has one to copy. */
+function writeAtFirstHold(harness: MoveHarness): (step: MoveStep) => Promise<void> {
+  let isWritten = false;
+  return async (step: MoveStep) => {
+    if (step !== "held" || isWritten) return;
+    isWritten = true;
+    await harness.add({ into: harness.shared, trace: "t2" });
+  };
+}
+
 describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   let harness: MoveHarness;
 
@@ -94,11 +104,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   it("opens the organization where it was when the last copy fails, and says why", async () => {
     const driver = await harness.driver({
       direction: "out",
+      afterStep: writeAtFirstHold(harness),
       copyOf: ({ request, copy }) => ({
         plan: () => copy.plan(),
         dropHelperTables: () => copy.dropHelperTables(),
-        copy: () =>
-          request.kind === "last" ? Promise.reject(new Error("the disk is full")) : copy.copy(),
+        copy: (hooks) =>
+          request.kind === "last"
+            ? Promise.reject(new Error("the disk is full"))
+            : copy.copy(hooks),
       }),
     });
 
@@ -210,11 +223,12 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   it("gives up on one insert of the last copy, opens the writes and tries again", async () => {
     const waited: { ms: number; serverLimit: unknown }[] = [];
     let closedAt = 0;
+    const write = writeAtFirstHold(harness);
     const driver = await harness.driver({
       direction: "out",
       timing: { statementWithinMs: 500, holdAgainAfterMs: 100 },
       afterStep: async (step) => {
-        if (step === "prepared") await harness.add({ into: harness.shared, trace: "t2" });
+        await write(step);
         if (step !== "closed" || closedAt > 0) return;
         closedAt = performance.now();
         hangOnce({
@@ -265,6 +279,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const driver = await harness.driver({
       direction: "out",
       timing: { holdAgainAfterMs: 100 },
+      afterStep: writeAtFirstHold(harness),
       copyOf: ({ request, copy }) => {
         const { limit } = request;
         if (limit === undefined || afterwards.length > 0) return copy;

@@ -45,8 +45,8 @@ export interface Choice {
   readonly recent: PartitionsByTable;
   /** The partitions to compare as a whole. */
   readonly full: PartitionsByTable;
-  /** Whether a delete, an update or a lost part is why some of `full` are in it. */
-  readonly isAfterDelete: boolean;
+  /** The partitions of `full` that are in it for a delete, an update or a lost part. */
+  readonly broken: PartitionsByTable;
   /** The source's parts as they are now. */
   readonly now: SeenParts;
 }
@@ -85,7 +85,7 @@ export async function chooseRows({
   if (!tenantIds.every((id) => compared.tenantIds.includes(id))) {
     const full = together(changed, differing, onlyLately);
     const none = new Map();
-    return { written: changed, later: none, recent: none, full, isAfterDelete: false, now };
+    return { written: changed, later: none, recent: none, full, broken: none, now };
   }
   const told = tables.filter(
     ({ table }) => !seen.source.changing.has(table) && !seen.target.changing.has(table),
@@ -97,10 +97,7 @@ export async function chooseRows({
       .filter(({ version, isRepeatable }) => version === null || !isRepeatable)
       .map(({ table }) => table),
   );
-  const broken = together(
-    changedIn({ before: seen.source, after: now }),
-    changedIn({ before: seen.target, after: there }),
-  );
+  const broken = brokenSince({ seen, now: { source: now, target: there }, tables });
   const later = laterInsertsOf({ before: seen.source, after: now });
   const chosen = await choicesOf({ source, told, later, broken, compared, tenantIds });
   const names = new Set(chosen.keys());
@@ -126,9 +123,58 @@ export async function chooseRows({
       untold(differing),
       untold(onlyLately),
       pick(({ full }) => full),
+      broken,
     ),
-    isAfterDelete: [...broken].some(([table]) => names.has(table)),
+    broken,
     now,
+  };
+}
+
+/** The partitions compared that a delete or an update changed, or that lost a part. */
+function brokenSince({
+  seen,
+  now,
+  tables,
+}: {
+  seen: Sides;
+  now: Sides;
+  tables: readonly ComparedTable[];
+}): PartitionsByTable {
+  const compared = new Set(tables.map(({ table }) => table));
+  const changed = together(
+    changedIn({ before: seen.source, after: now.source }),
+    changedIn({ before: seen.target, after: now.target }),
+  );
+  return new Map([...changed].filter(([table]) => compared.has(table)));
+}
+
+/**
+ * What deletes and updates did since a comparison, whoever sent them: the partitions they changed,
+ * and the tables where one runs that did not run then. Those parts change once it ends.
+ */
+export async function deletesSince({
+  source,
+  target,
+  tables,
+  compared: { seen },
+}: {
+  source: OrganizationMoveServer;
+  target: OrganizationMoveServer;
+  tables: readonly ComparedTable[];
+  compared: Compared;
+}): Promise<{ broken: PartitionsByTable; running: readonly string[] }> {
+  const [now, there] = await Promise.all([
+    partsSeenBy({ server: source }),
+    partsSeenBy({ server: target }),
+  ]);
+  const running = tables.filter(
+    ({ table }) =>
+      (now.changing.has(table) && !seen.source.changing.has(table)) ||
+      (there.changing.has(table) && !seen.target.changing.has(table)),
+  );
+  return {
+    broken: brokenSince({ seen, now: { source: now, target: there }, tables }),
+    running: running.map(({ table }) => table),
   };
 }
 

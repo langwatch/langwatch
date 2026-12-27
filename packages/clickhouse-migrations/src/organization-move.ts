@@ -20,6 +20,7 @@ import {
   type Choice,
   chooseRows,
   type Compared,
+  deletesSince,
   insertsSince,
   withoutTables,
 } from "./organization-move.choice.ts";
@@ -43,6 +44,7 @@ import {
   together,
 } from "./organization-move.touched.ts";
 import { type AtSwitch, type Unseen, unseenByTheHold } from "./organization-move.unseen.ts";
+import { MOST_KEYS } from "./organization-move.updated.ts";
 
 export type MoveDirection = "out" | "back";
 
@@ -106,7 +108,8 @@ export interface MoveCopyRequest {
 
 export interface MoveCopy {
   plan(): Promise<OrganizationCopyReport>;
-  copy(): Promise<OrganizationCopyReport>;
+  /** `beforeRows` runs once what the copy replaces is deleted, before the first row is copied. */
+  copy(hooks?: { beforeRows?: () => Promise<void> }): Promise<OrganizationCopyReport>;
   addLacking(input: { wanted: readonly LackingRows[] }): Promise<readonly AddedRows[]>;
   dropReturned(input: { returned: readonly ReturnedRows[] }): Promise<void>;
   dropHelperTables(): Promise<void>;
@@ -475,9 +478,11 @@ export class OrganizationMove {
     const only = [...written.keys()];
     const request = { kind: "last", tenantIds, window: windowFrom(since), only } as const;
     const copyMs = await timed(() => copyOf({ ...request, written, later }).plan());
-    const compareMs = await timed(() =>
-      contents.readSource({ tenantIds, recent, full, rows: { since: compared.since, inserts } }),
-    );
+    const rows = { since: compared.since, inserts };
+    const compareMs = await timed(async () => {
+      const most = await contents.readSource({ tenantIds, recent, full, rows });
+      this.say(describeRecent({ most, since: compared.since }));
+    });
     const times = { closeMs: this.closeMs, findMs, copyMs, compareMs };
     const leavesOut = "it reads the old server alone, and the time to write is not in it";
     return { ...this.estimateOf({ choice, ...times }), leavesOut };
@@ -509,6 +514,10 @@ export class OrganizationMove {
   /** The first copy, which takes the longest and holds nothing up; a later run builds on it. */
   private async copyInFull({ record }: { record: MoveRecord }): Promise<void> {
     const { ledger, direction, copyOf, source, target } = this.options;
+    await this.readTenants();
+    const [organizationId = ""] = this.tenants;
+    // A delta that ran is no better: its rows would land beside those of the next one.
+    await endStoppedInserts({ source, target, database: target.database, organizationId });
     if (record.copiedSince !== null && record.direction === direction) return;
     if (record.switchedAt !== null) {
       // The server it left has its rows of then: the first delta starts there, and what is not
@@ -518,7 +527,6 @@ export class OrganizationMove {
       return;
     }
     // One that began before the copy and ends in the middle of it is in no delta.
-    await this.readTenants();
     const { mutations } = await source.mutationsSince({
       since: EVER,
       tenantIds: [...this.tenants],
@@ -528,13 +536,14 @@ export class OrganizationMove {
     const now = await ledger.now();
     const beginning = this.beginningOf();
     const since = (await this.copyBeganBefore({ now, beginning })) ?? now;
-    await beginning?.save({ at: since });
     await source.settle({ tables: await source.movedTables() });
-    await endStoppedInserts({ source, target, database: target.database });
     const again = since === now ? undefined : await this.notCopiedYet({ since });
     const full = { kind: "full", window: {}, ...(again === undefined ? {} : { again }) } as const;
     const report = await this.whileLeased((signal) =>
-      copyOf({ ...full, tenantIds: [...this.tenants], signal }).copy(),
+      copyOf({ ...full, tenantIds: [...this.tenants], signal }).copy({
+        // Rows from before this copy are gone by then, so a later run may trust what it finds.
+        beforeRows: async () => beginning?.save({ at: since }),
+      }),
     );
     this.say(`Full copy ended; ${report.shortfalls.length} tables still behind`);
     await ledger.recordCopied({ direction, since });
@@ -737,12 +746,8 @@ export class OrganizationMove {
           `the hold would take about ${seconds(estimate.expectedHoldMs)}, over the ${seconds(estimate.allowedHoldMs)} it may`,
         );
       }
-      // Whatever is repeated now is not repeated while writes wait.
-      const { repeated } = await this.repeatMutations({
-        since: caughtUp.since,
-        withinMs: AGREE_WITHIN_MS,
-      });
-      if (repeated === 0) return caughtUp;
+      const isOutdated = await this.isOutdated({ caughtUp, estimate });
+      if (!isOutdated) return caughtUp;
       if (isLast) {
         throw new OrganizationMoveStoppedError(
           `deletes or updates came after each of ${MOST_ESTIMATES} estimates of the hold`,
@@ -750,6 +755,36 @@ export class OrganizationMove {
       }
       this.say("Deletes or updates came after the estimate: it is made again");
     }
+  }
+
+  /**
+   * Whether a delete or an update came after the estimate. One of the organization is repeated now
+   * and not while writes wait. One of any other changes the parts of the same partitions, which the
+   * hold would then compare as a whole.
+   */
+  private async isOutdated({
+    caughtUp: { since, compared },
+    estimate: { broken: counted },
+  }: {
+    caughtUp: CaughtUp;
+    estimate: { readonly broken: PartitionsByTable };
+  }): Promise<boolean> {
+    const { source, target, contents } = this.options;
+    const { repeated } = await this.repeatMutations({ since, withinMs: AGREE_WITHIN_MS });
+    const look = () => deletesSince({ source, target, tables: contents.tables, compared });
+    const deadline = performance.now() + MUTATIONS_END_WITHIN_MS;
+    let { broken, running } = await look();
+    const isRunning = running.length > 0;
+    if (isRunning) this.say(`Waiting for deletes or updates of ${running.join(", ")}`);
+    while (running.length > 0 && performance.now() < deadline) {
+      this.assertLeased();
+      await pause(500);
+      ({ broken, running } = await look());
+    }
+    const isCounted = [...broken].every(([table, partitions]) =>
+      partitions.every((partition) => counted.get(table)?.includes(partition) === true),
+    );
+    return repeated > 0 || isRunning || !isCounted;
   }
 
   /**
@@ -918,7 +953,7 @@ export class OrganizationMove {
    */
   private async rehearse(
     caughtUp: CaughtUp,
-  ): Promise<MoveEstimate & { differing: PartitionsByTable }> {
+  ): Promise<MoveEstimate & { differing: PartitionsByTable; broken: PartitionsByTable }> {
     const { source, target, contents, copyOf } = this.options;
     const signal = this.options.signal ?? new AbortController().signal;
     this.assertLeased();
@@ -980,7 +1015,8 @@ export class OrganizationMove {
       copyMs: copyMs + planMs * 3,
       compareMs: recentMs + fullMs,
     });
-    return { ...estimate, differing: this.olderDiffering({ ...found, compared }) };
+    const differing = this.olderDiffering({ ...found, compared });
+    return { ...estimate, differing, broken: choice.broken };
   }
 
   /**
@@ -1049,7 +1085,7 @@ export class OrganizationMove {
   }
 
   private estimateOf({
-    choice: { written, recent, full, isAfterDelete },
+    choice: { written, recent, full, broken },
     closeMs,
     findMs,
     copyMs,
@@ -1070,7 +1106,7 @@ export class OrganizationMove {
       expectedHoldMs: Object.values(parts).reduce((sum, ms) => sum + ms, 0),
       allowedHoldMs: this.timing.maxHoldMs * HOLD_SHARE,
       parts,
-      isAfterDelete,
+      isAfterDelete: broken.size > 0,
     };
   }
 
@@ -1463,6 +1499,20 @@ function namedIn(
 
 function countOf(partitions: PartitionsByTable): number {
   return [...partitions.values()].flat().length;
+}
+
+/** How near each table is to the most recent rows that a comparison by the latest rows takes. */
+function describeRecent({
+  most,
+  since,
+}: {
+  most: ReadonlyMap<string, number>;
+  since: string;
+}): string {
+  const each = [...most]
+    .toSorted(([, left], [, right]) => right - left)
+    .map(([table, rows]) => `${table} ${rows}`);
+  return `Rows written since ${since} in the largest partition of each table, of at most ${MOST_KEYS}: ${each.join(", ") || "none"}`;
 }
 
 function describeNamed(partitions: PartitionsByTable): string {

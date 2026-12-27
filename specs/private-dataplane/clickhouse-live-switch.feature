@@ -396,6 +396,7 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
       | a higher version                        |
       | a higher version, and a merge joins it  |
       | the same version                        |
+      | a higher version, of 60,000 rows        |
 
   @integration
   Scenario Outline: A row written again hides no other difference of its week
@@ -441,6 +442,20 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Given an estimate of the hold
     When a row is deleted on the old server before writes stop
     Then the delete is repeated on the new server and the hold is estimated again
+
+  # Such a delete writes the parts of every week of the table anew. A hold that begins then would
+  # read all of them while writes wait.
+  @integration
+  Scenario: A delete of another organization after the estimate makes another one
+    Given an estimate of the hold
+    When another organization deletes a row on the old server before writes stop
+    Then the move waits until that delete has ended, and the hold is estimated again
+
+  @integration
+  Scenario: A value that an update changes in place is moved
+    Given rows whose values an update changes before the hold and during it
+    When the driver switches the organization
+    Then the staged server has the new values
 
   @integration
   Scenario: A week written during the trial is not counted as one the hold reads in full
@@ -1072,6 +1087,13 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When it moves back
     Then the shared server has its rows as they were on its own server
     And the only delete repeated there is the app's
+
+  # The newest rows are then alone in their partition, so no merge joins what was copied twice soon.
+  @integration
+  Scenario: A move while a week or a month changes keeps each row and each sum
+    Given rows of the last moment before a new week or month, and of the first one after it
+    When the organization moves out and back while it writes, and no server merges
+    Then a read finds each row once, and every sum counts each row once
 
   # LangWatchQL fills its key table on the organization's own server. The shared server has no such
   # table, so no replica there would ever answer for it, and the hold would run to its limit.

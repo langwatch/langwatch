@@ -30,17 +30,19 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
     from,
     count,
     isRecent,
+    tenant = "project_a",
   }: {
     from: number;
     count: number;
     /** Whether the events say that they were written now. */
     isRecent: boolean;
+    tenant?: string;
   }) =>
     harness.shared.command({
       query: `INSERT INTO event_log (TenantId, AggregateType, AggregateId, EventId, EventType, IdempotencyKey, EventPayload, EventOccurredAt, EventTimestamp, CreatedAt)
-        SELECT 'project_a', 'trace', id, id, 'made_up', id, '{}', ${at}, 1, ${isRecent ? "now64(3) + INTERVAL 1 HOUR" : "now64(3) - INTERVAL 1 HOUR"}
+        SELECT {tenant:String}, 'trace', id, id, 'made_up', id, '{}', ${at}, 1, ${isRecent ? "now64(3) + INTERVAL 1 HOUR" : "now64(3) - INTERVAL 1 HOUR"}
         FROM (SELECT leftPad(toString(number), 12, '0') AS id FROM numbers({from:UInt32}, {count:UInt32}))`,
-      query_params: { from, count },
+      query_params: { from, count, tenant },
     });
 
   const eventsOn = async (which: "shared" | "own"): Promise<number | undefined> => {
@@ -270,7 +272,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
         later: new Map(),
         recent: none,
         full: none,
-        isAfterDelete: false,
+        broken: new Map(),
         now,
       },
     };
@@ -325,6 +327,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
   /** @scenario "A delete that would make the hold too long is caught up with first" */
   it("compares again before the hold where a delete makes the comparison long", async () => {
     await addEvents({ from: 0, count: 100, isRecent: false });
+    await addEvents({ from: 100, count: 1, isRecent: false, tenant: "project_globex" });
     const { ledger, shared } = harness;
     const { recordCopied } = ledger;
     let copies = 0;
@@ -334,7 +337,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
       if (copies !== 2) return;
       await shared.command({
         query:
-          "ALTER TABLE event_log DELETE WHERE TenantId = 'project_a' AND EventId = '000000000007'",
+          "ALTER TABLE event_log DELETE WHERE TenantId = 'project_globex' AND EventId = '000000000100'",
         clickhouse_settings: { mutations_sync: "2" },
       });
     };
@@ -357,7 +360,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
       expect.stringMatching(/after a delete: both servers are compared again$/),
     );
     expect(harness.said.filter((line) => line.startsWith("Writes run again"))).toEqual([]);
-    expect(await eventsOn("own")).toBe(99);
+    expect(await eventsOn("own")).toBe(100);
   }, 180_000);
 
   /** @scenario "The time to close the old server is measured there" */

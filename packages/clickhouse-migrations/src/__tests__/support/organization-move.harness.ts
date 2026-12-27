@@ -265,10 +265,11 @@ export class MoveHarness {
     });
   }
 
+  /** The traces as a read counts them: a copy may store a row twice until a merge joins the two. */
   async tracesOn(client: ClickHouseClient): Promise<string[]> {
     const rows = await rowsOf<{ trace: string }>({
       client,
-      query: "SELECT TraceId AS trace FROM trace_summaries ORDER BY trace",
+      query: "SELECT TraceId AS trace FROM trace_summaries FINAL ORDER BY trace",
       params: {},
     });
     return rows.map(({ trace }) => trace);
@@ -361,16 +362,18 @@ export class MoveHarness {
   async copyOut({
     request,
     keysAtOnce,
+    push = false,
   }: {
     request: Omit<MoveCopyRequest, "tenantIds">;
     keysAtOnce?: number;
+    push?: boolean;
   }): Promise<ClickHouseOrganizationCopy> {
     return this.copyBetween({
       source: await this.server("shared"),
       target: await this.server("own"),
       request: { ...request, tenantIds: this.tenants },
       memory: undefined,
-      push: false,
+      push,
       keysAtOnce,
     });
   }

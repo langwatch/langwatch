@@ -456,7 +456,10 @@ export class OrganizationMoveContents {
     };
   }
 
-  /** Reads of the source what a comparison reads of it, for the time that takes. */
+  /**
+   * Reads of the source what a comparison reads of it, for the time that takes. Answers how many
+   * rows were written since, in the partition of each table with the most of them.
+   */
   async readSource({
     tenantIds,
     recent,
@@ -467,18 +470,28 @@ export class OrganizationMoveContents {
     recent: ReadonlyMap<string, readonly string[]>;
     full: ReadonlyMap<string, readonly string[]>;
     rows: RecentRows;
-  }): Promise<void> {
+  }): Promise<ReadonlyMap<string, number>> {
     const of = { side: "source", tenantIds } as const;
+    const { since } = rows;
+    const { tables } = this;
     const reads = [
-      ...partitionsOf({ tables: this.tables, partitions: recent }).map(
-        (each) => () => this.recentContentOf({ ...of, ...each, recent: rows }),
-      ),
-      ...partitionsOf({ tables: this.tables, partitions: full }).map(
-        (each) => () => this.contentOf({ ...of, ...each, settings: {} }),
-      ),
+      ...partitionsOf({ tables, partitions: recent }).map((each) => async () => {
+        const found = await this.recentContentOf({ ...of, ...each, recent: rows });
+        return { ...each, counts: found.map((content) => content.rows) };
+      }),
+      ...partitionsOf({ tables, partitions: full }).map((each) => async () => {
+        const found = await this.contentOf({ ...of, ...each, settings: {}, since });
+        return { ...each, counts: found.map((content) => content.rows - content.olderRows) };
+      }),
     ];
     const { tablesAtOnce } = this.options;
-    await eachAtOnce({ items: reads, atOnce: tablesAtOnce, run: async (read) => read() });
+    const most = new Map<string, number>();
+    const run = async (read: (typeof reads)[number]) => read();
+    for (const { table, counts } of await eachAtOnce({ items: reads, atOnce: tablesAtOnce, run })) {
+      if (!isToldByTime(table)) continue;
+      most.set(table.table, Math.max(most.get(table.table) ?? 0, ...counts));
+    }
+    return most;
   }
 
   private recentContentOf({

@@ -220,11 +220,52 @@ Feature: Moving an organization's ClickHouse data to its own server
     And the sum is the old server's
 
   @integration
+  Scenario: A sum is right after a copy that took too much memory
+    Given a table whose view keeps a sum, and a copy that runs out of memory in its second month
+    When the full copy runs
+    Then the table and its sum are deleted, and copied from the first month on, one row at a time
+    And each row is stored once and the sum is the old server's
+
+  # The old server forgets its deletes after 100 later ones, and the table is then copied as a whole.
+  @integration
+  Scenario: A delta that copies a whole table goes on after it took too much memory
+    Given two tables, one of them with a sum
+    When a delta copies both as a whole and runs out of memory in each
+    Then a table that takes its rows twice is copied one partition at a time
+    And what took too much memory is deleted and copied again, one row at a time
+    And the staged server holds what the old one does, and the sum is right
+
+  # Such a value keeps its key and its version, so a comparison would not find it.
+  @integration
+  Scenario: A copy that stopped while it deleted the old rows keeps none of them
+    Given rows of an earlier copy on the staged server, and a value that changed in place since
+    When the full copy stops before those rows are deleted, and runs again
+    Then it deletes them and copies every row, and the staged server has the new value
+
+  @integration
   Scenario: An insert of a stopped copy ends before the next one begins
     Given an insert of an earlier run that still runs on the old server
     When the full copy runs
     Then it ends that insert before it deletes or compares anything
     And no row of it is on the staged server
+
+  @integration
+  Scenario: An insert of a stopped delta ends before the next delta begins
+    Given a recorded full copy, and an insert of a later run that still runs
+    When the move runs again
+    Then it ends that insert before its first delta, and the sums are right
+
+  @integration
+  Scenario: A move ends no insert of another organization's copy
+    Given an insert of the copy of another organization to the same database
+    When a move ends what its own stopped runs left
+    Then that insert runs to its end
+
+  @unit
+  Scenario: The server that was sent an insert is told to end it
+    Given an insert of a stopped copy that one of the servers was sent
+    When the next copy begins
+    Then that server is told to end it
 
   # FINAL opens every part it reads at once, so one statement over all weeks needs more memory with
   # every week. A row can count once in each week, on both servers alike.
