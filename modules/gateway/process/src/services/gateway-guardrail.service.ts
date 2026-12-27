@@ -93,11 +93,20 @@ export class GatewayGuardrailService {
     return this.repository.findAttached({ evaluatorIds, now: nowInstant() });
   }
 
-  /** One on a monitor runs what the monitor says and requires no variable, so none is stopped. */
+  /** One made on a monitor runs the evaluator at that monitor's label, while it has one enabled. */
   async findStoppedBy({ evaluator }: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]> {
-    const guardrails = (await this.repository.findAll(evaluator.projectId)).filter(
-      ({ evaluatorId, usesMonitor }) => evaluatorId === evaluator.id && !usesMonitor,
+    const { id: evaluatorId, projectId } = evaluator;
+    const saved = (await this.repository.findAll(projectId)).filter(
+      (guardrail) => guardrail.evaluatorId === evaluatorId,
     );
+    const [monitor] = saved.some(({ usesMonitor }) => usesMonitor)
+      ? await this.monitors.listEnabledGuardrailMonitors({ projectId, evaluatorIds: [evaluatorId] })
+      : [];
+    const guardrails = saved.flatMap((guardrail) => {
+      if (!guardrail.usesMonitor) return [guardrail];
+      const evaluatorLabel = monitor?.evaluatorLabel ?? null;
+      return monitor ? [{ ...guardrail, evaluatorLabel, monitor }] : [];
+    });
     if (guardrails.length === 0) return [];
     const stopped = await this.guardrailEvaluators.findStoppedBy({ evaluator, guardrails });
     return stopped.map(({ id, name }) => ({ id, name }));

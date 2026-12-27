@@ -111,6 +111,7 @@ function useSaveApi() {
   return {
     utils: monitorApi.useUtils(),
     create: monitorApi.evaluators.create.useMutation(),
+    check: monitorApi.evaluators.checkUpdate.useMutation(),
     update: monitorApi.evaluators.update.useMutation(),
     assignLabel: monitorApi.evaluators.assignLabel.useMutation(),
     patchMonitor: monitorApi.monitors.patch.useMutation(),
@@ -212,6 +213,31 @@ async function createEvaluator({
   }
 }
 
+const judgeFieldsOf = (write: JudgeWrite) => ({
+  type: write.type,
+  config: write.config,
+  ...judgeAnswersOf(write),
+});
+
+/** Whether the server would take the new judge: asked before the queries it reads are saved. */
+async function isJudgeAccepted({
+  calls: { api, projectId, onFailed },
+  id,
+  write,
+}: {
+  calls: SaveCalls;
+  id: string;
+  write: JudgeWrite;
+}): Promise<boolean> {
+  try {
+    await api.check.mutateAsync({ id, projectId, ...judgeFieldsOf(write) });
+    return true;
+  } catch (error) {
+    onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
+    return false;
+  }
+}
+
 /** Writes the name, and the judge if it changed; the version it wrote, or "failed". */
 async function updateEvaluator({
   calls: { api, projectId, onFailed },
@@ -228,10 +254,8 @@ async function updateEvaluator({
   message: string;
 }): Promise<number | null | "failed"> {
   const judged = write && {
-    type: write.type,
-    config: write.config,
+    ...judgeFieldsOf(write),
     ...(message ? { commitMessage: message } : {}),
-    ...judgeAnswersOf(write),
   };
   try {
     const updated = await api.update.mutateAsync({ id, projectId, name, ...judged });
@@ -464,6 +488,8 @@ export function useEvaluatorForm({
     if (!canSave || isSaving) return false;
     setIsSaving(true);
     try {
+      const asksFirst = saved && isJudgeChanged && changedQueries.length > 0;
+      if (asksFirst && !(await isJudgeAccepted({ calls, id: saved.id, write }))) return false;
       if (!(await saver.saveChangedQueries(changedQueries))) return false;
       const evaluator = { name: trimmed, write };
       return saved

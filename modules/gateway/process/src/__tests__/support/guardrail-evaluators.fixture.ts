@@ -4,6 +4,7 @@ import {
   type EvaluatorApi,
   type EvaluatorField,
   EvaluatorVersionNotFoundError,
+  findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
@@ -74,6 +75,16 @@ function declaredFieldsOf({ type, config }: Evaluator): EvaluatorField[] | undef
   return type === "code" && read.success ? read.data.inputs : undefined;
 }
 
+/** What a built-in reads: the call, and any other field it requires. */
+function builtInFieldsOf({ type, config }: Evaluator): EvaluatorField[] {
+  const { evaluatorType } = config as { evaluatorType?: string };
+  const [definition] = type === "evaluator" ? findEvaluatorDefinitions(evaluatorType ?? "") : [];
+  const others = (definition?.requiredFields ?? []).filter(
+    (field) => !CALL_FIELDS.some(({ identifier }) => identifier === field),
+  );
+  return [...CALL_FIELDS, ...others.map((identifier) => ({ identifier, type: "str" as const }))];
+}
+
 /** Evaluator's own API over named evaluators, reading labels and versions as the module does. */
 export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorApi {
   const at = ({ id, version }: { id: string; version?: number }): Evaluator | undefined => {
@@ -109,7 +120,7 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
         declaredFieldsOf(evaluator) ??
         seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1]?.fields ??
         seeds[evaluator.id]?.fields ??
-        CALL_FIELDS,
+        builtInFieldsOf(evaluator),
       outputFields: [],
     };
 

@@ -112,6 +112,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         evaluators: createApiFixture(
           {
             create: mutation("evaluators.create", { id: "evaluator_1" }),
+            checkUpdate: mutation("evaluators.checkUpdate", {}),
             update: mutation("evaluators.update", {}),
             assignLabel: mutation("evaluators.assignLabel", {}),
             getCreationAllowance: { useQuery: () => answered(undefined) },

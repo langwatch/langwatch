@@ -528,6 +528,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               store.evaluatorIds += 1;
               return { id: `evaluator_${store.evaluatorIds}` };
             }),
+            checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => ({ id: "evaluator_saved", version: 3 })),
             assignLabel: mutation("evaluators.assignLabel", () => {
               if (store.assignLabelFailures > 0) {

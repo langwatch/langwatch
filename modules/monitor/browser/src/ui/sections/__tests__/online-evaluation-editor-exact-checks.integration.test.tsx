@@ -232,12 +232,39 @@ describe("given a saved LLM judge with a daily cap", () => {
     expect(wrote("monitors.update")).toMatchObject([{ dailyCapUsd: 5 }, { dailyCapUsd: null }]);
   });
 
+  const openOnOutput = async () => {
+    await openCapped({ query: "SELECT TraceId, CapturedOutput AS output FROM traces" });
+    await user().click(screen.getByText("Query", { selector: "span" }));
+    fireEvent.change(screen.getByTestId("query-statement"), { target: { value: BOTH_OUTPUTS } });
+    await pause();
+  };
+
   /** @scenario "A check is never live over a query that lacks what it reads" */
-  it("writes no check when the evaluation could not be saved", async () => {
+  it("saves the new query before the check, and no check when that fails", async () => {
     store.refuses = ["monitors.update"];
-    await openCapped();
+    await openOnOutput();
     await saveAsMatch();
     expect(written()).toEqual([]);
+
+    store.refuses = [];
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(written()).toHaveLength(3));
+    expect(written()).toEqual(["monitors.update", "evaluators.update", "monitors.update"]);
+    expect(wrote("monitors.update")[0]).toMatchObject({ query: BOTH_OUTPUTS });
+  });
+
+  /** @scenario "A check the server would refuse leaves the query as it was" */
+  it("asks about the check before the query is saved", async () => {
+    store.refuses = ["evaluators.checkUpdate"];
+    await openOnOutput();
+    await saveAsMatch();
+    expect(written()).toEqual([]);
+
+    store.refuses = [];
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    const config = { evaluatorType: "langevals/exact_match" };
+    expect(wrote("evaluators.checkUpdate")).toMatchObject([{ id: "evaluator_saved", config }]);
   });
 
   /** @scenario "The daily cap is lifted once the label moves to the check" */

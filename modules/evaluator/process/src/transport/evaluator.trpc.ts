@@ -6,7 +6,9 @@ import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trp
 import {
   evaluatorTrpc,
   type EvaluatorApi,
+  type EvaluatorApiUpdateInput,
   type EvaluatorCaller,
+  type EvaluatorUpdateInput,
 } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 
@@ -31,6 +33,32 @@ export interface EvaluatorBrowserApi {
 }
 
 export const EvaluatorBrowserApi = moduleApi<EvaluatorBrowserApi>()("evaluator");
+
+/** An update as the application takes it: only what the member sent. */
+function updateOf({
+  input,
+  caller,
+}: {
+  input: EvaluatorApiUpdateInput;
+  caller: EvaluatorCaller;
+}): EvaluatorUpdateInput {
+  const { id, projectId, commitMessage, failOn, decisionAsks, name, type, config, workflowId } =
+    input;
+  return {
+    id,
+    projectId,
+    caller,
+    ...(commitMessage !== void 0 && { commitMessage }),
+    ...(failOn !== void 0 && { failOn }),
+    ...(decisionAsks !== void 0 && { decisionAsks }),
+    data: {
+      ...(name !== void 0 && { name }),
+      ...(type !== void 0 && { type }),
+      ...(config !== void 0 && { config }),
+      ...(workflowId !== void 0 && { workflowId }),
+    },
+  };
+}
 
 export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   EvaluatorBrowserApi,
@@ -95,20 +123,13 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .runsCode()
   .withPermission("evaluations:update")
   .handle(async ({ app, input, actor }) =>
-    app.evaluators().update({
-      id: input.id,
-      projectId: input.projectId,
-      caller: evaluatorCallerOf({ actor }),
-      ...(input.commitMessage !== void 0 && { commitMessage: input.commitMessage }),
-      ...(input.failOn !== void 0 && { failOn: input.failOn }),
-      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
-      data: {
-        ...(input.name !== void 0 && { name: input.name }),
-        ...(input.type !== void 0 && { type: input.type }),
-        ...(input.config !== void 0 && { config: input.config }),
-        ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
-      },
-    }),
+    app.evaluators().update(updateOf({ input, caller: evaluatorCallerOf({ actor }) })),
+  )
+
+  .procedure("checkUpdate")
+  .withPermission("evaluations:update")
+  .handle(async ({ app, input, actor }) =>
+    app.evaluators().checkUpdate(updateOf({ input, caller: evaluatorCallerOf({ actor }) })),
   )
 
   // Moving the pin is an edit, and an update that changes workflowId moves it too.

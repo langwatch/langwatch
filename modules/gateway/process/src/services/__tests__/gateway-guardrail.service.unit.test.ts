@@ -8,7 +8,7 @@ import type {
   CreateGatewayGuardrailInput,
   UpdateGatewayGuardrailInput,
 } from "@langwatch/gateway-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
+import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
@@ -573,6 +573,70 @@ describe("GatewayGuardrailService", () => {
         );
       },
     );
+
+    /** A guardrail made on a monitor of "check", as they were before the editor flag was on. */
+    const onMonitor = async ({
+      check,
+      monitor = {},
+    }: {
+      check: SeededEvaluator;
+      monitor?: Partial<EnabledGuardrailMonitor>;
+    }) => {
+      const catalogue = catalogueWith({
+        seeds: { check },
+        isEditorOn: false,
+        monitored: ["check"],
+      });
+      const { id } = await catalogue.create({ evaluatorId: "check", direction: "POST" });
+      const [enabled] = await catalogue.listEnabledGuardrailMonitors({
+        projectId: PROJECT_ID,
+        evaluatorIds: ["check"],
+      });
+      catalogue.listEnabledGuardrailMonitors.mockResolvedValue([{ ...enabled!, ...monitor }]);
+      return { catalogue, named: [{ id, name: "Guardrail" }] };
+    };
+
+    /** @scenario "A guardrail made on a monitor is named when the monitor cannot give what is read" */
+    it.each([
+      { name: "an exact match", after: builtIn("langevals/exact_match"), isStopped: true },
+      { name: "a query", after: builtIn("langwatch/query"), isStopped: true },
+      { name: "a prompt with a name", after: judgeAsking("Follows {{policy}}?"), isStopped: true },
+      { name: "code with a new name", after: codeTaking("output", "policy"), isStopped: true },
+      { name: "code it maps", after: codeTaking("output", "question"), isStopped: false },
+      { name: "an LLM judge", after: llmJudge, isStopped: false },
+    ])("answers $name with $isStopped for one on a monitor", async ({ after, isStopped }) => {
+      for (const mappings of [
+        { mapping: { question: { source: "input" } }, expansions: [] },
+        { question: "trace.input" },
+      ]) {
+        const { catalogue, named } = await onMonitor({
+          check: { versions: [textCheck] },
+          monitor: { mappings },
+        });
+
+        await expect(askAbout({ ...catalogue, after })).resolves.toEqual(isStopped ? named : []);
+      }
+    });
+
+    /** @scenario "A guardrail made on a monitor follows the label of that monitor" */
+    it("reads the version at the label of the monitor, while one is enabled", async () => {
+      const check: SeededEvaluator = {
+        versions: [textCheck, textCheck],
+        labels: { production: 1 },
+      };
+      const { catalogue, named } = await onMonitor({
+        check,
+        monitor: { evaluatorLabel: "production" },
+      });
+      const after = builtIn("langevals/exact_match");
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+
+      check.labels = {};
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual(named);
+
+      catalogue.listEnabledGuardrailMonitors.mockResolvedValue([]);
+      await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
+    });
 
     /** @scenario "A guardrail the save does not touch is not named" */
     it("names only a guardrail that runs the latest version today", async () => {

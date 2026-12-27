@@ -749,6 +749,15 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.evaluators.update(input);
   }
 
+  /** Refuses what an update would refuse, and writes nothing. */
+  async checkUpdate(input: EvaluatorUpdateInput): Promise<void> {
+    if (input.data.type === "code" && input.data.config !== void 0) {
+      assertCodeEvaluatorConfig(input.id, input.data.config);
+    }
+
+    return this.#dependencies.evaluators.checkUpdate(input);
+  }
+
   /** Pins a workflow evaluator to the version its workflow publishes now. */
   useWorkflowVersion(input: {
     id: string;

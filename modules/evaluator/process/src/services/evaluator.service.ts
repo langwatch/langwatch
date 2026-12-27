@@ -245,7 +245,18 @@ export class EvaluatorService {
     return this.freshly.run(() => this.#updateOnce(input));
   }
 
+  /** Refuses what {@link update} would refuse, and writes nothing. */
+  async checkUpdate(input: EvaluatorUpdateInput): Promise<void> {
+    await this.#preparedUpdate(input);
+  }
+
   async #updateOnce(input: EvaluatorUpdateInput): Promise<Evaluator> {
+    return this.options.repository.update(await this.#preparedUpdate(input));
+  }
+
+  async #preparedUpdate(
+    input: EvaluatorUpdateInput,
+  ): Promise<Parameters<EvaluatorRepository["update"]>[0]> {
     const existing = await this.getById({
       id: input.id,
       projectId: input.projectId,
@@ -296,7 +307,7 @@ export class EvaluatorService {
         engine: engine?.engine ?? null,
       },
     });
-    return this.options.repository.update({
+    return {
       id: input.id,
       projectId: input.projectId,
       data: input.data,
@@ -305,7 +316,7 @@ export class EvaluatorService {
       ...(pin.kind === "write" ? { workflowVersionId: pin.workflowVersionId } : {}),
       ...engine,
       ...(engine?.engine === undefined ? {} : { onRead: readOf(existing) }),
-    });
+    };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {

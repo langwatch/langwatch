@@ -95,6 +95,12 @@ Feature: Exact checks in the online evaluation editor
     When the member adds expected_output, picks Exact match and saves
     Then the query is saved before the new version, and nothing more is written if that fails
 
+  @integration
+  Scenario: A check the server would refuse leaves the query as it was
+    Given a saved online evaluation with an LLM judge, whose query selects only the output
+    When the member adds expected_output, picks Exact match and saves, and a guardrail needs the judge
+    Then the save is refused before the query is saved, so the judge keeps the query it reads
+
   # Cost
 
   @integration

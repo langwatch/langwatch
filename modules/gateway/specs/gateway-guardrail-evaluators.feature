@@ -325,9 +325,33 @@ Feature: A gateway guardrail runs an evaluator at a label
         | the same model with other words and no names | empty         |
 
     @unit
+    Scenario Outline: A guardrail made on a monitor is named when the monitor cannot give what is read
+      Given a guardrail made on a monitor that runs the latest version of a text check
+      And the monitor maps "question" from the input
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                       | named         |
+        | an exact match                              | the guardrail |
+        | a query                                     | the guardrail |
+        | a decision model with another name to read  | the guardrail |
+        | code that requires a name it does not map   | the guardrail |
+        | code that requires the output and question  | empty         |
+        | an LLM judge                                | empty         |
+
+    @unit
+    Scenario: A guardrail made on a monitor follows the label of that monitor
+      Given a guardrail made on a monitor whose label points at an older version
+      When evaluator asks about the evaluator as an exact match
+      Then the answer is empty, as the monitor keeps running the version at its label
+      And once the label points nowhere the guardrail is named
+      But a guardrail whose monitor is switched off is not named
+
+    @unit
     Scenario: A guardrail the save does not touch is not named
-      Given guardrails on a label the evaluator has, on a monitor, on another evaluator, and one
-        that already could not run the latest version
+      Given guardrails on a label the evaluator has, on another evaluator, and one that already
+        could not run the latest version
       When evaluator asks about the evaluator as code that requires input and output
       Then the answer is empty
       And a guardrail on a label the evaluator does not have is named, as it runs the latest version

@@ -18,6 +18,7 @@ import {
   type GatewayGuardrailVariables,
   GatewayGuardrailVariablesInvalidError,
 } from "@langwatch/gateway-contract";
+import type { EnabledGuardrailMonitor } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
@@ -26,6 +27,7 @@ import {
   guardrailEngineOf,
   guardrailFieldsOf,
   guardrailSettingsOf,
+  monitorGuardrailRuns,
 } from "../rules/gateway-guardrail-engine.rules.ts";
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
@@ -47,7 +49,10 @@ export type GuardrailEvaluatorReading =
 type StoppableGuardrail = Pick<
   GatewayGuardrailResource,
   "evaluatorLabel" | "direction" | "variables"
->;
+> & {
+  /** The monitor a guardrail was made on, whose label is then the guardrail's. */
+  monitor?: Pick<EnabledGuardrailMonitor, "mappings">;
+};
 
 /** Reads the evaluator a guardrail names, at its label: what may be saved, and what runs. */
 export class GatewayGuardrailEvaluatorService {
@@ -199,14 +204,28 @@ export class GatewayGuardrailEvaluatorService {
       ({ evaluatorLabel }) => evaluatorLabel === null || !labels.has(evaluatorLabel),
     );
     const stopped = await Promise.all(
-      following.map(async ({ direction, variables }) => {
-        const today = await this.readVersion({ evaluator: latest, direction, variables });
-        if (today.kind === "refused") return false;
-        const next = await this.readVersion({ evaluator, direction, variables });
-        return next.kind === "refused";
-      }),
+      following.map(
+        async (guardrail) =>
+          (await this.canRun({ guardrail, evaluator: latest })) &&
+          !(await this.canRun({ guardrail, evaluator })),
+      ),
     );
     return following.filter((_, index) => stopped[index]);
+  }
+
+  private async canRun({
+    guardrail: { monitor, direction, variables },
+    evaluator,
+  }: {
+    guardrail: StoppableGuardrail;
+    evaluator: Evaluator;
+  }): Promise<boolean> {
+    if (monitor) {
+      const described = await this.deps.evaluators.describeFields({ evaluator });
+      return monitorGuardrailRuns({ evaluator: described, mappings: monitor.mappings });
+    }
+    const { kind } = await this.readVersion({ evaluator, direction, variables });
+    return kind === "runs";
   }
 
   /** What a guardrail runs of one version, or why it cannot. */

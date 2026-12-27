@@ -29,6 +29,13 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
         | a decision model       | one with a new name in its prompt |
 
     @unit
+    Scenario: A save can be asked about before anything is written
+      Given a gateway guardrail that could not run the evaluator as code
+      When a save of it as code is only checked
+      Then the check is refused with "evaluator_guardrails_stopped" and the guardrail's name
+      And a check of a save the guardrail can run passes, and neither writes a version
+
+    @unit
     Scenario: The refusal names a guardrail however long its name is
       Given a guardrail whose name has 128 characters, the longest the gateway saves
       When a save is refused for it

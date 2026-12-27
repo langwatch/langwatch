@@ -811,6 +811,7 @@ function useSaveApi() {
   return {
     utils: monitorApi.useUtils(),
     createEvaluator: monitorApi.evaluators.create.useMutation(),
+    checkEvaluator: monitorApi.evaluators.checkUpdate.useMutation(),
     updateEvaluator: monitorApi.evaluators.update.useMutation(),
     assignLabel: monitorApi.evaluators.assignLabel.useMutation(),
     createMonitor: monitorApi.monitors.create.useMutation(),
@@ -1034,6 +1035,13 @@ async function saveNew({
   return true;
 }
 
+/** The evaluator version a save writes, and first asks about. */
+function versionWriteOf({ writer, evaluatorId }: { writer: SaveWriter; evaluatorId: string }) {
+  const { write, projectId } = writer;
+  const { type, config } = write;
+  return { id: evaluatorId, projectId, type, config, ...judgeAnswersOf(write) };
+}
+
 /** Writes one evaluator version; its number, null when the backend names none, or "failed". */
 async function writeVersion({
   writer,
@@ -1046,18 +1054,13 @@ async function writeVersion({
   message: string | undefined;
   failedTitle: string | undefined;
 }): Promise<number | null | "failed"> {
-  const { write } = writer;
   try {
     // The evaluator keeps its own name: it may be a library evaluator other runs share.
     // failOn and the asks go with every version: the write lands on the latest evaluator,
     // which can differ from the version a label shows here.
     const updated = await writer.api.updateEvaluator.mutateAsync({
-      id: evaluatorId,
-      projectId: writer.projectId,
-      type: write.type,
-      config: write.config,
+      ...versionWriteOf({ writer, evaluatorId }),
       ...(message ? { commitMessage: message } : {}),
-      ...judgeAnswersOf(write),
     });
     void writer.api.utils.evaluators.listVersions.invalidate({
       projectId: writer.projectId,
@@ -1070,10 +1073,33 @@ async function writeVersion({
   }
 }
 
-/**
- * Appends the evaluator version an edit of How to judge makes; null when nothing was written. A
- * version a failed save already appended is not appended again.
- */
+/** The version a failed save already appended for the same judge, which is not appended again. */
+function appendedVersionOf({
+  writer,
+  appended,
+}: Pick<SaveEditInput, "writer" | "appended">): SaveEditInput["appended"] {
+  // Read before isJudgeChanged: once the evaluator refetches, the appended judge is the saved one.
+  return appended && isSameJudge(writer.write, appended.write) ? appended : undefined;
+}
+
+/** Whether the server would take the new judge: asked before the query it reads is saved. */
+async function isJudgeAccepted({
+  writer,
+  evaluatorId,
+  appended,
+}: Pick<SaveEditInput, "writer" | "appended"> & { evaluatorId: string }): Promise<boolean> {
+  if (appendedVersionOf({ writer, appended })) return true;
+  if (!writer.isJudgeChanged || !writer.savedWrite) return true;
+  try {
+    await writer.api.checkEvaluator.mutateAsync(versionWriteOf({ writer, evaluatorId }));
+    return true;
+  } catch (error) {
+    writer.onFailed(error, "Couldn't save the evaluator");
+    return false;
+  }
+}
+
+/** Appends the evaluator version an edit of How to judge makes; null when nothing was written. */
 async function appendVersion({
   writer,
   evaluatorId,
@@ -1087,8 +1113,8 @@ async function appendVersion({
   failedTitle: string | undefined;
 }): Promise<{ ok: boolean; version: number | null }> {
   const { write, savedWrite } = writer;
-  // Read before isJudgeChanged: once the evaluator refetches, the appended judge is the saved one.
-  if (appended && isSameJudge(write, appended.write)) return { ok: true, ...appended };
+  const kept = appendedVersionOf({ writer, appended });
+  if (kept) return { ok: true, ...kept };
   if (!writer.isJudgeChanged || !savedWrite) return { ok: true, version: null };
   const message = version?.message.trim();
   const newVersion = await writeVersion({ writer, evaluatorId, message, failedTitle });
@@ -1184,7 +1210,9 @@ async function writeKeptEvaluator(
   const stopped = { ok: false, version: null };
   const liftsCap = hasCapToLift({ writer, saved });
   const updateMonitor = () => updateSavedMonitor({ ...input, keepsSavedCap: liftsCap });
-  if (!isHeldByLabel && !(await updateMonitor())) return stopped;
+  if (!isHeldByLabel && !((await isJudgeAccepted(input)) && (await updateMonitor()))) {
+    return stopped;
+  }
   const failedTitle = isHeldByLabel
     ? undefined
     : "The evaluation was saved, but the judge was not saved. Save again to finish.";

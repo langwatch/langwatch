@@ -111,6 +111,25 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
     });
   });
 
+  describe("given a save that is only checked", () => {
+    /** @scenario "A save can be asked about before anything is written" */
+    it("refuses it as the save would be, and writes nothing either way", async () => {
+      const { app, asked } = appWithGuardrailsOn([SOURCE]);
+      await create(app, TEXT_RULES);
+      const saved = await stored(app);
+      const checked = { id: SOURCE, projectId, data: codeTaking("input", "output"), caller: ada };
+
+      await expect(app.checkUpdate(checked)).rejects.toMatchObject({
+        code: "evaluator_guardrails_stopped",
+        meta: { evaluatorId: SOURCE, guardrails: ["Block refunds"] },
+      });
+      asked.mockResolvedValue([]);
+      await expect(app.checkUpdate(checked)).resolves.toBeUndefined();
+
+      expect(await stored(app)).toEqual(saved);
+    });
+  });
+
   describe("given an older version that is code", () => {
     /** @scenario "A restore that stops a guardrail is refused" */
     it("refuses to restore it and adds no version", async () => {

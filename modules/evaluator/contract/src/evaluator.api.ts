@@ -250,6 +250,8 @@ export interface EvaluatorApi {
   createWithDefaults(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** Updates an evaluator, refusing a code evaluator that carries no program. */
   update(input: EvaluatorUpdateInput): Promise<Evaluator>;
+  /** Refuses what `update` would refuse, and writes nothing: a save asks before its first write. */
+  checkUpdate(input: EvaluatorUpdateInput): Promise<void>;
   /**
    * Pins a workflow evaluator to the version its workflow publishes now (`workflowVersionId`
    * names it), as a new evaluator version; a later publish leaves it there (ADR-269). Refused

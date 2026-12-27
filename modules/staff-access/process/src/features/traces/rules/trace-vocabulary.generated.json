@@ -5961,6 +5961,7 @@
     "evaluations.warmupLambda",
     "evaluators.assignLabel",
     "evaluators.cascadeArchive",
+    "evaluators.checkUpdate",
     "evaluators.copy",
     "evaluators.create",
     "evaluators.delete",

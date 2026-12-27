@@ -393,6 +393,12 @@ Feature: The evaluator editor
     Then only the version is written
 
   @integration
+  Scenario: A judge the server would refuse leaves the query as it was
+    Given a guardrail could not run the changed judge
+    When the member saves a changed query and the changed judge
+    Then the save is refused before the query is saved, and the page keeps both changes
+
+  @integration
   Scenario: Leaving with a label left to move asks first
     Given the version is written and moving the label fails
     Then leaving the page asks first, until the label is moved

@@ -79,6 +79,7 @@ describe("the evaluator tRPC declaration", () => {
         ["getCreationAllowance", "query", "evaluations:create"],
         ["create", "mutation", "evaluations:create"],
         ["update", "mutation", "evaluations:update"],
+        ["checkUpdate", "mutation", "evaluations:update"],
         ["useWorkflowVersion", "mutation", "evaluations:update"],
         ["followLatestWorkflowVersion", "mutation", "evaluations:update"],
         ["getRelatedEntities", "query", "evaluations:view"],

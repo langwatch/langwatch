@@ -160,7 +160,7 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     const config = judgeConfig("openai/gpt-6-luna");
     const plain = { kind: "llm_judge", resultType: "pass_fail" } as const;
     const failing = { ...plain, failOn: ["true"] };
-    const copy = { id, projectId, name: "Copy", type: "evaluator", config };
+    const copy = { id, projectId, name: "Copy", type: "evaluator", config } as const;
     await repository.create({ ...copy, engine: plain, author });
 
     await repository.updateNameAndConfig({ ...copy, engine: failing });
@@ -184,7 +184,7 @@ describe.skipIf(!databaseUrl)("Feature: The engine an evaluator judges with", ()
     const plain = { kind: "llm_judge", resultType: "pass_fail" } as const;
     const failsOnTrue = { ...plain, failOn: ["true"] };
     const failsOnFalse = { ...plain, failOn: ["false"] };
-    const copy = { id, projectId, name: "Concurrent", type: "evaluator", config };
+    const copy = { id, projectId, name: "Concurrent", type: "evaluator", config } as const;
     await repository.create({ ...copy, engine: plain, author });
     const push = (engine: typeof failsOnTrue) =>
       repository.updateNameAndConfig({ ...copy, engine });
