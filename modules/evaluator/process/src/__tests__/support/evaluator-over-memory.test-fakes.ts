@@ -9,6 +9,7 @@ import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privac
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -51,11 +52,6 @@ export function evaluatorOverMemory({
   return EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: MemoryEvaluatorRepository.create() },
-      channels: {
-        corrections: { getById: unreachable("a correction") },
-        monitors: { list: async () => [] },
-        guardrails: { listGuardrails: async () => [] },
-      },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,
@@ -124,6 +120,14 @@ export function evaluatorOverMemory({
             pausedUntil: null,
           }),
         }),
+      },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
+        }),
+        monitors: { list: async () => [], findRunningByEvaluator: async () => [] },
+        corrections: { getById: unreachable("a correction") },
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas },
       resources: new ResourceScope(),

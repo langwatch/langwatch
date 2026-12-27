@@ -193,12 +193,12 @@ const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
  * person: a long list stops being copy and becomes a dump, and a single
  * oversized entry would push the rest off the screen.
  */
-const strList = (error: HandledErrorShape, key: string): string[] => {
+const strList = (error: HandledErrorShape, key: string, maxLength = 64): string[] => {
   const value = error.meta[key];
   if (!Array.isArray(value)) return [];
   return value
     .filter((entry): entry is string => typeof entry === "string")
-    .filter((entry) => entry.length > 0 && entry.length <= 64)
+    .filter((entry) => entry.length > 0 && entry.length <= maxLength)
     .slice(0, 10);
 };
 
@@ -1483,6 +1483,16 @@ const presentations = {
     describe: (error) => {
       const labels = strList(error, "labels").join(", ") || "a label";
       return `A deploy label (${labels}) points at this evaluator, so deleting it needs the deploy permission. Remove the labels first, or ask someone who can deploy evaluators.`;
+    },
+  },
+  evaluator_guardrails_stopped: {
+    title: "A guardrail needs this evaluator as it is",
+    describe: (error) => {
+      const names = strList(error, "guardrails", 128);
+      let which = `These guardrails run: ${names.join(", ")}. Each runs`;
+      if (names.length === 0) which = "A guardrail runs";
+      if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      return `${which} the latest version of this evaluator and could not run it after this change. In the gateway, choose a label on the current version for it, or remove it, then save again.`;
     },
   },
   evaluator_label_invalid: {

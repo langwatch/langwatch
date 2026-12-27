@@ -60662,6 +60662,13 @@
                           },
                           "resultsGone": {
                             "type": "boolean"
+                          },
+                          "item": {
+                            "type": "string",
+                            "enum": [
+                              "trace",
+                              "conversation"
+                            ]
                           }
                         },
                         "required": [

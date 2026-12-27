@@ -4,7 +4,59 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { templatesCost, templatesTitle } from "../monitor-spending-card.rules.ts";
+import {
+  changeWords,
+  dailyLimitSentence,
+  estimateSentence,
+  templatesCost,
+  templatesTitle,
+} from "../monitor-spending-card.rules.ts";
+
+describe("changeWords", () => {
+  /** @scenario "One card names every change one update makes" */
+  it("joins every change in one phrase", () => {
+    expect(
+      changeWords([
+        { kind: "daily_cap", fromUsd: 0.5, toUsd: 2.25 },
+        { kind: "sample", of: "conversations", from: 0.125, to: 1 },
+        {
+          kind: "judge",
+          from: { model: "", embeddingsModel: "", textLimit: 2048 },
+          to: { model: "openai/gpt-5.5", embeddingsModel: "", textLimit: 2048 },
+        },
+      ]),
+    ).toBe(
+      "raise the daily limit from $0.50 to $2.25, raise the share of conversations checked from " +
+        "12.5% to 100% and change the judge model from the default model to openai/gpt-5.5",
+    );
+  });
+});
+
+describe("the amounts a card names", () => {
+  it("writes whole dollars plainly and less than a cent in full", () => {
+    expect(dailyLimitSentence(5)).toBe("It stops at $5 a day.");
+    expect(dailyLimitSentence(0.005)).toBe("It stops at $0.005 a day.");
+  });
+
+  it("never reads two daily limits that differ the same", () => {
+    expect(dailyLimitSentence(0.014)).toBe("It stops at $0.014 a day.");
+    expect(dailyLimitSentence(0.0149)).toBe("It stops at $0.0149 a day.");
+  });
+
+  /** @scenario "The card shows no price when none is known" */
+  it("says nothing of a price that is not known", () => {
+    expect(estimateSentence(null)).toEqual({});
+  });
+
+  it("does not round a small price to nothing", () => {
+    expect(estimateSentence({ costPerDayUsd: 0.0004, isAtLeast: false })).toEqual({
+      estimate: "Under $0.01 a day.",
+    });
+    expect(estimateSentence({ costPerDayUsd: 0, isAtLeast: false })).toEqual({
+      estimate: "About $0 a day.",
+    });
+  });
+});
 
 describe("templatesTitle", () => {
   it("names up to three templates", () => {
@@ -49,10 +101,10 @@ describe("templatesCost", () => {
   /** @scenario "One template is named in the singular" */
   it("speaks of one template or of all of them together", () => {
     expect(templatesCost({ count: 1, dailyCapUsd: 1 })).toEqual({
-      cost: "It stops at USD 1 a day.",
+      cost: "It stops at $1 a day.",
     });
     expect(templatesCost({ count: 2, dailyCapUsd: 2 })).toEqual({
-      cost: "Together they stop at USD 2 a day.",
+      cost: "Together they stop at $2 a day.",
     });
   });
 

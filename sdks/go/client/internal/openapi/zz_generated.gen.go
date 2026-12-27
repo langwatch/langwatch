@@ -31065,6 +31065,24 @@ func (e PatchApiMonitorsById200JSONResponseBodyMatchPlan0Version) Valid() bool {
 	}
 }
 
+// Defines values for GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem.
+const (
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItemConversation GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem = "conversation"
+	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItemTrace        GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem = "trace"
+)
+
+// Valid indicates whether the value is a known member of the GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem enum.
+func (e GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem) Valid() bool {
+	switch e {
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItemConversation:
+		return true
+	case GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItemTrace:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus.
 const (
 	GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatusCapped  GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus = "capped"
@@ -42290,13 +42308,13 @@ func (e PostApiScenarioEventsJSONBody2Messages2Parts7Type) Valid() bool {
 
 // Defines values for PostApiScenarioEventsJSONBody2Messages2Parts8Type.
 const (
-	PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
+	Image PostApiScenarioEventsJSONBody2Messages2Parts8Type = "image"
 )
 
 // Valid indicates whether the value is a known member of the PostApiScenarioEventsJSONBody2Messages2Parts8Type enum.
 func (e PostApiScenarioEventsJSONBody2Messages2Parts8Type) Valid() bool {
 	switch e {
-	case PostApiScenarioEventsJSONBody2Messages2Parts8TypeImage:
+	case Image:
 		return true
 	default:
 		return false
@@ -68011,6 +68029,9 @@ type GetApiMonitorsByMonitorIdBatchesParams struct {
 	// Limit How many batches, newest first, 1 to 200.
 	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
 }
+
+// GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem defines parameters for GetApiMonitorsByMonitorIdBatches.
+type GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem string
 
 // GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus defines parameters for GetApiMonitorsByMonitorIdBatches.
 type GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesStatus string
@@ -218996,6 +219017,7 @@ type GetApiMonitorsByMonitorIdBatchesResponse struct {
 			Error       *string                                                          `json:"error"`
 			Failed      int                                                              `json:"failed"`
 			FinishedAt  *int64                                                           `json:"finishedAt"`
+			Item        *GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem  `json:"item,omitempty"`
 			Judged      int                                                              `json:"judged"`
 			Matched     int                                                              `json:"matched"`
 			PeriodEnd   int64                                                            `json:"periodEnd"`
@@ -261697,6 +261719,7 @@ func ParseGetApiMonitorsByMonitorIdBatchesResponse(rsp *http.Response) (*GetApiM
 				Error       *string                                                          `json:"error"`
 				Failed      int                                                              `json:"failed"`
 				FinishedAt  *int64                                                           `json:"finishedAt"`
+				Item        *GetApiMonitorsByMonitorIdBatches200JSONResponseBodyBatchesItem  `json:"item,omitempty"`
 				Judged      int                                                              `json:"judged"`
 				Matched     int                                                              `json:"matched"`
 				PeriodEnd   int64                                                            `json:"periodEnd"`

@@ -90,11 +90,35 @@ export type DraftField =
   | "evaluatorLabel"
   | `judge.${keyof JudgeDraft}`;
 
-/** Which edit changed what: `revision` goes up by one with each edit that changed a field. */
-export type DraftRevision = Readonly<{
-  revision: number;
-  changedAt: Readonly<Partial<Record<DraftField, number>>>;
+/** The query's words when Langy wrote over it, which its light and Undo are drawn from. */
+export type WordsBefore = Readonly<{
+  /** The statement as a save would have sent it. */
+  sent: string;
+  parts: QueryParts;
+  /** Whether the parts were read from that very statement, not from one before it. */
+  isRead: boolean;
+  isBeyondWords: boolean;
 }>;
+
+/** One field Langy wrote: the revision it wrote it at, and the draft Undo takes it back from. */
+export type LangyChange = Readonly<{
+  at: number;
+  from: Readonly<{
+    what: WhatDraft;
+    /** Absent for a query tested on an evaluator's page. */
+    form?: FormDraft | undefined;
+    changedAt: DraftRevision["changedAt"];
+  }>;
+  words?: WordsBefore | undefined;
+}>;
+
+/** Which edit changed what: `revision` goes up by one with each edit that changed a field. */
+export interface DraftRevision {
+  readonly revision: number;
+  readonly changedAt: Readonly<Partial<Record<DraftField, number>>>;
+  /** What Langy wrote and nobody kept or undid; read it through `langyChangesOf`. */
+  readonly langy?: Readonly<Partial<Record<DraftField, LangyChange>>>;
+}
 
 /** A draft of a query alone, as the evaluator page tests one. */
 export type QueryDraft = DraftRevision & Readonly<{ what: WhatDraft }>;

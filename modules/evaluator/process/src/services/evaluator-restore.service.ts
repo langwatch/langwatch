@@ -15,10 +15,13 @@ import type {
   EvaluatorVersionRecord,
 } from "../repositories/evaluator.repository.ts";
 import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
+import type { EvaluatorGuardrailCheckService } from "./evaluator-guardrail-check.service.ts";
 
 type Dependencies = {
   repository: EvaluatorRepository;
   workflows: Pick<WorkflowApi, "assertInProject">;
+  /** Refuses a restore that would stop a gateway guardrail. */
+  guardrails: Pick<EvaluatorGuardrailCheckService, "assertKeepsRunning">;
 };
 
 /** Writes a whole older version back as the latest one (evaluator-versioning.feature). */
@@ -42,21 +45,11 @@ export class EvaluatorRestoreService {
     input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorVersionRestore> {
     const { projectId, evaluatorId, version } = input;
-    const existing = await this.#deps.repository.findById({ id: evaluatorId, projectId });
-    if (!existing) throw new EvaluatorNotFoundError(evaluatorId);
-    const old = await this.#deps.repository.findVersion({ projectId, evaluatorId, version });
-    if (!old) throw new EvaluatorVersionNotFoundError({ evaluatorId, version });
-    await this.#assertRestorable({ existing, old });
-
+    const old = await this.#restorableVersion(input);
     const written = await this.#deps.repository.update({
       id: evaluatorId,
       projectId,
-      data: {
-        name: old.name,
-        type: old.type,
-        config: evaluatorConfigSchema.parse(old.config),
-        workflowId: old.workflowId,
-      },
+      data: restoredDataOf(old),
       engine: old.engine,
       workflowVersionId: old.workflowVersionId,
       commitMessage: input.commitMessage ?? `Restored version ${version}`,
@@ -72,8 +65,31 @@ export class EvaluatorRestoreService {
     return { saved: false, version: latest.get(evaluatorId) ?? version };
   }
 
+  /** Refuses a restore as {@link restoreVersion} does, and writes nothing. */
+  async assertRestorable(input: RestoreEvaluatorVersionInput): Promise<void> {
+    await this.#restorableVersion(input);
+  }
+
+  async #restorableVersion({
+    projectId,
+    evaluatorId,
+    version,
+  }: RestoreEvaluatorVersionInput): Promise<EvaluatorVersionRecord> {
+    const existing = await this.#deps.repository.findById({ id: evaluatorId, projectId });
+    if (!existing) throw new EvaluatorNotFoundError(evaluatorId);
+    const old = await this.#deps.repository.findVersion({ projectId, evaluatorId, version });
+    if (!old) throw new EvaluatorVersionNotFoundError({ evaluatorId, version });
+    await this.#assertStillRuns({ existing, old });
+    const { engine, workflowVersionId } = old;
+    await this.#deps.guardrails.assertKeepsRunning({
+      before: existing,
+      after: { ...existing, ...restoredDataOf(old), engine, workflowVersionId },
+    });
+    return old;
+  }
+
   /** Refuses a check that no longer runs, and a workflow that is archived or gone. */
-  async #assertRestorable(input: {
+  async #assertStillRuns(input: {
     existing: Evaluator;
     old: EvaluatorVersionRecord;
   }): Promise<void> {
@@ -87,4 +103,8 @@ export class EvaluatorRestoreService {
     const { projectId } = existing;
     await this.#deps.workflows.assertInProject({ workflowId: old.workflowId, projectId });
   }
+}
+
+function restoredDataOf({ name, type, config, workflowId }: EvaluatorVersionRecord) {
+  return { name, type, config: evaluatorConfigSchema.parse(config), workflowId };
 }

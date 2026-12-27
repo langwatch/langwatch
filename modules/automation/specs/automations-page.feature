@@ -238,6 +238,25 @@ Feature: The Automations page lists every trigger as one statement
       Then the sample rate stays and the old dataset's column mapping goes
 
     @integration
+    Scenario: Editing an automation keeps its severity
+      Given an automation with severity critical
+      When the member saves after changing only its name
+      Then the upsert carries the stored severity
+
+    @integration
+    Scenario: The old editor saves a query automation without touching its query
+      Given a label or annotation queue automation on a query and no filter
+      When the member saves after changing only its name
+      Then the save goes through, with no filter and no query field
+
+    @integration
+    Scenario: The old editor says that conditions replace a query
+      Given a label or annotation queue automation on a query and no filter
+      When the member opens what it watches in the old editor
+      Then it shows the query and says that adding conditions replaces it
+      And for a label it says to leave the conditions empty, as a label needs a query
+
+    @integration
     Scenario: Editing an automation keeps its message templates
       Given an automation with a custom email subject
       When the member saves after changing only its name
