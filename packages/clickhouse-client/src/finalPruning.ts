@@ -1,7 +1,6 @@
 /**
- * From 26.3 a FINAL read limited by time opens every partition unless the statement, the profile or
- * the server says otherwise. Our image says so; a server of the operator's own may not. Older
- * servers refuse the setting's name, so the server is asked first.
+ * From 26.3 a FINAL read limited by time opens every partition by default. Our image turns that
+ * off; another server may not, and an older one refuses the setting's name, so it is asked first.
  * Spec: specs/clickhouse/id-index-reads.feature
  */
 
