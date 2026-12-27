@@ -147,3 +147,43 @@ Feature: An organization can be kept on one hosted model, or off all of them
       When a guardrail check on a hosted model runs
       Then its result is an error naming instant_eval_hosted_disabled, with no verdict
       And whether traffic passes follows the guardrail's own rule for a check that could not run
+
+  Rule: The switches never stop personal data from being masked
+
+    Background:
+      Given an organization with hosted models off, on the hosted classifier only, or both
+
+    @integration
+    Scenario: Strict keeps masking spans and logs with the detector it uses by default
+      Given its PII level is Strict and it is not on LangWatch's own PII model
+      When a span and a log with a name, an email address and a card number arrive
+      Then all three are masked in what is stored
+      And the default detector was sent the text and the PII model was not
+
+    @integration
+    Scenario: Strict keeps masking spans and logs with LangWatch's own PII model
+      Given its PII level is Strict and it is on LangWatch's own PII model
+      When a span and a log with a name, an email address and a card number arrive
+      Then all three are masked in what is stored
+      And the PII model was sent the text and the default detector was not
+
+    @integration
+    Scenario: Strict turned on for the first time under a switch masks what arrives next
+      Given its PII level was never set, so names are stored and email addresses are masked
+      When Strict is turned on
+      Then the name is masked too in the next span and the next log
+
+    @integration
+    Scenario: A PII evaluator and a PII guardrail still find personal data
+      Given it is on LangWatch's own PII model
+      When a PII evaluator and a PII guardrail check a text with a name
+      Then the evaluator does not pass and the guardrail blocks the call
+      And the guardrail allows a text without personal data
+
+    @integration
+    Scenario: The rules on who pays change nothing about masking under a switch
+      Given it accepted the PII model's price, and has neither credits nor a bill to charge
+      And the flags that ask who pays for PII checks, Strict and model calls are on
+      When a span and a log with a name, an email address and a card number arrive
+      Then all three are masked in what is stored, by the default detector
+      And a PII evaluator answers as it does for the same organization without a switch
