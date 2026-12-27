@@ -193,6 +193,16 @@ describe("given an organization where no admin has accepted the price", () => {
     await waitFor(() => expect(reads.run).toHaveBeenCalledExactlyOnceWith({}));
   });
 
+  /** @scenario "An admin accepts the price for the organization where a check is switched on" */
+  it("names the maximum in euros to an organization that pays in euros", async () => {
+    reads.detected = { data: { currency: "EUR" } };
+    await turnOn({ isAdmin: true });
+
+    expect(await screen.findByTestId("pii-price-dialog")).toHaveTextContent(
+      `${EUROS} From now on your organization pays for its PII checks: online evaluations, gateway guardrails and API calls. Checks pause for the month at about €85.`,
+    );
+  });
+
   /** @scenario "The page shows an accepted price before it reads the terms again" */
   it("holds the terms as accepted without waiting for them to be read again", async () => {
     const user = await turnOn({ isAdmin: true });

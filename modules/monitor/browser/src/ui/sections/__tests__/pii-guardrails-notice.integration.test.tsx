@@ -16,12 +16,18 @@ const state = vi.hoisted(() => ({
     usedNanoUsd: 0 as number | null,
     pausedUntil: null as number | null,
   },
+  currency: { data: { currency: "USD" } } as { data?: { currency: string }; isLoading?: boolean },
 }));
 
 vi.mock("../../../behavior/monitor-api.ts", () => ({
   monitorApi: {
     monitors: {
       getPiiCheckTerms: { useQuery: () => ({ data: state.terms, isError: false }) },
+    },
+    plan: { getActivePlan: { useQuery: () => ({}) } },
+    currency: {
+      billedCurrency: { useQuery: () => ({}) },
+      detectCurrency: { useQuery: () => state.currency },
     },
   },
 }));
@@ -38,6 +44,7 @@ const CHARGED = {
 
 beforeEach(() => {
   state.terms = { ...CHARGED };
+  state.currency = { data: { currency: "USD" } };
 });
 
 describe("given guardrails that detect PII", () => {
@@ -62,6 +69,37 @@ describe("given guardrails that detect PII", () => {
 
     expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
       `Your organization ${says} for PII checks. They start again on 1 January. Until then guardrails that detect PII check nothing and let everything through, also those that fail closed.`,
+    );
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  it.each([
+    {
+      reader: "that pays in euros",
+      currency: { data: { currency: "EUR" } },
+      says: "used €85.34 of its €85 monthly maximum",
+    },
+    {
+      reader: "whose currency is still read",
+      currency: { isLoading: true },
+      says: "reached its monthly maximum",
+    },
+    {
+      reader: "whose currency cannot be read",
+      currency: {},
+      says: "reached its monthly maximum",
+    },
+  ])("tells an organization $reader that it $says", ({ currency, says }) => {
+    state.currency = currency;
+    state.terms = {
+      ...CHARGED,
+      usedNanoUsd: 100_400_000_000,
+      pausedUntil: Date.UTC(2027, 0, 1, 12),
+    };
+    show();
+
+    expect(screen.getByTestId("pii-guardrails-notice")).toHaveTextContent(
+      `Your organization ${says} for PII checks. They start again on 1 January.`,
     );
   });
 

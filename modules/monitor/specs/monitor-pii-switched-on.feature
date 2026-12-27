@@ -218,6 +218,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization where no admin has accepted the price of PII checks
     When an organization admin switches PII detection on, or saves it switched on, and says yes to the price
     Then the dialog said that from now on the organization pays for its PII checks: online evaluations, gateway guardrails and API calls, and that checks pause for the month at about its monthly maximum
+    And that maximum is in the currency of the price, so a euro organization reads "Checks pause for the month at about €85." where the maximum is $100
     And the price is accepted for the whole organization first, and then the check is switched on
     And no other check in the organization asks an admin again
 
@@ -241,6 +242,7 @@ Feature: PII detection runs only once someone switches it on with its price know
     Given an organization that reached its monthly maximum for PII checks
     When a member opens the list or the page of PII detection that is on
     Then the list says "Monthly maximum reached" and the page says how much of the maximum is used and on which day checks start again
+    And both amounts are in the currency the organization pays in, and while that is not known the page names no amount
     And an evaluation's page says traces until then are not checked
     And a guardrail's page says it lets everything through until then
 
