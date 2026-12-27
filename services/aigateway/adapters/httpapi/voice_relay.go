@@ -283,15 +283,32 @@ func openAIRealtimeSocketHandler(deps RouterDeps) http.HandlerFunc {
 			socket.refuse(err)
 			return
 		}
-		subprotocols := answeredSubprotocols(r)
+		cred, subprotocols := ticket.Session.Credential, answeredSubprotocols(r)
+		vendorModel := domain.RealtimeWireModel(cred, gjson.GetBytes(ticket.Body, "session.model").String())
+		header := http.Header{}
+		header.Set(domain.RealtimeAuth(cred))
 		socket.relay(voicesession.RelayCall{
 			Ticket:             ticket,
 			Path:               "/v1/realtime",
-			RawQuery:           url.Values{"model": {gjson.GetBytes(ticket.Body, "session.model").String()}}.Encode(),
-			Header:             bearerHeader(ticket.Session.Credential),
+			RawQuery:           url.Values{"model": {vendorModel}}.Encode(),
+			Header:             header,
 			Subprotocols:       subprotocols,
 			ClientSubprotocols: subprotocols,
+			Rewrite:            azureTranscriberRewrite(cred),
 		})
+	}
+}
+
+// azureTranscriberRewrite writes the deployment name of the transcription
+// model into the client's session.update. OpenAI takes the model's own name,
+// so its frames are not read.
+func azureTranscriberRewrite(cred domain.Credential) *voicesession.EventRewrite {
+	if cred.ProviderID != domain.ProviderAzure {
+		return nil
+	}
+	return &voicesession.EventRewrite{
+		EventType: "session.update",
+		Apply:     func(frame []byte) []byte { return domain.WithRealtimeWireTranscriber(cred, frame) },
 	}
 }
 

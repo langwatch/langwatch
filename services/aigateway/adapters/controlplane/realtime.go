@@ -64,13 +64,15 @@ func epochMillis(at time.Time) int64 {
 // speaks. Same field names, so the control plane validates it with the same
 // schema it validates a confirmation with and hands it straight on.
 type realtimeUsageWire struct {
-	InputTokens       int `json:"input_tokens"`
-	OutputTokens      int `json:"output_tokens"`
-	CacheReadTokens   int `json:"cache_read_input_tokens"`
-	InputAudioTokens  int `json:"input_audio_tokens"`
-	OutputAudioTokens int `json:"output_audio_tokens"`
-	AudioMS           int `json:"audio_ms"`
-	InputChars        int `json:"input_chars"`
+	InputTokens     int `json:"input_tokens"`
+	OutputTokens    int `json:"output_tokens"`
+	CacheReadTokens int `json:"cache_read_input_tokens"`
+	// CacheReadAudioTokens is the part of CacheReadTokens that was audio.
+	CacheReadAudioTokens int `json:"cache_read_audio_tokens"`
+	InputAudioTokens     int `json:"input_audio_tokens"`
+	OutputAudioTokens    int `json:"output_audio_tokens"`
+	AudioMS              int `json:"audio_ms"`
+	InputChars           int `json:"input_chars"`
 }
 
 // usageWire maps the gateway's usage onto the spend wire, with the cached
@@ -80,13 +82,14 @@ func usageWire(usage *domain.Usage) *realtimeUsageWire {
 		return nil
 	}
 	return &realtimeUsageWire{
-		InputTokens:       usage.BillableInputTokens(),
-		OutputTokens:      usage.CompletionTokens,
-		CacheReadTokens:   usage.CacheReadTokens,
-		InputAudioTokens:  usage.InputAudioTokens,
-		OutputAudioTokens: usage.OutputAudioTokens,
-		AudioMS:           int(math.Round(usage.AudioSeconds * 1000)),
-		InputChars:        usage.InputChars,
+		InputTokens:          usage.BillableInputTokens(),
+		OutputTokens:         usage.CompletionTokens,
+		CacheReadTokens:      usage.CacheReadTokens,
+		CacheReadAudioTokens: usage.CacheReadAudioTokens,
+		InputAudioTokens:     usage.InputAudioTokens,
+		OutputAudioTokens:    usage.OutputAudioTokens,
+		AudioMS:              int(math.Round(usage.AudioSeconds * 1000)),
+		InputChars:           usage.InputChars,
 	}
 }
 

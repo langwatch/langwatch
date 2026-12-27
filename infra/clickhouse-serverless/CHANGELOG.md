@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.6.0...clickhouse-serverless-image@v0.7.0) (2026-12-27)
+
+
+### Features
+
+* **clickhouse-serverless:** keep SQL access entities and named collections in Keeper behind a flag ([#10702](https://github.com/langwatch/langwatch/issues/10702)) ([b3942a5](https://github.com/langwatch/langwatch/commit/b3942a5d6099e3a99932d1859dd916fac2a72546))
+
+
+### Bug Fixes
+
+* **clickhouse:** hold a write for at most 200 ms by default ([#11337](https://github.com/langwatch/langwatch/issues/11337)) ([cfc0361](https://github.com/langwatch/langwatch/commit/cfc03615ac248e5608f7f9e59b3a526d00f24153))
+* **clickhouse:** write new data to the hot disk first when cold storage is on ([#11313](https://github.com/langwatch/langwatch/issues/11313)) ([2a689c3](https://github.com/langwatch/langwatch/commit/2a689c3249c8b9d926ab32b229823b07a1fbeb17))
+* **security:** sprint fixes for 100 advisories (litellm, tar, mysql2, pydantic, go-jose) ([#10725](https://github.com/langwatch/langwatch/issues/10725)) ([c390bbf](https://github.com/langwatch/langwatch/commit/c390bbf2961d82f6077b97bd0ca3f16d84c2760b))
+
 ## [0.6.0](https://github.com/langwatch/langwatch/compare/clickhouse-serverless-image@v0.5.1...clickhouse-serverless-image@v0.6.0) (2026-12-07)
 
 
