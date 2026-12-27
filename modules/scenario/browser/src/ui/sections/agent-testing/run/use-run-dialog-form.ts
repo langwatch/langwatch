@@ -152,6 +152,7 @@ function useParameterFieldsState(remembered: ReturnType<typeof rememberedParamet
   const fillParameterLineWithDefaults = (line: string) => {
     setHeldParameterLine(line);
     setDefaultsLine(line);
+    setParameterLineTyped(false);
   };
   // Null while the line is what the block holds: the rows are read off the
   // line until something is typed into one of them.
@@ -549,7 +550,11 @@ function useRunDialogParameters({
     parameterDefinitions,
   });
 
-  const rowActions = useParameterRowActions({ fields, rows: parameterRows });
+  const rowActions = useParameterRowActions({
+    fields,
+    rows: parameterRows,
+    shownLine: parameterLine,
+  });
 
   const secrets = useSecretParameterFields({
     fields: shownFields,
@@ -635,9 +640,12 @@ function useParameterBlockToggle({
 function useParameterRowActions({
   fields,
   rows,
+  shownLine,
 }: {
   fields: RunDialogFields;
   rows: ParameterRow[];
+  /** The line as shown, to tell rows that were edited from rows only looked at. */
+  shownLine: string;
 }) {
   const { setParameterLine, setParameterRows, setRowsRequested } = fields;
   const { setParameterError, setParameterLineTyped } = fields;
@@ -660,11 +668,16 @@ function useParameterRowActions({
         setRowsRequested(true);
         return;
       }
-      setParameterLine(lineFromRows(rows));
+      // Edited rows fold back as a typed line; rows only looked at leave the line as it was.
+      const line = lineFromRows(rows);
+      if (line !== shownLine) {
+        setParameterLine(line);
+        setParameterLineTyped(true);
+      }
       setParameterRows(null);
       setRowsRequested(false);
     },
-    [rows, setParameterLine, setParameterRows, setRowsRequested],
+    [rows, shownLine, setParameterLine, setParameterLineTyped, setParameterRows, setRowsRequested],
   );
 
   const updateParameterRow = useCallback(

@@ -51,19 +51,19 @@ export function formatStoredParameterLine(values: RunParameterValues): string {
 
 /**
  * The line a set of declared parameters starts on: every default, in order. An object or list
- * default is left out: the line is text, and the run takes the scenario's own on the server.
+ * default, or one holding a comma, is left out: the line could not carry it whole, and the run
+ * takes the declared default on the server.
  */
 export function formatParameterLine(definitions: readonly ScenarioParameterDefinition[]): string {
   return definitions
     .filter((definition) => definition.secret !== true)
     .filter(({ defaultValue }) => defaultValue === undefined || !isJsonParameterValue(defaultValue))
-    .map(
-      (definition) =>
-        `${definition.name}=${displayTypedValue({
-          value: definition.defaultValue,
-          type: definition.type,
-        })}`,
-    )
+    .map((definition) => ({
+      name: definition.name,
+      text: displayTypedValue({ value: definition.defaultValue, type: definition.type }),
+    }))
+    .filter(({ text }) => !text.includes(","))
+    .map(({ name, text }) => `${name}=${text}`)
     .join(", ");
 }
 

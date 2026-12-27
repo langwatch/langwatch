@@ -1620,6 +1620,29 @@ describe("<RunDialog/>", () => {
       expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("world=calm");
     });
 
+    /** @scenario "Switching agents swaps the defaults the dialog filled in" */
+    it("follows the defaults again after the block is removed and added back", async () => {
+      const { user, line } = await openOnWorldAgent();
+      await user.clear(line);
+      await user.type(line, "world=stormy");
+      await user.click(screen.getByRole("button", { name: "Remove the parameter overrides" }));
+      await user.click(screen.getByTestId("customize-chip-params"));
+
+      await user.click(screen.getByTestId(`run-dialog-agent-${TONE_AGENT.id}`));
+
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("tone=formal");
+    });
+
+    /** @scenario "Switching agents never changes a typed line" */
+    it("keeps a row removed before folding back to the line", async () => {
+      const { user } = await openOnWorldAgent();
+      await user.click(screen.getByTestId("run-dialog-secret-parameters"));
+      await user.click(screen.getByTestId("run-dialog-parameter-remove-0"));
+      await user.click(screen.getByTestId("run-dialog-secret-parameters"));
+
+      expect(screen.getByTestId("run-dialog-parameter-line")).toHaveValue("");
+    });
+
     /** @scenario "Switching agents never changes a typed line" */
     it("keeps a typed line as it was typed", async () => {
       const { user, line } = await openOnWorldAgent();

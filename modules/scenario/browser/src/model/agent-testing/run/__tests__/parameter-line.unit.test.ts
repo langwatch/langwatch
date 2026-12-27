@@ -3,7 +3,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { lineWithMissingDefaults } from "../parameter-line.ts";
+import { formatParameterLine, lineWithMissingDefaults } from "../parameter-line.ts";
 
 describe("lineWithMissingDefaults()", () => {
   describe("when the line lacks a declared name", () => {
@@ -42,6 +42,19 @@ describe("lineWithMissingDefaults()", () => {
           ],
         }),
       ).toBe("city=Berlin");
+    });
+  });
+});
+
+describe("formatParameterLine()", () => {
+  describe("when a default holds a comma", () => {
+    it("leaves it to the run, since the line would cut it short", () => {
+      expect(
+        formatParameterLine([
+          { name: "city", defaultValue: "New York, NY" },
+          { name: "world", defaultValue: "calm" },
+        ]),
+      ).toBe("world=calm");
     });
   });
 });
