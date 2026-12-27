@@ -87,6 +87,30 @@ function compareFoldEvents<State, E extends Event>(
   return compareArrival(a, b);
 }
 
+/**
+ * Warns once per projection and process, then logs at debug: a width that is always wrong would
+ * warn per event, and the fallback metric's `recovered` count is the ongoing signal.
+ */
+function warnOfReadOutsideWindow({
+  projectionName,
+  context,
+}: {
+  projectionName: string;
+  context: ProjectionStoreContext;
+}): void {
+  const level = readWindowRecoveryWarned.has(projectionName) ? "debug" : "warn";
+  readWindowRecoveryWarned.add(projectionName);
+  logger[level](
+    {
+      projection: projectionName,
+      tenantId: String(context.tenantId),
+      aggregateId: context.aggregateId,
+      readWindow: context.readWindow,
+    },
+    "Fold state found outside the declared read window — the window missed a live aggregate; widen readWindow.widthMs if this recurs",
+  );
+}
+
 /** The context a state is stored with, naming what the fold cache answered when it was loaded. */
 function withFoldCacheRead(
   context: ProjectionStoreContext,
@@ -494,24 +518,7 @@ export class FoldProjectionExecutor {
       projectionName,
       unwindowed.state !== null ? "recovered" : "absent",
     );
-    if (unwindowed.state !== null) {
-      // A chronically-wrong width would otherwise warn per event; the metric's
-      // `recovered` counter is the ongoing signal, so warn once per projection
-      // per process and drop to debug after that.
-      const level = readWindowRecoveryWarned.has(projectionName)
-        ? ("debug" as const)
-        : ("warn" as const);
-      readWindowRecoveryWarned.add(projectionName);
-      logger[level](
-        {
-          projection: projectionName,
-          tenantId: String(context.tenantId),
-          aggregateId: context.aggregateId,
-          readWindow: context.readWindow,
-        },
-        "Fold state found outside the declared read window — the window missed a live aggregate; widen readWindow.widthMs if this recurs",
-      );
-    }
+    if (unwindowed.state !== null) warnOfReadOutsideWindow({ projectionName, context });
     // The wider read passes the cache by, so what the first one learned of it is carried on.
     return windowed.cacheRead === undefined
       ? unwindowed
