@@ -359,18 +359,18 @@ Feature: Authentication settings - every way in, in one place, with the guards v
   # Both last-way-in repositories decide inside a SERIALIZABLE transaction,
   # which refuses to commit the loser of a race, and both run that transaction
   # again when it lost (`serializable-retry.ts`), so the loser answers with the
-  # refusal the guard computed rather than a raw write conflict. Two
-  # transactions that lose to EACH OTHER restart together and lose together,
-  # though, until the four attempts are gone and the conflict reaches the
-  # person after all — seen in CI as four conflicts three milliseconds apart
-  # (#8200). A short wait drawn at random from a window that doubles each
-  # round pulls the pair apart. The race is not reproduced here; the waits are
+  # refusal the guard computed rather than a raw write conflict. A loser that
+  # runs again while the winner is still open loses again within milliseconds,
+  # until the attempts are gone and the conflict reaches the person after all
+  # (#8200). So it waits first, a random draw from a window that doubles each
+  # round, and six attempts give the winner a few hundred milliseconds to
+  # commit on a busy database. The race is not reproduced here; the waits are
   # pinned directly.
   @unit
   Scenario: A transaction that lost a race is run again after a short random wait
-    Given a serializable transaction that loses three races before it commits
+    Given a serializable transaction that loses five races before it commits
     When it is run with retries
-    Then it is run four times and its answer is returned
+    Then it is run six times and its answer is returned
     And before each retry it waits a random draw from a window that doubles each round
     And nothing waits after the last attempt
 
@@ -378,7 +378,7 @@ Feature: Authentication settings - every way in, in one place, with the guards v
   Scenario: A conflict that outlives the retry budget is thrown as it was
     Given a serializable transaction that loses every race
     When it is run with retries
-    Then it is run four times and the fourth conflict is thrown
+    Then it is run six times and the sixth conflict is thrown
 
   @unit
   Scenario: A failure that is not a lost race is thrown at once
