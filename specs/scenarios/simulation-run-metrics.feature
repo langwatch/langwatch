@@ -112,7 +112,14 @@ Feature: Simulation Run Cost and Latency Metrics
     Given a simulation trace whose metrics were computed 60 seconds after its last marked span
     When 10 minutes have passed since that span
     Then the summary is read once more and computeRunMetrics is dispatched again
-    And the second result is dated after the first, so it is the one shown
+    And the run shows the second result in place of the first, not the sum of both
+
+  @unit
+  Scenario: A repeated metrics pass is recorded on the run once
+    Given a metrics pass whose result is already on the run
+    When the same pass is delivered again
+    Then its event carries the same idempotency key
+    And the run is not written again
 
   @unit
   Scenario: A metrics sync queued before the filter existed still runs
