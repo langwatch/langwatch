@@ -51,6 +51,7 @@ const REVIEWED_MISTRAL_CHAT = [
 ];
 const REVIEWED_EMBEDDINGS = [
   "codestral-embed-2505",
+  "mistral-embed",
   "mistral-embed-2312",
   "voyage-3.5",
   "voyage-3.5-lite",

@@ -900,6 +900,26 @@
       "supportsImageOutput": false,
       "supportsAudioOutput": false
     },
+    "mistralai/mistral-embed": {
+      "id": "mistralai/mistral-embed",
+      "name": "Mistral: Mistral Embed",
+      "provider": "mistralai",
+      "pricing": {
+        "inputCostPerToken": 1e-7,
+        "outputCostPerToken": 0
+      },
+      "contextLength": 8192,
+      "maxCompletionTokens": null,
+      "supportedParameters": [],
+      "defaultParameters": null,
+      "modality": "text->embeddings",
+      "mode": "embedding",
+      "description": "Mistral's general text embedding model under the name its API documents; it serves the same model as mistral-embed-2312.",
+      "supportsImageInput": false,
+      "supportsAudioInput": false,
+      "supportsImageOutput": false,
+      "supportsAudioOutput": false
+    },
     "elevenlabs/eleven_v3": {
       "id": "elevenlabs/eleven_v3",
       "name": "eleven_v3",
