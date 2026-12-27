@@ -227,23 +227,23 @@ const onlineRunTallyQueryOf = (late: string): string => `
       tupleElement(Latest, 2) AS Status,
       tupleElement(Latest, 3) AS IsGuardrail,
       tupleElement(Latest, 4) AS Origin,
-      tupleElement(Latest, 5) AS Engine,
-      tupleElement(Latest, 6) AS EvaluatorId
+      tupleElement(Latest, 5) AS Engine
     FROM (
       SELECT
         TenantId,
         EvaluationId,
         argMax(
-          tuple(EvaluatorType, Status, IsGuardrail, Origin, Engine, EvaluatorId),
+          tuple(EvaluatorType, Status, IsGuardrail, Origin, Engine),
           UpdatedAt
         ) AS Latest
       FROM (
         SELECT
-          TenantId, EvaluationId, EvaluatorId, EvaluatorType, Status, IsGuardrail, UpdatedAt,
+          TenantId, EvaluationId, EvaluatorType, Status, IsGuardrail, UpdatedAt,
           ${late}
         FROM evaluation_runs
         WHERE TenantId = {tenantId:String}
           AND ScheduledAt >= {since:DateTime64(3)}
+          AND (Origin IS NOT NULL OR has({evaluatorIds:Array(String)}, EvaluatorId))
           AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
       )
       GROUP BY TenantId, EvaluationId
@@ -251,7 +251,6 @@ const onlineRunTallyQueryOf = (late: string): string => `
   )
   WHERE Status IN ('processed', 'error', 'skipped')
     AND ${ONLINE_ORIGINS}
-    AND (Origin IS NOT NULL OR has({evaluatorIds:Array(String)}, EvaluatorId))
   GROUP BY Engine, EvaluatorType
   ORDER BY Runs DESC, EvaluatorType
 `;

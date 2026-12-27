@@ -67,6 +67,18 @@ Feature: The online evaluation counts the usage report carries
     Then the online run is counted as failed
     And the run without an origin is not, because it cannot be told from a result an SDK reported
 
+  @unit
+  Scenario: The counts held in memory leave out a deleted evaluation's run without an origin
+    Given an online run and a run without an origin, both of an evaluation deleted since
+    When online runs are read without a database
+    Then only the online run is counted
+
+  @integration
+  Scenario: A deleted evaluation's run counts once its origin is known
+    Given a run of an evaluation deleted since, whose first row has no origin and whose last has one
+    When online evaluation runs of the last seven days are counted
+    Then the run is counted once, at its last result
+
   @integration
   Scenario: Online runs are counted while the store lacks the columns that name them
     Given a store whose list of columns cannot be read and which lacks the engine and the origin

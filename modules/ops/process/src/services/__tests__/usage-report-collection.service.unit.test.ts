@@ -3,6 +3,7 @@
  * off whole, hostname on its own, and domains arrive as counts.
  * Spec: specs/self-hosting/connected-services/usage-report.feature
  */
+import { HandledError } from "@langwatch/handled-error";
 import { USAGE_FIELDS } from "@langwatch/ops-contract";
 import { Temporal } from "@langwatch/time";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -33,9 +34,10 @@ const LICENSE: UsageReportCollectInput["license"] = {
 
 let state: UsageReportWorld;
 
-function collector(peers = state.peers()) {
+function collector(peers = state.peers(), opsHealth?: { read: () => Promise<never> }) {
   return UsageReportCollectionService.create({
     peers,
+    ...(opsHealth ? { opsHealth } : {}),
     deployment: () => ({
       version: "3.17.0",
       installMethod: "helm",
@@ -46,16 +48,18 @@ function collector(peers = state.peers()) {
   });
 }
 
-function report(overrides: Partial<UsageReportCollectInput> = {}, peers = state.peers()) {
-  return collector(peers).collect({
-    organizationIds: ["org-1"],
-    instanceId: INSTANCE_ID,
-    firstSeenAt: undefined,
-    connected: false,
-    license: LICENSE,
-    now: NOW,
-    ...overrides,
-  });
+const input = (overrides: Partial<UsageReportCollectInput> = {}): UsageReportCollectInput => ({
+  organizationIds: ["org-1"],
+  instanceId: INSTANCE_ID,
+  firstSeenAt: undefined,
+  connected: false,
+  license: LICENSE,
+  now: NOW,
+  ...overrides,
+});
+
+async function report(overrides: Partial<UsageReportCollectInput> = {}, peers = state.peers()) {
+  return (await collector(peers).collect(input(overrides))).payload;
 }
 
 /** One row per figure in each project; each gateway row lands on its project's own day. */
@@ -372,8 +376,8 @@ describe("given a process that composes ops health", () => {
     pipelines: {},
     migrations: {},
   };
-  const withOpsHealth = (switches: UsageReportCollectInput["switches"]) =>
-    UsageReportCollectionService.create({
+  const withOpsHealth = async (switches: UsageReportCollectInput["switches"]) => {
+    const { payload } = await UsageReportCollectionService.create({
       peers: state.peers(),
       deployment: () => ({
         version: "3.17.0",
@@ -392,6 +396,8 @@ describe("given a process that composes ops health", () => {
       now: NOW,
       switches,
     });
+    return payload;
+  };
 
   describe("when the report is taken with the optional category on", () => {
     /** @scenario "The report carries the install's ops health as counts" */
@@ -450,7 +456,7 @@ describe("given an install whose ClickHouse owners each ask per project", () => 
         }),
       });
 
-      const payload = await service.collect({
+      const { payload } = await service.collect({
         organizationIds: ["org-1", "org-2"],
         instanceId: INSTANCE_ID,
         firstSeenAt: undefined,
@@ -587,109 +593,112 @@ describe("given an install where one owner cannot answer its count", () => {
   const failing = () => Promise.reject(new TypeError("customer text"));
   const without = <K extends keyof UsageReportPeers>(owner: K): UsageReportPeers => {
     const peers = state.peers();
-    return { ...peers, [owner]: { ...peers[owner], countUsage: failing } };
+    const failed = { ...peers[owner], countUsage: failing, countUsageForMembers: failing };
+    return { ...peers, [owner]: failed };
   };
+  /** The figures each owner counts, and no other owner's. */
+  const OWN_FIGURES = [
+    ["organizations", ["teams", "users", "sso_provider", "first_member_at"]],
+    ["projects", ["first_project_at", "active_projects_28d"]],
+    ["users", ["user_email_domains"]],
+    ["auth", ["active_users_28d"]],
+    [
+      "datasets",
+      [
+        "datasets",
+        "datasets_7d",
+        "datasets_28d",
+        "datasetRecords",
+        "dataset_records_7d",
+        "dataset_records_28d",
+        "batchEvaluations",
+        "batch_evaluations_7d",
+        "batch_evaluations_28d",
+        "first_dataset_at",
+        "first_evaluation_at",
+      ],
+    ],
+    [
+      "annotations",
+      [
+        "annotations",
+        "annotations_7d",
+        "annotations_28d",
+        "annotationQueues",
+        "annotationQueueItems",
+        "annotationScores",
+        "first_annotation_at",
+      ],
+    ],
+    ["monitors", ["monitors", "monitors_7d", "monitors_28d", "first_monitor_at"]],
+    ["experiments", ["experiments", "experiments_7d", "experiments_28d", "first_experiment_at"]],
+    ["prompts", ["prompts", "prompts_7d", "prompts_28d", "first_prompt_at"]],
+    ["workflows", ["workflows", "workflows_7d", "workflows_28d", "first_workflow_at"]],
+    ["automations", ["triggers", "triggers_7d", "triggers_28d", "first_trigger_at"]],
+    ["github", ["pull_requests", "pull_requests_7d", "pull_requests_28d"]],
+    [
+      "langy",
+      [
+        "langy_turns",
+        "langy_turns_7d",
+        "langy_turns_28d",
+        "langy_users",
+        "langy_active_users_7d",
+        "langy_active_users_28d",
+        "first_langy_turn_at",
+      ],
+    ],
+    ["dashboards", ["customGraphs"]],
+    ["modelProviders", ["model_providers", "first_model_provider_at"]],
+    ["traces", ["totalTraces", "traces_7d", "traces_28d", "spans", "spans_7d", "spans_28d"]],
+    ["scenarios", ["totalScenarioEvents", "scenario_runs_7d", "scenario_runs_28d"]],
+    [
+      "instantEvals",
+      [
+        "instant_eval_runs",
+        "instant_eval_runs_7d",
+        "instant_eval_runs_28d",
+        "instant_eval_judgments",
+        "instant_eval_judgments_7d",
+        "instant_eval_judgments_28d",
+        "first_instant_eval_run_at",
+      ],
+    ],
+    [
+      "codingAgents",
+      [
+        "coding_agent_sessions",
+        "coding_agent_sessions_7d",
+        "coding_agent_sessions_28d",
+        "first_coding_agent_session_at",
+      ],
+    ],
+    [
+      "gateway",
+      [
+        "gateway_requests",
+        "gateway_requests_7d",
+        "gateway_requests_28d",
+        "gateway_spend_usd",
+        "gateway_spend_usd_7d",
+        "gateway_spend_usd_28d",
+        "first_gateway_request_at",
+      ],
+    ],
+    [
+      "evaluations",
+      [
+        "online_evaluation_runs_7d",
+        "online_evaluation_errors_7d",
+        "online_evaluations_skipped_7d",
+        "online_evaluations_by_engine_7d",
+      ],
+    ],
+  ] as const;
 
   describe("when the report is taken", () => {
     /** @scenario "A failed count leaves only its own figures out of the report" */
-    it.each([
-      ["organizations", ["teams", "users", "sso_provider", "first_member_at"]],
-      ["projects", ["first_project_at", "active_projects_28d"]],
-      ["users", ["user_email_domains"]],
-      ["auth", ["active_users_28d"]],
-      [
-        "datasets",
-        [
-          "datasets",
-          "datasets_7d",
-          "datasets_28d",
-          "datasetRecords",
-          "dataset_records_7d",
-          "dataset_records_28d",
-          "batchEvaluations",
-          "batch_evaluations_7d",
-          "batch_evaluations_28d",
-          "first_dataset_at",
-          "first_evaluation_at",
-        ],
-      ],
-      [
-        "annotations",
-        [
-          "annotations",
-          "annotations_7d",
-          "annotations_28d",
-          "annotationQueues",
-          "annotationQueueItems",
-          "annotationScores",
-          "first_annotation_at",
-        ],
-      ],
-      ["monitors", ["monitors", "monitors_7d", "monitors_28d", "first_monitor_at"]],
-      ["experiments", ["experiments", "experiments_7d", "experiments_28d", "first_experiment_at"]],
-      ["prompts", ["prompts", "prompts_7d", "prompts_28d", "first_prompt_at"]],
-      ["workflows", ["workflows", "workflows_7d", "workflows_28d", "first_workflow_at"]],
-      ["automations", ["triggers", "triggers_7d", "triggers_28d", "first_trigger_at"]],
-      ["github", ["pull_requests", "pull_requests_7d", "pull_requests_28d"]],
-      [
-        "langy",
-        [
-          "langy_turns",
-          "langy_turns_7d",
-          "langy_turns_28d",
-          "langy_users",
-          "langy_active_users_7d",
-          "langy_active_users_28d",
-          "first_langy_turn_at",
-        ],
-      ],
-      ["dashboards", ["customGraphs"]],
-      ["modelProviders", ["model_providers", "first_model_provider_at"]],
-      ["traces", ["totalTraces", "traces_7d", "traces_28d", "spans", "spans_7d", "spans_28d"]],
-      ["scenarios", ["totalScenarioEvents", "scenario_runs_7d", "scenario_runs_28d"]],
-      [
-        "instantEvals",
-        [
-          "instant_eval_runs",
-          "instant_eval_runs_7d",
-          "instant_eval_runs_28d",
-          "instant_eval_judgments",
-          "instant_eval_judgments_7d",
-          "instant_eval_judgments_28d",
-          "first_instant_eval_run_at",
-        ],
-      ],
-      [
-        "codingAgents",
-        [
-          "coding_agent_sessions",
-          "coding_agent_sessions_7d",
-          "coding_agent_sessions_28d",
-          "first_coding_agent_session_at",
-        ],
-      ],
-      [
-        "gateway",
-        [
-          "gateway_requests",
-          "gateway_requests_7d",
-          "gateway_requests_28d",
-          "gateway_spend_usd",
-          "gateway_spend_usd_7d",
-          "gateway_spend_usd_28d",
-          "first_gateway_request_at",
-        ],
-      ],
-      [
-        "evaluations",
-        [
-          "online_evaluation_runs_7d",
-          "online_evaluation_errors_7d",
-          "online_evaluations_skipped_7d",
-          "online_evaluations_by_engine_7d",
-        ],
-      ],
-    ] as const)(
+    it.each(OWN_FIGURES)(
       "goes without what %s counts, and carries every other figure",
       async (owner, own) => {
         const whole = await report();
@@ -711,6 +720,34 @@ describe("given an install where one owner cannot answer its count", () => {
       },
     );
 
+    it("goes without the sign-in method when it cannot be read", async () => {
+      const peers = state.peers();
+      const auth = { ...peers.auth, resolveAuthProvider: failing };
+
+      const { payload, missingCounts } = await collector({ ...peers, auth }).collect(input());
+
+      expect(payload).not.toHaveProperty("auth_method");
+      expect(payload).toMatchObject({ projects: 1, active_users_28d: 0, totalTraces: 0 });
+      expect(missingCounts).toEqual(["auth_method"]);
+    });
+
+    it("goes without the ops health when it cannot be read", async () => {
+      const failed = await collector(state.peers(), { read: failing }).collect(input());
+
+      expect(failed.payload).toEqual(await report());
+      expect(failed.missingCounts).toEqual(["ops_health"]);
+    });
+
+    /** @scenario "The report names each count it went without, once" */
+    it("names the counts it went without once each, whatever stretch was lost", async () => {
+      const peers = { ...without("gateway"), datasets: { countUsage: failing } };
+
+      const { missingCounts } = await collector(peers).collect(input());
+
+      expect(missingCounts).toEqual(["datasets", "gateway"]);
+      expect((await collector().collect(input())).missingCounts).toEqual([]);
+    });
+
     it("goes without the mail and the storage their owners cannot name", async () => {
       const payload = await report(
         {},
@@ -728,15 +765,26 @@ describe("given an install where one owner cannot answer its count", () => {
   });
 
   describe("when one organization's figures are taken", () => {
-    it("goes without that owner's figures alone", async () => {
-      const payload = await collector(without("traces")).collectForOrganization({
-        organizationId: "org-1",
-        now: NOW,
-      });
+    it.each(OWN_FIGURES)(
+      "goes without what %s counts, and carries every other figure",
+      async (owner, own) => {
+        const read = (peers?: UsageReportPeers) =>
+          collector(peers).collectForOrganization({ organizationId: "org-1", now: NOW });
+        const whole = await read();
 
-      expect(payload).not.toHaveProperty("totalTraces");
-      expect(payload).toMatchObject({ projects: 1, gateway_requests: 0 });
-    });
+        const payload = await read(without(owner));
+
+        const lost = new Set<string>(own);
+        expect(
+          Object.keys(whole)
+            .filter((key) => lost.has(key))
+            .toSorted(),
+        ).toEqual([...own].toSorted());
+        expect(payload).toEqual(
+          Object.fromEntries(Object.entries(whole).filter(([key]) => !lost.has(key))),
+        );
+      },
+    );
 
     /** @scenario "A failed member list leaves only the member figures out of an organization's report" */
     it("goes without the member figures alone when its members cannot be listed", async () => {
@@ -786,6 +834,65 @@ describe("given an install whose lifetime gateway count takes too long", () => {
       expect(payload).toMatchObject({ gateway_requests_7d: 1, gateway_requests_28d: 1 });
       expect(payload).not.toHaveProperty("gateway_requests");
       expect(payload).not.toHaveProperty("first_gateway_request_at");
+    });
+  });
+});
+
+describe("given a ClickHouse that does not answer", () => {
+  const unavailable = new HandledError(
+    "clickhouse_unavailable",
+    "Database temporarily unavailable",
+  );
+  const overTimeLimit = Object.assign(new Error("Timeout exceeded"), { code: "159" });
+  const askedWhenScenariosFailWith = async (failure: Error) => {
+    const peers = state.peers();
+    const asked: string[] = [];
+    const watched = <T extends { countUsage: (read: never) => Promise<unknown> }>(
+      owner: string,
+      peer: T,
+    ): T => ({
+      ...peer,
+      countUsage: (read: never) => {
+        asked.push(owner);
+        return owner === "scenarios" ? Promise.reject(failure) : peer.countUsage(read);
+      },
+    });
+    const collected = await collector({
+      ...peers,
+      traces: watched("traces", peers.traces),
+      scenarios: watched("scenarios", peers.scenarios),
+      instantEvals: watched("instantEvals", peers.instantEvals),
+      codingAgents: watched("codingAgents", peers.codingAgents),
+      gateway: watched("gateway", peers.gateway),
+      evaluations: watched("evaluations", peers.evaluations),
+    }).collect(input());
+    return { ...collected, asked };
+  };
+
+  describe("when the report is taken", () => {
+    /** @scenario "A ClickHouse that does not answer is not asked again for the same report" */
+    it("asks it nothing more, and names every count it still owed", async () => {
+      const { payload, missingCounts, asked } = await askedWhenScenariosFailWith(unavailable);
+
+      expect(asked).toEqual(["traces", "traces", "traces", "scenarios"]);
+      expect(missingCounts).toEqual([
+        "coding_agents",
+        "evaluations",
+        "gateway",
+        "instant_evals",
+        "scenarios",
+      ]);
+      expect(payload).toMatchObject({ totalTraces: 0, datasets: 0 });
+      expect(payload).not.toHaveProperty("gateway_requests");
+    });
+
+    /** @scenario "A count over its time limit does not stop the ClickHouse counts after it" */
+    it("still asks the others when one count ran over its time limit", async () => {
+      const { payload, missingCounts, asked } = await askedWhenScenariosFailWith(overTimeLimit);
+
+      expect(asked).toHaveLength(5 * 3 + 1);
+      expect(missingCounts).toEqual(["scenarios"]);
+      expect(payload).toMatchObject({ gateway_requests: 0, online_evaluation_runs_7d: 0 });
     });
   });
 });

@@ -90478,7 +90478,7 @@ Sent with every report. `DISABLE_USAGE_STATS=true` stops the report as a whole.
 
 What it takes to support this install: how it is divided up, how people sign in, and whether the license names a hosted service.
 
-Sent with every report. `DISABLE_USAGE_STATS=true` stops the report as a whole.
+Sent with every report, except a field whose count failed that day. `DISABLE_USAGE_STATS=true` stops the report as a whole.
 
 | Field | Window | Why it is collected | Read from |
 |---|---|---|---|
@@ -90506,7 +90506,7 @@ No field of this category is in the usage report at this schema version.
 
 Who runs the install, how far they got, what they do with it and how they run it. This is the part you can switch off on the Checkup page without touching the rest.
 
-Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of its own on the same page.
+Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of its own on the same page. A field is left out on a day when its count failed.
 
 | Field | Window | Why it is collected | Read from |
 |---|---|---|---|
@@ -90578,7 +90578,7 @@ Switched off as a whole from **Settings, Checkup**. `hostname` has a switch of i
 | `instant_eval_judged_results` | lifetime | How many results Instant Evals judged, one per question per judged text (recalls add no row). | eval_results rows with Status judged, counted per organization and added up |
 | `instant_eval_judged_results_7d` | last 7 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last seven days. | eval_results rows with Status judged, counted per organization and added up |
 | `instant_eval_judged_results_28d` | last 28 days | How many results Instant Evals judged, one per question per judged text (recalls add no row). Over the last twenty-eight days. | eval_results rows with Status judged, counted per organization and added up |
-| `online_evaluation_runs_7d` | last 7 days | How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart. | evaluation_runs of each project's own online evaluations, counted per project |
+| `online_evaluation_runs_7d` | last 7 days | How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart. | evaluation_runs recorded as online, or of an online evaluation the project still has, counted per project |
 | `online_evaluation_errors_7d` | last 7 days | How many of those runs failed, so an install whose judges stopped answering can be helped before somebody notices missing results. | evaluation_runs with Status error, counted per project |
 | `online_evaluations_skipped_7d` | last 7 days | How many online evaluations were skipped rather than run, because a judge with no model to call can show as skipped and not as failed. | evaluation_runs with Status skipped, counted per project |
 | `online_evaluations_by_engine_7d` | last 7 days | The same three counts per kind of evaluator (LLM judge, decision model, code and so on), which says whether one kind is failing or all of them. Under our own names for the kinds, never the name of an evaluation or a model. | evaluation_runs.Engine, or the kind the evaluator type runs on where none is recorded |

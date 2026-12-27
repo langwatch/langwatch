@@ -29,7 +29,11 @@ const since = now - 7 * DAY_MS;
 const projectId = `test-usage-${generate("test").toString()}`;
 const otherProjectId = `test-usage-other-${generate("test").toString()}`;
 const deletedProjectId = `test-usage-deleted-${generate("test").toString()}`;
+const lateOriginProjectId = `test-usage-late-${generate("test").toString()}`;
 const monitorId = `${projectId}-monitor`;
+
+/** Projects whose one online evaluation was deleted after its runs. */
+const withoutEvaluations = new Set([deletedProjectId, lateOriginProjectId]);
 
 let clickHouse: ClickHouseClient;
 let service: OnlineEvaluationUsageService;
@@ -103,7 +107,9 @@ const serviceOver = (routed: ClickHouseQueryClient) =>
   OnlineEvaluationUsageService.create({
     monitors: {
       list: async (input) =>
-        (input.projectId === deletedProjectId ? [] : [{ id: monitorId }]) as MonitorWithEvaluator[],
+        (withoutEvaluations.has(input.projectId)
+          ? []
+          : [{ id: monitorId }]) as MonitorWithEvaluator[],
     },
     repository: ClickHouseMonitorPerformanceRepository.create({
       resolveClient: (tenant) => Promise.resolve(new ClickHouseEvaluationSession(routed, tenant)),
@@ -114,7 +120,14 @@ describe.skipIf(!clickHouseUrl)("given a week of runs of one online evaluation",
   beforeAll(async () => {
     clickHouse = await startMigratedClickHouse();
     const retried = `retried-${generate("test").toString()}`;
+    const lateOrigin = {
+      tenantId: lateOriginProjectId,
+      evaluatorId: "deleted",
+      evaluationId: `late-origin-${generate("test").toString()}`,
+    };
     const runs: SeededRun[] = [
+      { ...lateOrigin, status: "in_progress" },
+      { ...lateOrigin, status: "error", origin: "online", updatedAt: now - HOUR_MS },
       { status: "error", evaluationId: retried, origin: "online", engine: "decision" },
       {
         status: "processed",
@@ -148,12 +161,22 @@ describe.skipIf(!clickHouseUrl)("given a week of runs of one online evaluation",
     await deleteSeededTenantRows({ client: clickHouse, tenantId: projectId });
     await deleteSeededTenantRows({ client: clickHouse, tenantId: otherProjectId });
     await deleteSeededTenantRows({ client: clickHouse, tenantId: deletedProjectId });
+    await deleteSeededTenantRows({ client: clickHouse, tenantId: lateOriginProjectId });
   });
 
   describe("when the evaluation of a project's runs was deleted since", () => {
     /** @scenario "Runs of an online evaluation deleted this week are still counted" */
     it("counts the run that recorded an online origin, and not the one that recorded none", async () => {
       const usage = await service.countUsage({ projectIds: [deletedProjectId], since });
+
+      expect(usage).toMatchObject({ runs: 1, errors: 1, skipped: 0 });
+    });
+  });
+
+  describe("when a deleted evaluation's run recorded its origin only in its last row", () => {
+    /** @scenario "A deleted evaluation's run counts once its origin is known" */
+    it("counts the run once, at its last result", async () => {
+      const usage = await service.countUsage({ projectIds: [lateOriginProjectId], since });
 
       expect(usage).toMatchObject({ runs: 1, errors: 1, skipped: 0 });
     });

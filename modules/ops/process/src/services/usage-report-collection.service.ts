@@ -1,20 +1,10 @@
-import type { AnnotationApi } from "@langwatch/annotation-contract";
 import { AuthUnavailableError, type AuthApi } from "@langwatch/auth-contract";
-import type { AutomationApi } from "@langwatch/automation-contract";
 import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
-import type { DashboardApi } from "@langwatch/dashboard-contract";
-import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { ConnectDeploymentView } from "@langwatch/enterprise-licensing-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
-import type { ExperimentApi } from "@langwatch/experiment-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
-import type { GithubApi } from "@langwatch/github-contract";
 import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
-import type { LangyApi } from "@langwatch/langy-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
-import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService as NotificationApi } from "@langwatch/notification-contract";
-import { createLogger } from "@langwatch/observability";
 import {
   USAGE_REPORT_SCHEMA_VERSION,
   USAGE_REPORT_SWITCHES_ON,
@@ -22,7 +12,6 @@ import {
 } from "@langwatch/ops-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
-import type { PromptApi } from "@langwatch/prompt-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import type {
   StoredObjectApi,
@@ -31,20 +20,15 @@ import type {
 import type { Instant } from "@langwatch/time";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
-import type { WorkflowApi } from "@langwatch/workflow-contract";
 
-import {
-  iso,
-  rung,
-  whereCounted,
-  type Windowed,
-  windowed,
-} from "../rules/usage-report-figures.rules.ts";
+import { iso, rung, whereCounted, windowed } from "../rules/usage-report-figures.rules.ts";
 import type { OpsHealthService } from "./ops-health.service.ts";
-
-const logger = createLogger("langwatch:ops:usage-report-collection");
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { UsageReportCountService } from "./usage-report-count.service.ts";
+import {
+  type UsageReportScope,
+  type UsageReportStoredPeers,
+  UsageReportStoredService,
+} from "./usage-report-stored.service.ts";
 
 /** The report's word for each destination, as the field has always named it. */
 const STORAGE_BACKEND: Record<StoredObjectStorageDestination["kind"], string> = {
@@ -65,23 +49,12 @@ interface UsageReportDeployment {
 }
 
 /** Every module that owns a figure, asked through its own `countUsage`. */
-export interface UsageReportPeers {
+export interface UsageReportPeers extends UsageReportStoredPeers {
   readonly organizations: Pick<OrganizationApi, "countUsage" | "getAllMembers">;
   readonly projects: Pick<ProjectApi, "listIdsByOrganization" | "countUsage">;
   readonly users: Pick<UserApi, "countUsage" | "countUsageForMembers">;
   readonly auth: Pick<AuthApi, "countUsage" | "countUsageForMembers" | "resolveAuthProvider">;
-  readonly datasets: Pick<DatasetApi, "countUsage">;
-  readonly annotations: Pick<AnnotationApi, "countUsage">;
-  readonly monitors: Pick<MonitorApi, "countUsage">;
   readonly evaluations: Pick<EvaluationApi, "countUsage">;
-  readonly experiments: Pick<ExperimentApi, "countUsage">;
-  readonly prompts: Pick<PromptApi, "countUsage">;
-  readonly workflows: Pick<WorkflowApi, "countUsage">;
-  readonly automations: Pick<AutomationApi, "countUsage">;
-  readonly github: Pick<GithubApi, "countUsage">;
-  readonly langy: Pick<LangyApi, "countUsage">;
-  readonly dashboards: Pick<DashboardApi, "countUsage">;
-  readonly modelProviders: Pick<ModelProviderApi, "countUsage">;
   readonly traces: Pick<TraceApi, "countUsage">;
   readonly scenarios: Pick<ScenarioApi, "countUsage">;
   readonly gateway: Pick<GatewayApi, "countUsage">;
@@ -113,11 +86,10 @@ export interface UsageReportCollectInput {
   readonly now: Instant;
 }
 
-interface Scope {
-  readonly organizationIds: readonly string[];
-  readonly projectIds: readonly string[];
-  readonly sevenDays: number;
-  readonly twentyEightDays: number;
+/** One report, and the counts that failed and are therefore not in it. */
+export interface CollectedUsageReport {
+  readonly payload: Record<string, unknown>;
+  readonly missingCounts: readonly string[];
 }
 
 /**
@@ -126,7 +98,11 @@ interface Scope {
  * category off leaves the release and the size of the install, and nothing more.
  */
 export class UsageReportCollectionService {
-  private constructor(private readonly deps: UsageReportCollectionServiceDependencies) {}
+  private readonly stored: UsageReportStoredService;
+
+  private constructor(private readonly deps: UsageReportCollectionServiceDependencies) {
+    this.stored = UsageReportStoredService.create(deps.peers);
+  }
 
   static create(deps: UsageReportCollectionServiceDependencies): UsageReportCollectionService {
     return new UsageReportCollectionService(deps);
@@ -140,18 +116,19 @@ export class UsageReportCollectionService {
     license,
     switches = USAGE_REPORT_SWITCHES_ON,
     now,
-  }: UsageReportCollectInput): Promise<Record<string, unknown>> {
+  }: UsageReportCollectInput): Promise<CollectedUsageReport> {
     if (organizationIds.length === 0) {
       throw new Error("an install with no organization has nothing to report");
     }
-    const scope = await this.scopeOf({ organizationIds, now });
+    const counts = UsageReportCountService.create({ at: now.epochMilliseconds });
+    const scope = await this.scopeOf({ organizationIds, counts });
     const [operational, optional] = await Promise.all([
       this.operational({ scope, connected }),
       switches.optional ? this.optional({ scope, switches, now }) : Promise.resolve({}),
     ]);
     const deployment = this.deps.deployment();
 
-    return {
+    const payload = {
       instance_id: instanceId,
       report_schema_version: USAGE_REPORT_SCHEMA_VERSION,
       version: deployment.version,
@@ -167,6 +144,7 @@ export class UsageReportCollectionService {
       license_verified: license.licenseVerified,
       ...optional,
     };
+    return { payload, missingCounts: counts.getLostCounts() };
   }
 
   /**
@@ -182,24 +160,39 @@ export class UsageReportCollectionService {
     now: Instant;
   }): Promise<Record<string, unknown>> {
     const { peers } = this.deps;
+    const counts = UsageReportCountService.create({ at: now.epochMilliseconds });
     const [scope, [members]] = await Promise.all([
-      this.scopeOf({ organizationIds: [organizationId], now }),
-      findCount("members", () => peers.organizations.getAllMembers({ organizationId })),
+      this.scopeOf({ organizationIds: [organizationId], counts }),
+      counts.find({
+        count: "members",
+        read: () => peers.organizations.getAllMembers({ organizationId }),
+      }),
     ]);
     const memberUserIds = members?.map((member) => member.id);
     const { organizationIds } = scope;
     const [organizations, stored, ingested, providers, signedIn, domains] = await Promise.all([
-      findCount("organizations", () => peers.organizations.countUsage({ organizationIds })),
-      scope.projectIds.length > 0 ? this.stored(scope) : Promise.resolve({}),
+      counts.find({
+        count: "organizations",
+        read: () => peers.organizations.countUsage({ organizationIds }),
+      }),
+      scope.projectIds.length > 0 ? this.stored.collect(scope) : Promise.resolve({}),
       this.ingested(scope),
-      findCount("model_providers", () => peers.modelProviders.countUsage({ organizationIds })),
+      counts.find({
+        count: "model_providers",
+        read: () => peers.modelProviders.countUsage({ organizationIds }),
+      }),
       memberUserIds
-        ? findCount("active_users", () =>
-            peers.auth.countUsageForMembers({ memberUserIds, at: now.epochMilliseconds }),
-          )
+        ? counts.find({
+            count: "active_users",
+            read: () =>
+              peers.auth.countUsageForMembers({ memberUserIds, at: now.epochMilliseconds }),
+          })
         : Promise.resolve([]),
       memberUserIds
-        ? findCount("user_email_domains", () => peers.users.countUsageForMembers({ memberUserIds }))
+        ? counts.find({
+            count: "user_email_domains",
+            read: () => peers.users.countUsageForMembers({ memberUserIds }),
+          })
         : Promise.resolve([]),
     ]);
 
@@ -219,11 +212,8 @@ export class UsageReportCollectionService {
 
   private async scopeOf({
     organizationIds,
-    now,
-  }: {
-    organizationIds: readonly string[];
-    now: Instant;
-  }): Promise<Scope> {
+    counts,
+  }: Pick<UsageReportScope, "organizationIds" | "counts">): Promise<UsageReportScope> {
     const projectIds = (
       await Promise.all(
         organizationIds.map((organizationId) =>
@@ -231,27 +221,23 @@ export class UsageReportCollectionService {
         ),
       )
     ).flat();
-    return {
-      organizationIds,
-      projectIds,
-      sevenDays: now.epochMilliseconds - 7 * DAY_MS,
-      twentyEightDays: now.epochMilliseconds - 28 * DAY_MS,
-    };
+    return { organizationIds, projectIds, counts };
   }
 
   private async operational({
     scope,
     connected,
   }: {
-    scope: Scope;
+    scope: UsageReportScope;
     connected: boolean;
   }): Promise<Record<string, unknown>> {
-    const { organizationIds } = scope;
+    const { organizationIds, counts } = scope;
     const [organizations, authMethods] = await Promise.all([
-      findCount("organizations", () =>
-        this.deps.peers.organizations.countUsage({ organizationIds }),
-      ),
-      findCount("auth_method", () => this.findAuthMethods()),
+      counts.find({
+        count: "organizations",
+        read: () => this.deps.peers.organizations.countUsage({ organizationIds }),
+      }),
+      counts.find({ count: "auth_method", read: () => this.findAuthMethods() }),
     ]);
     return {
       organizations: organizationIds.length,
@@ -272,26 +258,32 @@ export class UsageReportCollectionService {
     switches,
     now,
   }: {
-    scope: Scope;
+    scope: UsageReportScope;
     switches: UsageReportSwitches;
     now: Instant;
   }): Promise<Record<string, unknown>> {
     const { peers, opsHealth: opsHealthReader } = this.deps;
-    const { organizationIds } = scope;
+    const { organizationIds, counts } = scope;
     const [stored, signedIn, domains, providers, ingested, mail, storageBackends, opsHealth] =
       await Promise.all([
-        scope.projectIds.length > 0 ? this.stored(scope) : Promise.resolve({}),
+        scope.projectIds.length > 0 ? this.stored.collect(scope) : Promise.resolve({}),
         // An unexpired session is a recent sign-in; one person on four devices is one.
         scope.projectIds.length > 0
-          ? findCount("active_users", () => peers.auth.countUsage({ at: now.epochMilliseconds }))
+          ? counts.find({
+              count: "active_users",
+              read: () => peers.auth.countUsage({ at: now.epochMilliseconds }),
+            })
           : Promise.resolve([]),
-        findCount("user_email_domains", () => peers.users.countUsage()),
-        findCount("model_providers", () => peers.modelProviders.countUsage({ organizationIds })),
+        counts.find({ count: "user_email_domains", read: () => peers.users.countUsage() }),
+        counts.find({
+          count: "model_providers",
+          read: () => peers.modelProviders.countUsage({ organizationIds }),
+        }),
         this.ingested(scope),
-        findCount("email_configured", () => peers.mail.getMailDelivery()),
-        findCount("storage_backend", () => this.findStorageBackends(scope)),
+        counts.find({ count: "email_configured", read: () => peers.mail.getMailDelivery() }),
+        counts.find({ count: "storage_backend", read: () => this.findStorageBackends(scope) }),
         opsHealthReader
-          ? findCount("ops_health", () => opsHealthReader.read())
+          ? counts.find({ count: "ops_health", read: () => opsHealthReader.read() })
           : Promise.resolve([]),
       ]);
     const deployment = this.deps.deployment();
@@ -324,122 +316,23 @@ export class UsageReportCollectionService {
   }
 
   /** Where the install's first project writes its objects; empty before any project exists. */
-  private async findStorageBackends({ projectIds }: Scope): Promise<string[]> {
+  private async findStorageBackends({ projectIds }: UsageReportScope): Promise<string[]> {
     const [projectId] = projectIds;
     if (projectId === undefined) return [];
     const destination = await this.deps.peers.storage.getStorageDestination({ projectId });
     return [STORAGE_BACKEND[destination.kind]];
   }
 
-  /** What the relational owners hold: windowed figures, lifetime totals and the ladder. */
-  private async stored(scope: Scope) {
-    const { peers } = this.deps;
-    const { projectIds, organizationIds } = scope;
-    const byProject = <T>(
-      count: string,
-      read: (input: { projectIds: readonly string[]; since?: number }) => Promise<T>,
-    ) => inWindows({ scope, count, read: (since) => read({ projectIds, ...since }) });
-
-    const [
-      datasets,
-      annotations,
-      monitors,
-      experiments,
-      prompts,
-      workflows,
-      automations,
-      langy,
-      pullRequests,
-      projects,
-      recentProjects,
-      organizations,
-      dashboards,
-      modelProviders,
-    ] = await Promise.all([
-      byProject("datasets", (input) => peers.datasets.countUsage(input)),
-      byProject("annotations", (input) => peers.annotations.countUsage(input)),
-      byProject("monitors", (input) => peers.monitors.countUsage(input)),
-      byProject("experiments", (input) => peers.experiments.countUsage(input)),
-      byProject("prompts", (input) => peers.prompts.countUsage(input)),
-      byProject("workflows", (input) => peers.workflows.countUsage(input)),
-      byProject("automations", (input) => peers.automations.countUsage(input)),
-      byProject("langy", (input) => peers.langy.countUsage(input)),
-      // Windowed on the day a pull request was opened, not the day it was noticed.
-      inWindows({
-        scope,
-        count: "pull_requests",
-        read: (since) => peers.github.countUsage({ organizationIds, ...since }),
-      }),
-      findCount("projects", () => peers.projects.countUsage({ organizationIds })),
-      findCount("projects_28d", () =>
-        peers.projects.countUsage({ organizationIds, since: scope.twentyEightDays }),
-      ),
-      findCount("organizations", () => peers.organizations.countUsage({ organizationIds })),
-      findCount("dashboards", () => peers.dashboards.countUsage({ projectIds })),
-      findCount("model_providers", () => peers.modelProviders.countUsage({ organizationIds })),
-    ]);
-
-    return {
-      ...whereCounted(annotations.lifetime, (count) => ({
-        annotationQueues: count.annotationQueues,
-        annotationQueueItems: count.annotationQueueItems,
-        annotationScores: count.annotationScores,
-      })),
-      ...whereCounted(dashboards, (count) => ({ customGraphs: count.builderCharts })),
-      ...windowed("annotations", annotations, (count) => count.annotations),
-      ...windowed("batch_evaluations", datasets, (count) => count.batchEvaluations),
-      ...windowed("datasets", datasets, (count) => count.datasets),
-      ...windowed("dataset_records", datasets, (count) => count.datasetRecords),
-      ...windowed("experiments", experiments, (count) => count.experiments),
-      ...windowed("prompts", prompts, (count) => count.prompts),
-      ...windowed("monitors", monitors, (count) => count.monitors),
-      ...windowed("workflows", workflows, (count) => count.workflows),
-      ...windowed("triggers", automations, (count) => count.triggers),
-      ...windowed("pull_requests", pullRequests, (count) => count.pullRequests),
-      ...windowed("langy_turns", langy, (count) => count.turns),
-      ...windowed("langy_active_users", langy, (count) => count.activeUsers),
-      ...whereCounted(projects, (count) => rung("first_project_at", count.firstProjectAt)),
-      ...whereCounted(organizations, (count) =>
-        rung("first_member_at", count.secondMemberJoinedAt),
-      ),
-      ...whereCounted(datasets.lifetime, (count) => rung("first_dataset_at", count.firstDatasetAt)),
-      ...whereCounted(datasets.lifetime, (count) =>
-        rung("first_evaluation_at", count.firstBatchEvaluationAt),
-      ),
-      ...whereCounted(monitors.lifetime, (count) => rung("first_monitor_at", count.firstMonitorAt)),
-      ...whereCounted(prompts.lifetime, (count) => rung("first_prompt_at", count.firstPromptAt)),
-      ...whereCounted(workflows.lifetime, (count) =>
-        rung("first_workflow_at", count.firstWorkflowAt),
-      ),
-      ...whereCounted(modelProviders, (count) =>
-        rung("first_model_provider_at", count.firstModelProviderAt),
-      ),
-      ...whereCounted(annotations.lifetime, (count) =>
-        rung("first_annotation_at", count.firstAnnotationAt),
-      ),
-      ...whereCounted(automations.lifetime, (count) =>
-        rung("first_trigger_at", count.firstTriggerAt),
-      ),
-      ...whereCounted(experiments.lifetime, (count) =>
-        rung("first_experiment_at", count.firstExperimentAt),
-      ),
-      ...whereCounted(langy.lifetime, (count) => rung("first_langy_turn_at", count.firstTurnAt)),
-      ...whereCounted(recentProjects, (count) => ({
-        active_projects_28d: count.updatedProjects,
-      })),
-    };
-  }
-
   /** What ClickHouse holds: each figure lifetime and in both windows, each rung its first day. */
-  private async ingested(scope: Scope): Promise<Record<string, unknown>> {
+  private async ingested(scope: UsageReportScope): Promise<Record<string, unknown>> {
     const { peers } = this.deps;
-    const { projectIds } = scope;
+    const { projectIds, counts } = scope;
     // One owner and one window at a time, as main reads them: each owner already asks
     // per project, so asking all fifteen at once overflows the ClickHouse queue.
     const byProject = <T>(
       count: string,
       read: (input: { projectIds: readonly string[]; since?: number }) => Promise<T>,
-    ) => inWindowsInTurn({ scope, count, read: (since) => read({ projectIds, ...since }) });
+    ) => counts.findWindowsInClickHouse({ count, read: (since) => read({ projectIds, ...since }) });
 
     const traces = await byProject("traces", (input) => peers.traces.countUsage(input));
     const scenarios = await byProject("scenarios", (input) => peers.scenarios.countUsage(input));
@@ -451,9 +344,10 @@ export class UsageReportCollectionService {
     );
     const gateway = await byProject("gateway", (input) => peers.gateway.countUsage(input));
     // Judges failing now is what this figure is for, so it is asked over seven days alone.
-    const onlineEvaluations = await findCount("evaluations_7d", () =>
-      peers.evaluations.countUsage({ projectIds, since: scope.sevenDays }),
-    );
+    const onlineEvaluations = await counts.findInClickHouse({
+      count: "evaluations_7d",
+      read: () => peers.evaluations.countUsage({ projectIds, since: counts.sevenDays }),
+    });
 
     return {
       ...windowed("traces", traces, (count) => count.traces),
@@ -494,42 +388,4 @@ function organizationFigures(
     // The first provider named: an install with two is still an install using SSO.
     sso_provider: count.ssoProviders[0] ?? null,
   };
-}
-
-/** The one answer, or none where the count failed: the report then goes without its figures. */
-async function findCount<T>(count: string, read: () => Promise<T>): Promise<T[]> {
-  try {
-    return [await read()];
-  } catch (error) {
-    // The name only: a store's error text can quote the query and its values.
-    const errorName = error instanceof Error ? error.name : typeof error;
-    logger.warn({ count, errorName }, "a count failed and was left out of the usage report");
-    return [];
-  }
-}
-
-interface WindowedRead<T> {
-  readonly scope: Scope;
-  /** What the log calls the count, should a stretch of it fail. */
-  readonly count: string;
-  readonly read: (since: { since?: number }) => Promise<T>;
-}
-
-async function inWindows<T>({ scope, count, read }: WindowedRead<T>): Promise<Windowed<T>> {
-  const [lifetime, sevenDays, twentyEightDays] = await Promise.all([
-    findCount(count, () => read({})),
-    findCount(`${count}_7d`, () => read({ since: scope.sevenDays })),
-    findCount(`${count}_28d`, () => read({ since: scope.twentyEightDays })),
-  ]);
-  return { lifetime, sevenDays, twentyEightDays };
-}
-
-/** The same three stretches, each asked once the one before has answered. */
-async function inWindowsInTurn<T>({ scope, count, read }: WindowedRead<T>): Promise<Windowed<T>> {
-  const lifetime = await findCount(count, () => read({}));
-  const sevenDays = await findCount(`${count}_7d`, () => read({ since: scope.sevenDays }));
-  const twentyEightDays = await findCount(`${count}_28d`, () =>
-    read({ since: scope.twentyEightDays }),
-  );
-  return { lifetime, sevenDays, twentyEightDays };
 }

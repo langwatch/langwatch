@@ -165,6 +165,34 @@ Feature: The usage report a self-hosted install sends
     Then it carries that owner's seven day and twenty-eight day figures
     And its lifetime figure and its first day are absent
 
+  @unit
+  Scenario: The report names each count it went without, once
+    Given two owners whose counts fail for every stretch of time
+    When the report is taken
+    Then both counts are named once beside the report
+    And a report that lacks nothing names none
+
+  @unit
+  Scenario: A report sent without some counts is kept with their names
+    Given a report whose trace and gateway counts failed
+    When it is sent
+    Then the install keeps the day it was sent
+    And it keeps the names of both counts for the checkup
+
+  @unit
+  Scenario: A ClickHouse that does not answer is not asked again for the same report
+    Given a ClickHouse that stops answering at the second owner
+    When the report is taken
+    Then the ClickHouse counts still to come are not asked
+    And they are named as counts the report went without
+    And the figures counted before, and those held elsewhere, are there
+
+  @unit
+  Scenario: A count over its time limit does not stop the ClickHouse counts after it
+    Given a ClickHouse that answers, and one count that runs over its time limit
+    When the report is taken
+    Then every other ClickHouse count is still asked
+
   # ============================================================================
   # What they do, by family
   # ============================================================================
