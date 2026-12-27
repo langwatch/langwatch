@@ -2,7 +2,7 @@
 
 **Date:** 2026-11-25
 
-**Status:** Accepted (v16: a field rule's values go as one text and are kept per field; the line answers' masking change pending human review)
+**Status:** Accepted (v19: short texts with no field rule go as one text; the line answers' masking change pending human review)
 
 > One line: a Strict span batch of **more than 8,000 characters** is cut by data-privacy into
 > **pieces of about 4,000** that the model answers in **parallel calls, 8 at a time per
@@ -361,6 +361,38 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - Rejected: joining spans of a trace across jobs (a job redacts its spans one after another, so
       a wait would only add latency); keeping short values without their field (a bare name or
       place is too open to context, decision 16).
+19. **Short texts with no field rule go as one text too (v19).** The model runs once per text, so
+    many short texts take several times the work the same characters take together. In a
+    single call, texts no field rule lists are packed first fit into model texts of at most 1,000
+    characters, a line `---` between two of them. Listed values keep packs of their own.
+    - **Alone, as before.** A text over 1,000 characters, one with none to share with, JSON the
+      model would unfold, and every text of a split call.
+    - **No name crosses over.** The model's name rule repeats a found name in the whole model text
+      ("Grace period" beside "Grace Hopper"). Its answer names the rule behind each finding
+      (`recognition_metadata.source`): a `name_rule` finding stays in a text only when another rule
+      found that name there too. A finding across two texts masks both.
+    - **Placed or refused.** As in decision 18, the packed answer must rebuild the model's own
+      masked text, or the batch goes to Presidio. Billing is unchanged: a span is priced on its own
+      texts, never on the dashes.
+    - **Tested** on 1,070 synthetic public texts (337 names, 75 places, 91 other identifiers) with
+      the model's published image, each text alone against packed:
+
+      | sent as                      | names found | places | other | clean texts masked (of 517) | CPU, about |
+      | ---------------------------- | ----------- | ------ | ----- | --------------------------- | ---------- |
+      | each alone                   | 337         | 28     | 89    | 110                         | 100%       |
+      | 1,000 characters, `---`      | 337         | 33     | 89    | 63                          | 45%        |
+      | 1,000 characters, blank line | 336         | 31     | 89    | 63                          | 40%        |
+      | 1,000 characters, line break | 335         | 31     | 89    | 61                          | 43%        |
+      | 4,000 characters, blank line | 336         | 26     | 89    | 40                          | 48%        |
+      | 4,000 characters, line break | 336         | 26     | 89    | 40                          | 51%        |
+
+      With dashes one text lost a finding (a town the model had taken for a person) and five
+      gained one. Texts change which false alarms they get: 47 fewer clean texts are masked, and 42
+      get a mask they did not have. A rerun of every fourth batch, alone and packed in turn, used
+      324 CPU seconds against 720, and all 22 packed answers rebuilt the model's masked text.
+
+    - Rejected: 4,000 characters (loses places and an address), and a line break or blank line
+      alone (the model reads neighbours as one sentence and loses a surname).
 
 ## The span deadline
 
@@ -531,6 +563,7 @@ through the outage and 5 minutes after it, 8 seeds each:
 | markers stay markers | a mask never lands inside, over or around a known redaction marker (v13) | decision 16; marker range unit tests |
 | a held line is no less masked | a line cleared from its kept answer gets every mask a kept answer for it gave, plus any name its new text names elsewhere; the context loss is decision 16's trade-off | decision 16; line reuse unit tests |
 | a packed value is no less masked | each value of a packed text gets every finding of the packed answer that touches it; an answer that does not rebuild the model's masked text goes to Presidio | decision 18; pack rules and span unit tests |
+| a packed text masks no neighbour | a name repeated by the model's name rule stays in the texts another rule found it in | decision 19; loose text pack unit tests |
 
 ## Assumptions
 
@@ -806,6 +839,8 @@ through the outage and 5 minutes after it, 8 seeds each:
   was reused unmasked. A clean answer over a held one writes nothing, so it never renews it; a
   held value the reader would refuse counts as none; scores keep their shortest exact form. The
   value is still `[[entity, start, end, score]]`.
+- v19, 2026-12-27: decision 19. Short texts with no field rule are packed as the listed values are,
+  in packs of 1,000 characters, so the model's work follows characters.
 
 ## References
 
