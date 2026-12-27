@@ -39,7 +39,7 @@ global:
       drop:
         - ALL
     readOnlyRootFilesystem: true
-  ## @param global.automountServiceAccountToken [default: false] Mount the ServiceAccount token into first-party workload pods (app, workers, nlp, langevals, PII redaction model, cronjobs, postgresql, redis). Defaults to false — none of these call the Kubernetes API, and many clusters deny pods that automount the token. Set true only if a sidecar needs in-cluster API access.
+  ## @param global.automountServiceAccountToken [default: false] Mount the ServiceAccount token into first-party workload pods (app, workers, nlp, PII redaction model, cronjobs, postgresql, redis). Defaults to false — none of these call the Kubernetes API, and many clusters deny pods that automount the token. Set true only if a sidecar needs in-cluster API access.
   automountServiceAccountToken: false
   ## @param global.bedrockAmbientCredentials [default: false] Let a Bedrock provider with no saved access key pair sign with this deployment's own AWS identity (instance role, IRSA or environment keys), on the app, the workers, the NLP service and the chart-managed gateway (BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS). Only for single-organization installs. Off, such a provider is refused.
   bedrockAmbientCredentials: false
@@ -74,7 +74,7 @@ global:
   ## @param global.scheduling.nodeSelector [object] Node selector labels for all pods.
   ## @param global.scheduling.affinity [object] Affinity rules for all pods.
   ## @param global.scheduling.tolerations [array] Tolerations applied to all pods.
-  ## @param global.scheduling.priorityClassName [string] PriorityClass for every pod this chart renders (app, workers, nlp, langevals, PII redaction model, cronjobs, and the bundled postgresql/redis). Set a per-component priorityClassName to override. Bundled SUBCHARTS (gateway, langyagent, clickhouse) manage their own scheduling and are not covered.
+  ## @param global.scheduling.priorityClassName [string] PriorityClass for every pod this chart renders (app, workers, nlp, PII redaction model, cronjobs, and the bundled postgresql/redis). Set a per-component priorityClassName to override. Bundled SUBCHARTS (gateway, langyagent, clickhouse) manage their own scheduling and are not covered.
   scheduling:
     nodeSelector: {}
     affinity: {}
@@ -164,13 +164,6 @@ images:
   ## @param images.langwatch_nlp.pullPolicy [string] NLP image pull policy.
   langwatch_nlp:
     repository: langwatch/langwatch_nlp
-    tag: 3.37.0 # x-release-please-version
-    pullPolicy: IfNotPresent
-  ## @param images.langevals.repository [string] Langevals image repository.
-  ## @param images.langevals.tag [string] Langevals image tag.
-  ## @param images.langevals.pullPolicy [string] Langevals image pull policy.
-  langevals:
-    repository: langwatch/langevals
     tag: 3.37.0 # x-release-please-version
     pullPolicy: IfNotPresent
   # The PII redaction model's public image (piiRedactionModel below), used
@@ -363,12 +356,8 @@ app:
   ## @param app.upstreams.nlp.scheme [string, default: http] Scheme for NLP upstream.
   ## @param app.upstreams.nlp.name [string, default: ""] Service name for NLP upstream. If empty, defaults to {{ .Release.Name }}-langwatch-nlp.
   ## @param app.upstreams.nlp.port [default: 5561] Port for NLP upstream.
-  ## @param app.upstreams.langevals.scheme [string, default: http] Scheme for Langevals upstream.
-  ## @param app.upstreams.langevals.name [string, default: ""] Service name for an externally-run Langevals. If empty, the app gets the chart-managed service when langevals.enabled is true, and no LANGEVALS_ENDPOINT otherwise.
-  ## @param app.upstreams.langevals.port [default: 5562] Port for Langevals upstream.
   upstreams:
     nlp: { scheme: http, port: 5561 }
-    langevals: { scheme: http, port: 5562 }
   # Server-wide provider credentials. Model providers for evaluators are
   # configured per project in Settings > Model Providers, not here.
   ## @extra app.evaluators Evaluator providers configuration.
@@ -540,7 +529,6 @@ app:
     #
     #   Prefix                           Written by                    Eager delete  Lifecycle rule
     #   trace-blobs/spool/               trace spool (ADR-022)         yes           expire after 3 days
-    #   langevals-staging/               evaluation, langevals bodies  yes           expire after 3 days
     #   studio-staging/                  workflow studio payloads      yes           expire after 3 days
     #   group-queue/                     group-queue S3 tier           no            expire after 7 days
     #   evaluation-inputs/r<days>/       evaluation inputs             no            one rule per class: r90 after 90
@@ -966,7 +954,6 @@ app:
   # These settings are passed directly to Kubernetes resources
   # Modify these to customize pod behavior, scheduling, and security
   ## @section CronJobs Kubernetes overrides
-  ## @section Langevals Kubernetes overrides
   ## @section NLP Kubernetes overrides
   ## @section App Kubernetes overrides
 
@@ -1251,9 +1238,10 @@ langwatch_nlp:
   ## @param langwatch_nlp.service.port [default: 5561] Service port.
   service: { type: ClusterIP, port: 5561 }
 
-  # Where workflows are allowed to send HTTP requests. This is the service that
-  # runs HTTP agents, workflow HTTP nodes and code blocks, so this is the
-  # setting that decides whether they can reach a service on your own network.
+  # Where workflows and evaluators are allowed to send requests. This is the
+  # service that runs HTTP agents, workflow HTTP nodes and code blocks, and that
+  # forwards the model calls of evaluators, so this is the setting that decides
+  # whether they can reach a service on your own network.
   #
   # Keep blockLocalHTTPCalls false for a self-hosted install whose agents are
   # internal — the common case, and the default. Set it true for a
@@ -1262,8 +1250,8 @@ langwatch_nlp:
   # you do intend to reach in allowedProxyHosts.
   #
   # Cloud metadata endpoints are refused either way and cannot be allow-listed.
-  ## @extra langwatch_nlp.security Outbound request policy for workflow HTTP nodes.
-  ## @param langwatch_nlp.security.blockLocalHTTPCalls [default: false] Refuse workflow HTTP requests to private, loopback and link-local addresses. Keep false for self-hosted installs that call internal services; set true for multi-tenant deployments.
+  ## @extra langwatch_nlp.security Outbound request policy for workflows and evaluators.
+  ## @param langwatch_nlp.security.blockLocalHTTPCalls [default: false] Refuse workflow HTTP requests and evaluator model calls to private and loopback addresses. Keep false for self-hosted installs that call internal services; set true for multi-tenant deployments.
   ## @param langwatch_nlp.security.allowedProxyHosts [array] Hostnames reachable even when blockLocalHTTPCalls is on. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
   security:
     blockLocalHTTPCalls: false
@@ -1416,159 +1404,6 @@ langwatch_nlp:
   # Additional volume mounts for the LangWatch-NLP container
   # See: https://kubespec.dev/v1/Pod#spec.containers.volumeMounts
   ## @param langwatch_nlp.extraVolumeMounts [array] Additional volume mounts for NLP container.
-  extraVolumeMounts: []
-
-# =============================================================================
-# LangEvals Service Configuration
-# =============================================================================
-# The Python evaluations service. Off by default and no longer needed.
-## @section Langevals service
-langevals:
-  # LangWatch runs every evaluator itself, so this service is off and the values
-  # below do nothing. They are still accepted, so an existing values file keeps
-  # installing. Set true to run the service anyway: the chart then renders the
-  # Deployment, the Service and the PodDisruptionBudget, and points the app at it.
-  ## @param langevals.enabled [default: false] Deploy the evaluations service (Deployment, Service and PDB). LangWatch no longer needs it, and a coming release removes it.
-  enabled: false
-
-  # Number of evaluation service replicas
-  # See: https://kubespec.dev/apps/v1/Deployment#spec.replicas
-  ## @param langevals.replicaCount [default: 1] Number of Langevals replicas.
-  replicaCount: 1
-
-  # Kubernetes service configuration
-  # See: https://kubespec.dev/v1/Service
-  ## @extra langevals.service Service configuration for Langevals.
-  ## @param langevals.service.type [string, default: ClusterIP] Service type.
-  ## @param langevals.service.port [default: 5562] Service port.
-  service: { type: ClusterIP, port: 5562 }
-
-  # Resource requirements for evaluation tasks
-  # Higher memory requirements due to model loading and evaluation
-  #
-  # The CPU limit here also sizes the service's worker pool, via the CPU_COUNT
-  # the chart derives from it: each worker loads its own copy of every local
-  # model it serves (~2.1Gi), so memory scales with the pool. Raise the CPU and
-  # the memory together, or pin the pool with a CPU_COUNT of your own in
-  # extraEnvs. See langwatch.langevals.cpuCount in templates/_helpers.tpl.
-  #
-  # See: https://kubespec.dev/v1/Pod#spec.containers.resources
-  ## @extra langevals.resources Resource requests and limits.
-  ## @param langevals.resources.requests.cpu [string, default: 1000m] Requested CPU.
-  ## @param langevals.resources.requests.memory [string, default: 6Gi] Requested memory.
-  ## @param langevals.resources.limits.cpu [string, default: 2000m] CPU limit.
-  ## @param langevals.resources.limits.memory [string, default: 8Gi] Memory limit.
-  resources:
-    requests: { cpu: 1000m, memory: 6Gi }
-    limits: { cpu: 2000m, memory: 8Gi }
-
-  # Outbound policy for the model calls LLM evaluators make to a caller-supplied
-  # base URL, the same policy and variable names the NLP service and the gateway
-  # read. Left unset it follows langwatch_nlp.security.blockLocalHTTPCalls, and
-  # it also blocks when app.extraEnvs sets BLOCK_LOCAL_HTTP_CALLS=true, so one
-  # model server is reached, or refused, the same way everywhere. Set true or
-  # false here to decide for evaluators alone. While it blocks, a model server
-  # on your own network is reached by naming it in allowedProxyHosts here or
-  # under langwatch_nlp. Cloud metadata is refused either way.
-  ## @param langevals.security.blockLocalHTTPCalls [default: null, follows langwatch_nlp] Refuse evaluator model calls to private, loopback and link-local addresses.
-  ## @param langevals.security.allowedProxyHosts [array] Hostnames evaluators may reach even when blockLocalHTTPCalls is on, added to langwatch_nlp's list. Matched literally, case-insensitive, port ignored. Cloud metadata is never allow-listed.
-  security:
-    blockLocalHTTPCalls: null
-    allowedProxyHosts: []
-
-  # =============================================================================
-  # Kubernetes Pass-Through Configuration
-  # =============================================================================
-  # These settings are passed directly to Kubernetes resources
-  # Modify these to customize pod behavior, scheduling, and security
-
-  # Pod security context (user, group, fsGroup, etc.)
-  # See: https://kubespec.dev/v1/Pod#spec.securityContext
-  ## @param langevals.podSecurityContext [object] Pod security context overrides.
-  podSecurityContext: {}
-  # Container security context (capabilities, readOnlyRootFilesystem, etc.)
-  # See: https://kubespec.dev/v1/Pod#spec.containers.securityContext
-  ## @param langevals.containerSecurityContext [object] Container security context overrides.
-  containerSecurityContext: {}
-  # PodDisruptionBudget pass-through (spec fields)
-  # See: https://kubespec.dev/kubernetes/policy/v1/PodDisruptionBudget
-  ## @param langevals.podDisruptionBudget [object] PodDisruptionBudget spec overrides.
-  podDisruptionBudget: {}
-  # Node selector for pod placement
-  # See: https://kubespec.dev/v1/Pod#spec.nodeSelector
-  ## @param langevals.nodeSelector [object] Node selector overrides.
-  nodeSelector: {}
-  # Tolerations for tainted nodes
-  # See: https://kubespec.dev/v1/Pod#spec.tolerations
-  ## @param langevals.tolerations [array] Tolerations overrides.
-  tolerations: []
-  # Pod affinity and anti-affinity rules
-  # See: https://kubespec.dev/v1/Pod#spec.affinity
-  ## @param langevals.affinity [object] Affinity overrides.
-  affinity: {}
-  # Topology spread constraints for pod distribution
-  # See: https://kubespec.dev/v1/Pod#spec.topologySpreadConstraints
-  ## @param langevals.topologySpreadConstraints [array] Topology spread constraints.
-  topologySpreadConstraints: []
-  # Pod-level configurations
-  ## @extra langevals.pod Pod-level metadata.
-  pod:
-    # Pod annotations
-    # See: https://kubespec.dev/v1/Pod#metadata.annotations
-    ## @param langevals.pod.annotations [object] Additional pod annotations.
-    annotations: {}
-    # Pod labels
-    # See: https://kubespec.dev/v1/Pod#metadata.labels
-    ## @param langevals.pod.labels [object] Additional pod labels.
-    labels: {}
-  # Deployment-level configurations
-  ## @extra langevals.deployment Deployment-level metadata and strategy.
-  deployment:
-    # Deployment annotations
-    # See: https://kubespec.dev/apps/v1/Deployment#metadata.annotations
-    ## @param langevals.deployment.annotations [object] Additional deployment annotations.
-    annotations: {}
-    # Deployment labels
-    # See: https://kubespec.dev/v1/Pod#metadata.labels
-    ## @param langevals.deployment.labels [object] Additional deployment labels.
-    labels: {}
-    # Deployment strategy (RollingUpdate, Recreate)
-    # See: https://kubespec.dev/apps/v1/Deployment#spec.strategy
-    ## @param langevals.deployment.strategy [object] Deployment strategy overrides.
-    strategy: {}
-    # Number of old replicasets to retain
-    # See: https://kubespec.dev/apps/v1/Deployment#spec.revisionHistoryLimit
-    ## @param langevals.deployment.revisionHistoryLimit [default: 10] Number of old replicasets to retain.
-    revisionHistoryLimit: 10
-  # Additional Kubernetes resources
-  # Extra environment variables
-  # See: https://kubespec.dev/v1/Pod#spec.containers.env
-  ## @param langevals.scratchSizeLimit [string, default: 2Gi] Size cap for the writable scratch emptyDirs the container needs under a read-only root filesystem. Bounded so a looping pod is evicted on its own quota rather than filling the node and taking its neighbours with it.
-  scratchSizeLimit: 2Gi
-  ## @param langevals.priorityClassName [string] PriorityClass for Langevals pods (overrides global.scheduling.priorityClassName).
-  priorityClassName: ""
-  ## @param langevals.extraEnvs [array] Additional environment variables.
-  extraEnvs: []
-  # Additional containers in the pod
-  # See: https://kubespec.dev/v1/Pod#spec.containers
-  ## @param langevals.extraContainers [array] Additional sidecar containers.
-  extraContainers: []
-  # Additional volumes for the pod
-  # See: https://kubespec.dev/v1/Pod#spec.volumes
-  ## @param langevals.extraVolumes [array] Additional pod volumes.
-  extraVolumes: []
-  # Additional init containers
-  # See: https://kubespec.dev/v1/Pod#spec.initContainers
-  ## @param langevals.extraInitContainers [array] Additional init containers.
-  extraInitContainers: []
-
-  # Additional lifecycle hook for the Langevals container
-  # See: https://kubespec.dev/v1/Pod#spec.containers.lifecycle
-  ## @param langevals.extraLifecycle [object] Additional lifecycle hooks.
-  extraLifecycle: {}
-  # Additional volume mounts for the Langevals container
-  # See: https://kubespec.dev/v1/Pod#spec.containers.volumeMounts
-  ## @param langevals.extraVolumeMounts [array] Additional volume mounts.
   extraVolumeMounts: []
 
 # =============================================================================

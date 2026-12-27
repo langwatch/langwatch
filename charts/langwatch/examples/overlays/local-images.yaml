@@ -17,9 +17,6 @@ images:
   langwatch_nlp:
     tag: local
     pullPolicy: Never
-  langevals:
-    tag: local
-    pullPolicy: Never
 
 clickhouse:
   image:

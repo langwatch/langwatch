@@ -437,14 +437,14 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
-### langevals is off by default
+### The langevals service is removed
 
-Evaluators, guardrails and topic clustering now run inside LangWatch, so the langevals service is no longer deployed. The upgrade moves every saved evaluator by itself. You can keep your old settings: they are accepted and do no harm.
+Evaluators, guardrails and topic clustering now run inside LangWatch, so there is no langevals service to deploy. The upgrade moves every saved evaluator by itself.
 
-- **Helm**: `langevals.enabled` is now `false`. Without it the other `langevals` values have no effect, and `helm upgrade` prints a note when your release still sets them. Remove the `langevals` block and `images.langevals` from your values file.
+- **Helm**: the chart accepts and ignores `langevals`, `images.langevals` and `app.upstreams.langevals`, including `langevals.enabled: true`. While your release still sets one of them, `helm install` and `helm upgrade` print a note. Remove them from your values file. An upgrade with `--reuse-values` also carries over the old chart's defaults, so it keeps printing the note. Use `--reset-then-reuse-values` instead (Helm 3.14 or later).
 - **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
-- **LANGEVALS_ENDPOINT**: a deployment that still sets it starts as before, and the app and the workers each log one line saying it can go.
-- **npx @langwatch/server**: langevals is no longer installed or started.
+- **LANGEVALS_ENDPOINT**: LangWatch ignores it. Remove the line from your env file or your `extraEnvs`.
+- **npx @langwatch/server**: langevals is no longer installed or started. To free the disk its Python environment used, delete `~/.langwatch/venvs`.
 
 The upgrade frees 1 CPU and 6 Gi of memory requests on a default Helm install.
 
@@ -466,20 +466,17 @@ Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickH
 
 ### Evaluators and model servers on private addresses (Helm)
 
-This applies only while you run langevals, with `langevals.enabled: true` or on a chart before it was off by default.
+LLM evaluators call their models through the NLP service, so `langwatch_nlp.security` decides which addresses they reach, as it does for workflows. By default `langwatch_nlp.security.blockLocalHTTPCalls` is `false`, and an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Charts 3.35.0 to 3.37.0 refused those addresses for evaluators.
 
-LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
-
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
+`langevals.security` is ignored. If you blocked private addresses there, or with `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`, set the block on the NLP service. List each internal host that evaluators or workflows still need, host name only:
 
 ```yaml
-langevals:
+langwatch_nlp:
   security:
+    blockLocalHTTPCalls: true
     allowedProxyHosts:
       - ollama.internal.example.com
 ```
-
-Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
@@ -517,7 +514,7 @@ With `className: nginx` the chart still adds the streaming and timeout annotatio
 
 A values file that still sets `gateway.ingress.*` fails to render with a message naming `ingress.gateway.host`, so the Ingress cannot disappear on upgrade without an error. `gateway.ingress.enabled: false` on its own is accepted. If you route to the gateway another way, remove the block and set `gateway.publicUrl`. See [Routing and ingress controllers](/self-hosting/deployment/routing).
 
-The gateway PodDisruptionBudget now uses `maxUnavailable: 1` and renders only when the gateway runs more than one pod. The app, workers, NLP and LangEvals budgets also render only above one replica. The chart refuses a budget that leaves no pod evictable, such as `minAvailable` equal to `replicaCount` or `maxUnavailable: 0`.
+The gateway PodDisruptionBudget now uses `maxUnavailable: 1` and renders only when the gateway runs more than one pod. The app, workers and NLP budgets also render only above one replica. The chart refuses a budget that leaves no pod evictable, such as `minAvailable` equal to `replicaCount` or `maxUnavailable: 0`.
 
 ### Helm installs with autogen off and Argo CD
 

@@ -36,12 +36,6 @@ langwatch_nlp:
     requests: { cpu: 250m, memory: 256Mi }
     limits: { cpu: 1, memory: 1Gi }
 
-langevals:
-  replicaCount: 1
-  resources:
-    requests: { cpu: 1, memory: 4Gi }
-    limits: { cpu: 2, memory: 8Gi }
-
 piiRedactionModel:
   # Off by default (see the chart README); two replicas when turned on.
   enabled: false

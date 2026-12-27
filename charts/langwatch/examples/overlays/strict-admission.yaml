@@ -1,7 +1,7 @@
 # strict-admission.yaml - for clusters that enforce Pod Security Admission
 # "restricted" or an equivalent OPA Gatekeeper / Kyverno bundle.
 #
-# LangWatch's own pods (app, workers, nlp, langevals, gateway) and the bundled
+# LangWatch's own pods (app, workers, nlp, gateway) and the bundled
 # datastores (PostgreSQL, Redis, ClickHouse, Keeper) already ship hardened:
 # read-only root, non-root, dropped capabilities, RuntimeDefault seccomp, no
 # automounted token, resource requests+limits. This overlay turns off the two
