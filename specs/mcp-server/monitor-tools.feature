@@ -92,12 +92,48 @@ Feature: MCP online evaluation tools
     When the agent calls platform_check_monitor_query with a level, a query and an evaluatorId
     Then the answer has the variables, how much matched a day and the cost
     And a query that matches less than once a day is answered as a count over the window
-    And a cost with no price is said to be unknown, without a reason
+    And a cost with no price is said to be unknown, with the reason only when the platform says it
     And a cost under a cent a day is said to be under 0.01 USD, never 0.00
     And the project's traces, counted over one day, are never said to be counted over seven
     And a batch over conversations is counted in conversations
     And no unit is given when the platform does not say what it counted
     And nothing is saved
+
+  @unit
+  Scenario: Agent sets the conditions a match must also meet
+    When the agent calls platform_check_monitor_query, platform_create_monitor or platform_update_monitor with preconditions
+    Then the check counts with them, and the create and the update save them
+    And the answer and platform_get_monitor show them in words
+    And at level batch the check, the create and the update are refused, and say to put the condition in the query
+    And a saved condition that cannot be read does not stop platform_get_monitor
+
+  @unit
+  Scenario: Agent creates an online evaluation switched off
+    When the agent calls platform_create_monitor with enabled false
+    Then it is saved switched off, and the answer says how to start it
+    And an older LangWatch that starts it anyway is asked to switch it off, and the answer says it ran
+    And when that fails the error keeps the id, says it may be running and names the call to stop it
+
+  @unit
+  Scenario: Agent turns a template on
+    When the agent calls platform_list_monitor_templates
+    Then it reads each template's id, what it asks, whether it needs a span, and the project's tool spans
+    And when the tool spans cannot be read the templates are still listed
+    When the agent calls platform_apply_monitor_template with an id and a span
+    Then the answer has the ids of the monitor and the evaluator, and how to switch it off
+    And without a span a template that needs one is refused, and the answer says where the names are
+
+  @unit
+  Scenario: Agent works with the versions of an evaluator
+    When the agent lists the versions, reads one, restores it and moves a label
+    Then the platform brings the whole old version back as a new one
+    And the answer names the new version and the labels that did not move
+
+  @unit
+  Scenario: Agent gives a decision model judge extra questions
+    When the agent calls platform_create_evaluator or platform_update_evaluator with decisionAsks
+    Then the platform receives them, and platform_get_evaluator shows them
+    And the update sends its commitMessage
 
   @unit
   Scenario: Agent checks a query with an evaluator that calls no model

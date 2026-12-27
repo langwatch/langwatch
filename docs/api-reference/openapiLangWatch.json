@@ -58744,7 +58744,7 @@
             }
           }
         },
-        "description": "Count what a draft online evaluation matches a day and what judging it costs, before saving it. Counts the last 7 days, or the last day when the project sends over 100,000 traces a day; `isAtLeast` marks a count that stopped at its limit. An invalid query answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count against the project's LangWatchQL rate limit.",
+        "description": "Count what a draft online evaluation matches a day and what judging it costs, before saving it. Counts the last 7 days, or the last day when the project sends over 100,000 traces a day; `isAtLeast` marks a count that stopped at its limit. `preconditions` counts only the matches that also meet the monitor's own conditions, as a run checks them; a batch ignores them. An invalid query answers 200 with `valid: false` and its issues. No trace content is returned. Answers are cached for 5 minutes and count against the project's LangWatchQL rate limit.",
         "summary": "Count what a query matches",
         "tags": [
           "Monitors"
@@ -58783,6 +58783,84 @@
                     "type": "string",
                     "minLength": 1,
                     "maxLength": 20000
+                  },
+                  "preconditions": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "field": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "enum": [
+                                "topics.topics",
+                                "topics.subtopics",
+                                "metadata.user_id",
+                                "metadata.thread_id",
+                                "metadata.customer_id",
+                                "metadata.labels",
+                                "metadata.key",
+                                "metadata.value",
+                                "metadata.prompt_ids",
+                                "traces.origin",
+                                "traces.error",
+                                "traces.name",
+                                "spans.type",
+                                "spans.model",
+                                "evaluations.evaluator_id",
+                                "evaluations.evaluator_id.guardrails_only",
+                                "evaluations.evaluator_id.has_passed",
+                                "evaluations.evaluator_id.has_score",
+                                "evaluations.evaluator_id.has_label",
+                                "evaluations.passed",
+                                "evaluations.score",
+                                "evaluations.state",
+                                "evaluations.label",
+                                "events.event_type",
+                                "events.metrics.key",
+                                "events.metrics.value",
+                                "events.event_details.key",
+                                "annotations.hasAnnotation"
+                              ]
+                            },
+                            {
+                              "type": "string",
+                              "const": "input"
+                            },
+                            {
+                              "type": "string",
+                              "const": "output"
+                            }
+                          ]
+                        },
+                        "rule": {
+                          "type": "string",
+                          "enum": [
+                            "contains",
+                            "not_contains",
+                            "matches_regex",
+                            "is"
+                          ]
+                        },
+                        "value": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 500
+                        },
+                        "key": {
+                          "type": "string"
+                        },
+                        "subkey": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "rule",
+                        "value"
+                      ]
+                    }
                   },
                   "sample": {
                     "type": "number",
@@ -59005,6 +59083,12 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "examplesBytes": {
+                        "description": "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 10000000
                       }
                     },
                     "required": [
@@ -61961,6 +62045,558 @@
             },
             "required": true,
             "description": "The evaluator id."
+          }
+        ]
+      }
+    },
+    "/api/v1/evaluators/{evaluatorId}/versions/{version}/restore": {
+      "post": {
+        "operationId": "postApiEvaluatorsVersionRestore",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "saved": {
+                      "type": "boolean",
+                      "description": "False when the evaluator already was that version, so no new version was saved."
+                    },
+                    "restoredVersion": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991,
+                      "description": "The version number whose content is now the latest."
+                    },
+                    "evaluator": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "projectId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "type": {
+                          "type": "string"
+                        },
+                        "config": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {}
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "workflowId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "copiedFromEvaluatorId": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "fields": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "identifier": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "optional": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "identifier",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "outputFields": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "identifier": {
+                                "type": "string"
+                              },
+                              "type": {
+                                "type": "string"
+                              },
+                              "optional": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "identifier",
+                              "type"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "workflowName": {
+                          "type": "string"
+                        },
+                        "workflowIcon": {
+                          "type": "string"
+                        },
+                        "failOn": {
+                          "description": "The answers of an LLM judge that count as a fail. Null when none are saved, or the evaluator is not an LLM judge.",
+                          "anyOf": [
+                            {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "decisionAsks": {
+                          "description": "The extra questions and reason codes a judge on a decision model answers next to its verdict. Null when none are saved.",
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "questions": {
+                                  "maxItems": 4,
+                                  "type": "array",
+                                  "items": {
+                                    "oneOf": [
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "boolean"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "kind",
+                                          "instructions"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "score"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "range": {
+                                            "type": "object",
+                                            "properties": {
+                                              "min": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              },
+                                              "max": {
+                                                "type": "integer",
+                                                "minimum": -9007199254740991,
+                                                "maximum": 9007199254740991
+                                              }
+                                            },
+                                            "required": [
+                                              "min",
+                                              "max"
+                                            ],
+                                            "additionalProperties": false,
+                                            "description": "The lowest and highest score: 2 to 10 whole levels, such as 1 to 5."
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "kind",
+                                          "instructions",
+                                          "range"
+                                        ],
+                                        "additionalProperties": false
+                                      },
+                                      {
+                                        "type": "object",
+                                        "properties": {
+                                          "id": {
+                                            "type": "string",
+                                            "pattern": "^[a-z][a-z0-9_]{0,39}$"
+                                          },
+                                          "kind": {
+                                            "type": "string",
+                                            "const": "category"
+                                          },
+                                          "instructions": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 2000
+                                          },
+                                          "options": {
+                                            "minItems": 2,
+                                            "maxItems": 20,
+                                            "type": "array",
+                                            "items": {
+                                              "type": "object",
+                                              "properties": {
+                                                "name": {
+                                                  "type": "string",
+                                                  "minLength": 1,
+                                                  "maxLength": 64
+                                                },
+                                                "description": {
+                                                  "default": "",
+                                                  "type": "string",
+                                                  "maxLength": 500
+                                                }
+                                              },
+                                              "required": [
+                                                "name",
+                                                "description"
+                                              ],
+                                              "additionalProperties": false
+                                            }
+                                          }
+                                        },
+                                        "required": [
+                                          "id",
+                                          "kind",
+                                          "instructions",
+                                          "options"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    ]
+                                  }
+                                },
+                                "reasons": {
+                                  "type": "object",
+                                  "properties": {
+                                    "options": {
+                                      "minItems": 1,
+                                      "maxItems": 12,
+                                      "type": "array",
+                                      "items": {
+                                        "type": "object",
+                                        "properties": {
+                                          "name": {
+                                            "type": "string",
+                                            "minLength": 1,
+                                            "maxLength": 64
+                                          },
+                                          "description": {
+                                            "default": "",
+                                            "type": "string",
+                                            "maxLength": 500
+                                          }
+                                        },
+                                        "required": [
+                                          "name",
+                                          "description"
+                                        ],
+                                        "additionalProperties": false
+                                      }
+                                    },
+                                    "askWhen": {
+                                      "default": "fail",
+                                      "type": "string",
+                                      "const": "fail"
+                                    }
+                                  },
+                                  "required": [
+                                    "options",
+                                    "askWhen"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "version": {
+                          "anyOf": [
+                            {
+                              "type": "integer",
+                              "exclusiveMinimum": 0,
+                              "maximum": 9007199254740991
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The version this response shows: the latest, unless a label or a version was asked for."
+                        },
+                        "labels": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "label": {
+                                "type": "string"
+                              },
+                              "version": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "label",
+                              "version"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "The deploy labels the evaluator carries, such as production, and the version each points at."
+                        },
+                        "createdBy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The user who created the evaluator. Null when an API key created it, or it predates creators being recorded."
+                        },
+                        "updatedBy": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": [
+                                    "string",
+                                    "null"
+                                  ]
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ],
+                          "description": "The user who changed the evaluator last. Null when an API key changed it."
+                        },
+                        "platformUrl": {
+                          "type": "string",
+                          "format": "uri"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "projectId",
+                        "name",
+                        "slug",
+                        "type",
+                        "config",
+                        "workflowId",
+                        "copiedFromEvaluatorId",
+                        "createdAt",
+                        "updatedAt",
+                        "fields",
+                        "outputFields",
+                        "version",
+                        "labels",
+                        "createdBy",
+                        "updatedBy",
+                        "platformUrl"
+                      ],
+                      "additionalProperties": false,
+                      "description": "The evaluator as it now stands, at its latest version."
+                    }
+                  },
+                  "required": [
+                    "saved",
+                    "restoredVersion",
+                    "evaluator"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Save an older version whole as the latest one: name, settings, failing answers, extra questions and workflow. Nothing is merged, and nothing is saved when the evaluator already is that version (`saved: false`). Deploy labels do not move.",
+        "summary": "Restore an evaluator version",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "commitMessage": {
+                    "description": "A note kept on the version this saves. Left out, it says \"Restored version N\".",
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "evaluations:update"
+          ]
+        },
+        "parameters": [
+          {
+            "in": "path",
+            "name": "evaluatorId",
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "description": "The evaluator id."
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "schema": {
+              "type": "integer",
+              "exclusiveMinimum": 0,
+              "maximum": 9007199254740991
+            },
+            "required": true,
+            "description": "The version number to restore."
           }
         ]
       }
@@ -121260,7 +121896,7 @@
             }
           }
         },
-        "description": "Create a new online evaluation monitor",
+        "description": "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
         "tags": [
           "Monitors"
         ],
@@ -121288,6 +121924,10 @@
                   "name": {
                     "type": "string",
                     "minLength": 1
+                  },
+                  "enabled": {
+                    "description": "Send false to save it switched off, so nothing is judged until it is enabled.",
+                    "type": "boolean"
                   },
                   "checkType": {
                     "type": "string",
@@ -121889,6 +122529,12 @@
                                     ],
                                     "additionalProperties": false
                                   }
+                                },
+                                "examplesBytes": {
+                                  "description": "The size in bytes of the corrected examples the judge reads before each result; it adds to every call's cost.",
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 10000000
                                 }
                               },
                               "required": [

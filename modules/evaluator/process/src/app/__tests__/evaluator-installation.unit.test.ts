@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { AuditLogApi } from "@langwatch/audit-log-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -38,6 +39,7 @@ function installed() {
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
     ],
   };

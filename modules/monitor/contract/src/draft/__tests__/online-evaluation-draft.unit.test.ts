@@ -10,6 +10,7 @@ import {
   editJudge,
   editParts,
   fillModel,
+  replaceExamples,
   setConditions,
   setDailyCap,
   setEndRule,
@@ -179,6 +180,24 @@ describe("a field the page adds to the query", () => {
 
     expect(draft.what.query).toBe(editParts({ draft: opened(), parts: OUTPUT_ONLY }).what.query);
     expect(draft).toMatchObject({ revision: 0, changedAt: {} });
+  });
+});
+
+describe("the examples a save dropped", () => {
+  const held = [1, 2].map((id) => ({
+    annotationId: `annotation-${id}`,
+    variables: { output: "On its way" },
+    expected: { passed: true },
+    note: "",
+  }));
+
+  it("leave the judge and mark nothing", () => {
+    const start = opened({ examples: held });
+    const draft = replaceExamples({ draft: start, examples: held.slice(0, 1) });
+
+    expect(draft.form.judge.judge.examples).toEqual(held.slice(0, 1));
+    expect(draft).toMatchObject({ revision: 0, changedAt: {} });
+    expect(replaceExamples({ draft, examples: held.slice(0, 1) })).toBe(draft);
   });
 });
 

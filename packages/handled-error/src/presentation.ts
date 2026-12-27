@@ -1448,6 +1448,10 @@ const presentations = {
       "Open the template in the editor and pick the span it reads, then save it from there.",
   },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_example_correction_gone: {
+    title: "The correction behind an example was deleted",
+    describe: () => "It is no longer among the examples. Save again to finish.",
+  },
   evaluator_examples_full: {
     title: "This judge has all the examples it can hold",
     describe: (error) =>

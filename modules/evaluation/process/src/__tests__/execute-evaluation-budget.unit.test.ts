@@ -39,9 +39,16 @@ const cappedMonitor = (updatedAt?: Date) =>
   });
 
 /** The real execution path over a gateway answering as told. */
-function harness(input: Parameters<typeof budgetHarness>[0] = {}) {
+function harness({
+  selfHostedModel,
+  ...input
+}: NonNullable<Parameters<typeof budgetHarness>[0]> & { selfHostedModel?: string } = {}) {
   const budget = budgetHarness(input);
-  const deps = buildExecutionDeps({ monitor: cappedMonitor(), executionResult: JUDGED });
+  const deps = buildExecutionDeps({
+    monitor: cappedMonitor(),
+    executionResult: JUDGED,
+    ...(selfHostedModel === undefined ? {} : { selfHostedModel }),
+  });
   const intent = EvaluationExecutionIntentService.create({ ...deps, budgets: budget.budgets });
   let sequence = 0;
   return {
@@ -382,17 +389,18 @@ describe("an online evaluation under a blocking budget that is spent", () => {
 
   /** @scenario "An online evaluation naming a retired evaluator counts toward the caps and budgets" */
   /** @scenario "The budget and the variables of an unmoved online evaluation are its judge's" */
-  it("stops a retired evaluator a spent budget covers", async () => {
-    const run = harness({ answer: budgetSpent() });
+  it.each([
+    { install: {}, model: LANGWATCH_WRITTEN_MODEL_ID },
+    { install: { selfHostedModel: "openai/gpt-5-mini" }, model: "openai/gpt-5-mini" },
+  ])("stops a retired evaluator a spent budget of $model covers", async ({ install, model }) => {
+    const run = harness({ answer: budgetSpent(), ...install });
     const checkType = "lingua/language_detection";
     run.deps.monitors.getById.mockResolvedValue({ ...cappedMonitor(), checkType });
 
     await run.evaluate();
 
     expect(run.judge).not.toHaveBeenCalled();
-    expect(run.channel.checked).toEqual([
-      expect.objectContaining({ model: LANGWATCH_WRITTEN_MODEL_ID }),
-    ]);
+    expect(run.channel.checked).toEqual([expect.objectContaining({ model })]);
   });
 
   /** @scenario "A guardrail is charged but never stopped" */

@@ -192,6 +192,13 @@ Feature: Cost strip for a draft online evaluation
       And the files leave less of the model's window for the text
 
     @unit
+    Scenario: The examples a judge reads are priced
+      Given a judge that holds examples of corrected results
+      When its cost is estimated
+      Then each call counts the bytes of the examples once, also over a conversation of many turns
+      And the bytes counted are never fewer than the call carries, for an LLM judge or a decision model
+
+    @unit
     Scenario: An LLM judge on an unknown model is not priced
       Given the draft is judged by an LLM judge on a model with no known price
       When the viewer asks for the estimate
@@ -549,6 +556,14 @@ Feature: Cost strip for a draft online evaluation
       When a draft is sent to POST /api/v1/monitors/estimate
       Then the application is asked for the estimate of the key's project, with the key's credential
       And the answer carries numbers only
+
+    @integration
+    Scenario: The REST estimate counts only the matches the conditions let through
+      Given a draft that keeps the condition input contains "refund"
+      When it is sent to POST /api/v1/monitors/estimate
+      Then the application is asked for the estimate with that condition
+      And a condition on a field no run reads is refused with 422 naming the fields, and nothing is counted
+      And a batch, which reads no conditions, is counted without them
 
     @unit
     Scenario: An estimate from a server that does not name what it counted still reads

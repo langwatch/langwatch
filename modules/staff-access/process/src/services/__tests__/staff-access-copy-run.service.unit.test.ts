@@ -247,6 +247,32 @@ describe("StaffAccessCopyRunService.execute", () => {
       expect(catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId)).toEqual([]);
     });
 
+    /** @scenario "A monitor whose check no run can use is skipped" */
+    it.each([
+      ["no evaluator has its check type", { checkType: "langevals/not_a_thing" }],
+      ["its evaluator refuses its settings", { parameters: { model: 42 } }],
+    ])("skips it when %s and copies the next one", async (_reason, unrunnable) => {
+      const judge = catalog.data.evaluators.find((row) => row.projectId === sourceProjectId);
+      const evaluatorId = judge?.id ?? null;
+      catalog.addMonitor({
+        projectId: sourceProjectId,
+        name: "Cannot run",
+        evaluatorId: null,
+        ...unrunnable,
+      });
+      catalog.addMonitor({ projectId: sourceProjectId, name: "Runs", evaluatorId });
+
+      const { items } = await executeAll(await replanOfCopy());
+
+      expect(items.filter((item) => item.kind === "monitor")).toMatchObject([
+        { outcome: "skipped", reason: "monitor_check_cannot_run" },
+        { outcome: "copied" },
+      ]);
+      expect(
+        catalog.data.monitors.filter((row) => row.projectId !== sourceProjectId),
+      ).toMatchObject([{ name: "Runs" }]);
+    });
+
     /** @scenario "A monitor with a stored query setting this release cannot read is skipped" */
     it("skips it rather than copying it without that setting", async () => {
       const monitor = catalog.addMonitor({

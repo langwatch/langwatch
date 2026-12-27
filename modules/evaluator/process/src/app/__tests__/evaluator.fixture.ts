@@ -2,6 +2,7 @@
  * Evaluator application with memory persistence and stub collaborators;
  * repository is real but in-memory.
  */
+import type { AnnotationApi } from "@langwatch/annotation-contract";
 import type { AuditLogApi } from "@langwatch/audit-log-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -80,6 +81,8 @@ export function createEvaluatorTestApp(
     users?: UserApi;
     auditLog?: AuditLogApi;
     privacy?: Partial<DataPrivacyApi>;
+    /** The corrections a save's examples are made from. */
+    corrections?: Partial<AnnotationApi>;
   }> = {},
 ): Readonly<{
   app: EvaluatorModule;
@@ -106,6 +109,7 @@ export function createEvaluatorTestApp(
   const app = EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: repository },
+      channels: { corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}) },
       dependencies: {
         permissions,
         auditLog:

@@ -4,15 +4,14 @@
  * @see modules/evaluator/specs/evaluator-judge-examples.feature
  */
 import {
-  EvaluatorExamplesFullError,
   EvaluatorExamplesUnavailableError,
   EvaluatorNotFoundError,
   evaluatorWriteAuthorOf,
   isJudgeAnswer,
   isJudgeEngine,
-  JUDGE_EXAMPLES_MAX,
   judgeExamplesOf,
   judgeSettingsOfConfig,
+  keptExampleOf,
   readEvaluatorEngine,
   type Evaluator,
   type EvaluatorCaller,
@@ -23,7 +22,7 @@ import {
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
-import { keptExampleOf } from "../rules/evaluator-example.rules.ts";
+import { changedExamplesOf } from "../rules/evaluator-example.rules.ts";
 import { saysTheSame } from "../rules/evaluator-version.rules.ts";
 import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
 
@@ -55,22 +54,14 @@ export class EvaluatorExampleService {
     return this.change({
       target,
       commitMessage: "Added 1 example from a review",
-      change: (judge, { id: evaluatorId, config }) => {
-        const { resultType } = judge;
-        const settings = judgeSettingsOfConfig({ resultType, config });
-        if (!isJudgeAnswer({ expected: example.expected, resultType, settings })) {
-          throw new EvaluatorExamplesUnavailableError(evaluatorId);
-        }
-        const held = judgeExamplesOf(judge);
-        const kept = keptExampleOf(example);
-        // One it already holds as it is stays in its place, so no version is written for it.
-        if (held.some((it) => saysTheSame({ a: it, b: kept }))) return held;
-        const others = held.filter(({ annotationId }) => annotationId !== example.annotationId);
-        if (others.length >= JUDGE_EXAMPLES_MAX) {
-          throw new EvaluatorExamplesFullError({ evaluatorId, max: JUDGE_EXAMPLES_MAX });
-        }
-        return [...others, kept];
-      },
+      change: (judge, { id: evaluatorId, config }) =>
+        changedExamplesOf({
+          evaluatorId,
+          held: judgeExamplesOf(judge),
+          resultType: judge.resultType,
+          config,
+          change: { add: [example], remove: [] },
+        }),
     });
   }
 

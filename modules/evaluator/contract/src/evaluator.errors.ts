@@ -309,6 +309,19 @@ export class EvaluatorExamplesUnavailableError extends HandledError {
   }
 }
 
+/** A save adds an example whose correction was deleted, or no longer corrects anything. ADR-283. */
+export class EvaluatorExampleCorrectionGoneError extends HandledError {
+  declare readonly code: "evaluator_example_correction_gone";
+  constructor({ evaluatorId, annotationIds }: { evaluatorId: string; annotationIds: string[] }) {
+    super("evaluator_example_correction_gone", "The correction behind an example was deleted.", {
+      httpStatus: 409,
+      meta: { evaluatorId, annotationIds },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExampleCorrectionGoneError";
+  }
+}
+
 /** The judge already holds the most examples one carries. ADR-283. */
 export class EvaluatorExamplesFullError extends HandledError {
   declare readonly code: "evaluator_examples_full";

@@ -35,8 +35,14 @@ type Deps = Readonly<{
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
-  /** The decision model a moved language check names. */
-  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  /** The model a moved language check names. */
+  models: Pick<
+    ModelProviderApi,
+    | "resolveDecisionModel"
+    | "listDecisionModelsForProject"
+    | "resolveModelForFeature"
+    | "assertEvaluatorModelEnabled"
+  >;
   isSaas: boolean;
 }>;
 

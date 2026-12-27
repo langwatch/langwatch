@@ -40,12 +40,15 @@ export function evaluatorOverMemory({
   workflows = {},
   piiAccess = { kind: "available" },
   savesEngines = true,
+  isSaas = false,
 }: {
   workflows?: Partial<WorkflowApi>;
   /** Whether a project may run the PII model, or a read that fails; available unless said. */
   piiAccess?: PiiEvaluationAccess | Error;
   /** False keeps every saved evaluator without an engine, as an earlier release left it. */
   savesEngines?: boolean;
+  /** The hosted product, whose moved language checks ask LangWatch Instant. */
+  isSaas?: boolean;
 } = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
@@ -59,6 +62,7 @@ export function evaluatorOverMemory({
       repositories: {
         evaluators: savesEngines ? MemoryEvaluatorRepository.create() : withoutSavedEngines(),
       },
+      channels: { corrections: { getById: unreachable("a correction") } },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,
@@ -80,6 +84,18 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
+          resolveModelForFeature: async ({ featureKey }) => ({
+            model: "openai/gpt-5-mini",
+            source: "role_default",
+            scope: "project",
+            feature: {
+              key: featureKey,
+              role: "DEFAULT",
+              displayName: "New evaluator model",
+              description: "",
+            },
+          }),
+          assertEvaluatorModelEnabled: async () => void 0,
         }),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",
@@ -107,7 +123,7 @@ export function evaluatorOverMemory({
           },
         }),
       },
-      config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
+      config: { publicBaseUrl: "https://langwatch.test", isSaas },
       resources: new ResourceScope(),
       secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     },

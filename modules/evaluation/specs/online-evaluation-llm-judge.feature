@@ -51,9 +51,31 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   Scenario: The judge reads the prompt as instructions and the mapped trace data as content
     Given an LLM judge whose prompt names {{output}}
     When it judges a trace with an input and an output
-    Then the system turn is the evaluator's own prompt, with {{output}} unfilled
+    Then the system turn holds the evaluator's own prompt, with "the output below" in place of {{output}}
     And the user turn carries the input section and the task with {{output}} filled
     And the output is sent once, inside the task, not again as its own section
+
+  # A model that reads "{{output}}" in its instructions can judge those letters as the content. The
+  # pointer is the same on every run, so the system turn stays a prefix a provider can cache.
+  @unit
+  Scenario: The system turn holds no unfilled placeholder
+    Given a pass/fail, a score and a category judge whose prompts name the input, the output and a variable of their own
+    When each judges two traces
+    Then the system turn says the user turn holds the instructions with the content filled in
+    And it points at each name in the user turn and holds none in braces
+    And the system turn is the same for both traces
+
+  @unit
+  Scenario: A judge that names no placeholder keeps its system turn
+    Given an LLM judge whose prompt names no placeholder
+    When it judges a trace
+    Then the system turn holds the prompt word for word
+
+  @unit
+  Scenario: A system message reads a content field the run does not carry as empty
+    Given a judge written as messages whose system message names {{input}}
+    When it judges a trace with only an output that itself holds the text "{{input}}"
+    Then the system turn holds no {{input}}, and the output is sent as it is
 
   @unit
   Scenario: The judge's schema and deadline survive the model provider's call

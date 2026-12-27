@@ -92,6 +92,10 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           } as never,
           "monitorApi.evaluators",
         ),
+        evaluationReviews: createApiFixture(
+          { getCorrections: { useQuery: () => answered(undefined) } } as never,
+          "monitorApi.evaluationReviews",
+        ),
         evaluations: createApiFixture(
           {
             availableEvaluators: { useQuery: () => answered(undefined) },

@@ -101,7 +101,7 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.",
     ),
   thread_id: z
     .string()
@@ -122,7 +122,7 @@ const guardrailInputSchemaDefinition = z.object({
     .looseObject({})
     .optional()
     .describe(
-      "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
+      "The evaluator's variables. They can be top-level keys instead, and a call that sends `thread_id` may send none.",
     ),
 });
 export interface GuardrailInputSchema extends Named<typeof guardrailInputSchemaDefinition> {}
@@ -175,7 +175,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
+        "In guardrail mode, false, since no text was judged; true for a guardrail that is switched off and for PII detection that is not paid for",
       ),
   }),
   z.object({
@@ -206,7 +206,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
+        "In guardrail mode, always false, since no text was judged",
       ),
   }),
 ]);

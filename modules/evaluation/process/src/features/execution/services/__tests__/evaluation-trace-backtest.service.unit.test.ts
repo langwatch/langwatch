@@ -23,6 +23,7 @@ import type {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { taughtJudge } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import {
   storedAgreementOf,
@@ -202,6 +203,7 @@ function harness({
       neverAnswers === "protections" ? pending() : Promise.resolve({ canSeeCosts } as never),
   };
   const tests = EvaluationDraftTestService.create({
+    examples: taughtJudge().examples,
     monitors,
     analytics,
     runner: {

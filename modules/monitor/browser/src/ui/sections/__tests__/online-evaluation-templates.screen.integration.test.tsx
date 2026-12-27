@@ -287,7 +287,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         evaluators: {
-          listVersions: invalidate,
+          listVersions: { ...invalidate, fetch: async () => undefined },
           getCreationAllowance: {
             invalidate: async (input: unknown) => {
               store.allowanceReads.push(input);
@@ -364,6 +364,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         getCreationAllowance: { useQuery: () => answered(store.allowance) },
         listVersions: { useQuery: () => answered(undefined) },
       },
+      evaluationReviews: { getCorrections: { useQuery: () => answered(undefined) } },
       evaluations: {
         listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
         estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },

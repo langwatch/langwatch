@@ -52,11 +52,13 @@ import {
   type EvaluatorCaller,
   type EvaluatorCreationAllowance,
   type EvaluatorLabel,
+  type EvaluatorVersionRestore,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
   type JudgeExample,
   type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
+  type RestoreEvaluatorVersionInput,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   takesProjectModel,
@@ -72,6 +74,7 @@ import type { Trace } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { EvaluatorChannels } from "../channels/evaluator.channels.ts";
 import {
   buildEvaluatorWorkflowArchiveCascadePipeline,
   type EvaluatorWorkflowArchiveCascadePipeline,
@@ -81,6 +84,7 @@ import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
+import { EvaluatorCorrectionService } from "../services/evaluator-correction.service.ts";
 import { EvaluatorCreationCapService } from "../services/evaluator-creation-cap.service.ts";
 import {
   EvaluatorEngineMoveService,
@@ -95,6 +99,7 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -134,7 +139,8 @@ export interface EvaluatorGraph {
 type EvaluatorSetup = FeatureSetup<
   typeof EvaluatorModule.dependencies,
   EvaluatorServerConfig,
-  EvaluatorRepositories
+  EvaluatorRepositories,
+  EvaluatorChannels
 >;
 
 /** What the app is built from, once the setup has assembled it. */
@@ -151,6 +157,7 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  restores: EvaluatorRestoreService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
   /** The corrected results a judge learns from. */
@@ -192,8 +199,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * is this module's own seam, not a process member.
    */
   static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
-    const { dependencies, repositories, config } = setup;
-    const engines = EvaluatorEngineService.create();
+    const { dependencies, repositories, channels, config } = setup;
+    const engines = EvaluatorEngineService.create({
+      corrections: EvaluatorCorrectionService.create({ corrections: channels.corrections }),
+    });
     const versions = EvaluatorVersionService.create({
       repository: repositories.evaluators,
       users: dependencies.users,
@@ -241,6 +250,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         models: dependencies.modelProviders,
       }),
       workflowVersions: EvaluatorWorkflowVersionService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
+      }),
+      restores: EvaluatorRestoreService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
       }),
@@ -386,6 +399,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorVersions> {
     return this.#dependencies.versions.listVersions(input);
+  }
+
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore> {
+    return this.#dependencies.restores.restoreVersion(input);
   }
 
   /** Points a deploy label at one of the evaluator's versions. */

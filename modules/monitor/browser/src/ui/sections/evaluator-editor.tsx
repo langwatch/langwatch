@@ -40,6 +40,7 @@ import {
   startsPiiIn,
 } from "../../model/evaluator-uses.ts";
 import { EVALUATOR_PAGE_ENGINES } from "../../model/evaluator-variables.ts";
+import { examplesChangeWordsOf } from "../../model/judge-examples.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
 import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import {
@@ -206,6 +207,10 @@ function SaveVersion({
         labels={versions.labels}
         pendingLabels={form.pendingLabels}
         variables={form.variables}
+        examplesWords={examplesChangeWordsOf({
+          change: form.examplesChange,
+          updated: form.examplesUpdated,
+        })}
         editedQueries={Object.fromEntries(
           form.changedQueries.map(({ origin, variables }) => [origin.monitor.id, variables]),
         )}
@@ -401,6 +406,7 @@ export function EvaluatorEditor({
             <VStack align="stretch" gap={1.5} maxWidth="760px">
               <HowToJudgeSection
                 projectId={projectId}
+                evaluatorId={saved?.id}
                 judge={form.judge}
                 onChange={form.setJudge}
                 defaultModel={form.defaultModel}

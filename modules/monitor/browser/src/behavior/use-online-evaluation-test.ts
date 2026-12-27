@@ -52,6 +52,8 @@ type Draft = Readonly<{
   mappings?: OwnInputs["mappings"] | undefined;
   /** The conditions under Only when a match must also meet. */
   preconditions?: readonly CheckedCondition[] | undefined;
+  /** The saved evaluator whose corrected examples the judge reads; absent, the draft's own. */
+  examplesOf?: OnlineEvaluationTestInput["draft"]["examplesOf"];
 }>;
 
 export type StartInput = Draft &
@@ -97,6 +99,7 @@ export function testDraftOf(input: StartInput): OnlineEvaluationTestInput["draft
     ...(schedule ? { schedule } : {}),
     ...(input.mappings === undefined ? {} : { mappings: input.mappings }),
     ...(input.preconditions ? { preconditions: [...input.preconditions] } : {}),
+    ...(input.examplesOf ? { examplesOf: input.examplesOf } : {}),
   };
 }
 
@@ -157,9 +160,11 @@ function runKeyOf({ draft, reads }: Readonly<{ draft: Draft; reads: TestReads }>
   return JSON.stringify([draftKeyOf(draft), reads]);
 }
 
-function draftKeyOf({ statement, write, level = "trace", schedule, preconditions }: Draft): string {
+function draftKeyOf(draft: Draft): string {
+  const { statement, write, level = "trace", schedule, preconditions, examplesOf } = draft;
   return JSON.stringify({
     preconditions,
+    examplesOf,
     statement: statement.trim(),
     write,
     level,

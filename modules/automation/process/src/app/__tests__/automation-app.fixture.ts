@@ -170,7 +170,6 @@ export function createCanonicalAutomationApp({
     deleteForExperiment: vi.fn(),
     upsertForExperiment: vi.fn(),
     isNameAvailable: vi.fn(),
-    assertCheckRunnable: vi.fn(),
     copy: vi.fn(),
     replicate: vi.fn(),
   });
