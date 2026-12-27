@@ -24,6 +24,7 @@ import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
 import { withChangedExamples } from "../rules/evaluator-example.rules.ts";
+import type { EvaluatorCorrectionService } from "./evaluator-correction.service.ts";
 
 const logger = createLogger("langwatch:evaluator:engine");
 
@@ -32,6 +33,7 @@ export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor
 type Dependencies = {
   flags: Pick<FeatureFlagApi, "isEnabled">;
   projects: Pick<ProjectApi, "findOrganizationId">;
+  corrections: Pick<EvaluatorCorrectionService, "reread">;
 };
 
 type EngineSave = {
@@ -93,14 +95,18 @@ export class EvaluatorEngineService {
     examples?: JudgeExamplesChange | undefined;
   }): Promise<{ engine?: EvaluatorEngine | null }> {
     if (!examples) return this.#engineOf(saved);
-    const { evaluatorId, stored = null, type, config } = saved;
-    const changed = withChangedExamples({ evaluatorId, stored, type, config, change: examples });
-    const recorded = await this.#engineOf({ ...saved, ...changed });
+    const { evaluatorId, projectId, stored = null, type, config } = saved;
     const isChanged = examples.add.length + examples.remove.length > 0;
-    if (isChanged && recorded.engine === undefined) {
+    if (isChanged && !(await this.#isRecording(projectId))) {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }
-    return recorded;
+    const change = await this.#deps.corrections.reread({
+      projectId,
+      evaluatorId,
+      change: examples,
+    });
+    const changed = withChangedExamples({ evaluatorId, stored, type, config, change });
+    return this.#engineOf({ ...saved, ...changed });
   }
 
   async #engineOf(input: EngineSave): Promise<{ engine?: EvaluatorEngine | null }> {

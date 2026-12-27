@@ -73,6 +73,18 @@ Feature: A judge learns from the results people corrected
     Then the judge holds both
 
   @unit
+  Scenario: A save adds an example as its correction is by then
+    Given a person added a correction to the judge in its editor and has not saved
+    When another changes that correction's answer and note, and the first person saves
+    Then the judge holds the example with the changed answer and note
+
+  @unit
+  Scenario: A save with an example whose correction is gone is refused whole
+    Given a person added two corrections to the judge in its editor and has not saved
+    When one is deleted, or no longer corrects anything, and they save
+    Then it is refused, naming the correction that is gone, and the judge is unchanged
+
+  @unit
   Scenario: A save past the limit, or with an answer the judge cannot give, is refused whole
     Given the judge holds 8 examples
     When a person saves another prompt and one more example

@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluator/specs/evaluator-judge-examples.feature
  */
+import { type Annotation, AnnotationNotFoundError } from "@langwatch/annotation-contract";
 import {
   JUDGE_EXAMPLE_TEXT_MAX,
   JUDGE_EXAMPLES_MAX,
@@ -47,12 +48,32 @@ const category = (names: string[]) => ({
   },
 });
 
+/** A correction as its annotation holds it. */
+const annotationOf = ({ annotationId, expected, note }: JudgeExample) =>
+  ({ id: annotationId, correction: expected, comment: note }) as Annotation;
+
 async function judgeHolding({
   examples = [],
   config = boolean(),
   editorFlag = true,
-}: { examples?: JudgeExample[]; config?: Record<string, unknown>; editorFlag?: boolean } = {}) {
-  const { app } = createEvaluatorTestApp({ editorFlag });
+  corrections = [],
+}: {
+  examples?: JudgeExample[];
+  config?: Record<string, unknown>;
+  editorFlag?: boolean;
+  /** The corrections as they are now, which a save reads again. */
+  corrections?: Annotation[];
+} = {}) {
+  const { app } = createEvaluatorTestApp({
+    editorFlag,
+    corrections: {
+      getById: async ({ id }) => {
+        const found = corrections.find((correction) => correction.id === id);
+        if (!found) throw new AnnotationNotFoundError(id);
+        return found;
+      },
+    },
+  });
   await app.create({
     id: evaluatorId,
     projectId,
@@ -245,8 +266,11 @@ describe("Feature: A judge learns from the results people corrected", () => {
 
       /** @scenario A save changes the judge and its examples in one version */
       it("writes one version with the prompt and the examples left", async () => {
-        const app = await judgeHolding({ examples: [example()] });
         const added = example({ annotationId: "annotation-2" });
+        const app = await judgeHolding({
+          examples: [example()],
+          corrections: [annotationOf(added)],
+        });
 
         await save({ app, add: [added], remove: ["annotation-1"] });
 
@@ -258,18 +282,52 @@ describe("Feature: A judge learns from the results people corrected", () => {
 
       /** @scenario A save keeps an example added since the judge was opened */
       it("keeps the one another person added meanwhile", async () => {
-        const app = await judgeHolding();
+        const own = example({ annotationId: "annotation-2" });
+        const app = await judgeHolding({ corrections: [annotationOf(own)] });
         await add(app, example());
 
-        await save({ app, add: [example({ annotationId: "annotation-2" })] });
+        await save({ app, add: [own] });
 
         expect(await idsHeldBy(app)).toEqual(["annotation-1", "annotation-2"]);
       });
 
+      /** @scenario A save adds an example as its correction is by then */
+      it("writes the answer and note the correction has now", async () => {
+        const now = { expected: { passed: true }, note: "It is kind after all" };
+        const app = await judgeHolding({ corrections: [annotationOf(example(now))] });
+
+        await save({ app, add: [example()] });
+
+        expect(await heldBy(app)).toEqual([example(now)]);
+      });
+
+      /** @scenario A save with an example whose correction is gone is refused whole */
+      it("refuses one deleted since, or that corrects nothing any more", async () => {
+        const kept = example({ annotationId: "kept" });
+        const cleared = { ...annotationOf(example({ annotationId: "cleared" })), correction: null };
+        const app = await judgeHolding({ corrections: [annotationOf(kept), cleared] });
+
+        await expect(
+          save({ app, add: [kept, example(), example({ annotationId: "cleared" })] }),
+        ).rejects.toMatchObject({
+          code: "evaluator_example_correction_gone",
+          meta: { annotationIds: ["annotation-1", "cleared"] },
+        });
+        expect(await app.getById({ id: evaluatorId, projectId })).toMatchObject({
+          config: { settings: { prompt: PROMPT } },
+        });
+      });
+
       /** @scenario A save past the limit, or with an answer the judge cannot give, is refused whole */
       it("refuses one more than it holds, and one it cannot answer", async () => {
-        const app = await judgeHolding({ examples: numbered(JUDGE_EXAMPLES_MAX) });
         const labelled = example({ annotationId: "labelled", expected: { label: "rude" } });
+        const app = await judgeHolding({
+          examples: numbered(JUDGE_EXAMPLES_MAX),
+          corrections: [
+            annotationOf(labelled),
+            annotationOf(example({ annotationId: "one-more" })),
+          ],
+        });
 
         await expect(
           save({ app, add: [example({ annotationId: "one-more" })] }),
