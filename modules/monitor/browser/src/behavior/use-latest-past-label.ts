@@ -16,7 +16,7 @@ export function useLatestPastLabel({
   projectId: string;
   origin: EditOrigin | undefined;
 }) {
-  const { listVersions } = monitorApi.useUtils().evaluators;
+  const utils = monitorApi.useUtils();
   // As the editor opened on it: a label moved since changes nothing of the judge shown.
   const [opened] = useState(origin?.monitor.evaluator?.version ?? undefined);
   const label = savedLabelOf(origin);
@@ -35,9 +35,11 @@ export function useLatestPastLabel({
     latest: latestOf(data),
     /** Read again as a save starts: another person may have added a version since. */
     readLatest: async () =>
-      label === undefined ? undefined : latestOf(await listVersions.fetch(asked, { staleTime: 0 })),
+      label === undefined
+        ? undefined
+        : latestOf(await utils.evaluators.listVersions.fetch(asked, { staleTime: 0 })),
     refresh: () => {
-      if (label !== undefined) void listVersions.invalidate(asked);
+      if (label !== undefined) void utils.evaluators.listVersions.invalidate(asked);
     },
   };
 }
