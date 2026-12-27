@@ -644,6 +644,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
       coalesceMaxBytes,
       onExhausted,
       keepsPlace,
+      limitedGroups,
       options: defOptions,
       delay,
       spanAttributes,
@@ -793,6 +794,7 @@ export class GroupQueueProcessor<Payload extends Record<string, unknown>, Destin
         groupBatch: () => this.groupBatching(),
         claimGuardWorkerId: () => this.claimGuardWorkerId(),
         workerId: this.workerId,
+        limitedGroups,
       });
       this.dispatcher.start();
       this.adaptiveSlots.start();

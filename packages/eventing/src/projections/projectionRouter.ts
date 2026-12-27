@@ -31,6 +31,7 @@ import {
 import type { OwnAggregatesRebuild } from "../pipeline/feature-eventing.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationStrategy } from "../queues/index.ts";
+import type { LimitedSlots } from "../queues/queue.types.ts";
 import {
   executionTargetMatches,
   type ExecutionTarget,
@@ -408,6 +409,7 @@ export class ProjectionRouter<
           groupKeyFn?: (event: EventType) => string;
           coalesceMaxBatch?: number;
           onExhausted?: ExhaustedOutcome;
+          limitedSlots?: LimitedSlots;
           spanAttributes: (event: EventType) => Record<string, string | number | boolean>;
         };
       }
@@ -427,6 +429,7 @@ export class ProjectionRouter<
           groupKeyFn: subscriber.options?.groupKeyFn,
           coalesceMaxBatch: subscriber.options?.coalesceMaxBatch,
           onExhausted: subscriber.options?.onExhausted,
+          limitedSlots: subscriber.options?.limitedSlots,
           spanAttributes: (event) => ({
             "subscriber.name": name,
             "event.type": event.type,
@@ -697,6 +700,7 @@ export class ProjectionRouter<
         scoreFn?: (event: EventType) => number;
         coalesceMaxBatch?: number;
         onExhausted?: ExhaustedOutcome;
+        limitedSlots?: LimitedSlots;
         options?: { disabled?: boolean };
       }
     > = {};
@@ -712,6 +716,7 @@ export class ProjectionRouter<
         // state. Opt out via options.coalesceMaxBatch = 1.
         coalesceMaxBatch: fold.options?.coalesceMaxBatch ?? DEFAULT_FOLD_COALESCE_MAX_BATCH,
         onExhausted: fold.options?.onExhausted,
+        limitedSlots: fold.options?.limitedSlots,
         options: fold.options,
       };
     }
@@ -875,6 +880,7 @@ export class ProjectionRouter<
           groupKeyFn: ownMapGroupKey(openMap),
           coalesceMaxBatch: mapProj.options?.coalesceMaxBatch,
           onExhausted: mapProj.options?.onExhausted,
+          limitedSlots: mapProj.options?.limitedSlots,
         },
       };
     }

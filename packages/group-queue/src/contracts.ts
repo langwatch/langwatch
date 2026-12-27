@@ -27,6 +27,18 @@ export interface GroupQueueDefinition<
   readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
   /** A job that waits or retries keeps its place: the group's other jobs stay behind it. */
   readonly keepsPlace?: (payload: Payload) => boolean;
+  /**
+   * The limited groups, read before each claim: together they hold at most 80% of a tenant's
+   * cap (specs/limited-groups.feature).
+   */
+  readonly limitedGroups?: () => readonly LimitedGroup[];
+}
+
+/** One kind of limited group, named by what follows the tenant in its id. */
+export interface LimitedGroup {
+  readonly prefix: string;
+  /** Takes a free slot of the share before the limited groups that do not. */
+  readonly goesFirst: boolean;
 }
 
 export interface GroupQueueCoalescing<Payload> {
@@ -211,6 +223,7 @@ export interface GroupQueueRuntimeDefinition<Payload extends Record<string, unkn
   coalesceMaxBytes?: (payload: Payload) => number | undefined;
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
   keepsPlace?: (payload: Payload) => boolean;
+  limitedGroups?: () => readonly LimitedGroup[];
   options?: { globalConcurrency?: number };
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;

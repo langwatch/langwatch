@@ -1,8 +1,12 @@
-import { EXHAUSTED_OUTCOMES, type ExhaustedOutcome } from "@langwatch/group-queue";
+import {
+  EXHAUSTED_OUTCOMES,
+  type ExhaustedOutcome,
+  type LimitedGroup,
+} from "@langwatch/group-queue";
 import { z } from "zod";
 
 import type { DeduplicationConfig } from "../../queues/index.ts";
-import type { JobDelivery } from "../../queues/queue.types.ts";
+import type { JobDelivery, LimitedSlots } from "../../queues/queue.types.ts";
 import { mapValidationIssues } from "../../utils/errors.ts";
 import { QueuedPayloadInvalidError, ValidationError } from "../errorHandling.ts";
 
@@ -60,6 +64,8 @@ export interface JobLane<P> {
   onExhausted?: ExhaustedOutcome;
   /** A job that waits or retries keeps the group's other jobs behind it, as a refold must. */
   keepsPlace?: boolean;
+  /** Present when the lane's groups are limited. */
+  limitedGroup?: LimitedGroup;
 }
 
 /** The tenant a dequeued payload carries, and the tenant segment of the group it routes to. */
@@ -87,6 +93,18 @@ export interface JobRegistryEntry {
   readonly preflightGroupKey?: (identity: { tenantId: string; aggregateId: string }) => string;
   readonly coalesceMaxBytes?: number;
   readonly keepsPlace?: boolean;
+  readonly limitedGroup?: LimitedGroup;
+}
+
+/** The limited group a lane's declaration names; none when it declares none. */
+export function limitedGroupOf({
+  limitedSlots,
+  prefix,
+}: {
+  limitedSlots: LimitedSlots | undefined;
+  prefix: string;
+}): LimitedGroup | undefined {
+  return limitedSlots ? { prefix, goesFirst: limitedSlots === "first" } : undefined;
 }
 
 function tenantsOf<P>(lane: JobLane<P>, payload: P): JobTenants {
@@ -159,6 +177,7 @@ export function sealJobLane<P>(
     preflightGroupKey: lane.preflightGroupKey,
     coalesceMaxBytes: lane.coalesceMaxBytes,
     keepsPlace: lane.keepsPlace,
+    limitedGroup: lane.limitedGroup,
   };
 }
 

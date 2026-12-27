@@ -1,6 +1,7 @@
 import type { ExhaustedOutcome } from "@langwatch/group-queue";
 
 import type { Event } from "../domain/types.ts";
+import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { EventLogPageCursor } from "../stores/event-log-page-order.ts";
 import type { EventLogProbe } from "../stores/repositories/eventRepository.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
@@ -142,6 +143,8 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   resendOnRedelivery?: boolean;
   // A spent fold job blocks its group (default) or is dead-lettered; order-tolerant folds only.
   onExhausted?: ExhaustedOutcome;
+  /** `"first"` for a fold of what slow limited work produced; see {@link LimitedSlots}. */
+  limitedSlots?: LimitedSlots;
   /**
    * Enqueue-time gate: an event this fold would leave unchanged never mints a job.
    * Evaluated at fan-out after the event-type match; a replay or re-fold still hands

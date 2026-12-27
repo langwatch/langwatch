@@ -77,6 +77,7 @@ function runtimeDefinition<Payload extends Record<string, unknown>, Destination>
     coalesceMaxBytes: definition.coalescing?.maxBytes,
     onExhausted: definition.onExhausted,
     keepsPlace: definition.keepsPlace,
+    limitedGroups: definition.limitedGroups,
     options: { globalConcurrency: dependencies.policy?.globalConcurrency },
   };
 }
