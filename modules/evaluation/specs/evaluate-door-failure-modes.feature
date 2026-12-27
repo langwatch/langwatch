@@ -67,14 +67,12 @@ Feature: The evaluate and guardrail doors fail cleanly
     Then it answers 504 with code "evaluation_response_timeout"
     And the message says to send Accept text/event-stream or use online evaluations to get a grade
 
-  # A caller that reads `passed` without the status must not read a missing field as a verdict.
   @integration
-  Scenario: A guardrail call whose judge outlasts the plain JSON wait still answers passed
-    Given a guardrail call, on the guardrail door or the evaluate door with as_guardrail, that does not ask for an event stream
-    And a judge that is still working 95 seconds after the call started
+  Scenario: A guardrail call never waits for the plain JSON limit
+    Given a guardrail call whose judge is still working 95 seconds after the call started
     When 95 seconds pass
-    Then it answers 504 with code "evaluation_response_timeout"
-    And the answer carries passed false, as for any guardrail whose evaluator ran out of time
+    Then the call was already answered as a guardrail that ran out of time, with passed false
+    And its answer is not the 504
 
   @integration
   Scenario: A plain evaluate call whose judge outlasts the wait carries no passed
@@ -110,12 +108,10 @@ Feature: The evaluate and guardrail doors fail cleanly
     And so is the same call sent more than 2 minutes after the late verdict
 
   @integration
-  Scenario: A guardrail resend gets a stored answer only from a judge that judged
-    Given a plain JSON guardrail call that answered 504 because its judge was slow
-    When the late judge skips or fails, and the same call is sent again
-    Then the resend is judged again, so a pass from a judge that did not judge is never handed over
-    And a late verdict the judge did reach is handed over without judging again
-    And a resend whose own wait runs out answers the same 504 as the first call
+  Scenario: A resend gets a stored answer only from a judge that judged
+    Given a plain JSON evaluate call that answered 504 because its judge was slow
+    When the late judge fails, and the same call is sent again
+    Then the resend is judged again, so the answer of a judge that did not judge is never handed over
 
   @unit
   Scenario: A late judge that fails lets the next resend judge again

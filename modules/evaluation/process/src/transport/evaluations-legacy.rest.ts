@@ -26,7 +26,6 @@ import {
   EvaluatorMissingFieldError,
   evaluateBodySchema,
   evaluateErrorSchema,
-  guardrailTimeoutFields,
   evaluateResponseSchema,
   deriveEvaluatorId,
   evaluationInputSchema,
@@ -173,9 +172,6 @@ function answer(body: unknown, status: number): LegacyAnswer {
   };
 }
 
-/** The 504 envelope; a guardrail call's also carries the guardrail's `passed`. */
-const evaluateTimeoutSchema = apiErrorSchema.safeExtend(guardrailTimeoutFields);
-
 /** What every evaluate route documents; the three answer the same shapes. */
 const EVALUATE_RESPONSES = {
   200: {
@@ -216,8 +212,8 @@ const EVALUATE_RESPONSES = {
   },
   504: {
     description:
-      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade. A guardrail call (the guardrails path, or `as_guardrail`) also carries `passed: false`, as any guardrail whose evaluator ran out of time; check the HTTP status before you read `passed`. Best effort: the same call sent again as plain JSON (a body with a declared size up to 1 MB, nested at most 100 levels) while that judge runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge; a resend still waiting when its own 95 seconds run out gets this 504 again. Sending it again with `Accept: text/event-stream` starts a new evaluation",
-    content: { [PRODUCES_JSON]: { schema: resolver(evaluateTimeoutSchema) } },
+      "A plain JSON call whose judge did not finish within 95 seconds; `code` is `evaluation_response_timeout`. The judge keeps going and its result may still be recorded. Send `Accept: text/event-stream` to wait for the grade. A guardrail call (the guardrails path, or `as_guardrail`) answers within 30 seconds, so it never gets this one. Best effort: the same call sent again as plain JSON (a body with a declared size up to 1 MB, nested at most 100 levels) while that judge runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge; a resend still waiting when its own 95 seconds run out gets this 504 again. Sending it again with `Accept: text/event-stream` starts a new evaluation",
+    content: { [PRODUCES_JSON]: { schema: resolver(apiErrorSchema) } },
   },
 } as const;
 
@@ -317,7 +313,6 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
       return answerEvaluation({
         request,
         response,
-        guardrail: asGuardrail ? { evaluatorType: evaluator } : undefined,
         call: {
           app,
           projectId: scope.id,
@@ -384,7 +379,6 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
       return answerEvaluation({
         request,
         response,
-        guardrail: asGuardrail ? { evaluatorType: `${evaluator}/${subpath}` } : undefined,
         call: {
           app,
           projectId: scope.id,
@@ -443,7 +437,6 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
       answerEvaluation({
         request,
         response,
-        guardrail: { evaluatorType: evaluator },
         call: {
           app,
           projectId: scope.id,
@@ -504,7 +497,6 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
       answerEvaluation({
         request,
         response,
-        guardrail: { evaluatorType: `${evaluator}/${subpath}` },
         call: {
           app,
           projectId: scope.id,
@@ -539,19 +531,16 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
 async function answerEvaluation({
   request,
   response,
-  guardrail,
   call,
   run,
 }: {
   request: Request;
   response: RestProtocolProducer<typeof EVALUATE_MEDIA_TYPES>;
-  /** The evaluator a guardrail call runs; absent on a plain evaluate call. */
-  guardrail: GuardrailOf | undefined;
   call: PlainJsonCall;
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<RestAnswer<"protocol">> {
   if (!acceptsEventStream({ accept: request.headers.get("accept") })) {
-    return response.write(await withinPlainJsonWait({ request, call, guardrail, run }));
+    return response.write(await withinPlainJsonWait({ request, call, run }));
   }
 
   return response.events(
@@ -590,12 +579,10 @@ type PlainJsonCall = Readonly<{
 async function withinPlainJsonWait({
   request,
   call: { app, askToReadThread, ...call },
-  guardrail,
   run,
 }: {
   request: Request;
   call: PlainJsonCall;
-  guardrail: GuardrailOf | undefined;
   run: (wait: EvaluationWait) => Promise<LegacyAnswer>;
 }): Promise<LegacyAnswer> {
   const declared = request.headers.get("content-length");
@@ -610,32 +597,12 @@ async function withinPlainJsonWait({
       replay: (body) => ({ status: 200, mediaType: PRODUCES_JSON, body }),
     });
   } catch (error) {
-    if (!(error instanceof EvaluationResponseTimeoutError)) throw error;
     // A resend whose caller left while it waited is a stopped request, not a timeout.
-    if (request.signal.aborted) {
+    if (error instanceof EvaluationResponseTimeoutError && request.signal.aborted) {
       return stoppedAnswer({ projectId: call.projectId, checkType: call.evaluatorSlug });
     }
-    // Every guardrail 504 carries `passed`: the first call's and a resend's alike.
-    if (!guardrail) throw error;
-    return guardrailTimeoutAnswer({ timedOut: error, guardrail });
+    throw error;
   }
-}
-
-/** A guardrail answered by its evaluator id, as `{evaluator}` names it in the path. */
-type GuardrailOf = Readonly<{ evaluatorType: string }>;
-
-/** The timeout envelope plus `passed`, so a caller reading only `passed` sees no verdict. */
-function guardrailTimeoutAnswer({
-  timedOut,
-  guardrail: { evaluatorType },
-}: {
-  timedOut: EvaluationResponseTimeoutError;
-  guardrail: GuardrailOf;
-}): LegacyAnswer {
-  const { status, body } = canonicalErrorFor(timedOut, getOtelSpanContext() ?? {});
-  logger.warn({ evaluatorType }, "guardrail answered 504 before its judge finished");
-
-  return answer({ ...body, passed: false }, status);
 }
 
 async function* settledEvaluation({

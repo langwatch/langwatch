@@ -229,14 +229,6 @@ const evaluateErrorSchemaDefinition = z.object({
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;
 
-/** What a guardrail call's 504 adds to the timeout envelope (`evaluation_response_timeout`). */
-export const guardrailTimeoutFields = {
-  passed: z
-    .literal(false)
-    .optional()
-    .describe("Guardrail calls only: false, as for any guardrail whose evaluator ran out of time"),
-};
-
 const evaluatorSettingsSchema = z.object({
   name: z.string().describe("Display name of the evaluator"),
   description: z.string(),
