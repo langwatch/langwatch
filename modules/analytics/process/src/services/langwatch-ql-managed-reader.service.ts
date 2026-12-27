@@ -128,7 +128,9 @@ export class LangWatchQLManagedReaderService {
         `AND has(apply_to_list, ${clickHouseLiteral(reader)}) ` +
         `GROUP BY name, table ORDER BY table, name`,
     );
-    const hostsOf = new Map(rows.map((row) => [`${row.table}.${row.name}`, Number(row.hosts)]));
+    const hostsOf = new Map(
+      rows.map((row) => [`${String(row.table)}.${String(row.name)}`, Number(row.hosts)]),
+    );
     return rows.flatMap((row) => {
       const [name, table] = [String(row.name), String(row.table)];
       const isFormer = [`${table}_tenant`, `${table}_self`].includes(name);
