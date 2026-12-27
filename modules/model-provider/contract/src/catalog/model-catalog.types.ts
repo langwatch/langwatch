@@ -36,6 +36,8 @@ export type LLMModelPricing = {
   // input rate.
   audioCostPerToken?: number;
   audioOutputCostPerToken?: number;
+  // Audio read back from the prompt cache, stated where it differs from `inputCacheReadPerToken`.
+  audioCacheReadPerToken?: number;
   internalReasoningCostPerToken?: number;
   webSearchCostPerQuery?: number;
   // Audio pricing: TTS models bill per input character synthesized,
