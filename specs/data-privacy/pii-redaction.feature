@@ -44,17 +44,18 @@ Feature: Redacting personal data from traces
   # specs/evaluators/langevals-presidio-allcaps-person-names.feature
 
   # Strict layers names and locations on top of the essential entities. If the
-  # analysis service is unreachable (or simply not configured in development),
+  # analysis service is unreachable outside production, or not set up at all,
   # strict must not leave everything exposed: the native essential pass still
-  # scrubs emails, cards, and the other pattern-based identifiers, so the failure
-  # mode is "names slip through" rather than "all personal data is stored".
+  # scrubs emails, cards, and the other pattern-based identifiers. Where no
+  # service is set up, a check in the process masks the names it can find, and
+  # misses some.
   @integration
   Scenario: Strict falls back to the native essential floor when the analysis service is unavailable
     Given the resolved PII level for "web-app" is strict
-    And the analysis service is unavailable
+    And no analysis service is set up
     When a trace is ingested whose input contains an email address and a person's name
     Then the stored input has the email address redacted
-    And the stored input still contains the name
+    And the names the process finds on its own are redacted
 
   # Falling back silently would let names slip through with no sign that strict
   # redaction did not fully run, so a reader assumes the trace is fully scrubbed

@@ -35,7 +35,6 @@ function makeService() {
   };
   const service = OtlpSpanPiiRedactionService.create({
     transport,
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,

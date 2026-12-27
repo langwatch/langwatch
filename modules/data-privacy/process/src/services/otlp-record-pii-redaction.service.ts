@@ -431,12 +431,13 @@ export class OtlpRecordPiiRedactionService {
     }
 
     this.policy.countAroundPatterns(batch.items, options);
-    let results: (string | null)[];
+    let results: readonly (string | null)[];
     try {
-      results = await this.policy.clearBatch(
+      const cleared = await this.policy.clearBatch(
         batch.items,
         recordKey === undefined ? options : { ...options, recordKey },
       );
+      results = cleared.texts;
     } catch (error) {
       // Stopped on purpose: the record is stored with the native floor.
       if (error instanceof PiiCheckStoppedError) return;

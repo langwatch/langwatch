@@ -115,6 +115,7 @@ function hangingPresidio() {
   const signals: AbortSignal[] = [];
   const channel: PresidioChannel = {
     detect: (input: PiiDetectionRequest) => {
+      if (input.texts.length === 0) return Promise.resolve({ kind: "detected", results: [] });
       signals.push(input.signal);
       return new Promise((_resolve, reject) => {
         input.signal.addEventListener("abort", () => reject(new Error("aborted")));
@@ -1263,7 +1264,6 @@ describe("PiiRedactionModelService", () => {
     }) {
       return OtlpSpanPiiRedactionService.create({
         transport: analysis,
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 400_000,
@@ -1522,7 +1522,6 @@ describe("PiiRedactionModelService", () => {
         const { analysis, memoryModel, priced } = setup();
         const service = OtlpSpanPiiRedactionService.create({
           transport: analysis,
-          isLangevalsConfigured: async () => true,
           isProduction: true,
           nativePolicyEnforced: true,
           piiRedactionMaxAttributeLength: 400_000,
@@ -1655,14 +1654,13 @@ describe("PiiRedactionModelService", () => {
         dlp.answerWith([{ start: 5, end: 8, quote: "Ana", infoType: "PERSON_NAME" }]);
         const policy = PiiRedactionPolicyService.create({
           transport: analysis,
-          isLangevalsConfigured: async () => true,
           isProduction: true,
           nativePolicyEnforced: true,
           piiRedactionMaxAttributeLength: 400_000,
           dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
         });
 
-        const cleared = policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
+        const clearing = policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
           piiRedactionLevel: "STRICT",
           effectivePiiLevel: "strict",
           mainMethod: "presidio",
@@ -1679,7 +1677,7 @@ describe("PiiRedactionModelService", () => {
 
         await vi.advanceTimersByTimeAsync(1);
         expect(slowPresidio.signals[0]!.aborted).toBe(true);
-        await expect(cleared).resolves.toEqual(["call [REDACTED]"]);
+        expect((await clearing).texts).toEqual(["call [REDACTED]"]);
         expect(dlp.inspections).toHaveLength(1);
       });
 
@@ -1689,6 +1687,8 @@ describe("PiiRedactionModelService", () => {
         const signals: AbortSignal[] = [];
         const presidioChannel: PresidioChannel = {
           detect: (request: PiiDetectionRequest) => {
+            if (request.texts.length === 0)
+              return Promise.resolve({ kind: "detected", results: [] });
             const answerMs = answersAfterMs[signals.length];
             signals.push(request.signal);
             return new Promise((resolve, reject) => {
@@ -1703,20 +1703,19 @@ describe("PiiRedactionModelService", () => {
         answerAnaThenNothing({ dlp, windows: 5 });
         const policy = PiiRedactionPolicyService.create({
           transport: analysis,
-          isLangevalsConfigured: async () => true,
           isProduction: true,
           nativePolicyEnforced: true,
           piiRedactionMaxAttributeLength: 1_000_000,
           dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
         });
         const text = "call Ana ".repeat(66_000);
-        const cleared = policy.clearBatch([{ text, isNameExempt: false }], {
+        const clearing = policy.clearBatch([{ text, isNameExempt: false }], {
           piiRedactionLevel: "ESSENTIAL",
           effectivePiiLevel: "essential",
           mainMethod: "presidio",
           projectId: PROJECT_ID,
         });
-        return { cleared, dlp, signals, text };
+        return { cleared: clearing.then(({ texts }) => texts), dlp, signals, text };
       };
 
       /** @scenario "Each Presidio request of a batch gets its own 60 seconds" */
@@ -1764,14 +1763,13 @@ describe("PiiRedactionModelService", () => {
       dlp.answerWith([{ start: 5, end: 8, quote: "Ana", infoType: "PERSON_NAME" }]);
       const policy = PiiRedactionPolicyService.create({
         transport: analysis,
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         piiRedactionMaxAttributeLength: 400_000,
         dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("unused")) },
       });
 
-      const cleared = await policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
+      const { texts } = await policy.clearBatch([{ text: "call Ana", isNameExempt: false }], {
         piiRedactionLevel: "STRICT",
         effectivePiiLevel: "strict",
         mainMethod: "presidio",
@@ -1781,7 +1779,7 @@ describe("PiiRedactionModelService", () => {
       expect(sent(memoryModel)).toHaveLength(2);
       expect(sent(presidio)).toHaveLength(1);
       expect(dlp.inspections).toHaveLength(1);
-      expect(cleared).toEqual(["call [REDACTED]"]);
+      expect(texts).toEqual(["call [REDACTED]"]);
     });
   });
 

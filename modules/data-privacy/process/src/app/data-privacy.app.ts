@@ -421,7 +421,6 @@ export class DataPrivacyModule implements DataPrivacyApi {
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
         transport: analysis,
-        isLangevalsConfigured: () => analysis.isPresidioConfigured(),
         isProduction: config.nodeEnvironment === "production",
         piiRedactionMaxAttributeLength: DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
         nativePolicyEnforced: config.enforcement !== "off",

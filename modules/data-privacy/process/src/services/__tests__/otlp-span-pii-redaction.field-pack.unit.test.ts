@@ -52,7 +52,6 @@ function spanRedaction({
   const process = setup({ planted, pieceAnswers: memory, singleTurnOf: turnOf });
   const service = OtlpSpanPiiRedactionService.create({
     transport: process.analysis,
-    isLangevalsConfigured: async () => true,
     isProduction: false,
     nativePolicyEnforced: true,
     dataPrivacy: new DataPrivacyResolutionFake(strictPolicy(fields)),

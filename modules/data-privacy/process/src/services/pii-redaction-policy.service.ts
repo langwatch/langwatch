@@ -22,9 +22,10 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { withPlainPunctuation, withWholeEscapes } from "../rules/json-analysis-text.rules.ts";
 import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analysis.rules.ts";
+import { asksForNames, locallyMaskedText } from "../rules/pii-local-check.rules.ts";
 import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
-import type { PiiAnalysisService } from "./pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotConfiguredError } from "./pii-analysis.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
 import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 
@@ -87,8 +88,6 @@ type RedactionOptions = { kind: "redact"; options: PIICheckOptions } | { kind: "
  */
 export interface OtlpSpanPiiRedactionServiceDependencies {
   transport: Pick<PiiAnalysisService, "clearGoogleDlp" | "clearPresidio" | "close">;
-  /** Asked, never assumed: evaluation answers whether this deployment reaches langevals. */
-  isLangevalsConfigured: () => Promise<boolean>;
   isProduction: boolean;
   nativePolicyEnforced: boolean;
   /** Characters of one record a Strict pass sends; the truncation marker replaces the rest. */
@@ -103,6 +102,12 @@ export interface OtlpSpanPiiRedactionServiceDependencies {
   /** Reads around a rule's patterns; without it a batch under such a rule is refused. */
   readAround?: Pick<PiiReadAroundRedactionService, "clear" | "count">;
 }
+
+/**
+ * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when only
+ * this process checked them, which misses some names.
+ */
+export type ClearedBatch = Readonly<{ texts: (string | null)[]; mayHoldNames: boolean }>;
 
 /**
  * Default batch PII clearing: uses Presidio batch API, falls back to individual Google DLP calls.
@@ -182,7 +187,9 @@ const batchClearPII = async ({
       recordKeys,
     });
   } catch (error) {
-    if (error instanceof PiiCheckStoppedError) throw error;
+    if (error instanceof PiiCheckStoppedError || error instanceof PresidioNotConfiguredError) {
+      throw error;
+    }
     // The DLP fallback redacts by level, not by the custom entity subset; the
     // native pass already handled the pattern-based selections. Exceptions and
     // the name flag carry over. A call of several records retries each alone,
@@ -260,14 +267,53 @@ export class PiiRedactionPolicyService {
 
   private readonly logger = createLogger("langwatch:trace-processing:span-pii-redaction-service");
 
+  private warnedOfLocalCheck = false;
+
   private constructor(private readonly deps: OtlpSpanPiiRedactionServiceDependencies) {}
 
   /**
-   * One analysis batch, sent by whichever method the options name: Presidio
-   * for every strict and custom escalation, Google DLP when the options say so
-   * or when Presidio is unreachable. A rule that redacts around patterns reaches neither.
+   * One batch, by whichever method the options name: Presidio, or Google DLP when they say so or
+   * Presidio fails. A rule that redacts around patterns reaches neither, and a deployment without
+   * the model or Presidio checks the texts in this process.
    */
   async clearBatch(
+    items: readonly PiiAnalysisItem[],
+    options: PIICheckOptions,
+  ): Promise<ClearedBatch> {
+    try {
+      return { texts: await this.clearByService(items, options), mayHoldNames: false };
+    } catch (error) {
+      if (!(error instanceof PresidioNotConfiguredError)) throw error;
+      return this.clearInProcess(items, options);
+    }
+  }
+
+  private async clearInProcess(
+    items: readonly PiiAnalysisItem[],
+    options: PIICheckOptions,
+  ): Promise<ClearedBatch> {
+    const scope = { level: options.piiRedactionLevel, entities: options.entities };
+    const hasNativeFloor = options.effectivePiiLevel !== undefined;
+    const mayHoldNames = asksForNames(scope);
+    if (mayHoldNames) this.warnOfLocalCheck();
+    const texts: (string | null)[] = [];
+    for (const item of items) {
+      const masked = await locallyMaskedText({ item, scope, hasNativeFloor });
+      texts.push(masked === item.text ? null : masked);
+    }
+    return { texts, mayHoldNames };
+  }
+
+  /** Said once per process: every such span carries its own mark. */
+  private warnOfLocalCheck(): void {
+    if (this.warnedOfLocalCheck) return;
+    this.warnedOfLocalCheck = true;
+    this.logger.warn(
+      "a rule hides names and no PII redaction model or Presidio is set up: names are checked in this process, which misses some",
+    );
+  }
+
+  private async clearByService(
     items: readonly PiiAnalysisItem[],
     options: PIICheckOptions,
   ): Promise<(string | null)[]> {
@@ -434,10 +480,7 @@ export class PiiRedactionPolicyService {
     };
   }
 
-  /**
-   * The options for the redaction call, or `skip_redaction` (disabled, no
-   * langevals in dev, etc). Throws when langevals is required but unset in production.
-   */
+  /** The options for the redaction call, or `skip_redaction` (disabled, or the kill switch). */
   async resolveRedactionOptions({
     piiRedactionLevel,
     entities,
@@ -468,22 +511,11 @@ export class PiiRedactionPolicyService {
       return { kind: "skip_redaction" };
     }
 
-    const piiEnforced = this.deps.isProduction;
-
-    // Reading around patterns never asks langevals, and masks likely names without any model.
-    if (readAround?.mode !== "redact" && !(await this.deps.isLangevalsConfigured())) {
-      if (piiEnforced) {
-        throw new Error("LANGEVALS_ENDPOINT is not set, PII check cannot be performed");
-      }
-
-      return { kind: "skip_redaction" };
-    }
-
     return {
       kind: "redact",
       options: {
         piiRedactionLevel,
-        enforced: piiEnforced,
+        enforced: this.deps.isProduction,
         mainMethod: "presidio",
         ...(entities && entities.length > 0 ? { entities } : {}),
         ...(exceptPatterns && exceptPatterns.length > 0 ? { exceptPatterns } : {}),

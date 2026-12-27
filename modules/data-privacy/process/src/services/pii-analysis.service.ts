@@ -39,6 +39,11 @@ export type PresidioCallsLine = Readonly<{
   projectId?: string | undefined;
 }>;
 
+/** No service can check the batch: the model did not take it and there is no Presidio here. */
+export class PresidioNotConfiguredError extends Error {
+  override readonly name = "PresidioNotConfiguredError";
+}
+
 /** Both analysis services behind the one seam the redaction passes call: main's adapter. */
 export class PiiAnalysisService {
   static create(input: {
@@ -81,7 +86,8 @@ export class PiiAnalysisService {
 
   /**
    * The model first for an organization routed to it whose effective PII level is strict;
-   * Presidio for everyone else and on failure, every such call counted and logged at error.
+   * Presidio for everyone else and on failure, every such call counted and logged at error. Throws
+   * `PresidioNotConfiguredError` where the model did not answer and there is no Presidio.
    */
   async clearPresidio(input: {
     texts: string[];
@@ -99,6 +105,9 @@ export class PiiAnalysisService {
   }): Promise<(string | null)[]> {
     const cleared = await this.deps.model.findClearing(input);
     if (cleared) return cleared;
+    if (!(await this.deps.presidio.isConfigured())) {
+      throw new PresidioNotConfiguredError("this deployment has no Presidio");
+    }
 
     if (input.texts.length > 0) {
       this.#presidioCalled({
@@ -140,10 +149,6 @@ export class PiiAnalysisService {
       });
     }
     return joined.map(({ text, redacted }) => (redacted ? text : null));
-  }
-
-  isPresidioConfigured(): Promise<boolean> {
-    return this.deps.presidio.isConfigured();
   }
 
   close(): Promise<void> {

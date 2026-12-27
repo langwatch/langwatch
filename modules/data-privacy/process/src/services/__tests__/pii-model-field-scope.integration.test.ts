@@ -113,7 +113,6 @@ describe.skipIf(!databaseUrl)("given a Strict rule with model fields stored in P
           },
           close: async () => undefined,
         },
-        isLangevalsConfigured: async () => true,
         isProduction: true,
         nativePolicyEnforced: true,
         dataPrivacy: resolution,

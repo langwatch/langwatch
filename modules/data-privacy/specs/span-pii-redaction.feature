@@ -81,6 +81,7 @@ Feature: Redacting personal data out of a span at ingestion
     And a deployment that named no analysis service
     When a process redacts a span outside production
     Then the native floor still scrubbed the pattern-based identifiers
+    And the names the process finds on its own are masked
     And the span carries the marker that says the deep redaction did not complete
     And redacting the same span again does not stamp the marker twice
 
@@ -90,6 +91,35 @@ Feature: Redacting personal data out of a span at ingestion
     And an analysis service that cannot be reached
     When a production process redacts a span
     Then the span is refused rather than stored
+
+  @unit
+  Scenario: The model answers a strict span where no Presidio is set up
+    Given a self-hosted deployment that names the PII redaction model and no LANGEVALS_ENDPOINT
+    When a production process redacts a strict span
+    Then the model's findings are masked
+    And the span carries no incomplete marker
+
+  # @langwatch/server installs a langevals without Presidio and says so to the app.
+  @unit
+  Scenario: A deployment without the model or Presidio checks strict spans in its own process
+    Given a deployment that names LANGEVALS_ENDPOINT, sets LANGWATCH_ENABLE_PRESIDIO to false and names no model
+    When a production process redacts a strict span
+    Then the names that check finds are masked, and the pattern-based identifiers too
+    And the span is stored with the marker that says names may remain
+    And neither langevals nor Google DLP is called
+
+  @unit
+  Scenario: A pass without the native floor masks its identifiers in the local check too
+    Given a deployment without the model or Presidio, whose native floor is turned off
+    When a process redacts a span at the essential level
+    Then its email address is masked
+    And the span carries no incomplete marker, as no name was asked for
+
+  @unit
+  Scenario: Log records and metric points are checked in the process the same way
+    Given a deployment without the model or Presidio
+    When a process redacts a strict log record and a strict metric point
+    Then their names are masked
 
   @unit
   Scenario: Nothing resolvable falls back to the analysis-service path unchanged
