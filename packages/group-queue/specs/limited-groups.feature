@@ -125,6 +125,29 @@ Feature: Slow jobs hold only part of a tenant's slots
       When its heartbeat renewed it
       Then it still counts toward the share
 
+    @integration
+    Scenario: A follow-up job that waits in its place lends its slot out once
+      Given one slot for limited groups, held by a follow-up job that keeps its place
+      And another job of its group and two other follow-up groups behind it
+      When the first job waits on work that is still running
+      Then one of the other groups takes the slot, and the second one still waits
+      And after the wait the first job takes a free slot again, ahead of its group's other job
+      And no count is left once every job has run
+
+    @integration
+    Scenario: A follow-up job that waits in its place outlives its worker
+      Given a follow-up job that keeps its place and waits
+      When its worker dies during the wait
+      Then another worker runs another follow-up job meanwhile, then the first job after the wait
+      And no count is left once every job has run
+
+    @integration
+    Scenario: A follow-up job that waited in its place outlives the worker that runs it again
+      Given a follow-up job that keeps its place, has waited, and runs again
+      When the worker that runs it dies
+      Then another worker runs it once the dead claim ran out, ahead of its group's other job
+      And no count is left once every job has run
+
   Rule: No waiting evaluation is lost or overlooked
 
     @integration
