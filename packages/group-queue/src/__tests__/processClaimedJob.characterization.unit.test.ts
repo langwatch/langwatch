@@ -13,7 +13,7 @@ import {
   handBackOutcome,
   JOB_RETRY_CONFIG,
 } from "../groupQueue.ts";
-import { PayloadTooLargeError } from "../jobEnvelope.ts";
+import { PayloadTooLargeError, splitEnvelope } from "../jobEnvelope.ts";
 import { type DrainedJob, GroupStagingScripts } from "../scripts.ts";
 import { TransientBlobStoreError } from "../tieredBlobStore.ts";
 
@@ -56,12 +56,17 @@ function jobValue(id: string, jobName = "job"): string {
 
 type Scenario = {
   decode?: (value: string) => Promise<Record<string, unknown>>;
+  /** Fails every write of a new body, as a full Redis or an unreachable blob store does. */
+  encodeError?: Error;
+  /** Fails every re-stage of a drained sibling. */
+  stageError?: Error;
   process?: (payload: TestPayload) => Promise<void>;
   processBatch?: (payloads: TestPayload[]) => Promise<void>;
   siblings?: DrainedJob[];
   failStreak?: number;
   retryable?: boolean;
   retryAfterMs?: number;
+  waiting?: boolean;
   /** Another worker recovered the claim, so every fenced write answers false. */
   claimLost?: boolean;
   onExhausted?: GroupQueueRuntimeDefinition<TestPayload>["onExhausted"];
@@ -110,6 +115,7 @@ function recordingProcessor(scenario: Scenario): {
   for (const [name, answer] of scriptAnswers) {
     vi.spyOn(GroupStagingScripts.prototype, name).mockImplementation(async (...args: unknown[]) => {
       log(`scripts.${name}`, args);
+      if (name === "stage" && scenario.stageError) throw scenario.stageError;
       return answer();
     });
   }
@@ -121,6 +127,7 @@ function recordingProcessor(scenario: Scenario): {
   });
   vi.spyOn(EnvelopeBlobLifecycle.prototype, "encode").mockImplementation(async (input) => {
     log("blob.encode", [input]);
+    if (scenario.encodeError) throw scenario.encodeError;
     return JSON.stringify(input.jobData);
   });
   for (const name of ["releaseLease", "transferLease", "renewLease"] as const) {
@@ -155,6 +162,7 @@ function recordingProcessor(scenario: Scenario): {
       classify: () => ({
         retryable: scenario.retryable ?? true,
         ...(scenario.retryAfterMs === undefined ? {} : { retryAfterMs: scenario.retryAfterMs }),
+        ...(scenario.waiting === undefined ? {} : { waiting: scenario.waiting }),
       }),
     },
   });
@@ -274,6 +282,129 @@ describe("given a claimed job", () => {
       const { restaged } = await transientOutcome({ attempt: 54, overloadAttempts: 29 });
 
       expect(restaged).toHaveLength(0);
+    });
+  });
+
+  describe("when its handler fails and its new body cannot be written", () => {
+    const body = JSON.stringify({ id: "job-1", groupId: GROUP });
+    const stored = (machinery: Record<string, unknown>) => {
+      const header = JSON.stringify({ v: 2, e: "j", n: "job", m: machinery });
+      return `GQ2|${Buffer.byteLength(header)}|${header}${body}`;
+    };
+    const outcomeOf = async (scenario: Scenario) => {
+      const { processor, calls } = recordingProcessor({
+        decode: async () => JSON.parse(body),
+        encodeError: new Error("OOM command not allowed"),
+        process: async () => {
+          throw new Error("handler failed");
+        },
+        ...scenario,
+      });
+      await processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: stored({ __attempt: 1 }),
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+      const named = (name: string) =>
+        calls.filter((call) => Array.isArray(call) && call[0] === name);
+      const [restage] = named("scripts.retryRestage") as [string, [{ jobDataJson: string }]][];
+      return {
+        restaged: splitEnvelope(restage?.[1][0].jobDataJson ?? ""),
+        completed: named("scripts.complete"),
+        released: named("blob.releaseLease"),
+        renewed: named("blob.renewLease"),
+      };
+    };
+
+    /** @scenario "A job whose new body cannot be written stays in the queue on the body it has" */
+    it("re-stages the body it has, with the attempt and the overload retry counted", async () => {
+      const { restaged, completed, released, renewed } = await outcomeOf({ retryAfterMs: 0 });
+
+      expect(restaged.body).toBe(body);
+      expect(restaged.header).toMatchObject({
+        n: "job",
+        m: { __attempt: 2, __overloadAttempts: 1 },
+      });
+      expect(completed).toHaveLength(0);
+      expect(released).toHaveLength(0);
+      expect(renewed).toHaveLength(1);
+    });
+
+    /** @scenario "A job whose new body cannot be written stays in the queue on the body it has" */
+    it("re-stages a planned wait on the body it has, with the start of the wait", async () => {
+      const { restaged, completed } = await outcomeOf({ waiting: true, retryAfterMs: 1000 });
+
+      expect(restaged.body).toBe(body);
+      expect(restaged.header.m).toMatchObject({
+        __attempt: 1,
+        __waitingSince: expect.any(Number),
+      });
+      expect(completed).toHaveLength(0);
+    });
+  });
+
+  describe("when Redis refuses to re-stage a sibling of its batch", () => {
+    const sibling = (id: string): DrainedJob => ({
+      stagedJobId: id,
+      jobDataJson: jobValue(id),
+      originalScore: 1001,
+    });
+    const foreignHeader = JSON.stringify({ v: 2, e: "j", n: "other" });
+    const foreignSibling: DrainedJob = {
+      ...sibling("job-2"),
+      jobDataJson: `GQ2|${Buffer.byteLength(foreignHeader)}|${foreignHeader}{}`,
+    };
+    const refusedRun = async (scenario: Scenario) => {
+      const { processor, calls } = recordingProcessor({
+        stageError: new Error("OOM command not allowed"),
+        ...scenario,
+      });
+      const logged = vi.spyOn(processor["logger"], "error");
+      const outcome = processor["processClaimedJob"]({
+        stagedJobId: "job-1",
+        groupId: GROUP,
+        jobDataJson: jobValue("job-1"),
+        originalScore: 1000,
+        claimToken: "claim-1",
+      });
+      await expect(outcome).rejects.toMatchObject({ operation: "restageDrainedSiblings" });
+      const names = calls.map((call) => (Array.isArray(call) ? call[0] : undefined));
+      return { names, errors: logged.mock.calls.map(([fields]) => fields) };
+    };
+
+    /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
+    it("tries every sibling and finishes nothing after its batch failed", async () => {
+      const { names, errors } = await refusedRun({
+        siblings: [sibling("job-2"), sibling("job-3")],
+        processBatch: async () => {
+          throw new Error("batch failed");
+        },
+        retryAfterMs: 0,
+      });
+
+      expect(names.filter((name) => name === "scripts.stage")).toHaveLength(2);
+      expect(names).not.toContain("scripts.retryRestage");
+      expect(names).not.toContain("scripts.restageAndBlock");
+      expect(names).not.toContain("scripts.complete");
+      expect(errors).toEqual([
+        expect.objectContaining({ refusedSiblings: 2, siblings: 2 }),
+        expect.objectContaining({ stagedJobId: "job-1", attempt: 1 }),
+      ]);
+      expect(String(errors[1]?.error)).toContain("batch failed");
+    });
+
+    /** @scenario "A refused re-stage of a batch sibling leaves the whole claim for recovery" */
+    it("runs nothing when the sibling belongs to another job", async () => {
+      const { names } = await refusedRun({
+        siblings: [foreignSibling],
+        processBatch: async () => {},
+      });
+
+      expect(names).not.toContain("handler.process");
+      expect(names).not.toContain("handler.processBatch");
+      expect(names).not.toContain("scripts.complete");
     });
   });
 
