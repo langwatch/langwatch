@@ -25,6 +25,8 @@ export interface GroupQueueDefinition<
   readonly coalescing?: GroupQueueCoalescing<Payload>;
   /** Absent blocks the group, as before; "dead-letter" parks only the job and drains on. */
   readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  /** A job that waits or retries keeps its place: the group's other jobs stay behind it. */
+  readonly keepsPlace?: (payload: Payload) => boolean;
   /**
    * The limited groups, read before each claim: together they hold at most 80% of a tenant's
    * cap (specs/limited-groups.feature).
@@ -220,6 +222,7 @@ export interface GroupQueueRuntimeDefinition<Payload extends Record<string, unkn
   coalesceMaxBatch?: (payload: Payload) => number | undefined;
   coalesceMaxBytes?: (payload: Payload) => number | undefined;
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  keepsPlace?: (payload: Payload) => boolean;
   limitedGroups?: () => readonly LimitedGroup[];
   options?: { globalConcurrency?: number };
   delay?: number;

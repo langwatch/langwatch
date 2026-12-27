@@ -14,6 +14,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { MonitorApiMap } from "../../../behavior/monitor-api.ts";
+import { useOpenDrafts } from "../../../behavior/open-drafts.store.ts";
 import { FakeMonitorHost, renderWithMonitorHost } from "../../../testing.tsx";
 import { EvaluatorEditorPage } from "../evaluator-editor-page.tsx";
 import { releaseAnswers, useRewriteDouble } from "./rewrite-query.fixture.ts";
@@ -54,6 +55,9 @@ const store = vi.hoisted(() => ({
   evaluator: undefined as unknown,
   evaluatorFails: false,
   monitors: [] as unknown[],
+  /** The project's gateway guardrails, or why they could not be read. */
+  guardrails: [] as unknown[],
+  guardrailsError: null as unknown,
   versionsRead: "ready" as "ready" | "loading" | "failed",
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
   templates: [] as unknown[],
@@ -187,6 +191,19 @@ const PREVIEWED = [
   { traceId: "trace_1", variables: { input: "Where is my order?", output: "It ships tomorrow." } },
   { traceId: "trace_2", variables: { input: "Cancel my plan", output: "I help with orders." } },
 ];
+
+vi.mock("@langwatch/gateway-client", () => ({
+  gatewayClient: {
+    gatewayGuardrails: {
+      list: {
+        useQuery: () =>
+          store.guardrailsError
+            ? { ...failedRead("guardrails"), error: store.guardrailsError }
+            : read(store.guardrails),
+      },
+    },
+  },
+}));
 
 vi.mock("../../../behavior/monitor-api.ts", () => {
   const invalidate = { invalidate: () => Promise.resolve() };
@@ -402,6 +419,8 @@ beforeEach(() => {
   store.evaluator = SAVED;
   store.evaluatorFails = false;
   store.monitors = [];
+  store.guardrails = [];
+  store.guardrailsError = null;
   store.versionsRead = "ready";
   store.versions = AT_V3;
   store.templates = [];
@@ -574,6 +593,16 @@ describe("given a new evaluator", () => {
     expect(screen.getByTestId("plain-words-sentence")).toBeInTheDocument();
     await writeStatement(FILTERED);
     await waitFor(() => expect(store.previewed.at(-1)?.query).toBe(FILTERED));
+  });
+
+  /** @scenario "A field the judge reads joins the query and is no change of the member's" */
+  it("selects the field the prompt names and marks no change of the query", async () => {
+    renderNew();
+    await row("trace_1");
+    await setPrompt("Is {{output}} right for {{trace_name}}?");
+    await waitFor(() => expect(store.previewed.at(-1)?.query).toContain("AS trace_name"));
+    const [held] = Object.values(useOpenDrafts.getState().queries);
+    expect(held?.draft.changedAt).toEqual({});
   });
 
   /** @scenario "A field is picked for a variable the query does not select" */
@@ -1347,6 +1376,32 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     });
   });
 
+  /** @scenario "The evaluator page keeps the yes until the label is moved" */
+  it("keeps the yes of an evaluation at a label once a later Save moves it", async () => {
+    store.monitors = [monitorOf({ enabled: true, evaluatorLabel: "production" })];
+    store.failNext = ["evaluators.assignLabel"];
+    const { host } = renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    await user().click(await screen.findByTestId("move-label-production"));
+    await user().click(screen.getByTestId("save-version"));
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    await waitFor(() =>
+      expect(screen.queryByTestId("save-evaluator-dialog")).not.toBeInTheDocument(),
+    );
+    expect(written("monitors.toggle")).toEqual([]);
+
+    await save();
+    await waitFor(() => expect(written("monitors.toggle")).toHaveLength(1));
+    expect(written("monitors.toggle")[0]).toMatchObject({
+      id: "monitor_1",
+      confirmsPiiPrice: true,
+    });
+    expect(written("evaluators.assignLabel")).toHaveLength(2);
+    expect(written("evaluators.update")).toHaveLength(1);
+  });
+
   /** @scenario "The evaluator page writes nothing when the price is declined" */
   it("writes nothing when the price is declined", async () => {
     store.monitors = [monitorOf({ enabled: true })];
@@ -1364,6 +1419,55 @@ describe("given an online evaluation and a guardrail that use the evaluator", ()
     await user().click(within(price).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByTestId("pii-price-dialog")).toBeNull());
     expect(screen.getByTestId("save-evaluator-dialog")).toBeInTheDocument();
+    expect(store.writes).toEqual([]);
+  });
+
+  /** A gateway guardrail that names the evaluator itself, at its latest version. */
+  const NAMING = { evaluatorId: "evaluator_1", evaluatorLabel: null, usesMonitor: false };
+  const savePii = async () => {
+    renderSaved();
+    await user().click(await screen.findByTestId("engine-pii"));
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+  };
+
+  /** @scenario "The evaluator page counts the gateway guardrails that name the evaluator" */
+  it("asks the price for a gateway guardrail that gets the version", async () => {
+    store.guardrails = [{ ...NAMING, id: "gr_latest" }];
+    await savePii();
+
+    await screen.findByTestId("pii-price-dialog");
+    expect(store.writes).toEqual([]);
+    await user().click(await screen.findByTestId("pii-switch-on"));
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
+    expect(store.writes).toHaveLength(1);
+  });
+
+  /** @scenario "The evaluator page counts the gateway guardrails that name the evaluator" */
+  it("asks no price for a gateway guardrail that does not get the version", async () => {
+    store.guardrails = [
+      { ...NAMING, id: "gr_production", evaluatorLabel: "production" },
+      { ...NAMING, id: "gr_monitor", usesMonitor: true },
+      { ...NAMING, id: "gr_other", evaluatorId: "evaluator_2" },
+    ];
+    await savePii();
+
+    await waitFor(() => expect(written("evaluators.update")).toHaveLength(1));
+    expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
+  });
+
+  /** @scenario "The evaluator page asks the price when it cannot read the gateway guardrails" */
+  it.each([
+    { why: "could not be read", error: new Error("offline") },
+    {
+      why: "may not be seen",
+      error: Object.assign(new Error("no"), { data: { httpStatus: 403 } }),
+    },
+  ])("asks the price when the gateway guardrails $why", async ({ error }) => {
+    store.guardrailsError = error;
+    await savePii();
+
+    await screen.findByTestId("pii-price-dialog");
     expect(store.writes).toEqual([]);
   });
 

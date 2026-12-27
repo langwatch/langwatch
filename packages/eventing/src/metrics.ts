@@ -489,7 +489,7 @@ export const observeEsFoldCacheStoreDuration = (projectionName: string, duration
   foldCacheStoreDuration.labels(projectionName).observe(durationMs);
 export const incrementEsFoldCacheRedisError = (
   projectionName: string,
-  operation: "get" | "set" | "del",
+  operation: "get" | "set" | "del" | "expire",
 ) => foldCacheRedisErrorTotal.labels(projectionName, operation).inc();
 export const observeEsFoldCacheEntryBytes = (projectionName: string, bytes: number) =>
   foldCacheEntryBytes.labels(projectionName).observe(bytes);

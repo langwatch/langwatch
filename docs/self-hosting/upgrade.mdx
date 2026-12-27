@@ -22,6 +22,10 @@ The bundled ClickHouse now gives `default` the right to manage users, roles and 
 
 The bundled ClickHouse also hides the value of the LangWatchQL capability setting, `custom_api_key_hash`, in logged statements and request URLs, and any 64-character hex value in every log line. Set `CLICKHOUSE_MASK_SHA256_HEX=false` to keep those visible. List other settings to hide in `CLICKHOUSE_MASKED_SETTINGS`, or set it empty to turn masking off. If you run your own ClickHouse, add the same `query_masking_rules` entry yourself.
 
+### Shorter write wait on chart-managed ClickHouse
+
+The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
+
 ### Database privileges
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.
@@ -475,7 +479,7 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
 
-Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/sizing-and-scaling#storage-sizing) for how much that is.
+Before you upgrade, grow the `data` PersistentVolumeClaim of each ClickHouse pod so it holds that many days. See [Storage sizing](/self-hosting/configuration/storage-sizing) for how much that is.
 
 If the disk can't grow, make ClickHouse move its largest parts to S3 early. With `0.2` it does so once less than 20% of the disk is free:
 

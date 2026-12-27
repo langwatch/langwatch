@@ -38,11 +38,14 @@ interface TargetInUse {
 export async function bringLateRows({
   tables,
   partitions,
+  among,
   ...by
 }: {
   tables: readonly ComparedTable[];
   /** The partitions of the old server that changed after the switch, by table. */
   partitions: ReadonlyMap<string, readonly string[]>;
+  /** The rows of the old server that can be late, as a condition; any of a table with none. */
+  among: ReadonlyMap<string, string>;
 } & TargetInUse): Promise<LateRows> {
   const { target, since, tenantIds } = by;
   const changed = tables.filter(({ table }) => partitions.has(table));
@@ -56,7 +59,8 @@ export async function bringLateRows({
     else if (refusal !== undefined) refused.set(table, refusal);
     else {
       const named = partitions.get(table) ?? [];
-      wanted.push({ table, partitions: named, key, version, deleted, expiresAt });
+      const rows = { key, version, deleted, expiresAt, among: among.get(table) ?? null };
+      wanted.push({ table, partitions: named, ...rows });
     }
   }
   const added: AddedRows[] = [];

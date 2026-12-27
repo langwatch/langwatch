@@ -19,10 +19,8 @@ import {
   MonitorNotFoundError,
   type MonitorEndRule,
   type MonitorMatchPlan,
-  type MonitorModelCount,
   type MonitorModelRunQuery,
   type MonitorPromptConditionsQuery,
-  type MonitorModelSettings,
   type MonitorUsageCount,
   monitorEndRuleSchema,
   monitorEndsOnArrival,
@@ -37,9 +35,9 @@ import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { type Instant, toDate } from "@langwatch/time";
 
 import { compareMonitorsForList } from "../../rules/monitor-list-order.rules.ts";
-import {
-  countMonitorsByOwnModel,
-  type MonitorModelRunRow,
+import type {
+  MonitorModelRunRow,
+  MonitorOwnModelRow,
 } from "../../rules/monitor-model-count.rules.ts";
 import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
@@ -67,6 +65,12 @@ const summarySelect = {
   query: true,
   endRule: true,
 } as const;
+
+/** The models a monitor's own settings name, nested or at their top level. */
+const OWN_MODELS = Prisma.sql`ARRAY[
+  m."parameters"->'settings'->>'model', m."parameters"->'settings'->>'embeddings_model',
+  m."parameters"->>'model', m."parameters"->>'embeddings_model'
+]`;
 
 const guardrailSelect = {
   id: true,
@@ -150,8 +154,6 @@ function queryColumns(input: {
   };
 }
 
-type MonitorModelRow = MonitorModelSettings & { projectId: string };
-
 /** The monitor delegate, plus the raw read the batch clock makes across projects. */
 export type PrismaMonitorDatabase = Pick<PrismaClient, "monitor" | "$queryRaw">;
 
@@ -219,21 +221,19 @@ export class PrismaMonitorRepository
     return rows.map(mapMonitorWithEvaluator);
   }
 
-  async countByOwnModel({ models }: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    const rows = await this.database.$queryRaw<MonitorModelRow[]>`
-      SELECT m."projectId", m."parameters",
+  async findNamingModels({ models }: { models: readonly string[] }): Promise<MonitorOwnModelRow[]> {
+    return this.database.$queryRaw<MonitorOwnModelRow[]>`
+      SELECT m."projectId", m."evaluatorId", m."evaluatorLabel", m."parameters",
         CASE WHEN e."id" IS NOT NULL
           THEN jsonb_build_object('type', e."type", 'config', e."config") END AS "evaluator"
       FROM "Monitor" m
       LEFT JOIN "Evaluator" e ON e."id" = m."evaluatorId"
-      WHERE ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
-        && ${[...models]}::text[]
+      WHERE ${OWN_MODELS} && ${[...models]}::text[]
       ${skipTenantCheck({
         // Staff count every project's saved use of a model its provider shuts down (ADR-202)
         SKIP_TENANT_CHECK: true,
       })}
     `;
-    return countMonitorsByOwnModel({ rows, models });
   }
 
   async findEnabledOnModels({
@@ -252,8 +252,7 @@ export class PrismaMonitorRepository
           OR (m."executionMode" = 'AS_GUARDRAIL' AND m."level" <> 'batch'))
         AND (
           m."evaluatorId" = ANY(${[...evaluatorIds]}::text[])
-          OR ARRAY[m."parameters"->>'model', m."parameters"->>'embeddings_model']
-            && ${[...models]}::text[]
+          OR ${OWN_MODELS} && ${[...models]}::text[]
         )
       ORDER BY m."createdAt", m."id"
       ${skipTenantCheck({

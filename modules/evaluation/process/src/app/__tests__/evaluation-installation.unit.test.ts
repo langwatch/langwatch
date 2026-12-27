@@ -201,6 +201,7 @@ describe("given a process that installs the evaluation feature", () => {
           userId: "user-1",
         });
         expect(readTracesWithSpans).toHaveBeenCalledWith({
+          allowsRecentCopy: true,
           projectId: "project-1",
           traceIds: ["trace-1"],
           protections: viewer,

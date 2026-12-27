@@ -988,6 +988,7 @@
 /self-hosting/checkup
 /self-hosting/compliance
 /self-hosting/configuration
+/self-hosting/configuration/background-work
 /self-hosting/configuration/backups
 /self-hosting/configuration/clickhouse-access
 /self-hosting/configuration/email
@@ -996,6 +997,7 @@
 /self-hosting/configuration/observability
 /self-hosting/configuration/sizing-and-scaling
 /self-hosting/configuration/sso
+/self-hosting/configuration/storage-sizing
 /self-hosting/configuration/third-party-integrations
 /self-hosting/connect
 /self-hosting/data-and-telemetry

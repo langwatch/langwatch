@@ -44,6 +44,7 @@ import {
   type AcceptanceBilling,
   PiiAcceptanceChargeService,
 } from "./pii-acceptance-charge.service.ts";
+import type { PiiCheckTermsService } from "./pii-check-terms.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import { ProjectLookupCacheService } from "./project-lookup-cache.service.ts";
 
@@ -76,6 +77,7 @@ type FinancingDependencies = {
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   billing: Pick<BillingApi, "noticePiiFinancingCapReached"> & AcceptanceBilling;
   acceptance: Pick<PiiRedactionModelAcceptanceService, "accept">;
+  checkTerms: Pick<PiiCheckTermsService, "forgetStates">;
   permissions: Pick<DataPrivacyPermissionsService, "canManageOrganization">;
   rules: Pick<DataPrivacyService, "listOrganizationRules">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
@@ -339,7 +341,7 @@ export class PiiModelFinancingService {
     userId: string;
   }): Promise<void> {
     if ((await this.#listedState({ organizationId })) !== "financed") {
-      return this.deps.acceptance.accept({ organizationId, userId });
+      return this.#accept({ organizationId, userId });
     }
     await this.#charge.assertChargeable({ organizationId });
     await this.#acceptAndEnd({ organizationId, userId });
@@ -352,9 +354,21 @@ export class PiiModelFinancingService {
     organizationId: string;
     userId: string;
   }): Promise<void> {
-    await this.deps.acceptance.accept({ organizationId, userId });
+    await this.#accept({ organizationId, userId });
     await this.deps.repository.recordEnded({ organizationId, userId, endedAt: this.deps.now() });
     this.#states.clear();
+  }
+
+  /** The price covers PII checks too, so their terms are read again. */
+  async #accept({
+    organizationId,
+    userId,
+  }: {
+    organizationId: string;
+    userId: string;
+  }): Promise<void> {
+    await this.deps.acceptance.accept({ organizationId, userId });
+    this.deps.checkTerms.forgetStates();
   }
 
   /** Refuses what `writeRule` would refuse without an acceptance, before anything is saved. */

@@ -12,13 +12,18 @@ import {
   type PiiEvaluationOnModel,
 } from "@langwatch/data-privacy-contract";
 import { convertTo } from "@langwatch/dataset-contract";
-import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
+import {
+  EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON,
+  type EvaluatorUnavailability,
+} from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
   PII_DETECTION_EVALUATOR,
   piiEntitySwitchesOf,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+
+import type { CausedEvaluationResult } from "./evaluation-failure-cause.rules.ts";
 
 /** The threshold langevals' Presidio evaluator defaults to. */
 const DEFAULT_MIN_THRESHOLD = 0.5;
@@ -98,6 +103,14 @@ export function piiNotPaidResultOf({ message }: { message: string }): SingleEval
   return { status: "skipped", details: message };
 }
 
+/** A check with no payer; one paused at the monthly maximum also names that as its reason. */
+function piiRefusedResultOf(reason: PiiCheckRefusal): CausedEvaluationResult {
+  const skipped = { status: "skipped", details: PII_CHECK_REFUSAL_TEXTS[reason] } as const;
+  return reason === "monthly_maximum_reached"
+    ? { ...skipped, reason: EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON }
+    : skipped;
+}
+
 /** The evaluation result of any answer, or of why there is none. */
 export function piiEvaluationResultOfAnswer({
   answer,
@@ -108,11 +121,14 @@ export function piiEvaluationResultOfAnswer({
 }): SingleEvaluationResult {
   if (answer.kind === "answered") return piiEvaluationResultOf({ answer, minThreshold });
   return answer.kind === "not_paid"
-    ? piiNotPaidResultOf({ message: PII_CHECK_REFUSAL_TEXTS[answer.reason] })
+    ? piiRefusedResultOf(answer.reason)
     : piiEvaluationErrorOf(answer.reason);
 }
 
 const PII_CHECKS_MAIL = "mailto:support@langwatch.ai?subject=Turn%20on%20PII%20checks";
+
+const PII_CHECKS_MAXIMUM_MAIL =
+  "mailto:support@langwatch.ai?subject=Raise%20the%20PII%20checks%20maximum";
 
 const CLOUD_PLAN_REQUIRED: EvaluatorUnavailability = {
   reason: "PII detection needs a paid plan.",
@@ -133,6 +149,11 @@ const NOT_PAID_AVAILABILITY: Readonly<Record<PiiCheckRefusal, EvaluatorUnavailab
     link: { label: "Contact us", href: PII_CHECKS_MAIL },
   },
   plan_required: CLOUD_PLAN_REQUIRED,
+  monthly_maximum_reached: {
+    reason: "This month's maximum for PII checks is reached.",
+    howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
+    link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
+  },
 };
 
 /** An empty input and output: nothing to look for, so a pass with no call. */

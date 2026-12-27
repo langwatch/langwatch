@@ -1398,13 +1398,13 @@ Declared at `src/eventing/experiment-run-processing.pipeline.ts:159`. Events: `e
 
 ### Pipeline `experiment_trace_erasure` (aggregate `experiment_trace_erasure`)
 
-Declared at `src/eventing/experiment-trace-erasure.pipeline.ts:202`. Events: `experimentTraceRunsFoundEventSchema`, `experimentTraceRowsErasedEventSchema`, `experimentTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/experiment-trace-erasure.pipeline.ts:207`. Events: `experimentTraceRunsFoundEventSchema`, `experimentTraceRowsErasedEventSchema`, `experimentTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                             |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:211` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:212` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/experiment-trace-erasure.pipeline.ts:213` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:216` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/experiment-trace-erasure.pipeline.ts:217` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/experiment-trace-erasure.pipeline.ts:218` |
 
 ### Tasks
 

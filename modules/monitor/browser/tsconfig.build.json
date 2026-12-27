@@ -54,6 +54,9 @@
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {
+      "path": "../../gateway/client/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
@@ -72,10 +75,10 @@
       "path": "../../entitlement/contract/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/design-system/tsconfig.build.json"
+      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
     },
     {
-      "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
+      "path": "../../../packages/design-system/tsconfig.build.json"
     },
     {
       "path": "../../dataset/contract/tsconfig.build.json"

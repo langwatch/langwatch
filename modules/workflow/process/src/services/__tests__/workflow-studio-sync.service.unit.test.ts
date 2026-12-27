@@ -68,6 +68,22 @@ describe("WorkflowStudioSyncService", () => {
       expect(answer).toEqual({ status: "success", result: { passed: true } });
     });
 
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it("forwards that nobody waits for the run", async () => {
+      const { calls, service } = buildService({
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        body: { status: "success", result: {} },
+      });
+      const call = { projectId: "project_1", event, origin: "evaluation" } as const;
+
+      await service.execute({ ...call, isBackground: true });
+      await service.execute(call);
+
+      expect(calls.map(({ isBackground }) => isBackground)).toEqual([true, undefined]);
+    });
+
     /** @scenario "A caller's own deadline and cancellation reach the engine call" */
     it("forwards the caller's deadline and cancellation", async () => {
       const { calls, service } = buildService({

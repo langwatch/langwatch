@@ -66,8 +66,15 @@ export abstract class CodingAgentSessionRepository {
     window?: { fromMs: number; toMs: number };
   }): Promise<CodingAgentSession | null>;
 
-  /** Deletes the session's row and its id-index row; deleting none is not an error. */
-  abstract deleteSession(input: { tenantId: string; sessionId: string }): Promise<void>;
+  /**
+   * Deletes the session's row and its id-index row, once per erasure: a row stored again stays.
+   * Deleting none is not an error.
+   */
+  abstract deleteSession(input: {
+    tenantId: string;
+    sessionId: string;
+    erasureId: string;
+  }): Promise<void>;
 
   /** The session as stored, for the fold: a removal hides nothing here. */
   abstract findBySessionIdWithApplied(input: {

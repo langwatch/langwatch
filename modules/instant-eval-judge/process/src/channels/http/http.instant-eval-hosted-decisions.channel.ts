@@ -1,6 +1,7 @@
 import {
   instantEvalSkipped,
   isInstantEvalGeminiDecisionsModel,
+  type InstantEvalDecisionWire,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 import type { Dispatcher } from "undici";
@@ -31,6 +32,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
       apiKey: string;
       endpoint: string;
       geminiEndpoint: string | undefined;
+      systemOneEndpoint: string | undefined;
       isViaGateway: boolean;
     },
     private readonly gatewayGuard: (() => Promise<boolean>) | undefined,
@@ -47,7 +49,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
   }: {
     apiKey: string;
     dispatcher?: Dispatcher;
-    /** Set, the call goes to the gateway's `/v1/decisions` with its virtual key. */
+    /** Set, the call goes to the gateway's decision surfaces with its virtual key. */
     gatewayBaseUrl?: string;
     /** Asked before each gateway send; false skips the leg. */
     gatewayGuard?: () => Promise<boolean>;
@@ -63,12 +65,14 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     const origin = gatewayBaseUrl?.replace(/\/+$/, "");
     const endpoint = origin ? `${origin}/v1/decisions` : `${openAiOrigin}/v1/decisions`;
     const geminiEndpoint = origin ? `${origin}/v1beta/decisions` : undefined;
+    const systemOneEndpoint = origin ? `${origin}/v1/systemone` : undefined;
     return new HttpInstantEvalHostedDecisionsChannel(
       decisionModels,
       {
         apiKey,
         endpoint,
         geminiEndpoint,
+        systemOneEndpoint,
         isViaGateway: Boolean(gatewayBaseUrl),
       },
       gatewayGuard,
@@ -76,7 +80,7 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
   }
 
   async classify(
-    { text, questions, model, stop, onSent }: InstantEvalHostedDecisionsRequest,
+    { text, questions, model, isSystemOne, stop, onSent }: InstantEvalHostedDecisionsRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalDecisionModelAnswer> {
     const waitEnd = stop ?? signal;
@@ -90,11 +94,9 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
     if (model.startsWith(LANGWATCH_MODEL_PREFIX)) {
       return instantEvalSkipped("classifier_not_configured");
     }
-    const isGemini = isInstantEvalGeminiDecisionsModel(model);
-    // Gemini decisions have no direct key on this leg: the gateway's Gemini surface or nothing.
-    if (isGemini && !this.route.geminiEndpoint) {
-      return instantEvalSkipped("classifier_not_configured");
-    }
+    const surface = this.surfaceOf({ model, isSystemOne: isSystemOne === true });
+    if (!surface.endpoint) return instantEvalSkipped("classifier_not_configured");
+    const { label, wire, endpoint, authHeader } = surface;
     return this.decisionModels.classify(
       {
         text,
@@ -102,11 +104,11 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
         isBilledToLangWatch: true,
         ...(onSent ? { onSent } : {}),
         decisionModel: {
-          model: isGemini ? `gemini/decisions:${model}` : `openai/decisions:${model}`,
-          wire: isGemini ? "gemini_decisions" : "openai_decisions",
+          model: `${label}:${model}`,
+          wire,
           providerModel: model,
-          endpoint: (isGemini ? this.route.geminiEndpoint : undefined) ?? this.route.endpoint,
-          ...(isGemini ? { authHeader: "goog_api_key" as const } : {}),
+          endpoint,
+          ...(authHeader ? { authHeader } : {}),
           apiKey: this.route.apiKey,
           // The gateway applies its own limits, so a refusal is read as the gateway's.
           ...(this.route.isViaGateway ? { meteredBy: "gateway" as const } : {}),
@@ -114,5 +116,25 @@ export class HttpInstantEvalHostedDecisionsChannel implements InstantEvalHostedD
       },
       ...(signal ? [signal] : []),
     );
+  }
+
+  /** The model's surface; System One and Gemini models have none without the gateway. */
+  private surfaceOf({ model, isSystemOne }: { model: string; isSystemOne: boolean }): Readonly<{
+    label: string;
+    wire: InstantEvalDecisionWire;
+    endpoint: string | undefined;
+    authHeader?: "goog_api_key";
+  }> {
+    const { endpoint, geminiEndpoint, systemOneEndpoint } = this.route;
+    if (isSystemOne) return { label: "systemone", wire: "jev", endpoint: systemOneEndpoint };
+    if (!isInstantEvalGeminiDecisionsModel(model)) {
+      return { label: "openai/decisions", wire: "openai_decisions", endpoint };
+    }
+    return {
+      label: "gemini/decisions",
+      wire: "gemini_decisions",
+      endpoint: geminiEndpoint,
+      authHeader: "goog_api_key",
+    };
   }
 }

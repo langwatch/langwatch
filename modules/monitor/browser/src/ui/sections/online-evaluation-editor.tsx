@@ -13,6 +13,7 @@ import {
   describeBatchOverlap,
   judgeRunOf,
   sentenceReadingOf,
+  sentSampleOf,
   unreadVariablesOf,
 } from "@langwatch/monitor-contract/draft";
 import { History } from "lucide-react";
@@ -23,6 +24,7 @@ import {
   useFollowUpSave,
   useHasLentFollowUpActions,
 } from "../../behavior/lent-follow-up.tsx";
+import { useEvaluationDraft } from "../../behavior/open-drafts.store.ts";
 import { scrollToFirstIssue } from "../../behavior/scroll-to-first-issue.ts";
 import { useEvaluatorSharers } from "../../behavior/use-evaluator-sharers.ts";
 import { useEvaluatorVersions } from "../../behavior/use-evaluator-versions.ts";
@@ -54,6 +56,7 @@ import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-eval
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
+import { openedEvaluationOf } from "../../model/online-evaluation-opened-draft.ts";
 import { optionalInputsOf } from "../../model/online-evaluation-own-inputs.ts";
 import {
   checkedConditionsOf,
@@ -80,6 +83,7 @@ import { SaveIssues } from "../elements/save-issues.tsx";
 import { SectionRule } from "../elements/section-rule.tsx";
 import { HowToJudgeSection } from "./how-to-judge.tsx";
 import { PiiPriceDialog } from "./pii-price-dialog.tsx";
+import { SavePiiVersionDialog } from "./save-pii-version-dialog.tsx";
 import { TemplateOriginSection } from "./template-origin.tsx";
 import { type ListedRow, TestItPanel, type TestPreview } from "./test-it-panel.tsx";
 import { type UsesVersion, VersionHistoryDialog } from "./version-history-dialog.tsx";
@@ -396,10 +400,12 @@ function VersionDialogs({
   isHistoryOpen,
   onHistoryClose,
   uses,
+  versions,
 }: {
   projectId: string;
   evaluatorId: string;
   uses: UsesVersion;
+  versions: ReturnType<typeof useEvaluatorVersions>;
   form: OnlineEvaluationForm;
   nextVersion: number | null;
   isVersionOpen: boolean;
@@ -408,21 +414,31 @@ function VersionDialogs({
   onHistoryClose: () => void;
 }) {
   const canMoveLabel = useMonitorHost().hasPermission("evaluators:deploy");
+  const saveVersion: Parameters<typeof SaveVersionDialog>[0] = {
+    open: isVersionOpen,
+    onClose: onVersionClose,
+    nextVersion,
+    label: form.label,
+    canMoveLabel,
+    isSaving: form.isSaving,
+    onSave: (input) => {
+      void form.save(input).then((ok) => {
+        if (ok) onVersionClose();
+      });
+    },
+  };
   return (
     <>
-      <SaveVersionDialog
-        open={isVersionOpen}
-        onClose={onVersionClose}
-        nextVersion={nextVersion}
-        label={form.label}
-        canMoveLabel={canMoveLabel}
-        isSaving={form.isSaving}
-        onSave={(input) => {
-          void form.save(input).then((ok) => {
-            if (ok) onVersionClose();
-          });
-        }}
-      />
+      {form.judge.engine === "pii" && !form.asksPiiPrice ? (
+        <SavePiiVersionDialog
+          {...saveVersion}
+          projectId={projectId}
+          evaluatorId={evaluatorId}
+          versions={versions}
+        />
+      ) : (
+        <SaveVersionDialog {...saveVersion} />
+      )}
       <VersionHistoryDialog
         open={isHistoryOpen}
         onClose={onHistoryClose}
@@ -432,11 +448,6 @@ function VersionDialogs({
       />
     </>
   );
-}
-
-/** A batch judges every item it matched, so its estimate is never sampled (ADR-261). */
-function judgedShareOf({ what, sample }: { what: WhatToEvaluate; sample: number }): number {
-  return what.isBatch ? 1 : sample;
 }
 
 /** At batch level, what one batch judges as a plural noun; undefined at the other levels. */
@@ -541,14 +552,12 @@ export function OnlineEvaluationEditor({
   const canViewCost = host.hasPermission("cost:view");
   const origin = edit?.origin;
   const listHref = `/${projectSlug}/online-evaluations`;
-  const what = useWhatToEvaluate({
+  const held = useEvaluationDraft({
     projectId,
-    initialStatement: origin?.monitor.query ?? start?.statement,
-    isSaved: origin !== undefined,
-    initialLevel: origin?.monitor.level ?? start?.level,
-    initialEndRule: origin?.monitor.endRule,
-    initialSchedule: origin?.monitor.schedule,
+    monitorId: origin?.monitor.id,
+    opens: () => openedEvaluationOf({ projectId, origin, start }),
   });
+  const what = useWhatToEvaluate({ projectId, held });
   const langy = useLangyEdit({ what, firstTab: "plain" });
   const evaluatorsLeft = useEvaluatorsLeft({ projectId, enabled: !origin });
   const followUps = useFollowUpSave();
@@ -561,6 +570,7 @@ export function OnlineEvaluationEditor({
   };
   const form = useOnlineEvaluationForm({
     projectId,
+    held,
     what,
     origin,
     assignedLabels: versions.labels.map((row) => row.label),
@@ -587,7 +597,7 @@ export function OnlineEvaluationEditor({
     statement: what.sentStatement,
     level: what.savedLevel,
     parses: what.isConfirmed,
-    sample: judgedShareOf({ what, sample: form.sample }),
+    sample: sentSampleOf({ isBatch: what.isBatch, sample: form.sample }),
     preconditions: checkedConditionsOf({ kept: form.conditions, isBatch: what.isBatch }),
   });
   // What the judge is once it runs: a picked evaluator this editor can read is that judge.
@@ -621,6 +631,7 @@ export function OnlineEvaluationEditor({
     written: form.written,
     persisted: form.persisted,
     hasMore: hasFollowUps && followUps.isChanged,
+    isDraftEdited: held.draft.revision > 0,
   });
 
   const save = () => {
@@ -633,7 +644,14 @@ export function OnlineEvaluationEditor({
     if (!form.canSave || hasIssues(form.issues)) scrollToFirstIssue(formPane.current);
   };
   const piiPrice = usePiiPriceConfirm();
-  const onSave = () => piiPrice.ask({ isPii: asksPrice(form), run: save });
+  const onSave = () =>
+    piiPrice.ask({
+      isPii: asksPrice(form),
+      run: (answer) => {
+        form.answerPrice(answer);
+        save();
+      },
+    });
 
   return (
     <UpstreamEvaluationsProvider value={upstream}>
@@ -694,6 +712,7 @@ export function OnlineEvaluationEditor({
                   projectId={projectId}
                   judge={form.judge}
                   onChange={form.setJudge}
+                  onEvaluatorRead={form.readEvaluator}
                   defaultModel={form.defaultModel}
                   variables={form.variables}
                   ownInputs={form.ownInputs}
@@ -791,6 +810,7 @@ export function OnlineEvaluationEditor({
             isHistoryOpen={isHistoryOpen}
             onHistoryClose={() => setIsHistoryOpen(false)}
             uses={usesVersionOf({ form, versions })}
+            versions={versions}
           />
         )}
       </Box>

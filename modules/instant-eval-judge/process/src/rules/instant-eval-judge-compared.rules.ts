@@ -4,7 +4,11 @@
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
-import type { InstantEvalQuestion } from "@langwatch/instant-eval-judge-contract";
+import {
+  instantEvalJudgeStepsOf,
+  type InstantEvalJudgeRouteStep,
+  type InstantEvalQuestion,
+} from "@langwatch/instant-eval-judge-contract";
 
 import {
   isInstantEvalJudgeFirstSendCompared,
@@ -13,7 +17,7 @@ import {
 } from "./instant-eval-judge-route.rules.ts";
 import { isUnsureAnswer } from "./instant-eval-judge-sureness.rules.ts";
 
-/** Each question whose first answer its plan compares, and the escalation it is compared for. */
+/** Each question whose answers its plan compares, and the last step, whose answer is final. */
 export type InstantEvalJudgeCompared = ReadonlyMap<string, string>;
 
 /** These questions when the plan compares its first answers, for a send to ask how sure it is. */
@@ -21,15 +25,15 @@ export function instantEvalJudgeComparedOf({
   plan,
   questions,
 }: {
-  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">;
+  plan: Pick<InstantEvalJudgeRoutePlan, "primary" | "escalateTo" | "threshold" | "steps">;
   questions: readonly InstantEvalQuestion[];
 }): InstantEvalJudgeCompared {
-  const { escalateTo } = plan;
-  if (escalateTo === undefined || !isInstantEvalJudgeFirstSendCompared(plan)) return new Map();
-  return new Map(questions.map(({ id }) => [id, escalateTo]));
+  const last = instantEvalJudgeStepsOf(plan).at(-1);
+  if (last === undefined || !isInstantEvalJudgeFirstSendCompared(plan)) return new Map();
+  return new Map(questions.map(({ id }) => [id, last.backend]));
 }
 
-/** The compared questions to ask this backend's sureness of; an escalation's answer is final. */
+/** The compared questions to ask this backend's sureness of; the last step's answer is final. */
 export function instantEvalJudgeComparedIdsOn({
   compared,
   backend,
@@ -37,34 +41,54 @@ export function instantEvalJudgeComparedIdsOn({
   compared: InstantEvalJudgeCompared;
   backend: string;
 }): ReadonlySet<string> {
-  return new Set([...compared].flatMap(([id, escalateTo]) => (escalateTo === backend ? [] : [id])));
+  return new Set([...compared].flatMap(([id, last]) => (last === backend ? [] : [id])));
 }
 
+/** Per question, every backend that answered it: none of them is asked it again. */
+export type InstantEvalJudgeAnsweredBy = ReadonlyMap<string, ReadonlySet<string>>;
+
+/** What a step's ask answered: the step's place in the plan, and its answers. */
+export type InstantEvalJudgeStepLeg = Readonly<{ at: number; leg: InstantEvalJudgeAnsweredLeg }>;
+
 /**
- * The questions to escalate, and the backend that already answered each, which is not asked it
- * again as a fallback of the escalation. An answer the escalation's own backend gave, standing in
- * for the primary, is final: asking it again would pay twice for one model's answer.
+ * The questions the step at `at` is asked, and every backend that answered each so far. An answer
+ * is held to the threshold of the step whose backend gave it, even one standing in for an earlier
+ * step, and is final from the last step. A step is never asked what it answered.
  */
 export function instantEvalJudgeUnsureQuestionsOf({
-  plan: { escalateTo, threshold },
+  steps,
+  at,
   questions,
-  first,
+  answered,
 }: {
-  plan: Pick<InstantEvalJudgeRoutePlan, "escalateTo" | "threshold">;
+  steps: readonly InstantEvalJudgeRouteStep[];
+  at: number;
   questions: readonly InstantEvalQuestion[];
-  first: InstantEvalJudgeAnsweredLeg;
-}): Readonly<{ unsure: readonly InstantEvalQuestion[]; answeredBy: ReadonlyMap<string, string> }> {
-  if (escalateTo === undefined || threshold === undefined)
-    return { unsure: [], answeredBy: new Map() };
+  /** The steps that answered so far, the latest first. */
+  answered: readonly InstantEvalJudgeStepLeg[];
+}): Readonly<{
+  unsure: readonly InstantEvalQuestion[];
+  answeredBy: InstantEvalJudgeAnsweredBy;
+}> {
   const unsure: InstantEvalQuestion[] = [];
-  const answeredBy = new Map<string, string>();
+  const answeredBy = new Map<string, ReadonlySet<string>>();
   for (const question of questions) {
-    const answer = first.answers.get(question.id);
-    const backend = answer && (answer.backend ?? first.backend);
-    if (backend === escalateTo) continue;
-    if (!isUnsureAnswer({ sureness: answer?.sureness ?? 0, threshold })) continue;
+    const given = answered.flatMap((step) => {
+      const answer = step.leg.answers.get(question.id);
+      const backend = answer?.backend ?? step.leg.backend;
+      return answer ? [{ at: step.at, backend, sureness: answer.sureness }] : [];
+    });
+    const [latest] = given;
+    if (!latest) {
+      unsure.push(question);
+      continue;
+    }
+    const ownStep = steps.findIndex((step) => step.backend === latest.backend);
+    const threshold = steps[ownStep === -1 ? latest.at : ownStep]?.threshold;
+    if (threshold === undefined || latest.backend === steps[at]?.backend) continue;
+    if (!isUnsureAnswer({ sureness: latest.sureness, threshold })) continue;
     unsure.push(question);
-    if (backend) answeredBy.set(question.id, backend);
+    answeredBy.set(question.id, new Set(given.map(({ backend }) => backend)));
   }
   return { unsure, answeredBy };
 }

@@ -1,4 +1,7 @@
-import { ClickHouseWritesHeldError } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseMutationRunningError,
+  ClickHouseWritesHeldError,
+} from "@langwatch/clickhouse-client";
 import { GroupQueueError } from "@langwatch/group-queue";
 import { HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
@@ -201,6 +204,21 @@ describe("backOffWhenOverloaded", () => {
       expect(error).toMatchObject({ retryable: true, waiting: true });
       expect(retryAfterMsOf(error)).toBeGreaterThanOrEqual(1_000);
       expect(retryAfterMsOf(error)).toBeLessThan(2_000);
+    });
+  });
+
+  describe("when a job waits for a delete the server still runs", () => {
+    /** @scenario A queued job whose delete still runs waits without spending an attempt */
+    it("names a planned wait with the delay the delete asked for", async () => {
+      const running = new ClickHouseMutationRunningError({
+        tables: ["event_log"],
+        runningForMs: 60_000,
+      });
+
+      const error = await failed(new Error("the erasure stopped", { cause: running }));
+
+      expect(error).toMatchObject({ retryable: true, waiting: true });
+      expect(retryAfterMsOf(error)).toBe(running.retryAfterMs);
     });
   });
 

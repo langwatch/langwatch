@@ -405,7 +405,8 @@ export const USAGE_FIELDS: readonly UsageField[] = [
     category: "optional",
     window: "7d",
     why: "How many online evaluations the install's evaluators answered or failed. Skipped runs are counted apart.",
-    source: "evaluation_runs of each project's own online evaluations, counted per project",
+    source:
+      "evaluation_runs recorded as online, or of an online evaluation the project still has, counted per project",
   },
   {
     key: "online_evaluation_errors_7d",
