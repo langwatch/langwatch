@@ -411,12 +411,13 @@ export function llmJudgeVerdictSchemaOf({
   });
 }
 
-/** What the verdict tool answers, by result type. */
-export type LlmJudgeVerdict =
+/** What the verdict tool answers with one verdict, by result type. */
+export type LlmJudgeSingleVerdict =
   | { reasoning: string; result: boolean }
   | { reasoning: string; score: number }
-  | { reasoning: string; label: string }
-  | LlmJudgeListVerdict;
+  | { reasoning: string; label: string };
+
+export type LlmJudgeVerdict = LlmJudgeSingleVerdict | LlmJudgeListVerdict;
 
 type LlmJudgeSkip = { kind: "skip"; details: string; reason?: EvaluatorFailureCause };
 
