@@ -99,3 +99,18 @@ Feature: A provider lists the catalogue models filed under its vendor's id
     Given a virtual key holding a Voyage credential
     When the gateway configuration is built
     Then the Voyage slot declares the models of both its vendor ids by their bare ids
+
+  # The provider's list shows a few rows and scrolls; its heading counts the
+  # rows, so a person sees there are more than the box shows.
+
+  @integration
+  Scenario: A provider's model list says how many models it holds
+    Given an enabled Mistral provider
+    When its list of available models is opened
+    Then the chat and embedding headings each give the number of models listed
+
+  @integration
+  Scenario: A Mistral provider's model list finds Mistral 5 Nano and Flash by search
+    Given an enabled Mistral provider's list of available models
+    When "mistral-5" is searched
+    Then Mistral 5 Nano and Mistral 5 Flash are listed, and the heading counts 2

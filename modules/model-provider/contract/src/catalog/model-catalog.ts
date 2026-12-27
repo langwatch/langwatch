@@ -267,23 +267,21 @@ const isUnservedOpenAITierPro = (modelId: string): boolean =>
   /^openai\/gpt-\d+(?:\.\d+)?-[a-z]+-pro$/.test(modelId);
 
 /**
- * Aggregator names the provider's own API serves under another id (`open-mistral-nemo`, per
- * https://docs.mistral.ai/getting-started/models/models_overview/), and Voyage's multimodal
- * model, which its embeddings endpoint refuses.
+ * Aggregator names a provider's API serves under another id, with that id from its docs
+ * (docs.mistral.ai models overview; Voyage's multimodal model is only on /v1/multimodalembeddings).
+ * A name the docs do not settle stays offered.
  */
-const UNSERVED_AT_PROVIDER: ReadonlySet<string> = new Set([
-  "mistralai/mistral-large",
-  "mistralai/mistral-medium-3",
-  "mistralai/mistral-medium-3.1",
-  "mistralai/mistral-nemo",
-  "mistralai/mistral-saba",
-  "mistralai/mistral-small-24b-instruct-2501",
-  "mistralai/mistral-small-3.1-24b-instruct",
-  "mistralai/mistral-small-3.2-24b-instruct",
-  "mistralai/mixtral-8x22b-instruct",
-  "mistralai/voxtral-small-24b-2507",
-  "voyageai/voyage-multimodal-3.5",
-]);
+const SERVED_UNDER_ANOTHER_ID: Readonly<Record<string, string>> = {
+  "mistralai/mistral-medium-3": "mistral-medium-2505",
+  "mistralai/mistral-medium-3.1": "mistral-medium-2508",
+  "mistralai/mistral-nemo": "open-mistral-nemo",
+  "mistralai/mistral-saba": "mistral-saba-2502",
+  "mistralai/mistral-small-24b-instruct-2501": "mistral-small-2501",
+  "mistralai/mistral-small-3.1-24b-instruct": "mistral-small-2503",
+  "mistralai/mistral-small-3.2-24b-instruct": "mistral-small-2506",
+  "mistralai/mixtral-8x22b-instruct": "open-mixtral-8x22b",
+  "voyageai/voyage-multimodal-3.5": "voyage-multimodal-3.5 on /v1/multimodalembeddings",
+};
 
 /** Whether a model picker may offer this catalog id: a call naming it reaches a real model. */
 export function isPickableCatalogModel(modelId: string): boolean {
@@ -291,7 +289,7 @@ export function isPickableCatalogModel(modelId: string): boolean {
     !hasVariantSuffix(modelId) &&
     !isBatchTier(modelId) &&
     !isUnservedOpenAITierPro(modelId) &&
-    !UNSERVED_AT_PROVIDER.has(modelId) &&
+    !Object.hasOwn(SERVED_UNDER_ANOTHER_ID, modelId) &&
     !isShutDownModel(modelId)
   );
 }

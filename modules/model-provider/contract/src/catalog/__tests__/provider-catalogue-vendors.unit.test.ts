@@ -40,12 +40,14 @@ const REVIEWED_MISTRAL_CHAT = [
   "ministral-8b-2512",
   "mistral-5-flash",
   "mistral-5-nano",
+  "mistral-large",
   "mistral-large-2407",
   "mistral-large-2512",
   "mistral-large-4-0",
   "mistral-medium-3-5",
   "mistral-small-2603",
   "pixtral-large-2502",
+  "voxtral-small-24b-2507",
 ];
 const REVIEWED_EMBEDDINGS = [
   "codestral-embed-2505",
