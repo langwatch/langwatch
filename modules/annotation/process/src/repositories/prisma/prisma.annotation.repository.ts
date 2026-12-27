@@ -14,9 +14,18 @@ import {
 } from "@langwatch/annotation-contract";
 import { PrismaRepository, type PrismaModelClient } from "@langwatch/prisma-client";
 import { isRecordNotFoundError } from "@langwatch/prisma-client/errors";
-import { Prisma, type Annotation as AnnotationRow } from "@langwatch/prisma-client/generated";
+import {
+  Prisma,
+  type PrismaClient,
+  type Annotation as AnnotationRow,
+} from "@langwatch/prisma-client/generated";
 
-import type { AnnotationRepository, EraseTracesInput } from "../annotation.repository.ts";
+import type {
+  AnnotationRepository,
+  EraseTracesInput,
+  EvaluationCorrectionInput,
+  SavedCorrection,
+} from "../annotation.repository.ts";
 
 const annotationSelect = {
   id: true,
@@ -71,16 +80,24 @@ function parseProjectionRow(
   });
 }
 
-export type AnnotationDatabase = PrismaModelClient<"Annotation">;
+export type AnnotationDatabase = PrismaModelClient<"Annotation"> &
+  Pick<PrismaClient, "$transaction">;
 
 export class PrismaAnnotationRepository
-  extends PrismaRepository.for("Annotation")
+  extends PrismaRepository.transactionalFor("Annotation")
   implements AnnotationRepository
 {
   static readonly create = this.factory((prisma) => new PrismaAnnotationRepository(prisma));
 
-  async create(input: CreateAnnotationInput): Promise<Annotation> {
-    const row = await this.prisma.annotation.create({
+  create(input: CreateAnnotationInput): Promise<Annotation> {
+    return this.#insert(this.prisma, input);
+  }
+
+  async #insert(
+    db: PrismaModelClient<"Annotation">,
+    input: CreateAnnotationInput,
+  ): Promise<Annotation> {
+    const row = await db.annotation.create({
       data: {
         id: input.id,
         projectId: input.projectId,
@@ -100,6 +117,31 @@ export class PrismaAnnotationRepository
     });
 
     return parseRow(row);
+  }
+
+  saveCorrection(input: EvaluationCorrectionInput): Promise<SavedCorrection> {
+    const { projectId, traceId, userId, anchorKind, anchorId, correction, comment } = input;
+    return this.serializableTransaction(async (db) => {
+      const existing = await db.annotation.findFirst({
+        where: {
+          projectId,
+          traceId,
+          userId,
+          anchorKind,
+          anchorId,
+          correction: { not: Prisma.AnyNull },
+        },
+        select: { id: true },
+      });
+      if (!existing) return { annotation: await this.#insert(db, input), created: true };
+
+      const row = await db.annotation.update({
+        where: { id: existing.id, projectId, traceId },
+        data: { comment, correction },
+        select: annotationSelect,
+      });
+      return { annotation: parseRow(row), created: false };
+    });
   }
 
   async update(input: UpdateAnnotationInput): Promise<Annotation> {
