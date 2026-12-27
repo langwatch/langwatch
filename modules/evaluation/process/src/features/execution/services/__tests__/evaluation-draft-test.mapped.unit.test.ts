@@ -25,6 +25,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { taughtJudge } from "../../../../__tests__/support/evaluation-draft-examples.fixtures.ts";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
@@ -147,6 +148,7 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
   const execution = executionOver();
   const runner = EvaluationVerdictRunService.create({ execution });
   const service = EvaluationDraftTestService.create({
+    examples: taughtJudge().examples,
     flag: { isOn: async () => true },
     monitors: createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: monitor.matchPlan! }),
