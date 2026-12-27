@@ -157,6 +157,8 @@ export type OnlineEvaluationLatestResultQuery = {
   startMs: number;
   endMs: number;
   limit: number;
+  /** Only counted results that answered fail or ended with an error. */
+  failedOnly?: boolean;
   /** Set when the evaluation is conversation level: only each conversation's latest run counts. */
   byConversation?: boolean;
   /** See {@link OnlineEvaluationBatchItems}; left out when no batch window ended in the range. */

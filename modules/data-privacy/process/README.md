@@ -179,7 +179,7 @@ acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInp
 An admin's acceptance of the price for PII checks alone; traces are left as they were. A second acceptance keeps the first. An API key has no `userId` and is always refused.
 
 ```typescript
-acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
 ```
 
 #### `getPiiCheckTerms`

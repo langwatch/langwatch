@@ -98,7 +98,8 @@ describe("given an organization on a paid plan with no accepted price", () => {
     it("charges the evaluator, the guardrail and the API call, and no trace", async () => {
       const org = await dataPrivacyOverMemory({ flags: API_CALLS_ON });
 
-      await expect(org.app.acceptPiiChecksPrice(ACCEPT)).resolves.toEqual({
+      await org.app.acceptPiiChecksPrice(ACCEPT);
+      await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toEqual({
         terms: { kind: "charged", by: "checks_price", since: NOW },
         monthlyMaximumNanoUsd: 100 * USD,
         usedNanoUsd: 0,
@@ -122,9 +123,10 @@ describe("given an organization on a paid plan with no accepted price", () => {
 
       await aMinuteLater();
 
-      await expect(
-        org.app.acceptPiiChecksPrice({ ...ACCEPT, userId: OTHER_ORGANIZATION_ADMIN }),
-      ).resolves.toMatchObject({ terms: { by: "checks_price", since: NOW } });
+      await org.app.acceptPiiChecksPrice({ ...ACCEPT, userId: OTHER_ORGANIZATION_ADMIN });
+      await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
+        terms: { by: "checks_price", since: NOW },
+      });
       expect(org.checksAcceptedBy).toEqual([ORGANIZATION_ADMIN]);
     });
   });
@@ -406,6 +408,29 @@ describe("given an organization whose use or terms cannot be read", () => {
     await expect(pricesOf(org)).resolves.toEqual([PRICE]);
   });
 
+  /** @scenario "Terms that cannot be read are refused by name" */
+  it("refuses to answer its terms when they cannot be read", async () => {
+    const org = await dataPrivacyOverMemory({ acceptancesRead: down });
+
+    await expect(org.app.getPiiCheckTerms(PROJECT)).rejects.toMatchObject({
+      code: "pii_check_terms_unread",
+    });
+  });
+
+  /** @scenario "An acceptance that was saved is never answered as refused" */
+  it("answers a saved acceptance as accepted when the terms fail right after", async () => {
+    const reads = { count: 0 };
+    const org = await dataPrivacyOverMemory({
+      acceptancesRead: async () => {
+        reads.count += 1;
+        if (reads.count > 1) await down();
+      },
+    });
+
+    await expect(org.app.acceptPiiChecksPrice(ACCEPT)).resolves.toBeUndefined();
+    expect(org.checksAcceptedBy).toEqual([ORGANIZATION_ADMIN]);
+  });
+
   /** @scenario "A check runs when this month's use cannot be read" */
   it("answers its terms with the use unknown, and not paused", async () => {
     const org = await dataPrivacyOverMemory({ checksUsedUsd: 100, usageRead: down });
@@ -463,7 +488,7 @@ describe("given a self-hosted install with an Enterprise licence", () => {
     };
 
     await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toEqual(licensed);
-    await expect(org.app.acceptPiiChecksPrice(ACCEPT)).resolves.toEqual(licensed);
+    await org.app.acceptPiiChecksPrice(ACCEPT);
     await expect(
       org.app.setPiiCheckTerms({ ...ORGANIZATION, kind: "maximum", monthlyMaximumUsd: 1 }),
     ).resolves.toEqual(licensed);
@@ -529,7 +554,8 @@ describe("given staff keep an organization's checks free up to 2.35 USD", () => 
     const org = await dataPrivacyOverMemory({ checksUsedUsd: 2.35 });
     await org.app.setPiiCheckTerms(KEEP_FREE);
 
-    await expect(org.app.acceptPiiChecksPrice(ACCEPT)).resolves.toMatchObject({
+    await org.app.acceptPiiChecksPrice(ACCEPT);
+    await expect(org.app.getPiiCheckTerms(PROJECT)).resolves.toMatchObject({
       terms: { kind: "charged" },
       monthlyMaximumNanoUsd: 100 * USD,
       pausedUntil: null,

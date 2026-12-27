@@ -126,6 +126,121 @@ export type MonitorEstimate =
     }
   | { valid: false; issues: MonitorQueryIssue[] };
 
+interface MonitorResultTotals {
+  /** Runs that judged and answered. */
+  runs: number;
+  errors: number;
+  skipped: number;
+  passed: number;
+  /** Runs that answered pass or fail. */
+  passCount: number;
+  passRate: number | null;
+  scoreCount: number;
+  meanScore: number | null;
+  labels: { label: string; count: number; share: number }[];
+  costUsd: number | null;
+}
+
+/** Which result an evaluation leads with; null before it judged anything. */
+export type MonitorResultMetric = "pass_rate" | "score" | "label" | null;
+
+/** What an answer left out for this key; each is absent when nothing is hidden. */
+interface MonitorHiddenFields {
+  /** Details, error text and reasons: captured content is hidden from the key. */
+  contentHidden?: true;
+  /** Every cost reads null: the key lacks `cost:view`. */
+  costHidden?: true;
+}
+
+/** One evaluation's last seven days; times are epoch milliseconds. */
+export interface MonitorResultsSummary {
+  monitorId: string;
+  metric: MonitorResultMetric;
+  totals: MonitorResultTotals;
+  runsPerDay: number;
+  costPerDayUsd: number | null;
+  topSkipReason?: string | null;
+}
+
+export interface MonitorResultsSummaries extends MonitorHiddenFields {
+  window: { start: number; end: number; timeZone: string };
+  evaluations: MonitorResultsSummary[];
+}
+
+/** One evaluation over a window; times are epoch milliseconds. */
+export interface MonitorResults extends MonitorHiddenFields {
+  monitorId: string;
+  window: { start: number; end: number; timeZone: string; granularity: string };
+  metric: MonitorResultMetric;
+  totals: MonitorResultTotals;
+  series: (MonitorResultTotals & { start: number })[];
+  versions: {
+    version: number | null;
+    firstRunAt: number;
+    lastRunAt: number;
+    totals: MonitorResultTotals;
+  }[];
+  failureReasons?: { status: "error" | "skipped"; message: string; count: number }[];
+  lateTraces?: number;
+}
+
+export interface MonitorLatestResult {
+  evaluationId: string;
+  traceId: string;
+  traceName: string | null;
+  durationMs: number | null;
+  conversationId: string | null;
+  occurredAt: number;
+  status: "processed" | "error" | "skipped";
+  passed: boolean | null;
+  score: number | null;
+  label: string | null;
+  details: string | null;
+  skipCode?: string;
+}
+
+export interface MonitorLatestResults {
+  results: MonitorLatestResult[];
+  contentHidden?: true;
+}
+
+/** One period a batch evaluation read, and how its items were judged. */
+export interface MonitorBatch {
+  periodStart: number;
+  periodEnd: number;
+  status: "running" | "judged" | "capped" | "limited" | "failed";
+  matched: number;
+  sent: number;
+  judged: number;
+  capped: number;
+  skipped: number;
+  failed: number;
+  error: string | null;
+  startedAt: number;
+  finishedAt: number | null;
+  resultsGone?: boolean;
+}
+
+export interface MonitorBatches {
+  monitorId: string;
+  batches: MonitorBatch[];
+  contentHidden?: true;
+}
+
+export interface MonitorTopics {
+  monitorId: string;
+  totalItems: number;
+  conversationItems: number;
+  topics: {
+    name: string;
+    items: number;
+    share: number;
+    resolved: { share: number; passed: number; judged: number } | null;
+  }[];
+  outcome: { monitorId: string; name: string; sharedItems: number } | null;
+  outcomes: { monitorId: string; name: string; sharedItems: number }[];
+}
+
 export interface MonitorResponse extends MonitorQueryFields {
   id: string;
   name: string;
@@ -209,6 +324,24 @@ export class MonitorsApiError extends Error {
   }
 }
 
+/** A read of one monitor, with the query parameters that are set. */
+function monitorPath({
+  id,
+  read,
+  params,
+}: {
+  id: string;
+  read: string;
+  params: Record<string, string | number | boolean | undefined>;
+}): string {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(name, String(value));
+  }
+  const query = search.size > 0 ? `?${search.toString()}` : "";
+  return `/api/v1/monitors/${encodeURIComponent(id)}/${read}${query}`;
+}
+
 export class MonitorsApiService {
   private readonly apiKey: string;
   private readonly endpoint: string;
@@ -289,6 +422,46 @@ export class MonitorsApiService {
       method: "POST",
       body: JSON.stringify(body),
     });
+  }
+
+  /** Every online evaluation's last seven days. */
+  async getResultsSummary(): Promise<MonitorResultsSummaries> {
+    return this.request<MonitorResultsSummaries>("/api/v1/monitors/results/summary");
+  }
+
+  /** One online evaluation over the last days, seven unless named. */
+  async getResults({ id, ...params }: { id: string; days?: number }): Promise<MonitorResults> {
+    return this.request<MonitorResults>(monitorPath({ id, read: "results", params }));
+  }
+
+  /** One online evaluation's newest results; `failed` keeps those that failed or errored. */
+  async getLatestResults({
+    id,
+    ...params
+  }: {
+    id: string;
+    days?: number;
+    limit?: number;
+    failed?: boolean;
+  }): Promise<MonitorLatestResults> {
+    return this.request<MonitorLatestResults>(monitorPath({ id, read: "results/latest", params }));
+  }
+
+  /** The periods a batch evaluation read, newest first. */
+  async getBatches({ id, ...params }: { id: string; limit?: number }): Promise<MonitorBatches> {
+    return this.request<MonitorBatches>(monitorPath({ id, read: "batches", params }));
+  }
+
+  /** The topics a topic evaluation put its items in, largest first. */
+  async getTopics({
+    id,
+    ...params
+  }: {
+    id: string;
+    days?: number;
+    outcomeMonitorId?: string;
+  }): Promise<MonitorTopics> {
+    return this.request<MonitorTopics>(monitorPath({ id, read: "topics", params }));
   }
 
   /** The tool spans of the last 7 days, most frequent first. */
