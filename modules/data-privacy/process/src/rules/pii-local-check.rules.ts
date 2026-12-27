@@ -51,6 +51,8 @@ export type LocalCheckScope = Readonly<{
   entities?: readonly string[] | undefined;
   /** The rule's do-not-redact exceptions, each matching a finding's whole text. */
   exceptions?: readonly RegExp[] | undefined;
+  /** A Strict rule with exceptions names its entities too, and still hides every named number. */
+  isStrictRule?: boolean | undefined;
 }>;
 
 /** Whole texts that are a span type or an HTTP method, written like a name in capitals. */
@@ -88,7 +90,8 @@ export async function locallyMaskedText({
     entities: presidioEntitiesFor(scope.level, scope.entities),
     exceptions: scope.exceptions,
     // A custom rule finds only what it lists; no entry there stands for a number found by its name.
-    isNamedIdWanted: (entity) => scope.entities?.includes(entity) ?? scope.level === "STRICT",
+    isNamedIdWanted: (entity) =>
+      scope.isStrictRule || (scope.entities?.includes(entity) ?? scope.level === "STRICT"),
   });
   return withWholeEscapes({ sent: text, cleared });
 }

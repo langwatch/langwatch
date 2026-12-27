@@ -54,6 +54,7 @@ export class PiiLocalCheckService {
       level: options.piiRedactionLevel,
       entities: options.entities,
       exceptions: compilePiiExceptPatterns(options.exceptPatterns ?? []),
+      isStrictRule: options.effectivePiiLevel === "strict",
     };
     const hasNativeFloor = options.effectivePiiLevel !== undefined;
     const mayHoldNames = options.levelUnresolved === true && !asksForNames(scope);
