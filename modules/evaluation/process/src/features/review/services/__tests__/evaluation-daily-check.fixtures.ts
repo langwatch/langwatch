@@ -167,7 +167,7 @@ export function setUpChecks({
   const plan = EvaluationRejudgePlanService.create({
     models: {
       findModelToCall: async ({ featureKey }) =>
-        featureKey === "scenarios.judge" ? state.judgeDefault : state.generalDefault,
+        (featureKey === "scenarios.judge" ? state.judgeDefault : state.generalDefault) ?? null,
     },
     modelProviders,
     rates: { readRates: async () => ({ readable: true, rates: [] }) },
