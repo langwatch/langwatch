@@ -1252,6 +1252,22 @@ const registry = {
     ],
   },
 
+  hosted_models_disabled: {
+    tips: [
+      "Pick a model of your own for this evaluator, scenario or call",
+      "Write to support@langwatch.ai to have LangWatch's hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
+  hosted_model_restricted: {
+    tips: [
+      "Call langwatch/instant-preview with yes or no, score or category questions, or use a model of your own",
+      "Write to support@langwatch.ai to have the other hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
   credits_required: {
     tips: [
       "An organization admin or billing member buys credits in Settings, then Plan & billing",

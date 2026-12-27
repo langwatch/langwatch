@@ -376,6 +376,9 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_error", "evaluator_error"],
   ["pii_model_routing_error", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_hosted_disabled", "evaluator_model_disabled"],
+  ["instant_eval_hosted_classifier_only", "evaluator_model_disabled"],
+  ["instant_eval_hosted_unreadable", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
   [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);

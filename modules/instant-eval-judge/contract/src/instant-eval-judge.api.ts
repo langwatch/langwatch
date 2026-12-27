@@ -19,8 +19,9 @@ import type {
 } from "./instant-eval-scenario-judge.ts";
 
 /**
- * The judge call and the cloud classifier behind it (ADR-174 decisions 10, 13). It calls no
- * peer: what it checks before each call comes from its own copies of its peers' facts.
+ * The judge call and the cloud classifier behind it (ADR-174 decisions 10, 13). It has no peer:
+ * what it checks before each call comes from its own copies of its peers' facts, and the hosted
+ * model switches from a channel bound to feature flags.
  */
 export interface InstantEvalJudgeApi {
   /**
@@ -244,6 +245,12 @@ export function isInstantEvalJudgeEvaluatorType(evaluatorType: string | undefine
 export const INSTANT_EVALS_HOSTED_DISABLED_FLAG = "instant_evals_hosted_disabled";
 
 /**
+ * Keeps an organization on the single hosted classifier: its calls are never routed to another
+ * model, and what only an LLM answers is refused. Off, nothing changes.
+ */
+export const INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG = "instant_evals_hosted_classifier_only";
+
+/**
  * Routes every use of LangWatch Instant (runs, judged queries, yes or no LLM judges, the API door)
  * through the judge router with the search route. Read by each caller that would send the route.
  */
@@ -378,9 +385,22 @@ export const INSTANT_EVAL_JUDGE_REFUSAL_CODES = [
   "instant_eval_project_unknown",
   "classifier_not_configured",
   "instant_eval_free_budget_exhausted",
+  // LangWatch switched its hosted models off for the organization.
+  "instant_eval_hosted_disabled",
+  // The organization is kept on the hosted classifier, which cannot answer this call.
+  "instant_eval_hosted_classifier_only",
+  // The organization's switches could not be read, so nothing was sent; retry.
+  "instant_eval_hosted_unreadable",
 ] as const;
 
 export type InstantEvalJudgeRefusalCode = (typeof INSTANT_EVAL_JUDGE_REFUSAL_CODES)[number];
+
+/** What an organization reads where LangWatch's hosted models are switched off for it. */
+export const INSTANT_EVAL_HOSTED_DISABLED_MESSAGE =
+  "LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own.";
+/** What it reads where only the hosted classifier may answer it, and cannot. */
+export const INSTANT_EVAL_HOSTED_CLASSIFIER_ONLY_MESSAGE =
+  "This organization is kept on LangWatch Instant (preview), which cannot answer this call. Contact LangWatch, or use a model of your own.";
 
 /** A judgement and what it was priced at, or a refusal naming its code. */
 export type InstantEvalJudgeAnswer =

@@ -82,7 +82,7 @@ export class InstantEvalScenarioJudgeService {
    */
   async judge(call: InstantEvalScenarioJudgeCall): Promise<InstantEvalScenarioJudgeAnswer> {
     const { projectId } = call;
-    const admission = await this.deps.judge.admit({ projectId, isRouted: true });
+    const admission = await this.deps.judge.admit({ projectId, isRouted: true, needsLlm: true });
     if (admission.outcome === "refused") return admission;
     const { organizationId, spentNanoUsd, posted } = admission;
     if (spentNanoUsd === undefined)

@@ -1,9 +1,13 @@
 /**
  * What every metered judge call checks before anything is sent (ADR-174 decisions 8, 14): LangWatch
- * Cloud, a project the judge has learned, and a free budget not yet spent, unless a paid model call
- * skips it (ADR-252). Spec: modules/instant-eval/specs/instant-eval-judge-model.feature
+ * Cloud, a learned project, the organization's hosted model switches, and a free budget not yet
+ * spent, unless a paid model call skips it (ADR-252). Spec: instant-eval-judge-model.feature
  */
 
+import {
+  INSTANT_EVAL_HOSTED_CLASSIFIER_ONLY_MESSAGE,
+  INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+} from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
 import type { InstantEvalClassifierChannel } from "../channels/instant-eval-classifier.channel.ts";
@@ -11,17 +15,25 @@ import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-
 import {
   instantEvalJudgeRefusalOf as refused,
   type InstantEvalJudgeAdmission,
+  type InstantEvalJudgeRefusal,
 } from "../rules/instant-eval-judge-refusal.rules.ts";
 import { InstantEvalJudgeCallHoldService } from "./instant-eval-judge-call-hold.service.ts";
+import type {
+  InstantEvalHostedReach,
+  InstantEvalJudgeHostedSwitchService,
+} from "./instant-eval-judge-hosted-switch.service.ts";
 
 const PROJECT_UNKNOWN_MESSAGE =
   "Instant Evals has not learned this project yet, so it judged nothing.";
 const NOT_CONFIGURED_MESSAGE =
   "Instant Evals judges only on LangWatch cloud, so this installation judged nothing.";
+const SWITCHES_UNREADABLE_MESSAGE =
+  "LangWatch could not read this organization's hosted model settings, so it judged nothing. Retry soon.";
 
 type InstantEvalJudgeAdmissionDeps = Readonly<{
   repositories: Pick<InstantEvalJudgeRepositories, "projects" | "usageBilling" | "spend" | "holds">;
   classifier: InstantEvalClassifierChannel | undefined;
+  hostedSwitch: InstantEvalJudgeHostedSwitchService;
   isCloud: boolean;
   logger: Pick<Logger, "warn">;
 }>;
@@ -33,15 +45,43 @@ export class InstantEvalJudgeAdmissionService {
     return new InstantEvalJudgeAdmissionService(deps);
   }
 
-  /** A refusal names its code and calls nothing. */
+  /**
+   * A refusal names its code and calls nothing. `needsLlm`: the hosted classifier cannot answer
+   * this call, so an organization kept on it is refused.
+   */
   async admit({
     projectId,
     isRouted,
+    needsLlm = false,
     checksFreeBudget = true,
   }: {
     projectId: string;
     isRouted: boolean;
+    needsLlm?: boolean;
     checksFreeBudget?: boolean;
+  }): Promise<InstantEvalJudgeAdmission> {
+    const placed = await this.placed({ projectId, isRouted, needsLlm });
+    if (placed.outcome === "refused" || !checksFreeBudget) return placed;
+    const { organizationId } = placed;
+    const { budget, spentNanoUsd, posted } = await InstantEvalJudgeCallHoldService.budgetOf({
+      repositories: this.deps.repositories,
+      organizationId,
+    });
+    if (budget.outcome === "exhausted") {
+      return InstantEvalJudgeCallHoldService.exhausted({ spentNanoUsd });
+    }
+    return budget.outcome === "uncapped" ? placed : { ...placed, spentNanoUsd, posted };
+  }
+
+  /** The admission before any budget, which an unmetered classify checks too. */
+  async placed({
+    projectId,
+    isRouted,
+    needsLlm = false,
+  }: {
+    projectId: string;
+    isRouted: boolean;
+    needsLlm?: boolean;
   }): Promise<InstantEvalJudgeAdmission> {
     // Off cloud nothing judges, so the project's placement is never the reason to give. A routed
     // call needs no hosted classifier key: boot checks the keys its table can reach.
@@ -59,15 +99,33 @@ export class InstantEvalJudgeAdmissionService {
     }
 
     const { organizationId } = placement;
-    if (!checksFreeBudget) return { outcome: "admitted", organizationId };
-    const { budget, spentNanoUsd, posted } = await InstantEvalJudgeCallHoldService.budgetOf({
-      repositories: this.deps.repositories,
-      organizationId,
-    });
-    if (budget.outcome === "exhausted") {
-      return InstantEvalJudgeCallHoldService.exhausted({ spentNanoUsd });
-    }
-    if (budget.outcome === "uncapped") return { outcome: "admitted", organizationId };
-    return { outcome: "admitted", organizationId, spentNanoUsd, posted };
+    const reach = await this.deps.hostedSwitch.reachOf({ projectId, organizationId });
+    if (reach === "every_model") return { outcome: "admitted", organizationId };
+    const isAnswerable = reach === "classifier_only" && !needsLlm && this.deps.classifier;
+    return isAnswerable
+      ? { outcome: "admitted", organizationId, isClassifierOnly: true }
+      : switchRefusalOf(reach);
+  }
+}
+
+function switchRefusalOf(
+  reach: Exclude<InstantEvalHostedReach, "every_model">,
+): InstantEvalJudgeRefusal {
+  switch (reach) {
+    case "none":
+      return refused({
+        code: "instant_eval_hosted_disabled",
+        message: INSTANT_EVAL_HOSTED_DISABLED_MESSAGE,
+      });
+    case "classifier_only":
+      return refused({
+        code: "instant_eval_hosted_classifier_only",
+        message: INSTANT_EVAL_HOSTED_CLASSIFIER_ONLY_MESSAGE,
+      });
+    case "unreadable":
+      return refused({
+        code: "instant_eval_hosted_unreadable",
+        message: SWITCHES_UNREADABLE_MESSAGE,
+      });
   }
 }

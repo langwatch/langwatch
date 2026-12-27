@@ -27,9 +27,12 @@ function unreachable(what: string): () => never {
 export function instantEvalGuardrailCheckOver({
   judges,
   costs = [],
+  isHostedOff = false,
 }: {
   judges: Pick<InstantEvalJudgeApi, "judge">;
   costs?: EvaluationCostRecord[];
+  /** LangWatch's hosted models are switched off for the organization. */
+  isHostedOff?: boolean;
 }): Pick<EvaluationApi, "checkGuardrail"> {
   const execution = EvaluationExecutionService.create({
     isSaas: true,
@@ -57,7 +60,7 @@ export function instantEvalGuardrailCheckOver({
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
-      isHostedOff: async () => false,
+      isHostedOff: async () => isHostedOff,
     },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({
       results: MemoryEvaluationInstantEvalResultsChannel.create(),

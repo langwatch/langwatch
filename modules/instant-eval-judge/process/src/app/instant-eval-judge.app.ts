@@ -213,6 +213,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       classifier,
       decisionModels,
       spend: setup.channels.spend,
+      flags: setup.channels.flags,
       ownModelUsageHandOff: this.#ownModelSpendHandOff,
       limiter,
       isCloud: this.#isCloud,
@@ -422,7 +423,7 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }
 
   classify(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
-    return this.#judge.classifyOnce(input);
+    return this.#judge.classifyUnmetered(input);
   }
 
   judge(input: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {

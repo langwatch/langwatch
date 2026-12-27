@@ -454,6 +454,8 @@ export const APP_ERROR_CODES = [
   "guardrail_attach_forbidden",
   "guided_onboarding_path_unknown",
   "health_check_failed",
+  "hosted_model_restricted",
+  "hosted_models_disabled",
   "hosted_service_unavailable",
   "idempotency_error",
   "identity_already_linked",

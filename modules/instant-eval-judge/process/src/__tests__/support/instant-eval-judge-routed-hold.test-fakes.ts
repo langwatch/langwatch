@@ -12,6 +12,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import { vi } from "vitest";
 
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
 import {
@@ -174,6 +175,7 @@ export function routedHoldHarness({
     }
   };
   const service = InstantEvalJudgeService.create({
+    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels: ScriptedInstantEvalDecisionModelChannel.create({ answer: () => answered() }),
     repositories,
     classifier,

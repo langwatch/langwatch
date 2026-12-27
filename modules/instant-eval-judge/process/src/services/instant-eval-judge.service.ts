@@ -5,6 +5,7 @@
  */
 
 import {
+  instantEvalSkipped,
   InstantEvalJudgeStoppedError,
   isInstantEvalSpendBillable,
   pickInstantEvalJudgementRoutedSpend,
@@ -23,9 +24,13 @@ import {
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
 
+import type { InstantEvalJudgeChannels } from "../channels/instant-eval-judge.channels.ts";
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
-import type { InstantEvalJudgeAdmission } from "../rules/instant-eval-judge-refusal.rules.ts";
+import {
+  instantEvalSkipReasonOf,
+  type InstantEvalJudgeAdmission,
+} from "../rules/instant-eval-judge-refusal.rules.ts";
 import {
   instantEvalJudgeSpendPricedOf,
   instantEvalJudgeSpendRequestId,
@@ -37,6 +42,7 @@ import {
   type InstantEvalJudgeClassifyDeps,
   InstantEvalJudgeClassifyService,
 } from "./instant-eval-judge-classify.service.ts";
+import { InstantEvalJudgeHostedSwitchService } from "./instant-eval-judge-hosted-switch.service.ts";
 import {
   InstantEvalJudgeSpendAppendService,
   type InstantEvalJudgeSpendOutbox,
@@ -55,6 +61,8 @@ type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> 
     >;
     /** The router's prices; a routed spend is priced from its cost at this markup. */
     routePricing: InstantEvalJudgeRoutePricing;
+    /** The switches that keep an organization on the hosted classifier, or off every model. */
+    flags: InstantEvalJudgeChannels["flags"];
     /** LangWatch cloud, the only install a judge call is answered on. */
     isCloud: boolean;
     /** Appends the priced fact; the judge's spend row and gateway's ledger row follow from it. */
@@ -76,6 +84,17 @@ type InstantEvalJudgeServiceDeps = Omit<InstantEvalJudgeClassifyDeps, "logger"> 
     sleep?: (ms: number) => Promise<void>;
   }>;
 
+/** Who a call is charged to and under which id, beside its organization. */
+type JudgeCallNames = Pick<
+  InstantEvalJudgeSpendTarget,
+  "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
+>;
+
+/** The call as the hosted classifier alone answers it. */
+function withoutRoute({ route: _route, ...call }: InstantEvalClassification) {
+  return call;
+}
+
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
   private readonly classify: InstantEvalJudgeClassifyService;
@@ -90,11 +109,12 @@ export class InstantEvalJudgeService {
       logger: this.logger,
       ...(deps.sleep ? { sleep: deps.sleep } : {}),
     });
-    const { repositories, classifier, isCloud } = deps;
+    const { repositories, classifier, isCloud, flags } = deps;
     this.admission = InstantEvalJudgeAdmissionService.create({
       repositories,
       classifier,
       isCloud,
+      hostedSwitch: InstantEvalJudgeHostedSwitchService.create({ flags, logger: this.logger }),
       logger: this.logger,
     });
     this.classify = InstantEvalJudgeClassifyService.create({ ...deps, logger: this.logger });
@@ -104,8 +124,21 @@ export class InstantEvalJudgeService {
     return new InstantEvalJudgeService(deps);
   }
 
+  /**
+   * One unmetered classify for a caller that records its own spend. LangWatch's hosted models obey
+   * the organization's switches as a metered call does, and a refusal is a skip here.
+   */
+  async classifyUnmetered(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
+    if (input.decisionModel) return this.classifyOnce(input);
+    const { projectId } = input;
+    const isRouted = (input.route ?? this.deps.defaultRoute) !== undefined;
+    const placed = await this.admission.placed({ projectId, isRouted });
+    if (placed.outcome === "refused") return instantEvalSkipped(instantEvalSkipReasonOf(placed));
+    return this.classifyOnce(placed.isClassifierOnly ? withoutRoute(input) : input);
+  }
+
   /** One unmetered classify by whichever judge the call names; see the classify service. */
-  classifyOnce(
+  private classifyOnce(
     input: Parameters<InstantEvalJudgeClassifyService["classify"]>[0],
   ): Promise<InstantEvalJudgement> {
     return this.classify.classify(input);
@@ -117,8 +150,12 @@ export class InstantEvalJudgeService {
     spendModel,
     virtualKeyId,
     onlineEvaluation,
+    needsLlm = false,
     ...asked
-  }: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
+  }: InstantEvalJudgeCall & {
+    /** Never answered by the hosted classifier, so an organization kept on it is refused. */
+    needsLlm?: boolean;
+  }): Promise<InstantEvalJudgeAnswer> {
     const { projectId, decisionModel } = asked;
     if (decisionModel) {
       const judgement = await this.classifyOnce({ ...asked, requestKey, onlineEvaluation });
@@ -126,16 +163,37 @@ export class InstantEvalJudgeService {
     }
     // Set before admission and the hold, so both read the route the call is really sent on.
     const route = asked.route ?? this.deps.defaultRoute;
-    const call = route ? { ...asked, route } : asked;
     const admission = await this.admit({
       projectId,
-      isRouted: call.route !== undefined,
+      isRouted: route !== undefined,
+      needsLlm,
       checksFreeBudget: billedAs === undefined,
     });
     if (admission.outcome === "refused") return admission;
 
-    const { organizationId, spentNanoUsd, posted } = admission;
     const named = { requestKey, spendModel, virtualKeyId, onlineEvaluation };
+    const judged = { admission, billedAs, named };
+    if (!route) return this.judgeUnder({ ...judged, call: asked });
+    if (!admission.isClassifierOnly) {
+      return this.judgeUnder({ ...judged, call: { ...asked, route } });
+    }
+    const answer = await this.judgeUnder({ ...judged, call: withoutRoute(asked) });
+    return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
+  }
+
+  /** An admitted call, on the route it was admitted with. */
+  private async judgeUnder({
+    admission: { organizationId, spentNanoUsd, posted },
+    billedAs,
+    named,
+    call,
+  }: {
+    admission: Extract<InstantEvalJudgeAdmission, { outcome: "admitted" }>;
+    billedAs: InstantEvalJudgeCall["billedAs"];
+    named: JudgeCallNames;
+    call: InstantEvalClassification;
+  }): Promise<InstantEvalJudgeAnswer> {
+    const { projectId } = call;
     // An uncapped organization, or a paid model call (ADR-252), has no free budget to hold.
     if (spentNanoUsd === undefined) {
       return this.judgeAdmitted({ spend: { organizationId, projectId, billedAs, ...named }, call });
@@ -150,8 +208,7 @@ export class InstantEvalJudgeService {
       return routed;
     }
     // The plan did not fit, so nothing was sent: the classifier's own worst case may still fit.
-    const { route: _route, ...unrouted } = call;
-    const answer = await this.judgeHeld({ ...held, call: unrouted });
+    const answer = await this.judgeHeld({ ...held, call: withoutRoute(call) });
     return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
   }
 
@@ -166,11 +223,7 @@ export class InstantEvalJudgeService {
     planNanoUsd,
   }: {
     capped: Parameters<InstantEvalJudgeService["callHoldOf"]>[0];
-    /** Who the call is charged to and under which id, beside its organization. */
-    named: Pick<
-      InstantEvalJudgeSpendTarget,
-      "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
-    >;
+    named: JudgeCallNames;
     call: InstantEvalClassification;
     planNanoUsd?: number | undefined;
   }): Promise<InstantEvalJudgeAnswer> {

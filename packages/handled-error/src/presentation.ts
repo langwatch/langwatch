@@ -8238,6 +8238,16 @@ const presentations = {
     title: "The evaluation's results could not be saved",
     describe: () => "Run or stop the evaluation again in a moment.",
   },
+  hosted_models_disabled: {
+    title: "LangWatch's hosted models are switched off for your organization",
+    describe: () =>
+      "LangWatch Instant, Evals and Judge do not run for this organization. Use a model of your own, or contact LangWatch to switch them on. Nothing was charged.",
+  },
+  hosted_model_restricted: {
+    title: "This model is not available for your organization",
+    describe: () =>
+      "Your organization is kept on LangWatch Instant (preview), which cannot answer this call. Use a model of your own, or contact LangWatch. Nothing was charged.",
+  },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",
     describe: () =>

@@ -1,0 +1,105 @@
+Feature: An organization can be kept on one hosted model, or off all of them
+
+  As a LangWatch operator
+  I want two switches per organization over LangWatch's hosted judge models
+  So that an organization whose contract names the providers that may read its text is held to it
+
+  instant_evals_hosted_classifier_only keeps an organization on the single hosted classifier, and
+  instant_evals_hosted_disabled takes it off every hosted model. Both are off for everyone by
+  default. The judge reads them on every call that would reach a hosted model, so no door can
+  forget them: evaluators, guardrails, online evaluations, runs, judged queries, scenarios, the
+  LangWatch models API and calls through a license. An own decision model answers to neither.
+
+  Rule: An organization kept on the hosted classifier is never routed
+
+    @unit
+    Scenario: The classifier-only switch is off unless set for an organization
+      When the flag registry is read
+      Then instant_evals_hosted_classifier_only is a product flag, off by default
+
+    @unit
+    Scenario: A routed judge call is answered by the hosted classifier
+      Given an organization kept on the hosted classifier
+      When a judge call arrives with a route
+      Then the hosted classifier answers it and no other model is called
+      And it is charged the classifier's flat price
+      And the answer says its route was dropped
+
+    @unit
+    Scenario: A routed run or judged query is answered by the hosted classifier
+      Given an organization kept on the hosted classifier
+      When a run or a judged query classifies a text with a route
+      Then the hosted classifier answers it and no other model is called
+
+    @unit
+    Scenario: What only an LLM answers is refused
+      Given an organization kept on the hosted classifier
+      When it asks LangWatch Judge, a scenario judgement or a JSON schema an LLM must write
+      Then the call is refused as instant_eval_hosted_classifier_only
+      And nothing is sent and nothing is charged
+
+    @unit
+    Scenario: Without a hosted classifier in the route table every call is refused
+      Given a route table that names no hosted classifier
+      And an organization kept on the hosted classifier
+      When a judge call arrives
+      Then it is refused as instant_eval_hosted_classifier_only and nothing is sent
+
+    @unit
+    Scenario: A run and an evaluator of the organization are priced unrouted
+      Given an organization kept on the hosted classifier with every routing flag on
+      When a run, a judged query or an evaluator asks whether it is routed
+      Then it is not
+
+  Rule: An organization with the hosted models off reaches none of them
+
+    @unit
+    Scenario: Every hosted judge call is refused by name
+      Given an organization with LangWatch's hosted models switched off
+      When a judge call, a completion or a scenario judgement arrives
+      Then it is refused as instant_eval_hosted_disabled
+      And the message says to contact LangWatch or use a model of its own
+      And nothing is sent and nothing is charged
+
+    @unit
+    Scenario: Off wins over classifier only
+      Given an organization with both switches on
+      When a judge call arrives
+      Then it is refused as instant_eval_hosted_disabled
+
+    @unit
+    Scenario: An own decision model still answers
+      Given an organization with LangWatch's hosted models switched off
+      When a judge call names the organization's own decision model
+      Then the own model answers it and no switch is read
+
+  Rule: A switch that cannot be read is never taken as off
+
+    @unit
+    Scenario: A judge call is refused while a switch cannot be read
+      Given the organization's switches cannot be read
+      When a judge call arrives
+      Then it is refused as instant_eval_hosted_unreadable, to be retried
+      And nothing is sent and nothing is charged
+
+  Rule: Each door says why
+
+    @unit
+    Scenario: The LangWatch models API names the switch
+      When the judge refuses a LangWatch models API call for a hosted model switch
+      Then the call answers 403 with hosted_models_disabled or hosted_model_restricted
+      And a switch that could not be read answers 503, to be retried
+
+    @unit
+    Scenario: A scenario run on LangWatch Judge is refused before it starts
+      Given an organization with LangWatch Judge (preview) released
+      And one of the two switches on for it
+      When a scenario run asks whether LangWatch Judge may judge
+      Then it may not, and the message names the reason
+
+    @integration
+    Scenario: A guardrail that judged nothing answers an error, never a verdict
+      Given an organization with LangWatch's hosted models switched off
+      When a guardrail check on a hosted model runs
+      Then its result is an error naming instant_eval_hosted_disabled, with no verdict
+      And whether traffic passes follows the guardrail's own rule for a check that could not run

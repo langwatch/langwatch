@@ -6,6 +6,10 @@
 import { describe, expect, it } from "vitest";
 
 import { judgePreviewAvailabilityFixture } from "../../../../__tests__/support/judge-preview.fixture.ts";
+import {
+  JUDGE_PREVIEW_HOSTED_OFF,
+  JUDGE_PREVIEW_RESTRICTED,
+} from "../judge-preview-availability.service.ts";
 
 const PROJECT_ID = "project-1";
 
@@ -23,12 +27,28 @@ describe("JudgePreviewAvailabilityService", () => {
     const answer = await availability.availabilityFor({ projectId: PROJECT_ID });
 
     expect(answer).toEqual({ isAvailable: true });
+    const organization = { kind: "organization", organizationId: "organization-9" };
     expect(flagChecks).toEqual([
-      [
-        "release_langwatch_judge_preview",
-        { kind: "organization", organizationId: "organization-9" },
-      ],
+      ["release_langwatch_judge_preview", organization],
+      ["instant_evals_hosted_disabled", organization],
+      ["instant_evals_hosted_classifier_only", organization],
     ]);
+  });
+
+  /** @scenario "A scenario run on LangWatch Judge is refused before it starts" */
+  it.each([
+    { hostedSwitch: "instant_evals_hosted_disabled", message: JUDGE_PREVIEW_HOSTED_OFF },
+    { hostedSwitch: "instant_evals_hosted_classifier_only", message: JUDGE_PREVIEW_RESTRICTED },
+  ] as const)("is unavailable with $hostedSwitch on", async ({ hostedSwitch, message }) => {
+    const availability = judgePreviewAvailabilityFixture({
+      isSaas: true,
+      isFlagOn: true,
+      hostedSwitch,
+    });
+
+    const answer = await availability.availabilityFor({ projectId: PROJECT_ID });
+
+    expect(answer).toEqual({ isAvailable: false, message });
   });
 
   /** @scenario "A project outside an organization is refused" */

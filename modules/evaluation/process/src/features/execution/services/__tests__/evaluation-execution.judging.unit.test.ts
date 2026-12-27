@@ -1057,7 +1057,7 @@ describe("EvaluationExecutionService with the routed Instant flag", () => {
 describe("EvaluationExecutionService for an organization LangWatch switched its hosted model off for", () => {
   describe("given a judge on Instant Evals in a project whose column is LangWatch Instant (preview)", () => {
     /** @scenario "An LLM judge on LangWatch Instant (preview) is an error for an organization with hosted switched off" */
-    it("is an error saying no decision model is set up, and the judge is never called", async () => {
+    it("is an error saying hosted models are switched off, and the judge is never called", async () => {
       const { service, judge, isRouted, isHostedOff } = buildService({
         isHostedOff: true,
         isRouted: true,
@@ -1079,8 +1079,7 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
       });
       expect(result.status).toBe("error");
       const error = result.status === "error" ? result.error : "";
-      expect(error).toContain("classifier_not_configured");
-      expect(error).toContain("Settings > Model Providers");
+      expect(error).toContain("instant_eval_hosted_disabled");
     });
   });
 

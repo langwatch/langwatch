@@ -19,6 +19,7 @@ import { HttpInstantEvalGatewayLegs } from "../http/http.instant-eval-gateway-le
 import { HttpInstantEvalHostedDecisionsChannel } from "../http/http.instant-eval-hosted-decisions.channel.ts";
 import { HttpInstantEvalJudgeChannels } from "../http/http.instant-eval-judge.channels.ts";
 import { HttpInstantEvalLlmJudgeChannel } from "../http/http.instant-eval-llm-judge.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../memory/memory.instant-eval-provider-spend.channel.ts";
 
 const GATEWAY = "https://gateway.example.com";
@@ -324,7 +325,10 @@ async function built({
       nodeEnvironment: "production",
     },
     secrets: secretsOf(environment),
-    bound: { spend: spendHolding(record).spend },
+    bound: {
+      spend: spendHolding(record).spend,
+      flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+    },
   });
   await channels.gatewayKeyCheck?.verify();
   if (!channels.hostedDecisions) throw new Error("no decisions leg built");
@@ -688,7 +692,7 @@ describe("the gateway key guard", () => {
       const channels = await HttpInstantEvalJudgeChannels.create({
         config: { ...CONFIG, gatewayBaseUrl: GATEWAY },
         secrets: secretsOf(GATEWAY_ENV),
-        bound: { spend: held.spend },
+        bound: { spend: held.spend, flags: MemoryInstantEvalHostedSwitchesChannel.create() },
       });
       await channels.gatewayKeyCheck?.verify();
       agent
