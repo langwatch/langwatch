@@ -238,6 +238,11 @@ func llmStep(${parameters}) (string, error) {
 \t}
 \tdefer resp.Body.Close()
 
+\t// An error status is not a verdict: return it instead of reading passed
+\tif resp.StatusCode < 200 || resp.StatusCode > 299 {
+\t\treturn "", fmt.Errorf("langwatch guardrail answered %s", resp.Status)
+\t}
+
 \tvar guardrail struct {
 \t\tPassed bool \`json:"passed"\`
 \t}
@@ -276,7 +281,8 @@ function curlCode({ slug, name, variables, hasThread, endpoint }: GuardrailSnipp
 API_KEY="$LANGWATCH_API_KEY"
 
 # Use curl to send the POST request
-curl -X POST "${endpoint}/api/evaluations/${slug}/evaluate" \\
+# --fail-with-body exits non-zero on an error status, which is not a verdict
+curl --fail-with-body -X POST "${endpoint}/api/evaluations/${slug}/evaluate" \\
      -H "Authorization: Bearer $API_KEY" \\
      -H "Content-Type: application/json" \\
      -d @- <<EOF

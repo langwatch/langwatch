@@ -244,8 +244,22 @@ const REDACTED_SCALAR_FIELDS_BY_ACTION: Record<string, readonly string[]> = {
   "privateModelEndpoint.update": ["addresses", "port"],
   // A message preview is built from trace text; only one refused before it runs leaves a row.
   "automation.previewMatchedEmail": ["matches"],
+  // An example of a judge quotes the trace it was made from.
+  "evaluators.create": ["examples"],
+  "evaluators.update": ["examples"],
   // A Playground run carries the member's own text: keep what ran, not what it read.
   "langwatchModelsPlayground.run": ["text", "question", "criteria"],
+};
+
+/** The examples a tested draft judge learns from quote traces, as a saved judge's do. */
+const DRAFT_EXAMPLES = [["draft", "engine", "examples"]] as const;
+
+/** Action paths whose input holds such text deeper than the top level: the way to each field. */
+const REDACTED_PATHS_BY_ACTION: Record<string, readonly (readonly string[])[]> = {
+  "evaluations.testOnlineEvaluation": DRAFT_EXAMPLES,
+  "evaluations.testEvaluator": DRAFT_EXAMPLES,
+  "evaluations.backtestOnlineEvaluation": DRAFT_EXAMPLES,
+  "evaluations.backtestOnlineEvaluationOnTraces": DRAFT_EXAMPLES,
 };
 
 /**
@@ -348,6 +362,18 @@ function redactObjectField(value: unknown): unknown {
     : redactValues(value as Record<string, unknown>);
 }
 
+/** A copy with the field at the end of the path replaced, or undefined when there is none. */
+function redactAtPath(
+  value: unknown,
+  [name, ...rest]: readonly string[],
+): Record<string, unknown> | undefined {
+  if (name === undefined || typeof value !== "object" || value === null) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record[name] === undefined) return undefined;
+  const field = rest.length === 0 ? "[redacted]" : redactAtPath(record[name], rest);
+  return field === undefined ? undefined : { ...record, [name]: field };
+}
+
 /**
  * The redacted form of an `extraHeaders` list.
  */
@@ -391,6 +417,11 @@ export function redactAuditArgs({ input, action }: { input: unknown; action?: st
 
   if (Array.isArray(source.extraHeaders)) {
     replace("extraHeaders", redactHeaderValues(source.extraHeaders));
+  }
+
+  for (const path of (action ? REDACTED_PATHS_BY_ACTION[action] : undefined) ?? []) {
+    const value = redactAtPath(redacted ?? record, path);
+    if (value !== undefined) redacted = value;
   }
 
   return redacted ?? input;

@@ -116,7 +116,7 @@ setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 
 #### `setPiiCheckTerms`
 
-Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets their maximum, or takes either away.
+Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, charges them from now with no admin's yes, sets their maximum, or takes any of it away.
 
 ```typescript
 setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
@@ -179,7 +179,7 @@ acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInp
 An admin's acceptance of the price for PII checks alone; traces are left as they were. A second acceptance keeps the first. An API key has no `userId` and is always refused.
 
 ```typescript
-acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
 ```
 
 #### `getPiiCheckTerms`
@@ -192,7 +192,7 @@ getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
 
 #### `isPiiCheckLeftOn`
 
-Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff keep them free. False self-hosted. Throws when the terms cannot be read.
+Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot be read.
 
 ```typescript
 isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;

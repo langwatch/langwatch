@@ -232,6 +232,27 @@ describe("executeUiAction", () => {
       );
     });
 
+    it("tells the handler when the action arrived, before its claim was answered", async () => {
+      const legs = makeLegs();
+      const run = vi.fn(() => ({ targetId: "t2" }));
+      const clock = vi.spyOn(Date, "now").mockReturnValue(1_000);
+      legs.claim.mockImplementation(async () => {
+        clock.mockReturnValue(5_000);
+        return { isClaimed: true };
+      });
+
+      await executeUiAction({
+        entry: ENTRY,
+        turnId: "turn-1",
+        seen: new Set(),
+        getHandlers: () => makeHandlers(run),
+        ...legs,
+      });
+      clock.mockRestore();
+
+      expect(run).toHaveBeenCalledWith(expect.anything(), { arrivedAt: 1_000 });
+    });
+
     /** @scenario A browser handler failure reaches the agent as langy_ui_handler_failed and the user as a toast */
     it("completes a typed failure with the handler's own code and tells the user", async () => {
       const legs = makeLegs();

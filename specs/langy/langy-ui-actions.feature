@@ -302,6 +302,13 @@ Feature: Langy drives the open page through typed UI actions
     Then that tab navigates and claims the action
 
   @unit
+  Scenario: The card for an action on the open page links nowhere else
+    Given the user's open page carried out an action
+    When Langy's result card renders
+    Then the card names the action
+    And it offers no link, as the user is already on the page that changed
+
+  @unit
   Scenario: The worker env carries the conversation id for the UI channel
     Given a worker is spawned for a conversation
     Then its environment names that conversation for the CLI's ui call
@@ -331,6 +338,18 @@ Feature: Langy drives the open page through typed UI actions
       Given the team key holds the permission an action needs and the turn's sender does not
       When the turn asks for that action
       Then it is refused with langy_ui_member_denied and nothing reaches any page
+
+    @unit
+    Scenario: A team turn's action needs every permission it names from its sender
+      Given an action names two permissions and the turn's sender holds one of them
+      When the turn asks for that action
+      Then it is refused with langy_ui_member_denied and nothing reaches any page
+
+    @unit
+    Scenario: A team turn's spending is quoted in its sender's own tab
+      Given a member's running team turn asks to test the online evaluation they have open
+      When the page of that member answers what the test costs
+      Then the conversation asks for a yes to that cost, and nothing starts before it
 
     @unit
     Scenario: A team turn's action needs the team key's permission

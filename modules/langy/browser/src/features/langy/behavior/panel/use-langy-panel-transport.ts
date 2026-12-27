@@ -21,7 +21,10 @@ import {
 import { navigateDedupKey, reserveNavigate } from "../../../../model/langy-navigate-dedup.ts";
 import { executeUiAction } from "../../../../model/ui-actions/execute-ui-action.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
-import { isOnPageOwningAction } from "../../../../model/ui-actions/manifest-routes.ts";
+import {
+  isOnPageOwningAction,
+  pageActionFamiliesOf,
+} from "../../../../model/ui-actions/manifest-routes.ts";
 import {
   createLangyChatTransport,
   type LangyTurnRequestContext,
@@ -245,6 +248,18 @@ export function langyTurnContext({
   };
 }
 
+/** The page registers without a render of the panel, so what it answers is read at send time. */
+function withPageActions({
+  ctx,
+  handlers = {},
+}: {
+  ctx: LangyTurnRequestContext;
+  handlers?: LangyUiActionHandlers;
+}): LangyTurnRequestContext {
+  const pageActions = pageActionFamiliesOf(handlers);
+  return pageActions.length > 0 ? { ...ctx, pageActions } : ctx;
+}
+
 /** The per-turn bookkeeping the transport and the panel share. */
 export interface LangyPanelTurnRefs {
   /** The turn's request inputs, read at SEND time (so `regenerate()` carries them too). */
@@ -313,7 +328,7 @@ export function useLangyPanelTransport({
         getContext: () => {
           const ctx = turnContextRef.current;
           if (!ctx) throw new Error("Langy turn context not ready");
-          return ctx;
+          return withPageActions({ ctx, handlers: actionHandlersRef?.current });
         },
         onSendStart: () => {
           sentScopeRef.current = useLangyStore.getState().activeConversationScope;

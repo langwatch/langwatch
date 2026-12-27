@@ -174,6 +174,7 @@ import { LangyUiActionCatalogService } from "../features/ui-action/services/lang
 import { LangyUiActionDoorService } from "../features/ui-action/services/langy-ui-action-door.service.ts";
 import { LangyUiActionExperimentBackendService } from "../features/ui-action/services/langy-ui-action-experiment-backend.service.ts";
 import { LangyUiActionPageService } from "../features/ui-action/services/langy-ui-action-page.service.ts";
+import { LangyUiActionReleaseService } from "../features/ui-action/services/langy-ui-action-release.service.ts";
 import { LangyUiActionSurfaceService } from "../features/ui-action/services/langy-ui-action-surface.service.ts";
 import { LangyUiActionService } from "../features/ui-action/services/langy-ui-action.service.ts";
 import type { LangyRepositories } from "../repositories/langy-repositories.registry.ts";
@@ -493,7 +494,12 @@ export class LangyModule implements LangyApiContract {
     const uiActionDoor = LangyUiActionDoorService.create({
       callers,
       catalog,
+      releases: LangyUiActionReleaseService.create({
+        featureFlags: setup.dependencies.featureFlags,
+        projects: setup.dependencies.projects,
+      }),
       authz: setup.dependencies.authz,
+      confirmations: deleteConfirmations,
       actions: LangyUiActionService.create({
         uiActions: setup.repositories.uiActions,
         conversations: { getById: (args) => langy.getById(args) },

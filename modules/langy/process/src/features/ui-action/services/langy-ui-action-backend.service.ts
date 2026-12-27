@@ -6,6 +6,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
+import { isMonitorKind, monitorEditorLink } from "../../../rules/langy-monitor-away.rules.ts";
 import { extractTransformRefusalCode } from "../../../rules/langy-ui-action-refusal.rules.ts";
 import { LangyExplorerActionService } from "../../../services/langy-explorer-action.service.ts";
 import type { LangyUiActionDefinition } from "./langy-ui-action-catalog.service.ts";
@@ -46,6 +47,7 @@ export interface LangyUiActionBackend {
     projectId: string;
     target: string;
     payload: unknown;
+    canReadDatasets: boolean;
   }): Promise<{ version: number; projection: Record<string, unknown> }>;
 
   readState(args: { projectId: string; target: string }): Promise<LangyBackendStateRead>;
@@ -129,6 +131,7 @@ export class LangyUiActionBackendService {
     definition,
     payload,
     experimentSlug,
+    canReadDatasets,
     ownTabOnly = false,
   }: {
     projectId: string;
@@ -139,6 +142,7 @@ export class LangyUiActionBackendService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
     /** A team turn's: with no page open it may answer a link, and touches no saved document. */
     ownTabOnly?: boolean;
   }): Promise<unknown> {
@@ -148,6 +152,7 @@ export class LangyUiActionBackendService {
       return this.explorer.run({ projectSlug, kind, payload });
     }
 
+    if (isMonitorKind(kind)) return monitorEditorLink({ projectSlug });
     if (ownTabOnly) throw new LangyUiNoBrowserError(kind);
 
     if (!experimentSlug) {
@@ -165,6 +170,7 @@ export class LangyUiActionBackendService {
           projectId,
           target: experimentSlug,
           payload,
+          canReadDatasets,
         });
 
         return { source: "saved", version: read.version, ...read.projection };

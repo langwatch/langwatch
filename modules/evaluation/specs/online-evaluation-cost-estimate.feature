@@ -192,6 +192,13 @@ Feature: Cost strip for a draft online evaluation
       And the files leave less of the model's window for the text
 
     @unit
+    Scenario: The examples a judge reads are priced
+      Given a judge that holds examples of corrected results
+      When its cost is estimated
+      Then each call counts the bytes of the examples once, also over a conversation of many turns
+      And the bytes counted are never fewer than the call carries, for an LLM judge or a decision model
+
+    @unit
     Scenario: An LLM judge on an unknown model is not priced
       Given the draft is judged by an LLM judge on a model with no known price
       When the viewer asks for the estimate
@@ -451,6 +458,41 @@ Feature: Cost strip for a draft online evaluation
       Given an estimate saved in the Redis cache with a short expiry
       When the estimate is read back before and after the expiry
       Then it is found before and gone after
+
+  # Langy's card before spending reads it, so no card waits for a count (langy-spending-confirmation.feature).
+  Rule: The last price each person was quoted is kept for 5 minutes
+
+    @unit
+    Scenario: The last price is found again for exactly the same draft
+      Given a person asked for the estimate of a draft with a priced judge
+      When the last price of the same project, level, query, conditions, share and evaluator is read
+      Then it is the cost a day that person was quoted
+      And no count runs
+
+    @unit
+    Scenario: The last price is not found for any other draft
+      Given a person asked for the estimate of a draft with a priced judge
+      When the last price of a draft that differs in any of those is read
+      Then there is none
+
+    @unit
+    Scenario: The last price is only shown to who was quoted it
+      Given an API key asked for the estimate of a draft
+      When the last price of that draft is read
+      Then the key's owner is answered what the key was quoted
+      And another person is answered none, since the price counts what the key may read
+
+    @unit
+    Scenario: An estimate answers when its price cannot be kept
+      Given a draft whose prompt is too long for its price to be kept
+      When a person asks for its estimate
+      Then the estimate is answered
+
+    @unit
+    Scenario: A draft that could not be priced leaves no last price
+      Given a person asked for the estimate of a draft whose evaluator has no price
+      When the last price of that draft is read
+      Then there is none
 
   Rule: A draft that cannot be counted answers issues, not a count
 

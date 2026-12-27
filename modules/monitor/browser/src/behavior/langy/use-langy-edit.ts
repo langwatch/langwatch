@@ -1,10 +1,19 @@
-import type { QueryParts } from "@langwatch/monitor-contract/draft";
 /**
- * Edit with Langy on one statement: what it was before Langy changed it, what is lit since, and
- * the tab that shows it. An edit by the member ends it, leaving the statement as they wrote it. It
- * is held next to the statement, so it outlives the section that draws it.
+ * What Langy changed in What to evaluate, from the row under the query or from its panel: what is
+ * lit, the tab that shows it, Keep and Undo. The draft holds what each field was before; an edit
+ * by the member ends it, leaving the query as they wrote it.
  * @see modules/monitor/specs/online-evaluation-editor-edit-with-langy.feature
  */
+import {
+  type DraftField,
+  editAsLangy,
+  keepLangyChanges,
+  type LangyChange,
+  langyQueryChangesOf,
+  undoLangyQuery,
+  type WordsBefore,
+  writeQuery,
+} from "@langwatch/monitor-contract/draft";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -15,27 +24,31 @@ import {
   saysInWords,
   type LitParts,
   type RemovedParts,
-} from "../model/online-evaluation-langy-edit.ts";
+} from "../../model/online-evaluation-langy-edit.ts";
+import type { HeldQuery } from "../open-drafts.store.ts";
+import type { WhatToEvaluate } from "../use-what-to-evaluate.ts";
 import { useLangyRequest, type LangyRequest } from "./use-langy-request.ts";
-import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
 
-/** Langy's statement, and what Undo brings back. */
-type AppliedEdit = Readonly<{
-  before: Readonly<{
-    statement: string;
-    sent: string;
-    parts: QueryParts;
-    /** Whether the parts were read from this very statement, not from one before it. */
-    isRead: boolean;
-    isBeyondWords: boolean;
-    tab: string;
-  }>;
-  after: string;
-  /** Whether the Query tab may open for it: once, and not once the member picked a tab. */
+/** The fields What to evaluate shows, kept and undone together. */
+const WHAT_FIELDS: readonly DraftField[] = ["level", "query", "endRule", "schedule"];
+
+type StatementBefore = WordsBefore & Readonly<{ statement: string }>;
+
+/** What this page did about Langy's change, which the draft does not hold. */
+type SeenChange = Readonly<{
+  at: number;
+  /** The tab open before the first of Langy's changes nobody kept, which Undo goes back to. */
+  tabBefore: string;
+  /** The last write that changed the query. */
+  queryAt: number | undefined;
+  /** Whether the Query tab may open for that write: once, and not once the member picked a tab. */
   mayOpenQuery: boolean;
   /** The last save there was then, which cannot have written it. */
   savedRevision: string | undefined;
 }>;
+
+/** What Langy changed, the query first: the row says it and Undo takes all of it back. */
+export type LangyWhatField = "query" | "level" | "endRule" | "schedule";
 
 /** The statement a page that stays open last saved, and when. */
 export type SavedStatement = Readonly<{ query: string; revision: string }>;
@@ -47,6 +60,8 @@ export type LangyEdit = Readonly<{
   isBeyondWords: boolean;
   /** Where the row under the statement stands: its button, the request, or Keep and Undo. */
   stage: "idle" | "asking" | "changed";
+  /** What Langy changed, where the row says so. */
+  changed: LangyWhatField | undefined;
   /** Moves the focus to what the member's own press opened or brought back, once. */
   takeFocus: (element: HTMLElement | null) => void;
   request: LangyRequest;
@@ -65,12 +80,12 @@ const NO_LINES: readonly number[] = [];
 /** What Langy changed; until its statement parses, the parts are still the ones before it. */
 function changedPartsOf({
   what,
-  applied,
+  before,
 }: {
   what: WhatToEvaluate;
-  applied: AppliedEdit | undefined;
+  before: StatementBefore | undefined;
 }): LitParts {
-  return applied ? litPartsOf({ before: applied.before.parts, after: what.parts }) : NOTHING_LIT;
+  return before ? litPartsOf({ before: before.parts, after: what.parts }) : NOTHING_LIT;
 }
 
 /** Whether the sentence cannot say what Langy changed. */
@@ -85,33 +100,69 @@ function isBeyondSentence({
   return what.isEditableInWords && !saysInWords({ parts: what.parts, lit: changedParts });
 }
 
-/** Whether the member typed over Langy's statement or saved it: either way it is theirs now. */
-function hasEnded({
-  applied,
+/** Whether a page that stays open saved Langy's statement: it is the member's from then on. */
+function isSavedSince({
+  seen,
   what,
   saved,
 }: {
-  applied: AppliedEdit;
+  seen: SeenChange | undefined;
   what: WhatToEvaluate;
   saved: SavedStatement | undefined;
 }): boolean {
-  if (applied.after !== what.statement) return true;
-  const isSavedSince = saved !== undefined && saved.revision !== applied.savedRevision;
-  return isSavedSince && saved.query === what.sentStatement.trim();
+  if (!seen || !saved || saved.revision === seen.savedRevision) return false;
+  return saved.query === what.sentStatement.trim();
+}
+
+/** What the words show of the query now, which Langy's change is drawn from later. */
+export function wordsBeforeOf(what: WhatToEvaluate): WordsBefore {
+  return {
+    sent: what.sentStatement,
+    parts: what.parts,
+    isRead: what.isConfirmed || what.isEditableInWords,
+    isBeyondWords: what.isBeyondWords,
+  };
+}
+
+function statementBeforeOf(change: LangyChange | undefined): StatementBefore | undefined {
+  if (!change?.words) return undefined;
+  return { statement: change.from.what.query, ...change.words };
+}
+
+/** Whether the Query tab may open for the last write: anew when that one changed the query. */
+function mayOpenQueryFor({
+  seen,
+  queryAt,
+}: {
+  seen: SeenChange | undefined;
+  queryAt: number | undefined;
+}): boolean {
+  if (!seen || seen.queryAt !== queryAt) return true;
+  return seen.mayOpenQuery;
+}
+
+/** What Langy changed and Undo can take back, and the last of its writes. */
+function changeOf(draft: HeldQuery["draft"]) {
+  const changes = langyQueryChangesOf(draft);
+  const fields: readonly LangyWhatField[] = ["query", "level", "endRule", "schedule"];
+  const changed = fields.filter((field) => changes[field] !== undefined);
+  const at = Math.max(0, ...changed.map((field) => changes[field]?.at ?? 0));
+  const { query } = changes;
+  return { changed: changed[0], at, queryAt: query?.at, before: statementBeforeOf(query) };
 }
 
 /** What is lit in the sentence and the Query tab, and what went when the sentence lights none. */
 function shownChangeOf({
   what,
-  applied,
+  before,
   litParts,
 }: {
   what: WhatToEvaluate;
-  applied: AppliedEdit | undefined;
+  before: StatementBefore | undefined;
   litParts: LitParts;
 }): Pick<LangyEdit, "litParts" | "litLines" | "removed"> {
-  if (!applied) return { litParts, litLines: NO_LINES, removed: undefined };
-  const { before, after } = applied;
+  if (!before) return { litParts, litLines: NO_LINES, removed: undefined };
+  const after = what.statement;
   const litLines = litLinesOf({ before: [before.statement, before.sent], after });
   if (!what.isConfirmed || litParts.conditions.size > 0 || litParts.variables.size > 0) {
     return { litParts, litLines, removed: undefined };
@@ -131,7 +182,7 @@ function isBeyondWordsOf({
   undone,
 }: {
   what: WhatToEvaluate;
-  undone: AppliedEdit["before"] | undefined;
+  undone: StatementBefore | undefined;
 }): boolean {
   // Until it parses again, a statement brought back would be read by what Langy's held.
   const isBroughtBack = undone?.statement === what.statement && !what.isConfirmed;
@@ -163,30 +214,50 @@ function useFocusOnNext() {
 
 export function useLangyEdit({
   what,
+  held,
   firstTab,
   saved,
 }: {
   what: WhatToEvaluate;
+  /** The draft `what` is read from. */
+  held: HeldQuery;
   firstTab: string;
   /** What this page last saved of the statement; absent while it saved none. */
   saved?: SavedStatement | undefined;
 }): LangyEdit {
   const [pickedTab, setPickedTab] = useState(firstTab);
   const [isAsking, setIsAsking] = useState(false);
-  const [applied, setApplied] = useState<AppliedEdit>();
-  const [undone, setUndone] = useState<AppliedEdit["before"]>();
+  const [seen, setSeen] = useState<SeenChange>();
+  const [undone, setUndone] = useState<StatementBefore>();
   const { askFocus, askFocusFromShown, focusShown, takeFocus } = useFocusOnNext();
 
-  // Dropped, not hidden: the same text typed back is the member's own.
-  if (applied && hasEnded({ applied, what, saved })) setApplied(undefined);
+  const { at, queryAt, before, changed } = changeOf(held.draft);
+  if (changed === undefined && seen) setSeen(undefined);
+  if (changed !== undefined && seen?.at !== at) {
+    setSeen({
+      at,
+      tabBefore: seen?.tabBefore ?? pickedTab,
+      queryAt,
+      mayOpenQuery: mayOpenQueryFor({ seen, queryAt }),
+      savedRevision: saved?.revision,
+    });
+  }
+  const keepWhat = () => held.edit((draft) => keepLangyChanges({ draft, fields: WHAT_FIELDS }));
+  const isTheirs = isSavedSince({ seen, what, saved });
+  useEffect(() => {
+    if (isTheirs) keepWhat();
+  });
 
-  const changedParts = changedPartsOf({ what, applied });
+  const changedParts = changedPartsOf({ what, before });
   const mustOpenQuery =
-    applied?.mayOpenQuery === true && what.isConfirmed && isBeyondSentence({ what, changedParts });
+    before !== undefined &&
+    seen?.mayOpenQuery === true &&
+    what.isConfirmed &&
+    isBeyondSentence({ what, changedParts });
   const tab = mustOpenQuery ? "query" : pickedTab;
   const setTab = (next: string) => {
     setPickedTab(next);
-    if (applied) setApplied({ ...applied, mayOpenQuery: false });
+    if (seen) setSeen({ ...seen, mayOpenQuery: false });
   };
   // Held as picked, so the tab stays once Langy's change ends.
   useEffect(() => {
@@ -196,23 +267,12 @@ export function useLangyEdit({
   const request = useLangyRequest({
     what,
     onRewritten: (statement) => {
-      const before = {
-        statement: what.statement,
-        sent: what.sentStatement,
-        parts: what.parts,
-        isRead: what.isConfirmed || what.isEditableInWords,
-        isBeyondWords: what.isBeyondWords,
-        tab,
-      };
-      setApplied({
-        before,
-        after: statement,
-        mayOpenQuery: true,
-        savedRevision: saved?.revision,
-      });
       setIsAsking(false);
       askFocusFromShown();
-      what.writeStatement(statement);
+      const words = wordsBeforeOf(what);
+      held.edit((draft) =>
+        editAsLangy({ draft, words, to: (now) => writeQuery({ draft: now, query: statement }) }),
+      );
     },
   });
   const setAsking = (next: boolean) => {
@@ -222,7 +282,6 @@ export function useLangyEdit({
   };
   const end = (nextTab: string) => {
     setPickedTab(nextTab);
-    setApplied(undefined);
     askFocus();
   };
 
@@ -231,7 +290,8 @@ export function useLangyEdit({
     tab,
     isBeyondWords: isBeyondWordsOf({ what, undone }),
     setTab,
-    stage: applied ? "changed" : idleStage,
+    stage: changed ? "changed" : idleStage,
+    changed,
     takeFocus,
     request: {
       ...request,
@@ -241,15 +301,17 @@ export function useLangyEdit({
         request.ask(project);
       },
     },
-    ...shownChangeOf({ what, applied, litParts: changedParts }),
+    ...shownChangeOf({ what, before, litParts: changedParts }),
     open: () => setAsking(true),
     close: () => setAsking(false),
-    keep: () => end(tab),
+    keep: () => {
+      keepWhat();
+      end(tab);
+    },
     undo: () => {
-      if (!applied) return;
-      what.writeStatement(applied.before.statement);
-      setUndone(applied.before);
-      end(applied.before.tab);
+      held.edit((draft) => undoLangyQuery({ draft, fields: WHAT_FIELDS }));
+      setUndone(before);
+      end(seen?.tabBefore ?? tab);
     },
   };
 }

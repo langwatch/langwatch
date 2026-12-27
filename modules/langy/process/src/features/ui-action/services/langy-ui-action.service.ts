@@ -75,6 +75,8 @@ export type UiActionBackendRunner = (args: {
   definition: LangyUiActionDefinition;
   payload: unknown;
   experimentSlug?: string;
+  /** Whether the caller's key may read dataset rows; a read without it leaves them out. */
+  canReadDatasets: boolean;
   /** The saved document stays as it is: only the member's own open tab may change anything. */
   ownTabOnly?: boolean;
 }) => Promise<unknown>;
@@ -135,6 +137,7 @@ export class LangyUiActionService {
     kind,
     payload,
     experimentSlug,
+    canReadDatasets,
     onlyTurnId,
   }: {
     projectId: string;
@@ -143,6 +146,7 @@ export class LangyUiActionService {
     kind: string;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
     onlyTurnId?: string;
   }): Promise<UiActionOutcome> {
     const conversation = await this.conversations.getById({
@@ -198,6 +202,7 @@ export class LangyUiActionService {
       definition,
       payload: parsed.data,
       experimentSlug,
+      canReadDatasets,
       ownTabOnly: onlyTurnId !== undefined,
     });
   }
@@ -210,6 +215,7 @@ export class LangyUiActionService {
     definition,
     payload,
     experimentSlug,
+    canReadDatasets,
     ownTabOnly,
     remainingMs,
   }: {
@@ -220,6 +226,7 @@ export class LangyUiActionService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
     ownTabOnly: boolean;
     /** What is left of the ceiling once the claim window is spent. */
     remainingMs: number;
@@ -246,6 +253,7 @@ export class LangyUiActionService {
           definition,
           payload,
           experimentSlug,
+          canReadDatasets,
           ownTabOnly,
         }),
         deadline,
@@ -278,6 +286,7 @@ export class LangyUiActionService {
     definition,
     payload,
     experimentSlug,
+    canReadDatasets,
     ownTabOnly,
   }: {
     actionId: string;
@@ -287,6 +296,7 @@ export class LangyUiActionService {
     definition: LangyUiActionDefinition;
     payload: unknown;
     experimentSlug?: string;
+    canReadDatasets: boolean;
     ownTabOnly: boolean;
   }): Promise<UiActionOutcome> {
     const wait = this.uiActions.openResultWait();
@@ -337,6 +347,7 @@ export class LangyUiActionService {
           definition,
           payload,
           experimentSlug,
+          canReadDatasets,
           ownTabOnly,
           remainingMs,
         });

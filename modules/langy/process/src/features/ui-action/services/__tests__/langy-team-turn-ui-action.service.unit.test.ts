@@ -2,7 +2,9 @@
  * A team conversation's key asking for a page action, through the door, the dispatch and the page's
  * claim. @see specs/langy/langy-ui-actions.feature
  */
-import type { RestResolvedProjectCredential } from "@langwatch/authorization";
+import { ConfirmationRequiredError } from "@langwatch/api";
+import type { RestConfirmationGate, RestConfirmationRequest } from "@langwatch/api/rest";
+import type { AuthzPermission, RestResolvedProjectCredential } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -50,6 +52,13 @@ const TEAM_KEY: RestResolvedProjectCredential = {
 };
 
 const DUPLICATE = { kind: "workbench.duplicateTarget", payload: { targetId: "target-1" } };
+const MONITOR_TEST = { kind: "monitor.test", payload: {} };
+const READY_QUOTE = {
+  status: "ready",
+  key: "draft-1",
+  name: "Apology check",
+  cost: "It runs on 5 traces and costs about $0.02.",
+};
 const FILTER = { kind: "explorer.setFilter", payload: { query: "status:error" } };
 
 type Published = Readonly<{ actionId: string; turnId: string }>;
@@ -65,7 +74,7 @@ async function teamConversation({
 }: {
   runningTurnId?: string | null;
   keyMay?: boolean;
-  memberMay?: (userId: string) => boolean;
+  memberMay?: (asked: { userId: string; permission: AuthzPermission }) => boolean;
   memberHasLangy?: boolean;
   bound?: { projectId: string; conversationId: string } | null;
   onPublished?: (published: Published) => Promise<unknown> | undefined;
@@ -104,6 +113,14 @@ async function teamConversation({
   const read: string[] = [];
   const published: Published[] = [];
   const saved: unknown[] = [];
+  const questions: RestConfirmationRequest[] = [];
+  const confirmations: RestConfirmationGate = {
+    confirm: async (request) => {
+      questions.push(request);
+      const { resource, action } = request;
+      throw new ConfirmationRequiredError({ message: "asked", resource, action });
+    },
+  };
   const page = LangyUiActionPageService.create({ uiActions });
   const catalog = LangyUiActionCatalogService.create();
   const projects = createApiFixture<ProjectApi>({ findIdentity: async () => PROJECT });
@@ -128,9 +145,12 @@ async function teamConversation({
   const door = LangyUiActionDoorService.create({
     callers,
     catalog,
+    releases: { findClosed: async () => [] },
+    confirmations,
     authz: createApiFixture<AuthzApi>({
       hasApiKeyPermission: async () => keyMay,
-      can: async ({ principal }) => principal.type === "user" && memberMay(principal.id),
+      can: async ({ principal, permission }) =>
+        principal.type === "user" && memberMay({ userId: principal.id, permission }),
     }),
     actions: LangyUiActionService.create({
       uiActions,
@@ -152,12 +172,14 @@ async function teamConversation({
   });
 
   /** One member's tab answering a published action: whether it got the claim. */
-  const tabOf = (userId: string) => async (actionId: string) => {
-    const caller = { projectId: PROJECT.id, conversationId: CONVERSATION, userId, actionId };
-    const { isClaimed } = await page.claim(caller);
-    if (isClaimed) await page.complete({ ...caller, completion: { ok: true, result: { userId } } });
-    return isClaimed;
-  };
+  const tabOf =
+    (userId: string, result: unknown = { userId }) =>
+    async (actionId: string) => {
+      const caller = { projectId: PROJECT.id, conversationId: CONVERSATION, userId, actionId };
+      const { isClaimed } = await page.claim(caller);
+      if (isClaimed) await page.complete({ ...caller, completion: { ok: true, result } });
+      return isClaimed;
+    };
   const actedFor: string[] = [];
   const dispatch = ({
     conversationId = CONVERSATION,
@@ -176,7 +198,19 @@ async function teamConversation({
       onActingFor: ({ userId }) => actedFor.push(userId),
     });
   const list = () => door.list({ actor: null, projectId: PROJECT.id, credential: TEAM_KEY });
-  return { dispatch, list, callers, tabOf, running, read, published, saved, actedFor, uiActions };
+  return {
+    dispatch,
+    list,
+    callers,
+    tabOf,
+    running,
+    read,
+    published,
+    saved,
+    questions,
+    actedFor,
+    uiActions,
+  };
 }
 
 describe("given a team conversation one member started and another member's turn is running", () => {
@@ -207,7 +241,7 @@ describe("given a team conversation one member started and another member's turn
   describe("when the sender does not hold the action's permission and the key does", () => {
     /** @scenario "A team turn's action needs the sender's own permission" */
     it("refuses, whatever the starter holds, and publishes nothing", async () => {
-      const team = await teamConversation({ memberMay: (userId) => userId === STARTER });
+      const team = await teamConversation({ memberMay: ({ userId }) => userId === STARTER });
 
       await expect(team.dispatch(DUPLICATE)).rejects.toMatchObject({
         code: "langy_ui_member_denied",
@@ -215,6 +249,48 @@ describe("given a team conversation one member started and another member's turn
       });
       expect(team.published).toEqual([]);
       expect(team.actedFor).toEqual([SENDER]);
+    });
+  });
+
+  describe("when the sender lacks a permission the action names beside its first", () => {
+    /** @scenario "A team turn's action needs every permission it names from its sender" */
+    it("refuses by that permission and publishes nothing", async () => {
+      const team = await teamConversation({
+        memberMay: ({ permission }) => permission !== "traces:view",
+      });
+
+      await expect(team.dispatch(MONITOR_TEST)).rejects.toMatchObject({
+        code: "langy_ui_member_denied",
+        meta: { permission: "traces:view" },
+      });
+      expect(team.published).toEqual([]);
+    });
+  });
+
+  describe("when the turn asks for an action that spends", () => {
+    /** @scenario "A team turn's spending is quoted in its sender's own tab" */
+    it("asks about the sender's quote and starts nothing before a yes", async () => {
+      const claims: Record<string, boolean> = {};
+      const team = await teamConversation({
+        onPublished: async ({ actionId }) => {
+          claims.starter = await team.tabOf(STARTER, READY_QUOTE)(actionId);
+          claims.sender = await team.tabOf(SENDER, READY_QUOTE)(actionId);
+        },
+      });
+
+      await expect(team.dispatch(MONITOR_TEST)).rejects.toMatchObject({
+        code: "langy_confirmation_required",
+      });
+
+      expect(claims).toEqual({ starter: false, sender: true });
+      expect(team.questions).toMatchObject([
+        {
+          apiKeyId: "team-key-1",
+          ownerUserId: null,
+          targets: [{ starts: { cost: READY_QUOTE.cost } }],
+        },
+      ]);
+      expect(team.published).toHaveLength(1);
     });
   });
 

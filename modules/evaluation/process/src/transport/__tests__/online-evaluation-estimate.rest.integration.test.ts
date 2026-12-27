@@ -15,7 +15,7 @@ import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
 import {
-  onlineEvaluationEstimateCredential,
+  onlineEvaluationReaderCredential,
   onlineEvaluationEstimateRest,
 } from "../online-evaluation-estimate.rest.ts";
 
@@ -84,9 +84,7 @@ function mount({
     app: () => app,
     credential: "project",
     onError: canonicalErrorResponse,
-    middlewareContext: [
-      bindMiddlewareContext(onlineEvaluationEstimateCredential, () => CREDENTIAL),
-    ],
+    middlewareContext: [bindMiddlewareContext(onlineEvaluationReaderCredential, () => CREDENTIAL)],
   });
   const post = (body: unknown) =>
     hono.fetch(

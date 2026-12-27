@@ -4,11 +4,14 @@
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import {
+  instantEvalCostUsd,
   instantEvalSkipped,
+  NANO_USD_PER_USD,
   type InstantEvalClassification,
   type InstantEvalJudgeCall,
   type InstantEvalJudgement,
   type InstantEvalJudgeRouteRequest,
+  type InstantEvalPricing,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 import type { Instant } from "@langwatch/time";
@@ -19,6 +22,12 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelChannel } from "../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalProviderSpend } from "../channels/instant-eval-judge.channels.ts";
+import type {
+  InstantEvalOffRouteCall,
+  InstantEvalSentCall,
+} from "../rules/instant-eval-judge-off-route.rules.ts";
+import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../rules/instant-eval-judge-route-cost.rules.ts";
+import { InstantEvalJudgeCeilingSendService } from "./instant-eval-judge-ceiling-send.service.ts";
 import {
   InstantEvalJudgeOwnModelUsageService,
   type OwnModelUsageHandOff,
@@ -40,6 +49,8 @@ export type InstantEvalJudgeClassifyDeps = Readonly<{
   router: InstantEvalJudgeRouterService;
   /** The route a call with none takes: set only where no hosted classifier could answer it. */
   defaultRoute?: InstantEvalJudgeRouteRequest | undefined;
+  /** The published rates the classifier's one send is held and settled at. */
+  pricing?: InstantEvalPricing | undefined;
   mintRequestId: () => string;
   now: () => Instant;
   logger: Pick<Logger, "warn" | "error">;
@@ -65,16 +76,54 @@ export class InstantEvalJudgeClassifyService {
   /**
    * One unmetered classify, the one dispatch `judge` and the Api's `classify` share: an own
    * decision model, else the router for a call with a route (its own or the install's default),
-   * else LangWatch's classifier, else a skip.
+   * else LangWatch's classifier, else a skip. A call off its route takes no route at all.
    */
-  async classify({
+  async classify(
+    input: InstantEvalSentCall & {
+      requestKey?: string | undefined;
+      onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
+    },
+  ): Promise<InstantEvalJudgement> {
+    if (!("isClassifierOnly" in input) || input.decisionModel) {
+      return this.dispatch({ ...input, route: input.route ?? this.deps.defaultRoute });
+    }
+    const { isClassifierOnly: _isClassifierOnly, isRouteDropped, ...call } = input;
+    // A caller that sent a route left its ceiling to the router; one that sent none holds it.
+    return isRouteDropped ? this.classifyUnderCeiling(call) : this.dispatch(call);
+  }
+
+  /** The classifier's one send, held on the call's own ceiling and settled at its cost. */
+  private async classifyUnderCeiling(
+    call: Omit<InstantEvalOffRouteCall, "isClassifierOnly" | "isRouteDropped">,
+  ): Promise<InstantEvalJudgement> {
+    const { costCeiling, text, questions, signal } = call;
+    if (!costCeiling) return this.dispatch(call);
+    const { pricing, logger } = this.deps;
+    const sent = await InstantEvalJudgeCeilingSendService.create({ costCeiling, logger }).send({
+      heldNanoUsd: instantEvalJudgeUnroutedWorstCaseNanoUsd({ text, questions, pricing }),
+      signal,
+      backend: "hosted_classifier",
+      send: async (bill, unread) => {
+        const judgement = await this.dispatch(call);
+        const { inputTokens, skippedReason } = judgement;
+        // An answer always read some tokens: none reported is a usage that never came back.
+        if (inputTokens === 0 && skippedReason === undefined) unread();
+        const costUsd = instantEvalCostUsd({ inputTokens, ...(pricing ? { pricing } : {}) });
+        bill(Math.ceil(costUsd * NANO_USD_PER_USD));
+        return judgement;
+      },
+    });
+    return sent.isHeld ? sent.value : instantEvalSkipped("query_cost_ceiling");
+  }
+
+  private async dispatch({
     projectId,
     text,
     questions,
     signal,
     decisionModel,
     media,
-    route = this.deps.defaultRoute,
+    route,
     costCeiling,
     onLateSpend,
     requestKey,

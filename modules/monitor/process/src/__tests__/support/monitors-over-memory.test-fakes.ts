@@ -40,6 +40,7 @@ export function monitorsOverMemory({
 }): MonitorApi {
   return MonitorModule.create({
     repositories: { monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }) },
+    channels: { estimates: { findCachedOnlineEvaluationCosts: async () => [] } },
     config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -55,6 +56,12 @@ export function monitorsOverMemory({
       modelProviders: createApiFixture<ModelProviderApi>(),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
       }),
     },
     resources: new ResourceScope(),

@@ -15,6 +15,8 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   ENGINE_CHOICES,
+  engineTileOf,
+  isExactCheck,
   type JudgeBase,
   type JudgeDraft,
   judgeDraftOfTemplate,
@@ -165,7 +167,7 @@ export function markedPartsOf({ text, search }: { text: string; search: string }
 
 /** The engine chip, named as the editor's engine picker names it, in the engine's colour. */
 export function engineChipOf(judge: EvaluatorTemplateJudge): EngineBadge {
-  const label = ENGINE_CHOICES.find((choice) => choice.kind === judge.engine)?.label;
+  const label = ENGINE_CHOICES.find(({ kind }) => kind === engineTileOf(judge.engine))?.label;
   const badge = engineBadgeOfKind(judge.engine);
   return { ...badge, name: label ?? badge.name };
 }
@@ -178,10 +180,12 @@ export function galleryTabOf(value: string | undefined): GalleryTab {
   return value === "describe" ? value : "templates";
 }
 
-/** A saved evaluator's engine chip; PII detection and topic clustering read as their own kind. */
+/** A saved evaluator's engine chip; some specialised ones read as their own kind. */
 export function savedEngineChipOf(judge: JudgeDraft): EngineBadge {
   const kind = judge.engine ?? "llm_judge";
-  const label = ENGINE_CHOICES.find((choice) => choice.kind === kind)?.label ?? "Evaluator";
+  const tile = engineTileOf(kind);
+  const label = ENGINE_CHOICES.find((choice) => choice.kind === tile)?.label ?? "Evaluator";
+  if (isExactCheck(kind)) return { ...engineBadgeOfKind("query"), name: label };
   if (kind === "pii") return { kind, name: label, palette: "pink" };
   if (kind === "topics") return { kind, name: label, palette: "cyan" };
   return { ...engineBadgeOfKind(kind), name: label };
