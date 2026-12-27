@@ -741,9 +741,9 @@ Contract `../contract/src/evaluation-review.trpc.ts:31`, router `src/transport/e
 
 | Procedure                          | Kind     | Gate                                                                 | Input                             | Output                       |
 | ---------------------------------- | -------- | -------------------------------------------------------------------- | --------------------------------- | ---------------------------- |
-| `evaluationReviews.getResult`      | query    | Permission `evaluations:view and traces:view`                        | `reviewResultInputSchema`         | `reviewResultSchema`         |
+| `evaluationReviews.getResult`      | query    | Permission `evaluations:view and traces:view and annotations:view`   | `reviewResultInputSchema`         | `reviewResultSchema`         |
 | `evaluationReviews.correct`        | mutation | Permission `annotations:create and evaluations:view`                 | `correctResultInputSchema`        | `correctedResultSchema`      |
-| `evaluationReviews.addExample`     | mutation | Permission `evaluations:update and traces:view`                      | `addReviewExampleInputSchema`     | `reviewExamplesHeldSchema`   |
+| `evaluationReviews.addExample`     | mutation | Permission `evaluations:update and traces:view and annotations:view` | `addReviewExampleInputSchema`     | `reviewExamplesHeldSchema`   |
 | `evaluationReviews.removeExample`  | mutation | Permission `evaluations:update`                                      | `removeReviewExampleInputSchema`  | `reviewExamplesHeldSchema`   |
 | `evaluationReviews.getCorrections` | query    | Permission `evaluations:update and traces:view and annotations:view` | `evaluatorCorrectionsInputSchema` | `evaluatorCorrectionsSchema` |
 | `evaluationReviews.getReviews`     | query    | Permission `evaluations:view`                                        | `evaluationReviewsInputSchema`    | `evaluationReviewsSchema`    |
@@ -1147,8 +1147,8 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                             | Environment variable                       | Declared at                               |
 | ------ | -------------------------------- | ------------------------------------------ | ----------------------------------------- |
-| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:476`           |
-| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:477`           |
+| secret | `openAi`                         | `OPENAI_API_KEY`                           | `src/app/evaluation.app.ts:477`           |
+| secret | `azureContentSafety`             | `AZURE_CONTENT_SAFETY_KEY`                 | `src/app/evaluation.app.ts:478`           |
 | config | `langevalsEndpoint`              | `LANGEVALS_ENDPOINT`                       | `../contract/src/evaluation.config.ts:46` |
 | config | `stagingThresholdBytes`          | `LANGEVALS_STAGING_THRESHOLD_BYTES`        | `../contract/src/evaluation.config.ts:47` |
 | config | `stagingTtlSeconds`              | `LANGEVALS_STAGING_TTL_SECONDS`            | `../contract/src/evaluation.config.ts:48` |

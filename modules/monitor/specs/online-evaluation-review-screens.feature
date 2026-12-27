@@ -140,6 +140,13 @@ Feature: Reviewing an online evaluation's results on its page
     And the removal says it takes effect once the label moves
 
   @integration
+  Scenario: Someone who may not read annotations is offered no review of a result
+    Given a person who may create annotations but not read them
+    When they open a result of a batch
+    Then they read the text that was judged
+    And the result under review is not asked for, and there is no Agree or Disagree
+
+  @integration
   Scenario: Someone who may only view reads reviews without changing them
     Given a person who may not edit online evaluations
     When they open Review
