@@ -255,7 +255,10 @@ describe("given a saved evaluator", () => {
       settings: { allowed_topics: [{ topic: "orders", description: "Where an order is" }] },
     });
     if (read.kind !== "retired") throw new Error("the id is not in the table");
-    const { engine, ...config } = read.judgeOn("langwatch/instant-evals");
+    const { engine, ...config } = read.judgeOn({
+      model: "langwatch/instant-evals",
+      kind: "decision",
+    });
     const reading = judgeOfEvaluator({ id: "evaluator_1", type: "evaluator", config, engine });
     if (reading.kind !== "editable") throw new Error("expected an editable judge");
 

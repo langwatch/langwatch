@@ -63,7 +63,6 @@ const TRACE: Trace = {
 };
 type JudgeStructured = ModelProviderApi["judgeStructured"];
 
-/** The probability that the reply is in the wrong language. */
 const labelled =
   (label: string): Judge =>
   async () => ({
@@ -75,6 +74,8 @@ const labelled =
     },
     priceUsd: PRICE_USD,
   });
+
+/** The probability that the reply is in the wrong language. */
 const answering =
   (probability: number): Judge =>
   async () => ({
