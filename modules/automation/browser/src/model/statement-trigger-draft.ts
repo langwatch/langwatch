@@ -7,6 +7,7 @@ import {
   parseValueAlertRule,
   VALUE_ALERT_DEFAULT_COOLDOWN_MINUTES,
   VALUE_ALERT_DEFAULT_MIN_RESULTS,
+  type AlertType,
   type NotificationCadence,
   type TriggerMatchPlan,
   type TriggerTemplateDraft,
@@ -110,6 +111,7 @@ export function buildStatementUpsert({
   rule,
   cadence,
   templates,
+  alertType,
 }: {
   projectId: string;
   triggerId: string | undefined;
@@ -122,6 +124,8 @@ export function buildStatementUpsert({
   cadence: NotificationCadence;
   /** The stored trigger's message templates, kept on an edit; none for a new trigger. */
   templates?: TriggerTemplateDraft | undefined;
+  /** The stored severity, kept on an edit; none for a new trigger. */
+  alertType?: AlertType | null | undefined;
 }) {
   return {
     projectId,
@@ -133,6 +137,7 @@ export function buildStatementUpsert({
     monitorId: monitorId ?? null,
     actionParams: actionParamsOf(delivery),
     templates: templates ?? {},
+    ...(alertType ? { alertType } : {}),
     ...(isValue ? { valueAlert: rule } : { notificationCadence: cadence }),
   };
 }

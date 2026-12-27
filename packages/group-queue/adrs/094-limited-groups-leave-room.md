@@ -91,7 +91,8 @@ The key names are chosen for the previous release, which knows neither set.
 - Every reader of the parked set reads both: the backlog bound, the fair-dispatch level, pauses, the
   stranded-group task, the parked gauge, and the ops queue pages.
 - A scheduled evaluation reads its period through a command of its own, one job for each evaluation,
-  which is not limited. The evaluations it sends are limited like all others.
+  which is not limited. The evaluations it sends are limited like all others. The daily checks of an
+  evaluation call a model themselves, so their command is limited, in a group of its own.
 - Limited by group, not by event: the folds of a trace run the outcome event of an evaluation in the
   same groups as its spans, so that part still uses the slots of trace intake. The usage meter
   counts spans and evaluations in the same groups and is not limited either.

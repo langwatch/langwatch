@@ -100,8 +100,21 @@ def _is_transient_evaluator_error(exc: BaseException) -> bool:
     ):
         return True
     if isinstance(exc, httpx.HTTPStatusError):
-        return exc.response.status_code in _RETRYABLE_STATUS_CODES
+        return (
+            exc.response.status_code in _RETRYABLE_STATUS_CODES
+            and not _marked_not_retryable(exc.response)
+        )
     return False
+
+
+def _marked_not_retryable(response: httpx.Response) -> bool:
+    # LangWatch says `retryable: false` when sending the call again would judge it again,
+    # such as the 504 a plain JSON call gets while its judge goes on.
+    try:
+        body = response.json()
+    except ValueError:
+        return False
+    return isinstance(body, dict) and body.get("retryable") is False
 
 
 _retry_evaluator_call = retry(

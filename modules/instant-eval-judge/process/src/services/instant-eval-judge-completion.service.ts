@@ -103,6 +103,7 @@ export class InstantEvalJudgeCompletionService {
       projectId,
       text: transcript,
       questions: [fit.question],
+      needsLlm: call.job === "judge",
       spendModel,
       ...(requestKey ? { requestKey } : {}),
       ...(virtualKeyId ? { virtualKeyId } : {}),
@@ -169,6 +170,7 @@ export class InstantEvalJudgeCompletionService {
     const admission = await this.deps.judge.admit({
       projectId,
       isRouted: true,
+      needsLlm: true,
       checksFreeBudget: billedAs === undefined,
     });
     if (admission.outcome === "refused") return admission;

@@ -41,3 +41,10 @@ Feature: The stored traces of a project are listed page by page for a background
     Given 400 traces over 20 days
     When one in ten is sampled twice
     Then both samples hold the same traces, from the first and the second half of the range
+
+  @integration
+  Scenario: The traces with a thumbs down are listed by their latest vote
+    Given traces with a thumbs down, a thumbs up, a down changed to an up or to half a vote, and an older thumbs down
+    When the thumbs down of a range are listed
+    Then only the first is listed
+    And a removed trace is never listed

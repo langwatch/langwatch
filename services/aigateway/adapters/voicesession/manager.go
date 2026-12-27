@@ -66,6 +66,9 @@ type Timing struct {
 	CloseWait time.Duration
 	// HangupSettle is how long the socket is read after a hangup.
 	HangupSettle time.Duration
+	// InteractionSilence is how long Google may state no usage of a session,
+	// which it does about every 15 seconds, before our own clock is billed.
+	InteractionSilence time.Duration
 	// CallTimeout bounds one dial, one hangup and one usage report.
 	CallTimeout time.Duration
 	// FinalAttempts and FinalBackoff bound the retries of a closing report.
@@ -88,6 +91,7 @@ func (t Timing) withDefaults() Timing {
 	set(&t.ReattachWindow, 2*time.Minute)
 	set(&t.CloseWait, 10*time.Second)
 	set(&t.HangupSettle, 2*time.Second)
+	set(&t.InteractionSilence, 45*time.Second)
 	set(&t.CallTimeout, 15*time.Second)
 	set(&t.FinalBackoff, 2*time.Second)
 	if len(t.Backoff) == 0 {

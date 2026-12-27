@@ -37,6 +37,6 @@ Anything else api-key needs belongs to another module and is reached through its
 
 ## Who depends on api-key
 
-[account-suspension](../account-suspension/README.md), [auth](../auth/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [langy](../langy/README.md), [model-provider](../model-provider/README.md), [ops](../ops/README.md), [platform-health](../platform-health/README.md), [sample-agents](../sample-agents/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md), [workflow](../workflow/README.md) (as a peer).
+[account-suspension](../account-suspension/README.md), [auth](../auth/README.md), [experiment](../experiment/README.md), [gateway](../gateway/README.md), [governance](../../enterprise/modules/governance/README.md), [hosted-mcp](../hosted-mcp/README.md), [langy](../langy/README.md), [model-provider](../model-provider/README.md), [ops](../ops/README.md), [platform-health](../platform-health/README.md), [sample-agents](../sample-agents/README.md), [scenario](../scenario/README.md), [staff-access](../staff-access/README.md), [trace](../trace/README.md), [workflow](../workflow/README.md) (as a peer).
 
 <!-- readme:generated:end -->

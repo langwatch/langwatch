@@ -6,16 +6,20 @@ import { useState } from "react";
 type PiiPriceQuestion = {
   run: (answer: PiiPriceAnswer) => void;
   isOn?: boolean | undefined;
+  /** Whether `run` can write the check switched off, for a member who may not accept the price. */
+  offersOff?: boolean | undefined;
 };
 
 export function usePiiPriceConfirm() {
   const [pending, setPending] = useState<PiiPriceQuestion | null>(null);
   return {
     pending,
-    ask: ({ isPii, ...question }: PiiPriceQuestion & { isPii: boolean }) => {
+    ask: ({ isPii, ...question }: Omit<PiiPriceQuestion, "isOn"> & { isPii: boolean }) => {
       if (isPii) setPending(question);
       else question.run({});
     },
+    /** Offers the price of one that is on already, where nothing is left to write after it. */
+    offer: () => setPending({ isOn: true, run: () => {} }),
     confirm: (answer: PiiPriceAnswer) => {
       setPending(null);
       pending?.run(answer);
@@ -24,23 +28,17 @@ export function usePiiPriceConfirm() {
   };
 }
 
-/** The switch of one evaluation, asking for the yes where that starts PII detection or keeps it. */
+/** The switch of one evaluation, asking for the price where that switches PII detection on. */
 export function pricedSwitchOf({
-  monitor,
   isPii,
   ask,
   setEnabled,
 }: {
-  monitor: { enabled: boolean } | undefined;
   isPii: boolean;
   ask: ReturnType<typeof usePiiPriceConfirm>["ask"];
-  setEnabled: (change: { id: string; enabled: boolean } & PiiPriceAnswer) => void;
+  setEnabled: (change: { id: string; enabled: boolean }) => void;
 }) {
   return (change: { id: string; enabled: boolean }) => {
-    ask({
-      isPii: change.enabled && isPii,
-      isOn: monitor?.enabled,
-      run: (answer) => setEnabled({ ...change, ...answer }),
-    });
+    ask({ isPii: change.enabled && isPii, run: () => setEnabled(change) });
   };
 }

@@ -95,6 +95,7 @@ describe.skipIf(!DB_URL)("PrismaOrganizationRepository PII redaction model accep
       await expect(repository.getPiiPriceAcceptances({ organizationId })).resolves.toEqual({
         organizationAcceptedAt: first.epochMilliseconds,
         checksAcceptedAt: first.epochMilliseconds,
+        checksSetByStaff: false,
       });
       const row = await prisma.organization.findUniqueOrThrow({
         where: { id: organizationId },
@@ -103,6 +104,68 @@ describe.skipIf(!DB_URL)("PrismaOrganizationRepository PII redaction model accep
       expect(row).toEqual({
         piiChecksPriceAcceptedByUserId: laterUserId,
         piiRedactionModelAcceptedByUserId: firstUserId,
+      });
+    });
+  });
+
+  describe("when LangWatch staff charge PII checks without an admin's yes", () => {
+    const charged = { organizationId: `${namespace}-charged` };
+    const checksOf = async () => {
+      const { piiChecksPriceAcceptedAt: at, piiChecksPriceAcceptedByUserId: by } =
+        await prisma.organization.findUniqueOrThrow({ where: { id: charged.organizationId } });
+      const { checksSetByStaff } = await repository.getPiiPriceAcceptances(charged);
+      return { at: at?.toISOString() ?? null, by, checksSetByStaff };
+    };
+
+    beforeAll(async () => {
+      const id = charged.organizationId;
+      await prisma.organization.create({ data: { id, name: id, slug: id } });
+    });
+
+    afterAll(async () => {
+      await prisma.organization.deleteMany({ where: { id: charged.organizationId } });
+    });
+
+    /** @scenario "A charge LangWatch set is recorded without a user, and an admin's yes takes it over" */
+    it("keeps the first date with no user, and takes it away only until an admin accepts", async () => {
+      await repository.recordPiiChecksStaffCharge({ ...charged, at: first });
+      await repository.recordPiiChecksStaffCharge({ ...charged, at: later });
+      const at = "2026-11-26T10:00:00.000Z";
+      await expect(checksOf()).resolves.toEqual({ at, by: null, checksSetByStaff: true });
+
+      await repository.withdrawPiiChecksStaffCharge(charged);
+      await expect(checksOf()).resolves.toEqual({ at: null, by: null, checksSetByStaff: false });
+
+      await repository.recordPiiChecksStaffCharge({ ...charged, at: first });
+      await repository.recordPiiChecksPriceAcceptance({
+        ...charged,
+        userId: firstUserId,
+        at: later,
+      });
+      await repository.withdrawPiiChecksStaffCharge(charged);
+      await expect(checksOf()).resolves.toEqual({ at, by: firstUserId, checksSetByStaff: false });
+    });
+
+    /** @scenario "A charge LangWatch set is recorded without a user, and an admin's yes takes it over" */
+    it("keeps the date once an admin accepted the price for the whole organization", async () => {
+      const id = `${namespace}-whole`;
+      const whole = { organizationId: id };
+      await prisma.organization.create({ data: { id, name: id, slug: id } });
+
+      await repository.recordPiiChecksStaffCharge({ ...whole, at: first });
+      await repository.recordPiiRedactionModelAcceptance({
+        ...whole,
+        userId: firstUserId,
+        at: later,
+      });
+      await repository.withdrawPiiChecksStaffCharge(whole);
+
+      const acceptances = await repository.getPiiPriceAcceptances(whole);
+      await prisma.organization.deleteMany({ where: { id } });
+      expect(acceptances).toEqual({
+        organizationAcceptedAt: later.epochMilliseconds,
+        checksAcceptedAt: first.epochMilliseconds,
+        checksSetByStaff: true,
       });
     });
   });

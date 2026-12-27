@@ -60,6 +60,9 @@ export const prismaTableCatalogue = {
   "Monitor": "Monitor",
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
   "EvaluationReviewBatch": "EvaluationReviewBatch",
+  "EvaluationReviewCheck": "EvaluationReviewCheck",
+  "EvaluationAuditResult": "EvaluationAuditResult",
+  "EvaluationAuditSwitch": "EvaluationAuditSwitch",
   "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
   "Cost": "Cost",
   "Topic": "Topic",
@@ -1259,6 +1262,40 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "closedAt",
     "openMonitorId"
+  ],
+  "EvaluationReviewCheck": [
+    "id",
+    "projectId",
+    "monitorId",
+    "kind",
+    "day",
+    "evaluatorVersion",
+    "compared",
+    "agreed",
+    "note",
+    "createdAt"
+  ],
+  "EvaluationAuditResult": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluationId",
+    "traceId",
+    "evaluatorVersion",
+    "model",
+    "day",
+    "agreement",
+    "passed",
+    "label",
+    "error",
+    "costUsd",
+    "createdAt"
+  ],
+  "EvaluationAuditSwitch": [
+    "monitorId",
+    "projectId",
+    "enabledById",
+    "enabledAt"
   ],
   "OnlineEvaluationBackfill": [
     "id",
@@ -4513,6 +4550,9 @@ export const prismaRelationCatalogue = {
   },
   "OnlineEvaluationBatchWindow": {},
   "EvaluationReviewBatch": {},
+  "EvaluationReviewCheck": {},
+  "EvaluationAuditResult": {},
+  "EvaluationAuditSwitch": {},
   "OnlineEvaluationBackfill": {},
   "Cost": {
     "project": "Project"

@@ -1,0 +1,34 @@
+/**
+ * What a save refused for the gateway's guardrails tells the reader.
+ * Spec: modules/evaluator/specs/evaluator-guardrail-check.feature
+ */
+import { describe, expect, it } from "vitest";
+
+import { explainHandledError } from "../presentation.ts";
+
+const LONG = "g".repeat(128);
+
+const describeRefusal = (guardrails: unknown) =>
+  explainHandledError({
+    code: "evaluator_guardrails_stopped",
+    meta: { guardrails },
+    httpStatus: 409,
+    fault: "customer",
+    retryable: false,
+    tips: [],
+    docsUrl: undefined,
+    traceId: undefined,
+    reasons: [],
+  }).description;
+
+describe("given an evaluator_guardrails_stopped refusal", () => {
+  /** @scenario "The refusal names a guardrail however long its name is" */
+  it.each([
+    { given: [LONG], says: `The guardrail ${LONG} runs the latest version` },
+    { given: ["Tone", LONG], says: `These guardrails run: Tone, ${LONG}. Each runs the latest` },
+    { given: [], says: "A guardrail runs the latest version" },
+    { given: "Tone", says: "A guardrail runs the latest version" },
+  ])("says which guardrails run it, given $given", ({ given, says }) => {
+    expect(describeRefusal(given)).toContain(says);
+  });
+});

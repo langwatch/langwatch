@@ -13,6 +13,7 @@ import {
   gatewayGuardrailFailureModeSchema,
   gatewayGuardrailResourceSchema,
   gatewayGuardrailVariablesSchema,
+  listedGatewayGuardrailSchema,
 } from "./gateway-guardrail.ts";
 
 const projectScopeSchema = z.object({ projectId: z.string() });
@@ -54,7 +55,7 @@ const guardrailArchivedSchema = z.object({ ok: z.literal(true) }).strict();
 export const gatewayGuardrailTrpc = defineTrpcContract("gatewayGuardrails")
   .query("list")
   .withInput(projectScopeSchema)
-  .withOutput(gatewayGuardrailResourceSchema.array())
+  .withOutput(listedGatewayGuardrailSchema.array())
 
   .query("get")
   .withInput(guardrailIdSchema)
