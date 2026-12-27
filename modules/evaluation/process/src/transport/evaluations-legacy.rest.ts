@@ -425,7 +425,7 @@ export const evaluationsLegacyRest = defineRestRouter(EvaluationApi)
     summary: "Run an evaluator as a guardrail",
     requestBody: { schema: guardrailInputSchema },
     description:
-      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. The call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII detection that is not paid for, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true`, and its text goes through unchecked. When you need a completed check, also read `status`.",
+      "Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail` set: every outcome carries `passed`, so check `passed` and let the request through only when it is true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional `thread_id` that fills `conversation` with the thread's stored traces. The call answers within 30 seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII detection that is not paid for or has no PII model on the server, or whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true`, and its text goes through unchecked. When you need a completed check, also read `status`.",
     tags: ["Evaluations"],
     responses: EVALUATE_RESPONSES,
   })
@@ -1682,7 +1682,7 @@ function publishedResult({
   }
 
   if (result.status === "skipped") {
-    // PII detection skips only when it is not paid for, which never blocks the caller's traffic.
+    // PII detection skips only when it is not paid for or has no model: neither blocks traffic.
     const blocks = isGuardrail && checkType !== PII_DETECTION_EVALUATOR;
     return {
       status: "skipped",

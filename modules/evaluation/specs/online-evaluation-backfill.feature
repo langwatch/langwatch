@@ -29,6 +29,13 @@ Feature: An online evaluation judges the traces that already exist, from a date 
     And starting a backfill of it is refused with the same reason
 
   @unit
+  Scenario: PII detection is backfilled only once its price is accepted
+    Given PII detection that is on, in an organization where no admin accepted the price of PII checks
+    When a member asks to backfill it, previews it or starts it
+    Then it is refused with "pii_price_not_accepted" and no stored trace is judged
+    And it can be backfilled once the price is accepted, or where its checks are free or licensed
+
+  @unit
   Scenario: A backfill starts at the oldest trace the project still keeps
     Given a project that keeps traces for 30 days
     When a member asks for a backfill from 60 days ago

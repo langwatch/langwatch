@@ -1,86 +1,31 @@
-Feature: PII detection runs only once someone switches it on with its price known
-  PII detection runs on a paid model. The upgrade's move leaves it switched off, and switching it on
-  needs the paid plan, or the Enterprise licence on a self-hosted server.
+Feature: PII detection is switched on only with its plan and its price known
+  PII detection runs on a paid model. Switching it on needs the paid plan, or the Enterprise licence
+  on a self-hosted server. The upgrade's move leaves it on or off as it was.
 
   # --- The move ---
 
   @unit
-  Scenario: The move switches PII detection off
-    Given a PII evaluation, a PII guardrail and a PII monitor without an evaluator row, all on
+  Scenario: The move leaves PII detection on or off as it was
+    Given PII evaluations, PII guardrails and a PII monitor without an evaluator row, some on and some off
+    And a project that can run PII detection, or has no plan, no licence or no model for it
     When the move runs
-    Then each of them is off and the report notes "pii_switched_off" for it
-    And every other evaluation keeps its enabled state
+    Then the ones that were on stay on and the ones that were off stay off
+    And the report notes nothing about it
+
+  # --- Switching it off ---
 
   @unit
-  Scenario: The move switches PII detection off whether or not the project may run it
-    Given an organization with the paid plan, and one without it, that accepted no price
-    When the move runs on each
-    Then the PII evaluation is off in both
-
-  @unit
-  Scenario: The move leaves PII detection on where its price is accepted or staff keep it free
-    Given an organization whose admin accepted a price that covers checks, or whose checks staff keep free
-    When the move runs
-    Then its PII detection stays on
-    And the report notes "pii_left_on" for it
-
-  @unit
-  Scenario: Terms that cannot be read leave PII detection for the next pass
-    Given PII detection that is on, in an organization whose terms cannot be read
-    When the move runs
-    Then nothing is written on it, the report says "pii_terms_unreadable" and the organization is held as pending
-    And every other evaluation moves
-    And the next pass that reads the terms decides it
-
-  @unit
-  Scenario: The move leaves PII detection on where a self-hosted server can run it
-    Given a self-hosted server with the Enterprise licence and a PII model
-    When the move runs
-    Then its PII evaluation and its PII guardrail stay on and the report notes "pii_left_on" for each
-
-  @unit
-  Scenario: The move says why it switches PII detection off on a self-hosted server
-    Given a self-hosted server without a PII model, or without the Enterprise licence
-    When the move runs
-    Then its PII evaluation and its PII guardrail are off
-    And the report notes "pii_switched_off" with "pii_model_missing" or "pii_licence_missing" for each
-
-  @unit
-  Scenario: A move that cannot read what a self-hosted server runs switches nothing off
-    Given a self-hosted server whose licence cannot be read
-    When the move runs
-    Then its PII evaluation and its PII guardrail stay on and the report says "pii_terms_unreadable" for each
-
-  @unit
-  Scenario: A second move leaves PII detection someone switched on
-    Given PII detection the move switched off and a member switched on again
-    When the move runs again
-    Then it stays on
-
-  @unit
-  Scenario: The move leaves a workflow evaluator with an old PII check type on
-    Given an evaluation that runs a workflow or code evaluator, whose check type still names PII detection
-    When the move runs
-    Then it stays on, because it does not run PII detection
-
-  @unit
-  Scenario: A save that read PII detection on does not undo the move's switch-off
+  Scenario: A save that read PII detection on does not undo a switch-off made meanwhile
     Given a save that read PII detection while it was on
-    When the move switches it off before that save writes
+    When a member switches it off before that save writes
     Then the save is refused as out of date and starts again from the stored evaluation
     And the evaluation stays off, also when the save says it is on
     And the save asks for no plan, because it switches nothing on
 
   @unit
-  Scenario: The move leaves an evaluator that no longer detects personal data on
-    Given an evaluation whose PII evaluator was changed to an LLM judge or to code
-    When the move runs
-    Then it stays on
-
-  @unit
-  Scenario: A publish that read PII detection on does not undo the move's switch-off
+  Scenario: A publish that read PII detection on does not undo a switch-off made meanwhile
     Given an experiment's PII detection that is on when it is published again
-    When the move switches it off before the publish is written
+    When a member switches it off before the publish is written
     Then the publish is stored and PII detection stays off
 
   # --- Switching it on ---
@@ -89,8 +34,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: A save that names PII detection as the new judge switches it on
     Given an evaluation that is on with an LLM judge
     When the editor saves it with PII detection as its check type, and the evaluator's version after it
-    Then the save needs the paid plan and records that it was switched on
-    And a later move leaves it on
+    Then the save needs the paid plan
 
   @unit
   Scenario: PII detection at a label counts as PII detection
@@ -146,7 +90,7 @@ Feature: PII detection runs only once someone switches it on with its price know
   Scenario: PII detection is switched on when the server cannot tell whether the plan includes it
     Given a server that cannot read the plan, or a self-hosted server with no PII model set up
     When a member switches PII detection on
-    Then it is on and records when, so a later move leaves it on
+    Then it is on
     And a run that finds no plan, no licence or no model checks nothing and bills nothing
 
   @unit
@@ -237,6 +181,15 @@ Feature: PII detection runs only once someone switches it on with its price know
     Then the list says "Monthly maximum reached" and the page says how much of the maximum is used and on which day checks start again
     And an evaluation's page says traces until then are not checked
     And a guardrail's page says it lets everything through until then
+
+  @integration
+  Scenario: PII detection that is on says why it cannot run
+    Given PII detection on a server with no PII model, or an organization whose plan does not include it
+    When a member opens its page
+    Then the page of one that is on says why it cannot run and what to set up
+    And an evaluation's page says traces until then are not checked
+    And a guardrail's page says it lets everything through until then
+    And the page of one that is off says none of it
 
   @unit
   Scenario: The page is told what the organization used of its maximum

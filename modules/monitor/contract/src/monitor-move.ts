@@ -56,21 +56,12 @@ export const MONITOR_QUERY_MOVE_NOTES = [
   "conversation_late_end",
   "conversation_end_by_time",
   "query_only_marked",
-  // Paid PII detection, off until someone switches it on, or left on: accepted, free or run here.
-  "pii_switched_off",
-  "pii_left_on",
-  // Why a self-hosted server had it switched off, beside pii_switched_off.
-  "pii_licence_missing",
-  "pii_model_missing",
 ] as const;
 export const monitorQueryMoveNoteSchema = z.enum(MONITOR_QUERY_MOVE_NOTES);
 export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;
 
 /** Why a monitor the move would map was not written on this pass. */
-export const MONITOR_QUERY_MOVE_HELD_REASONS = [
-  "changed_during_move",
-  "pii_terms_unreadable",
-] as const;
+export const MONITOR_QUERY_MOVE_HELD_REASONS = ["changed_during_move"] as const;
 export type MonitorQueryMoveHeldReason = (typeof MONITOR_QUERY_MOVE_HELD_REASONS)[number];
 
 export type MonitorMovedQuery =

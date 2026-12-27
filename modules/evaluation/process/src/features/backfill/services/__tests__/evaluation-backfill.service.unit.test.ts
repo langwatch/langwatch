@@ -15,6 +15,7 @@ import {
   MINUTE_MS,
   MONITOR,
   NOW,
+  piiMonitor,
   PROJECT,
   queryEngineMonitor,
   storedTraces,
@@ -50,6 +51,36 @@ describe("which evaluations and dates a backfill takes", () => {
       code: "online_evaluation_backfill_refused",
       meta: { refusal },
     });
+  });
+
+  /** @scenario "PII detection is backfilled only once its price is accepted" */
+  it("refuses PII detection whose price no admin accepted, and refuses starting it", async () => {
+    const harness = backfillHarness({
+      monitor: piiMonitor(),
+      traces: storedTraces({ count: 3 }),
+      piiTerms: { kind: "not_accepted" },
+    });
+    const refusal = "pii_price_not_accepted";
+
+    expect(await harness.service.getState(state, MEMBER)).toEqual({ backfill: null, refusal });
+    const refused = { code: "online_evaluation_backfill_refused", meta: { refusal } };
+    await expect(harness.preview(WEEK_AGO)).rejects.toMatchObject(refused);
+    await expect(harness.start(WEEK_AGO)).rejects.toMatchObject(refused);
+  });
+
+  /** @scenario "PII detection is backfilled only once its price is accepted" */
+  it.each([
+    { kind: "charged", by: "checks_price", since: 0 },
+    { kind: "kept_free" },
+    { kind: "licensed" },
+  ] as const)("backfills PII detection on terms that are $kind", async (piiTerms) => {
+    const harness = backfillHarness({
+      monitor: piiMonitor(),
+      traces: storedTraces({ count: 3 }),
+      piiTerms,
+    });
+
+    expect((await harness.preview(WEEK_AGO)).toJudge.count).toBe(3);
   });
 
   /** @scenario "A backfill starts at the oldest trace the project still keeps" */

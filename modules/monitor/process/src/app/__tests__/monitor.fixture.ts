@@ -194,8 +194,6 @@ export function createMonitorTestApp(
     estimates?: MonitorChannels["estimates"];
     /** Whether the plan includes PII detection; absent, it does. */
     piiAccess?: () => PiiEvaluationAccess;
-    /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
-    piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
     /** The terms its PII checks run under; absent, the price is accepted. */
     piiTerms?: () => PiiCheckTerms["terms"];
     /** Replaces the reads above for what a test asks data privacy itself. */
@@ -243,7 +241,6 @@ export function createMonitorTestApp(
       modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
-        isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
         getPiiCheckTerms: async () => ({
           terms: input.piiTerms?.() ?? { kind: "charged", by: "checks_price", since: 0 },
           monthlyMaximumNanoUsd: null,

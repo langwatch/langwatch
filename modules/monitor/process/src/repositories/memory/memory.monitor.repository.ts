@@ -43,7 +43,7 @@ import {
   type MonitorOwnModelRow,
   namesOwnModel,
 } from "../../rules/monitor-model-count.rules.ts";
-import { piiSwitchOf, type PiiSwitch, switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
+import { switchOffRevisionOf } from "../../rules/monitor-pii.rules.ts";
 import type { MonitorPromptRow } from "../../rules/monitor-prompt-conditions.rules.ts";
 import { unreadableQuerySettings } from "../../rules/monitor-query.rules.ts";
 import { markColumnsOf } from "../../rules/monitor-write-marks.rules.ts";
@@ -333,12 +333,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
       ?.id;
   }
 
-  async setEnabled(input: MonitorToggleInput & PiiSwitch): Promise<void> {
+  async setEnabled(input: MonitorToggleInput): Promise<void> {
     const row = this.#require(input);
     Object.assign(row, {
       enabled: input.enabled,
       ...clearedWhenSwitched(input.enabled),
-      ...piiSwitchOf(input),
     });
     row.updatedAt = toDate(nowInstant());
   }
@@ -370,7 +369,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       mappings: MonitorMappingState;
       matchPlan?: MonitorMatchPlan | null;
       preconditionsAfterQuery?: true;
-      piiEnabledAt?: Instant;
     },
   ): Promise<Monitor> {
     const now = toDate(nowInstant());
@@ -402,7 +400,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: input.systemCreated ?? false,
       batchStartsAt: input.batchStartsAt ?? null,
       preconditionsAfterQuery: input.preconditionsAfterQuery ?? false,
-      ...piiSwitchOf(input),
       createdAt: now,
       updatedAt: now,
     });
@@ -417,7 +414,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       systemCreated: false,
       batchStartsAt: null,
       evaluatorSince: null,
-      piiEnabledAt: null,
       updatedById: input.createdById ?? null,
       createdAt: now,
       updatedAt: now,
@@ -509,7 +505,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       evaluatorSince?: Instant;
       preconditionsAfterQuery?: true;
       keepsCheckType?: true;
-      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -578,7 +573,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       id: string;
       mappings: MonitorMappingState;
       executionMode: MonitorExecutionMode;
-      piiEnabledAt?: Instant;
       read?: MonitorRead;
     },
   ): Promise<Monitor> {
@@ -592,7 +586,6 @@ export class MemoryMonitorRepository implements MonitorRepository {
       enabled: input.enabled,
       executionMode: input.executionMode,
       ...clearedWhenSwitched(input.enabled),
-      ...piiSwitchOf(input),
     };
 
     const existing = this.#rows.find(

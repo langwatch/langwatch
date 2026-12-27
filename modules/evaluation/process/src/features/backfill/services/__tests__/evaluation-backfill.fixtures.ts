@@ -5,10 +5,12 @@ import {
   type LangWatchQLPassInput,
   type LangWatchQLRateBudget,
 } from "@langwatch/analytics-contract";
+import type { DataPrivacyApi, PiiCheckTerms } from "@langwatch/data-privacy-contract";
 import type {
   ExecuteEvaluationCommandData,
   OnlineEvaluationEstimate,
 } from "@langwatch/evaluation-contract";
+import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import {
   type MonitorApi,
   type MonitorWithEvaluator,
@@ -104,6 +106,17 @@ export function queryEngineMonitor(): MonitorWithEvaluator {
   });
 }
 
+/** PII detection on every new trace, as the upgrade's move leaves one that was on. */
+export function piiMonitor(): MonitorWithEvaluator {
+  return traceMonitor({
+    checkType: PII_DETECTION_EVALUATOR,
+    evaluator: {
+      version: EVALUATOR_VERSION,
+      config: { evaluatorType: PII_DETECTION_EVALUATOR, settings: {} },
+    },
+  });
+}
+
 /** `count` traces, `everyMs` apart, the newest at `newestMs`; `trace-0` is the newest. */
 export function storedTraces({
   count,
@@ -144,6 +157,8 @@ type HarnessInput = Readonly<{
   buckets?: OnlineEvaluationResultBucket[];
   estimate?: OnlineEvaluationEstimate;
   canSeeCosts?: boolean;
+  /** The terms PII checks run under; the price is accepted unless a test says. */
+  piiTerms?: PiiCheckTerms["terms"];
   /** The most traces one row read holds before it reads incomplete. */
   maxRowRead?: number;
 }>;
@@ -286,6 +301,14 @@ export function backfillHarness(input: HarnessInput = {}) {
     settingsRecovery: { isDisabled: async () => false },
     pages,
     preconditions: EvaluationDraftPreconditionService.create({ traces }),
+    privacy: createApiFixture<DataPrivacyApi>({
+      getPiiCheckTerms: async () => ({
+        terms: input.piiTerms ?? { kind: "charged", by: "checks_price", since: 0 },
+        monthlyMaximumNanoUsd: null,
+        usedNanoUsd: null,
+        pausedUntil: null,
+      }),
+    }),
     now: () => state.now,
   });
   const worker = () =>

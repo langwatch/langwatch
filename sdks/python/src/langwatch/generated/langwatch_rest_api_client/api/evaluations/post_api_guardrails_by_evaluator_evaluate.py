@@ -195,9 +195,9 @@ def sync_detailed(
     or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
     ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    before you read `passed`. PII detection that is not paid for or has no PII model on the server, or
+    whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way,
+    and its text goes through unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -252,9 +252,9 @@ def sync(
     or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
     ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    before you read `passed`. PII detection that is not paid for or has no PII model on the server, or
+    whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way,
+    and its text goes through unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -303,9 +303,9 @@ async def asyncio_detailed(
     or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
     ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    before you read `passed`. PII detection that is not paid for or has no PII model on the server, or
+    whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way,
+    and its text goes through unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -358,9 +358,9 @@ async def asyncio(
     or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
     ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
     95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
-    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
-    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    before you read `passed`. PII detection that is not paid for or has no PII model on the server, or
+    whose guardrails are all switched off, answers `status: \"skipped\"` with `passed: true` either way,
+    and its text goes through unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):

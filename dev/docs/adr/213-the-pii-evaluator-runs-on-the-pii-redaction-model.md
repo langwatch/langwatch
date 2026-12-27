@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes; v6, 2026-12-27: a check on a deployment with no model is skipped, and its guardrail passes)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -37,7 +37,7 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    free is routed and priced. Self-hosted, the Enterprise licence routes it unpriced, as for Strict
    redaction. The model flag is not read for a check: it gates the trace
    redaction rollout, and a check without Presidio behind it has nowhere else to go.
-3. **Never Presidio.** No model on the deployment, the breaker open, a timeout (the model's, or
+3. **Never Presidio.** The breaker open, a timeout (the model's, or
    the caller's deadline, also while a full model keeps throttling the check), a refusal, an answer without a list of findings or a full
    slot queue all answer `failed`. Evaluation turns it into an error result
    (`error_type: pii_model_<reason>`), so a guardrail follows its on-error policy. Nothing is
@@ -48,7 +48,12 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    PII monitor that is switched off answers `skipped` with `passed: true`: that is a choice, not a
    failure. A guardrail call that names the evaluator (`evaluators/<slug>`) answers the same when it
    has guardrails and all of them are off, and the gateway allows the request. Only guardrail calls
-   are skipped: a plain evaluate call runs the evaluator and is billed, whatever its monitors say. A self-hosted install with no model used to pass every PII guardrail.
+   are skipped for that: a plain evaluate call runs the evaluator and is billed, whatever its monitors say.
+   A deployment with no model cannot run a check at all, with or without the licence, so evaluation
+   skips it with the reason `pii_model_not_configured` (v6). A guardrail then lets the text through as
+   one that is not paid for does, and its page says why: blocking would stop all traffic of an install
+   that never set the model up. An online evaluation is skipped too, never an error on every trace, and
+   a backfill can judge those traces later. A model that is set up and fails still errors and blocks.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a

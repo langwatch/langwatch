@@ -39,6 +39,7 @@ type TopicsClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    availableEvaluators: Query;
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationBatches: Query;
     listOnlineEvaluationTopics: Query;
@@ -145,6 +146,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
       evaluations: {
         getOnlineEvaluationResults: { useQuery: () => answered(RESULTS) },
+        availableEvaluators: { useQuery: () => answered(undefined) },
         listOnlineEvaluationSummaries: { useQuery: () => answered({ evaluations: [] }) },
         listOnlineEvaluationBatches: {
           useQuery: () => answered({ monitorId: "mon_topics", batches: [] }),
