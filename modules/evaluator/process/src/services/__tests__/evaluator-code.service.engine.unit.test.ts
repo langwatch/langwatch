@@ -2,8 +2,10 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-code-engine.feature
  * @see modules/evaluation/specs/evaluator-test-on-rows.feature
+ * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import type { Evaluator, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type {
   StudioClientEvent,
@@ -187,6 +189,39 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
       expect(started).toHaveLength(0);
       expect(errorTypeOf(result)).toBe("CodeVariableMissing");
       expect(result.details).toContain('"expected"');
+    });
+  });
+
+  describe("given code that is the untouched exact match program", () => {
+    const program = exactCheckProgramOf({ evaluatorType: "langevals/exact_match", settings: {} });
+    if (program.kind !== "code") throw new Error("the settings were refused");
+    const { config } = program;
+    const runOf = async (code: string) => {
+      const { service, started } = buildService();
+      const result = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: "",
+        unsaved: { ...config, code },
+        data: { output: "Paris", expected_output: "Rome" },
+        engineRun: ENGINE_RUN,
+      });
+      return { result, started };
+    };
+
+    /** @scenario "A check answered in our process starts no code" */
+    it("answers with no run", async () => {
+      const { result, started } = await runOf(config.code);
+
+      expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
+      expect(started).toEqual([]);
+    });
+
+    /** @scenario "A check with changed code runs in the sandbox" */
+    it("runs the code once a line of it is changed", async () => {
+      const { result, started } = await runOf(config.code + "\n# mine\n");
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(started).toHaveLength(1);
     });
   });
 
