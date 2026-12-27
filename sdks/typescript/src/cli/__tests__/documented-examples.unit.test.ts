@@ -34,13 +34,17 @@ function checkExample(example: string) {
 describe("Documented CLI examples", () => {
   /** @scenario "The governance and usage guides use commands and flags the CLI accepts" */
   it("checks each guide against the registered commands", () => {
-    for (const [page, pattern] of [
-      ["ai-governance/cli", /^langwatch [^#|\n]+/gm],
-      ["ai-governance/control-plane", /(?<=`)langwatch [^`\n]+(?=`)/g],
-      ["coding-agents/usage-analytics", /^langwatch [^#|\n]+/gm],
-    ] as const) {
+    for (const page of [
+      "ai-governance/cli",
+      "ai-governance/control-plane",
+      "coding-agents/usage-analytics",
+    ]) {
       const doc = readFileSync(resolve(__dirname, "../../../../../docs", page + ".mdx"), "utf8");
-      const examples = doc.replace(/\\\r?\n/g, " ").match(pattern) ?? [];
+      const text = doc.replace(/\\\r?\n/g, " ");
+      const examples = [
+        ...(text.match(/^langwatch [^#|\n]+/gm) ?? []),
+        ...(text.match(/(?<=`)langwatch [^`\n]+(?=`)/g) ?? []),
+      ];
       expect(examples.length, page).toBeGreaterThan(0);
       for (const example of examples) {
         expect.soft(() => checkExample(example), `${page}: ${example.trim()}`).not.toThrow();
