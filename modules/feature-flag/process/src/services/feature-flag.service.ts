@@ -3,7 +3,6 @@ import {
   deriveRuleOutcome,
   ruleContextForTarget,
   resolveExperimentDecision,
-  readNeedsOrganizationAge,
   type ExperimentCatalogueEntry,
   type ExperimentEvaluationTarget,
   type ExperimentTenantPolicy,
@@ -38,6 +37,7 @@ import {
   tenantPolicyOf,
 } from "../rules/feature-flag-registry.rules.ts";
 import { UNREADABLE_ROW, type FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import { OrganizationAgeContextService } from "./organization-age-context.service.ts";
 import type { OrganizationCreatedAtCacheService } from "./organization-created-at-cache.service.ts";
 import { RenamedFeatureFlagRowService } from "./renamed-feature-flag-row.service.ts";
 
@@ -49,7 +49,7 @@ export class FeatureFlagService {
   private readonly experiments: FeatureFlagExperimentRepository;
   private readonly config: FeatureFlagConfig;
   private readonly registry: FeatureFlagRegistry;
-  private readonly organizationAges: OrganizationCreatedAtCacheService;
+  private readonly ageContext: OrganizationAgeContextService;
 
   private constructor({
     rows,
@@ -72,7 +72,7 @@ export class FeatureFlagService {
     this.experiments = experiments;
     this.config = config;
     this.registry = registry;
-    this.organizationAges = organizationAges;
+    this.ageContext = OrganizationAgeContextService.create({ ages: organizationAges });
   }
 
   static create(options: {
@@ -400,39 +400,11 @@ export class FeatureFlagService {
       return row;
     }
 
-    const aged = await this.withOrganizationAge(row.rules, context, flagKey);
-    if (aged === UNREADABLE_ROW && isAgeRequired) return UNREADABLE_ROW;
-    // An unknown date matches no age rule, so a database blip never widens a rollout.
-    const known = aged === UNREADABLE_ROW ? { ...context, organizationCreatedAt: null } : aged;
-    const ruleHit = deriveRuleOutcome(row.rules, known, flagKey);
+    const { rules, enabled } = row;
+    const aged = await this.ageContext.contextFor({ rules, context, flagKey });
+    if (aged.isAgeUnread && isAgeRequired) return UNREADABLE_ROW;
 
-    return ruleHit ?? row.enabled;
-  }
-
-  /**
-   * Fills in `organizationCreatedAt` for a read whose flag carries a "new organizations" rule,
-   * so no caller has to know the rule exists.
-   */
-  private async withOrganizationAge(
-    rules: FeatureFlagRules,
-    context: RuleEvaluationContext,
-    flagKey: string,
-  ): Promise<RuleEvaluationContext | typeof UNREADABLE_ROW> {
-    if (context.organizationCreatedAt !== undefined) {
-      return context;
-    }
-
-    if (!context.organizationId) {
-      return context;
-    }
-
-    if (!readNeedsOrganizationAge({ rules, ctx: context, flagKey })) {
-      return context;
-    }
-
-    const read = await this.organizationAges.readCreatedAt(context.organizationId);
-    if (read.outcome === "unreadable") return UNREADABLE_ROW;
-    return { ...context, organizationCreatedAt: read.createdAt };
+    return deriveRuleOutcome(rules, aged.context, flagKey) ?? enabled;
   }
 
   /**

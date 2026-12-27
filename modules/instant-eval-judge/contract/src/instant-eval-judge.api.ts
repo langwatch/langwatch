@@ -543,6 +543,8 @@ export interface InstantEvalJudgement {
   readonly costNanoUsd?: number;
   /** How a routed judgement was answered; absent when the call was not routed. */
   readonly routing?: InstantEvalJudgeRouting;
+  /** The call sent a route and the classifier alone answered: not kept as a routed answer. */
+  readonly isRouteDropped?: true;
 }
 
 /** What the classifier charges, and what the customer is charged. */

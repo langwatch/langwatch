@@ -177,6 +177,7 @@ describe("given an organization kept on the hosted classifier", () => {
 
     expect(judgement.verdicts).toHaveLength(1);
     expect(judgement.routing).toBeUndefined();
+    expect(judgement.isRouteDropped).toBe(true);
     expect(kept.classified).toHaveBeenCalledTimes(1);
     expect(kept.routedSends()).toBe(0);
   });
@@ -213,8 +214,12 @@ describe("given an organization kept on the hosted classifier", () => {
     const kept = await boot({ switches });
     const hold = vi.fn(async () => true);
 
-    await kept.app.classify({ ...CALL, costCeiling: { hold, settle: vi.fn() } });
+    const judgement = await kept.app.classify({
+      ...CALL,
+      costCeiling: { hold, settle: vi.fn() },
+    });
 
+    expect(judgement).not.toHaveProperty("isRouteDropped");
     expect(hold).not.toHaveBeenCalled();
     expect(kept.classified).toHaveBeenCalledTimes(1);
   });

@@ -21,7 +21,9 @@ const PICK_ANOTHER = "Pick another judge model on the scenario, the suite or in 
 export const JUDGE_PREVIEW_NOT_ON_CLOUD = `LangWatch Judge (preview) runs on LangWatch Cloud only, so it cannot judge on this installation. ${PICK_ANOTHER}`;
 const NOT_TURNED_ON = `LangWatch Judge (preview) is not turned on for this organization yet. ${PICK_ANOTHER}`;
 /** An organization kept on the hosted classifier, before a run or on a call. */
-export const JUDGE_PREVIEW_RESTRICTED = `This organization is kept on LangWatch Instant (preview), so LangWatch Judge (preview) cannot judge for it. ${PICK_ANOTHER}`;
+export const JUDGE_PREVIEW_RESTRICTED =
+  "This organization is kept on LangWatch Instant (preview), so LangWatch Judge (preview) " +
+  `cannot judge for it. ${PICK_ANOTHER}`;
 /** An organization LangWatch's hosted models are switched off for, before a run or on a call. */
 export const JUDGE_PREVIEW_HOSTED_OFF = `${INSTANT_EVAL_HOSTED_DISABLED_MESSAGE} ${PICK_ANOTHER}`;
 const NOT_CONFIGURED = `LangWatch Judge (preview) is not set up on this installation yet, so it cannot judge. ${PICK_ANOTHER}`;

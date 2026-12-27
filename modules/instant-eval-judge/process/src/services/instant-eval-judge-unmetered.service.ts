@@ -41,9 +41,11 @@ export class InstantEvalJudgeUnmeteredService {
     const isRouted = (input.route ?? this.deps.defaultRoute) !== undefined;
     const placed = await this.deps.admission.placed({ projectId, organizationId, isRouted });
     if (placed.outcome === "refused") return instantEvalSkipped(instantEvalSkipReasonOf(placed));
-    return placed.isClassifierOnly
-      ? this.classifyOffRoute(input)
-      : this.deps.classify.classify(input);
+    if (!placed.isClassifierOnly) return this.deps.classify.classify(input);
+    const { route, ...call } = input;
+    const judgement = await this.classifyOffRoute({ call, isRouteSent: route !== undefined });
+    // Told to a caller that sent the route: it files a routed answer under the route's own key.
+    return route ? { ...judgement, isRouteDropped: true } : judgement;
   }
 
   /**
@@ -51,11 +53,14 @@ export class InstantEvalJudgeUnmeteredService {
    * classifier's one send is held on that ceiling here; with none sent, the caller holds it.
    */
   private async classifyOffRoute({
-    route,
-    ...call
-  }: InstantEvalClassification): Promise<InstantEvalJudgement> {
+    call,
+    isRouteSent,
+  }: {
+    call: Omit<InstantEvalClassification, "route">;
+    isRouteSent: boolean;
+  }): Promise<InstantEvalJudgement> {
     const { costCeiling, text, questions, signal } = call;
-    if (!route || !costCeiling) return this.deps.classify.classify(call);
+    if (!isRouteSent || !costCeiling) return this.deps.classify.classify(call);
     const { pricing, logger } = this.deps;
     const sent = await InstantEvalJudgeCeilingSendService.create({ costCeiling, logger }).send({
       heldNanoUsd: instantEvalJudgeUnroutedWorstCaseNanoUsd({ text, questions, pricing }),
