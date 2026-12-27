@@ -105,6 +105,7 @@ const confirmed = (ids: { tenantId: string; requestId: string; admittedAt: numbe
         input_tokens: 10,
         output_tokens: 5,
         cache_read_input_tokens: 0,
+        cache_read_audio_tokens: 0,
         cache_creation_input_tokens: 0,
         reasoning_tokens: 0,
         cache_creation_1h_tokens: 0,
