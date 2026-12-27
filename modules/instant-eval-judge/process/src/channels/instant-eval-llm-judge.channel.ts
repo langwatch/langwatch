@@ -81,6 +81,8 @@ export type InstantEvalLlmJudgeAnswer =
       isUsageUnread?: boolean;
       isTimedOut?: true;
       isRetryable?: true;
+      /** The wait the refusal named. */
+      retryAfterMs?: number;
     }>;
 
 /** A caller's own tool call, sent whole: the scenario judge's verdict or its turn decision. */

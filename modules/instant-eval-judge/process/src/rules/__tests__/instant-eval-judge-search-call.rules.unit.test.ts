@@ -4,6 +4,8 @@
  */
 
 import {
+  estimateInstantEvalRequestTokens,
+  estimateJudgedTextTokens,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   InstantEvalClassifierUnavailableError,
@@ -11,6 +13,7 @@ import {
   type InstantEvalJudgement,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteRequest,
+  type InstantEvalJudgeRouteTable,
   instantEvalJudgeRouteTableSchema,
   type InstantEvalQuestion,
   SEARCH_ROUTE,
@@ -141,6 +144,73 @@ describe("the routed search call", () => {
       expect(callOf({ table, questions: [SCORE], coverage: "every_call" })).not.toHaveProperty(
         "isOnlyAnswer",
       );
+    });
+  });
+
+  describe("when an LLM is asked first", () => {
+    const table = syntheticRouteTable({
+      search: {
+        instant: { primary: "decision-a", escalateTo: "llm-b", threshold: 0.6 },
+      },
+      kinds: { category: { sureness: "margin", default: { instant: { primary: "llm-b" } } } },
+    });
+    const TOPIC = choiceOf("c", "which topic", ["a", "b"]);
+    /** 200 KB of dense message JSON, about 74,000 tokens. */
+    const LONG = '{"role":"user","content":"late"},'.repeat(6_250);
+    const judgedTokensOf = (text: string, questions: readonly InstantEvalQuestion[]) => {
+      const call = callOf({ table, text, questions, coverage: "every_call" });
+      return call.outcome === "routed" ? call.judgedTokens : undefined;
+    };
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts a long text as the LLM keeps it, once per question", () => {
+      const one = judgedTokensOf(LONG, [TOPIC]) ?? 0;
+
+      expect(one).toBeGreaterThan(estimateJudgedTextTokens({ text: LONG }));
+      expect(one).toBeGreaterThan(
+        2 * estimateInstantEvalRequestTokens({ text: LONG, questions: [TOPIC] }),
+      );
+      expect(judgedTokensOf(LONG, [TOPIC, { ...TOPIC, id: "d" }])).toBeCloseTo(2 * one, -2);
+      // Past the LLM's own cut nothing more is read.
+      expect(judgedTokensOf(LONG.repeat(5), [TOPIC])).toBe(judgedTokensOf(LONG.repeat(3), [TOPIC]));
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts the classifier's cut for a question a decision model answers first", () => {
+      const cut = estimateInstantEvalRequestTokens({ text: LONG, questions: [Q] });
+
+      expect(callOf({ table, text: LONG })).toMatchObject({ outcome: "routed" });
+      expect(judgedTokensOf(LONG, [Q])).toBeUndefined();
+      expect(judgedTokensOf(LONG, [Q, TOPIC])).toBe((judgedTokensOf(LONG, [TOPIC]) ?? 0) + cut);
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts what stands in for a first model that is switched off", () => {
+      const off: InstantEvalJudgeRouteTable = {
+        ...table,
+        backends: {
+          ...table.backends,
+          "decision-a": { ...table.backends["decision-a"]!, enabled: false, fallbacks: ["llm-a"] },
+        },
+      };
+      const call = callOf({ table: off, text: LONG });
+
+      expect(call).toMatchObject({ judgedTokens: expect.any(Number) });
+    });
+
+    /** @scenario "A routed call says how much of a long text its first models read" */
+    it("counts the next step where nothing stands in for the first", () => {
+      const off: InstantEvalJudgeRouteTable = {
+        ...table,
+        backends: {
+          ...table.backends,
+          "decision-a": { ...table.backends["decision-a"]!, enabled: false, fallbacks: [] },
+        },
+      };
+
+      const call = callOf({ table: off, text: LONG });
+
+      expect(call).toMatchObject({ judgedTokens: expect.any(Number) });
     });
   });
 
