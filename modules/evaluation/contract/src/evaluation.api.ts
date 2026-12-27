@@ -10,6 +10,7 @@ import type {
   GuardrailConversationInput,
   GuardrailConversationReading,
 } from "./evaluation-guardrail-call.ts";
+import type { EvaluateAnswer, PlainJsonEvaluateCall } from "./evaluation-repeated-call.ts";
 import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
@@ -265,6 +266,12 @@ export interface EvaluationApi {
   readGuardrailConversation(
     input: GuardrailConversationInput,
   ): Promise<GuardrailConversationReading>;
+  /**
+   * A plain JSON call's answer within 95 s, else `EvaluationResponseTimeoutError`; marking the
+   * judge adds at most 1 s, inside the edge's 100 s cut. Best effort: a plain JSON resend while it
+   * runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge.
+   */
+  answerPlainJsonCall<A extends EvaluateAnswer>(input: PlainJsonEvaluateCall<A>): Promise<A>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */
