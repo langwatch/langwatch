@@ -205,9 +205,7 @@ const evaluateResponseSchemaDefinition = z.union([
     passed: z
       .boolean()
       .optional()
-      .describe(
-        "In guardrail mode, always false, since no text was judged",
-      ),
+      .describe("In guardrail mode, always false, since no text was judged"),
   }),
 ]);
 export interface EvaluateResponseSchema extends Named<typeof evaluateResponseSchemaDefinition> {}

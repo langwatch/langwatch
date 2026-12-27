@@ -61,8 +61,6 @@ export const STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS = {
       "queries, and for each one left, why: a dry run of the move, so before the upgrade step it " +
       "answers what would happen and after it answers already moved, with the versions.",
     input: z.object({ ...pageInput }).strict(),
-    output: staffAccessPageSchema(
-      onlineEvaluationRow,
-    ),
+    output: staffAccessPageSchema(onlineEvaluationRow),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
