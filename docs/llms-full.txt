@@ -8886,15 +8886,15 @@ wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
 
 The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well. OpenAI Live is served by OpenAI only.
 
-- **Deployments.** Deploy the voice model and the transcription model on the same resource, give each deployment the name of its model, and add both names under **Custom Models** on the provider row. The price is found by that name: a deployment called something else counts as zero cost in gateway budgets. `session.audio.input.transcription.model` is the name of the transcription deployment.
+- **Deployments.** Deploy the voice model and the transcription model on the same resource, give each deployment the name of its model, and add both names under **Custom Models** on the provider row. A session is priced under the model's name. A deployment with another name is priced only when the provider row maps it to its model; without that mapping, a name that matches no priced model counts as zero cost in gateway budgets. `session.audio.input.transcription.model` is the name of the transcription deployment, for example `gpt-4o-transcribe` or `gpt-transcribe`. Every other session field, `truncation` included, reaches Azure unchanged.
 - **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment on a resource in Sweden Central or France Central.
 - **Price.** Sessions are priced at Azure's Data Zone price for the model, which is higher than its Global price. A voice model without an Azure price in LangWatch is priced as OpenAI's. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
 - **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
 
 | What went wrong | What the client sees |
 | --------------- | -------------------- |
-| No deployment with that name on the resource | `404` with Azure's JSON error body, before the upgrade |
-| The deployment is at its rate limit when the socket opens | `429` with Azure's JSON error body, and `Retry-After` when Azure sends it |
+| No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
+| The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
 | No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
 | Azure drops the connection | Close `1011 provider_connection_lost`. The responses already reported stay billed. |
 | The key's budget is spent | A `budget_exceeded` error frame and close `1008` |

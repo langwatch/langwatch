@@ -72,6 +72,12 @@ func TestTranscriptionIsPricedUnderTheModelTheVendorConfirmed(t *testing.T) {
 	send(t, vendor, websocket.MessageText, []byte(sessionUpdated("listen-prod")))
 	send(t, vendor, websocket.MessageText, []byte(transcribed("item_1")))
 	assert.Equal(t, "azure/gpt-4o-transcribe", azure.registry.awaitReports(t, 1)[0].Model, "the deployment is read back to its model")
+	send(t, vendor, websocket.MessageText, []byte(sessionUpdated("gpt-transcribe")))
+	send(t, vendor, websocket.MessageText, []byte(`{"type":"conversation.item.input_audio_transcription.completed","item_id":"item_2",`+
+		`"transcript":"hello","usage":{"type":"duration","seconds":60}}`))
+	timed := azure.registry.awaitReports(t, 2)[1]
+	assert.Equal(t, "azure/gpt-transcribe", timed.Model, "a deployment named after its model needs no mapping")
+	assert.InDelta(t, 60, timed.Usage.AudioSeconds, 0)
 }
 
 // @scenario "Transcription is priced under the model the session runs"
@@ -101,6 +107,14 @@ func TestRelayRewritesTheTranscriberAndNothingElse(t *testing.T) {
 		"type after a large body": {
 			`{"session":{"instructions":"` + padding + `","audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}},"type":"session.update"}`,
 			`{"session":{"instructions":"` + padding + `","audio":{"input":{"transcription":{"model":"listen-prod"}}}},"type":"session.update"}`,
+		},
+		"truncation and unknown fields beside a renamed transcriber": {
+			`{"type":"session.update","session":{ "truncation":{"type":"retention_ratio","retention_ratio":0.80,"token_limits":{"post_instructions":8000}},"audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}},"x_new":[1.0, null] }}`,
+			`{"type":"session.update","session":{ "truncation":{"type":"retention_ratio","retention_ratio":0.80,"token_limits":{"post_instructions":8000}},"audio":{"input":{"transcription":{"model":"listen-prod"}}},"x_new":[1.0, null] }}`,
+		},
+		"truncation and unknown fields beside a transcriber named as its deployment": {
+			`{"type":"session.update","session":{ "truncation":{"type":"retention_ratio","retention_ratio":0.80},"audio":{"input":{"transcription":{"model":"gpt-transcribe"}}},"x_new":{"b":1,"a":2} }}`,
+			`{"type":"session.update","session":{ "truncation":{"type":"retention_ratio","retention_ratio":0.80},"audio":{"input":{"transcription":{"model":"gpt-transcribe"}}},"x_new":{"b":1,"a":2} }}`,
 		},
 		"an update that names none": {`{ "type":"session.update","session":{"instructions":"x"} }`, `{ "type":"session.update","session":{"instructions":"x"} }`},
 		"large audio":               {`{"type":"input_audio_buffer.append","audio":"` + padding + `"}`, `{"type":"input_audio_buffer.append","audio":"` + padding + `"}`},

@@ -1066,6 +1066,8 @@ Feature: Brokered realtime voice sessions on the AI Gateway
 
     @unit
     Scenario: The transcription model reaches Azure by its deployment name
+      # Every other session field, truncation and fields the gateway does not
+      # know included, passes with its bytes unchanged.
       Given the credential maps gpt-4o-transcribe to a deployment with another name
       When the client declares that model for input transcription at the mint or in session.update
       Then the deployment name is what Azure receives

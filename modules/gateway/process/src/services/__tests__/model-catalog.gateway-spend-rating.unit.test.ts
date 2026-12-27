@@ -194,6 +194,8 @@ describe("rateSpendNanoUsd", () => {
       const heard = usage({ input_audio_tokens: 1000, output_tokens: 100 });
       expect(costOf("azure/gpt-4o-transcribe", heard)).toBe(7_700_000);
       expect(costOf("openai/gpt-4o-transcribe", heard)).toBe(7_000_000);
+      expect(costOf("azure/gpt-transcribe", usage({ audio_ms: 60_000 }))).toBe(4_950_000);
+      expect(costOf("azure/gpt-live-transcribe", usage({ audio_ms: 60_000 }))).toBe(18_700_000);
     });
   });
 
