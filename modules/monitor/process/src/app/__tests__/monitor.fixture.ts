@@ -205,6 +205,8 @@ export function createMonitorTestApp(
     piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
     /** The terms its PII checks run under; absent, the price is accepted. */
     piiTerms?: () => PiiCheckTerms["terms"];
+    /** Replaces the reads above for what a test asks data privacy itself. */
+    privacy?: Partial<DataPrivacyApi>;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -258,6 +260,7 @@ export function createMonitorTestApp(
           usedNanoUsd: 0,
           pausedUntil: null,
         }),
+        ...input.privacy,
       }),
     },
     resources: new ResourceScope(),

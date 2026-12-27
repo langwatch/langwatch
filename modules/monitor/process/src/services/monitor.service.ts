@@ -12,7 +12,6 @@ import {
   monitorIdInputSchema,
   monitorsOfEvaluatorInputSchema,
   monitorMappingsInputSchema,
-  monitorNameAvailabilityInputSchema,
   monitorPreconditionsSchema,
   monitorReplicationInputSchema,
   monitorToggleInputSchema,
@@ -48,6 +47,7 @@ import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
+import { MonitorNameService } from "./monitor-name.service.ts";
 import { MonitorParametersService } from "./monitor-parameters.service.ts";
 import { MonitorPiiSwitchService } from "./monitor-pii-switch.service.ts";
 
@@ -82,10 +82,12 @@ export class MonitorService {
     return new MonitorService(options);
   }
 
+  private readonly names: MonitorNameService;
   private readonly parameters: MonitorParametersService;
   private readonly piiSwitch: MonitorPiiSwitchService;
 
   private constructor(private readonly options: MonitorServiceOptions) {
+    this.names = MonitorNameService.create(options);
     this.parameters = MonitorParametersService.create(options);
     this.piiSwitch = MonitorPiiSwitchService.create(options);
   }
@@ -257,7 +259,7 @@ export class MonitorService {
 
   async create({ matchPlan, ...input }: Planned<MonitorCreateInput>): Promise<Monitor> {
     const { parsed, switchedOn } = await this.checkCreate(input);
-    const name = await this.uniqueName(parsed.projectId, parsed.name);
+    const name = await this.names.firstFree({ projectId: parsed.projectId, name: parsed.name });
     const id = parsed.id ?? this.options.generateId();
 
     return this.options.repository.create({
@@ -417,11 +419,8 @@ export class MonitorService {
     }
   }
 
-  async isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {
-    const parsed = monitorNameAvailabilityInputSchema.parse(input);
-    const holder = await this.options.repository.findIdByName(parsed);
-
-    return { available: holder === undefined || holder === parsed.checkId };
+  isNameAvailable(input: MonitorNameAvailabilityInput): Promise<{ available: boolean }> {
+    return this.names.isAvailable(input);
   }
 
   async replicate({ matchPlan, ...input }: Planned<MonitorReplicationInput>): Promise<Monitor> {
@@ -445,7 +444,10 @@ export class MonitorService {
       });
     }
 
-    const name = await this.uniqueName(parsed.targetProjectId, source.name);
+    const name = await this.names.firstFree({
+      projectId: parsed.targetProjectId,
+      name: source.name,
+    });
     const id = this.options.generateId();
 
     // Replicas start disabled: a real-time evaluator runs (and bills) on every
@@ -479,21 +481,5 @@ export class MonitorService {
     });
 
     return replica;
-  }
-
-  private async uniqueName(projectId: string, baseName: string): Promise<string> {
-    if (await this.isFree(projectId, baseName)) return baseName;
-
-    let suffix = 2;
-
-    while (!(await this.isFree(projectId, `${baseName} (${suffix})`))) {
-      suffix += 1;
-    }
-
-    return `${baseName} (${suffix})`;
-  }
-
-  private async isFree(projectId: string, name: string): Promise<boolean> {
-    return (await this.options.repository.findIdByName({ projectId, name })) === undefined;
   }
 }

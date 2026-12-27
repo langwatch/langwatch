@@ -230,6 +230,12 @@ Feature: PII detection runs only once someone switches it on with its price know
     And an evaluation's page says traces until then are not checked
     And a guardrail's page says it lets everything through until then
 
+  @unit
+  Scenario: The page is told what the organization used of its maximum
+    Given an organization that reached its monthly maximum for PII checks
+    When a page asks for the terms of its PII checks
+    Then the answer names the maximum, this month's use and when checks start again
+
   @integration
   Scenario: PII checks paused at the monthly maximum can be edited and switched on
     Given an organization that reached its monthly maximum for PII checks

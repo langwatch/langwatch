@@ -429,3 +429,22 @@ describe("given PII detection that is on since before its price", () => {
     expect(await stored()).toMatchObject({ enabled: false, name: "Names and emails" });
   });
 });
+
+describe("given an organization that reached its monthly maximum for PII checks", () => {
+  /** @scenario "The page is told what the organization used of its maximum" */
+  it("answers the maximum, what is used and until when, without who accepted the price", async () => {
+    const maximum = {
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      usedNanoUsd: 100_400_000_000,
+      pausedUntil: Date.UTC(2027, 0, 1),
+    };
+    const app = createMonitorTestApp({
+      privacy: { getPiiCheckTerms: async () => ({ terms: CHARGED, ...maximum }) },
+    });
+
+    expect(await app.getPiiCheckTerms({ projectId: PROJECT_ID })).toEqual({
+      kind: "charged",
+      ...maximum,
+    });
+  });
+});
