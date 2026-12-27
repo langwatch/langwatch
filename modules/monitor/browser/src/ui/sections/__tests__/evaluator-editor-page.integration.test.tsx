@@ -77,6 +77,8 @@ const store = vi.hoisted(() => ({
   hasMoreCorrections: false,
   /** What the next write of the evaluator is refused with. */
   updateRefusal: undefined as Error | undefined,
+  /** The engine a save answers with, in place of none. */
+  storedEngine: undefined as unknown,
   correctionsReread: 0,
   correctionsAsked: [] as unknown[],
   /** What the price read answers; none while undefined. */
@@ -302,7 +304,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               store.updateRefusal = undefined;
               if (updateRefusal) throw updateRefusal;
               const wrote = store.writes.filter((one) => one.procedure === "evaluators.update");
-              return { id: "evaluator_1", version: 3 + wrote.length };
+              const engine = store.storedEngine;
+              return {
+                id: "evaluator_1",
+                version: 3 + wrote.length,
+                ...(engine ? { engine } : {}),
+              };
             }),
             assignLabel: mutation("evaluators.assignLabel", () => ({})),
           } as never,
@@ -494,6 +501,7 @@ beforeEach(() => {
   store.correctionsFail = false;
   store.hasMoreCorrections = false;
   store.updateRefusal = undefined;
+  store.storedEngine = undefined;
   store.correctionsReread = 0;
   store.correctionsAsked = [];
   store.estimate = undefined;
@@ -1778,6 +1786,20 @@ describe("given the examples a judge learns from", () => {
       config: { settings: { prompt: `${PROMPT} Say why.` } },
       examples: { add: [correctionOf("a")], remove: ["annotation_1"] },
     });
+  });
+
+  /** @scenario "The page shows the answer a save stored" */
+  it("shows the note the saved evaluator holds, and nothing left to save", async () => {
+    store.corrections = [correctionOf("a")];
+    const { host } = renderHolding([]);
+    await addCorrection("a");
+    const stored = { ...correctionOf("a"), note: "Name the date." };
+    store.storedEngine = { ...SAVED.engine, examples: [stored] };
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.successes).toEqual([{ title: "Saved as v4" }]));
+    await waitFor(async () => expect(await examples()).toHaveTextContent("Name the date."));
+    expect(store.asksToLeave()).toBe(false);
   });
 
   /** @scenario "An example the result type cannot answer leaves with the save" */

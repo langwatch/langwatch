@@ -392,6 +392,12 @@ Feature: The evaluator editor
     Then the evaluator is written once, with the prompt, the example added and the one removed
 
   @integration
+  Scenario: The page shows the answer a save stored
+    Given a correction added to the judge that changed before the save
+    When the member saves
+    Then the example shows the answer and note the evaluator now holds
+
+  @integration
   Scenario: An example the result type cannot answer leaves with the save
     Given a saved pass or fail judge that holds an example
     When the member changes the result type to Score

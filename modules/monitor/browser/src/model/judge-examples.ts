@@ -4,6 +4,7 @@
  */
 import {
   type EvaluatorEngine,
+  isJudgeEngine,
   JUDGE_EXAMPLES_MAX,
   type JudgeExample,
   type JudgeExamplesChange,
@@ -21,6 +22,12 @@ import { exampleRowsOf, type ReviewExampleRow } from "./online-evaluation-review
 /** Said where a correction is added, as an example shows what was judged. */
 export const EXAMPLE_COPY_NOTE =
   "Copies the judged text into the evaluator, where everyone who can open it can read it.";
+
+/** What a correction says of an example; its text is what was judged and never changes. */
+const answerOf = ({ expected, note }: JudgeExample) => JSON.stringify([expected, note]);
+
+const byId = (examples: readonly JudgeExample[]) =>
+  new Map(examples.map((example) => [example.annotationId, example]));
 
 const idsOf = (examples: readonly JudgeExample[]) =>
   new Set(examples.map(({ annotationId }) => annotationId));
@@ -94,37 +101,86 @@ export function withoutExample({
   };
 }
 
-/** What is edited after a save, without the examples that save dropped. */
+/** What was written, with each example's answer and note as the save stored them. */
+export function withStoredExamples({
+  write,
+  stored,
+}: {
+  write: JudgeWrite;
+  /** The evaluator the save answered. */
+  stored: HoldsExamples;
+}): JudgeWrite {
+  const { engine } = write;
+  if (!engine || !isJudgeEngine(engine) || !engine.examples) return write;
+  const kept = byId(judgeExamplesOf(stored?.engine));
+  const examples = engine.examples.map((example) => {
+    const { expected, note } = kept.get(example.annotationId) ?? example;
+    return { ...example, expected, note };
+  });
+  return { ...write, engine: { ...engine, examples } };
+}
+
+/** The examples edited, moved onto those of another version with what was added and removed. */
+export function rebasedExamplesOf({
+  held,
+  from,
+  to,
+}: {
+  held: readonly JudgeExample[];
+  /** The examples the edit started from, and those it goes on from. */
+  from: readonly JudgeExample[];
+  to: readonly JudgeExample[];
+}): JudgeExample[] {
+  const started = byId(from);
+  const has = idsOf(held);
+  const removed = new Set([...started.keys()].filter((id) => !has.has(id)));
+  const edited = held.filter((example) => {
+    const before = started.get(example.annotationId);
+    return !before || answerOf(before) !== answerOf(example);
+  });
+  const own = idsOf(edited);
+  const left = to.filter(({ annotationId: id }) => !own.has(id) && !removed.has(id));
+  return [...left, ...edited];
+}
+
+/** What is edited after a save: without the examples it dropped, and answered as it stored them. */
 export function withSavedExamples({
   judge,
   saved,
   write,
 }: {
   judge: JudgeDraft;
-  /** The draft as it was saved, and what the save wrote for it. */
+  /** The draft as it was saved, and what the save stored for it. */
   saved: JudgeDraft;
   write: JudgeWrite;
 }): JudgeDraft {
-  const wrote = idsOf(judgeExamplesOf(write.engine));
-  const dropped = idsOf(saved.examples.filter(({ annotationId }) => !wrote.has(annotationId)));
-  if (!judge.examples.some(({ annotationId }) => dropped.has(annotationId))) return judge;
-  return {
-    ...judge,
-    examples: judge.examples.filter(({ annotationId }) => !dropped.has(annotationId)),
-  };
+  const wrote = byId(judgeExamplesOf(write.engine));
+  const sent = byId(saved.examples);
+  const examples = judge.examples.flatMap((example) => {
+    const before = sent.get(example.annotationId);
+    const stored = wrote.get(example.annotationId);
+    if (!before) return [example];
+    if (!stored) return [];
+    // One edited since the save started keeps that edit.
+    const held = answerOf(example);
+    const isEdited = held !== answerOf(before);
+    if (isEdited || held === answerOf(stored)) return [example];
+    return [{ ...example, expected: stored.expected, note: stored.note }];
+  });
+  const isSame =
+    examples.length === judge.examples.length &&
+    examples.every((example, index) => example === judge.examples[index]);
+  return isSame ? judge : { ...judge, examples };
 }
 
 type HoldsExamples = Readonly<{ engine?: EvaluatorEngine | null | undefined }> | undefined;
 
-/** Examples of the version a save appends to whose correction changed since the one shown. */
+/** Examples both hold, under another answer or note. */
 export function updatedExamplesOf({ from, to }: { from: HoldsExamples; to: JudgeWrite }): number {
-  const answerOf = ({ expected, note }: JudgeExample) => JSON.stringify([expected, note]);
-  const shown = new Map(
-    judgeExamplesOf(to.engine).map((example) => [example.annotationId, answerOf(example)]),
-  );
+  const shown = byId(judgeExamplesOf(to.engine));
   return judgeExamplesOf(from?.engine).filter((example) => {
-    const answer = shown.get(example.annotationId);
-    return answer !== undefined && answer !== answerOf(example);
+    const other = shown.get(example.annotationId);
+    return other !== undefined && answerOf(other) !== answerOf(example);
   }).length;
 }
 
@@ -151,22 +207,36 @@ export function runsOnExamples({
   return judgeExamplesOf(versions.find((row) => row.version === version)?.engine).length > 0;
 }
 
-/** What a save changes of the examples, so one another person added in the meantime stays. */
+/**
+ * What a save changes of the examples, so one another person added in the meantime stays. One
+ * taken out and added again under a newer correction is sent, as the save keeps it otherwise.
+ */
 export function examplesChangeOf({
   from,
   to,
+  past,
 }: {
   /** What was written last, or the version a save appends to; absent for a new evaluator. */
   from: HoldsExamples;
   to: JudgeWrite;
+  /** Set when `from` is a later version than the one shown, whose newer corrections stand. */
+  past?: Readonly<{
+    /** The examples there were as the editor opened; any other came since, and stays. */
+    known: ReadonlySet<string>;
+  }>;
 }): JudgeExamplesChange {
   const before = judgeExamplesOf(from?.engine);
   const after = judgeExamplesOf(to.engine);
-  const had = idsOf(before);
+  const had = byId(before);
   const has = idsOf(after);
   return {
-    add: after.filter(({ annotationId }) => !had.has(annotationId)),
-    remove: before.flatMap(({ annotationId }) => (has.has(annotationId) ? [] : [annotationId])),
+    add: after.filter((example) => {
+      const held = had.get(example.annotationId);
+      return !held || (!past && answerOf(held) !== answerOf(example));
+    }),
+    remove: before.flatMap(({ annotationId }) =>
+      has.has(annotationId) || (past && !past.known.has(annotationId)) ? [] : [annotationId],
+    ),
   };
 }
 
@@ -175,28 +245,30 @@ export function sentExamplesOf(change: JudgeExamplesChange): { examples?: JudgeE
   return change.add.length + change.remove.length > 0 ? { examples: change } : {};
 }
 
-/** "1 example added, 2 removed, compared with v2"; empty when none changes. */
+/** "1 example added, 1 updated, 2 removed, compared with v2"; empty when none changes. */
 export function examplesChangeWordsOf({
   change: { add, remove },
   updated = 0,
   against,
 }: {
   change: JudgeExamplesChange;
-  /** Examples the version compared with holds under a newer correction, which the save keeps. */
+  /** Examples both versions hold under another correction: a later version keeps its own. */
   updated?: number;
   /** The version compared with, where the one shown is another. */
   against?: number | undefined;
 }): string {
+  const isPast = against !== undefined;
   const counts = [
-    { count: add.length, did: "added" },
+    { count: add.length - (isPast ? 0 : updated), did: "added" },
+    { count: isPast ? 0 : updated, did: "updated" },
     { count: remove.length, did: "removed" },
   ].filter(({ count }) => count > 0);
   const nounOf = (count: number) => (count === 1 ? "example" : "examples");
   const words = counts.map(({ count, did }, index) =>
     index === 0 ? `${count} ${nounOf(count)} ${did}` : `${count} ${did}`,
   );
-  if (words.length > 0 && against !== undefined) words.push(`compared with v${against}`);
+  if (words.length > 0 && isPast) words.push(`compared with v${against}`);
   const keeps = updated === 1 ? "keeps its" : "keep their";
   const newer = `${updated} ${nounOf(updated)} ${keeps} newer correction from v${against}`;
-  return [words.join(", "), updated > 0 ? newer : ""].filter(Boolean).join(". ");
+  return [words.join(", "), isPast && updated > 0 ? newer : ""].filter(Boolean).join(". ");
 }

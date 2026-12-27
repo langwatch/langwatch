@@ -107,8 +107,11 @@ export class EvaluatorEngineService {
     });
     const changed = withChangedExamples({ evaluatorId, stored, type, config, change });
     const recorded = await this.#engineOf({ ...saved, ...changed });
-    // A config no judge is read from clears the engine, and the examples added with it.
-    if (examples.add.length > 0 && !(recorded.engine && isJudgeEngine(recorded.engine))) {
+    // Recording can go off between the two reads, and the change would then be lost. A config no
+    // judge is read from clears the engine, and the examples added with it.
+    const isLost = isChanged && recorded.engine === undefined;
+    const holdsNone = !recorded.engine || !isJudgeEngine(recorded.engine);
+    if (isLost || (examples.add.length > 0 && holdsNone)) {
       throw new EvaluatorExamplesUnavailableError(evaluatorId);
     }
     return recorded;

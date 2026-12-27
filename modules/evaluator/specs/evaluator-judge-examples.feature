@@ -94,6 +94,18 @@ Feature: A judge learns from the results people corrected
     And a save whose type no judge is known for takes no example, and the judge is unchanged
 
   @unit
+  Scenario: A save that adds an example needs permission to read annotations
+    Given the example a save adds holds its correction's current answer and note
+    Then creating or saving an evaluator with an added example asks for annotations:view
+    And a save that adds none does not
+
+  @unit
+  Scenario: A save whose examples cannot be kept is refused whole
+    Given the judge holds an example
+    When online evaluations go off while a person's save removes that example
+    Then it is refused, and the judge is unchanged
+
+  @unit
   Scenario: One correction named twice in a save is one example
     When a person saves the judge with the same correction added twice
     Then the judge holds one example of it

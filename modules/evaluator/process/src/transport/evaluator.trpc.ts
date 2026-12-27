@@ -74,7 +74,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("create")
   .spends()
   .runsCode()
-  .withPermission("evaluations:create")
+  .withPermission("evaluations:create", { via: "projectId" })
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -94,7 +95,9 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("update")
   .spends()
   .runsCode()
-  .withPermission("evaluations:update")
+  .withPermission("evaluations:update", { via: "projectId" })
+  // A save reads each added correction again and answers with it.
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
       id: input.id,

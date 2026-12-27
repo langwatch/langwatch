@@ -12,10 +12,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   draftExampleRowsOf,
+  examplesChangeOf,
   examplesChangeWordsOf,
   goneCorrectionsOf,
   runsOnExamples,
   updatedExamplesOf,
+  withSavedExamples,
+  withStoredExamples,
 } from "../judge-examples.ts";
 
 const example = (annotationId: string, expected: JudgeExample["expected"]): JudgeExample => ({
@@ -98,6 +101,38 @@ describe("given a save that follows a version other than the one shown", () => {
     const same = writeWith(example("a", { passed: false }));
     expect(updatedExamplesOf({ from: same, to: same })).toBe(0);
     expect(examplesChangeWordsOf({ change: { add: [], remove: [] }, against: 2 })).toBe("");
+  });
+});
+
+describe("given an example whose correction changed since the judge was saved", () => {
+  const before = example("a", { passed: false });
+  const after = example("a", { passed: true });
+  const from = writeWith(before);
+  const to = writeWith(after);
+
+  /** @scenario "An example taken out and added again is sent with its new answer" */
+  it("sends it as an updated example", () => {
+    const change = examplesChangeOf({ from, to });
+    expect(change).toEqual({ add: [after], remove: [] });
+    const updated = updatedExamplesOf({ from, to });
+    expect(examplesChangeWordsOf({ change, updated })).toBe("1 example updated");
+  });
+
+  /** @scenario "An example taken out and added again is sent with its new answer" */
+  it("leaves it to a later version, which has the newer correction", () => {
+    const past = { known: new Set(["a"]) };
+    expect(examplesChangeOf({ from, to, past })).toEqual({ add: [], remove: [] });
+  });
+
+  /** @scenario "The editor shows the answers a save stored" */
+  it("holds the stored answer, unless it was edited while the save ran", () => {
+    const saved: JudgeDraft = { ...DEFAULT_JUDGE, examples: [before] };
+    const write = withStoredExamples({ write: from, stored: to });
+    expect(withSavedExamples({ judge: saved, saved, write }).examples).toEqual([after]);
+
+    const edited = { ...before, note: "Curt" };
+    const judge = { ...saved, examples: [edited] };
+    expect(withSavedExamples({ judge, saved, write }).examples).toEqual([edited]);
   });
 });
 

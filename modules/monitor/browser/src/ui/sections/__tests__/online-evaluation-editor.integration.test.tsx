@@ -167,6 +167,8 @@ const store = vi.hoisted(() => ({
   /** The project's gateway guardrails. */
   guardrails: [] as unknown[],
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
+  /** Whether the versions are being read again, with the ones above still shown. */
+  isReadingVersions: false,
   estimated: [] as unknown[],
   /** How each estimate was sent: a long draft asks to go in a request's body. */
   estimateContexts: [] as unknown[],
@@ -553,7 +555,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               return {};
             }),
             getCreationAllowance: { useQuery: () => answered(store.allowance) },
-            listVersions: { useQuery: () => answered(store.versions) },
+            listVersions: {
+              useQuery: () => ({
+                ...answered(store.versions),
+                isFetching: store.isReadingVersions,
+              }),
+            },
             getAll: {
               useQuery: () =>
                 answered([{ id: "evaluator_safety", name: "Unsafe content", type: "code" }]),
@@ -770,6 +777,7 @@ beforeEach(() => {
   store.failNext = [];
   store.failure = undefined;
   store.corrections = [];
+  store.isReadingVersions = false;
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
@@ -2045,6 +2053,54 @@ describe("given Test it", () => {
     await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
     await user().click(await screen.findByRole("option", { name: /staging/ }));
     await waitFor(() => expect(screen.queryAllByTestId("test-verdict")).toHaveLength(0));
+  });
+
+  /** @scenario "Picking another version shows the examples it holds" */
+  it("lists, tests and saves the label's examples with the one the member added", async () => {
+    const added = { ...CORRECTED, annotationId: "annotation_2", variables: { output: "Mine." } };
+    const row = { config: SAVED_JUDGE.config, type: "evaluator", author: null, labels: [] };
+    const taught = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const createdAt = new Date("2026-12-12T10:00:00Z");
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ evaluator: { ...SAVED_JUDGE, version: 2 } }),
+    };
+    store.corrections = [added];
+    store.versions = {
+      versions: [
+        { ...row, createdAt, id: "v2", version: 2, engine: SAVED_JUDGE.engine },
+        { ...row, createdAt, id: "v1", version: 1, engine: taught, labels: ["staging"] },
+      ],
+      labels: [{ label: "staging", version: 1 }],
+      availableLabels: ["staging"],
+    };
+    renderEdit({ grants: REVIEW_GRANTS });
+    await user().click(await screen.findByTestId("add-from-reviews"));
+    await user().click(await screen.findByRole("checkbox", { name: /Mine/ }));
+    await user().click(screen.getByTestId("add-corrections"));
+
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(await screen.findByTestId("pin-version-open"));
+    await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+    await user().click(await screen.findByRole("option", { name: /staging/ }));
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.getAllByTestId("review-example")).toHaveLength(2));
+    expect(screen.getByTestId("judge-examples")).toHaveTextContent("Sure, whatever.");
+
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    const [sent] = wrote("evaluations.testOnlineEvaluation");
+    expect(sent).toHaveProperty("draft.engine.examples", [CORRECTED, added]);
+
+    await save();
+    expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+      "2 examples added, compared with v2",
+    );
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      examples: { add: [CORRECTED, added], remove: [] },
+    });
   });
 
   /** @scenario "A judge call that errored is counted apart from the fails" */
@@ -3360,6 +3416,49 @@ ORDER BY StartTime DESC`;
       expect(wrote("evaluators.update")[0]).toMatchObject({
         examples: { add: [CORRECTED], remove: [] },
       });
+    });
+
+    /** @scenario "An example added while the save dialog is open stays" */
+    it("removes the member's own and leaves the one that came since", async () => {
+      const theirs = { ...CORRECTED, annotationId: "annotation_theirs" };
+      openOnLabel({ v1: taught, v2: taught });
+      await removeExample();
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      const engine = { ...bare, examples: [CORRECTED, theirs] };
+      store.versions = {
+        ...store.versions,
+        versions: [{ ...row, id: "v3", version: 3, engine }, ...store.versions.versions],
+      };
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [], remove: ["annotation_1"] },
+      });
+    });
+
+    /** @scenario "The save dialog waits until the examples are compared" */
+    it("says it is comparing, and saves once it has", async () => {
+      openOnLabel({ v1: taught, v2: bare });
+      await setPrompt("Is {{output}} polite and short?");
+      store.isReadingVersions = true;
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+        "Comparing with the latest version",
+      );
+      fireEvent.click(screen.getByTestId("save-version"));
+      expect(store.writes).toEqual([]);
+
+      store.isReadingVersions = false;
+      fireEvent.change(screen.getByTestId("version-message"), { target: { value: "Shorter" } });
+      reread();
+      await waitFor(() =>
+        expect(screen.getByTestId("examples-change")).toHaveTextContent(
+          "1 example added, compared with v2",
+        ),
+      );
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
     });
 
     /** @scenario "A save on a label writes nothing while the latest version cannot be read" */

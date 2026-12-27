@@ -18,7 +18,9 @@ import {
   examplesChangeOf,
   goneCorrectionsOf,
   sentExamplesOf,
+  updatedExamplesOf,
   withSavedExamples,
+  withStoredExamples,
 } from "../model/judge-examples.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import type { TemplateStart } from "../model/online-evaluation-templates.ts";
@@ -219,7 +221,7 @@ async function createEvaluator({
   }
 }
 
-/** Writes the name, and the judge if it changed; the version it wrote, or "failed". */
+/** Writes the name, and the judge if it changed; what it stored and its version, or "failed". */
 async function updateEvaluator({
   calls: { api, projectId, onFailed },
   id,
@@ -236,7 +238,7 @@ async function updateEvaluator({
   /** The judge as last written. */
   from: JudgeWrite | undefined;
   message: string;
-}): Promise<number | null | "failed"> {
+}): Promise<Readonly<{ version: number | null; stored: JudgeWrite | undefined }> | "failed"> {
   const judged = write && {
     type: write.type,
     config: write.config,
@@ -246,7 +248,10 @@ async function updateEvaluator({
   };
   try {
     const updated = await api.update.mutateAsync({ id, projectId, name, ...judged });
-    return updated.version ?? null;
+    return {
+      version: updated.version ?? null,
+      stored: write && withStoredExamples({ write, stored: updated }),
+    };
   } catch (error) {
     onFailed({ error, fallbackTitle: "Couldn't save the evaluator" });
     return "failed";
@@ -383,8 +388,8 @@ function useSaveEvaluator({
     const isSame = !isJudgeChanged && name === written.name;
     const judged = isJudgeChanged ? write : undefined;
     const message = input.message.trim();
-    const version = isSame
-      ? null
+    const updated = isSame
+      ? undefined
       : await updateEvaluator({
           calls,
           id,
@@ -393,14 +398,16 @@ function useSaveEvaluator({
           from: written.write,
           message,
         });
-    if (version === "failed") return false;
-    setJudge((held) => withSavedExamples({ judge: held, saved: judge, write }));
+    if (updated === "failed") return false;
+    const version = updated?.version ?? null;
+    const stored = updated?.stored ?? write;
+    setJudge((held) => withSavedExamples({ judge: held, saved: judge, write: stored }));
     const moves = labelMovesOf({
       version,
       picked: isJudgeChanged ? input.labels : undefined,
       pending: written.pending,
     });
-    setWritten((current) => ({ ...current, name, write, pending: moves }));
+    setWritten((current) => ({ ...current, name, write: stored, pending: moves }));
     const pending = moves && (await moveLabels({ calls, evaluatorId: id, moves }));
     setWritten((current) => ({ ...current, pending }));
     void calls.api.utils.evaluators.invalidate();
@@ -556,6 +563,8 @@ export function useEvaluatorForm({
     isJudgeChanged,
     /** What a save changes of the judge's examples. */
     examplesChange: examplesChangeOf({ from: written.write, to: write }),
+    /** How many of them the save writes again under a newer correction. */
+    examplesUpdated: updatedExamplesOf({ from: written.write, to: write }),
     changedQueries,
     /** The queries this page saved, and when, by online evaluation. */
     savedQueries: written.queries,

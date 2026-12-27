@@ -122,7 +122,9 @@ export function latestPastLabelOf<Row extends { version: number }>({
   return latest && typeof runs === "number" && runs !== latest.version ? latest : undefined;
 }
 
-function newestOf<Row extends { version: number }>(versions: readonly Row[]): Row | undefined {
+export function newestOf<Row extends { version: number }>(
+  versions: readonly Row[],
+): Row | undefined {
   return versions.toSorted((a, b) => b.version - a.version)[0];
 }
 

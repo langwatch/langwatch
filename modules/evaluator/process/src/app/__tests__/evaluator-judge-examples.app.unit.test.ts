@@ -9,6 +9,8 @@ import {
   judgeExamplesOf,
   type JudgeExample,
 } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
@@ -57,15 +59,18 @@ async function judgeHolding({
   config = boolean(),
   editorFlag = true,
   corrections = [],
+  isOn = () => editorFlag,
 }: {
   examples?: JudgeExample[];
   config?: Record<string, unknown>;
   editorFlag?: boolean;
   /** The corrections as they are now, which a save reads again. */
   corrections?: Annotation[];
+  /** What each read of the editor's flag answers. */
+  isOn?: () => boolean;
 } = {}) {
   const { app } = createEvaluatorTestApp({
-    editorFlag,
+    flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isOn() }),
     corrections: {
       getById: async ({ id }) => {
         const found = corrections.find((correction) => correction.id === id);
@@ -289,6 +294,24 @@ describe("Feature: A judge learns from the results people corrected", () => {
         await save({ app, add: [own] });
 
         expect(await idsHeldBy(app)).toEqual(["annotation-1", "annotation-2"]);
+      });
+
+      /** @scenario A save whose examples cannot be kept is refused whole */
+      it("refuses a removal the engine it writes would not record", async () => {
+        const reads: boolean[] = [];
+        const app = await judgeHolding({
+          examples: [example()],
+          isOn: () => reads.shift() ?? true,
+        });
+
+        reads.push(true, false);
+        await expect(save({ app, remove: ["annotation-1"] })).rejects.toMatchObject({
+          code: "evaluator_examples_unavailable",
+        });
+
+        const { versions } = await app.listVersions({ projectId, evaluatorId });
+        expect(versions[0]?.config).toMatchObject({ settings: { prompt: PROMPT } });
+        expect(await idsHeldBy(app)).toEqual(["annotation-1"]);
       });
 
       /** @scenario A save adds an example as its correction is by then */

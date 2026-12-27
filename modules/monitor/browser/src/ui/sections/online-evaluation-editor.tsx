@@ -465,6 +465,7 @@ function VersionDialogs({
     onClose: onVersionClose,
     nextVersion,
     examplesWords: form.examplesWords,
+    isComparing: form.isReadingLatest,
     label: form.label,
     canMoveLabel,
     isSaving: form.isSaving,

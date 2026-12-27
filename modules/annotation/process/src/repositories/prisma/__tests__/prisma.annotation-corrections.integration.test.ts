@@ -3,6 +3,7 @@ import {
   PrismaConfigService,
   PrismaConnectionService,
   PrismaQueryGuard,
+  PrismaShutdownService,
   type PrismaQueryContext,
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
@@ -62,10 +63,13 @@ describe.skipIf(!databaseUrl)("given corrections, comments on results and on tra
   });
 
   afterAll(async () => {
-    for (const project of [projectId, otherProjectId]) {
-      await prisma.annotation.deleteMany({ where: { projectId: project } });
+    try {
+      for (const project of [projectId, otherProjectId]) {
+        await prisma.annotation.deleteMany({ where: { projectId: project } });
+      }
+    } finally {
+      if (connection) await PrismaShutdownService.create().shutdown(connection);
     }
-    await prisma.$disconnect();
   });
 
   /** @scenario A project's corrections are listed newest first */

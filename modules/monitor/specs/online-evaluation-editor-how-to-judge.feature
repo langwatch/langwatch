@@ -525,6 +525,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the earlier verdicts are cleared
 
   @integration
+  Scenario: Picking another version shows the examples it holds
+    Given an evaluation on the latest version, and a label on an older one that holds an example
+    When the member adds an example and picks that label in History
+    Then the editor lists the label's example and the added one
+    And Test it judges with both
+    And saving writes both
+
+  @integration
   Scenario: Test it names the saved judge only when it holds examples
     Given a saved evaluation whose judge holds no example at the version that runs
     When the member runs Test it
@@ -1064,6 +1072,33 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given an evaluation that follows production, open in the editor
     When another person saves a newer version of its evaluator and the member saves
     Then the examples written are the ones the editor shows
+
+  @integration
+  Scenario: An example added while the save dialog is open stays
+    Given an evaluation that follows production at a version older than the latest
+    And the member removed an example and opened the save dialog
+    When another person adds an example to the evaluator and the member saves
+    Then only the example the member removed is removed
+
+  @integration
+  Scenario: The save dialog waits until the examples are compared
+    Given an evaluation that follows production at a version older than the latest
+    When the save dialog opens and the latest version is still being read
+    Then it says so and Save version is off
+    And once it is read the dialog says what changes and saves
+
+  @unit
+  Scenario: An example taken out and added again is sent with its new answer
+    Given a saved judge that holds an example whose correction changed since
+    When the member takes the example out and adds it again
+    Then the save sends it and the dialog says 1 example updated
+    And a save compared with a later version sends nothing of it
+
+  @unit
+  Scenario: The editor shows the answers a save stored
+    Given a save that stored a newer answer for an example than the one sent
+    Then the editor holds the stored answer
+    And an example edited while the save ran keeps that edit
 
   @integration
   Scenario: A save on a label writes nothing while the latest version cannot be read
