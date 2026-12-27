@@ -46,7 +46,11 @@ export class PrismaIdentityHeadsRepository implements IdentityHeadsRepository {
   }
 
   async findHeads({ userId }: { userId: string }): Promise<IdentityHeads> {
-    const rows = await this.database.identifier.findMany({ where: { userId } });
+    // Oldest first: without an order, an update can move a row in what Postgres returns.
+    const rows = await this.database.identifier.findMany({
+      where: { userId },
+      orderBy: [{ attachedAt: "asc" }, { id: "asc" }],
+    });
     return {
       userId,
       identifiers: Object.fromEntries(
