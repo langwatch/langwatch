@@ -1,6 +1,13 @@
 import type { ChatArrayRoleStrip } from "@langwatch/data-privacy-contract";
 import type { OtlpAnyValue, OtlpKeyValue } from "@langwatch/otlp/trace-request";
 
+import {
+  isJsonRecordChatMessage,
+  isJsonRecordMessageWithRoles,
+  isOtlpChatMessage,
+  isOtlpMessageWithRoles,
+} from "./pii-model-scope.rules.ts";
+
 type OtlpChatValueRoleStrip =
   | { kind: "unchanged" }
   | { kind: "drop_all"; removed: number }
@@ -45,8 +52,10 @@ function stripSingleJsonMessage(
   } catch {
     return { kind: "unchanged" };
   }
-  if (!isPlainRecord(parsed)) return { kind: "unchanged" };
-  if (typeof parsed.role === "string" && roles.has(parsed.role)) {
+  if (!isPlainRecord(parsed) || !isJsonRecordChatMessage(parsed)) {
+    return { kind: "unchanged" };
+  }
+  if (isJsonRecordMessageWithRoles(parsed, roles)) {
     return { kind: "drop" };
   }
   if (stripToolCalls && parsed.tool_calls != null) {
@@ -56,16 +65,29 @@ function stripSingleJsonMessage(
   return { kind: "unchanged" };
 }
 
-function hasDroppedRoleEntry(
-  entries: readonly OtlpKeyValue[],
-  roles: ReadonlySet<string>,
-): boolean {
-  return entries.some(
-    (entry) =>
-      entry.key === "role" &&
-      typeof entry.value.stringValue === "string" &&
-      roles.has(entry.value.stringValue),
-  );
+function stripArrayStringElement(
+  item: OtlpAnyValue,
+  options: StripOptions,
+): { kind: "keep"; value: OtlpAnyValue; removed: number } | { kind: "drop"; removed: number } {
+  const text = item.stringValue;
+  if (typeof text !== "string") return { kind: "keep", value: item, removed: 0 };
+
+  const chatRes = options.stripJsonChatArray(text, options.roles, options.stripToolCalls);
+  if (chatRes.kind === "stripped") {
+    return {
+      kind: "keep",
+      value: { ...item, stringValue: chatRes.json },
+      removed: chatRes.removed,
+    };
+  }
+
+  const singleRes = stripSingleJsonMessage(text, options.roles, options.stripToolCalls);
+  if (singleRes.kind === "drop") return { kind: "drop", removed: 1 };
+  if (singleRes.kind === "replace") {
+    return { kind: "keep", value: { ...item, stringValue: singleRes.json }, removed: 1 };
+  }
+
+  return { kind: "keep", value: item, removed: 0 };
 }
 
 function stripArrayElement(
@@ -80,11 +102,7 @@ function stripArrayElement(
   }
 
   if (typeof item.stringValue === "string") {
-    const res = stripSingleJsonMessage(item.stringValue, options.roles, options.stripToolCalls);
-    if (res.kind === "drop") return { kind: "drop", removed: 1 };
-    if (res.kind === "replace") {
-      return { kind: "keep", value: { ...item, stringValue: res.json }, removed: 1 };
-    }
+    return stripArrayStringElement(item, options);
   }
 
   return { kind: "keep", value: item, removed: 0 };
@@ -110,12 +128,41 @@ function stripArrayValue(value: OtlpAnyValue, options: StripOptions): OtlpChatVa
   };
 }
 
-function stripKvlistEntry(
+function stripChatMessageKvlist(
+  value: OtlpAnyValue,
+  options: StripOptions,
+): OtlpChatValueRoleStrip {
+  const kvlistValue = value.kvlistValue;
+  if (!kvlistValue) return { kind: "unchanged" };
+  if (isOtlpMessageWithRoles(kvlistValue.values, options.roles)) {
+    return { kind: "drop_all", removed: 1 };
+  }
+  if (!options.stripToolCalls) return { kind: "unchanged" };
+
+  let removed = 0;
+  const nextEntries: OtlpKeyValue[] = [];
+  for (const entry of kvlistValue.values) {
+    if (entry.key === "tool_calls" && hasPresentOtlpValue(entry.value)) {
+      removed += 1;
+      continue;
+    }
+    nextEntries.push(entry);
+  }
+
+  if (removed === 0) return { kind: "unchanged" };
+  return {
+    kind: "stripped",
+    value: { ...value, kvlistValue: { ...kvlistValue, values: nextEntries } },
+    removed,
+  };
+}
+
+function stripWrapperEntry(
   entry: OtlpKeyValue,
   options: StripOptions,
 ): { kind: "keep"; entry: OtlpKeyValue; removed: number } | { kind: "drop"; removed: number } {
-  if (options.stripToolCalls && entry.key === "tool_calls" && hasPresentOtlpValue(entry.value)) {
-    return { kind: "drop", removed: 1 };
+  if (entry.key !== "value" && entry.key !== "messages") {
+    return { kind: "keep", entry, removed: 0 };
   }
 
   if (entry.value.arrayValue || entry.value.kvlistValue) {
@@ -127,10 +174,7 @@ function stripKvlistEntry(
     return { kind: "keep", entry, removed: 0 };
   }
 
-  if (
-    (entry.key === "value" || entry.key === "messages") &&
-    typeof entry.value.stringValue === "string"
-  ) {
+  if (typeof entry.value.stringValue === "string") {
     const res = options.stripJsonChatArray(
       entry.value.stringValue,
       options.roles,
@@ -148,17 +192,25 @@ function stripKvlistEntry(
   return { kind: "keep", entry, removed: 0 };
 }
 
+function isChatWrapperKvlist(entries: readonly OtlpKeyValue[]): boolean {
+  const hasWrapperType = entries.some(
+    (entry) => entry.key === "type" && entry.value.stringValue === "chat_messages",
+  );
+  const hasContainer = entries.some((entry) => entry.key === "value" || entry.key === "messages");
+  return hasWrapperType && hasContainer;
+}
+
 function stripKvlistValue(value: OtlpAnyValue, options: StripOptions): OtlpChatValueRoleStrip {
   const kvlistValue = value.kvlistValue;
   if (!kvlistValue) return { kind: "unchanged" };
-  if (hasDroppedRoleEntry(kvlistValue.values, options.roles)) {
-    return { kind: "drop_all", removed: 1 };
+  if (!isChatWrapperKvlist(kvlistValue.values) && isOtlpChatMessage(kvlistValue.values)) {
+    return stripChatMessageKvlist(value, options);
   }
 
   let removed = 0;
   const nextEntries: OtlpKeyValue[] = [];
   for (const entry of kvlistValue.values) {
-    const res = stripKvlistEntry(entry, options);
+    const res = stripWrapperEntry(entry, options);
     removed += res.removed;
     if (res.kind === "keep") nextEntries.push(res.entry);
   }

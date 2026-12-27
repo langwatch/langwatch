@@ -151,3 +151,17 @@ Feature: Dropping span content a project asked never to store
     When a span carries chat messages as OTLP list or object attributes on the span or its events
     Then system, tool and function messages and assistant tool_calls are removed
     And surviving numeric and boolean fields keep their original OTLP types
+
+  @unit
+  Scenario: Dropped system category alone removes system messages from list and object attributes while keeping tools
+    Given a policy dropping only system instructions
+    When a span carries system, tool, function and assistant tool_calls messages as OTLP list or object attributes
+    Then only system messages are removed
+    And tool and function messages and assistant tool_calls are preserved
+
+  @unit
+  Scenario: Dropped tools category alone removes tool messages and tool_calls from list and object attributes while keeping system
+    Given a policy dropping only tool calls
+    When a span carries system, tool, function and assistant tool_calls messages as OTLP list or object attributes
+    Then tool and function messages and assistant tool_calls are removed
+    And system messages are preserved

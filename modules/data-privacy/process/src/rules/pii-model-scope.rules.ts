@@ -411,28 +411,80 @@ function roleNameOf({ key, value }: { key: string; value: JsonNode }): string {
   return key === "type" ? (LANGCHAIN_ROLES.get(value.value) ?? value.value) : value.value;
 }
 
+function otlpEntryRole(key: string, value: OtlpAnyValue): string {
+  if (key === "id") {
+    const last = value.arrayValue?.values.at(-1);
+    return typeof last?.stringValue === "string"
+      ? (LANGCHAIN_ROLES.get(last.stringValue) ?? "")
+      : "";
+  }
+  if (typeof value.stringValue !== "string") return "";
+  return key === "type"
+    ? (LANGCHAIN_ROLES.get(value.stringValue) ?? value.stringValue)
+    : value.stringValue;
+}
+
+/** Whether a structured OTLP `kvlistValue` has the shape of a chat message. */
+export function isOtlpChatMessage(
+  entries: readonly { key: string; value: OtlpAnyValue }[],
+): boolean {
+  const keys = new Set(entries.map((entry) => entry.key));
+  return entries.some(({ key, value }) => {
+    const messageKeys = ROLE_KEYS.get(key);
+    if (messageKeys === undefined || otlpEntryRole(key, value).length === 0) return false;
+    return messageKeys.some((messageKey) => keys.has(messageKey));
+  });
+}
+
+/** Whether a structured OTLP `kvlistValue` is a chat message whose role is in `roles`. */
+export function isOtlpMessageWithRoles(
+  entries: readonly { key: string; value: OtlpAnyValue }[],
+  roles: ReadonlySet<string>,
+): boolean {
+  if (roles.size === 0) return false;
+  const keys = new Set(entries.map((entry) => entry.key));
+  return entries.some(({ key, value }) => {
+    const messageKeys = ROLE_KEYS.get(key);
+    if (messageKeys === undefined || !roles.has(otlpEntryRole(key, value))) return false;
+    return messageKeys.some((messageKey) => keys.has(messageKey));
+  });
+}
+
 /** Whether a structured OTLP `kvlistValue` represents a chat message whose role is skipped. */
 export function isSkippedOtlpMessage(
   entries: readonly { key: string; value: OtlpAnyValue }[],
   scope: PiiModelScope,
 ): boolean {
-  if (scope.skippedRoles.size === 0) return false;
-  const keys = new Set(entries.map((entry) => entry.key));
-  return entries.some(({ key, value }) => {
+  return isOtlpMessageWithRoles(entries, scope.skippedRoles);
+}
+
+function jsonRecordEntryRole(key: string, value: unknown): string {
+  if (key === "id") {
+    const last = Array.isArray(value) ? value.at(-1) : undefined;
+    return typeof last === "string" ? (LANGCHAIN_ROLES.get(last) ?? "") : "";
+  }
+  if (typeof value !== "string") return "";
+  return key === "type" ? (LANGCHAIN_ROLES.get(value) ?? value) : value;
+}
+
+/** Whether a parsed plain JSON record has the shape of a chat message. */
+export function isJsonRecordChatMessage(record: Record<string, unknown>): boolean {
+  return Object.entries(record).some(([key, value]) => {
     const messageKeys = ROLE_KEYS.get(key);
-    if (messageKeys === undefined) return false;
-    let role = "";
-    if (key === "id") {
-      const last = value.arrayValue?.values.at(-1);
-      role =
-        typeof last?.stringValue === "string" ? (LANGCHAIN_ROLES.get(last.stringValue) ?? "") : "";
-    } else if (typeof value.stringValue === "string") {
-      role =
-        key === "type"
-          ? (LANGCHAIN_ROLES.get(value.stringValue) ?? value.stringValue)
-          : value.stringValue;
-    }
-    if (!scope.skippedRoles.has(role)) return false;
-    return messageKeys.some((messageKey) => keys.has(messageKey));
+    if (messageKeys === undefined || jsonRecordEntryRole(key, value).length === 0) return false;
+    return messageKeys.some((messageKey) => Object.hasOwn(record, messageKey));
+  });
+}
+
+/** Whether a parsed plain JSON record is a chat message whose role is in `roles`. */
+export function isJsonRecordMessageWithRoles(
+  record: Record<string, unknown>,
+  roles: ReadonlySet<string>,
+): boolean {
+  if (roles.size === 0) return false;
+  return Object.entries(record).some(([key, value]) => {
+    const messageKeys = ROLE_KEYS.get(key);
+    if (messageKeys === undefined || !roles.has(jsonRecordEntryRole(key, value))) return false;
+    return messageKeys.some((messageKey) => Object.hasOwn(record, messageKey));
   });
 }

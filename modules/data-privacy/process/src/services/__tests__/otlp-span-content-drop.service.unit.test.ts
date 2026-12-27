@@ -297,6 +297,37 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
 
       /** @scenario "Dropped system and tools categories remove matching messages from list and object attributes" */
       it("removes system, tool and function messages and tool_calls from OTLP list and object attributes while preserving scalar types", () => {
+        const metadataEntry = {
+          kvlistValue: {
+            values: [
+              { key: "role", value: { stringValue: "system" } },
+              { key: "count", value: { intValue: 3 } },
+              { key: "cached", value: { boolValue: true } },
+            ],
+          },
+        };
+        const nestedPayload = {
+          key: "metadata",
+          value: {
+            kvlistValue: {
+              values: [
+                { key: "role", value: { stringValue: "system" } },
+                { key: "content", value: { stringValue: "quoted" } },
+                {
+                  key: "tool_calls",
+                  value: { arrayValue: { values: [{ stringValue: "keep" }] } },
+                },
+              ],
+            },
+          },
+        };
+        const wrapperToolCalls = {
+          key: "tool_calls",
+          value: { arrayValue: { values: [{ stringValue: "wrapper-keep" }] } },
+        };
+        const unrelatedJson = JSON.stringify({ role: "system", count: 3 });
+        const unparseable = "not json {";
+
         const target = span(
           [
             {
@@ -312,6 +343,7 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
                         ],
                       },
                     },
+                    metadataEntry,
                     {
                       kvlistValue: {
                         values: [
@@ -321,6 +353,7 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
                             key: "tool_calls",
                             value: { arrayValue: { values: [{ stringValue: "call-1" }] } },
                           },
+                          nestedPayload,
                           { key: "index", value: { intValue: 1 } },
                           { key: "confidence", value: { doubleValue: 0.9 } },
                           { key: "final", value: { boolValue: true } },
@@ -347,6 +380,23 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
                       stringValue: JSON.stringify({ role: "tool", content: "serialized tool" }),
                     },
                     {
+                      stringValue: JSON.stringify([
+                        { role: "system", content: "encoded system" },
+                        { role: "user", content: "encoded user" },
+                      ]),
+                    },
+                    {
+                      stringValue: JSON.stringify({
+                        type: "chat_messages",
+                        value: [
+                          { role: "tool", content: "wrapped tool" },
+                          { role: "assistant", content: "wrapped assistant" },
+                        ],
+                      }),
+                    },
+                    { stringValue: unrelatedJson },
+                    { stringValue: unparseable },
+                    {
                       kvlistValue: {
                         values: [
                           { key: "role", value: { stringValue: "user" } },
@@ -368,6 +418,8 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
                     kvlistValue: {
                       values: [
                         { key: "type", value: { stringValue: "chat_messages" } },
+                        { key: "count", value: { intValue: 3 } },
+                        wrapperToolCalls,
                         {
                           key: "value",
                           value: {
@@ -411,17 +463,28 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
         const kept = target.attributes.find((attr) => attr.key === "gen_ai.input.messages")!.value
           .arrayValue!.values;
         expect(kept).toEqual([
+          metadataEntry,
           {
             kvlistValue: {
               values: [
                 { key: "role", value: { stringValue: "assistant" } },
                 { key: "content", value: { stringValue: "working" } },
+                nestedPayload,
                 { key: "index", value: { intValue: 1 } },
                 { key: "confidence", value: { doubleValue: 0.9 } },
                 { key: "final", value: { boolValue: true } },
               ],
             },
           },
+          { stringValue: JSON.stringify([{ role: "user", content: "encoded user" }]) },
+          {
+            stringValue: JSON.stringify({
+              type: "chat_messages",
+              value: [{ role: "assistant", content: "wrapped assistant" }],
+            }),
+          },
+          { stringValue: unrelatedJson },
+          { stringValue: unparseable },
           {
             kvlistValue: {
               values: [
@@ -431,9 +494,10 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
             },
           },
         ]);
-        expect(
-          target.events[0]!.attributes[0]!.value.kvlistValue!.values[1]!.value.arrayValue!.values,
-        ).toEqual([
+        const eventWrapper = target.events[0]!.attributes[0]!.value.kvlistValue!.values;
+        expect(eventWrapper[1]).toEqual({ key: "count", value: { intValue: 3 } });
+        expect(eventWrapper[2]).toEqual(wrapperToolCalls);
+        expect(eventWrapper[3]!.value.arrayValue!.values).toEqual([
           {
             kvlistValue: {
               values: [
@@ -444,7 +508,224 @@ describe("OtlpSpanContentDropService.stripSpanContent", () => {
             },
           },
         ]);
-        expect(result.droppedCount).toBe(6);
+        expect(result.droppedCount).toBe(8);
+      });
+
+      /** @scenario "Dropped system category alone removes system messages from list and object attributes while keeping tools" */
+      it("removes only system messages when only system is dropped", () => {
+        const toolCallsEntry = {
+          key: "tool_calls",
+          value: { arrayValue: { values: [{ stringValue: "call-1" }] } },
+        };
+        const toolMsg = {
+          kvlistValue: {
+            values: [
+              { key: "role", value: { stringValue: "tool" } },
+              { key: "content", value: { stringValue: "tool output" } },
+            ],
+          },
+        };
+        const fnMsg = {
+          kvlistValue: {
+            values: [
+              { key: "role", value: { stringValue: "function" } },
+              { key: "content", value: { stringValue: "fn output" } },
+            ],
+          },
+        };
+        const assistantMsg = {
+          kvlistValue: {
+            values: [
+              { key: "role", value: { stringValue: "assistant" } },
+              { key: "content", value: { stringValue: "working" } },
+              toolCallsEntry,
+            ],
+          },
+        };
+        const target = span(
+          [
+            {
+              key: "gen_ai.input.messages",
+              value: {
+                arrayValue: {
+                  values: [
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "system" } },
+                          { key: "content", value: { stringValue: "sys" } },
+                        ],
+                      },
+                    },
+                    assistantMsg,
+                    toolMsg,
+                    fnMsg,
+                  ],
+                },
+              },
+            },
+          ],
+          [
+            {
+              attributes: [
+                {
+                  key: "langwatch.output",
+                  value: {
+                    kvlistValue: {
+                      values: [
+                        { key: "type", value: { stringValue: "chat_messages" } },
+                        {
+                          key: "value",
+                          value: {
+                            arrayValue: {
+                              values: [
+                                {
+                                  kvlistValue: {
+                                    values: [
+                                      { key: "role", value: { stringValue: "system" } },
+                                      { key: "content", value: { stringValue: "evt sys" } },
+                                    ],
+                                  },
+                                },
+                                toolMsg,
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        );
+
+        const result = pureDrop().stripSpanContent({
+          span: target,
+          policy: policy({ system: "drop" }),
+        });
+
+        expect(
+          target.attributes.find((attr) => attr.key === "gen_ai.input.messages")!.value.arrayValue!
+            .values,
+        ).toEqual([assistantMsg, toolMsg, fnMsg]);
+        expect(
+          target.events[0]!.attributes[0]!.value.kvlistValue!.values[1]!.value.arrayValue!.values,
+        ).toEqual([toolMsg]);
+        expect(result.droppedCount).toBe(2);
+      });
+
+      /** @scenario "Dropped tools category alone removes tool messages and tool_calls from list and object attributes while keeping system" */
+      it("removes tool and function messages and tool_calls while keeping system messages when only tools is dropped", () => {
+        const systemMsg = {
+          kvlistValue: {
+            values: [
+              { key: "role", value: { stringValue: "system" } },
+              { key: "content", value: { stringValue: "sys" } },
+            ],
+          },
+        };
+        const target = span(
+          [
+            {
+              key: "gen_ai.input.messages",
+              value: {
+                arrayValue: {
+                  values: [
+                    systemMsg,
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "assistant" } },
+                          { key: "content", value: { stringValue: "working" } },
+                          {
+                            key: "tool_calls",
+                            value: { arrayValue: { values: [{ stringValue: "call-1" }] } },
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "tool" } },
+                          { key: "content", value: { stringValue: "tool output" } },
+                        ],
+                      },
+                    },
+                    {
+                      kvlistValue: {
+                        values: [
+                          { key: "role", value: { stringValue: "function" } },
+                          { key: "content", value: { stringValue: "fn output" } },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          ],
+          [
+            {
+              attributes: [
+                {
+                  key: "langwatch.output",
+                  value: {
+                    kvlistValue: {
+                      values: [
+                        { key: "type", value: { stringValue: "chat_messages" } },
+                        {
+                          key: "value",
+                          value: {
+                            arrayValue: {
+                              values: [
+                                systemMsg,
+                                {
+                                  kvlistValue: {
+                                    values: [
+                                      { key: "role", value: { stringValue: "tool" } },
+                                      { key: "content", value: { stringValue: "evt tool" } },
+                                    ],
+                                  },
+                                },
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        );
+
+        const result = pureDrop().stripSpanContent({
+          span: target,
+          policy: policy({ tools: "drop" }),
+        });
+
+        expect(
+          target.attributes.find((attr) => attr.key === "gen_ai.input.messages")!.value.arrayValue!
+            .values,
+        ).toEqual([
+          systemMsg,
+          {
+            kvlistValue: {
+              values: [
+                { key: "role", value: { stringValue: "assistant" } },
+                { key: "content", value: { stringValue: "working" } },
+              ],
+            },
+          },
+        ]);
+        expect(
+          target.events[0]!.attributes[0]!.value.kvlistValue!.values[1]!.value.arrayValue!.values,
+        ).toEqual([systemMsg]);
+        expect(result.droppedCount).toBe(4);
       });
     });
   });
