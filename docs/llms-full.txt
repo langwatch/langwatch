@@ -83263,7 +83263,7 @@ Everything that runs Python code starts a Python process in the NLP service: cod
 
 Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
 
-- The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit it is 8 for each CPU of the node.
+- The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
 - If your code spends most of its time waiting for other services, raise the limit. For code that waits 1 second, a 1 CPU service completed about 3 runs a second at 4 at once and 6 at 8 or more.
 - To change it, set `NLPGO_ENGINE_CODE_BLOCK_MAX_CONCURRENT_RUNS` in `langwatch_nlp.extraEnvs`. Each process takes about 14 MB before the memory your code uses, so raise the memory limit with it.
