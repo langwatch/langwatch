@@ -47,7 +47,40 @@ const CLAUDE_CODE_TOOL_OUTPUT_KEYS: SpanContentKeys = {
   file_path: TOOL_INPUT,
 };
 
+const CLAUDE_CODE_TOOL_SPAN = "claude_code.tool";
+const CLAUDE_CODE_TOOL_OUTPUT_EVENT = "tool.output";
+
 const NO_KEYS: SpanContentKeys = {};
+
+/** One kind of span, or of span event, and the attributes that can hold a named category. */
+export interface CodingAgentSpanContentPlace {
+  spanName: string;
+  /** Null for the span's own attributes. */
+  eventName: string | null;
+  keys: string[];
+}
+
+/** Every place a coding agent's span holds text of the named categories under its own names. */
+export function codingAgentSpanContentPlaces({
+  categories,
+}: {
+  categories: readonly SpanContentGate[];
+}): CodingAgentSpanContentPlace[] {
+  const keysOf = (keys: SpanContentKeys) =>
+    Object.keys(keys).filter((key) => keys[key]?.some((gate) => categories.includes(gate)));
+  return [
+    ...Object.entries(CLAUDE_CODE_SPAN_KEYS).map(([spanName, keys]) => ({
+      spanName,
+      eventName: null,
+      keys: keysOf(keys),
+    })),
+    {
+      spanName: CLAUDE_CODE_TOOL_SPAN,
+      eventName: CLAUDE_CODE_TOOL_OUTPUT_EVENT,
+      keys: keysOf(CLAUDE_CODE_TOOL_OUTPUT_KEYS),
+    },
+  ].filter(({ keys }) => keys.length > 0);
+}
 
 /** The content attributes a coding agent's span carries under names of its own. */
 export function codingAgentSpanContentKeys({ spanName }: { spanName: string }): SpanContentKeys {
@@ -62,7 +95,7 @@ export function codingAgentSpanEventContentKeys({
   spanName: string;
   eventName: string;
 }): SpanContentKeys {
-  return spanName === "claude_code.tool" && eventName === "tool.output"
+  return spanName === CLAUDE_CODE_TOOL_SPAN && eventName === CLAUDE_CODE_TOOL_OUTPUT_EVENT
     ? CLAUDE_CODE_TOOL_OUTPUT_KEYS
     : NO_KEYS;
 }

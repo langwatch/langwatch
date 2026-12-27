@@ -83,3 +83,16 @@ Feature: Canonical OTLP metric processing
     Given a project whose privacy policy cannot be read
     When a metric request arrives
     Then nothing is stored and it answers unavailable so the sender retries
+
+  @integration
+  Scenario: Stored metric points are counted by the content fields they hold
+    Given a project's metric points, some holding error text, one of them sent twice
+    When the points holding a field looked for are counted from a day on
+    Then each scope, metric and set of fields has its count, its count since the change and its oldest date
+    And a point without such a field and one from before that day are not counted
+
+  @unit
+  Scenario: Kept metric content counts only points that hold a dropped field
+    Given metric points of which some hold a dropped field
+    When a project's kept metric content is counted
+    Then only those are counted, with their oldest date

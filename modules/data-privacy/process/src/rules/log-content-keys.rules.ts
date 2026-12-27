@@ -140,6 +140,22 @@ function isKnownEvent(eventName: string): boolean {
   );
 }
 
+/** Every place a log can hold dropped content, to look stored records up by. */
+export function logContentPlaces(dropped: DroppedCategories): {
+  fields: string[];
+  bodyEvents: string[];
+  bodyScopes: string[];
+} {
+  const extras = Object.values(AGENT_EVENT_EXTRA_KEYS).flatMap((keys) => Object.keys(keys));
+  return {
+    fields: dropped.size > 0 ? [...logContentKeys("").map(({ key }) => key), ...extras] : [],
+    bodyEvents: [...GEN_AI_EVENT_GATES]
+      .filter(([, gates]) => isAnyDropped(gates, dropped))
+      .map(([event]) => event),
+    bodyScopes: [...SPRING_AI_SCOPE_NAMES].filter((scope) => dropped.has(springAiGate(scope))),
+  };
+}
+
 /**
  * What a log record loses under a policy. A record can name its event twice, in its own field and
  * in `event.name`; readers differ in which they trust, so what either name implies goes. A name no

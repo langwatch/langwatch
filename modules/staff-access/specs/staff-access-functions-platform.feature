@@ -512,6 +512,40 @@ Feature: Platform ops functions
     And a use the read does not know is left out
 
   @integration
+  Scenario: privacy.drop_rules_with_logs answers the settings that drop content beside what is stored with it
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops input by an organization rule with one custom pattern, and Globex drops nothing
+    And ACME's project holds coding agent logs, another app's logs and metric points with an input field
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then only ACME is listed, with its project, the dropped categories, the rule's level, dates and pattern count
+    And each kind of record has its count, its count since the change and its oldest date
+    And the same figures are summed per organization and in totals
+    And the stores are asked from the day the rule was written
+    And the places no figure covers are named, so a zero is not read as nothing stored
+    And no custom pattern, name or text is answered
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs says which kind it could not count
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops input, its log store cannot be read and its spans hold an input field
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then both kinds of log records are null, the spans are counted, and the project counts as unread
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs reads no store for a project that drops by custom pattern only
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops one custom pattern and no category
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then the project is listed with the number of its patterns and no kind counted, and no store is read
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs leaves out an organization whose projects keep everything
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's organization rule drops input and its only project's own rule captures it
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then ACME is not listed
+
+  @integration
   Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type
     Given a redeemed "ops:read" session naming "evaluators.version_coverage"
     And evaluation counted a mostly versioned LLM judge type, a never versioned type and two custom checks

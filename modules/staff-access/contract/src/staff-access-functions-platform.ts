@@ -11,10 +11,43 @@ import {
   isoTime,
   pageInput,
   rangeInput,
+  SCAN_PAGES,
   STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
+
+const contentCategory = z.enum(["input", "output", "system", "tools"]);
+
+const storedContentCount = z
+  .object({
+    records: z.number().int(),
+    /** Those dated after the last change to any of the project's drop rules. */
+    recordsSinceChange: z.number().int(),
+    oldestAt: isoTime.nullable(),
+  })
+  .strict();
+
+/** What `privacy.drop_rules_with_logs` leaves out of its counts, in its description and answer. */
+export const STORED_CONTENT_NOT_COUNTED: readonly string[] = [
+  "anything a custom pattern drops (only the number of patterns is answered)",
+  "text a coding agent put in a log's body itself",
+  "a coding agent's raw request or answer when only system instructions or tool calls are dropped",
+  "content on spans under names other than Claude Code's own",
+  "attributes of the resource or the scope that sent a record",
+  "records stored before the first of the project's current drop rules",
+  "the older stored_log_records table",
+  "copies in the event log",
+];
+
+const storedContentSums = z
+  .object({
+    codingAgentLogs: storedContentCount,
+    otherAppLogs: storedContentCount,
+    metricPoints: storedContentCount,
+    claudeCodeSpans: storedContentCount,
+  })
+  .strict();
 
 /**
  * The PII redaction model's confirmed ledger rows: one per batch it answered or held, every use.
@@ -690,6 +723,84 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
             })
             .strict(),
         ),
+      })
+      .strict(),
+  }),
+  "privacy.drop_rules_with_logs": entry({
+    title: "Projects whose privacy rules drop content, and stored records that still hold it",
+    scope: "platform",
+    answers:
+      "Which projects drop which content categories, by which rules and since when, and how many " +
+      "stored records still hold a field of a dropped category: coding agent log records, log " +
+      "records of other apps, metric points, and Claude Code spans under Claude Code's own field " +
+      "names. Each kind has its count and oldest date, per project, per organization and in " +
+      "totals; totals cover this page, so add pages up. Records are found by the names of their " +
+      "fields and no text is read. Counted from the first of the project's drop rules on; a rule's " +
+      "dates say when it was first written and last changed, for any setting it holds. So 0 does " +
+      `not mean nothing is stored. Not counted yet: ${STORED_CONTENT_NOT_COUNTED.join("; ")}. ` +
+      "Codex records can count too high when a rule drops only some categories, as they are " +
+      "stored without a name that says which content they hold. " +
+      SCAN_PAGES,
+    input: z.object({ ...pageInput }).strict(),
+    output: z
+      .object({
+        ...staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              projectsDropping: z.number().int(),
+              /** Of those, how many hold at least one counted record. */
+              projectsWithRecords: z.number().int(),
+              /** Projects with at least one kind that could not be read. */
+              projectsUnread: z.number().int(),
+              stored: storedContentSums,
+              projects: staffAccessPageSchema(
+                z
+                  .object({
+                    projectId: z.string(),
+                    /** What the nearest scopes drop together. */
+                    categories: z.array(contentCategory),
+                    customDropPatterns: z.number().int(),
+                    /** Nearest scope first; a nearer rule can keep what a farther one drops. */
+                    rules: staffAccessPageSchema(
+                      z
+                        .object({
+                          level: z.enum(["organization", "team", "department", "project"]),
+                          personalProjectsOnly: z.boolean(),
+                          categories: z.array(contentCategory),
+                          customDropPatterns: z.number().int(),
+                          createdAt: isoTime,
+                          updatedAt: isoTime,
+                        })
+                        .strict(),
+                    ),
+                    /** Null for a kind not counted: unread, or only custom patterns are dropped. */
+                    stored: z
+                      .object({
+                        codingAgentLogs: storedContentCount.nullable(),
+                        otherAppLogs: storedContentCount.nullable(),
+                        metricPoints: storedContentCount.nullable(),
+                        claudeCodeSpans: storedContentCount.nullable(),
+                      })
+                      .strict(),
+                  })
+                  .strict(),
+              ),
+            })
+            .strict(),
+        ).shape,
+        /** Over the organizations this page answers. */
+        totals: z
+          .object({
+            organizations: z.number().int(),
+            projectsDropping: z.number().int(),
+            projectsWithRecords: z.number().int(),
+            projectsUnread: z.number().int(),
+            stored: storedContentSums,
+          })
+          .strict(),
+        /** What no figure here covers, so a 0 is never read as nothing stored. */
+        notCounted: z.array(z.string()),
       })
       .strict(),
   }),

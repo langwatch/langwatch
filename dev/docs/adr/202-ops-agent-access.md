@@ -558,3 +558,49 @@ LangWatch, so it can't show that. It also leaves out experiments, guardrails and
   over the pods Prometheus scraped, so check that every app and worker pod was scraped meanwhile.
 - The counters cover LangWatch's own processes. Someone calling a self-hosted langevals directly is
   not counted.
+
+## Amendment 2026-12-27: which projects drop content and what is stored that still holds it
+
+**Status:** Accepted
+
+### Context
+
+A project can choose to drop content before it is stored. Logs, metric points and Claude Code's own
+span fields did not follow that choice at first, so their text was stored all the same. Staff need
+to know which projects that touched and how much is stored, before anyone decides what to do about
+it, without reading any of it.
+
+### Decision
+
+- **`privacy.drop_rules_with_logs` answers it in one platform function**, so under `ops:read`. A
+  project is listed only when its rules drop something.
+- **Settings:** the dropped categories, and per rule its level, its categories and its created and
+  updated times. A custom pattern can name a person's own attribute, so patterns are only counted.
+- **Four kinds, counted apart:** coding agent log records, log records of other apps, metric points,
+  and Claude Code spans under Claude Code's own field names. Each has a count and an oldest date per
+  project, summed per organization and over the page in `totals`.
+- **The rule that decides is the one that drops at ingest.** data-privacy names the fields and
+  judges each scope, name and set of fields; log, metric and trace each count their own table.
+- **No text is read:** `AttributeKeys`, `PointAttributeKeys` and the key columns of the span maps hold
+  field names alone. Where a log's body is itself the message, its type says whether there is one.
+- **Bounds:** one project at a time, from the first of its drop rules on, so only those weekly
+  partitions are read; two threads and 30 seconds per read, without `FINAL`.
+- **Ids only:** no organization, project or person is named, though a project id can contain the
+  project's name.
+
+### Consequences
+
+- A rule keeps no history, so its dates do not say when it began to drop: a rule first written for
+  another setting is older than that. `recordsSinceChange` counts from the last change of any of the
+  project's drop rules, so those were stored while every listed rule stood as it is now.
+- Not counted: what custom patterns drop, text in a coding agent log's body, a raw request or answer
+  when only system instructions or tool calls are dropped, content under the general GenAI names on
+  spans, resource attributes, the older `stored_log_records` table, and the copies in the event log.
+  The description and every answer name them, so a 0 is not read as nothing stored.
+- Codex names a record after a place in its source code, and the name that says what it holds is an
+  attribute, whose value is not read. Such a record counts for any content field it has, so the count
+  can be too high when a rule drops only some categories.
+- A log record that carries `langwatch.privacy.dropped` is left out, as the drop already ran on it.
+- A kind that cannot be read answers null and its project counts in `projectsUnread`. A project with
+  more than 5,000 groups of logs or metrics is one of those, as a cut sum would be wrong.
+- Each dropping project costs three queries; a call checks 500 organizations.
