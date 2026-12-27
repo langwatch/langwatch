@@ -3,7 +3,7 @@ import type {
   ExecuteEvaluationCommandData,
   ReportEvaluationCommandData,
 } from "@langwatch/evaluation-contract";
-import type { EventingCommands, QueueSendOptions } from "@langwatch/eventing";
+import { type EventingCommands, historyBatches, type QueueSendOptions } from "@langwatch/eventing";
 import { generate } from "@langwatch/ksuid";
 import { nowEpochMs } from "@langwatch/time";
 
@@ -14,13 +14,15 @@ import {
   backfillItemJobId,
 } from "../rules/evaluation-backfill.rules.ts";
 import { BATCH_ITEM_DEDUP_TTL_MS, batchItemJobId } from "../rules/evaluation-batch.rules.ts";
-import { evaluationImportBatches } from "../rules/evaluation-import.rules.ts";
 import { microbatchMatchJobId } from "../rules/evaluation-microbatch.rules.ts";
 
 /** Main's trace-trigger dedup: outlasts trace's 5-minute deferred origin window by a minute. */
 const TRACE_EVALUATION_DEDUP_TTL_MS = 6 * 60 * 1000;
 /** How long a retried attempt's job id still absorbs a resend once it has run. */
 const RETRY_DEDUP_MARGIN_MS = 60 * 1000;
+/** What one import command holds at most: enough to share its inserts, little enough to queue. */
+const EVALUATIONS_PER_COMMAND = 1_000;
+const CHARACTERS_PER_COMMAND = 4_000_000;
 /** Names one batch of old evaluations on its way to the pipeline. */
 const EVALUATION_IMPORT_KSUID_RESOURCE = "evalimport";
 
@@ -183,6 +185,19 @@ export class EvaluationCommandDispatcherService {
       },
     });
   }
+}
+
+/** The evaluations in order, cut where a command would pass a bound or cover too many weeks. */
+function evaluationImportBatches(
+  evaluations: readonly ReportEvaluationCommandData[],
+): ReportEvaluationCommandData[][] {
+  return historyBatches({
+    items: evaluations,
+    maxItems: EVALUATIONS_PER_COMMAND,
+    maxCharacters: CHARACTERS_PER_COMMAND,
+    charactersOf: (evaluation) => JSON.stringify(evaluation).length,
+    timesMsOf: ({ occurredAt }) => [occurredAt],
+  });
 }
 
 /** A thread-level monitor waits out the thread's idle window; a trace-level one keeps the delay. */

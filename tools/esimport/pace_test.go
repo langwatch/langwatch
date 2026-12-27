@@ -52,6 +52,6 @@ func TestATraceTheWorkerCouldNotStoreHoldsNothingBack(t *testing.T) {
 
 	_, err := Run(t.Context(), options, t.Output())
 
-	require.ErrorContains(t, err, "1 traces that were imported are not in LangWatch")
+	require.ErrorContains(t, err, "1 traces are not in LangWatch")
 	assert.Len(t, target.traces, 29)
 }

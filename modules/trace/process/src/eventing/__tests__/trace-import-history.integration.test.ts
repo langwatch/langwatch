@@ -27,6 +27,7 @@ import { ownProofAuthorizer } from "../../__tests__/support/authorization-proofs
 import type { TraceTokenCounter } from "../../channels/token-counter.channel.ts";
 import { TraceCanonicalisationService } from "../../features/derivation/services/trace-canonicalisation.service.ts";
 import { TraceHistoryHandOffService } from "../../features/ingestion/services/trace-history-hand-off.service.ts";
+import { TraceImportClaimService } from "../../features/ingestion/services/trace-import-claim.service.ts";
 import { TraceImportService } from "../../features/ingestion/services/trace-import.service.ts";
 import {
   TraceIngressCommand,
@@ -243,7 +244,7 @@ function importer({
       recordEvaluation: async (evaluation) => void single.push(evaluation),
       importEvaluations: async ({ evaluations }) => void together.push(...evaluations),
       // New claims on every request: the worker has to find each repeat by itself.
-      claims: MemoryTraceImportClaimRepository.create(),
+      claims: TraceImportClaimService.create(MemoryTraceImportClaimRepository.create()),
       hasTraces: async () => true,
       assertWithinAllowance: async () => undefined,
       retention: { getResolvedForProject: async () => kept },

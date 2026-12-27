@@ -24,6 +24,8 @@ type importer struct {
 	now        func() time.Time
 	started    time.Time
 	pace       *pace
+	// inARow are the traces that failed since the last one that was stored.
+	inARow []string
 }
 
 // Run carries out one import, a dry run or a count check.
@@ -36,17 +38,20 @@ func Run(ctx context.Context, options Options, log io.Writer) (*Summary, error) 
 		return importer.summary, err
 	}
 	if options.CheckOnly {
-		return importer.summary, importer.check(ctx)
+		return importer.summary, errors.Join(importer.check(ctx), importer.leftBehind())
 	}
 	if err := importer.preflight(ctx); err != nil {
 		return importer.summary, err
 	}
 	err = importer.scan(ctx)
+	if err == nil {
+		err = importer.sendFailing(ctx)
+	}
 	importer.finish()
-	if err != nil || options.DryRun || options.Limit > 0 {
+	if options.DryRun || options.Limit > 0 || !importer.checkpoint.Done {
 		return importer.summary, err
 	}
-	return importer.summary, importer.check(ctx)
+	return importer.summary, errors.Join(err, importer.check(ctx))
 }
 
 func open(ctx context.Context, options Options, log io.Writer) (*importer, error) {
@@ -252,6 +257,8 @@ func (i *importer) handle(ctx context.Context, read fetched) error {
 // note tallies what became of a page.
 func (i *importer) note(items []*item, unreadable []string) error {
 	for _, entry := range items {
+		i.summary.Read++
+		i.summary.Bytes += int64(len(entry.encoded))
 		if err := i.tally(entry); err != nil {
 			return err
 		}
@@ -279,22 +286,7 @@ func (i *importer) deliver(ctx context.Context, items []*item, lookFirst bool) e
 	if err := i.sender.send(ctx, ready); err != nil {
 		return err
 	}
-	return anyStored(ready)
-}
-
-// mostFailing is how many traces may fail with none stored beside them before the install is
-// taken to be down. Up to that many are listed as not imported, and the import goes on.
-const mostFailing = 5
-
-func anyStored(sent []*item) error {
-	failed := withStatus(sent, statusFailed)
-	if len(failed) <= mostFailing || len(withStatus(sent, statusImported)) > 0 {
-		return nil
-	}
-	return fmt.Errorf(
-		"none of %d traces was stored, %s to %s: %s. Run this again when LangWatch stores traces, it goes on with these",
-		len(failed), failed[0].traceID, failed[len(failed)-1].traceID, failed[0].outcome.Error,
-	)
+	return i.watch(ready)
 }
 
 // items converts the documents of a page, leaving out the second copy of a trace that is in two
@@ -323,8 +315,9 @@ func itemOf(found hit) *item {
 		}
 	}
 	entry, err := prepare(document, false)
+	entry.source = found.trace()
 	if entry.traceID == "" {
-		entry.traceID = found.trace().id
+		entry.traceID = entry.source.id
 	}
 	if err != nil {
 		entry.outcome = result{Status: statusRejected, Error: err.Error()}
@@ -332,9 +325,14 @@ func itemOf(found hit) *item {
 	return entry
 }
 
+// tally notes what became of a trace. One that failed is counted when a later try decides it.
 func (i *importer) tally(entry *item) error {
-	i.summary.Read++
-	i.summary.Bytes += int64(len(entry.encoded))
+	if entry.outcome.Status == statusFailed {
+		i.checkpoint.Failing = append(i.checkpoint.Failing, failing{
+			TraceID: entry.source.id, StartedAt: entry.source.startedAt, Reason: entry.outcome.Error,
+		})
+		return nil
+	}
 	i.checkpoint.SkippedEvaluations += entry.skippedEvaluations
 	month := i.checkpoint.month(entry.startedAt)
 	switch entry.outcome.Status {

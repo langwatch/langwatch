@@ -16,6 +16,8 @@ import (
 // item is one trace on its way: the document it came from, and what became of it.
 type item struct {
 	document object
+	// source is where the scan finds the document again.
+	source sourceTrace
 	converted
 	encoded []byte
 	outcome result

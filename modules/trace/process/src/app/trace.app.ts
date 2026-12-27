@@ -353,6 +353,7 @@ import { TraceCollectorEvaluationsService } from "../features/ingestion/services
 import { TraceCollectorSpanService } from "../features/ingestion/services/trace-collector-span.service.ts";
 import { TraceEdgeSpoolService } from "../features/ingestion/services/trace-edge-spool.service.ts";
 import { TraceHistoryHandOffService } from "../features/ingestion/services/trace-history-hand-off.service.ts";
+import { TraceImportClaimService } from "../features/ingestion/services/trace-import-claim.service.ts";
 import { TraceImportService } from "../features/ingestion/services/trace-import.service.ts";
 import { TraceIngestAllowanceService } from "../features/ingestion/services/trace-ingest-allowance.service.ts";
 import { TraceIngestCredentialService } from "../features/ingestion/services/trace-ingest-credential.service.ts";
@@ -1274,7 +1275,7 @@ export class TraceModule implements TraceApi, CollectorApp {
       config: setup.config,
       ingestSpans: (spans) => app.ingestImportedSpans({ spans }),
       ingestHistory: (traces) => history.ingest(traces),
-      claims: setup.repositories.importClaims,
+      claims: TraceImportClaimService.create(setup.repositories.importClaims),
       recordEvaluation: (evaluation) => collectorEvaluations.record(evaluation),
       importEvaluations: (input) => setup.channels.evaluations.importEvaluations(input),
       hasTraces: async ({ projectId }) =>

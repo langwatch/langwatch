@@ -178,7 +178,7 @@ func TestCheckIsNotMisledByOtherTraces(t *testing.T) {
 	options.CheckOnly = true
 	summary, err := Run(t.Context(), options, t.Output())
 
-	require.ErrorContains(t, err, "1 traces that were imported")
+	require.ErrorContains(t, err, "1 traces are not in LangWatch")
 	missing, err := os.ReadFile(summary.MissingFile)
 	require.NoError(t, err)
 	assert.Equal(t, "trace-0000\n", string(missing))

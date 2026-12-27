@@ -245,7 +245,7 @@ func TestCheckNamesTheMissingMonths(t *testing.T) {
 
 	summary, err := Run(t.Context(), options, t.Output())
 
-	require.ErrorContains(t, err, "1 traces that were imported are not in LangWatch")
+	require.ErrorContains(t, err, "1 traces are not in LangWatch")
 	assert.Equal(t, 1, summary.Missing)
 	missing, err := os.ReadFile(summary.MissingFile)
 	require.NoError(t, err)

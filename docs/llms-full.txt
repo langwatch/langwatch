@@ -89647,7 +89647,7 @@ month    imported  in LangWatch  missing  not imported
 2024-02  131020    131020        0        0
 ```
 
-The command ends with exit code 0 when every imported trace is there. The ids of missing traces are in `esimport-<project>.json.missing.txt`.
+The command ends with exit code 0 when every trace is there, except those in the rejected file. The ids of missing traces are in `esimport-<project>.json.missing.txt`.
 
 When the workers are still behind, look again later. This needs Elasticsearch and the checkpoint file:
 
@@ -89722,15 +89722,19 @@ All other environment variables remain the same. See [Environment Variables](/se
 
 When Elasticsearch cannot load a page, `esimport` tries again with half the page, down to one document. A document it still cannot load is left out and listed in the rejected file. The pages grow again after that.
 
-A trace LangWatch answers as failed on every try is listed there too, and the import goes on. To send it again later, run `./esimport -checkpoint second.json -skip-existing`. When more than five traces fail and none is stored, the import stops, because LangWatch itself has a problem then.
-
 An answer that lacks a part of the index counts as a failure and is asked again, so a broken shard stops the import and does not leave traces out.
+
+### LangWatch fails to store a trace
+
+When LangWatch fails to store a trace on every try, the import goes on and sends that trace once more at the end. If it still fails, the command names it, ends with exit code 1, and sends it again the next time you run `./esimport`.
+
+When more than five traces in a row fail, the import stops, because LangWatch itself has a problem then. Run the same command again when LangWatch works. It goes on with those traces.
 
 ### The import is slow
 
 Look at the workers first: they redact, price and store the imported traces, many at a time. The import waits for them when more than 5,000 traces are on their way. More workers make it faster. When the app is the slow part, raise `-concurrency`.
 
-The import waits, up to ten minutes, while Redis uses more than 80% of its memory limit. Give Redis a `maxmemory` of 512 MB or more, which is `redis.master.resources.limits.memory: 1Gi` in the Helm chart. The import itself takes about 100 to 200 MB of it, however many traces there are.
+The import waits, up to ten minutes, while Redis uses more than 80% of its memory limit. Give Redis a `maxmemory` of 512 MB or more, which is `redis.master.resources.limits.memory: 1Gi` in the Helm chart. With small traces the import takes about 100 to 200 MB of it, however many there are. Large traces take more while they wait.
 
 Traces of the current month and of the last two days are stored one by one, so they take longer. ClickHouse merges can hold the workers back for a while after a large part of the import.
 

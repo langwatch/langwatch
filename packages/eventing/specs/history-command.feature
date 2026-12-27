@@ -12,6 +12,12 @@ Feature: A command brings in old aggregates whole
     And no projection or subscriber job is queued
 
   @unit
+  Scenario: Folded history leaves no copy in the cache
+    Given a pipeline whose fold keeps its states in a cache
+    When a history command brings in two aggregates
+    Then the fold is asked to keep no copy of either
+
+  @unit
   Scenario: A job that failed between two stores counts nothing twice
     Given a history command whose write to one store is refused once
     When its job runs again

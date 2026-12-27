@@ -3,60 +3,37 @@
  * same span pipeline as every other door. Off by default, never on Cloud. ADR-289.
  */
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import { deriveEvaluatorId } from "@langwatch/evaluation-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowEpochMs } from "@langwatch/time";
 import {
   type CollectorEvaluationReceivedEventData,
-  collectorEvaluationReceivedEventDataSchema,
   DEFAULT_PII_REDACTION_LEVEL,
-  isStorableSpanTimeMs,
   REST_COLLECTOR_INSTRUMENTATION_SCOPE,
   TraceImportDisabledError,
-  TraceImportHeldBackError,
   type TraceServerConfig,
   TRACK_EVENT_SPAN_NAME,
 } from "@langwatch/trace-contract";
 import {
-  startedBeforeMonthOf,
-  TRACE_IMPORT_MAX_PARTS,
   TRACE_IMPORT_MAX_PAST_DAYS,
   TRACE_IMPORT_MAX_TRACES,
   type TraceImportResult,
   type TraceImportSettings,
-  type TraceImportTrace,
-  traceImportTraceSchema,
 } from "@langwatch/trace-contract/trace-import";
-import { fromZodError } from "zod-validation-error";
 
-import type {
-  TraceImportClaim,
-  TraceImportClaimRepository,
-} from "../../../repositories/trace-import-claim.repository.ts";
 import { buildTrackedEventSpan } from "../../../rules/tracked-event-span.rules.ts";
-import {
-  type CollectorMetadata,
-  splitCollectorMetadata,
-} from "../rules/trace-collector-body.rules.ts";
-import { traceIdRefusalMessage, traceIdVerdictOf } from "../rules/trace-id-admission.rules.ts";
-import {
-  historyOutcomes,
-  isHistory,
-  type TraceStarts,
-} from "../rules/trace-import-history.rules.ts";
+import { admit, type Admission, type ReadyTrace } from "../rules/trace-import-admission.rules.ts";
+import { historyOutcomes, isHistory } from "../rules/trace-import-history.rules.ts";
 import { TraceCollectorSpanService } from "./trace-collector-span.service.ts";
 import type { HistoryTrace } from "./trace-history-hand-off.service.ts";
+import type { TraceImportClaimService } from "./trace-import-claim.service.ts";
 import type { NormalizedSpanInput, SpanIngestionResult } from "./trace-span-collection.service.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const FAILED = "storing the trace failed, send it again";
 const NOT_TAKEN =
   "the project does not take this trace: it was erased on request, or is filtered out";
 /** Evaluations recorded at the same time: a request may hold thousands. */
 const EVALUATIONS_AT_ONCE = 50;
-/** Above this share of Redis' memory limit the import waits: live traces need the rest. */
-const MOST_REDIS_MEMORY = 0.8;
 const PLAN_LIMIT_CODE = "ERR_PLAN_LIMIT";
 
 type TraceImportDependencies = Readonly<{
@@ -65,7 +42,7 @@ type TraceImportDependencies = Readonly<{
   ingestSpans: (inputs: readonly NormalizedSpanInput[]) => Promise<SpanIngestionResult[]>;
   /** Old traces whole, many to a command: one answer per span, in order. */
   ingestHistory: (traces: readonly HistoryTrace[]) => Promise<SpanIngestionResult[]>;
-  claims: TraceImportClaimRepository;
+  claims: TraceImportClaimService;
   recordEvaluation: (evaluation: CollectorEvaluationReceivedEventData) => Promise<void>;
   /** Stores finished evaluations of old traces, many to a command: nothing reacts to them. */
   importEvaluations: (input: {
@@ -80,17 +57,6 @@ type TraceImportDependencies = Readonly<{
   logger?: Pick<Logger, "info" | "error"> | undefined;
   now?: (() => number) | undefined;
 }>;
-
-/** A trace read and checked, ready to send on. */
-type ReadyTrace = Readonly<{
-  trace: TraceImportTrace;
-  metadata: CollectorMetadata;
-  evaluations: readonly CollectorEvaluationReceivedEventData[];
-  /** Whether any of its spans or events is of the current month: the meter counts each. */
-  counted: boolean;
-  starts: TraceStarts;
-}>;
-type Admission = ReadyTrace | TraceImportResult;
 
 export class TraceImportService {
   static create(dependencies: TraceImportDependencies): TraceImportService {
@@ -127,9 +93,7 @@ export class TraceImportService {
     traces: readonly Record<string, unknown>[];
   }): Promise<TraceImportResult[]> {
     const settings = await this.getSettings({ projectId });
-    if ((await this.deps.claims.getMemoryUse()) > MOST_REDIS_MEMORY) {
-      throw new TraceImportHeldBackError();
-    }
+    await this.deps.claims.assertRoom();
     const now = this.now();
     const admissions = await this.withinAllowance({
       projectId,
@@ -198,7 +162,7 @@ export class TraceImportService {
     now: number;
   }): Promise<Readonly<{ failed: Set<string>; notTaken: Set<string> }>> {
     const { history: old, live } = await this.split({ projectId, ready, now });
-    const { history, unevaluated, sending } = await this.claim({ projectId, old });
+    const { history, unevaluated, sending } = await this.deps.claims.claim({ projectId, old });
     try {
       const { failed, notTaken } = await this.recordSpans({ projectId, history, live, now });
       const isTaken = ({ trace }: ReadyTrace) =>
@@ -208,58 +172,12 @@ export class TraceImportService {
         ...(await this.recordEach({ projectId, evaluations: evaluationsIn(live.filter(isTaken)) })),
         ...(await this.recordTogether({ projectId, evaluations: evaluationsIn(taken) })),
       ]);
-      await this.noteProgress({ projectId, history, taken, unrecorded });
+      await this.deps.claims.noteProgress({ projectId, history, taken, unrecorded });
       return { failed: new Set([...failed, ...unrecorded, ...sending]), notTaken };
     } catch (error) {
-      await this.deps.claims.release({ projectId, claimIds: history.map(claimIdOf) });
+      await this.deps.claims.release({ projectId, history });
       throw error;
     }
-  }
-
-  /** A trace whose spans are queued is never freed: a second copy could overtake the first. */
-  private async noteProgress({
-    projectId,
-    history,
-    taken,
-    unrecorded,
-  }: {
-    projectId: string;
-    history: readonly ReadyTrace[];
-    taken: readonly ReadyTrace[];
-    unrecorded: ReadonlySet<string>;
-  }): Promise<void> {
-    const { claims } = this.deps;
-    const whole = taken.filter(({ trace }) => !unrecorded.has(trace.trace_id));
-    const partial = taken.filter(({ trace }) => unrecorded.has(trace.trace_id));
-    const refused = history.filter((admitted) => !taken.includes(admitted));
-    await claims.mark({ projectId, claimIds: whole.map(claimIdOf), as: "queued" });
-    await claims.mark({ projectId, claimIds: partial.map(claimIdOf), as: "spans_queued" });
-    await claims.release({ projectId, claimIds: refused.map(claimIdOf) });
-  }
-
-  /**
-   * The old traces this request sends. One an earlier request queued is imported already. One that
-   * another request is still sending may yet fail there, and a second version of a trace waits for
-   * the first: both are answered as failed, to be sent again.
-   */
-  private async claim({
-    projectId,
-    old,
-  }: {
-    projectId: string;
-    old: readonly ReadyTrace[];
-  }): Promise<Readonly<{ history: ReadyTrace[]; unevaluated: ReadyTrace[]; sending: string[] }>> {
-    const byClaim = new Map(old.map((admitted) => [claimIdOf(admitted), admitted]));
-    if (byClaim.size === 0) return { history: [], unevaluated: [], sending: [] };
-    const claims = await this.deps.claims.claim({ projectId, claimIds: [...byClaim.keys()] });
-    const answered = (answer: TraceImportClaim) =>
-      [...byClaim.values()].filter((_, index) => claims[index] === answer);
-    const free = answered("free");
-    const history = [...new Map(free.map((each) => [each.trace.trace_id, each])).values()];
-    const later = free.filter((admitted) => !history.includes(admitted));
-    await this.deps.claims.release({ projectId, claimIds: later.map(claimIdOf) });
-    const sending = [...answered("sending"), ...later].map(({ trace }) => trace.trace_id);
-    return { history, unevaluated: answered("spans_queued"), sending };
   }
 
   /** The live ones first: when that call throws, no old trace is queued yet. */
@@ -386,11 +304,6 @@ function evaluationsIn(traces: readonly ReadyTrace[]): CollectorEvaluationReceiv
   return traces.flatMap(({ evaluations }) => evaluations);
 }
 
-/** The trace and how much it holds, so that one which grew is not taken for sent already. */
-function claimIdOf({ trace }: ReadyTrace): string {
-  return `${trace.trace_id}:${trace.spans.length + trace.evaluations.length + trace.events.length}`;
-}
-
 /** The traces with a span that failed, and those with a span the project does not take. */
 function refusedTraces(
   sent: readonly Readonly<{
@@ -408,85 +321,6 @@ function refusedTraces(
     }
   }
   return { failed, notTaken };
-}
-
-/** Checks one trace on its own, so an unreadable one never refuses its neighbours. */
-function admit({
-  trace: raw,
-  settings,
-  now,
-}: {
-  trace: Record<string, unknown>;
-  settings: TraceImportSettings;
-  now: number;
-}): Admission {
-  const rejected = (error: string): TraceImportResult => ({
-    trace_id: typeof raw.trace_id === "string" ? raw.trace_id : "",
-    status: "rejected",
-    counted: false,
-    error,
-  });
-  const parsed = traceImportTraceSchema.safeParse(raw);
-  if (!parsed.success) return rejected(fromZodError(parsed.error).message);
-  const trace = parsed.data;
-  const parts = trace.spans.length + trace.evaluations.length + trace.events.length;
-  if (parts > TRACE_IMPORT_MAX_PARTS) {
-    return rejected(
-      `the trace has ${parts} spans, evaluations and events, at most ${TRACE_IMPORT_MAX_PARTS} are imported`,
-    );
-  }
-  const verdict = traceIdVerdictOf({ traceId: trace.trace_id, format: "free_form" });
-  if (verdict !== "names_a_trace") {
-    return rejected(traceIdRefusalMessage({ refusal: verdict, subject: "trace_id" }));
-  }
-  const times = [
-    ...trace.spans.flatMap(({ timestamps }) => [timestamps.started_at, timestamps.finished_at]),
-    ...trace.events.map(({ timestamp }) => timestamp),
-  ];
-  if (!times.every(isStorableSpanTimeMs)) {
-    return rejected("a span or event time is not a valid timestamp in milliseconds");
-  }
-  const startedAtMs = Math.min(...trace.spans.map(({ timestamps }) => timestamps.started_at));
-  const ageDays = (now - startedAtMs) / DAY_MS;
-  if (ageDays > settings.max_past_days) {
-    return rejected(`the trace started more than ${settings.max_past_days} days ago`);
-  }
-  if (settings.retention_days > 0 && ageDays > settings.retention_days) {
-    return rejected(
-      `the trace is older than the ${settings.retention_days} days this project keeps traces`,
-    );
-  }
-  const read = readMetadata(trace);
-  if (!read.storable) return rejected("the metadata holds a value LangWatch cannot store");
-  const evaluations = evaluationsOf({ projectId: settings.project_id, trace, startedAtMs });
-  const unstorable = evaluations
-    .map((evaluation) => collectorEvaluationReceivedEventDataSchema.safeParse(evaluation).error)
-    .find((error) => error !== undefined);
-  if (unstorable) return rejected(`an evaluation: ${fromZodError(unstorable).message}`);
-  const starts = [
-    ...trace.spans.map(({ timestamps }) => timestamps.started_at),
-    ...trace.events.map(({ timestamp }) => timestamp),
-  ];
-  const counted = starts.some(
-    (at) => !startedBeforeMonthOf({ startedAtMs: at, receivedAtMs: now }),
-  );
-  return {
-    trace,
-    metadata: read.metadata,
-    evaluations,
-    counted,
-    starts: { earliestMs: Math.min(...starts), latestMs: Math.max(...starts) },
-  };
-}
-
-function readMetadata(
-  trace: TraceImportTrace,
-): { storable: true; metadata: CollectorMetadata } | { storable: false } {
-  try {
-    return { storable: true, metadata: splitCollectorMetadata(trace.metadata ?? {}) };
-  } catch {
-    return { storable: false };
-  }
 }
 
 /** The trace's spans, then one span per user event, as the tracked-event door records it. */
@@ -523,41 +357,4 @@ function spansOf({
       instrumentationScope: { name: TRACK_EVENT_SPAN_NAME },
     })),
   ];
-}
-
-/** Each evaluation at its own time, under the origin no alert, automation or bill follows. */
-function evaluationsOf({
-  projectId,
-  trace,
-  startedAtMs,
-}: Readonly<{
-  projectId: string;
-  trace: TraceImportTrace;
-  startedAtMs: number;
-}>): CollectorEvaluationReceivedEventData[] {
-  const conversationId = trace.metadata?.thread_id;
-  return trace.evaluations.map((evaluation) => {
-    const status = evaluation.status ?? (evaluation.error ? "error" : "processed");
-    const hasVerdict = status === "processed";
-    const { finished_at, started_at } = evaluation.timestamps ?? {};
-    return {
-      tenantId: projectId,
-      evaluationId: evaluation.evaluation_id,
-      evaluatorId: evaluation.evaluator_id ?? deriveEvaluatorId({ name: evaluation.name }),
-      evaluatorType: evaluation.type ?? "custom",
-      evaluatorName: evaluation.name,
-      traceId: trace.trace_id,
-      isGuardrail: evaluation.is_guardrail ?? undefined,
-      status,
-      score: hasVerdict ? (evaluation.score ?? null) : null,
-      passed: hasVerdict ? (evaluation.passed ?? null) : null,
-      label: hasVerdict ? (evaluation.label ?? null) : null,
-      details: evaluation.details ?? null,
-      error: evaluation.error?.message ?? null,
-      inputs: evaluation.inputs ?? null,
-      origin: "backfill",
-      ...(conversationId ? { conversationId } : {}),
-      occurredAt: Math.round(finished_at ?? started_at ?? startedAtMs),
-    };
-  });
 }

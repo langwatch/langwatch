@@ -59,6 +59,7 @@ function worker({
   const added: number[] = [];
   const writes: string[] = [];
   const told: string[] = [];
+  const uncached: string[] = [];
   const refusals = new Set<string>();
   const write = (store: string) => {
     if (refusals.delete(store)) throw new Error(`${store} is unreachable`);
@@ -95,6 +96,7 @@ function worker({
             write("total");
             for (const { state, context } of entries) {
               totals.set(String(context.aggregateId), state.points);
+              if (context.leavesNoCopy) uncached.push(String(context.aggregateId));
             }
           },
         },
@@ -144,6 +146,7 @@ function worker({
     refuseOnce: (store: string) => refusals.add(store),
     writes,
     told,
+    uncached,
     stored: async (game: string) =>
       (await eventing.eventsOf({ tenantId: TENANT, aggregateType: "trace", aggregateId: game }))
         .length,
@@ -184,6 +187,18 @@ describe("given a command that brings in history", () => {
       expect(writes.toSorted()).toEqual(["rows", "sums", "total"]);
       expect(queue.stagedCount).toBe(0);
       expect(told).toEqual([]);
+    });
+  });
+
+  describe("when a fold keeps what it wrote in a cache", () => {
+    /** @scenario "Folded history leaves no copy in the cache" */
+    it("asks the fold's store to keep none", async () => {
+      const { importScores, queue, uncached } = worker();
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain();
+
+      expect(uncached.toSorted()).toEqual(["chess", "go"]);
     });
   });
 

@@ -21,9 +21,12 @@ type period struct{ from, to time.Time }
 type audit struct {
 	*importer
 	rejected map[string]bool
-	months   map[string]*MonthCount
-	last     string
-	since    time.Time
+	// failing are the traces LangWatch never took: they are missing without a look.
+	failing map[string]bool
+	absent  []sourceTrace
+	months  map[string]*MonthCount
+	last    string
+	since   time.Time
 }
 
 // check walks the source once more, as far as the import came. The traces the import could not
@@ -39,13 +42,16 @@ func (i *importer) check(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a := audit{importer: i, rejected: rejected, months: map[string]*MonthCount{}, since: i.now()}
+	a := audit{importer: i, rejected: rejected, failing: map[string]bool{}, months: map[string]*MonthCount{}, since: i.now()}
+	for _, trace := range i.checkpoint.Failing {
+		a.failing[trace.TraceID] = true
+	}
 	if err := a.walk(ctx); err != nil {
 		return err
 	}
 	i.summary.audited(a.months)
 	if i.summary.Missing > 0 {
-		return fmt.Errorf("%d traces that were imported are not in LangWatch, their ids are in %s: when the worker is still behind, run this again with -check", i.summary.Missing, i.summary.MissingFile)
+		return fmt.Errorf("%d traces are not in LangWatch, their ids are in %s: when the worker is still behind, run this again with -check", i.summary.Missing, i.summary.MissingFile)
 	}
 	return nil
 }
@@ -62,7 +68,7 @@ func (a *audit) walk(ctx context.Context) error {
 			return err
 		}
 		if reached {
-			return nil
+			return a.miss(a.absent)
 		}
 		at.after = after
 	}
@@ -95,6 +101,10 @@ func (a *audit) expected(listed []sourceTrace) []sourceTrace {
 		}
 		row.Expected++
 		row.Found++
+		if a.failing[trace.id] {
+			a.absent = append(a.absent, trace)
+			continue
+		}
 		out = append(out, trace)
 	}
 	return out
@@ -202,6 +212,9 @@ func (a *audit) isolate(ctx context.Context, chunk []sourceTrace) error {
 func (i *importer) missingFile() string { return i.options.Checkpoint + ".missing.txt" }
 
 func (a *audit) miss(chunk []sourceTrace) error {
+	if len(chunk) == 0 {
+		return nil
+	}
 	a.summary.MissingFile = a.missingFile()
 	file, err := os.OpenFile(a.missingFile(), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {

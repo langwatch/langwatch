@@ -23,6 +23,7 @@ type Summary struct {
 	Uncounted          int          `json:"uncounted"`
 	AlreadyThere       int          `json:"already_there"`
 	NotImported        int          `json:"not_imported"`
+	Failing            int          `json:"failing"`
 	SkippedEvaluations int          `json:"skipped_evaluations"`
 	Seconds            float64      `json:"seconds"`
 	PerSecond          float64      `json:"traces_per_second"`
@@ -63,6 +64,7 @@ func (s *Summary) total() {
 	if !s.Checked {
 		s.Months = months
 	}
+	s.Failing = len(s.checkpoint.Failing)
 	s.Uncounted, s.SkippedEvaluations = s.checkpoint.Uncounted, s.checkpoint.SkippedEvaluations
 }
 
@@ -95,6 +97,9 @@ func (s *Summary) Print(out io.Writer, asJSON bool) error {
 	line("  of the current month, counted", s.Imported-s.Uncounted)
 	line("traces LangWatch had already", s.AlreadyThere)
 	line("traces not imported", s.NotImported)
+	if s.Failing > 0 {
+		line("traces LangWatch failed to store, run this again", s.Failing)
+	}
 	if s.Outside > 0 {
 		line("traces outside the range or without a start time", s.Outside)
 	}

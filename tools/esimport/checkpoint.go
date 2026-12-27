@@ -26,7 +26,9 @@ type Checkpoint struct {
 	After          json.RawMessage `json:"after,omitempty"`
 	LastTraceID    string          `json:"last_trace_id,omitempty"`
 	// Sending is how many documents past After were on their way: after a stop they may be there.
-	Sending            int               `json:"sending,omitempty"`
+	Sending int `json:"sending,omitempty"`
+	// Failing are the traces before After that LangWatch could not take yet.
+	Failing            []failing         `json:"failing,omitempty"`
 	Done               bool              `json:"done"`
 	Months             map[string]*month `json:"months"`
 	Uncounted          int               `json:"uncounted"`

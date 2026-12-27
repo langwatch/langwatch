@@ -2,13 +2,16 @@
  * @see modules/trace/specs/trace-import.feature
  */
 import { PlanLimitExceededError } from "@langwatch/entitlement-contract";
+import { memoryRedisDouble } from "@langwatch/test-harness/client-doubles/redis";
 import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryTraceImportClaimRepository } from "../../../../repositories/memory/memory.trace-import-claim.repository.ts";
+import { RedisTraceImportClaimRepository } from "../../../../repositories/redis/redis.trace-import-claim.repository.ts";
 import type { TraceImportClaimRepository } from "../../../../repositories/trace-import-claim.repository.ts";
 import type { HistoryTrace } from "../trace-history-hand-off.service.ts";
+import { TraceImportClaimService } from "../trace-import-claim.service.ts";
 import { TraceImportService } from "../trace-import.service.ts";
 import type { NormalizedSpanInput, SpanIngestionResult } from "../trace-span-collection.service.ts";
 
@@ -88,7 +91,7 @@ function door({
       together.push([...input.evaluations]);
       evaluations.push(...input.evaluations);
     },
-    claims,
+    claims: TraceImportClaimService.create(claims),
     hasTraces: async () => hasTraces,
     recordEvaluation: async (evaluation) => {
       recording.now += 1;
@@ -624,6 +627,26 @@ describe("given old traces that may have been sent before", () => {
       expect([first?.status, second?.status]).toEqual(["failed", "imported"]);
       expect(spans).toEqual([]);
       expect(recorded).toHaveLength(1);
+    });
+  });
+
+  describe("when Redis does not answer", () => {
+    /** @scenario "An import works when Redis does not answer" */
+    it("queues the traces each time, and answers them as imported", async () => {
+      const down = async () => {
+        throw new Error("redis down");
+      };
+      const claims = RedisTraceImportClaimRepository.create({
+        connection: memoryRedisDouble({ script: { set: down, get: down, del: down, info: down } }),
+        logger: { warn: () => undefined },
+      });
+      const { send, history, evaluations: recorded } = door({ claims });
+
+      const answers = [...(await send(old)), ...(await send(old))];
+
+      expect(answers.map(({ status }) => status)).toEqual(["imported", "imported"]);
+      expect(history).toHaveLength(2);
+      expect(recorded).toHaveLength(2);
     });
   });
 

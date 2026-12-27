@@ -10,29 +10,86 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestOneTraceThatAlwaysFailsDoesNotStopTheImport(t *testing.T) {
-	for name, failing := range map[string]string{"among others": "trace-0002", "alone on its page": "trace-0006"} {
+func TestATraceThatAlwaysFailsIsPassedAndSaidToBeMissing(t *testing.T) {
+	for name, odd := range map[string]string{"among others": "trace-0002", "alone on its page": "trace-0006"} {
 		t.Run(name, func(t *testing.T) {
 			_, target, options := install(t, 7)
 			target.answer = func(trace object) result {
-				if textOf(trace["trace_id"]) == failing {
-					return result{Status: statusFailed, Error: "too large to queue"}
+				if textOf(trace["trace_id"]) == odd {
+					return result{Status: statusFailed, Error: "the queue is full"}
 				}
 				return result{Status: statusImported}
 			}
 
 			summary, err := Run(t.Context(), options, t.Output())
 
-			require.NoError(t, err)
+			require.ErrorContains(t, err, odd)
+			require.ErrorContains(t, err, "tries: the queue is full")
 			assert.Len(t, target.traces, 6)
 			summary.total()
-			assert.Equal(t, 1, summary.NotImported)
-			list, err := os.ReadFile(summary.RejectedFile)
+			assert.Equal(t, 1, summary.Failing)
+			assert.Equal(t, 0, summary.NotImported)
+			assert.Equal(t, 1, summary.Missing)
+			list, err := os.ReadFile(summary.MissingFile)
 			require.NoError(t, err)
-			assert.Contains(t, string(list), failing)
-			assert.Contains(t, string(list), "tries: too large to queue")
+			assert.Equal(t, odd+"\n", string(list))
+
+			options.CheckOnly = true
+			_, err = Run(t.Context(), options, t.Output())
+			require.ErrorContains(t, err, "1 traces are not in LangWatch")
+
+			options.CheckOnly, target.answer = false, nil
+			summary, err = Run(t.Context(), options, t.Output())
+			require.NoError(t, err)
+			assert.Contains(t, target.traces, odd)
+			summary.total()
+			assert.Equal(t, 7, summary.Imported)
 		})
 	}
+}
+
+func TestAnOutageInTheMiddleOfAPageLosesNoTrace(t *testing.T) {
+	_, target, options := install(t, 30)
+	options.Batch, options.Concurrency = 3, 4
+	isDown := func(object) result { return result{Status: statusFailed, Error: "queue down"} }
+	target.answer = func(trace object) result {
+		if len(target.traces) >= 3 {
+			return isDown(trace)
+		}
+		return result{Status: statusImported}
+	}
+
+	_, err := Run(t.Context(), options, t.Output())
+
+	require.ErrorContains(t, err, "traces in a row were not stored")
+	assert.Len(t, target.traces, 3)
+	target.answer = nil
+	summary, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.Len(t, target.traces, 30)
+	assert.Empty(t, summary.RejectedFile)
+}
+
+func TestALongOutageStopsSmallPagesToo(t *testing.T) {
+	_, target, options := install(t, 30)
+	options.Batch, options.Concurrency = 2, 2
+	target.answer = func(object) result {
+		if len(target.traces) >= 4 {
+			return result{Status: statusFailed, Error: "queue down"}
+		}
+		return result{Status: statusImported}
+	}
+
+	_, err := Run(t.Context(), options, t.Output())
+
+	require.ErrorContains(t, err, "6 traces in a row were not stored")
+	target.answer = nil
+	summary, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.Len(t, target.traces, 30)
+	summary.total()
+	assert.Equal(t, 30, summary.Imported+summary.AlreadyThere)
+	assert.Equal(t, 0, summary.Failing)
 }
 
 func TestTheImportWaitsWhileTheInstallHoldsItBack(t *testing.T) {
