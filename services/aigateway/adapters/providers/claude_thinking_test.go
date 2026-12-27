@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
@@ -407,6 +408,50 @@ func TestClaude5Thinking_MessagesKeepTheirEffortOnAnthropic(t *testing.T) {
 }
 
 // @scenario "A Messages request keeps its effort on the Anthropic API without streaming"
+func TestClaude5Thinking_MessagesForwardedMatchTheRawLane(t *testing.T) {
+	type call struct {
+		body []byte
+		beta string
+	}
+	var sent call
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		sent = call{body: body, beta: r.Header.Get("anthropic-beta")}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","content":[],"stop_reason":"end_turn","usage":{"input_tokens":1,"output_tokens":1}}`)
+	}))
+	defer provider.Close()
+	cred := domain.Credential{ID: "a", ProviderID: domain.ProviderAnthropic, APIKey: "k", Extra: map[string]string{"base_url": provider.URL}}
+	router := newLocalRouter(t)
+	const asked = `{"model":"m","drop_tuning_params":true,"fallbacks":["x"],"messages":[{"role":"user","content":"hi"}],` +
+		`"thinking":{"type":"adaptive"},"output_config":{"effort":"high","task_budget":{"type":"tokens","total":20000}},` +
+		`"mcp_servers":[{"type":"url","url":"https://mcp.example.com","name":"acme"}],` +
+		`"context_management":{"edits":[{"type":"compact_20260112"}]}}`
+	sendTo := func(model string) call {
+		_, err := router.Dispatch(context.Background(), &domain.Request{
+			Type: domain.RequestTypeMessages, Model: model, Body: []byte(asked),
+			Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderAnthropic, ModelID: model},
+		}, cred)
+		require.NoError(t, err, model)
+		return sent
+	}
+	raw := sendTo("claude-sonnet-5-5") // bifrost knows this one takes an effort
+	require.NotEmpty(t, raw.beta, "the raw lane names the betas the body needs")
+	for _, model := range []string{"claude-opus-5-5", "claude-haiku-5-5"} {
+		forwarded := sendTo(model)
+		assert.Equal(t, raw.beta, forwarded.beta, model)
+		want, err := sjson.SetBytes(raw.body, "model", model)
+		require.NoError(t, err)
+		assert.JSONEq(t, string(want), string(forwarded.body), model)
+		assert.Equal(t, "high", gjson.GetBytes(forwarded.body, "output_config.effort").String(), model)
+		assert.Equal(t, int64(20000), gjson.GetBytes(forwarded.body, "output_config.task_budget.total").Int(), model)
+		for _, gone := range []string{"drop_tuning_params", "fallbacks", "stream"} {
+			assert.False(t, gjson.GetBytes(forwarded.body, gone).Exists(), "%s keeps %s", model, gone)
+		}
+	}
+}
+
+// @scenario "A Messages request keeps its effort on the Anthropic API without streaming"
 func TestClaude5Thinking_MessagesForwardedKeepTheRefusalAndDefaults(t *testing.T) {
 	const refusal = `{"type":"error","error":{"type":"invalid_request_error","message":"bad"}}`
 	var sent []byte
@@ -429,6 +474,7 @@ func TestClaude5Thinking_MessagesForwardedKeepTheRefusalAndDefaults(t *testing.T
 	assert.JSONEq(t, refusal, string(resp.Body))
 	assert.Equal(t, "7", resp.Headers["Retry-After"])
 	assert.Zero(t, resp.Usage)
-	assert.Positive(t, gjson.GetBytes(sent, "max_tokens").Int(), "a body without max_tokens gets the default: %s", sent)
+	assert.Equal(t, model, gjson.GetBytes(sent, "model").String())
+	assert.Equal(t, int64(bfanthropic.AnthropicDefaultMaxTokens), gjson.GetBytes(sent, "max_tokens").Int(), "a body without max_tokens gets the default: %s", sent)
 	assert.Equal(t, "low", gjson.GetBytes(sent, "output_config.effort").String())
 }

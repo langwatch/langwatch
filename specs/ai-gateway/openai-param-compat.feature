@@ -255,7 +255,8 @@ Feature: AI Gateway — OpenAI client-param compatibility translation
       Then Anthropic receives that effort, as it does when the request streams
       And the caller gets Anthropic's own answer and its token counts
       And nothing is named on X-LangWatch-Params-Dropped
-      And Opus 4.7, Sonnet 4.6 and Opus 4.5 get the same request as before
+      And the body and beta headers are the ones the same call carries to Sonnet 5.5, with only the model changed
+      And Opus 4.7, Sonnet 4.6 and Opus 4.5 keep their effort, streamed or not
 
     @unit
     Scenario: Thinking cannot be turned off on a Claude model that always thinks

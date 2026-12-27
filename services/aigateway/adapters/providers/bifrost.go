@@ -31,7 +31,6 @@ import (
 	"github.com/bytedance/sonic"
 	bifrost "github.com/maximhq/bifrost/core"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
-	bfproviderutils "github.com/maximhq/bifrost/core/providers/utils"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -1009,7 +1008,7 @@ func (r *BifrostRouter) dispatchMessagesStream(
 	})
 }
 
-// forwardedMessages is a /v1/messages request the gateway sends as it is.
+// forwardedMessages is a /v1/messages request whose effort the gateway keeps.
 type forwardedMessages struct {
 	req      *domain.Request
 	provider bfschemas.ModelProvider
@@ -1017,30 +1016,29 @@ type forwardedMessages struct {
 	cred     domain.Credential
 }
 
-// dispatchMessagesForwarded sends a /v1/messages body to an Anthropic API as it
-// is, the way the streamed lane does, so the effort bifrost would take out
-// reaches the model. The answer is the provider's own, as on the raw lane.
+// dispatchMessagesForwarded builds the body and beta headers bifrost's raw lane
+// would send, puts back the effort it took out, and sends that itself, the way
+// the streamed lane does. The answer is the provider's own, as on the raw lane.
 func (r *BifrostRouter) dispatchMessagesForwarded(ctx context.Context, call forwardedMessages) (*domain.Response, error) {
-	req, provider, model, cred := call.req, call.provider, call.model, call.cred
-	body, err := sjson.SetBytes(stripDropTuningParams(req.Body), "model", model)
-	if err == nil {
-		body, err = sjson.DeleteBytes(body, "stream")
+	inbound := stripDropTuningParams(call.req.Body)
+	bfCtx := bfschemas.NewBifrostContext(rawForwardCtx(withCredential(ctx, call.cred)), time.Time{})
+	body, berr := bfanthropic.BuildAnthropicChatRequestBody(bfCtx, &bfschemas.BifrostChatRequest{
+		Provider: bfschemas.Anthropic, Model: call.model, RawRequestBody: inbound,
+	}, bfanthropic.AnthropicRequestBuildConfig{Provider: bfschemas.Anthropic})
+	if berr != nil {
+		return nil, errFromBifrost(ctx, berr, nil)
 	}
-	if err == nil && !gjson.GetBytes(body, "max_tokens").Exists() {
-		body, err = sjson.SetBytes(body, "max_tokens", bfproviderutils.GetMaxOutputTokensOrDefault(model, bfanthropic.AnthropicDefaultMaxTokens))
-	}
+	body, err := sjson.SetRawBytes(body, "output_config.effort", []byte(gjson.GetBytes(inbound, "output_config.effort").Raw))
 	if err != nil {
 		return nil, classifyRequestBuildError(ctx, err)
 	}
-	bfReq := &bfschemas.BifrostPassthroughRequest{
-		Model:       model,
-		Method:      http.MethodPost,
-		Path:        "/v1/messages",
-		Body:        body,
-		SafeHeaders: map[string]string{"content-type": "application/json", "accept": "application/json"},
+	headers := map[string]string{"content-type": "application/json", "accept": "application/json"}
+	if betas := bfanthropic.FilterBetaHeadersForProvider(bfanthropic.MergeBetaHeaders(bfCtx, nil), bfschemas.Anthropic); len(betas) > 0 {
+		headers[bfanthropic.AnthropicBetaHeader] = strings.Join(betas, ",")
 	}
-	bfCtx := bfschemas.NewBifrostContext(withCredential(ctx, cred), time.Time{})
-	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(cred, provider), bfReq)
+	resp, berr := r.bf.Passthrough(bfCtx, r.pinnedProvider(call.cred, call.provider), &bfschemas.BifrostPassthroughRequest{
+		Model: call.model, Method: http.MethodPost, Path: "/v1/messages", Body: body, SafeHeaders: headers,
+	})
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
