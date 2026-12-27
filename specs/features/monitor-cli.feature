@@ -238,7 +238,7 @@ Feature: Online Evaluation Monitor CLI Commands
   Scenario: Read what an online evaluation answered
     Given an online evaluation with failed results this week
     When I run "langwatch monitor results 'Request solved'"
-    Then I see its pass rate, runs, cost, versions and why results failed over the last 7 days
+    Then I see its pass rate, runs, cost, versions and most frequent errors over the last 7 days
     And the next command lists the failed results
 
   @unit
@@ -265,6 +265,19 @@ Feature: Online Evaluation Monitor CLI Commands
     Then each monitor has its result, runs and cost over the last 7 days
 
   @unit
+  Scenario: The listing's JSON says which results are hidden from the key
+    Given an API key the project hides captured content and costs from
+    When I run "langwatch monitor list --results --format json"
+    Then each row's results say that the cost and the content are hidden
+
+  @unit
+  Scenario: Stored text cannot control the terminal
+    Given a result whose label, explanation or error text holds terminal control characters
+    When I run "langwatch monitor results <id>" with or without --latest
+    Then the table shows the text with those characters replaced
+    And the JSON answer keeps the text as it was stored
+
+  @unit
   Scenario: List the batches of a batch evaluation
     When I run "langwatch monitor batches <id>"
     Then I see each period with its status and how many of its items were judged
@@ -274,6 +287,12 @@ Feature: Online Evaluation Monitor CLI Commands
     Given an online evaluation at trace level
     When I run "langwatch monitor batches <id>"
     Then I see that its level has no batches
+
+  @unit
+  Scenario: List the batches with a key that hides content
+    Given an API key the project hides captured content from
+    When I run "langwatch monitor batches <id>"
+    Then I see each batch without its error text, and that the text is hidden
 
   @unit
   Scenario: Read the topics of a topic evaluation
@@ -336,6 +355,17 @@ Feature: Online Evaluation Monitor CLI Commands
     When I run "langwatch monitor backtest <id> --dataset answers --days 7"
     Then the command fails with validation_error and names the flag to leave out
     And nothing is requested
+
+  @unit
+  Scenario: An outcome that judged none of the items is refused
+    When I run "langwatch monitor topics <id> --outcome <an id that judged none of them>"
+    Then the command is refused and names the evaluations that can be used
+
+  @unit
+  Scenario: No topics in the period suggests a longer one, once
+    Given a topic evaluation with no topics in the period
+    When I run "langwatch monitor topics <id>" for fewer than 30 days, then for 30 days or more
+    Then the first answer suggests 30 days and the second suggests reading the evaluation
 
   @unit
   Scenario: The evaluator commands' examples name models that still answer

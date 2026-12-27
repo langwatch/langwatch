@@ -46,6 +46,8 @@ export const onlineEvaluationResultsRest = defineRestRouter(EvaluationApi)
   })
   .withQuery(onlineEvaluationRestSummariesQuerySchema)
   .withPermission("evaluations:view")
+  // Each evaluation answers the stored text of its most common skip.
+  .servesContent()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationSummariesSchema)
   .withDocs({
@@ -67,13 +69,15 @@ export const onlineEvaluationResultsRest = defineRestRouter(EvaluationApi)
   .withParams(onlineEvaluationRestParamsSchema)
   .withQuery(onlineEvaluationRestResultsQuerySchema)
   .withPermission("evaluations:view")
+  // The reasons quote stored error and skip text.
+  .servesContent()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationResultsSchema)
   .withDocs({
     tags: ["Monitors"],
     summary: "Read an online evaluation's results",
     description:
-      "Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator version, the score spread and the most frequent reasons results failed or were skipped. Times are epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.",
+      "Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator version, the score spread and the most frequent error and skip texts. Times are epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.",
     responses: notFound,
   })
   .handle(({ app, input: { monitorId, timeZone, ...query }, scope }, credential) =>
@@ -92,6 +96,8 @@ export const onlineEvaluationResultsRest = defineRestRouter(EvaluationApi)
   .withParams(onlineEvaluationRestParamsSchema)
   .withQuery(onlineEvaluationRestLatestQuerySchema)
   .withPermission("evaluations:view")
+  // Each result answers the judge's explanation or its error text.
+  .servesContent()
   .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationLatestResultsSchema)
   .withDocs({
@@ -123,16 +129,19 @@ export const onlineEvaluationResultsRest = defineRestRouter(EvaluationApi)
   .withParams(onlineEvaluationRestParamsSchema)
   .withQuery(onlineEvaluationRestBatchesQuerySchema)
   .withPermission("evaluations:view")
+  // A failed batch answers its stored error text.
+  .servesContent()
+  .withMiddlewareContext(onlineEvaluationReaderCredential)
   .withOutput(onlineEvaluationBatchesSchema)
   .withDocs({
     tags: ["Monitors"],
     summary: "List a batch evaluation's batches",
     description:
-      "List the batches of an online evaluation at batch level, newest first: the period each one read, its status, and how many items it matched, sent, judged, skipped and failed. Times are epoch milliseconds.",
+      "List the batches of an online evaluation at batch level, newest first: the period each one read, its status, and how many items it matched, sent, judged, skipped and failed. Times are epoch milliseconds. Error text is left out, and `contentHidden` is true, for a key the project's captured content is hidden from.",
     responses: notFound,
   })
-  .handle(({ app, input: { monitorId, limit }, scope }) =>
-    app.listOnlineEvaluationBatches({ projectId: scope.id, monitorId, limit }),
+  .handle(({ app, input: { monitorId, limit }, scope }, credential) =>
+    app.listOnlineEvaluationBatches({ projectId: scope.id, monitorId, limit }, { credential }),
   )
 
   .get("/:monitorId/topics", "getApiMonitorsByMonitorIdTopics")
@@ -144,6 +153,8 @@ export const onlineEvaluationResultsRest = defineRestRouter(EvaluationApi)
   .withParams(onlineEvaluationRestParamsSchema)
   .withQuery(onlineEvaluationRestTopicsQuerySchema)
   .withPermission("evaluations:view")
+  // Topic names are written from what users said.
+  .servesContent()
   .withOutput(onlineEvaluationTopicsSchema)
   .withDocs({
     tags: ["Monitors"],

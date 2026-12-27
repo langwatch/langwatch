@@ -220,6 +220,7 @@ export interface MonitorBatch {
 export interface MonitorBatches {
   monitorId: string;
   batches: MonitorBatch[];
+  contentHidden?: true;
 }
 
 export interface MonitorTopics {
@@ -439,28 +440,37 @@ export class MonitorsApiService {
   }
 
   /** One online evaluation over the last days, seven unless named. */
-  async getResults(id: string, params: { days?: number } = {}): Promise<MonitorResults> {
+  async getResults({ id, ...params }: { id: string; days?: number }): Promise<MonitorResults> {
     return this.request<MonitorResults>(monitorPath({ id, read: "results", params }));
   }
 
   /** One online evaluation's newest results; `failed` keeps those that failed or errored. */
-  async getLatestResults(
-    id: string,
-    params: { days?: number; limit?: number; failed?: boolean } = {},
-  ): Promise<MonitorLatestResults> {
+  async getLatestResults({
+    id,
+    ...params
+  }: {
+    id: string;
+    days?: number;
+    limit?: number;
+    failed?: boolean;
+  }): Promise<MonitorLatestResults> {
     return this.request<MonitorLatestResults>(monitorPath({ id, read: "results/latest", params }));
   }
 
   /** The periods a batch evaluation read, newest first. */
-  async getBatches(id: string, params: { limit?: number } = {}): Promise<MonitorBatches> {
+  async getBatches({ id, ...params }: { id: string; limit?: number }): Promise<MonitorBatches> {
     return this.request<MonitorBatches>(monitorPath({ id, read: "batches", params }));
   }
 
   /** The topics a topic evaluation put its items in, largest first. */
-  async getTopics(
-    id: string,
-    params: { days?: number; outcomeMonitorId?: string } = {},
-  ): Promise<MonitorTopics> {
+  async getTopics({
+    id,
+    ...params
+  }: {
+    id: string;
+    days?: number;
+    outcomeMonitorId?: string;
+  }): Promise<MonitorTopics> {
     return this.request<MonitorTopics>(monitorPath({ id, read: "topics", params }));
   }
 

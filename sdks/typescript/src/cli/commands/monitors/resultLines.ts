@@ -6,6 +6,8 @@ import type {
   MonitorResultsSummary,
 } from "@/client-sdk/services/monitors";
 
+import { sanitizeTerminalText } from "../../utils/formatting";
+
 const percent = (share: number): string => `${Math.round(share * 100)}%`;
 
 const LABELS_SHOWN = 3;
@@ -24,7 +26,7 @@ export const resultLabel = ({
   if (metric === "label") {
     return totals.labels
       .slice(0, LABELS_SHOWN)
-      .map(({ label, share }) => `${label} ${percent(share)}`)
+      .map(({ label, share }) => `${sanitizeTerminalText(label)} ${percent(share)}`)
       .join(", ");
   }
   return "no result yet";
@@ -50,7 +52,7 @@ export const hiddenContentLines = (answer: { contentHidden?: true }): string[] =
       ]
     : [];
 
-/** One evaluation over a window: totals, versions, and why results failed or were skipped. */
+/** One evaluation over a window: totals, versions, and the most frequent errors and skips. */
 export const resultsLines = (results: MonitorResults): string[] => {
   const { totals, versions, failureReasons = [], lateTraces = 0 } = results;
   const line = (label: string, value: string) => `  ${chalk.gray(label.padEnd(9))} ${value}`;
@@ -68,7 +70,10 @@ export const resultsLines = (results: MonitorResults): string[] => {
         )
       : []),
     ...failureReasons.map(({ status, message, count }) =>
-      line(status === "error" ? "Error:" : "Skipped:", `${count}x ${message}`),
+      line(
+        status === "error" ? "Error:" : "Skipped:",
+        `${count}x ${sanitizeTerminalText(message)}`,
+      ),
     ),
     ...hiddenContentLines(results),
   ];
@@ -84,7 +89,9 @@ export const verdictLabel = ({
   if (status !== "processed") return status;
   const verdict = passed === null ? [] : [passed ? "pass" : "fail"];
   const scored = score === null ? [] : [String(Number(score.toFixed(2)))];
-  return [...verdict, ...scored, ...(label ? [label] : [])].join(" ") || "judged";
+  return (
+    [...verdict, ...scored, ...(label ? [sanitizeTerminalText(label)] : [])].join(" ") || "judged"
+  );
 };
 
 /** Epoch milliseconds as a UTC minute. */

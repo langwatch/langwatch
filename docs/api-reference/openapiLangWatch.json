@@ -59042,12 +59042,14 @@
                         "start": {
                           "type": "integer",
                           "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
+                          "maximum": 9007199254740991,
+                          "format": "int64"
                         },
                         "end": {
                           "type": "integer",
                           "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
+                          "maximum": 9007199254740991,
+                          "format": "int64"
                         },
                         "timeZone": {
                           "type": "string",
@@ -59298,7 +59300,8 @@
                                 "start": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
+                                  "maximum": 9007199254740991,
+                                  "format": "int64"
                                 }
                               },
                               "required": [
@@ -59350,7 +59353,8 @@
                               {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
+                                "maximum": 9007199254740991,
+                                "format": "int64"
                               },
                               {
                                 "type": "null"
@@ -59362,7 +59366,8 @@
                               {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
+                                "maximum": 9007199254740991,
+                                "format": "int64"
                               },
                               {
                                 "type": "null"
@@ -59472,12 +59477,14 @@
                         "start": {
                           "type": "integer",
                           "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
+                          "maximum": 9007199254740991,
+                          "format": "int64"
                         },
                         "end": {
                           "type": "integer",
                           "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
+                          "maximum": 9007199254740991,
+                          "format": "int64"
                         },
                         "timeZone": {
                           "type": "string",
@@ -59729,7 +59736,8 @@
                           "start": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           }
                         },
                         "required": [
@@ -59769,12 +59777,14 @@
                           "firstRunAt": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           },
                           "lastRunAt": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           },
                           "totals": {
                             "type": "object",
@@ -59989,7 +59999,8 @@
                                 "start": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
-                                  "maximum": 9007199254740991
+                                  "maximum": 9007199254740991,
+                                  "format": "int64"
                                 }
                               },
                               "required": [
@@ -60152,7 +60163,7 @@
             }
           }
         },
-        "description": "Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator version, the score spread and the most frequent reasons results failed or were skipped. Times are epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.",
+        "description": "Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator version, the score spread and the most frequent error and skip texts. Times are epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.",
         "summary": "Read an online evaluation's results",
         "tags": [
           "Monitors"
@@ -60196,9 +60207,10 @@
             "in": "query",
             "name": "start",
             "schema": {
+              "format": "int64",
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 10413791999999
             },
             "description": "The window's start, inclusive, in epoch milliseconds. Needs end."
           },
@@ -60206,9 +60218,10 @@
             "in": "query",
             "name": "end",
             "schema": {
+              "format": "int64",
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 10413791999999
             },
             "description": "The window's end, exclusive, in epoch milliseconds. Needs start."
           },
@@ -60268,7 +60281,8 @@
                           "occurredAt": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           },
                           "status": {
                             "type": "string",
@@ -60402,9 +60416,10 @@
             "in": "query",
             "name": "start",
             "schema": {
+              "format": "int64",
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 10413791999999
             },
             "description": "The window's start, inclusive, in epoch milliseconds. Needs end."
           },
@@ -60412,9 +60427,10 @@
             "in": "query",
             "name": "end",
             "schema": {
+              "format": "int64",
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 10413791999999
             },
             "description": "The window's end, exclusive, in epoch milliseconds. Needs start."
           },
@@ -60466,12 +60482,14 @@
                           "periodStart": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           },
                           "periodEnd": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           },
                           "status": {
                             "type": "string",
@@ -60522,14 +60540,16 @@
                           "startedAt": {
                             "type": "integer",
                             "minimum": -9007199254740991,
-                            "maximum": 9007199254740991
+                            "maximum": 9007199254740991,
+                            "format": "int64"
                           },
                           "finishedAt": {
                             "anyOf": [
                               {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
-                                "maximum": 9007199254740991
+                                "maximum": 9007199254740991,
+                                "format": "int64"
                               },
                               {
                                 "type": "null"
@@ -60556,6 +60576,10 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "contentHidden": {
+                      "type": "boolean",
+                      "const": true
                     }
                   },
                   "required": [
@@ -60590,7 +60614,7 @@
             }
           }
         },
-        "description": "List the batches of an online evaluation at batch level, newest first: the period each one read, its status, and how many items it matched, sent, judged, skipped and failed. Times are epoch milliseconds.",
+        "description": "List the batches of an online evaluation at batch level, newest first: the period each one read, its status, and how many items it matched, sent, judged, skipped and failed. Times are epoch milliseconds. Error text is left out, and `contentHidden` is true, for a key the project's captured content is hidden from.",
         "summary": "List a batch evaluation's batches",
         "tags": [
           "Monitors"
@@ -60850,9 +60874,10 @@
             "in": "query",
             "name": "start",
             "schema": {
+              "format": "int64",
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 10413791999999
             },
             "description": "The window's start, inclusive, in epoch milliseconds. Needs end."
           },
@@ -60860,9 +60885,10 @@
             "in": "query",
             "name": "end",
             "schema": {
+              "format": "int64",
               "type": "integer",
               "minimum": 0,
-              "maximum": 9007199254740991
+              "maximum": 10413791999999
             },
             "description": "The window's end, exclusive, in epoch milliseconds. Needs start."
           },
@@ -60873,7 +60899,7 @@
               "type": "string",
               "minLength": 1
             },
-            "description": "The evaluation whose pass counts as resolved. Default: the one that judged most of the same items."
+            "description": "The evaluation whose pass counts as resolved. Default: the one that judged most of the same items, also when the one sent judged none of them; `outcome` names the one read."
           }
         ]
       }

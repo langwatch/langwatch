@@ -629,16 +629,53 @@ describe("platform_get_monitor_results", () => {
     });
     answers["GET /api/v1/monitors/monitor_1/topics"] = () => ({
       totalItems: 20,
-      topics: [{ name: "Refunds", items: 15, share: 0.75, resolved: { share: 0.4, judged: 10 } }],
+      topics: [
+        {
+          name: "Refunds",
+          items: 15,
+          share: 0.75,
+          resolved: { share: 0.4, passed: 4, judged: 10 },
+        },
+      ],
       outcome: { monitorId: "monitor_2", name: "Solved" },
+      outcomes: [{ monitorId: "monitor_2", name: "Solved" }],
     });
 
     const batches = await results({ view: "batches" });
     const topics = await results({ view: "topics", outcomeMonitorId: "monitor_2" });
 
     expect(batches.text).toContain("40 matched, 38 of 40 judged, 1 skipped, 1 failed");
-    expect(topics.text).toContain("Refunds: 15 items, 75%, 40% of 10 resolved");
+    expect(topics.text).toContain("Refunds: 15 items, 75%, 40% resolved (4 of 10)");
     expect(topics.text).toContain("Solved (id: monitor_2)");
+  });
+
+  /** @scenario Agent reads topics by an outcome that judged none of the items */
+  it("refuses it and names the ids that can be sent", async () => {
+    answers["GET /api/v1/monitors/monitor_1/topics"] = () => ({
+      totalItems: 1,
+      topics: [{ name: "Refunds", items: 1, share: 1, resolved: null }],
+      outcome: { monitorId: "monitor_2", name: "Solved" },
+      outcomes: [{ monitorId: "monitor_2", name: "Solved" }],
+    });
+
+    const { text, isError } = await results({ view: "topics", outcomeMonitorId: "Solvd" });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("Send one of these ids: monitor_2 (Solved)");
+  });
+
+  /** @scenario Agent reads the batches with a key that hides content */
+  it("says a failed batch's error text is hidden", async () => {
+    const counts = { matched: 4, sent: 1, judged: 0, capped: 0, skipped: 0, failed: 0 };
+    const period = { periodStart: 1_766_100_000_000, periodEnd: 1_766_186_400_000 };
+    answers["GET /api/v1/monitors/monitor_1/batches"] = () => ({
+      batches: [{ ...period, ...counts, status: "failed", error: null }],
+      contentHidden: true,
+    });
+
+    const { text } = await results({ view: "batches" });
+
+    expect(text).toContain("hides captured content from this API key");
   });
 
   /** @scenario Agent reads results with a parameter the view does not take */

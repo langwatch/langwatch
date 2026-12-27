@@ -150,10 +150,12 @@ function listLatestResults({
   monitorId,
   editorOn = true,
   failedOnly,
+  limit = 10,
 }: {
   monitorId: string;
   editorOn?: boolean;
   failedOnly?: boolean;
+  limit?: number;
 }) {
   const client = queryClient();
   const monitors = [MANY, REVISED, MIXED].map((id) =>
@@ -194,7 +196,7 @@ function listLatestResults({
       monitorId,
       start: nowMs - 2 * DAY_MS,
       end: nowMs + 60_000,
-      limit: 10,
+      limit,
       failedOnly,
     },
     { id: "user_1" },
@@ -258,6 +260,20 @@ describe.skipIf(!clickHouseUrl)("online evaluation latest results on ClickHouse"
 
     expect(all.results).toHaveLength(4);
     expect(failed.results.map((result) => result.traceId)).toEqual(["trace-failed", "trace-error"]);
+  });
+
+  /** @scenario "The latest results can list only those that failed" */
+  it("filters before the limit, so newer passes never hide an older failure", async () => {
+    const { results } = await listLatestResults({ monitorId: MIXED, failedOnly: true, limit: 1 });
+
+    expect(results.map((result) => result.traceId)).toEqual(["trace-failed"]);
+  });
+
+  /** @scenario "The latest results can list only those that failed" */
+  it("leaves out a result that ended with an error and passed when it was judged again", async () => {
+    const { results } = await listLatestResults({ monitorId: REVISED, failedOnly: true });
+
+    expect(results).toEqual([]);
   });
 
   /** @scenario "The latest results are refused while the editor is off" */

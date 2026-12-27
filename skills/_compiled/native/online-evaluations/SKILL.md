@@ -175,7 +175,9 @@ For an online evaluation:
    langwatch monitor results <monitorId> --latest --format json
    ```
 
-   No result yet means it is still waiting, or the query matches nothing: say which.
+   An empty list does not say why. The trace may still be waiting, sampling may have left it out, or the query may not match it. Read `sample` with `langwatch monitor get <monitorId>` and run `langwatch monitor check-query` before you name a cause.
+
+   The project needs the new online evaluations editor. Without it the command answers 403: confirm that a real result appears in Online Evaluations analytics instead.
 
 For a guardrail:
 
@@ -192,7 +194,7 @@ langwatch monitor results <monitorId> --days 7 --format json
 langwatch monitor results <monitorId> --failed --format json
 ```
 
-`results` has the pass rate or score, the runs, the cost, each evaluator version and `failureReasons`. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
+`results` has the pass rate or score, the runs, the cost, each evaluator version, and `failureReasons`: the most frequent errors and skips. `--failed` lists the results that failed, each with its `traceId`. Open a few with `langwatch trace get <traceId>` before you say why they failed. Use `langwatch monitor batches <monitorId>` at batch level and `langwatch monitor topics <monitorId>` for topic clustering.
 
 `contentHidden` or `costHidden` in the answer means this API key may not see the text or the cost. Tell the user, and do not report a hidden cost as zero.
 

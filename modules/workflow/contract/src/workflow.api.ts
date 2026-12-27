@@ -52,6 +52,8 @@ export type WorkflowCaller = Readonly<{ id: string }>;
 /** How a synchronous run is held: an aborted `signal` stops the engine call. */
 export type WorkflowRunOptions = Readonly<{
   signal?: AbortSignal;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  timeoutMs?: number | undefined;
   /** False where the caller retries a pending run key itself, so the waits never stack. */
   waitForPendingGrant?: boolean;
   /** The online evaluation the run is for, which its spend rows name (ADR-275). */

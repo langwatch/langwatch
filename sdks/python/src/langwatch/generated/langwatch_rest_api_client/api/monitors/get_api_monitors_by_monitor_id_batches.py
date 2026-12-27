@@ -76,7 +76,8 @@ def sync_detailed(
 
      List the batches of an online evaluation at batch level, newest first: the period each one read, its
     status, and how many items it matched, sent, judged, skipped and failed. Times are epoch
-    milliseconds.
+    milliseconds. Error text is left out, and `contentHidden` is true, for a key the project's captured
+    content is hidden from.
 
     Args:
         monitor_id (str):
@@ -112,7 +113,8 @@ def sync(
 
      List the batches of an online evaluation at batch level, newest first: the period each one read, its
     status, and how many items it matched, sent, judged, skipped and failed. Times are epoch
-    milliseconds.
+    milliseconds. Error text is left out, and `contentHidden` is true, for a key the project's captured
+    content is hidden from.
 
     Args:
         monitor_id (str):
@@ -143,7 +145,8 @@ async def asyncio_detailed(
 
      List the batches of an online evaluation at batch level, newest first: the period each one read, its
     status, and how many items it matched, sent, judged, skipped and failed. Times are epoch
-    milliseconds.
+    milliseconds. Error text is left out, and `contentHidden` is true, for a key the project's captured
+    content is hidden from.
 
     Args:
         monitor_id (str):
@@ -177,7 +180,8 @@ async def asyncio(
 
      List the batches of an online evaluation at batch level, newest first: the period each one read, its
     status, and how many items it matched, sent, judged, skipped and failed. Times are epoch
-    milliseconds.
+    milliseconds. Error text is left out, and `contentHidden` is true, for a key the project's captured
+    content is hidden from.
 
     Args:
         monitor_id (str):

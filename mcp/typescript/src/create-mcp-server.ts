@@ -2364,7 +2364,7 @@ function registerMonitorTools(server: McpServer): void {
 
   server.tool(
     "platform_get_monitor_results",
-    "Read what an online evaluation answered. View overview: pass rate or score, runs, cost, versions and why results failed. View latest: the newest results, each with its trace; failed true keeps only those that failed or errored. View batches: the periods a batch-level one read. View topics: the topics a topic clustering one found.",
+    "Read what an online evaluation answered. View overview: pass rate or score, runs, cost, versions, and the most frequent errors and skips. View latest: the newest results, each with its trace; failed true keeps only those that failed or errored. View batches: the periods a batch-level one read. View topics: the topics a topic clustering one found.",
     {
       id: z.string().describe("The monitor ID, from platform_list_monitors"),
       view: z
@@ -2392,7 +2392,9 @@ function registerMonitorTools(server: McpServer): void {
       outcomeMonitorId: z
         .string()
         .optional()
-        .describe("Only for topics: the monitor whose pass counts as resolved"),
+        .describe(
+          "Only for topics: the monitor whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
+        ),
     },
     withToolLogging("platform_get_monitor_results", async (params) => {
       requireApiKey();

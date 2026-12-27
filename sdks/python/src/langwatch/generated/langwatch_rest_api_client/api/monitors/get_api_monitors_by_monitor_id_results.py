@@ -87,10 +87,9 @@ def sync_detailed(
     """Read an online evaluation's results
 
      Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator
-    version, the score spread and the most frequent reasons results failed or were skipped. Times are
-    epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a
-    key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without
-    cost:view.
+    version, the score spread and the most frequent error and skip texts. Times are epoch milliseconds.
+    Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's
+    captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.
 
     Args:
         monitor_id (str):
@@ -134,10 +133,9 @@ def sync(
     """Read an online evaluation's results
 
      Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator
-    version, the score spread and the most frequent reasons results failed or were skipped. Times are
-    epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a
-    key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without
-    cost:view.
+    version, the score spread and the most frequent error and skip texts. Times are epoch milliseconds.
+    Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's
+    captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.
 
     Args:
         monitor_id (str):
@@ -176,10 +174,9 @@ async def asyncio_detailed(
     """Read an online evaluation's results
 
      Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator
-    version, the score spread and the most frequent reasons results failed or were skipped. Times are
-    epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a
-    key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without
-    cost:view.
+    version, the score spread and the most frequent error and skip texts. Times are epoch milliseconds.
+    Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's
+    captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.
 
     Args:
         monitor_id (str):
@@ -221,10 +218,9 @@ async def asyncio(
     """Read an online evaluation's results
 
      Read one online evaluation over a window: totals, the chart by hour, day or week, each evaluator
-    version, the score spread and the most frequent reasons results failed or were skipped. Times are
-    epoch milliseconds. Details, error text and reasons are left out, and `contentHidden` is true, for a
-    key the project's captured content is hidden from. Costs are null, and `costHidden` is true, without
-    cost:view.
+    version, the score spread and the most frequent error and skip texts. Times are epoch milliseconds.
+    Details, error text and reasons are left out, and `contentHidden` is true, for a key the project's
+    captured content is hidden from. Costs are null, and `costHidden` is true, without cost:view.
 
     Args:
         monitor_id (str):

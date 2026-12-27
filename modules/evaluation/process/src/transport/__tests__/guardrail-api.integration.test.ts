@@ -14,7 +14,12 @@ import type {
   RunEvaluatorInput,
   SavedEvaluatorResolution,
 } from "@langwatch/evaluation-contract";
-import { EvaluatorNotFoundError, type SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  CODE_ENGINE_ERROR_TYPES,
+  EvaluatorNotFoundError,
+  type SingleEvaluationResult,
+  WORKFLOW_ERROR_TYPE,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization, restTestProjectDoor } from "@langwatch/test-harness/trpc-members";
@@ -120,6 +125,8 @@ function door({
 const JUDGE_PATH = "/api/guardrails/evaluators/refund-policy/evaluate";
 const CODE_PATH = "/api/guardrails/evaluators/refund-within-policy/evaluate";
 const ORDER = { status: "delivered 40 days ago" };
+/** What a workflow evaluator answers when the code of one of its nodes got no free slot. */
+const WORKFLOW_BUSY = { error_type: WORKFLOW_ERROR_TYPE, reason: "evaluator_busy" };
 
 describe("given the variables of a guardrail call", () => {
   /** @scenario "The variables are the keys of the body" */
@@ -571,11 +578,77 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(body).toMatchObject({ status: "error", passed: true });
     expect(body).not.toHaveProperty("code");
   });
+
+  /** @scenario "A code or workflow evaluator guardrail that got no free slot does not pass" */
+  it.each([
+    { kind: "code", isOn: true, busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
+    { kind: "code", isOn: false, busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
+    { kind: "workflow", isOn: true, busy: WORKFLOW_BUSY },
+    { kind: "workflow", isOn: false, busy: WORKFLOW_BUSY },
+  ])("does not pass a busy $kind evaluator with the flag on: $isOn", async ({ isOn, busy }) => {
+    const { post } = door({
+      isOn,
+      resolveSavedEvaluator: async () => CODE,
+      runEvaluator: async () => ({
+        status: "error",
+        ...busy,
+        details: "no turn came free",
+        traceback: [],
+      }),
+    });
+
+    const { status, body } = await post(CODE_PATH, { data: { reply: "Done", order: ORDER } });
+
+    expect(status).toBe(200);
+    expect(body).toMatchObject({
+      status: "error",
+      passed: false,
+      hint: "Too many code evaluators are running at once. Try again in a moment.",
+    });
+  });
+});
+
+describe("given a guardrail whose flag read took part of a millisecond", () => {
+  /** @scenario "A guardrail names its own time limit to the engine" */
+  it("hands the evaluator a time a real timer takes", async () => {
+    const { post, runEvaluator } = door({
+      guardrailCallsFailClosed: async () => {
+        const startedAt = performance.now();
+        while (performance.now() - startedAt < 0.3);
+        return true;
+      },
+      resolveSavedEvaluator: async () => CODE,
+      runEvaluator: async ({ answerWithinMs }) => {
+        AbortSignal.timeout(answerWithinMs ?? 0);
+        return PASSED;
+      },
+    });
+
+    const { body } = await post(CODE_PATH, { reply: "Done", order: ORDER });
+
+    expect(body).toMatchObject({ status: "processed", passed: true });
+    expect(runEvaluator.mock.calls[0]?.[0].answerWithinMs).toSatisfy(Number.isInteger);
+  });
 });
 
 describe("given a guardrail that must answer in time", () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
+
+  /** @scenario "A guardrail names its own time limit to the engine" */
+  it("tells the evaluator what is left of the 28 seconds", async () => {
+    const { post, runEvaluator } = door({
+      guardrailCallsFailClosed: () =>
+        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_500)),
+      resolveSavedEvaluator: async () => CODE,
+    });
+    const answered = post(CODE_PATH, { reply: "Done", order: ORDER });
+
+    await vi.advanceTimersByTimeAsync(1_500);
+    await answered;
+
+    expect(runEvaluator.mock.calls[0]?.[0].answerWithinMs).toBe(26_500);
+  });
 
   /** @scenario "A guardrail answers by its deadline" */
   it("answers and records a timeout at 28 seconds, running the evaluator once", async () => {

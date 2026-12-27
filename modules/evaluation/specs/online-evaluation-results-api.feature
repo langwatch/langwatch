@@ -57,7 +57,7 @@ Feature: Online evaluation results over the API
 
     @integration
     Scenario: A window that cannot be read is refused with what to change
-      When a key asks for 500 days, for days together with a start, or for an end before the start
+      When a key asks for 500 days, for days together with a start, for an end before the start or for a time after 2299
       Then the request is refused with 422 and the reason names what to change
 
     @integration
@@ -71,10 +71,15 @@ Feature: Online evaluation results over the API
       When a key reads the results
       Then the request is refused with 403 and says results are not enabled
 
+    @unit
+    Scenario: Times keep their size in a generated client
+      When the results routes are published in the OpenAPI document
+      Then every time in epoch milliseconds is a 64-bit integer
+
   Rule: A key reads what it may see, and is told what is hidden
 
     Details, error text, failure reasons and skip reasons quote what was judged, so
-    they follow the rule the page uses for them. A project key reads captured
+    they follow the rule the page uses for them. A failed batch's error follows it too. A project key reads captured
     content as the project's privacy rules let that key, an access token as its
     person. Counts, verdicts, scores, labels and topic names stay, as on the page.
 
@@ -86,6 +91,22 @@ Feature: Online evaluation results over the API
       Then the failed result is counted and its verdict is listed
       And no failure reason or error text is answered
       And both answers say the content is hidden
+
+    @integration
+    Scenario: A key that may not read captured content reads a failed batch without its error
+      Given a batch evaluation whose last window failed with an error
+      And a key the project's captured content is hidden from
+      When it reads GET /api/v1/monitors/:id/batches
+      Then the window is answered with its status and counts, without the error text
+      And the answer says the content is hidden
+
+    @integration
+    Scenario: The summary of every evaluation says what the key may not see
+      Given an evaluation that skipped everything it ran
+      And a key without cost:view that the project's captured content is hidden from
+      When it reads GET /api/v1/monitors/results/summary
+      Then the skipped run is counted, without its cost and without the skip reason
+      And the answer says that the cost and the content are hidden
 
     @integration
     Scenario: A key without cost:view reads no cost and is told so

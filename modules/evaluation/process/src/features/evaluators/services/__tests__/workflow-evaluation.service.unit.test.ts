@@ -178,6 +178,42 @@ describe("WorkflowEvaluationService.run", () => {
     });
   });
 
+  describe("given the code of a node got no turn in the sandbox", () => {
+    /** @scenario "A workflow evaluator whose code got no turn is busy like a code evaluator" */
+    it("reads as busy, with what to do", async () => {
+      const error = { type: "code_runner_busy", message: "too many code blocks are running" };
+      const workflows = stubWorkflows(() => Promise.resolve({ status: "error", error } as never));
+
+      const { result } = await WorkflowEvaluationService.create(workflows).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+      });
+
+      expect(result).toMatchObject({
+        status: "error",
+        reason: "evaluator_busy",
+        details: evaluatorFailureHintOf("evaluator_busy"),
+      });
+    });
+  });
+
+  describe("given the caller waits a set time for the answer", () => {
+    /** @scenario "A guardrail names its own time limit to the engine" */
+    it("names that time to the workflow module", async () => {
+      const run = vi.fn().mockResolvedValue({ result: { status: "processed" }, status: "success" });
+
+      await WorkflowEvaluationService.create(stubWorkflows(run)).run({
+        workflowId: "workflow-1",
+        projectId: "project-1",
+        inputs: {},
+        answerWithinMs: 12_000,
+      });
+
+      expect(run).toHaveBeenCalledWith(expect.anything(), { timeoutMs: 12_000 });
+    });
+  });
+
   describe("given the engine never finished the run", () => {
     /** @scenario "A run the engine never finished is not filed as the customer's own error" */
     it.each([

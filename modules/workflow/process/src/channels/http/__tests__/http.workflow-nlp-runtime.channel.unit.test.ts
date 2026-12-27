@@ -54,3 +54,51 @@ describe("formatTraceparent", () => {
     ).toThrow(/invalid traceId/);
   });
 });
+
+describe("a call that names no time of its own", () => {
+  const call = {
+    projectId: "project_1",
+    body: { type: "is_alive", payload: {} },
+    origin: "workflow",
+  } as const;
+
+  /** @scenario "A workflow run names how long its engine call can take" */
+  it("names the 300 seconds a call to the shared service can take", async () => {
+    const sent: Headers[] = [];
+    const runtime = HttpWorkflowNlpRuntimeAdapter.create({
+      serviceUrl: "http://nlpgo.test",
+      fetch: async (_url, init) => {
+        sent.push(new Headers(init?.headers));
+        return new Response("{}");
+      },
+    });
+
+    await runtime.dispatch(call);
+    await runtime.dispatch({ ...call, timeoutMs: 12_000 });
+
+    expect(sent.map((headers) => headers.get("X-LangWatch-Timeout-Ms"))).toEqual([
+      "300000",
+      "12000",
+    ]);
+  });
+
+  /** @scenario "A workflow run names how long its engine call can take" */
+  it("names the 900 seconds a project's own function can take", async () => {
+    const payloads: string[] = [];
+    const runtime = HttpWorkflowNlpRuntimeAdapter.onProjectFunctions({
+      functions: { arnFor: async () => "arn:aws:lambda:eu-central-1:1:function:nlpgo" },
+      lambda: {
+        invoke: async ({ payload }) => {
+          payloads.push(payload);
+          return { statusCode: 200, payload: "{}" };
+        },
+      },
+    });
+
+    await runtime.dispatch(call);
+
+    expect(JSON.parse(payloads[0] ?? "").headers).toMatchObject({
+      "X-LangWatch-Timeout-Ms": "900000",
+    });
+  });
+});

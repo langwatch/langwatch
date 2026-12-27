@@ -13,6 +13,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
+import { wholeTimerMs } from "@langwatch/time";
 import {
   type WorkflowApi,
   type Code,
@@ -230,6 +231,9 @@ export class EvaluatorCodeService {
       causalityDepth: input.parentCausalityDepth ?? 0,
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.answerWithinMs === undefined
+        ? {}
+        : { timeoutMs: wholeTimerMs(input.answerWithinMs) }),
     });
   }
 

@@ -5041,7 +5041,7 @@ function registerMonitorResultCommands(monitorCmd: Command): void {
     monitorCmd
       .command("results <idOrSlugOrName>")
       .description(
-        "Show what an online evaluation answered: pass rate or score, runs, cost, versions and why results failed. --failed lists the traces that failed",
+        "Show what an online evaluation answered: pass rate or score, runs, cost, versions, and the most frequent errors and skips. --failed lists the results that failed, each with its trace and the judge's explanation",
       )
       .option("--days <days>", "The last days to read, 1 to 400 (default: 7)")
       .option("--latest", "List the newest results instead, each with its trace")
@@ -5076,7 +5076,7 @@ function registerMonitorResultCommands(monitorCmd: Command): void {
       .option("--days <days>", "The last days to read, 1 to 400 (default: 7)")
       .option(
         "--outcome <monitorId>",
-        "The online evaluation whose pass counts as resolved (default: the one that judged most of the same items)",
+        "The online evaluation whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
       )
       .option("-f, --format <format>", "Output format: table (default) or json", "table"),
     async (reference: string, options: { days?: string; outcome?: string }) => {

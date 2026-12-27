@@ -154,24 +154,37 @@ function batchLine(batch: MonitorBatch): string {
 }
 
 async function batches({ id, limit }: GetMonitorResultsParams): Promise<string[]> {
-  const { batches: periods } = await getMonitorBatches({ id, limit });
+  const { batches: periods, contentHidden } = await getMonitorBatches({ id, limit });
   if (periods.length === 0) {
     return [
       `${id} has no batches: it has not run yet, or it is not at batch level.`,
       `Next: platform_get_monitor with id "${id}", to read its level and schedule`,
     ];
   }
-  return [`Batches of ${id}, newest first:`, ...periods.map(batchLine)];
+  return [
+    `Batches of ${id}, newest first:`,
+    ...periods.map(batchLine),
+    ...(contentHidden ? [HIDDEN_CONTENT] : []),
+  ];
 }
 
 async function topics(params: GetMonitorResultsParams): Promise<string[]> {
   const { id, days = DEFAULT_DAYS, outcomeMonitorId } = params;
   const answer = await getMonitorTopics({ id, days, outcomeMonitorId });
   if (answer.topics.length === 0) return [`No topics of ${id} over ${overLast(days)}.`];
+  if (outcomeMonitorId !== undefined && answer.outcome?.monitorId !== outcomeMonitorId) {
+    // The server falls back to another evaluation, whose share would read as this one's.
+    const usable = answer.outcomes.map(({ monitorId, name }) => `${monitorId} (${name})`);
+    throw new Error(
+      `outcomeMonitorId "${outcomeMonitorId}" judged none of these items. ${usable.length > 0 ? `Send one of these ids: ${usable.join(", ")}` : "Leave it out: no other online evaluation judged them"}.`,
+    );
+  }
   return [
     `Topics of ${id} over ${overLast(days)}, ${answer.totalItems} items:`,
     ...answer.topics.map(({ name, items, share, resolved }) => {
-      const passed = resolved ? `, ${percent(resolved.share)} of ${resolved.judged} resolved` : "";
+      const passed = resolved
+        ? `, ${percent(resolved.share)} resolved (${resolved.passed} of ${resolved.judged})`
+        : "";
       return `- ${name}: ${items} items, ${percent(share)}${passed}`;
     }),
     ...(answer.outcome
