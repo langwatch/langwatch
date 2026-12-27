@@ -60,6 +60,34 @@ const STAFF_REPORT_CLICKHOUSE_SETTINGS = {
 /** The whole staff read, dropped-connection retries included, ends inside Cloudflare's 120 s. */
 const STAFF_REPORT_ABORT_MS = 90_000;
 
+/**
+ * An unreadable column list names the late columns; each one the target refuses reads its
+ * default on the next attempt, the others stay.
+ */
+async function readWithoutMissing<T>({
+  columns,
+  late,
+  read,
+  missing = new Set(),
+}: {
+  columns: Readonly<Record<string, string>>;
+  late: string;
+  read: (late: string) => Promise<T>;
+  missing?: ReadonlySet<string>;
+}): Promise<T> {
+  try {
+    return await read(late);
+  } catch (error) {
+    const refused = Object.keys(columns).find(
+      (column) => !missing.has(column) && ClickHouseColumns.isMissing({ error, column }),
+    );
+    if (refused === undefined) throw error;
+    const without = new Set([...missing, refused]);
+    const next = ClickHouseColumns.named({ columns, has: (name) => !without.has(name) });
+    return readWithoutMissing({ columns, late: next, read, missing: without });
+  }
+}
+
 function validateTimeZone(value: string): string {
   try {
     Intl.DateTimeFormat(undefined, { timeZone: value });
@@ -181,7 +209,11 @@ const TALLY_LATE_COLUMNS = {
   Engine: "CAST(NULL AS Nullable(String))",
 } as const;
 
-/** One project's settled online runs at their latest revision, by engine and evaluator type. */
+/**
+ * One project's settled online runs at their latest revision, by engine and evaluator type. A run
+ * that recorded its origin counts whatever became of its evaluation; without one only the id of
+ * an evaluation that still exists tells it from a result a caller reported.
+ */
 const onlineRunTallyQueryOf = (late: string): string => `
   SELECT
     Engine,
@@ -200,13 +232,18 @@ const onlineRunTallyQueryOf = (late: string): string => `
       SELECT
         TenantId,
         EvaluationId,
-        argMax(tuple(EvaluatorType, Status, IsGuardrail, Origin, Engine), UpdatedAt) AS Latest
+        argMax(
+          tuple(EvaluatorType, Status, IsGuardrail, Origin, Engine),
+          UpdatedAt
+        ) AS Latest
       FROM (
-        SELECT TenantId, EvaluationId, EvaluatorType, Status, IsGuardrail, UpdatedAt, ${late}
+        SELECT
+          TenantId, EvaluationId, EvaluatorType, Status, IsGuardrail, UpdatedAt,
+          ${late}
         FROM evaluation_runs
         WHERE TenantId = {tenantId:String}
-          AND EvaluatorId IN {evaluatorIds:Array(String)}
           AND ScheduledAt >= {since:DateTime64(3)}
+          AND (Origin IS NOT NULL OR has({evaluatorIds:Array(String)}, EvaluatorId))
           AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
       )
       GROUP BY TenantId, EvaluationId
@@ -415,24 +452,11 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       return result.json<ClickHouseMonitorPerformanceRow>();
     };
     try {
-      // An unreadable column list names the late columns; each one the target refuses reads its
-      // default on the next attempt, the others stay.
-      const missing = new Set<string>();
-      const readWithoutMissing = async (late: string): Promise<ClickHouseMonitorPerformanceRow[]> =>
-        read(late).catch((error: unknown) => {
-          const refused = Object.keys(PERFORMANCE_LATE_COLUMNS).find(
-            (column) => !missing.has(column) && ClickHouseColumns.isMissing({ error, column }),
-          );
-          if (refused === undefined) throw error;
-          missing.add(refused);
-          return readWithoutMissing(
-            ClickHouseColumns.named({
-              columns: PERFORMANCE_LATE_COLUMNS,
-              has: (name) => !missing.has(name),
-            }),
-          );
-        });
-      const rows = await readWithoutMissing(await this.lateColumns({ tenantId: input.tenantId }));
+      const rows = await readWithoutMissing({
+        columns: PERFORMANCE_LATE_COLUMNS,
+        late: await this.lateColumns({ tenantId: input.tenantId }),
+        read,
+      });
       return rows.map((row): MonitorPerformanceBucket => ({
         evaluatorId: row.EvaluatorId,
         period: row.Period,
@@ -458,7 +482,6 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
 
   async findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]> {
     const { tenantId, evaluatorIds, since } = input;
-    if (evaluatorIds.length === 0) return [];
     EventUtils.validateTenantId(
       { tenantId },
       "ClickHouseMonitorPerformanceRepository.findOnlineRunTallies",
@@ -470,13 +493,21 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       table: "evaluation_runs",
       columns: TALLY_LATE_COLUMNS,
     });
-    const result = await client.query({
-      query: onlineRunTallyQueryOf(late),
-      query_params: { tenantId, evaluatorIds, since: clickHouseMomentOf(since) },
-      format: "JSONEachRow",
-      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+    const rows = await readWithoutMissing({
+      columns: TALLY_LATE_COLUMNS,
+      late,
+      read: async (named) => {
+        const result = await client.query({
+          query: onlineRunTallyQueryOf(named),
+          query_params: { tenantId, evaluatorIds, since: clickHouseMomentOf(since) },
+          format: "JSONEachRow",
+          clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+          retryOnTimeout: false,
+        });
+        return result.json<ClickHouseOnlineRunTallyRow>();
+      },
     });
-    return (await result.json<ClickHouseOnlineRunTallyRow>()).map((row): OnlineRunTallyRow => ({
+    return rows.map((row): OnlineRunTallyRow => ({
       engine: row.Engine,
       evaluatorType: row.EvaluatorType,
       runs: Number(row.Runs),

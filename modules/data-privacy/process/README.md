@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:89`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:94`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -114,6 +114,14 @@ Staff only (ADR-202): keeps LangWatch paying the PII model for the organization 
 setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 ```
 
+#### `setPiiCheckTerms`
+
+Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets their maximum, or takes either away.
+
+```typescript
+setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
+```
+
 #### `getSnapshot`
 
 The privacy settings surface. Each operation authorizes the caller against the scope it acts on after anchoring that scope to the acting project's organization, never against the project id the input also carries.
@@ -164,6 +172,30 @@ Records an organization admin's acceptance of the PII Redaction Model's price, w
 
 ```typescript
 acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInput): Promise<void>;
+```
+
+#### `acceptPiiChecksPrice`
+
+An admin's acceptance of the price for PII checks alone; traces are left as they were. A second acceptance keeps the first. An API key has no `userId` and is always refused.
+
+```typescript
+acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+```
+
+#### `getPiiCheckTerms`
+
+The terms of the project's organization's PII checks. Throws when they cannot be read.
+
+```typescript
+getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
+```
+
+#### `isPiiCheckLeftOn`
+
+Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff keep them free. False self-hosted. Throws when the terms cannot be read.
+
+```typescript
+isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
 ```
 
 #### `detectPii`
@@ -433,21 +465,22 @@ None: this module declares no websocket, rawsocket or rawhttp door.
 
 ### Pipeline `data_privacy_pii_redaction_spend` (aggregate `pii_redaction_spend`)
 
-Declared at `src/eventing/pii-redaction-spend.pipeline.ts:58`. Events: `piiRedactionSpendPricedEventSchema`.
+Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedactionSpendPricedEventSchema`, `piiChecksMaximumNoticedEventSchema`.
 
-| Kind            | Name                | Handles                                                                                                                                         | Declared at                                       |
-| --------------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| command         | `recordSpendPriced` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:63` |
-| process manager | `piiRedactionSpend` | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:64` |
+| Kind            | Name                         | Handles                                                                                                                                         | Declared at                                       |
+| --------------- | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| command         | `recordSpendPriced`          | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:68` |
+| command         | `recordChecksMaximumNoticed` | –                                                                                                                                               | `src/eventing/pii-redaction-spend.pipeline.ts:69` |
+| process manager | `piiRedactionSpend`          | every 1 d (`PII_REDACTION_SPEND_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `prunePiiRedactionSpend`, `recordPiiRedactionSpend` (outbox) | `src/eventing/pii-redaction-spend.pipeline.ts:70` |
 
 ## Configuration
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:190`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:192`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:193`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:194`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:194`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:196`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:197`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:198`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

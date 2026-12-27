@@ -1,0 +1,63 @@
+---
+title: Storage Sizing
+description: "How much disk ClickHouse, PostgreSQL and Redis need for your traces, and when to use S3 cold storage"
+---
+
+ClickHouse holds your traces and needs most of the disk. PostgreSQL and Redis stay small. For CPU, memory and throughput, see [Sizing & Scaling](/self-hosting/configuration/sizing-and-scaling).
+
+## ClickHouse hot storage
+
+Disk use depends on how many spans a trace has and how long its inputs and outputs are. These are compressed sizes on one replica, for the tables that hold traces, spans and their events:
+
+| Spans per trace | GB per million traces, short texts | GB per million traces, average | Disk to provision, average |
+| --- | --- | --- | --- |
+| 1 | ~3 | ~6 | ~9 GB |
+| 3 | ~7 | ~16 | ~22 GB |
+| 6 | ~12 | ~30 | ~42 GB |
+| 10 | ~19 | ~48 | ~69 GB |
+| 20 | ~37 | ~95 | ~136 GB |
+| 50 | ~91 | ~236 | ~338 GB |
+
+- The average is about 1.4 KB per trace plus 4.7 KB per span, measured across all kinds of traffic, coding agents included. Short texts take about 1.8 KB per span. Long prompts, long tool results and retrieved documents can take 10 KB per span or more.
+- "Disk to provision" leaves 30% of the volume free. ClickHouse writes a merged copy before it deletes the originals, so a full disk stops merges and then inserts.
+- Each replica stores all the data. With `clickhouse.replicas: 3`, provision this size three times.
+- An online evaluation that runs on every trace adds at least 1 GB per million runs, more when it reads long inputs.
+- Not included: log records and metrics, which coding agents also send, stored files, and ClickHouse's own system logs.
+
+Multiply by the traces you keep. For 1 million traces a month at the average size, one replica needs:
+
+| Spans per trace | Disk, 90 days | Disk, 1 year | Disk, 5 years |
+| --- | --- | --- | --- |
+| 3 | ~65 GB | ~270 GB | ~1.3 TB |
+| 6 | ~125 GB | ~510 GB | ~2.5 TB |
+| 10 | ~210 GB | ~830 GB | ~4.1 TB |
+| 20 | ~400 GB | ~1.6 TB | ~8.2 TB |
+
+Set the size with `clickhouse.storage.size` when you install. On a running install, grow the `data` PersistentVolumeClaim of each ClickHouse pod: Kubernetes refuses a new size through the chart, and the storage class must allow volume expansion.
+
+## ClickHouse cold storage (S3, optional)
+
+Cold storage moves older data to S3. It is off by default, and we recommend leaving it off: it usually costs more than it saves. Give ClickHouse a larger local disk instead.
+
+- S3 charges for every request. ClickHouse rewrites whole parts on S3 when it merges them and when rows in them expire, and those requests can cost far more than storing the data.
+- Every replica writes its own copy to S3, so 3 replicas store the cold data three times and pay for the requests three times.
+- Queries without a date range read the old data from S3, which is much slower than local disk.
+
+If you still want it, set `clickhouse.cold.enabled: true`, plus `clickhouse.objectStorage.bucket` and its `region` or `endpoint`. Data older than `clickhouse.cold.defaultTtlDays` (49) then moves to S3. Keep it a multiple of 7, to match ClickHouse's weekly partitions, and size the local disk for the days before the move.
+
+<Warning>
+  Decide before the first start. ClickHouse refuses to switch an existing table to the cold storage policy. It also can't start once `clickhouse.cold.enabled` goes back to `false`, because the tables still use that policy. To stop moving data by age, raise `clickhouse.cold.defaultTtlDays` to `9999` instead.
+  Raise or remove any `CLICKHOUSE_COLD_STORAGE_<TABLE>_TTL_DAYS` you set too, since it takes precedence, then check the result with `SHOW CREATE TABLE`.
+
+  Keep the bucket: data already on S3 stays there, and new data still goes there when the local disk is full.
+</Warning>
+
+## PostgreSQL
+
+- Grows slowly: metadata only (users, projects, configurations)
+- 10-20 GB is sufficient for the [size profiles](/self-hosting/configuration/sizing-and-scaling#size-profiles)
+
+## Redis
+
+- Minimal storage: job queue, cache and sessions
+- 1-5 GB is sufficient

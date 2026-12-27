@@ -3,6 +3,7 @@
  * Saving a guardrail on an evaluator at a label, over the memory catalogue.
  * @see modules/gateway/specs/gateway-guardrail-evaluators.feature
  */
+import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type {
   CreateGatewayGuardrailInput,
   UpdateGatewayGuardrailInput,
@@ -38,14 +39,17 @@ function catalogueWith({
   seeds,
   isEditorOn = true,
   monitored = [],
+  piiAccess = { kind: "available" },
 }: {
   seeds: Record<string, SeededEvaluator>;
   isEditorOn?: boolean;
   /** The evaluators that have an enabled guardrail monitor. */
   monitored?: string[];
+  piiAccess?: PiiEvaluationAccess;
 }) {
   const evaluators = evaluatorsOf(seeds);
   const flag = { isEditorOn };
+  const plan = { access: piiAccess };
   const listEnabledGuardrailMonitors = vi.fn<MonitorApi["listEnabledGuardrailMonitors"]>(
     async ({ evaluatorIds }) =>
       evaluatorIds
@@ -60,6 +64,9 @@ function catalogueWith({
       evaluators,
       guardrailEvaluators: guardrailEvaluatorsWith({ evaluators, isEditorOn: flag.isEditorOn }),
       monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors }),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => plan.access,
+      }),
       projects: createApiFixture<ProjectApi>({
         findWithTeam: async (projectId) =>
           memoryProjectWithTeam({ projectId, teamId: "team-1", organizationId: "org-1" }),
@@ -78,7 +85,15 @@ function catalogueWith({
     });
   const edit = (input: Omit<UpdateGatewayGuardrailInput, "projectId" | "actorUserId">) =>
     service().update({ projectId: PROJECT_ID, actorUserId: "user-1", ...input });
-  return { service, create, edit, flag, listEnabledGuardrailMonitors, repositories };
+  return {
+    service,
+    create,
+    edit,
+    flag,
+    plan,
+    listEnabledGuardrailMonitors,
+    repositories,
+  };
 }
 
 const text = (identifier: string) => ({ identifier, type: "str" });
@@ -390,6 +405,87 @@ describe("GatewayGuardrailService", () => {
         ["VK_CONFIG_UPDATED", "vk-runs"],
       ]);
     });
+  });
+
+  describe("when a guardrail detects personal data", () => {
+    const pii = builtIn("presidio/pii_detection");
+    const SEEDS: Record<string, SeededEvaluator> = {
+      pii: { versions: [pii] },
+      judge: { versions: [decisionJudge] },
+      moved: { versions: [pii, decisionJudge], labels: { production: 1 } },
+    };
+    const NO_PLAN: PiiEvaluationAccess = { kind: "plan_required", selfHosted: false };
+
+    /** @scenario "A guardrail on PII detection needs the plan" */
+    it.each<[string, PiiEvaluationAccess]>([
+      ["no plan", NO_PLAN],
+      ["no licence", { kind: "plan_required", selfHosted: true }],
+      ["a payer that needs the plan", { kind: "not_paid", reason: "plan_required" }],
+    ])("refuses a new one and one moved to it with %s", async (_name, piiAccess) => {
+      const { create, edit } = catalogueWith({ seeds: SEEDS, piiAccess });
+      const refused = { code: "pii_model_plan_required" };
+
+      await expect(create({ evaluatorId: "pii" })).rejects.toMatchObject(refused);
+      const { id } = await create({ evaluatorId: "judge" });
+      await expect(edit({ id, evaluatorId: "pii" })).rejects.toMatchObject(refused);
+    });
+
+    /** @scenario "A guardrail on PII detection is saved when its plan is not known" */
+    it.each<[string, PiiEvaluationAccess]>([
+      ["no PII model", { kind: "not_configured" }],
+      ["a plan that cannot be read", { kind: "unknown" }],
+      ["a price no admin accepted", { kind: "not_paid", reason: "price_not_accepted" }],
+      ["a plan that cannot be charged", { kind: "not_paid", reason: "not_chargeable" }],
+    ])("saves one with %s", async (_name, piiAccess) => {
+      const { create } = catalogueWith({ seeds: SEEDS, piiAccess });
+
+      await expect(create({ evaluatorId: "pii" })).resolves.toMatchObject({ evaluatorId: "pii" });
+    });
+
+    /** @scenario "The other edits of a PII guardrail ask nothing about its plan" */
+    it.each([{ name: "Renamed" }, { direction: "POST" }, { failureMode: "FAIL_OPEN" }] as const)(
+      "saves %o after the plan ended",
+      async (change) => {
+        const { create, edit, plan } = catalogueWith({ seeds: SEEDS });
+        const { id } = await create({
+          evaluatorId: "pii",
+          variables: { output: "input" },
+        });
+        plan.access = NO_PLAN;
+
+        await expect(edit({ id, ...change })).resolves.toMatchObject(change);
+      },
+    );
+
+    /** @scenario "PII detection is read at the guardrail's label" */
+    it("needs the plan only at the label whose version detects it", async () => {
+      const { create, edit, service } = catalogueWith({ seeds: SEEDS, piiAccess: NO_PLAN });
+
+      await expect(
+        create({ evaluatorId: "moved", evaluatorLabel: "production" }),
+      ).rejects.toMatchObject({ code: "pii_model_plan_required" });
+      const { id } = await create({ evaluatorId: "moved" });
+      await expect(edit({ id, evaluatorLabel: "production" })).rejects.toMatchObject({
+        code: "pii_model_plan_required",
+      });
+      expect(await service().findById({ id, projectId: PROJECT_ID })).toMatchObject({
+        evaluatorLabel: null,
+      });
+    });
+
+    /** @scenario "A guardrail that detects PII already moves without its plan" */
+    it.each([{ evaluatorId: "pii" }, { evaluatorLabel: "production" }])(
+      "moves one to %o after the plan ended",
+      async (change) => {
+        const { create, edit, plan } = catalogueWith({
+          seeds: { ...SEEDS, both: { versions: [pii, pii], labels: { production: 1 } } },
+        });
+        const { id } = await create({ evaluatorId: "both" });
+        plan.access = NO_PLAN;
+
+        await expect(edit({ id, ...change })).resolves.toMatchObject(change);
+      },
+    );
   });
 
   describe("when an edit or an archive cannot be announced", () => {

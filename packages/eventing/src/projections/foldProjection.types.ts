@@ -5,7 +5,11 @@ import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { EventLogPageCursor } from "../stores/event-log-page-order.ts";
 import type { EventLogProbe } from "../stores/repositories/eventRepository.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type {
+  ErasedStateContext,
+  FoldCacheRead,
+  ProjectionStoreContext,
+} from "./projectionStoreContext.ts";
 
 // Stateful projection folding events into accumulated state via pure functions:
 // `init()` for initial state, `apply()` for state + event → new state.
@@ -58,6 +62,8 @@ export interface FoldProjectionDefinition<State, E extends Event = Event> {
     /** occurredAt (ms) of the event that triggered the re-fold, used to
      * lower-bound the event_log rehydration scan for time-local aggregates. */
     occurredAtMs?: number;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }) => Promise<Event[]>;
 
   // Loads aggregate's events up to and including upToEvent; bounding prevents
@@ -182,10 +188,11 @@ export interface FoldProjectionStore<State> {
   get: (aggregateId: string, context: ProjectionStoreContext) => Promise<FoldStateRead<State>>;
 
   /**
-   * Deletes an aggregate's folded state, for a rebuild that finds no events left (ADR-217 §12).
-   * Optional: a store without it refuses such a rebuild by name. Deleting no row is not an error.
+   * Deletes an aggregate's folded state before a rebuild stores it again (ADR-217 §12), once per
+   * `erasureId`: a state stored after that delete stays. Deleting no row is not an error.
+   * Optional: a store without it refuses a rebuild that finds no events left.
    */
-  delete?: (aggregateId: string, context: ProjectionStoreContext) => Promise<void>;
+  delete?: (aggregateId: string, context: ErasedStateContext) => Promise<void>;
 
   // Retrieves state with ids of already-folded events for redelivery dedup.
   // Executor prefers this over get() so dedup survives cache loss.
@@ -198,5 +205,7 @@ export interface FoldProjectionStore<State> {
     // Why state is null: `absent` = no row, `undecodable` = row refused (version
     // gate). Distinction is load-bearing; executor re-reads unwindowed for absent only.
     miss?: "absent" | "undecodable";
+    /** What the cache in front of the durable store answered, when it may hold an entry. */
+    cacheRead?: FoldCacheRead;
   }>;
 }

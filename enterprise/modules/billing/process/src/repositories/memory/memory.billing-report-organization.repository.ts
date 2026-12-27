@@ -3,6 +3,7 @@
 import { GROWTH_SEAT_PLAN_TYPES } from "@langwatch/enterprise-billing-contract";
 import { Temporal } from "@langwatch/time";
 
+import { acceptancesInOrder } from "../../rules/pii-redaction-meter.rules.ts";
 import {
   type BillingReportOrganizationLookup,
   BillingReportOrganizationRepository,
@@ -88,10 +89,12 @@ export class MemoryBillingReportOrganizationRepository extends BillingReportOrga
   }: {
     organizationId: string;
   }): Promise<number | null> {
-    return (
-      this.store.organizations.get(organizationId)?.piiRedactionModelAcceptedAt
-        ?.epochMilliseconds ?? null
-    );
+    const organization = this.store.organizations.get(organizationId);
+    const [first = null] = acceptancesInOrder([
+      organization?.piiRedactionModelAcceptedAt?.epochMilliseconds,
+      organization?.piiChecksPriceAcceptedAt?.epochMilliseconds,
+    ]);
+    return first;
   }
 
   private connectedOrganizationForBilling(organizationId: string): BillingReportOrganizationLookup {

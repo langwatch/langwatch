@@ -46,6 +46,8 @@ type ExactCheckRunParams = {
   droppedCategories: string[];
   onlineEvaluation: OnlineEvaluationSpendReference | undefined;
   isGuardrail: boolean;
+  /** A queued online evaluation, which nobody waits for. */
+  isQueued?: boolean | undefined;
   /** The part of a call a gateway guardrail reads. */
   guardrailDirection?: GuardrailCheckDirection | undefined;
 };
@@ -103,7 +105,7 @@ export class EvaluationExactCheckService {
     run: ExactCheckRunParams;
     fields: ExactCheckFields;
   }): Promise<SingleEvaluationResult> {
-    const { evaluatorType, projectId, settings, signal, isGuardrail, guardrailDirection } = run;
+    const { evaluatorType, projectId, settings, isGuardrail, guardrailDirection } = run;
     // The gateway waits 50 ms for a chunk, less than a Python process takes to start.
     const isDirectOnly = guardrailDirection === "stream_chunk";
     const timeoutMs = isGuardrail ? GUARDRAIL_TIMEOUT_MS : TIMEOUT_MS;
@@ -118,7 +120,15 @@ export class EvaluationExactCheckService {
       const result = await this.deps.evaluators.executeNative({
         evaluatorType,
         data: fields,
-        exactCheck: { projectId, settings, timeoutMs, isGuardrail, isDirectOnly, signal },
+        exactCheck: {
+          projectId,
+          settings,
+          timeoutMs,
+          isGuardrail,
+          isDirectOnly,
+          isBackground: run.isQueued,
+          signal: run.signal,
+        },
       });
       throwIfCodeEngineBusy({ result, evaluatorType });
       const isAnswer =
@@ -133,7 +143,7 @@ export class EvaluationExactCheckService {
   }
 
   async #runOnLangevals({
-    run: { isGuardrail: _isGuardrail, guardrailDirection: _direction, ...run },
+    run: { isGuardrail: _isGuardrail, isQueued: _isQueued, guardrailDirection: _direction, ...run },
     reason,
   }: {
     run: ExactCheckRunParams;

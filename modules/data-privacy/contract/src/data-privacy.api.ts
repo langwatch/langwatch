@@ -7,7 +7,12 @@ import type {
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
-import type { PiiModelKeptFree, PiiModelKeptFreeWrite } from "./data-privacy.pii-financing.ts";
+import type {
+  PiiCheckTerms,
+  PiiCheckTermsWrite,
+  PiiModelKeptFree,
+  PiiModelKeptFreeWrite,
+} from "./data-privacy.pii-financing.ts";
 import type { PiiReadAroundEstimate } from "./data-privacy.pii-read-around.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
@@ -167,6 +172,12 @@ export interface DataPrivacyApi {
    * admins change, up to the monthly cap, or stops that.
    */
   setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
+  /**
+   * Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets
+   * their maximum, or takes either away.
+   * @throws {PiiChecksPriceAlreadyAcceptedError} for free checks once an admin accepted a price
+   */
+  setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
 
   /**
    * The privacy settings surface. Each operation authorizes the caller against
@@ -211,6 +222,21 @@ export interface DataPrivacyApi {
   acceptPiiRedactionModel(
     input: { organizationId: string } & DataPrivacyCallerInput,
   ): Promise<void>;
+
+  /**
+   * An admin's acceptance of the price for PII checks alone; traces are left as they were. A
+   * second acceptance keeps the first. An API key has no `userId` and is always refused.
+   * @throws {PiiChecksPriceAdminOnlyError}, {PiiModelPlanRequiredError} on the free plan,
+   * {PiiFinancingNotChargeableError} or {PiiModelUnansweredError}: nothing is saved
+   */
+  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+  /** The terms of the project's organization's PII checks. Throws when they cannot be read. */
+  getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
+  /**
+   * Whether the project's PII checks may stay switched on: an admin accepted a price that covers
+   * them, or staff keep them free. False self-hosted. Throws when the terms cannot be read.
+   */
+  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin

@@ -1,11 +1,12 @@
 /**
- * A routed run's decision-model leg (the hosted classifier or Decisions): one send under the
- * backend's own deadline, billed as it arrives. Only the caller's stop is rethrown: the leg's own
- * timeout is a leg that failed, so the paid legs before it stay billed.
+ * A routed run's decision-model leg: one send, or one more where the backend retries, under the
+ * backend's own deadline, billed as it arrives. Only the caller's stop is rethrown: a timeout is a
+ * leg that failed, so the paid legs before it stay billed.
  * @see modules/instant-eval-judge/specs/instant-eval-judge-router.feature
  */
 
 import type {
+  InstantEvalJudgeDecisionKind,
   InstantEvalJudgeRouteTable,
   InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
@@ -20,6 +21,7 @@ import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval
 import { untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
 import {
   instantEvalDecisionAnswersOf,
+  instantEvalJudgeDecisionTextOf,
   instantEvalJudgeLegPermitOf,
   isInstantEvalJudgeLegStop,
   type InstantEvalJudgeLeg as Leg,
@@ -55,20 +57,23 @@ export class InstantEvalJudgeDecisionLegService {
     return new InstantEvalJudgeDecisionLegService(input);
   }
 
-  /** One backend's answer; `text` in place of the plan's view is the gate's framing of the case. */
+  /** One backend's answer; `text`, a gate's framing or the full trace, replaces the plan's view. */
   async ask({
     backend,
     kind,
     model,
     timeoutMs,
     limitMs,
+    retries,
     questions,
     text,
   }: {
     backend: string;
-    kind: "jev" | "decisions";
+    kind: InstantEvalJudgeDecisionKind;
     model: string | undefined;
     timeoutMs: number;
+    /** How many times a send refused with a 429 or a 5xx is made again; none if absent. */
+    retries?: number | undefined;
     /** The most the send may take, its wait on the limiter included. */
     limitMs?: number | undefined;
     questions: readonly InstantEvalQuestion[];
@@ -76,7 +81,7 @@ export class InstantEvalJudgeDecisionLegService {
   }): Promise<Leg> {
     const deadline = InstantEvalJudgeLegDeadlineService.create({ timeoutMs, limitMs });
     try {
-      return await this.answer({ backend, kind, model, questions, deadline, text });
+      return await this.answer({ backend, kind, model, questions, deadline, retries, text });
     } catch (error) {
       if (this.input.signal?.aborted) throw error;
       if (!isInstantEvalJudgeLegStop(error))
@@ -98,17 +103,23 @@ export class InstantEvalJudgeDecisionLegService {
     model,
     questions,
     deadline,
+    retries = 0,
     text: ownText,
   }: {
     backend: string;
-    kind: "jev" | "decisions";
+    kind: InstantEvalJudgeDecisionKind;
     model: string | undefined;
     questions: readonly InstantEvalQuestion[];
     deadline: InstantEvalJudgeLegDeadlineService;
+    retries: number | undefined;
     text: string | undefined;
   }): Promise<Leg> {
     const text = ownText ?? this.textFor({ backend, kind });
-    const judgement = await this.call({ backend, kind, model, text, questions, deadline });
+    const send = { backend, kind, model, text, questions, deadline };
+    let judgement = await this.call(send);
+    for (let retry = 0; retry < retries && judgement?.isRetryable; retry++) {
+      judgement = await this.call(send);
+    }
     if (!judgement) {
       this.input.flag(`${backend}_unavailable`);
       return { outcome: "failed", reason: "classifier_provider_unavailable" };
@@ -143,7 +154,7 @@ export class InstantEvalJudgeDecisionLegService {
     deadline,
   }: {
     backend: string;
-    kind: "jev" | "decisions";
+    kind: InstantEvalJudgeDecisionKind;
     model: string | undefined;
     text: string;
     questions: readonly InstantEvalQuestion[];
@@ -166,7 +177,14 @@ export class InstantEvalJudgeDecisionLegService {
       isSent = true;
     };
     const sending = hostedDecisions.classify(
-      { text, questions, model, stop: signal, onSent },
+      {
+        text,
+        questions,
+        model,
+        isSystemOne: kind === "systemone",
+        stop: signal,
+        onSent,
+      },
       onLateUsage ? AbortSignal.timeout(LATE_USAGE_WAIT_MS) : signal,
     );
     try {
@@ -211,16 +229,17 @@ export class InstantEvalJudgeDecisionLegService {
     );
   }
 
-  /**
-   * The planned view for a leg whose kind the table allows on it, else the full trace: the plan
-   * checks only the primary and pair, so a fallback or a decision-kind escalation is checked here.
-   */
-  private textFor({ backend, kind }: { backend: string; kind: "jev" | "decisions" }): string {
-    const { inputView, text, fullText } = this.input.plan;
-    if (inputView === "full" || text === fullText) return text;
-    const allowed: readonly string[] = this.input.table.inputViews.allowedKinds[inputView];
-    if (allowed.includes(kind)) return text;
-    this.input.flag(`${inputView}_view_refused:${backend}`);
-    return fullText;
+  /** The planned view, or the full trace, flagged, for a kind the table refuses it. */
+  private textFor({
+    backend,
+    kind,
+  }: {
+    backend: string;
+    kind: InstantEvalJudgeDecisionKind;
+  }): string {
+    const { plan, table } = this.input;
+    const { text, isViewRefused } = instantEvalJudgeDecisionTextOf({ plan, table, kind });
+    if (isViewRefused) this.input.flag(`${plan.inputView}_view_refused:${backend}`);
+    return text;
   }
 }

@@ -309,6 +309,31 @@ export class FoldStateNotVisibleError extends RecoverableError {
 }
 
 /**
+ * Redis refused a fold's new cached state while the older entry is still there. The job runs again
+ * from that entry, which lists the events it holds, so the batch is counted once; completing it
+ * instead would let the next batch continue from a state without it.
+ */
+export class FoldCacheWriteRefusedError extends RecoverableError {
+  override readonly name = "FoldCacheWriteRefusedError";
+
+  constructor({
+    keyPrefix,
+    aggregateId,
+    cause,
+  }: {
+    keyPrefix: string;
+    aggregateId: string;
+    cause: unknown;
+  }) {
+    super(
+      `Redis refused the cached state of fold ${keyPrefix} for aggregate ${aggregateId}, whose older entry is still cached; the batch runs again from that entry`,
+      { keyPrefix, aggregateId },
+      cause,
+    );
+  }
+}
+
+/**
  * Error thrown when validation fails (invalid data, missing fields, etc.). `reason` is a sentence
  * of ours that quotes no payload: what refused the payload is the `cause`, logged by its facts.
  */
@@ -686,6 +711,23 @@ function isHeldWrite(error: unknown): boolean {
  */
 export function heldWriteIn(error: unknown): Error | undefined {
   return causeGraphOf({ error, depth: 0 }).find((node): node is Error => isHeldWrite(node));
+}
+
+/** A mutation ClickHouse still runs, and when to look again. */
+export type RunningMutation = Error & { retryAfterMs: number };
+
+function isRunningMutation(error: unknown): error is RunningMutation {
+  if (!(error instanceof Error) || error.name !== "ClickHouseMutationRunningError") return false;
+  return typeof Reflect.get(error, "retryAfterMs") === "number";
+}
+
+/**
+ * The wait for a mutation sent and not finished, through causes and handled reasons and by name as
+ * {@link heldWriteIn}: the work runs again later and finds the same mutation.
+ * Spec: packages/clickhouse-client/specs/tracked-mutations.feature
+ */
+export function runningMutationIn(error: unknown): RunningMutation | undefined {
+  return causeGraphOf({ error, depth: 0 }).find(isRunningMutation);
 }
 
 /** ClickHouse's TOO_MANY_SIMULTANEOUS_QUERIES, by code or by the message an HTTP answer carries. */

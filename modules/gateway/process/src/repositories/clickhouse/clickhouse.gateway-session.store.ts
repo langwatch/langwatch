@@ -17,6 +17,8 @@ export type GatewayClickHouseClient = {
     SKIP_COLD_SCAN_CHECK?: true;
     /** One organisation's projects a `TenantId IN (...)` read binds, exactly. */
     tenantIds?: readonly string[];
+    /** False when the statement's own time limit is its answer. */
+    retryOnTimeout?: false;
     /** Abandons the read, retries included, once it aborts. */
     signal?: AbortSignal;
     /** For a statement carrying `{{idBound}}`: a time the caller has, and today's fallback. */
@@ -66,6 +68,7 @@ export class ClickHouseGatewaySession implements GatewayClickHouseClient {
     SKIP_TENANT_CHECK?: true;
     SKIP_COLD_SCAN_CHECK?: true;
     tenantIds?: readonly string[];
+    retryOnTimeout?: false;
     signal?: AbortSignal;
     idBound?: IdBoundOptions;
   }): Promise<{ json<T = unknown>(): Promise<T[]> }> {
@@ -78,6 +81,7 @@ export class ClickHouseGatewaySession implements GatewayClickHouseClient {
       SKIP_TENANT_CHECK: input.SKIP_TENANT_CHECK,
       ...(input.SKIP_COLD_SCAN_CHECK === true ? { SKIP_COLD_SCAN_CHECK: true as const } : {}),
       ...(input.tenantIds ? { tenantIds: input.tenantIds } : {}),
+      ...(input.retryOnTimeout === false ? { retryOnTimeout: false as const } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
       ...(input.idBound === undefined ? {} : { idBound: input.idBound }),
     });
