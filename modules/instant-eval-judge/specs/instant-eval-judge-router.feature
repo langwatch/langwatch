@@ -454,6 +454,15 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the questions that fallback leaves out go to the next one, a decision model as an LLM
     And no failed escalation is named when the escalation's own model already answered
     And on a route of steps, a fallback that answered for one step is not asked behind another
+    And a guardrail's one retry is not spent on a model with no question left to answer
+
+  @unit
+  Scenario: What an escalation's fallback leaves out goes to the next one
+    Given a primary that fails for every question, on a plan with a threshold or a gated plan's easy branch
+    And an escalation that is down, whose first fallback is a decision model and whose second is an LLM
+    When the decision model answers one of three questions
+    Then the LLM is asked the other two, and the first keeps its answer
+    And all three count as escalated
 
   @unit
   Scenario: How sure an LLM says it is never reaches a verdict
