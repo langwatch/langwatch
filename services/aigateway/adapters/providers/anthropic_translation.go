@@ -345,7 +345,9 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}
-
+	if ch == nil {
+		return nil, emptyProviderStream(ctx, req.Type)
+	}
 	return &anthropicTranslatedStreamIterator{
 		ch:     ch,
 		bfCtx:  bfCtx,

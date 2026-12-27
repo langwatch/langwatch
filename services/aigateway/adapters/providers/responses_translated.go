@@ -314,6 +314,9 @@ func (r *BifrostRouter) dispatchResponsesTranslatedStream(ctx context.Context, c
 	if berr != nil {
 		return nil, errFromBifrost(ctx, berr, bifrostResponseHeaders(bfCtx))
 	}
+	if ch == nil {
+		return nil, emptyProviderStream(ctx, call.req.Type)
+	}
 	it := newTranslatedResponsesIterator(ch, call.model)
 	it.wantsUsage = call.provider == bfschemas.Bedrock
 	it.asked = asked.responsesStream()

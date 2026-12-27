@@ -39,6 +39,19 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       Then each input_json_delta is forwarded intact
       And the sequence of event: lines is unchanged (no reordering)
 
+    @integration
+    Scenario: a provider that closes before the first event fails the stream
+      Given the provider returns 200 text/event-stream and closes without sending any events
+      When I stream a Responses, Messages or Chat Completions request
+      Then I receive a 502 or a terminal error event within seconds
+      And the gateway records one failed spend with no tokens
+
+    @integration
+    Scenario: a chat stream with only a finish reason succeeds
+      Given the provider sends a finish reason without content or token counts
+      When I stream a Chat Completions request
+      Then I receive that finish reason and a successful spend record
+
   Rule: Mid-stream failure terminates, never silently switches provider
 
     @integration @unimplemented
