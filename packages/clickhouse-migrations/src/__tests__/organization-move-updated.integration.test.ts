@@ -3,9 +3,12 @@
  * Spec: specs/private-dataplane/clickhouse-live-switch.feature
  * @vitest-environment node
  */
+import { setTimeout } from "node:timers/promises";
+
 import { nowInstant } from "@langwatch/time";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
+import { CopyBeginning } from "../organization-copy.began.ts";
 import { rowsOf } from "../organization-copy.replicas.ts";
 import { OrganizationMoveContents } from "../organization-move.contents.ts";
 import { laterInsertsOf, partsSeenBy } from "../organization-move.touched.ts";
@@ -137,6 +140,29 @@ describe.skipIf(!HAS_CLICKHOUSE)("given spans of an organization on two servers"
     60_000,
   );
 
+  /** @scenario "A dry run says how many rows were written lately" */
+  it("counts the rows written lately in a week, read by its latest rows or in full", async () => {
+    const { shared } = harness;
+    await addSpans({ into: shared, span: "old", count: 5 });
+    await addSpans({ into: shared, span: "new", written: 10, count: 2 });
+    const after = await partsSeenBy({ server: await harness.server("shared") });
+    const named = new Map([[TABLE, [...(after.tables.get(TABLE)?.keys() ?? [])]]]);
+    const none = new Map<string, readonly string[]>();
+    const contents = await open();
+    const count = (partitions: Record<"recent" | "full", typeof named | typeof none>) =>
+      contents.readSource({
+        ...partitions,
+        tenantIds: ["project_a"],
+        rows: {
+          since: now.subtract({ minutes: 60 }).toString(),
+          inserts: { source: laterInsertsOf({ before: NEVER, after }), target: new Map() },
+        },
+      });
+
+    expect([...(await count({ recent: named, full: none }))]).toEqual([[TABLE, 2]]);
+    expect([...(await count({ recent: none, full: named }))]).toEqual([[TABLE, 2]]);
+  }, 60_000);
+
   /** @scenario "A week written during the trial is not counted as one the hold reads in full" */
   it.each([
     { what: "was written after the look", isLost: false },
@@ -196,6 +222,41 @@ function afterTheDelta({
   };
 }
 
+/** The start of a full copy, as the staged server keeps it for the next run. */
+async function copyBeganAt(harness: MoveHarness) {
+  const { database } = await harness.server("own");
+  const [organizationId = ""] = harness.tenants;
+  return new CopyBeginning({ client: harness.own, database, organizationId }).read();
+}
+
+/** Writes as the trial compares, and lets each look for the keys written again take long then. */
+function slowLookups({
+  client,
+  ms,
+  write,
+}: {
+  client: Client;
+  ms: number;
+  write: () => Promise<unknown>;
+}) {
+  let isTrial = false;
+  const send = client.query.bind(client);
+  client.query = async (input) => {
+    if (isTrial && input.query.includes(`groupArrayIf(${MOST_KEYS + 1})`)) await setTimeout(ms);
+    return send(input);
+  };
+  return (contents: OrganizationMoveContents) => {
+    const read = contents.differences.bind(contents);
+    contents.differences = async (input) => {
+      if (input.partitions !== undefined && !isTrial) {
+        isTrial = true;
+        await write();
+      }
+      return read(input);
+    };
+  };
+}
+
 /** Runs `act` once, after the first trial of the hold compared the servers. */
 const afterTheTrial = (act: () => Promise<unknown>) => (contents: OrganizationMoveContents) => {
   const read = contents.differences.bind(contents);
@@ -247,19 +308,19 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move while the organization changes ol
       clickhouse_settings: { mutations_sync: isWaitedFor ? "2" : "0" },
     });
 
-  /** Another value in a row that stays where it is, with the same key and version. */
-  const change = ({ trace, days }: { trace: string; days: number }) =>
+  /** Another value in a row that stays where it is. No comparison of the move reads this column. */
+  const change = ({ trace, text }: { trace: string; text: string }) =>
     harness.shared.command({
-      query: `ALTER TABLE ${TABLE} UPDATE _retention_days = ${days}
+      query: `ALTER TABLE ${TABLE} UPDATE ComputedInput = '${text}'
         WHERE TenantId = 'project_a' AND TraceId = '${trace}'`,
       clickhouse_settings: { mutations_sync: "2" },
     });
 
   const rowsOn = (which: "shared" | "own") =>
-    rowsOf<{ trace: string; version: string; days: number }>({
+    rowsOf<{ trace: string; version: string; text: string }>({
       client: harness[which],
       query: `SELECT TraceId AS trace, toString(UpdatedAt) AS version,
-          toUInt32(_retention_days) AS days FROM ${TABLE} FINAL
+          ifNull(ComputedInput, '') AS text FROM ${TABLE} FINAL
         WHERE TenantId = 'project_a' ORDER BY trace`,
       params: {},
     });
@@ -379,9 +440,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move while the organization changes ol
     async ({ isWaitedFor }) => {
       const tenant = "project_globex";
       const { shared } = harness;
-      for (const trace of ["g1", "g2"]) {
-        await harness.add({ into: shared, trace, tenant, hoursAgo: HOURS });
-      }
+      await harness.add({ into: shared, trace: "g1", tenant, hoursAgo: HOURS });
+      await harness.add({ into: shared, trace: "g2", tenant, hoursAgo: HOURS });
       // One part, so the delete writes the rows of both organizations anew.
       await shared.command({ query: `OPTIMIZE TABLE ${TABLE} FINAL` });
       const driver = await harness.driver({
@@ -410,25 +470,66 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move while the organization changes ol
     180_000,
   );
 
+  /** @scenario "The estimate leaves out what the hold never looks up" */
+  it("does not count the time to look up keys, which only the trial does", async () => {
+    const { shared } = harness;
+    const tenant = "project_globex";
+    await harness.add({ into: shared, trace: "g1", tenant, hoursAgo: HOURS });
+    await harness.add({ into: shared, trace: "g2", tenant, hoursAgo: HOURS });
+    await shared.command({ query: `OPTIMIZE TABLE ${TABLE} FINAL` });
+    afterTheDelta({
+      harness,
+      act: async () => {
+        await write({ trace: "t1" });
+        await remove({ from: shared, trace: "g1", tenant });
+      },
+    });
+    const onContents = slowLookups({
+      client: shared,
+      ms: 12_000,
+      write: () => write({ trace: "t2" }),
+    });
+    await (await harness.driver({ direction: "out", onContents })).run();
+
+    expect(estimates()).toEqual([expect.stringMatching(/and 1 in full [0-5]\.\d s/)]);
+    expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
+  }, 180_000);
+
+  /** @scenario "A dry run says how many rows were written lately" */
+  it("names the tables with the rows written lately", async () => {
+    await write({ trace: "t1" });
+    await write({ trace: "t4" });
+    await (await harness.driver({ direction: "out" })).estimate();
+
+    expect(harness.said).toContainEqual(
+      expect.stringMatching(
+        /^Rows written since .* of each table, of at most 1000000: trace_summaries 2$/,
+      ),
+    );
+  }, 180_000);
+
   /** @scenario "A value that an update changes in place is moved" */
   it("moves values that updates changed before the hold and in it", async () => {
-    afterTheDelta({ harness, act: () => change({ trace: "t1", days: 101 }) });
+    afterTheDelta({ harness, act: () => change({ trace: "t1", text: "erased before" }) });
     const driver = await harness.driver({
       direction: "out",
       afterStep: async (step: MoveStep) => {
-        if (step === "held") await change({ trace: "t2", days: 102 });
+        if (step === "held") await change({ trace: "t2", text: "erased in it" });
       },
     });
     await driver.run();
 
     expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
-    expect((await rowsOn("own")).map(({ days }) => days).slice(0, 2)).toEqual([101, 102]);
+    expect((await rowsOn("own")).map(({ text }) => text).slice(0, 2)).toEqual([
+      "erased before",
+      "erased in it",
+    ]);
   }, 180_000);
 
   /** @scenario "A copy that stopped while it deleted the old rows keeps none of them" */
   it("copies a value that changed in place while an earlier copy lay there", async () => {
     await (await harness.copyOut({ request: { kind: "full", window: {} } })).copy();
-    await change({ trace: "t1", days: 103 });
+    await change({ trace: "t1", text: "erased" });
     const { own } = harness;
     const send = own.command.bind(own);
     own.command = (input) =>
@@ -436,10 +537,12 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move while the organization changes ol
     await expect((await harness.driver({ direction: "out" })).run()).rejects.toThrow("stopped");
     own.command = send;
     expect(await rowsOn("own")).toHaveLength(3);
+    // With a start, the next run would keep the rows that lie there.
+    expect(await copyBeganAt(harness)).toBeUndefined();
     await (await harness.driver({ direction: "out" })).run();
 
     expect(await rowsOn("own")).toEqual(await rowsOn("shared"));
-    expect((await rowsOn("own"))[0]).toMatchObject({ trace: "t1", days: 103 });
+    expect((await rowsOn("own"))[0]).toMatchObject({ trace: "t1", text: "erased" });
   }, 180_000);
 
   /** @scenario "A week written during the trial is not counted as one the hold reads in full" */

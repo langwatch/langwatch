@@ -360,7 +360,10 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
     expect(await debitsOn(harness.own)).toEqual(await debitsOn(harness.shared));
   }, 240_000);
 
-  /** Begins an insert that adds a debit a second, as a driver that died leaves one. */
+  /**
+   * Begins an insert that adds a debit a second, as a driver that died leaves one. It still runs
+   * when this returns; `ended` tells how it ended.
+   */
   const leaveInsert = async ({ id, seconds }: { id: string; seconds: number }) => {
     const { database } = await harness.server("own");
     const left = harness.shared
@@ -383,7 +386,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
     await expect
       .poll(async () => (await debitsOn(harness.own)).stored.length, { timeout: 20_000 })
       .toBeGreaterThan(0);
-    return left;
+    return { ended: left };
   };
 
   /** @scenario "An insert of a stopped copy ends before the next one begins" */
@@ -394,10 +397,13 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
     "ends an insert $what that a dead driver left on the old server",
     async ({ prefix }) => {
       await addDebits({ name: "r", count: 2 });
-      const left = await leaveInsert({ id: `${prefix()}${crypto.randomUUID()}`, seconds: 120 });
+      const { ended } = await leaveInsert({
+        id: `${prefix()}${crypto.randomUUID()}`,
+        seconds: 120,
+      });
 
       expect(await copyFirst()).toBe("stopped after the first copy");
-      expect(await left).toBe("ended by the copy");
+      expect(await ended).toBe("ended by the copy");
       expect(await debitsOn(harness.own)).toEqual(await debitsOn(harness.shared));
     },
     240_000,
@@ -410,21 +416,21 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a full copy of many weeks", () => {
     await addDebits({ name: "r", count: 2 });
     expect(await copyFirst()).toBe("stopped after the first copy");
     const id = `${copyQueryPrefix(ofAcme())}${crypto.randomUUID()}`;
-    const left = await leaveInsert({ id, seconds: 120 });
+    const { ended } = await leaveInsert({ id, seconds: 120 });
 
     await (await harness.driver({ direction: "out", push: true })).run();
-    expect(await left).toBe("ended by the copy");
+    expect(await ended).toBe("ended by the copy");
     expect(await debitsOn(harness.own)).toEqual(await debitsOn(harness.shared));
   }, 240_000);
 
   /** @scenario "A move ends no insert of another organization's copy" */
   it("lets the insert of another organization's copy run to its end", async () => {
     const id = `${copyQueryPrefix({ organizationId: "org_globex" })}${crypto.randomUUID()}`;
-    const left = await leaveInsert({ id, seconds: 20 });
+    const { ended } = await leaveInsert({ id, seconds: 20 });
     const [source, target] = [await harness.server("shared"), await harness.server("own")];
 
     const { database } = target;
     await endStoppedInserts({ source, target, database, ...ofAcme() });
-    expect(await left).toBe("ended by itself");
+    expect(await ended).toBe("ended by itself");
   }, 120_000);
 });

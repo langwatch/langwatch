@@ -994,18 +994,11 @@ export class OrganizationMove {
       look: { now, lookedAt },
     });
     const inFullNow = together(full, left);
-    let found: Pick<
-      Awaited<ReturnType<typeof contents.differences>>,
-      "differences" | "onlyLately"
-    > = { differences: [], onlyLately: [] };
+    let differences: readonly ContentDifference[] = [];
     const fullMs = await timed(async () => {
-      const { since } = compared;
-      found = await contents.differences({
-        tenantIds,
-        partitions: inFullNow,
-        withLimits: false,
-        since,
-      });
+      const partitions = inFullNow;
+      const found = await contents.differences({ tenantIds, partitions, withLimits: false });
+      ({ differences } = found);
     });
     const estimate = this.estimateOf({
       choice: { ...choice, full: inFullNow },
@@ -1015,34 +1008,34 @@ export class OrganizationMove {
       copyMs: copyMs + planMs * 3,
       compareMs: recentMs + fullMs,
     });
-    const differing = this.olderDiffering({ ...found, compared });
+    const differing = await this.olderDiffering({ differences, compared });
     return { ...estimate, differing, broken: choice.broken };
   }
 
   /**
    * Partitions whose older rows differed after the delta and differ after the trial as well. The
-   * hold copies recent rows alone, so it would find the same.
+   * hold copies recent rows alone, so it would find the same. It never looks for older rows, so
+   * this look is no part of the estimate.
    */
-  private olderDiffering({
+  private async olderDiffering({
     differences,
-    onlyLately,
     compared,
   }: {
     differences: readonly ContentDifference[];
-    onlyLately: readonly Pick<ContentDifference, "table" | "partition">[];
     compared: Compared;
-  }): PartitionsByTable {
-    const told = new Set(
-      this.options.contents.tables.filter(isToldByTime).map(({ table }) => table),
-    );
-    const lately = namedIn(onlyLately);
+  }): Promise<PartitionsByTable> {
+    const { contents } = this.options;
+    const told = new Set(contents.tables.filter(isToldByTime).map(({ table }) => table));
     const isIn = (named: PartitionsByTable, { table, partition }: ContentDifference) =>
       named.get(table)?.includes(partition) === true;
-    return namedIn(
-      differences.filter(
-        (each) => told.has(each.table) && isIn(compared.differing, each) && !isIn(lately, each),
-      ),
+    const partitions = namedIn(
+      differences.filter((each) => told.has(each.table) && isIn(compared.differing, each)),
     );
+    if (partitions.size === 0) return partitions;
+    const { tenantIds, since } = compared;
+    const again = await contents.differences({ tenantIds, partitions, withLimits: true, since });
+    const lately = namedIn(again.onlyLately);
+    return namedIn(again.differences.filter((each) => !isIn(lately, each)));
   }
 
   /**

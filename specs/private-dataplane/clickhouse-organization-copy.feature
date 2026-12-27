@@ -240,7 +240,8 @@ Feature: Moving an organization's ClickHouse data to its own server
   Scenario: A copy that stopped while it deleted the old rows keeps none of them
     Given rows of an earlier copy on the staged server, and a value that changed in place since
     When the full copy stops before those rows are deleted, and runs again
-    Then it deletes them and copies every row, and the staged server has the new value
+    Then the first run stored no start, so the second one trusts no row that lies there
+    And it deletes them and copies every row, and the staged server has the new value
 
   @integration
   Scenario: An insert of a stopped copy ends before the next one begins

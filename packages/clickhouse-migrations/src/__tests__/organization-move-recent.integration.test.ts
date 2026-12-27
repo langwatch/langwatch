@@ -375,13 +375,13 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
     });
     await driver.run();
 
-    expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Closing the old server took [\d.]+ s in a trial$/),
-    );
+    const secondsIn = (pattern: RegExp) =>
+      harness.said.map((line) => Number(pattern.exec(line)?.[1])).filter((each) => each >= 0);
+    const [trial = Number.NaN] = secondsIn(/^Closing the old server took ([\d.]+) s in a trial$/);
     // Half as long again as the trial, and the two seconds an insert may take.
-    expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Writes are expected.*closing the old server [2-9]\.\d s/),
-    );
+    expect(secondsIn(/^Writes are expected.*closing the old server ([\d.]+) s/)).toEqual([
+      expect.closeTo(trial * 1.5 + 2, 0),
+    ]);
     expect(ways).toEqual([[expect.stringMatching(/_[1-9]\d*$/)]]);
     expect(await harness.moveDatabases()).toEqual([]);
   }, 180_000);

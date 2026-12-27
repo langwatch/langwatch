@@ -451,9 +451,16 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When another organization deletes a row on the old server before writes stop
     Then the move waits until that delete has ended, and the hold is estimated again
 
+  # The operator decides by these numbers whether a table comes near the most keys the hold leaves out.
+  @integration
+  Scenario: A dry run says how many rows were written lately
+    Given a week with old rows and rows written since the last comparison
+    When a dry run reads that week by its latest rows, or in full after a delete
+    Then the log names the table with the rows written since, and not the old ones
+
   @integration
   Scenario: A value that an update changes in place is moved
-    Given rows whose values an update changes before the hold and during it
+    Given rows whose values, which no comparison reads, an update changes before the hold and during it
     When the driver switches the organization
     Then the staged server has the new values
 
@@ -463,6 +470,12 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When the recent rows of a week differ
     Then the estimate counts that week in full only for a row from before the trial
     And the log names the weeks that differ in later rows alone
+
+  @integration
+  Scenario: The estimate leaves out what the hold never looks up
+    Given a week that the hold reads in full, with rows written since the last comparison
+    When the trial needs longer than the hold may take to look up which keys those are
+    Then the estimate does not count that time, and the move goes on
 
   @integration
   Scenario: Rows the new server lost after the comparison are brought over again
