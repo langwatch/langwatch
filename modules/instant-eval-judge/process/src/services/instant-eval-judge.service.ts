@@ -26,6 +26,10 @@ import type { Instant } from "@langwatch/time";
 import type { InstantEvalJudgeChannels } from "../channels/instant-eval-judge.channels.ts";
 import type { InstantEvalJudgePosted } from "../repositories/instant-eval-judge-hold.repository.ts";
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
+import {
+  instantEvalOffRoute,
+  type InstantEvalSentCall,
+} from "../rules/instant-eval-judge-off-route.rules.ts";
 import type { InstantEvalJudgeAdmission } from "../rules/instant-eval-judge-refusal.rules.ts";
 import {
   instantEvalJudgeSpendPricedOf,
@@ -87,11 +91,6 @@ type JudgeCallNames = Pick<
   "requestKey" | "spendModel" | "virtualKeyId" | "onlineEvaluation"
 >;
 
-/** The call as the hosted classifier alone answers it. */
-function withoutRoute({ route: _route, ...call }: InstantEvalClassification) {
-  return call;
-}
-
 export class InstantEvalJudgeService {
   private readonly logger: InstantEvalJudgeLogger;
   private readonly classify: InstantEvalJudgeClassifyService;
@@ -120,8 +119,6 @@ export class InstantEvalJudgeService {
       admission: this.admission,
       classify: this.classify,
       defaultRoute: deps.defaultRoute,
-      pricing: deps.pricing,
-      logger: this.logger,
     });
   }
 
@@ -167,8 +164,10 @@ export class InstantEvalJudgeService {
     if (!admission.isClassifierOnly) {
       return this.judgeUnder({ ...judged, call: { ...asked, route } });
     }
-    const answer = await this.judgeUnder({ ...judged, call: withoutRoute(asked) });
-    return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
+    const answer = await this.judgeUnder({ ...judged, call: instantEvalOffRoute(asked) });
+    return answer.outcome === "judged" && asked.route
+      ? { ...answer, isRouteDropped: true }
+      : answer;
   }
 
   /** An admitted call, on the route it was admitted with. */
@@ -181,7 +180,7 @@ export class InstantEvalJudgeService {
     admission: Extract<InstantEvalJudgeAdmission, { outcome: "admitted" }>;
     billedAs: InstantEvalJudgeCall["billedAs"];
     named: JudgeCallNames;
-    call: InstantEvalClassification;
+    call: InstantEvalSentCall;
   }): Promise<InstantEvalJudgeAnswer> {
     const { projectId } = call;
     // An uncapped organization, or a paid model call (ADR-252), has no free budget to hold.
@@ -198,7 +197,7 @@ export class InstantEvalJudgeService {
       return routed;
     }
     // The plan did not fit, so nothing was sent: the classifier's own worst case may still fit.
-    const answer = await this.judgeHeld({ ...held, call: withoutRoute(call) });
+    const answer = await this.judgeHeld({ ...held, call: instantEvalOffRoute(call) });
     return answer.outcome === "judged" ? { ...answer, isRouteDropped: true } : answer;
   }
 
@@ -214,7 +213,7 @@ export class InstantEvalJudgeService {
   }: {
     capped: Parameters<InstantEvalJudgeService["callHoldOf"]>[0];
     named: JudgeCallNames;
-    call: InstantEvalClassification;
+    call: InstantEvalSentCall;
     planNanoUsd?: number | undefined;
   }): Promise<InstantEvalJudgeAnswer> {
     const { organizationId, spentNanoUsd } = capped;
@@ -237,7 +236,9 @@ export class InstantEvalJudgeService {
         ? await hold.hold(planNanoUsd)
         : call.route !== undefined || (await hold.holdUnrouted(call));
       if (!isHeld) return hold.refusal({ spentNanoUsd: usedNanoUsd() });
-      const costCeiling = isPlanned ? call.costCeiling : hold.besides(call.costCeiling);
+      // The classifier's one send is on this hold already, so its call's own ceiling goes alone.
+      const isHeldWhole = isPlanned || "isClassifierOnly" in call;
+      const costCeiling = isHeldWhole ? call.costCeiling : hold.besides(call.costCeiling);
       const answer = await this.judgeAdmitted({ spend, call: { ...call, costCeiling } });
       priceUsd = answer.priceUsd;
       // A send the dollar could not hold leaves a skip; a verdict another leg gave is kept.
@@ -282,7 +283,7 @@ export class InstantEvalJudgeService {
     call,
   }: {
     spend: InstantEvalJudgeSpendTarget;
-    call: InstantEvalClassification;
+    call: InstantEvalSentCall;
   }): Promise<Extract<InstantEvalJudgeAnswer, { outcome: "judged" }>> {
     const judgement = await this.classifyRecordingStop({ spend, call });
     // A routed cost with no input tokens still bills.
@@ -316,7 +317,7 @@ export class InstantEvalJudgeService {
     call,
   }: {
     spend: InstantEvalJudgeSpendTarget;
-    call: InstantEvalClassification;
+    call: InstantEvalSentCall;
   }): Promise<InstantEvalJudgement> {
     try {
       return await this.classify.classify({ ...call, onLateSpend: this.lateSpendOf(spend) });

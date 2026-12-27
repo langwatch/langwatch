@@ -1,5 +1,6 @@
 import {
   INSTANT_EVAL_PRICING,
+  INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeSpendPricedEventData,
@@ -109,6 +110,7 @@ export function routedHoldHarness({
   searchCeilingNanoUsd = WORST_CASE_NANO,
   hasClassifier = true,
   isDefaultRouted = false,
+  isKeptOnClassifier = false,
   holds,
   clock = { now: 0 },
   isSpendRowLate = false,
@@ -121,6 +123,8 @@ export function routedHoldHarness({
   hasClassifier?: boolean;
   /** A call that carries no route takes the search route, as where no hosted classifier is. */
   isDefaultRouted?: boolean;
+  /** The organization's switch that keeps it on the hosted classifier is on. */
+  isKeptOnClassifier?: boolean;
   holds?: (store: MemoryInstantEvalJudgeHoldRepository) => InstantEvalJudgeHoldRepository;
   clock?: { now: number };
   /** Leaves each priced fact unprojected until `landRows`, as a lagging spend pipeline does. */
@@ -174,8 +178,16 @@ export function routedHoldHarness({
       });
     }
   };
+  const flags = MemoryInstantEvalHostedSwitchesChannel.create();
+  if (isKeptOnClassifier) {
+    flags.set({
+      flag: INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
+      organizationId: ORGANIZATION_ID,
+      state: "on",
+    });
+  }
   const service = InstantEvalJudgeService.create({
-    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+    flags,
     decisionModels: ScriptedInstantEvalDecisionModelChannel.create({ answer: () => answered() }),
     repositories,
     classifier,

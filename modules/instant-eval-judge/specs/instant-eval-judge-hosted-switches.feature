@@ -39,9 +39,16 @@ Feature: An organization can be kept on one hosted model, or off all of them
       Then the hosted classifier answers it and no other model is called
 
     @unit
+    Scenario: The install's default route never reaches another model
+      Given an install that sends a call with no route on a default route
+      And an organization kept on the hosted classifier
+      When it asks for a judge call or a classify, with a route or without one
+      Then the hosted classifier answers it and no other model is called
+
+    @unit
     Scenario: A run that loses its route keeps its cost ceiling
       Given an organization kept on the hosted classifier
-      And a run or judged query that sends a route and a cost ceiling
+      And a run, judged query or judge call that sends a route and a cost ceiling
       When it classifies a text
       Then the classifier's worst case is held on the ceiling before the send, and settled at its cost
       And a send the ceiling has no room for is skipped as query_cost_ceiling and never sent
