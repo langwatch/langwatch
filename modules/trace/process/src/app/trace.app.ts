@@ -2013,6 +2013,7 @@ export class TraceModule implements TraceApi, CollectorApp {
                   tenantId: request.projectId,
                   timeRange: { from: request.startDate, to: request.endDate },
                   protections,
+                  ...(request.traceIds ? { traceIds: request.traceIds } : {}),
                 }),
               authorizeOwnRead: ({ projectId }) =>
                 this.#authorizeOwnRead({
@@ -3484,6 +3485,7 @@ export class TraceModule implements TraceApi, CollectorApp {
     originNamed?: boolean;
     dateField?: TraceDateField;
     protections?: Protections;
+    traceIds?: readonly string[];
   }): Promise<{ sql: string; params: Record<string, unknown> }> {
     const compiled = this.translateTraceFilter(input);
 
@@ -3505,6 +3507,7 @@ export class TraceModule implements TraceApi, CollectorApp {
         hiddenOrigins,
         timeRange: input.timeRange,
         ...(input.dateField ? { dateField: input.dateField } : {}),
+        ...(input.traceIds ? { traceIds: input.traceIds } : {}),
       }),
     ]);
   }

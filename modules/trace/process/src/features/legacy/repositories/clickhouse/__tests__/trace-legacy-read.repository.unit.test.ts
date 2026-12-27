@@ -121,14 +121,16 @@ describe("TraceLegacyReadClickHouseRepository", () => {
 
   describe("getAllTracesForProject()", () => {
     // Helper: set up the standard 4-mock sequence for fetchTracesWithPagination
-    // count → IDs → data → evaluations
-    const setupStandardMocks = (traceIds: string[]) => {
+    // count → IDs → data → evaluations; no count when the named ids fit on one page
+    const setupStandardMocks = (traceIds: string[], { counted = true } = {}) => {
       const summaryRows = traceIds.map((id) => makeSummaryRow(id));
       const idRows = traceIds.map((id) => ({ TraceId: id }));
-      mockClickHouseQuery
-        .mockResolvedValueOnce({
+      if (counted) {
+        mockClickHouseQuery.mockResolvedValueOnce({
           json: () => Promise.resolve([{ total: String(traceIds.length) }]),
-        })
+        });
+      }
+      mockClickHouseQuery
         .mockResolvedValueOnce({
           json: () => Promise.resolve(idRows),
         })
@@ -171,6 +173,7 @@ describe("TraceLegacyReadClickHouseRepository", () => {
 
         const inputWithTraceIds = {
           ...baseInput,
+          pageSize: 1,
           traceIds: ["trace-A", "trace-B"],
         } as GetAllTracesForProjectInput;
 
@@ -192,7 +195,7 @@ describe("TraceLegacyReadClickHouseRepository", () => {
       });
 
       it("returns only matching traces", async () => {
-        setupStandardMocks(["trace-A"]);
+        setupStandardMocks(["trace-A"], { counted: false });
 
         const service = mappedLegacyRead({
           resolveClickHouseClient: testResolveClickHouseClient,
@@ -212,6 +215,7 @@ describe("TraceLegacyReadClickHouseRepository", () => {
         const traces = result!.groups.flat();
         expect(traces).toHaveLength(1);
         expect(traces[0]!.trace_id).toBe("trace-A");
+        expect(result!.totalHits).toBe(1);
       });
     });
 

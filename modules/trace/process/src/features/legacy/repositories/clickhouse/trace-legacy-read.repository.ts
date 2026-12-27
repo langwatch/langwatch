@@ -2202,12 +2202,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             searchFilter,
             traceIdFilter,
           });
+        // Named ids that fit on one page are all on it, so the page itself is the count.
+        const isWholeOnPage =
+          !cursor && traceIds !== undefined && traceIds.length > 0 && traceIds.length <= pageSize;
         const [countResult, idsResult] = await Promise.all([
-          clickHouseClient.query({
-            query: countQuery,
-            query_params: sharedParams,
-            format: "JSONEachRow",
-          }),
+          isWholeOnPage
+            ? null
+            : clickHouseClient.query({
+                query: countQuery,
+                query_params: sharedParams,
+                format: "JSONEachRow",
+              }),
           clickHouseClient.query({
             query: idQuery,
             query_params: {
@@ -2220,11 +2225,11 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         ]);
 
         const [countRows, idRows] = await Promise.all([
-          countResult.json().then((rows) => totalRowsSchema.parse(rows)),
+          countResult ? countResult.json().then((rows) => totalRowsSchema.parse(rows)) : null,
           idsResult.json().then((rows) => traceIdRowsSchema.parse(rows)),
         ]);
 
-        const totalHits = parseInt(countRows[0]?.total ?? "0", 10);
+        const totalHits = countRows ? parseInt(countRows[0]?.total ?? "0", 10) : idRows.length;
         const pageTraceIds = idRows.map((r) => r.TraceId);
 
         if (pageTraceIds.length === 0) {

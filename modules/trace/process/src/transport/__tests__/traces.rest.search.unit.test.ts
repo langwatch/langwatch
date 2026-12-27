@@ -48,6 +48,7 @@ async function compileExplorerTraceFilter(input: {
   timeRange: { from: number; to: number };
   originNamed?: boolean;
   dateField?: "occurred" | "updated";
+  traceIds?: readonly string[];
 }): Promise<{ sql: string; params: Record<string, unknown> }> {
   const compiled = traceQueryTranslation.translateFilter({
     queryText: input.query,
@@ -70,6 +71,7 @@ async function compileExplorerTraceFilter(input: {
       hiddenOrigins,
       timeRange: input.timeRange,
       ...(input.dateField ? { dateField: input.dateField } : {}),
+      ...(input.traceIds ? { traceIds: input.traceIds } : {}),
     }),
   ]);
 }
@@ -698,6 +700,17 @@ describe("POST /search with a trace filter", () => {
         expect(filterWhere?.sql).toContain("ContainsErrorStatus");
         expect(filterWhere?.sql).toContain("FROM trace_analytics WHERE {{tenantSet}}");
         expect(filterWhere?.sql).not.toContain("Attributes");
+      });
+    });
+
+    describe("when the search names its traces", () => {
+      /** @scenario "A search that names its traces checks only those for a hidden origin" */
+      it("still excludes the Langy origin, looked up among those ids alone", async () => {
+        const { send, listTraces } = mount();
+        await send({ startDate: 1000, endDate: 5000, traceIds: ["trace-1", "trace-2"] });
+        const filterWhere = filterWhereOf(listTraces);
+        expect(filterWhere?.params.hiddenOrigins).toEqual(["langy"]);
+        expect(filterWhere?.params.traceIds).toEqual(["trace-1", "trace-2"]);
       });
     });
 
