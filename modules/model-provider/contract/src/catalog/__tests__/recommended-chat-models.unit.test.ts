@@ -10,7 +10,7 @@ import { findRecommendedChatModels } from "../recommended-chat-models.ts";
 describe("given the committed model catalog", () => {
   describe("when the chat models are listed for a provider the catalog carries", () => {
     /** @scenario The recommended model is the provider's pinned main-tier model */
-    it.each(["openai", "anthropic", "gemini", "deepseek"])(
+    it.each(["openai", "anthropic", "gemini", "deepseek", "mistral"])(
       "puts %s's recommendation first, then bare catalog names only",
       (provider) => {
         const models = findRecommendedChatModels({ provider, limit: 4 });
@@ -25,6 +25,16 @@ describe("given the committed model catalog", () => {
         }
       },
     );
+  });
+
+  describe("when the provider's catalogue models sit under another vendor id", () => {
+    /** @scenario The recommended model is the provider's pinned main-tier model */
+    it("recommends Mistral's pinned model by the name a call uses, not a cut-off catalogue id", () => {
+      expect(pickRecommendedChatModel("mistral")).toBe("mistral/mistral-5-flash");
+      expect(findRecommendedChatModels({ provider: "mistral", limit: 1 })).toEqual([
+        "mistral-5-flash",
+      ]);
+    });
   });
 
   describe("when the catalog lists a model's batch-priced tier beside it", () => {

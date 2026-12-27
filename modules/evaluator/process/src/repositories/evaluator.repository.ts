@@ -173,6 +173,7 @@ export interface EvaluatorRepository {
     id: string;
     projectId: string;
     name: string;
+    type: string;
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;

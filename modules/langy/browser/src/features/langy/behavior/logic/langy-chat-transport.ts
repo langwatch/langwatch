@@ -47,6 +47,8 @@ export interface LangyTurnRequestContext {
   modelOverride?: string;
   pageContext?: LangyResourceContext[];
   skills?: LangySkillContext[];
+  /** The page families whose live actions the open page answers. */
+  pageActions?: string[];
   /** What a new conversation asks to be; a continued one keeps what it was started as. */
   visibility?: LangyConversationVisibility;
 }
@@ -211,6 +213,7 @@ async function startTurn({
     ...(ctx.modelOverride ? { modelOverride: ctx.modelOverride } : {}),
     ...(ctx.pageContext?.length ? { pageContext: ctx.pageContext } : {}),
     ...(ctx.skills?.length ? { skills: ctx.skills } : {}),
+    ...(ctx.pageActions?.length ? { pageActions: ctx.pageActions } : {}),
   };
 
   if (ctx.conversationId) {

@@ -140,12 +140,12 @@ export class ApiKeyPermissionDeniedError extends HandledError {
   }
 }
 
-/** What a refused project key's holder uses instead; the hosted MCP takes no other API key. */
+/** What a refused project key's holder uses instead; the hosted MCP takes a sign-in or API key. */
 const PROJECT_KEY_ADVICE = {
   personal: "For anything else, create a personal key in Settings > API Keys and use that.",
   shared: "Create an API key with the permissions this call needs and send it instead.",
   hostedMcp:
-    "To use the MCP server, sign in to LangWatch from your MCP client instead of sending a key.",
+    "To use the MCP server, sign in to LangWatch from your MCP client, or send an API key from Settings > API Keys instead.",
 };
 
 /**
@@ -160,7 +160,7 @@ export class LegacyProjectKeyIngestionOnlyError extends HandledError {
       permission?: string;
       /** Authz's answer that the key's own project is closed, never the project's row. */
       personalProject?: boolean;
-      /** Refused by the hosted MCP, where the advice is to sign in. */
+      /** Refused by the hosted MCP, where the advice is to sign in or send an API key. */
       hostedMcp?: boolean;
       meta?: Record<string, unknown>;
     } = {},

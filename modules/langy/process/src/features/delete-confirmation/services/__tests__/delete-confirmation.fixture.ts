@@ -108,6 +108,7 @@ export function deleteConfirmationFixture({
   const created: string[] = [];
   /** Creates that are written and then fail, as an outage half way leaves them. */
   let createFaults = 0;
+  let estimate: string | undefined;
   const app: EvaluatorsApi = {
     archive: async (id) => void archived.push(id),
     archiveRows: async (ids) => void archived.push(...ids),
@@ -178,11 +179,15 @@ export function deleteConfirmationFixture({
       action: "create",
       starts: async ({ input }) => ({
         name: String(input.name),
-        cost: `It stops at USD ${String(input.dailyCapUsd)} a day.`,
+        ...(typeof input.change === "string" ? { action: "change", change: input.change } : {}),
+        ...(estimate === undefined ? {} : { estimate }),
+        cost: `It stops at $${String(input.dailyCapUsd)} a day.`,
       }),
     })
     .withAudit("evaluators.create")
-    .withInput(z.object({ name: z.string(), dailyCapUsd: z.number() }))
+    .withInput(
+      z.object({ name: z.string(), dailyCapUsd: z.number(), change: z.string().optional() }),
+    )
     .withPermission("evaluations:create")
     .withOutput(z.object({ created: z.string() }))
     .handle(async ({ app: evaluators, input }) => {
@@ -297,11 +302,15 @@ export function deleteConfirmationFixture({
     disableEvaluator: (id: string, key: keyof typeof keys = "turn1") =>
       call({ key, method: "POST", path: `/${id}/disable` }),
     createEvaluator: (
-      body: { name: string; dailyCapUsd: number },
+      body: { name: string; dailyCapUsd: number; change?: string },
       key: keyof typeof keys = "turn1",
     ) => call({ key, method: "POST", path: "", body }),
     failNextCreate: () => {
       createFaults += 1;
+    },
+    /** What the next cards say it is expected to cost; undefined when that is not known. */
+    estimateAs: (sentence: string | undefined) => {
+      estimate = sentence;
     },
     /** An answer to the newest card shown, by the label it offers. */
     answerNewest: async (label: string) => {

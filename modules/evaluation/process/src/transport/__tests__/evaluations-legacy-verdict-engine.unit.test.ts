@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -51,6 +52,7 @@ function doorOver(app: EvaluationApi) {
 function appRecordingRuns(overrides: Partial<EvaluationApi>) {
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
+    ...lateEvaluateCallsOverMemory(),
     guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],

@@ -83,7 +83,8 @@ func (r *Request) ModelBodyPath() string {
 	if r.ElevenLabs != nil {
 		return ElevenLabsModelField
 	}
-	if r.Type == RequestTypeRealtimeSession {
+	if r.Type == RequestTypeRealtimeSession &&
+		(r.RealtimeSession == nil || r.RealtimeSession.Vendor != RealtimeVendorGemini) {
 		return "session.model"
 	}
 	return "model"

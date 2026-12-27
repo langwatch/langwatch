@@ -1,3 +1,4 @@
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
@@ -34,7 +35,9 @@ function serviceOverRows(rows = ROWS) {
     evaluators: new FakeMonitorEvaluators(),
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
     users: createApiFixture<UserApi>({}),
-    privacy: { getPiiEvaluationAccess: async () => ({ kind: "available" }) },
+    privacy: createApiFixture<DataPrivacyApi>({
+      getPiiEvaluationAccess: async () => ({ kind: "available" }),
+    }),
     generateId: () => "monitor_new",
   });
   return { service, starts };

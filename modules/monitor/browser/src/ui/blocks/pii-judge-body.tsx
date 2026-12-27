@@ -5,14 +5,7 @@
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
-import {
-  Alert,
-  Button,
-  Input,
-  SimpleGrid,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { Alert, Button, SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
 import type { EvaluatorUnavailability } from "@langwatch/evaluation-contract";
 import {
   PII_ENTITY_CHOICES,
@@ -25,6 +18,7 @@ import { useId, useState } from "react";
 import type { PiiRedaction } from "../../behavior/use-pii-redaction.ts";
 import { EditorRow, RowField } from "../elements/editor-row.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
+import { NumberBox } from "../elements/number-box.tsx";
 
 /** The kinds shown before "Show all kinds": the ones a new PII judge ticks. */
 const COMMON_KINDS = 9;
@@ -197,19 +191,17 @@ export function PiiJudgeBody({
         </VStack>
       </EditorRow>
       <RowField label="Confidence">
-        <Input
+        <NumberBox
           size="sm"
           width="90px"
-          type="number"
           step="0.05"
           min={0}
           max={1}
           aria-label="Minimum confidence"
           aria-describedby={error ? errorId : undefined}
-          defaultValue={pii.minThreshold}
-          onChange={(event) =>
-            onChange({ ...pii, minThreshold: Number.parseFloat(event.target.value) })
-          }
+          value={pii.minThreshold}
+          read={Number.parseFloat}
+          onChange={(minThreshold) => onChange({ ...pii, minThreshold })}
           data-testid="pii-threshold"
         />
       </RowField>

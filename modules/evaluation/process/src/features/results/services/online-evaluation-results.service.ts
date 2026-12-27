@@ -7,6 +7,7 @@ import {
   OnlineEvaluationsEditorNotEnabledError,
   type OnlineEvaluationLatestResults,
   type OnlineEvaluationLatestResultsInput,
+  type OnlineEvaluationReader,
   type OnlineEvaluationResults,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
@@ -17,11 +18,7 @@ import {
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import {
-  canReadEvaluationContent,
-  type Protections,
-  type TraceApi,
-} from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type {
@@ -38,6 +35,7 @@ import {
   failureReasonTextOf,
   granularityFor,
   groupBuckets,
+  hiddenFieldsOf,
   metricOf,
   pointsOver,
   RESULTS_LABELS_SHOWN,
@@ -58,6 +56,7 @@ import {
   topicOutcomesOf,
   topicsOf,
 } from "../../../rules/online-evaluation-topics.rules.ts";
+import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
 import {
@@ -70,8 +69,9 @@ type OnlineEvaluationResultsDeps = Readonly<{
   /** Which batch windows count conversations, so an item judged again there counts once. */
   windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** What the caller may see of cost and content, and the traces that arrived too late. */
-  traces: Pick<TraceApi, "resolveViewerProtections" | "findTraceHeadlines" | "countLateTraces">;
+  /** What the reader, a member or a key, may see of cost and content. */
+  readers: Pick<OnlineEvaluationReaderService, "protectionsOf">;
+  traces: Pick<TraceApi, "findTraceHeadlines" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
   skipReasonsTimeoutMs?: number;
@@ -102,16 +102,17 @@ export class OnlineEvaluationResultsService {
   /** Every monitor's last seven days from one read, in the project's monitor order. */
   async listSummaries(
     input: OnlineEvaluationSummariesInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationSummaries> {
     const { projectId, timeZone: askedZone } = input;
     await this.assertEditorOn(projectId);
     const [summaries, protections] = await Promise.all([
       this.readSummaries({ projectId, askedZone }),
-      this.protectionsOf({ projectId, by }),
+      this.deps.readers.protectionsOf({ projectId, by }),
     ]);
     const shown = canReadEvaluationContent(protections) ? summaries : withoutSkipReasons(summaries);
-    return protections.canSeeCosts === true ? shown : withoutCostSummaries(shown);
+    const priced = protections.canSeeCosts === true ? shown : withoutCostSummaries(shown);
+    return { ...priced, ...hiddenFieldsOf(protections) };
   }
 
   private async readSummaries({
@@ -229,16 +230,17 @@ export class OnlineEvaluationResultsService {
    */
   async getResults(
     input: OnlineEvaluationResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationResults> {
     await this.assertEditorOn(input.projectId);
-    const protections = await this.protectionsOf({ projectId: input.projectId, by });
+    const protections = await this.deps.readers.protectionsOf({ projectId: input.projectId, by });
     const results = await this.readResults({
       input,
       // Evaluator text can quote the conversation or a tool call.
       canReadReasons: canReadEvaluationContent(protections),
     });
-    return protections.canSeeCosts === true ? results : withoutCostResults(results);
+    const priced = protections.canSeeCosts === true ? results : withoutCostResults(results);
+    return { ...priced, ...hiddenFieldsOf(protections) };
   }
 
   private async readResults({
@@ -318,7 +320,7 @@ export class OnlineEvaluationResultsService {
    */
   async listLatestResults(
     input: OnlineEvaluationLatestResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationLatestResults> {
     await this.assertEditorOn(input.projectId);
     const monitor = await this.deps.monitors.getById({
@@ -337,11 +339,12 @@ export class OnlineEvaluationResultsService {
       ...window,
       ...batchItems,
       limit: input.limit,
+      failedOnly: input.failedOnly,
       byConversation: countsLatestPerConversation(monitor),
     });
     const traceIds = [...new Set(stored.map((result) => result.traceId).filter(Boolean))];
     const [protections, found] = await Promise.all([
-      this.protectionsOf({ projectId: input.projectId, by }),
+      this.deps.readers.protectionsOf({ projectId: input.projectId, by }),
       traceIds.length === 0
         ? []
         : this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds }),
@@ -357,6 +360,7 @@ export class OnlineEvaluationResultsService {
         details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
         ...(showsText && skipCode ? { skipCode } : {}),
       })),
+      ...(showsText ? {} : { contentHidden: true as const }),
     };
   }
 
@@ -415,16 +419,6 @@ export class OnlineEvaluationResultsService {
       untilMs: endMs,
     });
     return batchItemsFieldOf(units);
-  }
-
-  private protectionsOf({
-    projectId,
-    by,
-  }: {
-    projectId: string;
-    by: Readonly<{ id: string }>;
-  }): Promise<Protections> {
-    return this.deps.traces.resolveViewerProtections({ projectId, userId: by.id });
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {

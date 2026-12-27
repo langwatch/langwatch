@@ -20,9 +20,9 @@ export type StoredCheckTerms = Readonly<{
   maximumNanoUsd: number;
 }>;
 
-/** An admin's acceptance wins over free checks; the first of two says since when. */
+/** An accepted price wins over free checks; the first of two says since when. */
 export function storedCheckTermsOf({
-  acceptances: { organizationAcceptedAt, checksAcceptedAt },
+  acceptances: { organizationAcceptedAt, checksAcceptedAt, checksSetByStaff },
   marks: { freeMonthlyNanoUsd, maximumNanoUsd },
 }: {
   acceptances: PiiPriceAcceptances;
@@ -34,7 +34,11 @@ export function storedCheckTermsOf({
     (organizationAcceptedAt === null || checksAcceptedAt < organizationAcceptedAt);
   if (checksFirst) {
     return {
-      terms: { kind: "charged", by: "checks_price", since: checksAcceptedAt },
+      terms: {
+        kind: "charged",
+        by: checksSetByStaff ? "staff" : "checks_price",
+        since: checksAcceptedAt,
+      },
       maximumNanoUsd: maximum,
     };
   }
@@ -50,9 +54,20 @@ export function storedCheckTermsOf({
   return { terms: { kind: "not_accepted" }, maximumNanoUsd: maximum };
 }
 
-/** The marks a staff write stands for: one at a time. */
+/** Whether an admin accepted a price for checks, which staff can no longer take away. */
+export function isAcceptedByAdmin({
+  organizationAcceptedAt,
+  checksAcceptedAt,
+  checksSetByStaff,
+}: PiiPriceAcceptances): boolean {
+  return organizationAcceptedAt !== null || (checksAcceptedAt !== null && !checksSetByStaff);
+}
+
+/** The marks a staff write stands for: one at a time, and none for the default maximum. */
 export function checkMarksOf(write: PiiCheckTermsWrite): PiiCheckMarks {
-  if (write.kind === "none") return { freeMonthlyNanoUsd: null, maximumNanoUsd: null };
+  if (write.kind === "none" || write.monthlyMaximumUsd === undefined) {
+    return { freeMonthlyNanoUsd: null, maximumNanoUsd: null };
+  }
   const amount = Math.round(write.monthlyMaximumUsd * NANO_USD_PER_USD);
   return write.kind === "kept_free"
     ? { freeMonthlyNanoUsd: amount, maximumNanoUsd: null }

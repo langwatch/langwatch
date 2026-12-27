@@ -5,7 +5,8 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Test it sits beside them and the cost strip with the daily cap sits under them. How to judge
   picks an engine: an LLM judge, a
   decision model (ADR-240), code (ADR-242),
-  Deterministic (ADR-247) or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
+  Exact checks (online-evaluation-editor-exact-checks.feature), whose Query result reads a column of
+  the query (ADR-247), or PII detection (online-evaluation-editor-pii.feature); agent and specialised engines are shown but cannot be picked yet. A judge's result is pass or fail, a score or a category, and the answers marked
   red are its failOn (ADR-238). The query's variables fill {{name}} in a judge's prompt and reach
   code by name (ADR-239). Test it runs the unsaved draft on recent traces through
   evaluations.testOnlineEvaluation (ADR-244). Save writes the evaluator, then the online
@@ -22,19 +23,19 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A new evaluation asks to pick an engine first
     When the editor opens
-    Then How to judge offers LLM judge, Decision model, Code, Deterministic and PII detection
+    Then How to judge offers LLM judge, Decision model, Code, Exact checks and PII detection
     And Specialised model is shown as a way to the form for ready-made evaluators
     And there is no Agent judge choice, since nothing runs an agent judge yet
     And until an engine is picked the section says "Pick how to judge"
 
-  # Deterministic (ADR-247)
+  # Query result (ADR-247)
 
   @integration
-  Scenario: Deterministic says why it is off where checks do not run every minute
+  Scenario: Query result says why it is off where checks do not run every minute
     Given the editor is shown where checks that run every minute are not available
     When the editor opens
-    Then Deterministic is dimmed and cannot be picked
-    And hovering its tile, or moving keyboard focus to it, says Deterministic needs checks that run every minute
+    Then Query result is dimmed inside Exact checks and cannot be picked
+    And hovering it, or moving keyboard focus to it, says Query result needs checks that run every minute
 
   @integration
   Scenario: Every engine's tile says what the engine is good for
@@ -52,14 +53,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the project's evaluators are listed to pick from, and no drawer opens
 
   @integration
-  Scenario: The editor offers Deterministic
-    When the editor opens
-    Then How to judge offers Deterministic beside LLM judge, Decision model and Code
+  Scenario: The editor offers Query result
+    When the member picks Exact checks
+    Then it offers Query result beside Exact match and Text rules
 
   @integration
-  Scenario: Deterministic over the default query asks for a true or false column
+  Scenario: Query result over the default query asks for a true or false column
     Given the query selects only the trace's input and output, as a new evaluation does
-    When the member picks Deterministic
+    When the member picks Query result
     Then the sentence reads "Every trace from your live application, not tests or simulations, needs a true or false column to be matched, such as a condition AS matched."
     And with the result type Score it reads "Every trace from your live application, not tests or simulations, needs a number column to be scored, such as a count AS score."
     And Save says input is text, not true or false, and writes nothing
@@ -73,15 +74,15 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: The plain-words sentence fits the engine picked
     Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
-    When the member picks LLM judge, then Code, then Deterministic
+    When the member picks LLM judge, then Code, then Query result
     Then the sentence reads "the judge reads", then "the code reads"
-    And with Deterministic it reads "Every trace is matched when TotalPromptTokenCount > 50000."
+    And with Query result it reads "Every trace is matched when TotalPromptTokenCount > 50000."
     And with the result type Score it reads "Every trace is scored by TotalPromptTokenCount > 50000."
 
   @integration
-  Scenario: Deterministic reads Matched or No match from a column the query selects
+  Scenario: Query result reads Matched or No match from a column the query selects
     Given the query selects TraceId and "TotalPromptTokenCount > 50000 AS matched"
-    When the member picks Deterministic
+    When the member picks Query result
     Then How to judge says no model is called and the query computes the result
     And the result is "Matched or No match" on the column matched, and a match counts as a fail
     And the cost strip shows no model calls and no daily cap
@@ -89,21 +90,21 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A deterministic score reads a numeric column
     Given the query selects TraceId and "TotalPromptTokenCount AS tokens"
-    When the member picks Deterministic and the result type "Score" on the column tokens
+    When the member picks Query result and the result type "Score" on the column tokens
     And names it and presses Save
     Then the evaluator is written with the type langwatch/query, reading tokens as a score
     And the online evaluation's check type is langwatch/query
 
   @integration
   Scenario: A deterministic column follows the query when the query stops selecting it
-    Given the member picked Deterministic on the column tokens
+    Given the member picked Query result on the column tokens
     When the member edits the query to select "TotalPromptTokenCount > 50000 AS matched" instead
     Then the result column is matched
     And saving writes the evaluator reading matched
 
   @integration
   Scenario: A deterministic column the form moved to stays when the old column comes back
-    Given the member picked Deterministic on the column tokens
+    Given the member picked Query result on the column tokens
     And the member edited the query to select only "TotalPromptTokenCount > 50000 AS matched"
     When the member edits the query to select both tokens and matched
     Then the result column is still matched
@@ -112,14 +113,14 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   @integration
   Scenario: A deterministic column the query does not select is refused
     Given the query selects only TraceId
-    When the member picks Deterministic and presses Save
+    When the member picks Query result and presses Save
     Then nothing is written
     And How to judge says to select a column for the result in the query
 
   @integration
   Scenario: A deterministic query without TraceId is refused
     Given the Query tab reads "SELECT TotalPromptTokenCount > 50000 AS matched FROM traces"
-    When the member picks Deterministic and presses Save
+    When the member picks Query result and presses Save
     Then nothing is written
     And How to judge shows the refusal the query's parse answers for a deterministic check, to select TraceId
 
@@ -127,7 +128,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A saved deterministic evaluation opens with its column and result type
     Given a saved online evaluation whose evaluator reads the column matched, where a match passes
     When the member opens it to edit
-    Then How to judge shows Deterministic on the column matched, and a match counts as a pass
+    Then How to judge shows Query result on the column matched, and a match counts as a pass
 
   @integration
   Scenario: Test it shows Matched and No match without a model call
@@ -500,6 +501,59 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And each trace shows its verdict, and the panel counts the fails and the cost
 
   @integration
+  Scenario: Test it judges with the examples the saved judge learns from
+    Given a saved evaluation whose judge holds an example of a corrected result
+    When the member runs Test it
+    Then evaluations.testOnlineEvaluation is asked with the example, as a live run judges with it
+
+  @integration
+  Scenario: Test it judges with the examples as the member changed them
+    Given a saved evaluation whose judge holds two examples of corrected results
+    When the member removes one and runs Test it before saving
+    Then evaluations.testOnlineEvaluation is asked with the other example alone
+    And nothing is saved
+
+  @integration
+  Scenario: Test it reads the editor's own examples until the whole save is done
+    Given a save that wrote a version without an example and then could not move the label
+    When the member puts the example back and runs Test it
+    Then evaluations.testOnlineEvaluation is asked with that example, not the saved version's
+
+  @integration
+  Scenario: Picking another version clears the verdicts its examples did not judge
+    Given a tested evaluation whose judge holds an example
+    When the member picks a label in History
+    Then the earlier verdicts are cleared
+
+  @integration
+  Scenario: Picking another version shows the examples it holds
+    Given an evaluation on the latest version, and a label on an older one that holds an example
+    When the member adds an example and picks that label in History
+    Then the editor lists the label's example and the added one
+    And Test it judges with both
+    And saving writes both
+
+  @integration
+  Scenario: An example taken out stays out after looking at another version
+    Given an evaluation on a label whose judge holds an example
+    When the member takes the example out, picks another version in History and comes back
+    Then the example is still out, and Test it judges without it
+    And an example the member added is still there
+
+  @integration
+  Scenario: Test it names the saved judge only when it holds examples
+    Given a saved evaluation whose judge holds no example at the version that runs
+    When the member runs Test it
+    Then the test names no evaluator to read examples from
+
+  @unit
+  Scenario: A test leaves out an example the draft can no longer answer
+    Given a saved category judge that holds an example for each of two categories
+    When the member removes one category
+    Then a test judges with the example of the other category alone
+    And a draft turned into a pass or fail judge is tested without both
+
+  @integration
   Scenario: A judge call that errored is counted apart from the fails
     Given Test it returned a failing trace and a trace whose judge call errored
     When the panel shows the result
@@ -666,7 +720,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given Test it judged a trace and the member disagreed with it
     When the member presses Ask Langy
     Then a Code judge sends its code, and PII detection the kinds of data it looks for
-    And a Deterministic check and Topic clustering send the query
+    And a query result check and Topic clustering send the query
     And none of them sends a prompt it never reads
 
   @integration
@@ -981,7 +1035,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     And two more, the newer passing a match where the older failed it
     When the member compares each newer one
     Then the first shows the Column before and after, the second what counts as a fail
-    And a version that moved from an LLM judge reads its engine as Deterministic
+    And a version that moved from an LLM judge reads its engine as Query result
 
   @unit
   Scenario: Compare shows the stored settings of a judge the editor cannot read
@@ -994,6 +1048,118 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Given two versions of a PII detection judge that differ only in a kept setting such as its language
     When the member compares the newer one
     Then the change shows as the stored settings before and after, not as nothing changed
+
+  @unit
+  Scenario: Compare shows the examples a version added and removed
+    Given two versions of a judge, the newer holding another example than the older
+    When the member compares the newer one
+    Then the added example and the removed one each show what was judged, the answer and the note
+
+  @unit
+  Scenario: A judge's examples count in its estimated cost
+    Given a judge that holds an example it can answer and one it cannot
+    Then the cost estimate is asked with the size of the first alone
+    And a judge without examples sends no size
+
+  @integration
+  Scenario: A changed set of examples saves a new version
+    Given a saved evaluation whose judge holds an example
+    When the member removes the example and presses Save changes
+    Then the save dialog says 1 example removed
+    And saving tells the evaluator which example was removed
+
+  @integration
+  Scenario: A save on a label writes the examples the editor shows
+    Given an evaluation that follows production at v1, and a v2 whose judge holds other examples
+    When the member changes the prompt and presses Save changes
+    Then the save dialog says how the examples shown differ from v2
+    And saving adds the ones v2 lacks and removes the ones only v2 holds
+
+  @integration
+  Scenario: A save on a label compares with the version that is latest by then
+    Given an evaluation that follows production, open in the editor
+    When another person saves a newer version of its evaluator and the member saves
+    Then the examples written are the ones the editor shows
+
+  @integration
+  Scenario: The save dialog names an example taught in Review before the editor opened
+    Given an evaluation that follows production, and an example taught in Review on a newer version
+    When the member opens the editor, which still holds the versions from before, and saves
+    Then the versions read again are compared, and the dialog says 1 example removed
+
+  @integration
+  Scenario: An example added while the save dialog is open stays
+    Given an evaluation that follows production at a version older than the latest
+    And the member removed an example and opened the save dialog
+    When another person adds an example to the evaluator and the member saves
+    Then only the example the member removed is removed
+
+  @integration
+  Scenario: The save dialog waits until the examples are compared
+    Given an evaluation that follows production at a version older than the latest
+    When the save dialog opens and the latest version is still being read
+    Then it says so and Save version is off
+    And once it is read the dialog says what changes and saves
+
+  @unit
+  Scenario: An example taken out and added again is sent with its new answer
+    Given a saved judge that holds an example whose correction changed since
+    When the member takes the example out and adds it again
+    Then the save sends it and the dialog says 1 example updated
+    And a save compared with a later version sends nothing of it
+
+  @unit
+  Scenario: The editor shows the answers a save stored
+    Given a save that stored a newer answer for an example than the one sent
+    Then the editor holds the stored answer
+    And an example edited while the save ran keeps that edit
+
+  @integration
+  Scenario: A save on a label writes nothing while the latest version cannot be read
+    Given an evaluation that follows production at a version older than the latest
+    When the member saves and the evaluator's versions cannot be read
+    Then the editor says so and nothing is written
+    And pressing Save again saves
+
+  @integration
+  Scenario: An example taken out after a save stopped half way leaves the new version
+    Given a save that wrote a version with an added example and then failed on the evaluation
+    When the member takes the example out and saves again
+    Then the save dialog says 1 example removed
+    And the evaluator is told to remove it
+
+  @unit
+  Scenario: The save dialog names the version the examples are compared with
+    Given v2 lacks one example shown, holds one that is not, and holds a third newly corrected
+    Then the dialog says 1 example added, 1 removed, compared with v2
+    And it says 1 example keeps its newer correction from v2
+    And it says nothing when no example changes
+
+  @integration
+  Scenario: An example whose correction is gone leaves the draft
+    Given a judge being edited whose added example's correction another person deleted
+    When the member saves and the save is refused
+    Then the example leaves the draft and the corrections are read again
+    And the next save goes through without it
+
+  @integration
+  Scenario: An example added elsewhere stays when the evaluation is saved
+    Given a saved evaluation open in the editor
+    When another person adds an example to its judge and the member saves a changed prompt
+    Then the save leaves that example alone
+
+  @integration
+  Scenario: A judge that becomes a new evaluator keeps its examples
+    Given an online evaluation whose evaluator was deleted, its judge holding an example
+    When the member saves it with a new evaluator
+    Then the new evaluator is written with the example Test it used
+
+  @integration
+  Scenario: A new evaluator keeps its examples as they were stored
+    Given a judge saved on a new evaluator, whose example's correction has a newer note by then
+    When the evaluator is created and the online evaluation fails to save
+    Then the editor shows the example with the note that was stored
+    And saving again writes the online evaluation alone
 
   @integration
   Scenario: Changing How to judge saves a new version with a message
@@ -1117,7 +1283,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     When LLM judge is picked
     Then no line under the prompt or the answers explains how they work
     And that holds when the prompt stops reading {{input}}
-    And a score judge's range and a Deterministic column have no line under them either
+    And a score judge's range and a Query result column have no line under them either
 
   @integration
   Scenario: Follow-up actions say they cannot be set up yet

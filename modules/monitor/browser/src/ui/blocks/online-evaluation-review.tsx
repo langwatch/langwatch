@@ -5,13 +5,21 @@
  */
 import { Card } from "@langwatch/design-system/card";
 import { ListTable } from "@langwatch/design-system/list-table";
-import { Badge, Button, HStack, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Badge,
+  Box,
+  Button,
+  HStack,
+  Spacer,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import type {
   ReviewBatch,
   ReviewBatchSummary,
   ReviewedAnswer,
 } from "@langwatch/evaluation-contract";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 
 import {
   agreementWordsOf,
@@ -25,6 +33,7 @@ import {
   reviewWordsOf,
   smallBatchWordsOf,
 } from "../../model/online-evaluation-review.ts";
+import { JudgeExampleLine } from "../elements/judge-example-line.tsx";
 
 export function AnswerBadge({ answer }: { answer: ReviewedAnswer }) {
   const { text, palette } = answerBadgeOf(answer);
@@ -69,6 +78,12 @@ export function ReviewBatchCard({
   onOpen: (evaluationId: string) => void;
   onFinish: () => void;
 }) {
+  const openedRef = useRef<HTMLDivElement>(null);
+  const open = (evaluationId: string) => {
+    onOpen(evaluationId);
+    // The opened result shows above the list, out of view from a row far down.
+    openedRef.current?.scrollIntoView?.({ block: "start" });
+  };
   return (
     <Card padding="none" data-testid="review-batch">
       <HStack paddingX={5} paddingY={4} gap={3} flexWrap="wrap">
@@ -95,7 +110,9 @@ export function ReviewBatchCard({
           </Button>
         )}
       </HStack>
-      {opened}
+      <Box ref={openedRef} scrollMarginTop="72px">
+        {opened}
+      </Box>
       <ListTable headerCase="sentence" tableLayout="fixed">
         <ListTable.Header>
           <ListTable.Row>
@@ -111,7 +128,7 @@ export function ReviewBatchCard({
               item={item}
               position={index + 1}
               isOpened={item.evaluationId === openedId}
-              onOpen={() => onOpen(item.evaluationId)}
+              onOpen={() => open(item.evaluationId)}
             />
           ))}
         </ListTable.Body>
@@ -132,7 +149,7 @@ function ReviewItemRow({
   onOpen: () => void;
 }) {
   return (
-    <ListTable.Row onActivate={onOpen} data-testid="review-item" aria-current={isOpened}>
+    <ListTable.Row onActivate={onOpen} selected={isOpened} data-testid="review-item">
       <ListTable.Cell>
         <Text textStyle="sm" fontWeight={isOpened ? "semibold" : "normal"}>
           <ListTable.RowAction onActivate={onOpen} label={`Open result ${position}`}>
@@ -188,15 +205,7 @@ export function ReviewExamplesCard({
       ) : (
         <VStack align="stretch" gap={3}>
           {examples.map((example) => (
-            <HStack key={example.annotationId} gap={3} data-testid="review-example">
-              <VStack align="stretch" gap={0} flex={1} minWidth={0}>
-                <Text textStyle="sm" truncate title={example.text}>
-                  {example.text || "You cannot read what was judged."}
-                </Text>
-                <Text textStyle="xs" color="fg.muted">
-                  {[`Should be ${example.expected}`, example.note].filter(Boolean).join(". ")}
-                </Text>
-              </VStack>
+            <JudgeExampleLine key={example.annotationId} example={example}>
               {canRemove && (
                 <Button
                   size="xs"
@@ -208,7 +217,7 @@ export function ReviewExamplesCard({
                   Remove
                 </Button>
               )}
-            </HStack>
+            </JudgeExampleLine>
           ))}
         </VStack>
       )}

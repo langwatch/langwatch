@@ -34,6 +34,7 @@ import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
+import { usePiiStatusTerms } from "../../behavior/use-pii-check-terms.ts";
 import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
@@ -64,7 +65,7 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
-import { PII_GUARDRAIL_OFF, piiStatusOf } from "../../model/pii-price-words.ts";
+import { PII_GUARDRAIL_OFF, piiPausedTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
 import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
@@ -222,6 +223,7 @@ function BatchList({
       {failure}
       <OnlineEvaluationBatchList
         batches={batches.data.batches}
+        query={monitor.query}
         timeZone={timeZone}
         emptyText={noBatchYetOf({
           schedule: schedule.success ? schedule.data : null,
@@ -573,21 +575,23 @@ function ResultsLoadError({
   );
 }
 
-/** Beside a PII guardrail that is off, what that means; on without a yes, its price again. */
+/** What a PII guardrail that is off does, the price still to accept, or the maximum reached. */
 function PiiStatusLine({
   monitor,
-  isPriced,
+  projectId,
   canManage,
   onConfirm,
 }: {
   monitor:
-    | (Omit<Parameters<typeof piiStatusOf>[0], "isPriced"> & { id: string; name: string })
+    | (Omit<Parameters<typeof piiStatusOf>[0], "terms"> & { id: string; name: string })
     | undefined;
-  isPriced: boolean;
+  projectId: string | undefined;
   canManage: boolean;
-  onConfirm: (change: { id: string; enabled: boolean }) => void;
+  onConfirm: () => void;
 }) {
-  const status = monitor ? piiStatusOf({ ...monitor, isPriced }) : null;
+  const host = useMonitorHost();
+  const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
+  const status = monitor ? piiStatusOf({ ...monitor, terms }) : null;
   if (!monitor || !status) return null;
   if (status === "off_guardrail") {
     return (
@@ -596,13 +600,20 @@ function PiiStatusLine({
       </Text>
     );
   }
+  if (status === "maximum_reached") {
+    if (!terms || terms.pausedUntil === null) return null;
+    const { pausedUntil } = terms;
+    const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="pii-maximum-reached">
+        {piiPausedTextOf({ ...terms, pausedUntil, timeZone: host.timeZone(), checks })}
+      </Text>
+    );
+  }
   if (!canManage) return null;
   return (
     <Box>
-      <ConfirmPiiPrice
-        name={monitor.name}
-        onConfirm={() => onConfirm({ id: monitor.id, enabled: true })}
-      />
+      <ConfirmPiiPrice name={monitor.name} onConfirm={onConfirm} />
     </Box>
   );
 }
@@ -696,7 +707,6 @@ export default function OnlineEvaluationDetailsScreen() {
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
   const switchTo = pricedSwitchOf({
-    monitor: data,
     isPii: engine?.kind === "pii",
     ask: piiPrice.ask,
     setEnabled: toggle.setEnabled,
@@ -748,9 +758,9 @@ export default function OnlineEvaluationDetailsScreen() {
           <EditLookupError target={editTarget} />
           <PiiStatusLine
             monitor={data}
-            isPriced={host.isPiiPriced()}
+            projectId={projectId}
             canManage={canManage}
-            onConfirm={switchTo}
+            onConfirm={piiPrice.offer}
           />
           <MonitorLoadError monitor={monitor} />
           {data && !data.enabled && data.autoPausedReason && (

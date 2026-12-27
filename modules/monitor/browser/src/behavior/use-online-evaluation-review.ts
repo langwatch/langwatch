@@ -23,6 +23,9 @@ export function useOnlineEvaluationReview({
       Promise.all([
         utils.evaluationReviews.getReviews.invalidate(evaluation),
         utils.evaluationReviews.getResult.invalidate(),
+        utils.evaluationReviews.getCorrections.invalidate({ projectId }),
+        // Taking an example off the judge appends a version of its evaluator.
+        utils.evaluators.listVersions.invalidate({ projectId }),
       ]),
   });
   const reviews = monitorApi.evaluationReviews.getReviews.useQuery(evaluation);
@@ -83,15 +86,18 @@ export function useReviewedResult({
   evaluationId: string;
 }) {
   const input = { projectId, evaluationId };
-  const { query, result } = useResultToReview(input);
+  const canReadReview = useMonitorHost().hasPermission("annotations:view");
+  const { query, result } = useResultToReview({ ...input, enabled: canReadReview });
   const inputs = monitorApi.evaluations.getEvaluationInputs.useQuery(input);
   return {
     result,
+    /** Whether the person may read what others said of it, which reviewing it needs. */
+    canReadReview,
     inputs: inputs.data ?? undefined,
-    isReading: !query.error && !inputs.error && (!result || inputs.isLoading),
+    isReading: !query.error && !inputs.error && ((canReadReview && !result) || inputs.isLoading),
     error: query.error ?? inputs.error,
     readAgain: () => {
-      void query.refetch();
+      if (canReadReview) void query.refetch();
       void inputs.refetch();
     },
   };

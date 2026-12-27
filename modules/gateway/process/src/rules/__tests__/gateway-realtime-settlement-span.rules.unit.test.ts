@@ -16,6 +16,24 @@ describe("settlementSpanId", () => {
 });
 
 describe("settlementSpanAttributes", () => {
+  it("names Azure as the provider of a session booked under an Azure model", () => {
+    const attributes = settlementSpanAttributes({
+      session: {
+        id: "session-1",
+        vendor: "openai",
+        model: "azure/gpt-realtime-2.1",
+        requestedModel: "azure/gpt-realtime-2.1",
+        virtualKeyId: "vk-1",
+      } as GatewayRealtimeSessionRecord,
+      usage: EMPTY_SPEND_USAGE,
+      costNanoUsd: 0,
+    });
+    expect(attributes).toContainEqual({
+      key: "gen_ai.provider.name",
+      value: { stringValue: "azure" },
+    });
+  });
+
   it("names the model, vendor, cost and usage under the canonical keys", () => {
     const session = {
       id: "session-1",
@@ -27,7 +45,13 @@ describe("settlementSpanAttributes", () => {
     expect(
       settlementSpanAttributes({
         session,
-        usage: { ...EMPTY_SPEND_USAGE, input_tokens: 10, output_audio_tokens: 4, audio_ms: 2500 },
+        usage: {
+          ...EMPTY_SPEND_USAGE,
+          input_tokens: 10,
+          cache_read_input_tokens: 800,
+          output_audio_tokens: 4,
+          audio_ms: 2500,
+        },
         costNanoUsd: 1_500_000_000,
       }),
     ).toMatchInlineSnapshot(`
@@ -59,7 +83,13 @@ describe("settlementSpanAttributes", () => {
         {
           "key": "gen_ai.usage.input_tokens",
           "value": {
-            "doubleValue": 10,
+            "doubleValue": 810,
+          },
+        },
+        {
+          "key": "gen_ai.usage.cache_read.input_tokens",
+          "value": {
+            "doubleValue": 800,
           },
         },
         {

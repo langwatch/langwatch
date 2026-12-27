@@ -373,6 +373,20 @@ describe("AutomationStatementDrawer", () => {
       );
     });
 
+    /** @scenario "Editing an automation keeps its severity" */
+    it("saves the stored severity back with a renamed automation", async () => {
+      reads.trigger = { ...reads.trigger, alertType: "CRITICAL" };
+      renderDrawer({ automationId: "trigger-9" });
+      await waitFor(() => expect(screen.getByTestId("value-rule")).toBeInTheDocument());
+      await userEvent.type(screen.getByRole("textbox", { name: "Name" }), " (renamed)");
+      await userEvent.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(reads.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({ name: "Error rate (renamed)", alertType: "CRITICAL" }),
+        expect.anything(),
+      );
+    });
+
     /** @scenario "Send a test sends the trigger's message to its destination" */
     it("sends a test email for that trigger", async () => {
       renderDrawer({ automationId: "trigger-9" });
