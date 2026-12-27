@@ -15,7 +15,8 @@ export interface TraceFilterWhere {
 export const HIDDEN_ORIGINS_PARAM = "hiddenOrigins";
 export const HIDDEN_ORIGINS_FROM_PARAM = "hiddenOriginsFrom";
 export const HIDDEN_ORIGINS_TO_PARAM = "hiddenOriginsTo";
-export const HIDDEN_ORIGINS_TRACE_IDS_PARAM = "hiddenOriginsTraceIds";
+/** The list reads' own name for the ids they are narrowed to, so a long list is sent once. */
+export const HIDDEN_ORIGINS_TRACE_IDS_PARAM = "traceIds";
 
 /** Slack around the window: the two tables file a trace under separately folded times. */
 export const HIDDEN_ORIGINS_WINDOW_MARGIN_MS = 24 * 60 * 60 * 1000;

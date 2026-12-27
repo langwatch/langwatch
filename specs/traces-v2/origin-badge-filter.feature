@@ -114,6 +114,12 @@ Rule: Langy's own turns stay out of the explorer until the origin is asked for
     And it lists the same traces as when the whole window is looked up
     And it lists none of Langy's turns, whichever ids were named
 
+  @unit
+  Scenario: An export of selected traces checks only those for a hidden origin
+    Given a person who selected traces in the list
+    When they export the selection
+    Then the count and every batch look only the selected traces up by origin
+
   @integration
   Scenario: A search whose named traces fit on one page counts them from that page
     Given a trace search that names no more ids than its page holds

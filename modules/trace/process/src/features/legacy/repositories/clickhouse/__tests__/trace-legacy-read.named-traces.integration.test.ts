@@ -268,6 +268,19 @@ describe.skipIf(!clickHouseConfigured)("a trace search that names its ids (integ
     });
   });
 
+  describe("given a selection of several thousand traces", () => {
+    /** @scenario "A search that names its traces checks only those for a hidden origin" */
+    it("lists and counts the ones that show", async () => {
+      const unknown = Array.from({ length: 3_000 - LISTED.length }, (_, index) =>
+        String(index).padStart(32, "0"),
+      );
+      const { ids, totalHits } = await search({ traceIds: [...LISTED, ...unknown], scoped: true });
+
+      expect(ids).toEqual(LISTED);
+      expect(totalHits).toBe(LISTED.length);
+    });
+  });
+
   describe("given no more named ids than the page holds", () => {
     /** @scenario "A search whose named traces fit on one page counts them from that page" */
     it("counts from the page and reads no separate count", async () => {

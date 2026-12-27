@@ -2013,6 +2013,7 @@ export class TraceModule implements TraceApi, CollectorApp {
                   tenantId: request.projectId,
                   timeRange: { from: request.startDate, to: request.endDate },
                   protections,
+                  ...(request.traceIds ? { traceIds: request.traceIds } : {}),
                 }),
               authorizeOwnRead: ({ projectId }) =>
                 this.#authorizeOwnRead({

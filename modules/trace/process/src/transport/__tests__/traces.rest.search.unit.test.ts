@@ -710,7 +710,7 @@ describe("POST /search with a trace filter", () => {
         await send({ startDate: 1000, endDate: 5000, traceIds: ["trace-1", "trace-2"] });
         const filterWhere = filterWhereOf(listTraces);
         expect(filterWhere?.params.hiddenOrigins).toEqual(["langy"]);
-        expect(filterWhere?.params.hiddenOriginsTraceIds).toEqual(["trace-1", "trace-2"]);
+        expect(filterWhere?.params.traceIds).toEqual(["trace-1", "trace-2"]);
       });
     });
 
