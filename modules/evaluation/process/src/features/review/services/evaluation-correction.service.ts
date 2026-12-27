@@ -3,7 +3,11 @@
  * the example a judge learns from it (ADR-283).
  * @see modules/evaluation/specs/online-evaluation-review.feature
  */
-import { type AnnotationApi, readAnnotationScoreOptions } from "@langwatch/annotation-contract";
+import {
+  AnnotationCorrectionExistsError,
+  type AnnotationApi,
+  readAnnotationScoreOptions,
+} from "@langwatch/annotation-contract";
 import {
   EvaluationExampleTextUnreadableError,
   EvaluationNotCorrectableError,
@@ -118,7 +122,7 @@ export class EvaluationCorrectionService {
   }
 
   async correct(input: CorrectResultInput, by: By): Promise<CorrectedResult> {
-    const { projectId, evaluationId, note } = input;
+    const { projectId, evaluationId } = input;
     await this.assertEditorOn(projectId);
     const { run, judge } = await this.reviewedRun(input);
     const kind = correctableKindOf({ run, judge });
@@ -135,23 +139,11 @@ export class EvaluationCorrectionService {
         meta: { fieldErrors: { correction: [read.message] } },
       });
     }
-    const { correction } = read;
-    const {
-      own: [own],
-    } = await this.correctionsOf({ projectId, run, by });
-    const saved = { projectId, traceId: run.traceId, actorId: by.id, comment: note, correction };
-    const { id: annotationId } = own
-      ? await this.deps.annotations.updateReview({
-          ...saved,
-          id: own.id,
-          scoreOptions: readAnnotationScoreOptions(own.scoreOptions),
-        })
-      : await this.deps.annotations.createReview({
-          ...saved,
-          scoreOptions: {},
-          anchorKind: "evaluation",
-          anchorId: evaluationId,
-        });
+    const { annotationId, edited } = await this.saveCorrection(
+      { ...input, correction: read.correction },
+      by,
+      { ...run, traceId: run.traceId },
+    );
     const monitorId = run.evaluatorId;
     await this.deps.batches.recordCorrection({
       projectId,
@@ -160,8 +152,40 @@ export class EvaluationCorrectionService {
       annotationId,
       by,
     });
-    if (own) await this.deps.examples.followAtOnce({ projectId, annotationId });
+    if (edited) await this.deps.examples.followAtOnce({ projectId, annotationId });
     return { annotationId };
+  }
+
+  private async saveCorrection(
+    { projectId, evaluationId, note, correction }: CorrectResultInput,
+    by: By,
+    run: EvaluationRunData & { traceId: string },
+  ): Promise<{ annotationId: string; edited: boolean }> {
+    const saved = { projectId, traceId: run.traceId, actorId: by.id, comment: note, correction };
+    const ownCorrection = async () => (await this.correctionsOf({ projectId, run, by })).own[0];
+    let own = await ownCorrection();
+    if (!own) {
+      try {
+        const created = await this.deps.annotations.createReview({
+          ...saved,
+          scoreOptions: {},
+          anchorKind: "evaluation",
+          anchorId: evaluationId,
+        });
+        return { annotationId: created.id, edited: false };
+      } catch (error) {
+        if (!(error instanceof AnnotationCorrectionExistsError)) throw error;
+        // Another tab saved first. Only this review workflow may turn the create into an edit.
+        own = await ownCorrection();
+        if (!own) throw error;
+      }
+    }
+    const updated = await this.deps.annotations.updateReview({
+      ...saved,
+      id: own.id,
+      scoreOptions: readAnnotationScoreOptions(own.scoreOptions),
+    });
+    return { annotationId: updated.id, edited: true };
   }
 
   /** Refused for a caller who may not read the trace's content: an example copies it. */
