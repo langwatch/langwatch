@@ -118,10 +118,9 @@ describe("monitorEvaluatorReadsOf() on an evaluator that requires no input", () 
       needsAll: false,
       engine: { kind: "pii" },
     });
-    expect(missingMonitorVariablesOf({ reads: personalData!, selected: ["conversation"] })).toEqual([
-      "input",
-      "output",
-    ]);
+    expect(missingMonitorVariablesOf({ reads: personalData!, selected: ["conversation"] })).toEqual(
+      ["input", "output"],
+    );
     expect(reads.map(({ checkType }) => checkType)).toEqual(
       expect.arrayContaining(["langevals/basic", "langevals/valid_format"]),
     );

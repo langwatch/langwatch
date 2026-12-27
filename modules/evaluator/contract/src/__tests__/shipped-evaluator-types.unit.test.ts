@@ -70,6 +70,9 @@ const EVALUATOR_TYPE_POSITIONS: RegExp[] = [
   /"?evaluator_?[Tt]ype"?\s*[:=]\s*["']([a-z0-9_-]+\/[a-z0-9_.-]+)["']/g,
 ];
 
+/** Opens a reference to an evaluator saved in the project, which a call takes in a type's place. */
+const SAVED_EVALUATOR = "evaluators/";
+
 interface TaughtType {
   slug: string;
   file: string;
@@ -84,7 +87,7 @@ function evaluatorTypesTaughtIn(file: string): TaughtType[] {
     pattern.lastIndex = 0;
     for (let match = pattern.exec(contents); match !== null; match = pattern.exec(contents)) {
       const slug = match[1];
-      if (slug) found.push({ slug, file: path.relative(repoRoot, file) });
+      if (slug && !slug.startsWith(SAVED_EVALUATOR)) found.push({ slug, file: path.relative(repoRoot, file) });
     }
   }
 

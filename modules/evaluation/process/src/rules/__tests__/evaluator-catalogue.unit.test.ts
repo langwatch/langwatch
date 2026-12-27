@@ -80,7 +80,9 @@ describe("the built-in evaluator catalogue", () => {
 
       expect(Object.keys(catalogue).length).toBeGreaterThan(0);
       expect(Object.keys(catalogue).filter((key) => key.startsWith("example/"))).toEqual([]);
-      expect(catalogue["langevals/select_best_compare"]?.settings_json_schema.properties).toBeDefined();
+      expect(
+        catalogue["langevals/select_best_compare"]?.settings_json_schema.properties,
+      ).toBeDefined();
     });
   });
 });
