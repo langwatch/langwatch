@@ -5,6 +5,7 @@ import type { CodingAgentApi } from "@langwatch/coding-agent-contract";
 import type { DashboardApi } from "@langwatch/dashboard-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { ConnectDeploymentView } from "@langwatch/enterprise-licensing-contract";
+import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import type { ExperimentApi } from "@langwatch/experiment-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { GithubApi } from "@langwatch/github-contract";
@@ -13,6 +14,7 @@ import type { LangyApi } from "@langwatch/langy-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { NotificationService as NotificationApi } from "@langwatch/notification-contract";
+import { createLogger } from "@langwatch/observability";
 import {
   USAGE_REPORT_SCHEMA_VERSION,
   USAGE_REPORT_SWITCHES_ON,
@@ -39,6 +41,8 @@ import {
   windowedWhereCounted,
 } from "../rules/usage-report-figures.rules.ts";
 import type { OpsHealthService } from "./ops-health.service.ts";
+
+const logger = createLogger("langwatch:ops:usage-report-collection");
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -69,6 +73,7 @@ export interface UsageReportPeers {
   readonly datasets: Pick<DatasetApi, "countUsage">;
   readonly annotations: Pick<AnnotationApi, "countUsage">;
   readonly monitors: Pick<MonitorApi, "countUsage">;
+  readonly evaluations: Pick<EvaluationApi, "countUsage">;
   readonly experiments: Pick<ExperimentApi, "countUsage">;
   readonly prompts: Pick<PromptApi, "countUsage">;
   readonly workflows: Pick<WorkflowApi, "countUsage">;
@@ -410,6 +415,7 @@ export class UsageReportCollectionService {
     const instantEvals = await byProject((input) => peers.instantEvals.countUsage(input));
     const codingAgents = await byProject((input) => peers.codingAgents.countUsage(input));
     const gateway = await byProject((input) => peers.gateway.countUsage(input));
+    const onlineEvaluations = await this.findOnlineEvaluations(scope);
 
     return {
       ...windowed("traces", traces, (count) => count.traces),
@@ -423,6 +429,7 @@ export class UsageReportCollectionService {
         instantEvals,
         (count) => count.judgedResults,
       ),
+      ...onlineEvaluations,
       ...windowed("coding_agent_sessions", codingAgents, (count) => count.sessions),
       ...windowed("gateway_requests", gateway, (count) => count.requests),
       ...windowed("gateway_spend_usd", gateway, (count) => count.spendUsd),
@@ -430,6 +437,30 @@ export class UsageReportCollectionService {
       ...rung("first_instant_eval_run_at", instantEvals.lifetime.firstRunAt),
       ...rung("first_coding_agent_session_at", codingAgents.lifetime.firstSessionAt),
     };
+  }
+
+  /**
+   * Judges failing now is what these figures are for, so they are asked over seven days alone.
+   * The count stops itself when it takes too long: the report then goes without its fields.
+   */
+  private async findOnlineEvaluations({ projectIds, sevenDays }: Scope) {
+    try {
+      const evaluations = await this.deps.peers.evaluations.countUsage({
+        projectIds,
+        since: sevenDays,
+      });
+      return {
+        online_evaluation_runs_7d: evaluations.runs,
+        online_evaluation_errors_7d: evaluations.errors,
+        online_evaluations_skipped_7d: evaluations.skipped,
+        online_evaluations_by_engine_7d: evaluations.byEngine,
+      };
+    } catch (error) {
+      // The name only: a store's error text can quote the query and its values.
+      const errorName = error instanceof Error ? error.name : typeof error;
+      logger.warn({ errorName }, "online evaluation counts left out of the usage report");
+      return {};
+    }
   }
 }
 

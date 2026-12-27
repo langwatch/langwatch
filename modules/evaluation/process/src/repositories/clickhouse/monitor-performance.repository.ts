@@ -25,6 +25,8 @@ import {
   type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
   type MonitorPerformanceBucketQuery,
+  type OnlineRunTallyQuery,
+  type OnlineRunTallyRow,
 } from "../monitor-performance.repository.ts";
 import {
   type EvaluationClickHouseResolver,
@@ -172,6 +174,57 @@ const queryForTimeZone = ({ timeZone, late }: { timeZone: string; late: string }
   GROUP BY EvaluatorId, Period, Day
   ORDER BY EvaluatorId, Period, Day
 `;
+
+/** Goose 00141 columns, read as NULL while the target lacks them (NO-HOLDS). */
+const TALLY_LATE_COLUMNS = {
+  ...ORIGIN_LATE_COLUMN,
+  Engine: "CAST(NULL AS Nullable(String))",
+} as const;
+
+/** One project's settled online runs at their latest revision, by engine and evaluator type. */
+const onlineRunTallyQueryOf = (late: string): string => `
+  SELECT
+    Engine,
+    EvaluatorType,
+    countIf(Status != 'skipped') AS Runs,
+    countIf(Status = 'error') AS Errors,
+    countIf(Status = 'skipped') AS Skipped
+  FROM (
+    SELECT
+      tupleElement(Latest, 1) AS EvaluatorType,
+      tupleElement(Latest, 2) AS Status,
+      tupleElement(Latest, 3) AS IsGuardrail,
+      tupleElement(Latest, 4) AS Origin,
+      tupleElement(Latest, 5) AS Engine
+    FROM (
+      SELECT
+        TenantId,
+        EvaluationId,
+        argMax(tuple(EvaluatorType, Status, IsGuardrail, Origin, Engine), UpdatedAt) AS Latest
+      FROM (
+        SELECT TenantId, EvaluationId, EvaluatorType, Status, IsGuardrail, UpdatedAt, ${late}
+        FROM evaluation_runs
+        WHERE TenantId = {tenantId:String}
+          AND EvaluatorId IN {evaluatorIds:Array(String)}
+          AND ScheduledAt >= {since:DateTime64(3)}
+          AND ${withoutRemovedTraces("TenantId = {tenantId:String}")}
+      )
+      GROUP BY TenantId, EvaluationId
+    )
+  )
+  WHERE Status IN ('processed', 'error', 'skipped')
+    AND ${ONLINE_ORIGINS}
+  GROUP BY Engine, EvaluatorType
+  ORDER BY Runs DESC, EvaluatorType
+`;
+
+type ClickHouseOnlineRunTallyRow = {
+  Engine: string | null;
+  EvaluatorType: string;
+  Runs: string | number;
+  Errors: string | number;
+  Skipped: string | number;
+};
 
 /** The error's code by its stored cause, which a target mid-upgrade may lack a column for. */
 const errorCodeWithReason = evaluatorErrorCodeSql({ column: "Error", reasonColumn: "Reason" });
@@ -401,6 +454,35 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
       );
       throw error;
     }
+  }
+
+  async findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]> {
+    const { tenantId, evaluatorIds, since } = input;
+    if (evaluatorIds.length === 0) return [];
+    EventUtils.validateTenantId(
+      { tenantId },
+      "ClickHouseMonitorPerformanceRepository.findOnlineRunTallies",
+    );
+    const client = await this.options.resolveClient(tenantId);
+    const late = await lateColumnsOf({
+      resolveQueryClient: this.options.resolveQueryClient,
+      tenantId,
+      table: "evaluation_runs",
+      columns: TALLY_LATE_COLUMNS,
+    });
+    const result = await client.query({
+      query: onlineRunTallyQueryOf(late),
+      query_params: { tenantId, evaluatorIds, since: clickHouseMomentOf(since) },
+      format: "JSONEachRow",
+      clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+    });
+    return (await result.json<ClickHouseOnlineRunTallyRow>()).map((row): OnlineRunTallyRow => ({
+      engine: row.Engine,
+      evaluatorType: row.EvaluatorType,
+      runs: Number(row.Runs),
+      errors: Number(row.Errors),
+      skipped: Number(row.Skipped),
+    }));
   }
 
   /** One statement over the set, a declared tenant set as `findProjectsHoldingTrace` reads one. */
