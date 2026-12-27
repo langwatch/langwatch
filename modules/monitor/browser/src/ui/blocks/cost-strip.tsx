@@ -9,6 +9,8 @@ import type { CostEstimate } from "../../behavior/use-online-evaluation-estimate
 import { promptCacheShareText } from "../../model/online-evaluation-price.ts";
 import { DailyCap, type DailyCapField } from "./daily-cap.tsx";
 
+type Estimated = Extract<CostEstimate, { status: "estimated" }>;
+
 const COUNT = new Intl.NumberFormat("en-US", { maximumFractionDigits: 0 });
 const USD = new Intl.NumberFormat("en-US", {
   style: "currency",
@@ -21,8 +23,13 @@ function perDay({ perDay, isAtLeast }: { perDay: number; isAtLeast: boolean }): 
   return `${isAtLeast ? "at least " : ""}${COUNT.format(perDay)} a day`;
 }
 
-function costPerDay(cost: number | null): string {
+function costPerDay({ estimate, engine }: Pick<Estimated, "estimate" | "engine">): string {
+  const { costPerDayUsd: cost, costPerCallUsd, calls } = estimate;
   if (cost === null) return "Not priced";
+  // Calls counted as a floor cost at least this, unless a call is free or, as for PII detection,
+  // priced at the most it can cost.
+  const isFloor = calls.isAtLeast && costPerCallUsd !== 0 && engine !== "pii";
+  if (isFloor) return `at least ${USD.format(cost)} a day`;
   if (cost > 0 && cost < 0.01) return "under $0.01 a day";
   return `${USD.format(cost)} a day`;
 }
@@ -69,13 +76,55 @@ const PRICED_AS = {
   specialised: "topic clustering uses the project's topic models",
 } as const;
 
+/** Why a Decision model's call is skipped, said in place of the days counted. */
+const SKIPPED_NOTE: Partial<Record<string, string>> = {
+  hosted_off: "Hosted models are off for this organization",
+  own_unavailable: "This model can't run here",
+};
+
+/** One name for the hosted model, the one the model picker shows. */
+const HOSTED_NAME = "Instant (preview)";
+
+function pricedAs({ estimate, engine }: Extract<CostEstimate, { status: "estimated" }>): string {
+  const kind = engine ?? "decision";
+  if (kind === "specialised") return PRICED_AS.specialised;
+  if (estimate.pricing.detail === "own_model") {
+    return "your own decision model is billed by its provider";
+  }
+  if (estimate.pricing.basis === "unpriced") {
+    // No call size means the size could not be read, whatever the engine; else no rate is known.
+    return estimate.pricing.tokensPerCall === null
+      ? "the size of a call could not be read"
+      : "this model has no known price";
+  }
+  let priced: string = PRICED_AS[kind];
+  if (estimate.pricing.detail === "routed_judge_price") {
+    priced = `priced at the ${HOSTED_NAME} rate`;
+  }
+  // The price is per call; the size of a call lets it be set against a price per million tokens.
+  const { tokensPerCall } = estimate.pricing;
+  return tokensPerCall === null || kind === "code" || kind === "query"
+    ? priced
+    : `${priced}, about ${COUNT.format(tokensPerCall)} tokens a call`;
+}
+
+const WITHHELD_NOTE = {
+  no_decision_model: "Set up a decision model to see a cost",
+  no_model_picked: "Pick a decision model to see a cost",
+  model_not_callable: "Pick a model your project can call to see a cost",
+} as const;
+
 function noteOf(estimate: CostEstimate): string {
   switch (estimate.status) {
-    case "estimated":
+    case "estimated": {
+      if (estimate.withheld) return WITHHELD_NOTE[estimate.withheld];
+      const skipped = estimate.engine && SKIPPED_NOTE[estimate.estimate.pricing.detail ?? ""];
+      if (skipped) return skipped;
       return [
         `Estimated on the last ${estimate.estimate.window.days === 1 ? "24 hours" : "7 days"}`,
-        ...(estimate.engine ? [PRICED_AS[estimate.engine]] : []),
+        ...(estimate.engine ? [pricedAs(estimate)] : []),
       ].join(", ");
+    }
     case "refused":
       return estimate.message;
     case "failed":
@@ -102,16 +151,17 @@ export function CostStrip({
   const cached = promptCacheShareText(promptCacheShare);
   const isLoading = estimate.status === "counting";
   const empty = "None yet";
+  const note = noteOf(estimate);
 
   return (
     <HStack
       data-testid="cost-strip"
       gap={4}
-      flexWrap={{ base: "wrap", md: "nowrap" }}
+      flexWrap={{ base: "wrap", xl: "nowrap" }}
       minHeight="56px"
       paddingLeft={6}
-      // Clears the Langy orb the shell pins to the bottom right corner.
-      paddingRight={20}
+      // Clears the Ask Langy pill the shell pins to the bottom right corner.
+      paddingRight={40}
       paddingY={2}
       borderTopWidth="1px"
       borderColor="border"
@@ -133,7 +183,9 @@ export function CostStrip({
         <Separator orientation="vertical" height="28px" />
         <Cell
           label="Estimated cost"
-          value={figures ? costPerDay(figures.costPerDayUsd) : empty}
+          value={
+            estimate.status === "estimated" && !estimate.withheld ? costPerDay(estimate) : empty
+          }
           isLoading={isLoading}
         />
       </HStack>
@@ -154,10 +206,19 @@ export function CostStrip({
           />
         </>
       )}
-      <HStack as="output" aria-live="polite" gap={1.5} color="fg.muted" minWidth={0} flex={1}>
-        <Clock size={12} aria-hidden />
-        <Text textStyle="xs" truncate data-testid="cost-strip-note">
-          {noteOf(estimate)}
+      <HStack
+        as="output"
+        aria-live="polite"
+        gap={1.5}
+        color="fg.muted"
+        minWidth={0}
+        // Below xl the note takes its own line, so it is read whole, not cut.
+        flex={{ base: "1 1 100%", xl: 1 }}
+        alignItems="flex-start"
+      >
+        <Clock size={12} aria-hidden style={{ flexShrink: 0, marginTop: 3 }} />
+        <Text textStyle="xs" title={note} data-testid="cost-strip-note">
+          {note}
         </Text>
       </HStack>
     </HStack>

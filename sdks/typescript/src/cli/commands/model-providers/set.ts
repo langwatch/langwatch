@@ -15,15 +15,19 @@ import {
 
 export type ModelProviderScope = "project" | "organization";
 
-export interface SetModelProviderOptions {
-  enabled?: boolean;
+/** The flags that name credential fields, shared by `set` and `create`. */
+export interface CredentialOptions {
   apiKey?: string;
-  defaultModel?: string;
-  scope?: string;
-  id?: string;
   customKey?: string[];
   customKeysFromEnv?: string;
   customKeysStdin?: boolean;
+}
+
+export interface SetModelProviderOptions extends CredentialOptions {
+  enabled?: boolean;
+  defaultModel?: string;
+  scope?: string;
+  id?: string;
 }
 
 export interface SetModelProviderDeps {
@@ -56,13 +60,13 @@ export function scopeOf(scope: string | undefined): ModelProviderScope {
 }
 
 /** Every credential field the flags name; later sources win over earlier ones. */
-async function incomingKeys({
+export async function incomingKeys({
   provider,
   options,
   deps,
 }: {
   provider: string;
-  options: SetModelProviderOptions;
+  options: CredentialOptions;
   deps: SetModelProviderDeps;
 }): Promise<Record<string, string>> {
   const keys: Record<string, string> = {};

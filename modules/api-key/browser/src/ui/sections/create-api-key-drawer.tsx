@@ -240,13 +240,27 @@ function ExpirationHint({ chosen, attempted }: { chosen: boolean; attempted: boo
   );
 }
 
+/**
+ * Said before the key is made: a key made for somebody else is not their own, so it opens nothing
+ * in their personal project (ADR-272).
+ */
+function MemberKeyNote() {
+  return (
+    <Text as="output" textStyle="caption" color="fg.muted">
+      This key won't open their personal project. They can create one themselves.
+    </Text>
+  );
+}
+
 function KeyTypeField({
+  currentUserId,
   keyType,
   onKeyTypeChange,
   selectedUserId,
   onUserChange,
   memberCollection,
 }: {
+  currentUserId: string;
   keyType: "personal" | "service";
   onKeyTypeChange: (next: "personal" | "service") => void;
   selectedUserId: string;
@@ -296,6 +310,7 @@ function KeyTypeField({
                 ))}
               </Select.Content>
             </Select.Root>
+            {selectedUserId && selectedUserId !== currentUserId && <MemberKeyNote />}
           </VStack>
         )}
         {keyType === "service" && (
@@ -700,6 +715,7 @@ export function CreateApiKeyDrawer({
         {/* Key type — only admins can create service keys */}
         {isAdmin && (
           <KeyTypeField
+            currentUserId={currentUserId}
             keyType={keyType}
             onKeyTypeChange={setKeyType}
             selectedUserId={selectedUserId}

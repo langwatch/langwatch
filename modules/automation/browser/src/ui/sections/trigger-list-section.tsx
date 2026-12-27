@@ -43,14 +43,15 @@ function NeverMatchesChip({ filters }: { filters: unknown }) {
   );
 }
 
-/** A row's status: the evaluation's pause wins over the trigger's own state. */
+/** A row's status: waiting for the owner, then the evaluation's pause, then the trigger's own. */
 function triggerStatusOf({
   trigger,
   firing,
 }: {
-  trigger: Pick<ListTrigger, "active" | "pausedReason" | "pausedWithEvaluation">;
+  trigger: Pick<ListTrigger, "active" | "heldForOwner" | "pausedReason" | "pausedWithEvaluation">;
   firing: boolean;
 }): { label: string; tone: "neutral" | "red" | "green" | "yellow" } {
+  if (trigger.heldForOwner) return { label: "Held", tone: "yellow" };
   if (trigger.pausedWithEvaluation) return { label: "Paused with the evaluation", tone: "yellow" };
   if (!trigger.active || trigger.pausedReason) return { label: "Paused", tone: "neutral" };
   if (firing) return { label: "Firing", tone: "red" };
@@ -182,21 +183,21 @@ function TriggerListSection({
             scroll="x"
             scrollLabel="Automations"
             tableLayout="fixed"
-            minWidth="880px"
+            minWidth="800px"
             headerLayout="content"
           >
             <ListTable.Header>
               <ListTable.Row>
-                <ListTable.ColumnHeader width="15%">Name</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="13%">Subject</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="19%">Condition</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="14%">Name</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="12%">Subject</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="21%">Condition</ListTable.ColumnHeader>
                 <ListTable.ColumnHeader width="14%">Action</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="18%">Status</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="11%">
+                <ListTable.ColumnHeader width="13%">Status</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="12%">
                   <MetricHeader label="Last fired" help="When this automation last fired." />
                 </ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="7%">Active</ListTable.ColumnHeader>
-                <ListTable.ColumnHeader width="3%" label="Actions" />
+                <ListTable.ColumnHeader width="9%">Active</ListTable.ColumnHeader>
+                <ListTable.ColumnHeader width="5%" label="Actions" />
               </ListTable.Row>
             </ListTable.Header>
             <ListTable.Body>
@@ -223,7 +224,11 @@ function TriggerListSection({
                     </ListTable.Cell>
                     <ListTable.Cell>
                       <VStack align="start" gap={1} minWidth={0}>
-                        <Text textStyle="sm" data-testid="automation-condition">
+                        <Text
+                          textStyle="sm"
+                          overflowWrap="anywhere"
+                          data-testid="automation-condition"
+                        >
                           {condition}
                         </Text>
                         <NeverMatchesChip filters={trigger.filters} />

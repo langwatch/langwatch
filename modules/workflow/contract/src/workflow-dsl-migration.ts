@@ -101,10 +101,8 @@ const foldDefaultLlmIntoNodes = (migrating: MigrationDsl) => {
   });
 };
 
-/** Migrate persisted DSL, then validate it at the canonical Studio boundary. */
-export const migrateDSLVersion = (dsl: WorkflowDsl): StudioWorkflow => {
-  const migrating = migrationDslSchema.parse(JSON.parse(JSON.stringify(dsl)));
-
+/** Moves a stored graph to the current format in place. */
+const toCurrentFormat = (migrating: MigrationDsl): MigrationDsl => {
   if (migrating.spec_version === "1.0") {
     migrating.spec_version = "1.1";
     migrating.nodes.forEach(splitEntryTrainTest);
@@ -131,5 +129,19 @@ export const migrateDSLVersion = (dsl: WorkflowDsl): StudioWorkflow => {
     delete migrating.default_llm;
   }
 
-  return parseStudioWorkflow(migrating);
+  return migrating;
 };
+
+/** Migrate persisted DSL, then validate it at the canonical Studio boundary. */
+export const migrateDSLVersion = (dsl: WorkflowDsl): StudioWorkflow =>
+  parseStudioWorkflow(toCurrentFormat(migrationDslSchema.parse(JSON.parse(JSON.stringify(dsl)))));
+
+/** The models a stored graph runs with, read after the format changes a run makes. */
+export function workflowModelsOf(dsl: unknown): Set<string> {
+  const stored = migrationDslSchema.safeParse(structuredClone(dsl)).data;
+  if (!stored) return new Set();
+  const models = toCurrentFormat(stored)
+    .nodes.flatMap((node) => extractParameters(node) ?? [])
+    .map(({ type, value }) => (type === "llm" && isRecord(value) ? value.model : undefined));
+  return new Set(models.filter((model): model is string => typeof model === "string"));
+}

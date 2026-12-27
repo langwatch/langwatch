@@ -16,7 +16,7 @@ import {
   type InsightScheduleState,
 } from "@langwatch/insight-contract";
 
-import { isOwnScheduleId } from "../rules/insight-daily-run.rules.ts";
+import { isOwnScheduleId, toKnownFiledCount } from "../rules/insight-daily-run.rules.ts";
 import { foldSkipStreak } from "../rules/insight-daily-skip-streak.rules.ts";
 import type { InsightDailyRunEvent } from "./insight-daily-run.events.ts";
 
@@ -123,7 +123,7 @@ function changeOf(
         lastRunAt: event.occurredAt,
         lastRunOutcome: event.data.outcome,
         lastRunReason: event.data.reason,
-        lastRunFiled: event.data.filedCount,
+        lastRunFiled: toKnownFiledCount(event.data),
         lastRunRenewed: event.data.renewedCount,
         lastRunConversationId: event.data.conversationId,
         conversationId: state.conversationId ?? event.data.conversationId,

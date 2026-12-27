@@ -13,6 +13,10 @@ import {
   renderMonitorAutoPausedEmail,
 } from "../templates/monitor-auto-paused-email.tsx";
 import {
+  type MonitorQueryRefusedEmailProps,
+  renderMonitorQueryRefusedEmail,
+} from "../templates/monitor-query-refused-email.tsx";
+import {
   type PlatformOperatorChangeEmailProps,
   renderPlatformOperatorChangeEmail,
 } from "../templates/platform-operator-change-email.tsx";
@@ -24,6 +28,10 @@ import {
   renderTraceErasureCompletedEmail,
   type TraceErasureCompletedEmailProps,
 } from "../templates/trace-erasure-completed-email.tsx";
+import {
+  renderTraceErasureFailedEmail,
+  type TraceErasureFailedEmailProps,
+} from "../templates/trace-erasure-failed-email.tsx";
 import {
   renderTriggerDigestEmail,
   type TriggerDigestMail,
@@ -72,10 +80,22 @@ export class ReactEmailMailRenderer extends MailRender {
     return renderMonitorAutoPausedEmail(input);
   }
 
+  renderMonitorQueryRefused(
+    input: MonitorQueryRefusedEmailProps,
+  ): Promise<{ subject: string; html: string }> {
+    return renderMonitorQueryRefusedEmail(input);
+  }
+
   renderTraceErasureCompleted(
     input: TraceErasureCompletedEmailProps,
   ): Promise<{ subject: string; html: string }> {
     return renderTraceErasureCompletedEmail(input);
+  }
+
+  renderTraceErasureFailed(
+    input: TraceErasureFailedEmailProps,
+  ): Promise<{ subject: string; html: string }> {
+    return renderTraceErasureFailedEmail(input);
   }
 
   renderStaffAccessNotice(

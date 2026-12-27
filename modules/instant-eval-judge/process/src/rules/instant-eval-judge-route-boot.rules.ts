@@ -68,11 +68,13 @@ function notHeldIssueOf({
   name: string;
   backend: RouteBackend;
 }): InstantEvalJudgeRouteIssue {
-  if (backend.kind === "decisions" && isInstantEvalGeminiDecisionsModel(backend.model)) {
+  const isGemini = backend.kind === "decisions" && isInstantEvalGeminiDecisionsModel(backend.model);
+  if (isGemini || backend.kind === "systemone") {
+    const what = isGemini ? "a Gemini decisions model" : "a systemone backend";
     return {
       backend: name,
       problem: "route_needs_gateway",
-      message: `backend ${name}: a Gemini decisions model needs the gateway; set INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY`,
+      message: `backend ${name}: ${what} needs the gateway; set INSTANT_EVAL_GATEWAY_BASE_URL and INSTANT_EVAL_GATEWAY_API_KEY`,
     };
   }
   return {
@@ -103,8 +105,8 @@ export function instantEvalJudgeRouteTableWithout({
   };
 }
 
-/** Every backend a route can call; the turn decision's is called outside every slot. */
-function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
+/** Every backend a route can call; the turn decision's sit outside every slot. */
+export function routedBackendNamesOf(table: InstantEvalJudgeRouteTable): Set<string> {
   return new Set([
     ...reachableBackendsOf(table),
     ...instantEvalJudgeScenarioDecisionBackendsOf(table),

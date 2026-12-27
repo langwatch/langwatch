@@ -52,10 +52,6 @@ export function SaveVersionDialog({
       data-testid="save-version-dialog"
     >
       <VStack align="stretch" gap={4}>
-        <Text textStyle="sm" color="fg.muted">
-          How to judge changed, so this save keeps the old evaluator version and adds {versionName}.
-          The query and when it runs are saved on the evaluation, not the version.
-        </Text>
         <Field.Root>
           <Field.Label>What changed?</Field.Label>
           <Textarea

@@ -98,6 +98,8 @@ export function authzGranting({
           ),
         };
       },
+      findPersonalProjectLooks: async () => new Set(),
+      recordPersonalProjectLooks: async () => undefined,
       hasPermission: async ({ userId, permission }) =>
         decide({ principal: { type: "user", id: userId }, permission, scope }),
       getAccessBreakdown: async ({ userId }) => ({

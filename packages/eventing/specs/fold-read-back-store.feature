@@ -153,6 +153,27 @@ Feature: Fold projections read back their own state
     When its cached state is lost and a later event arrives
     Then that classification is still part of the aggregate's state
 
+  @unit
+  Scenario: a fold whose last copy wins folds the newest copy sent under one key
+    Given a fold that declares its last copy wins
+    When two events carrying one idempotency key arrive in one batch or one after the other
+    Then a batch folds both in the order the log accepted them, so the newest has the last word
+    And events that arrive one after the other are folded as they arrive
+    And a fold that declares nothing keeps the first
+
+  @unit
+  Scenario: an event applied again is remembered by its latest delivery
+    Given a fold that remembers a limited number of the events it applied last
+    When an event is applied again after others and the oldest are forgotten
+    Then the event applied again is still remembered
+
+  @unit
+  Scenario: a rebuild folds the same copies as the live fold did
+    Given two events carrying one idempotency key in the event log
+    When an aggregate is rebuilt from the log
+    Then a fold whose last copy wins folds both in the order the log accepted them
+    And a fold that declares nothing keeps the first
+
   Scenario: a redelivered batch after a committed write does not double-count
     Given a fold that persists its applied-event set durably next to its state
     And an aggregate whose committed state already contains a delivered batch
@@ -182,6 +203,59 @@ Feature: Fold projections read back their own state
     Then the rejected write is counted against the cache's write errors
     And the read reports a plain cache miss, which no expiry preceded
 
+  # The entry of the state before is still there when its replacement is rejected. The fold keeps
+  # it: it records which events it holds, and the durable row may not.
+  Scenario: a reader outside the fold is not given a state older than the row
+    Given a fold cached a state, and a newer state was stored whose cache write was rejected
+    When a reader outside the fold asks the same process for the cached state
+    Then it is told that nothing is cached, so it asks the durable store
+    And it is given the cached state again after the next write that reaches the cache, or a replay
+
+  # Completing the job would let the next batch continue from the older entry, without this batch.
+  Scenario: a batch folded on a cached state runs again when its cache write is rejected
+    Given a fold cached a state
+    When a batch folded on that state is stored and its cache write is rejected
+    Then the job fails, and the older entry is kept for as long as the job may wait to run again
+    And the batch runs again from that entry, and each event is counted once
+    And the next batch is counted on top of it
+
+  Scenario: a rebuild runs again when its cache write is rejected
+    Given a fold cached a state, and an event whose hand-off was missed
+    When the rebuild for that event is stored and its cache write is rejected
+    Then the job fails, and the rebuild runs again
+    And the next batch is counted on top of it
+
+  # The older entry may be there although the read failed; the durable row was folded on instead.
+  Scenario: a batch runs again when both its cache read and its cache write are rejected
+    Given a fold cached a state
+    When a batch's cache read fails and its cache write is rejected
+    Then the job fails if the older entry is still there, and completes if it is not
+
+  Scenario: an older entry that cannot be kept long enough is waited out
+    Given a fold cached a state that expires before the batch would run again
+    When the batch's cache write is rejected, and so is keeping the older entry longer
+    Then the job completes once that entry is gone, and the next batch continues from the durable row
+
+  Scenario: a batch partly applied by a lost claim is counted once, however often it runs again
+    Given a batch of which one event was stored before its claim was lost
+    When the claim comes back as a first delivery, its cached state is stored, and it is delivered again
+    Then each event is counted once
+
+  Scenario: a rejected fold cache write with no older entry completes the job
+    Given a batch folded on a state that did not come from the cache, or whose entry has expired since
+    When its cache write is rejected
+    Then the job completes, and the next batch continues from the durable row
+
+  Scenario: a rejected fold cache write keeps a state that only the cache holds
+    Given a fold cached a state that its durable store declines to write, such as a trace with no span
+    When the cache write of a later state is rejected
+    Then the job fails, and runs again from the state the cache still holds
+
+  Scenario: a long refusal does not use up the runs of a fold's batch
+    Given a Redis that refuses writes for 30 minutes
+    When a batch keeps failing because its cached state is refused
+    Then each failure asks for a wait of at least 30 seconds, which the queue's longer budget covers
+
   Scenario: the event log is read only for a deliberate rebuild
     Given a projection whose logic version has changed
     When an operator replays the projection
@@ -191,9 +265,9 @@ Feature: Fold projections read back their own state
   # For a fold to treat a missing row as proof that nothing was committed, the
   # store must never decline to write a state it was handed. Otherwise absence
   # means either "new" or "declined" and proves neither. So a state with only a
-  # dimension, or with no identity of its own, still gets a row; readers that
-  # want only aggregates carrying real signal filter on what the row records
-  # rather than on whether it exists.
+  # dimension still gets a row; readers that want only aggregates carrying real
+  # signal filter on what the row records rather than on whether it exists. A
+  # state no event reached is the initial state, so its missing row loses nothing.
   #
   # This binds the folds whose row is the only durable home of their working
   # state, which is what makes a declined write a lost classification. A fold
@@ -209,12 +283,12 @@ Feature: Fold projections read back their own state
     And a reader asking for aggregates with real signal does not see it
     And a missing row therefore proves the aggregate was never committed
 
-  Scenario: no state is unwritable, identity falls back to the aggregate id
-    Given a fold whose row is the only durable home of its working state
-    And a committed state that carries no identity of its own
-    When the fold commits it
-    Then the row is written under the aggregate's id
-    And no state is ever dropped for lacking an identity
+  Scenario: an evaluation fold writes no row for a state no event reached
+    Given an evaluation fold, whose events each name the evaluation
+    And an aggregate whose only events are ones the fold does not apply
+    When a replay commits its state
+    Then no row is written, since the state is still the initial one
+    And a missing row still proves that nothing was committed for the aggregate
 
   Scenario: the redelivery watermark survives the write path
     Given a fold that persists its applied-event set durably next to its state

@@ -23,7 +23,7 @@ Instead of manually reading docs and writing boilerplate code, just ask your AI 
 
 ## Setup
 
-Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. Clients that cannot sign in can send a [personal API key](/platform/api-keys#create-a-personal-key) as an `Authorization: Bearer <key>` header instead.
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, [run the server locally](#run-it-locally-instead) with a [personal API key](/platform/api-keys#create-a-personal-key): the hosted server does not accept one.
 
 <Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
   <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
@@ -50,12 +50,6 @@ claude mcp add --transport http langwatch https://app.langwatch.ai/mcp
 
 In Claude Code, run `/mcp`, pick `langwatch` and choose **Authenticate**. Sign in to LangWatch in the browser window that opens and approve a project.
 
-To use an API key instead of signing in, add the header when you add the server:
-
-```bash
-claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key"
-```
-
 See the [Claude Code MCP documentation](https://code.claude.com/docs/en/mcp) for more details.
 </Tab>
 
@@ -65,7 +59,7 @@ Add to `.vscode/mcp.json` in your project (or use **MCP: Add Server** from the C
 - `type`: `http`
 - `url`: `https://app.langwatch.ai/mcp`
 
-VS Code opens a browser window to sign in the first time it connects. To use an API key instead, add `headers.Authorization` set to `Bearer ` followed by your key.
+VS Code opens a browser window to sign in the first time it connects.
 </Tab>
 
 <Tab title="Cursor">
@@ -73,7 +67,7 @@ VS Code opens a browser window to sign in the first time it connects. To use an 
 2. Navigate to the **Tools and MCP** section in the sidebar
 3. Add the LangWatch MCP server. Under the `mcpServers` object, add an entry named `langwatch` with the field `url` set to `https://app.langwatch.ai/mcp`
 
-Cursor signs you in through your browser when it first connects. To use an API key instead, add `headers.Authorization` set to `Bearer ` followed by your key.
+Cursor signs you in through your browser when it first connects.
 </Tab>
 
 <Tab title="ChatGPT">
@@ -81,15 +75,13 @@ Cursor signs you in through your browser when it first connects. To use an API k
 2. Enter the server URL: `https://app.langwatch.ai/mcp`
 3. Choose **OAuth** as the authentication
 4. Click **Connect**: you'll be redirected to sign in and approve access to a project
-
-ChatGPT supports OAuth only, not API keys.
 </Tab>
 
 <Tab title="Other">
 For any MCP client that supports remote servers:
 
 1. Add a new remote MCP server with the URL `https://app.langwatch.ai/mcp`
-2. Select **OAuth** authentication, or send a personal API key as an `Authorization: Bearer <key>` header
+2. Select **OAuth** authentication
 3. Connect, then sign in and approve a project in the browser window that opens
 
 The server speaks the Streamable HTTP transport and supports OAuth Authorization Code + PKCE with Dynamic Client Registration, so any standards-compliant MCP client should work automatically.
@@ -129,7 +121,7 @@ Once connected, open your AI assistant's chat and ask it to help with LangWatch 
 
 The MCP server runs in two modes:
 
-- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send a personal API key as a Bearer token.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project.
 - **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
@@ -439,9 +431,10 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
 | `platform_list_monitors` | List the online evaluations |
-| `platform_get_monitor` | Get an online evaluation with its evaluator, preconditions and sampling |
-| `platform_create_monitor` | Create an online evaluation |
-| `platform_update_monitor` | Update, enable or disable an online evaluation |
+| `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
+| `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
+| `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
 | `platform_delete_monitor` | Delete an online evaluation |
 | `platform_experiment_list` | List the experiments in the project |
 | `platform_run_experiment` | Start an experiment run, optionally with a `concurrency` from 1 to 24: the cells that run at once, for that run only |
@@ -451,7 +444,30 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 
 Dataset tools are listed on the [datasets page](/datasets/programmatic-access#mcp-tools-ai-coding-agents). Annotation tools are `platform_list_annotations`, `platform_get_annotation`, `platform_create_annotation` and `platform_delete_annotation`.
 
-Insight tools read your own insights and need a personal API key: `platform_list_insights` lists them, and `platform_get_insight` returns one with the actions its card offers and its draft. Both need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+With an API key, the insight tools need a personal one: `platform_list_insights` lists your own insights, and `platform_get_insight` returns one of them, or one of the project's team insights, by its ID with its audience (`person` or `team`), the actions its card offers and its draft.
+
+The two insight tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
+
+The project's own key, the one the hosted server takes, stands for no person, so a client connected with it is not offered these two tools.
+
+`platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
+
+### LangWatch models
+
+| Tool | Description |
+|------|-------------|
+| `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) for the project, with what each does and its price |
+| `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
+
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project. The project's own key, the one the hosted server takes, cannot list the models, so a client connected with it is not offered `platform_list_models`.
+
+Listing is not calling: a model is called through the LangWatch gateway with an API key that holds `models:call`, never with the OAuth sign-in. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
+
+### Ingestion templates and keys
+
+These governance tools exist only on the hosted MCP server; a server you run locally does not offer them.
+
+A client connected with a project API key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`. A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
 
 ### Organization Management (requires org-level API key)
 
@@ -467,7 +483,7 @@ Insight tools read your own insights and need a personal API key: `platform_list
 | `platform_revoke_api_key` | Revoke an API key |
 
 <Info>
-Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message.
+Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and the project's own key, the one the hosted server takes, is no organization key, so neither is offered these tools.
 </Info>
 
 ### Tool Details

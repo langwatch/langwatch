@@ -5,6 +5,7 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import {
   EvaluatorNotFoundError,
   evaluatorSchema,
@@ -14,6 +15,7 @@ import {
   type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -192,6 +194,11 @@ export function createMonitorTestApp(
     notifications?: NotificationService;
     /** Describes a statement; absent, every describe refuses by name. */
     analytics?: AnalyticsApi;
+    modelProviders?: ModelProviderApi;
+    /** Whether the plan includes PII detection; absent, it does. */
+    piiAccess?: () => PiiEvaluationAccess;
+    /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
+    piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -235,6 +242,11 @@ export function createMonitorTestApp(
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
       analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
+      modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
+        isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
+      }),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

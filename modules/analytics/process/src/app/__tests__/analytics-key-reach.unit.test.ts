@@ -106,6 +106,7 @@ async function appOver(input: {
           return Promise.resolve(input.grants.includes(permission));
         },
         hasPermission: ({ permission }) => Promise.resolve(input.grants.includes(permission)),
+        recordPersonalProjectLooks: () => Promise.resolve(),
         getScope: ({ projectId }) =>
           Promise.resolve({
             type: "project",

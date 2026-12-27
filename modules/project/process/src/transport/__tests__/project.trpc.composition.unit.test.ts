@@ -205,6 +205,7 @@ function mount(options: Parameters<typeof application>[0] = {}) {
     legacyKeys: (input) => app.legacyKeys(input),
     updateAggregateRule: (input) => app.updateAggregateRule(input),
     aggregateMemberCandidates: (input) => app.aggregateMemberCandidates(input),
+    personalPrivacy: (input) => app.personalPrivacy(input),
   };
 
   const trpc = initTRPC.context<ProjectTrpcTestContext>().create();

@@ -203,3 +203,34 @@ describe("given an entry summing an evaluator run's Claude Haiku 5.5 calls to 15
     expect(sent[0]).toMatchObject({ cost_nano_usd: Math.round(150_000 * inputCostPerToken * 1e9) });
   });
 });
+
+describe("given a judge call priced by the project's own cost rule (10986)", () => {
+  /** @scenario A platform call carrying the project's own price is written at that price */
+  it("writes the project's price and its rate version instead of rating the quantities", async () => {
+    const { sent, rated, service } = serviceOver();
+
+    await service.recordProviderUsage({
+      ...EMBEDDINGS,
+      requestId: "platform:evaluator.create_default:chatcmpl-1",
+      model: "azure/acme-judge-prod",
+      requestType: "platform",
+      usage: { input_tokens: 200_000, output_tokens: 20_000 },
+      projectPrice: { costNanoUsd: 900_000_000, rateVersion: "project-cost-rule" },
+    });
+
+    expect(rated).toEqual([]);
+    expect(sent[0]).toMatchObject({
+      cost_nano_usd: 900_000_000,
+      rate_version: "project-cost-rule",
+    });
+  });
+
+  it("still rates a call that carries no project price from the registry", async () => {
+    const { sent, rated, service } = serviceOver();
+
+    await service.recordProviderUsage({ ...EMBEDDINGS, requestType: "platform" });
+
+    expect(rated).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ cost_nano_usd: 130_000_000, rate_version: "registry@test" });
+  });
+});

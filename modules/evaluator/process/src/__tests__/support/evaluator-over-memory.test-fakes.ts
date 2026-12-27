@@ -66,7 +66,10 @@ export function evaluatorOverMemory({
           setWorkflowFlags: async () => void 0,
           ...workflows,
         }),
-        modelProviders: createApiFixture<ModelProviderApi>(),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          resolveDecisionModel: async () => ({ kind: "langwatch" }),
+          listDecisionModelsForProject: async () => [],
+        }),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",
           findOrganizationId: async () => "organization-1",

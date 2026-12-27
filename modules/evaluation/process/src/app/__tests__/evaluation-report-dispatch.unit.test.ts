@@ -1,8 +1,10 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
+import { AnnotationApi } from "@langwatch/annotation-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi, type ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands, EventingCommandSender } from "@langwatch/eventing";
@@ -16,8 +18,10 @@ import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
@@ -57,7 +61,11 @@ async function installed() {
       testPeer({ token: OrganizationApi, instance: createApiFixture<OrganizationApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
     ],
   });
 }

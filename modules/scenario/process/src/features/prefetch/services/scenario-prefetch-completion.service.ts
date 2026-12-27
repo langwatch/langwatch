@@ -136,9 +136,9 @@ export class ScenarioPrefetchCompletionService {
       runKey = await input.runKey;
     } catch (error) {
       // A starter who lacks what the target needs is refused before the run, not partway in.
-      if (error instanceof ApiKeyPermissionDeniedError)
-        return { success: false, error: error.message };
-      throw error;
+      if (!(error instanceof ApiKeyPermissionDeniedError)) throw error;
+      logger.warn({ projectId: input.context.projectId, error }, "Run key refused to its starter");
+      return { success: false, error: error.message };
     }
     if (runKey === undefined) throw new Error("A scenario run key was not minted");
 
@@ -284,7 +284,7 @@ export class ScenarioPrefetchCompletionService {
           targetType: target.type,
           reason: adapter.value.reason,
         },
-        `Workflow LLM hydration failed: ${adapter.value.message}`,
+        "Workflow LLM hydration failed",
       );
 
       return {
@@ -434,7 +434,7 @@ export class ScenarioPrefetchCompletionService {
           model: check.model,
           reason: check.result.reason,
         },
-        `Failed to prepare model params: ${check.result.message}`,
+        "Failed to prepare model params",
       );
 
       return {

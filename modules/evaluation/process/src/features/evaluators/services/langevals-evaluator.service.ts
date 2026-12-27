@@ -12,7 +12,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 
 import {
   type LangevalsChannel,
@@ -238,7 +238,7 @@ export class LangevalsEvaluatorService {
 
     this.telemetry?.record({ evaluatorType, status: "error", durationMs: duration });
     const timedOut = response.status === TIMED_OUT_STATUS ? "Evaluator timed out: " : "";
-    throw new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
+    const failure = new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
       meta: {
         evaluatorType,
         httpStatus: response.status,
@@ -246,6 +246,7 @@ export class LangevalsEvaluatorService {
       },
       ...(response.status === 503 ? NOT_UP_YET : {}),
     });
+    throw markForeignText(failure);
   }
 }
 

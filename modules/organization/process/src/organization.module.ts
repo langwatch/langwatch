@@ -25,6 +25,7 @@ import { licenseEnforcementTrpcTransport } from "./transport/license-enforcement
 import { organizationManagementRest } from "./transport/organization-management.rest.ts";
 import { organizationTrpcTransport } from "./transport/organization.trpc.ts";
 import { organizationsProvisioningRest } from "./transport/organizations.rest.ts";
+import { overseerAccessTrpcTransport } from "./transport/overseer-access.trpc.ts";
 import { personalWorkspaceFeaturesTrpcTransport } from "./transport/personal-workspace-features.trpc.ts";
 import { plusAddressDomainsTrpcTransport } from "./transport/plus-address-domains.trpc.ts";
 import { seatPeakTrpcTransport } from "./transport/seat-peak.trpc.ts";
@@ -49,6 +50,7 @@ export const organizationProcessModule: PublishedProcessModule<
     licenseEnforcementTrpcTransport,
     personalWorkspaceFeaturesTrpcTransport,
     seatRequestTrpcTransport,
+    overseerAccessTrpcTransport,
     seatPeakTrpcTransport,
     bannedEmailDomainsTrpcTransport,
     signUpScreeningTrpcTransport,

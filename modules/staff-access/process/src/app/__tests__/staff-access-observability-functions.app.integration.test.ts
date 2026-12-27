@@ -40,6 +40,8 @@ function liveChannels(
       publicBaseUrl: "https://app.langwatch.test",
       prometheusQueryEndpoint,
       tempoQueryEndpoint: undefined,
+      logReaderEndpoint: undefined,
+      logReaderTokenFile: undefined,
     },
   });
 }
@@ -109,6 +111,35 @@ describe("platform.metric_rate", () => {
         total: 2,
         truncated: false,
         nextCursor: null,
+      },
+    });
+  });
+
+  /** @scenario "platform.metric_rate answers projection rebuilds by projection and reason" */
+  it("answers one series per projection and reason", async () => {
+    prometheus.answerWith(
+      json(
+        matrixOf([
+          {
+            metric: { projection_name: "traceSummary", reason: "missed_handoff" },
+            values: [[NOW_SECONDS, "11.5"]],
+          },
+        ]),
+      ),
+    );
+    const call = await caller(liveChannels(), ["platform.metric_rate"]);
+
+    const answered = await call("platform.metric_rate", { metric: "es_projection_rebuild_total" });
+
+    expect(prometheus.requests[0]?.query.get("query")).toBe(
+      "sum by (projection_name, reason) (rate(es_projection_rebuild_total[5m]))",
+    );
+    expect(answered.output).toMatchObject({
+      label: "projection_name/reason",
+      withheldSeries: 0,
+      series: {
+        items: [{ labelValue: "traceSummary/missed_handoff", perSecond: [11.5] }],
+        total: 1,
       },
     });
   });
@@ -323,6 +354,7 @@ describe("platform.metric_rate", () => {
         channel: HttpPrometheusChannel.create({ origin: prometheus.origin, ...settings }),
       },
       tempo: { configured: false },
+      logs: { configured: false },
     };
     const call = await caller(channels, ["platform.metric_rate"]);
 

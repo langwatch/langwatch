@@ -16,6 +16,7 @@ import { TRACE_RECEIVED_EVENT_TYPE } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { NURTURING_BATCH_MAX } from "../nurturing-batch.subscriber.ts";
+import { nurturingEvaluationReportedDaysMap } from "../nurturing-project-usage.pipeline.ts";
 import { buildNurturingPipeline } from "../nurturing.pipeline.ts";
 
 const MORNING = 1_791_280_800_000;
@@ -27,6 +28,7 @@ function nurturingRecordingDeliveries() {
   const counted: unknown[][] = [];
   const pipeline = buildNurturingPipeline({
     organizationMembers: async () => ["user-1"],
+    organizationAdmins: async () => ["user-1"],
     projectOrganization: async () => null,
     deliver: async ({ signal }) => void delivered.push(signal),
     guidedTurnFailed: async () => undefined,
@@ -187,6 +189,20 @@ describe("nurturing's batched lanes", () => {
     });
   });
 
+  describe("when the queue asks which lanes are limited", () => {
+    /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+    it("limits the lane for a reported evaluation, going first, and not the traces' lanes", () => {
+      const { laneOf } = nurturingRecordingDeliveries();
+      const limitsOf = (type: string) => laneOf(type).map(({ options }) => options?.limitedSlots);
+
+      expect(limitsOf(EVALUATION_REPORTED_EVENT_TYPE)).toEqual(["first"]);
+      expect(new Set(limitsOf(TRACE_RECEIVED_EVENT_TYPE))).toEqual(new Set([undefined]));
+
+      const { map } = nurturingEvaluationReportedDaysMap({ recordDays: async () => undefined });
+      expect(map.options?.limitedSlots).toBe("first");
+    });
+  });
+
   describe("when evaluation reports backfill results", () => {
     /** @scenario "Backfill results are not billed and do not count as product use" */
     it("counts only the results that are not backfill", async () => {
@@ -200,6 +216,21 @@ describe("nurturing's batched lanes", () => {
 
       expect(counted).toHaveLength(1);
       expect(counted[0]).toEqual([expect.objectContaining({ evaluationId: "eval-2" })]);
+    });
+  });
+
+  describe("when evaluation reports an audit result", () => {
+    /** @scenario "An audit result is no use of the product" */
+    it("counts only the ordinary result", async () => {
+      const { counted, deliverBatch } = nurturingRecordingDeliveries();
+      const audit = evaluationReported("eval-1");
+
+      await deliverBatch(EVALUATION_REPORTED_EVENT_TYPE, [
+        { ...audit, data: { ...(audit.data as object), origin: "audit" } } as Event,
+        evaluationReported("eval-2"),
+      ]);
+
+      expect(counted).toEqual([[expect.objectContaining({ evaluationId: "eval-2" })]]);
     });
   });
 

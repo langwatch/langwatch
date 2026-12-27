@@ -167,6 +167,7 @@ export function createModelProviderTestApp(
         input.dependencies?.permissions ??
         createApiFixture<AuthzApi>({
           hasProjectPermission: async () => true,
+          passesOwnerOnlyRule: async () => true,
           getStanding: async () => ({ person: true, organization: true }),
         }),
       dataPrivacy: input.dependencies?.dataPrivacy ?? createModelProviderTestDataPrivacy(),

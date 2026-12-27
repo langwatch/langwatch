@@ -7,6 +7,7 @@ import {
   type Disposition,
   namedApiKeyIds,
   type PiiLevel,
+  type PiiReadAround,
   PLATFORM_DEFAULT_DATA_PRIVACY,
   type ResolvedAudience,
   type ResolvedDataPrivacy,
@@ -177,6 +178,7 @@ export function buildRuleConfig({
   piiExceptPatterns,
   piiFields,
   piiSkipCategories,
+  piiReadAround,
   secretsChoice,
   secretsPatterns,
   customAttributes,
@@ -188,6 +190,7 @@ export function buildRuleConfig({
   piiExceptPatterns: string[];
   piiFields: string[];
   piiSkipCategories: ContentCategory[];
+  piiReadAround?: PiiReadAround | undefined;
   secretsChoice: SecretsChoice;
   secretsPatterns: string[];
   customAttributes: CustomAttributeFormRow[];
@@ -202,6 +205,7 @@ export function buildRuleConfig({
       piiExceptPatterns,
       piiFields,
       piiSkipCategories,
+      piiReadAround,
     });
   }
   if (secretsChoice !== "inherit") {
@@ -225,7 +229,11 @@ function piiConfig({
   piiExceptPatterns,
   piiFields,
   piiSkipCategories,
-}: Pick<RuleFormState, "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories"> & {
+  piiReadAround,
+}: Pick<
+  RuleFormState,
+  "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories" | "piiReadAround"
+> & {
   level: PiiLevel;
 }): NonNullable<DataPrivacyConfig["pii"]> {
   const exceptions =
@@ -241,6 +249,7 @@ function piiConfig({
     ...(exceptions.length > 0 ? { exceptPatterns: exceptions } : {}),
     ...(fields.length > 0 ? { fields } : {}),
     ...(skipCategories.length > 0 ? { skipCategories } : {}),
+    ...(level === "strict" && piiReadAround ? { readAround: piiReadAround } : {}),
   };
 }
 
@@ -319,6 +328,8 @@ export interface RuleFormState {
   piiFields: string[];
   /** Content categories deep detection never reads; strict and custom only. */
   piiSkipCategories: ContentCategory[];
+  /** The patterns deep detection reads around, set by LangWatch: shown and saved as they are. */
+  piiReadAround?: PiiReadAround | undefined;
   secretsChoice: SecretsChoice;
   secretsPatterns: string[];
   customAttributes: CustomAttributeFormRow[];
@@ -432,6 +443,7 @@ export function configToFormState(config: DataPrivacyConfig): RuleFormState {
     piiExceptPatterns: [...(config.pii?.exceptPatterns ?? [])],
     piiFields: [...(config.pii?.fields ?? [])],
     piiSkipCategories: [...(config.pii?.skipCategories ?? [])],
+    ...(config.pii?.readAround && { piiReadAround: config.pii.readAround }),
     secretsChoice: secretsChoiceOf(config.secrets),
     secretsPatterns: [...(config.secrets?.customPatterns ?? [])],
     customAttributes: (config.customAttributes ?? []).map((rule) => ({
@@ -520,6 +532,10 @@ function piiSummaryParts(pii: NonNullable<DataPrivacyConfig["pii"]>): string[] {
   const fields = pii.fields?.length ?? 0;
   if (fields > 0) {
     parts.push(fields === 1 ? "Deep detection on 1 field" : `Deep detection on ${fields} fields`);
+  }
+  if (pii.readAround?.mode === "redact") {
+    const { length } = pii.readAround.patterns;
+    parts.push(`Deep detection around ${length} ${length === 1 ? "pattern" : "patterns"}`);
   }
   for (const category of pii.skipCategories ?? []) {
     parts.push(`${CATEGORY_SUMMARY_LABELS[category]} skip deep detection`);

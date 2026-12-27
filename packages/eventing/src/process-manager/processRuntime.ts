@@ -9,6 +9,10 @@ import {
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
 import { ProcessStateUnreadableError } from "./failureDiagnostic.ts";
 import {
+  DatabasePressureGate,
+  type OutboxDatabasePressureOptions,
+} from "./outbox/databasePressureGate.ts";
+import {
   DEFAULT_LEASE_DURATION_MS,
   type IntentHandler,
   OutboxDispatcherService,
@@ -270,6 +274,7 @@ export class ProcessRuntime {
   private readonly store: ProcessStore;
   private readonly logger: Logger;
   private readonly consumersEnabled: boolean;
+  private readonly admission: DatabasePressureGate | undefined;
   /** Whether workers start as they register; a held runtime starts them in `start()`. */
   private running: boolean;
   /** Set by `pause()`: no outbox drain or wake scan starts until `resume()`. */
@@ -286,11 +291,29 @@ export class ProcessRuntime {
     /** Registers without starting anything until `start()`, so none runs before boot ends. */
     held?: boolean;
     logger?: Logger;
+    /** Absent or `off` leaves outbox work unbounded, as does a store with no probe. */
+    databasePressure?: OutboxDatabasePressureOptions;
   }) {
     this.store = options.store;
     this.consumersEnabled = options.consumersEnabled;
     this.running = options.consumersEnabled && options.held !== true;
     this.logger = options.logger ?? defaultLogger;
+    this.admission = this.gateOver(options.databasePressure);
+  }
+
+  /** One gate for the process, shared by every outbox, over the store's own probe (ADR-279). */
+  private gateOver(
+    options: OutboxDatabasePressureOptions | undefined,
+  ): DatabasePressureGate | undefined {
+    const probe = options?.probe ?? this.store.probe?.bind(this.store);
+    if (!options || options.mode === "off" || !probe) return undefined;
+    return new DatabasePressureGate({
+      probe,
+      mode: options.mode,
+      logger: this.logger,
+      ...(options.floorMs === undefined ? {} : { floorMs: options.floorMs }),
+      ...(options.maxLimit === undefined ? {} : { maxLimit: options.maxLimit }),
+    });
   }
 
   /** Starts what a held runtime registered: every outbox, the wake worker and each schedule. */
@@ -306,10 +329,7 @@ export class ProcessRuntime {
     this.paused = true;
     if (!this.running) return;
     void this.stopWorkers().catch((error: unknown) => {
-      this.logger.error(
-        { error: error instanceof Error ? error.message : String(error) },
-        "A process worker failed to settle while pausing",
-      );
+      this.logger.error({ error }, "A process worker failed to settle while pausing");
     });
   }
 
@@ -489,6 +509,7 @@ export class ProcessRuntime {
       retryDelayMs: config.outbox?.retryDelayMs,
       concurrency: config.outbox?.concurrency,
       processNames: [config.name],
+      ...(this.admission ? { admission: this.admission } : {}),
     });
     const outboxWorker = new ProcessOutboxWorker({
       dispatcher,
@@ -496,6 +517,7 @@ export class ProcessRuntime {
       name: config.name,
       batchSize: config.outbox?.batchSize,
       stuckDrainTimeoutMs: stuckDrainTimeoutMs(config.outbox?.leaseDurationMs),
+      ...(this.admission ? { admission: this.admission } : {}),
     });
     const registered = { definition, manager, outboxWorker };
     this.managers.set(config.name, registered);
@@ -561,7 +583,7 @@ export class ProcessRuntime {
         this.logger.error(
           {
             processName,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Schedule arming failed; the next worker boot will retry",
         );

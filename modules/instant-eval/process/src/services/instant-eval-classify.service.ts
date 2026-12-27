@@ -5,12 +5,15 @@
  * @see modules/instant-eval/specs/classifier.feature
  */
 
-import type {
-  InstantEvalClassifierLimits,
-  InstantEvalJudgement,
-  InstantEvalQuestion,
+import {
+  type InstantEvalClassifierLimits,
+  type InstantEvalJudgement,
+  type InstantEvalLateSpend,
+  instantEvalPriceUsd,
+  type InstantEvalQuestion,
+  instantEvalSpentCostUsd,
+  pickInstantEvalJudgementRoutedSpend,
 } from "@langwatch/instant-eval-judge-contract";
-import { instantEvalCostUsd, instantEvalPriceUsd } from "@langwatch/instant-eval-judge-contract";
 
 import type { InstantEvalJudgeChannel } from "../channels/instant-eval-judging.channel.ts";
 
@@ -30,18 +33,28 @@ export class InstantEvalClassifyService {
     text,
     questions,
     signal,
+    onLateSpend,
   }: {
     projectId: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement> {
-    return this.judge.classify({ projectId, text, questions }, signal);
+    const late = onLateSpend ? { onLateSpend } : {};
+    return this.judge.classify({ projectId, text, questions, ...late }, signal);
   }
 
-  /** Priced at this judge's own rate, as main priced a hosted judgement. */
-  priceOf({ inputTokens }: { inputTokens: number }): { costUsd: number; priceUsd: number } {
-    const costUsd = instantEvalCostUsd({ inputTokens, pricing: this.judge.pricing });
+  /** Priced at this judge's own rate, or at its summed cost when the judgement was routed. */
+  priceOf({ inputTokens, costNanoUsd }: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  } {
+    const costUsd = instantEvalSpentCostUsd({
+      inputTokens,
+      ...pickInstantEvalJudgementRoutedSpend({ inputTokens, costNanoUsd }),
+      pricing: this.judge.pricing,
+    });
 
     return { costUsd, priceUsd: instantEvalPriceUsd({ costUsd, pricing: this.judge.pricing }) };
   }

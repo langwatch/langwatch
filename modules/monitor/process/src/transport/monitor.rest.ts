@@ -11,14 +11,19 @@ import {
   projectRequestContext,
   type RestConfirmation,
   type RestDoorCredential,
+  type RestSpendingConfirmation,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
   MonitorApi,
   monitorAppliedTemplatesSchema,
   monitorApplyTemplatesInputSchema,
+  monitorDescribeQueryInputSchema,
+  monitorQueryDefaultsSchema,
+  monitorQueryDescriptionSchema,
   monitorTemplateSpanNamesSchema,
   monitorRestCreateInputSchema,
+  monitorRestDefaultsQuerySchema,
   monitorRestDeletedSchema,
   monitorRestIdParamsSchema,
   monitorRestResponseSchema,
@@ -26,12 +31,18 @@ import {
   monitorRestToggleInputSchema,
   monitorRestUpdateInputSchema,
   type Monitor,
+  type MonitorCreateInput,
   type MonitorRestResponse,
 } from "@langwatch/monitor-contract";
 import { z } from "zod";
 
 import { monitorWriterOf } from "../rules/monitor-actor.rules.ts";
-import { monitorDrawerPath } from "../rules/monitor-auto-pause.rules.ts";
+import { monitorPath } from "../rules/monitor-platform-url.rules.ts";
+import {
+  dailyLimitSentence,
+  templatesCost,
+  templatesTitle,
+} from "../rules/monitor-spending-card.rules.ts";
 
 const notFound = documentedResponses({ 404: badRequestSchema });
 
@@ -46,6 +57,86 @@ function monitorConfirmation(action: "delete" | "disable"): RestConfirmation<Mon
     idParam: "id",
     ...(action === "disable" ? { when: (input) => input.enabled === false } : {}),
     name: async ({ app, projectId, id }) => (await app.findById({ id, projectId }))?.name,
+  };
+}
+
+/** A create as the application takes it. */
+function createInputOf({
+  input,
+  projectId,
+}: {
+  input: z.infer<typeof monitorRestCreateInputSchema>;
+  projectId: string;
+}): MonitorCreateInput {
+  return {
+    projectId,
+    name: input.name,
+    ...(input.enabled === undefined ? {} : { enabled: input.enabled }),
+    checkType: input.checkType,
+    executionMode: input.executionMode,
+    preconditions: input.preconditions,
+    parameters: input.parameters,
+    mappings: input.mappings,
+    sample: input.sample,
+    ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
+    level: input.level,
+    ...(input.threadIdleTimeout === undefined
+      ? {}
+      : { threadIdleTimeout: input.threadIdleTimeout }),
+    ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
+    ...(input.query === undefined ? {} : { query: input.query }),
+    ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
+    ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
+    ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
+  };
+}
+
+/** Asks before a create that would be saved and switched on. */
+const createSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "monitor",
+  action: "create",
+  starts: async ({ app, projectId, input }) => {
+    const { name, starts, dailyCapUsd } = await app.previewCreate(
+      createInputOf({ input: monitorRestCreateInputSchema.parse(input), projectId }),
+    );
+    return starts ? { name, cost: dailyLimitSentence(dailyCapUsd) } : null;
+  },
+};
+
+const applyTemplatesBodySchema = monitorApplyTemplatesInputSchema.omit({ projectId: true });
+
+const applyTemplatesSpends: RestSpendingConfirmation<MonitorApi> = {
+  resource: "templates",
+  action: "enable",
+  starts: async ({ app, projectId, input }) => {
+    const { names, dailyCapUsd } = await app.previewTemplates({
+      ...applyTemplatesBodySchema.parse(input),
+      projectId,
+    });
+    return {
+      ...(names.length === 1 ? { resource: "template" } : {}),
+      name: templatesTitle(names),
+      ...templatesCost({ count: names.length, dailyCapUsd }),
+    };
+  },
+};
+
+/** Asks only when the call turns on a monitor that is off, with the cap it would then have. */
+function enableSpends(call: "update" | "toggle"): RestSpendingConfirmation<MonitorApi> {
+  return {
+    resource: "monitor",
+    action: "enable",
+    starts: async ({ app, projectId, input }) => {
+      if (input.enabled !== true) return null;
+      const { id } = monitorRestIdParamsSchema.parse(input);
+      const { name, starts, dailyCapUsd } = await app.previewEnable({
+        id,
+        projectId,
+        // A toggle saves nothing else, so only switching on can be refused.
+        ...(call === "update" ? { changes: monitorRestUpdateInputSchema.parse(input) } : {}),
+      });
+      return starts ? { name, recordId: id, cost: dailyLimitSentence(dailyCapUsd) } : null;
+    },
   };
 }
 
@@ -75,12 +166,13 @@ function monitorWire(params: {
     updatedAt: monitor.updatedAt.toISOString(),
     autoPausedAt: monitor.autoPausedAt ? monitor.autoPausedAt.toISOString() : null,
     autoPausedReason: monitor.autoPausedReason ?? null,
+    autoPausedCause: monitor.autoPausedCause ?? null,
     evaluatorLabel: monitor.evaluatorLabel ?? null,
     createdById: monitor.createdById ?? null,
     updatedById: monitor.updatedById ?? null,
     platformUrl: params.app.platformUrl({
       projectSlug: params.projectSlug,
-      path: monitorDrawerPath(monitor.id),
+      path: monitorPath(monitor),
     }),
     // Present only where the project has the query fields; the read left them out otherwise.
     ...(monitor.query === undefined ? {} : { query: monitor.query }),
@@ -134,12 +226,46 @@ export function createMonitorsRest(): Readonly<{
       })
       .handle(({ app, scope }) => app.findTemplateSpanNames({ projectId: scope.id }))
 
+      .get("/defaults", "getApiMonitorsDefaults")
+      .withQuery(monitorRestDefaultsQuerySchema)
+      .withPermission("evaluations:view")
+      .withOutput(monitorQueryDefaultsSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Get the default query",
+        description:
+          "Get the query and end rule the online evaluation editor starts with at a level: the live application's traffic only, without simulations, experiments or other tests. Create does not apply them by itself: send `query` (and `endRule` at level conversation) to use them. With `evaluatorId` the answer also carries the evaluator's checkType and the names it reads from the query.",
+        responses: notFound,
+      })
+      .handle(({ app, input, scope }) =>
+        app.getQueryDefaults({
+          projectId: scope.id,
+          level: input.level,
+          evaluatorId: input.evaluatorId,
+        }),
+      )
+
+      .post("/describe-query", "postApiMonitorsDescribeQuery")
+      .keepsRecords()
+      .withInput(monitorDescribeQueryInputSchema.omit({ projectId: true }))
+      .withPermission("evaluations:view")
+      .withoutAudit("read sent as a POST")
+      .withOutput(monitorQueryDescriptionSchema)
+      .withDocs({
+        tags: ["Monitors"],
+        summary: "Check a query",
+        description:
+          "Check a query before saving it: whether an online evaluation at this level can run it, where each condition is decided and which variables it gives the judge. An invalid query answers 200 with `valid: false` and every issue, with the line and column when known. Nothing is saved or run. Count what it matches with POST /api/v1/monitors/estimate.",
+      })
+      .handle(({ app, input, scope }) => app.describeQuery({ ...input, projectId: scope.id }))
+
       .post("/templates/apply", "postApiMonitorsTemplatesApply")
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(applyTemplatesSpends)
       .withAudit("monitors.applyTemplates")
-      .withInput(monitorApplyTemplatesInputSchema.omit({ projectId: true }))
+      .withInput(applyTemplatesBodySchema)
       .withPermission("evaluations:create")
       .withOutput(monitorAppliedTemplatesSchema)
       .withStatus(201)
@@ -178,6 +304,7 @@ export function createMonitorsRest(): Readonly<{
       .spends()
       .runsCode()
       .keepsRecords()
+      .confirmsSpending(createSpends)
       .withAudit("monitors.create")
       .withInput(monitorRestCreateInputSchema)
       .withPermission("evaluations:create")
@@ -185,7 +312,8 @@ export function createMonitorsRest(): Readonly<{
       .withStatus(201)
       .withDocs({
         tags: ["Monitors"],
-        description: "Create a new online evaluation monitor",
+        description:
+          "Create a new online evaluation monitor. A checkType no evaluator has, or parameters its settings refuse, is refused.",
       })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor }, project) =>
@@ -193,25 +321,8 @@ export function createMonitorsRest(): Readonly<{
           app,
           projectSlug: project.projectSlug,
           monitor: await app.create({
+            ...createInputOf({ input, projectId: scope.id }),
             ...monitorWriterOf(actor),
-            projectId: scope.id,
-            name: input.name,
-            checkType: input.checkType,
-            executionMode: input.executionMode,
-            preconditions: input.preconditions,
-            parameters: input.parameters,
-            mappings: input.mappings,
-            sample: input.sample,
-            ...(input.evaluatorId === undefined ? {} : { evaluatorId: input.evaluatorId }),
-            level: input.level,
-            ...(input.threadIdleTimeout === undefined
-              ? {}
-              : { threadIdleTimeout: input.threadIdleTimeout }),
-            ...(input.evaluatorLabel === undefined ? {} : { evaluatorLabel: input.evaluatorLabel }),
-            ...(input.query === undefined ? {} : { query: input.query }),
-            ...(input.endRule === undefined ? {} : { endRule: input.endRule }),
-            ...(input.schedule === undefined ? {} : { schedule: input.schedule }),
-            ...(input.dailyCapUsd === undefined ? {} : { dailyCapUsd: input.dailyCapUsd }),
           }),
         }),
       )
@@ -225,6 +336,7 @@ export function createMonitorsRest(): Readonly<{
       .withPermission("evaluations:update")
       // An update that switches the monitor off is a disable, and the toggle's click covers it.
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(enableSpends("update"))
       .withOutput(monitorRestResponseSchema)
       .withDocs({
         tags: ["Monitors"],
@@ -251,6 +363,7 @@ export function createMonitorsRest(): Readonly<{
       .withInput(monitorRestToggleInputSchema)
       .withPermission("evaluations:update")
       .withConfirmation(monitorConfirmation("disable"))
+      .confirmsSpending(enableSpends("toggle"))
       .withOutput(monitorRestToggledSchema)
       .withDocs({
         tags: ["Monitors"],

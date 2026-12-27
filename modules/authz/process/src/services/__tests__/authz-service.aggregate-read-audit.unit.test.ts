@@ -53,9 +53,10 @@ function harness() {
       findProjectLineage: vi.fn(async ({ projectId }: { projectId: string }) => ({
         teamId: TEAM,
         organizationId: ORG,
+        isPersonal: false,
         ...(projectId === AGGREGATE ? { kind: "aggregate" } : {}),
       })),
-      findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG }),
+      findTeamOrganization: vi.fn().mockResolvedValue({ organizationId: ORG, isPersonal: false }),
       findLiveSharedReads: vi.fn(async ({ readerProjectId }: { readerProjectId: string }) =>
         readerProjectId === AGGREGATE ? [memberRead] : [],
       ),

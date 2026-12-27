@@ -29,6 +29,7 @@ import type { EvaluationAzureSafetyCredentialsResolution } from "../../features/
 import type { EvaluationCostService } from "../../features/execution/services/evaluation-cost.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import type { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { ErasedTraces } from "./erased-traces.fixture.ts";
 
@@ -323,6 +324,13 @@ export function buildExecutionDeps(
     },
     settingsRecovery: EvaluationSettingsRecoverySwitchService.create({
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
+    }),
+    retiredJudges: EvaluationRetiredEvaluatorService.create({
+      decisionModels: {
+        resolveDecisionModel: async () => ({ kind: "langwatch" }),
+        listDecisionModelsForProject: async () => [],
+      },
+      isSaas: true,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },
     inputsOffload: {

@@ -4,8 +4,10 @@
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { evaluatorSchema, EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi, type MonitorCreateInput } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
 import { bootInstalledProcess } from "@langwatch/process";
@@ -66,6 +68,8 @@ function process(role: "api" | "worker") {
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
+      testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
+      testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: NotificationService, instance: createApiFixture<NotificationService>() }),
     ],
@@ -120,22 +124,24 @@ describe("monitor app installation", () => {
   });
 
   /** @scenario "The monitor module declares the move as an organization tenant step" */
-  it("declares monitor:move-to-queries as a background organization tenant step", async () => {
+  it("declares its moves as background organization tenant steps", async () => {
     const runtime = await process("worker");
 
     try {
-      expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual([
-        expect.objectContaining({
-          id: "monitor:move-to-queries",
-          kind: "tenant",
-          mode: "background",
-          tenants: "organization",
-          runsAutomaticallyOnSelfHosted: true,
-          enrolledAutomatically: false,
-          requiresOperatorConfirmation: false,
-          needsOldWritersGone: true,
-        }),
-      ]);
+      expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual(
+        ["monitor:move-to-queries", "monitor:move-retired-evaluators"].map((id) =>
+          expect.objectContaining({
+            id,
+            kind: "tenant",
+            mode: "background",
+            tenants: "organization",
+            runsAutomaticallyOnSelfHosted: true,
+            enrolledAutomatically: false,
+            requiresOperatorConfirmation: false,
+            needsOldWritersGone: true,
+          }),
+        ),
+      );
     } finally {
       await runtime.stop();
     }

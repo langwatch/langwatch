@@ -485,6 +485,7 @@ describe("LangyUiActionService", () => {
           conversationId: "conv-1",
           turnId: "turn-1",
           kind: "workbench.duplicateTarget",
+          userId: "user-1",
         }),
       );
     }
@@ -501,10 +502,11 @@ describe("LangyUiActionService", () => {
           conversationId: "conv-1",
           actionId: "a1",
         };
+        // Both tabs are the turn's own user's: only the first claim wins.
         expect(await service.claim({ ...args, userId: "user-1" })).toEqual({
           isClaimed: true,
         });
-        expect(await service.claim({ ...args, userId: "user-2" })).toEqual({
+        expect(await service.claim({ ...args, userId: "user-1" })).toEqual({
           isClaimed: false,
         });
       });
@@ -551,6 +553,84 @@ describe("LangyUiActionService", () => {
     });
   });
 
+  describe("given an action published for user-1's turn", () => {
+    function seedPendingFor(store: FakeStore, pinned: Record<string, string>) {
+      store.kv.set(
+        uiActionKeys.pending("a1"),
+        JSON.stringify({
+          projectId: "project-1",
+          conversationId: "conv-1",
+          turnId: "turn-1",
+          kind: "workbench.duplicateTarget",
+          ...pinned,
+        }),
+      );
+    }
+
+    describe("when a teammate's session claims it", () => {
+      /** @scenario Only the turn's own user may claim its action */
+      it("refuses the teammate and still lets the turn's user claim", async () => {
+        const { redis, store } = makeRedis();
+        seedPendingFor(store, { userId: "user-1" });
+        const service = makeService({ redis });
+        const args = { projectId: "project-1", conversationId: "conv-1", actionId: "a1" };
+
+        expect(await service.claim({ ...args, userId: "user-2" })).toEqual({ isClaimed: false });
+        expect(store.kv.has(uiActionKeys.claim("a1"))).toBe(false);
+        expect(await service.claim({ ...args, userId: "user-1" })).toEqual({ isClaimed: true });
+      });
+    });
+
+    describe("when a teammate's session holds the claim and completes it", () => {
+      /** @scenario Only the turn's own user may complete its action */
+      it("drops the teammate's completion and keeps the action pending", async () => {
+        const { redis, store } = makeRedis();
+        seedPendingFor(store, { userId: "user-1" });
+        // A claim taken before claims were limited to the turn's user.
+        store.kv.set(uiActionKeys.claim("a1"), "user-2");
+        const service = makeService({ redis });
+
+        const fromTeammate = await service.complete({
+          projectId: "project-1",
+          userId: "user-2",
+          conversationId: "conv-1",
+          actionId: "a1",
+          completion: { ok: true },
+        });
+
+        expect(fromTeammate).toEqual({ isAccepted: false });
+        expect(store.lists.get(uiActionKeys.result("a1"))).toBeUndefined();
+        expect(store.kv.has(uiActionKeys.pending("a1"))).toBe(true);
+      });
+    });
+  });
+
+  describe("given an action recorded without its turn's user", () => {
+    /** @scenario An action recorded without its turn's user is refused */
+    it("refuses every claim and every completion", async () => {
+      const { redis, store } = makeRedis();
+      store.kv.set(
+        uiActionKeys.pending("a1"),
+        JSON.stringify({
+          projectId: "project-1",
+          conversationId: "conv-1",
+          turnId: "turn-1",
+          kind: "workbench.duplicateTarget",
+        }),
+      );
+      const service = makeService({ redis });
+      const args = { projectId: "project-1", conversationId: "conv-1", actionId: "a1" };
+
+      expect(await service.claim({ ...args, userId: "user-1" })).toEqual({ isClaimed: false });
+
+      store.kv.set(uiActionKeys.claim("a1"), "user-1");
+      expect(
+        await service.complete({ ...args, userId: "user-1", completion: { ok: true } }),
+      ).toEqual({ isAccepted: false });
+      expect(store.lists.get(uiActionKeys.result("a1"))).toBeUndefined();
+    });
+  });
+
   describe("given user-1's session claimed the action", () => {
     function seedClaimed(store: FakeStore) {
       store.kv.set(
@@ -560,6 +640,7 @@ describe("LangyUiActionService", () => {
           conversationId: "conv-1",
           turnId: "turn-1",
           kind: "workbench.duplicateTarget",
+          userId: "user-1",
         }),
       );
       store.kv.set(uiActionKeys.claim("a1"), "user-1");

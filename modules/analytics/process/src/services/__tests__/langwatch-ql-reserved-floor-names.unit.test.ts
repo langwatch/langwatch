@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * `lwql_floor` and `lwql_trace_ids` are the twins' own parameters: a request that supplies,
- * declares or assigns either is refused before anything runs, whatever the release flags say.
+ * `lwql_floor`, `lwql_trace_ids` and the window's two dates are the twins' own parameters: a
+ * request that names one is refused before anything runs, whatever the release flags say.
  * @see specs/lwql/dedup-floor.feature
  */
 import { describe, expect, it } from "vitest";
@@ -73,13 +73,19 @@ const casesFor = (name: string) => {
   }[];
 };
 
-const CASES = [...casesFor("lwql_floor"), ...casesFor("lwql_trace_ids")];
+const CASES = [
+  ...casesFor("lwql_floor"),
+  ...casesFor("lwql_trace_ids"),
+  ...casesFor("lwql_window_from"),
+  ...casesFor("lwql_window_to"),
+];
 
 describe.each([
   ["both release flags off", false],
   ["both release flags on", true],
 ])("given %s", (_flags, isOn) => {
   /** @scenario "A request cannot supply, declare or assign a twin's own parameter" */
+  /** @scenario "A caller cannot read the windowed twin directly" */
   it.each(CASES)("refuses $name $label before anything runs", async ({ request, refusedAs }) => {
     const executor = new RecordingExecutor();
     const service = LangWatchQLService.create({

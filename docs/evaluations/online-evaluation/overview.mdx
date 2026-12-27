@@ -48,6 +48,8 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 2. Pick an evaluator category and an evaluator, name it and map its inputs to the trace.
 3. Pick **Trace Level** or **Thread Level**, add preconditions and a sampling rate if you need them, and click **Create Online Evaluation**.
 
+To create one from the terminal or from a coding agent, with a query that chooses what to judge, see [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp).
+
 The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
 ## Daily cap and budgets
@@ -61,6 +63,10 @@ The cap is checked before each evaluation. Evaluations already running when it i
 If the spend cannot be read, the last amount read decides. If it was never read, the evaluation runs.
 
 An evaluation with an expensive judge and a lot of traffic can go further over than one with a cheap judge.
+
+The cap counts each judge call at the cost the evaluation shows for it: your own price for the model from **Settings > Model Costs** when one matches and the call runs on your own provider credentials, otherwise LangWatch's price list. A custom price that would make a call cost less than 0 USD is ignored.
+
+A judge model with no price in either counts as 0 USD, so the cap cannot stop it. The editor says so under the cap; add a [custom model cost](/integration/python/tutorials/tracking-llm-costs#custom-model-costs) for the model to have it counted.
 
 Organization, team and project [budgets](/ai-gateway/budgets#online-evaluations) that block stop online evaluations the same way, with the reason `budget_exceeded`. [Guardrails](/evaluations/guardrails/overview) are charged to budgets and are never stopped by a cap or a budget. Built-in checks that call no model, such as a format or exact match check, have no cost and are never stopped either.
 

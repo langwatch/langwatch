@@ -16,6 +16,8 @@ import {
   EvaluatorInvalidConfigError,
   EvaluatorSourcePermissionDeniedError,
   EvaluatorWorkflowEvaluatorExistsError,
+  type EvaluatorProposal,
+  type EvaluatorProposalInput,
   type EvaluatorTemplate,
   newEvaluatorId,
   type CodeEvaluatorExecutionInput,
@@ -24,10 +26,15 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorCreateInput,
+  type DecisionAsks,
   type EvaluatorEngineMoveInput,
   type EvaluatorEngineMoveReport,
   type EvaluatorHistoryEntry,
   type EvaluatorIdOrSlugInput,
+  type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorPushToCopiesResult,
   type EvaluatorRelatedEntities,
   type EvaluatorServerConfig,
@@ -43,10 +50,15 @@ import {
   type SingleEvaluationResult,
   type AssignEvaluatorLabelInput,
   type EvaluatorCaller,
+  type EvaluatorCreationAllowance,
   type EvaluatorLabel,
+  type EvaluatorVersionRestore,
   type EvaluatorVersions,
   type EvaluatorVersionSelector,
+  type JudgeExample,
+  type JudgeExamplesHeld,
   type RemoveEvaluatorLabelInput,
+  type RestoreEvaluatorVersionInput,
   EvaluatorTemplateNotFoundError,
   parseEvaluatorAddress,
   takesProjectModel,
@@ -68,6 +80,7 @@ import {
   type EvaluatorWorkflowArchiveCascadePipeline,
 } from "../eventing/evaluator-workflow-archive-cascade.pipeline.ts";
 import type { EvaluatorRepositories } from "../repositories/evaluator.repositories.ts";
+import { assertNotRetired } from "../rules/evaluator-fields.rules.ts";
 import { evaluatorPlatformUrl } from "../rules/evaluator-platform-url.rules.ts";
 import { findTraceIdsPassingPreconditions } from "../rules/precondition-trace-data.rules.ts";
 import { EvaluatorCodeExecutionService } from "../services/evaluator-code-execution.service.ts";
@@ -77,6 +90,7 @@ import {
   type EngineMoveTenantOutcome,
 } from "../services/evaluator-engine-move.service.ts";
 import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts";
+import { EvaluatorExampleService } from "../services/evaluator-example.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
 import {
   EvaluatorLifecycleFactsService,
@@ -84,6 +98,7 @@ import {
 } from "../services/evaluator-lifecycle-facts.service.ts";
 import { EvaluatorLinkedRowsService } from "../services/evaluator-linked-rows.service.ts";
 import { EvaluatorReplicationService } from "../services/evaluator-replication.service.ts";
+import { EvaluatorRestoreService } from "../services/evaluator-restore.service.ts";
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
@@ -140,8 +155,11 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  restores: EvaluatorRestoreService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
+  /** The corrected results a judge learns from. */
+  examples: EvaluatorExampleService;
 }>;
 
 export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
@@ -230,8 +248,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       publicBaseUrl: config.publicBaseUrl,
       templates: EvaluatorTemplateService.create({
         isEnabled: (projectId) => engines.isRecording(projectId),
+        models: dependencies.modelProviders,
       }),
       workflowVersions: EvaluatorWorkflowVersionService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
+      }),
+      restores: EvaluatorRestoreService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
       }),
@@ -240,8 +263,10 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         projects: dependencies.projects,
         flags: dependencies.flags,
         privacy: dependencies.privacy,
+        models: dependencies.modelProviders,
         isSaas: config.isSaas,
       }),
+      examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
     });
   }
 
@@ -312,6 +337,24 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
 
   // ── Reads ─────────────────────────────────────────────────────────────────
 
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    return this.#dependencies.evaluators.countByModel(input);
+  }
+
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    return this.#dependencies.evaluators.findModelUses(input);
+  }
+
+  findPromptConditions(
+    input: EvaluatorPromptConditionsQuery,
+  ): Promise<EvaluatorPromptConditions[]> {
+    return this.#dependencies.evaluators.findPromptConditions(input);
+  }
+
+  findPinnedWorkflowVersionIds(): Promise<string[]> {
+    return this.#dependencies.workflowVersions.findPinnedWorkflowVersionIds();
+  }
+
   getAll(input: { projectId: string }): Promise<Evaluator[]> {
     return this.#dependencies.evaluators.getAll(input);
   }
@@ -360,6 +403,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#dependencies.versions.listVersions(input);
   }
 
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore> {
+    return this.#dependencies.restores.restoreVersion(input);
+  }
+
   /** Points a deploy label at one of the evaluator's versions. */
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
@@ -374,6 +424,41 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   /** The evaluator at a label, or the latest when no label is given or the label points nowhere. */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator> {
     return this.#dependencies.versions.atLabelOrLatest(input);
+  }
+
+  /** Keeps a corrected result on the judge as an example, as a new version (ADR-283). */
+  addJudgeExample(input: {
+    projectId: string;
+    evaluatorId: string;
+    example: JudgeExample;
+    caller: EvaluatorCaller;
+  }): Promise<JudgeExamplesHeld> {
+    return this.#dependencies.examples.add(input);
+  }
+
+  /** Brings the examples made from a correction in line with it, on every judge that holds one. */
+  followJudgeExample(input: {
+    projectId: string;
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+    caller: EvaluatorCaller;
+  }): Promise<void> {
+    return this.#dependencies.examples.follow(input);
+  }
+
+  /** Takes the example made from this correction off the judge, as a new version. */
+  removeJudgeExample(input: {
+    projectId: string;
+    evaluatorId: string;
+    annotationId: string;
+    caller: EvaluatorCaller;
+  }): Promise<JudgeExamplesHeld> {
+    return this.#dependencies.examples.remove(input);
+  }
+
+  /** The evaluator as given, with the variables the version it holds reads. */
+  describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields> {
+    return this.#dependencies.evaluators.enrichWithFields(input.evaluator);
   }
 
   /** The latest version, the labels and the people behind each row. */
@@ -523,12 +608,20 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return this.#createGuarded(input);
   }
 
+  getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance> {
+    return this.#dependencies.creationCaps.getAllowance(input);
+  }
+
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]> {
     return this.#dependencies.templates.findAll(input);
   }
 
   async getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate> {
     return this.#dependencies.templates.getById(input);
+  }
+
+  proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal> {
+    return this.#dependencies.templates.propose(input);
   }
 
   /** A recorded template is one that shipped: a known id, at a version no newer than it has. */
@@ -580,6 +673,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
     const type = input.type ?? "evaluator";
@@ -593,6 +688,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         type,
         config: type === "code" ? withCodeEvaluatorOutputFields(input.config) : input.config,
         ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
+        ...(input.failOn !== void 0 && { failOn: input.failOn }),
+        ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
         caller: input.caller,
       });
       // Flagged only once the row exists: a refused create (workflow_not_found included, from
@@ -606,6 +703,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       }
       return created;
     }
+    // Before any model is resolved: with none set up, that refusal would hide this one.
+    assertNotRetired(input.config);
     const [resolvedDefault, resolvedEmbedding] = await Promise.all([
       this.#resolveDefaultModel(input.projectId, input.config),
       this.#resolveEmbeddingsModel(input.projectId, input.config),
@@ -617,6 +716,8 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       name: input.name,
       type: "evaluator",
       config: input.config,
+      ...(input.failOn !== void 0 && { failOn: input.failOn }),
+      ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
       caller: input.caller,
       resolved: {
         defaultModel: resolvedDefault?.model ?? null,
@@ -830,7 +931,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     return copies.filter((_, index) => decisions[index] === true);
   }
 
-  /** Null only when the project has no default model AND the evaluator type calls none. */
+  /** Null only when the project has no default model AND the evaluator needs none. */
   async #resolveDefaultModel(
     projectId: string,
     config: EvaluatorConfig,
@@ -847,9 +948,9 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
   }
 
   /**
-   * Null only when the project has no default AND the evaluator type
-   * declares none (#7556); when the type DOES declare one, absence stays a
-   * failure rather than silently falling back to the catalog at RUN time.
+   * Null only when the project has no default AND the evaluator needs none
+   * (#7556); otherwise absence stays a failure rather than silently falling
+   * back to the catalog at RUN time.
    */
   async #resolveEmbeddingsModel(
     projectId: string,
@@ -925,13 +1026,21 @@ function declaredSettings(config: EvaluatorConfig): Record<string, { default: un
   return definition.settings as Record<string, { default: unknown }>;
 }
 
-/** Whether the evaluator type's own settings declare an embeddings model. */
-function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
-  return "embeddings_model" in declaredSettings(config);
+/** Whether the evaluator being created names its own model for this setting. */
+function namesModel(config: EvaluatorConfig, setting: "model" | "embeddings_model"): boolean {
+  const settings = config.settings as Record<string, unknown> | null | undefined;
+  const named = settings?.[setting];
+  return typeof named === "string" && named.trim() !== "";
 }
 
-/** Whether the evaluator type's settings take the project's chat model (a fixed one does not). */
+/** Whether the evaluator type declares an embeddings model that this one does not name. */
+function usesEmbeddingsModel(config: EvaluatorConfig): boolean {
+  return "embeddings_model" in declaredSettings(config) && !namesModel(config, "embeddings_model");
+}
+
+/** Whether this evaluator takes the project's chat model: a fixed or a named one does not. */
 function usesDefaultModel(config: EvaluatorConfig): boolean {
+  if (namesModel(config, "model")) return false;
   const model = declaredSettings(config).model;
   return model !== undefined && takesProjectModel(model);
 }

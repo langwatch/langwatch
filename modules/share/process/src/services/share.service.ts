@@ -41,6 +41,7 @@ import { fromDate, type Instant, nowInstant, toEpochMs } from "@langwatch/time";
 import type { ShareCacheRepository } from "../repositories/share-cache.repository.ts";
 import type { ShareRepository } from "../repositories/share.repository.ts";
 import { generateShareToken } from "../rules/share-token.rules.ts";
+import { SharePersonalProjectService } from "./share-personal-project.service.ts";
 
 const logger = createLogger("langwatch:share-service");
 /**
@@ -75,6 +76,7 @@ function compareKeys(left: string, right: string): number {
 
 export class ShareService {
   readonly #options: ShareServiceOptions;
+  readonly #personalProjects: SharePersonalProjectService;
 
   static create(options: ShareServiceOptions): ShareService {
     return new ShareService(options);
@@ -82,6 +84,7 @@ export class ShareService {
 
   private constructor(options: ShareServiceOptions) {
     this.#options = options;
+    this.#personalProjects = SharePersonalProjectService.create(options.permissions);
   }
 
   async listForResource(input: ShareResourceInput): Promise<ShareLink[]> {
@@ -102,8 +105,9 @@ export class ShareService {
       throw new ShareLinkNotFoundError();
     }
 
-    // Either kill switch makes the link indistinguishable from a bad token.
-    if (!ShareService.#isSharingOn(share)) {
+    // Either kill switch makes the link indistinguishable from a bad token, and so does a personal
+    // project's rule on who may share out of it.
+    if (!ShareService.#isSharingOn(share) || !(await this.#personalProjects.isHonoured(share))) {
       throw new ShareLinkNotFoundError();
     }
 
@@ -408,10 +412,11 @@ export class ShareService {
     return this.#options.pictures.proxySignedImage({ sig });
   }
 
-  /** The link while it exists, sharing is on, it has not expired and its project is live. */
+  /** The link while it exists and still opens its trace: what a resolve asks, but no view spent. */
   async #liveLink(scope: { id: string; projectId: string }): Promise<ShareWithProject | null> {
     const share = await this.#options.repository.findById(scope);
     if (!share || !ShareService.#isSharingOn(share) || ShareService.#isExpired(share)) return null;
+    if (!(await this.#personalProjects.isHonoured(share))) return null;
     // The share page read refuses an archived project's links; its pictures follow it.
     const project = await this.#options.projects.findById(share.projectId);
 

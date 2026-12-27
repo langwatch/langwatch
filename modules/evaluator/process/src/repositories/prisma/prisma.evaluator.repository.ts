@@ -2,6 +2,7 @@ import {
   EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowAlreadyAssignedError,
   EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
   evaluatorSchema,
@@ -12,30 +13,48 @@ import {
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
-import { PrismaRepository, type PrismaRepositoryTransactionClient } from "@langwatch/prisma-client";
+import {
+  PrismaRepository,
+  type PrismaRepositoryTransactionClient,
+  skipTenantCheck,
+} from "@langwatch/prisma-client";
 import { isRecordNotFoundError, uniqueConstraintTargets } from "@langwatch/prisma-client/errors";
-import { Prisma } from "@langwatch/prisma-client/generated";
+import { Prisma, type PrismaClient } from "@langwatch/prisma-client/generated";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 import { z } from "zod";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import {
+  countEvaluatorsByModel,
+  findEvaluatorModelUses,
+  type EvaluatorVersionRow,
+} from "../../rules/evaluator-model-count.rules.ts";
+import {
+  type EvaluatorPromptVersionRow,
+  findEvaluatorPromptConditions,
+} from "../../rules/evaluator-prompt-conditions.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
-import type {
-  AppendEngineMoveInput,
-  EngineMoveLeftLabel,
-  EngineMoveWrite,
-  EvaluatorIdsInput,
-  EvaluatorLabelRecord,
-  EvaluatorRepository,
-  EvaluatorVersionLookup,
-  EvaluatorVersionRecord,
-  PersistEvaluatorInput,
-  UpdatePersistedEvaluatorInput,
-  WorkflowPinPage,
+import {
+  EvaluatorReadStaleError,
+  type AppendEngineMoveInput,
+  type EngineMoveLeftLabel,
+  type EngineMoveWrite,
+  type EvaluatorIdsInput,
+  type EvaluatorLabelRecord,
+  type EvaluatorRepository,
+  type EvaluatorVersionLookup,
+  type EvaluatorVersionRecord,
+  type PersistEvaluatorInput,
+  type UpdatePersistedEvaluatorInput,
+  type WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /** The copy lineage names the project a replica sits in, all the way up. */
@@ -119,7 +138,18 @@ function engineInput(engine: EvaluatorEngine): Prisma.InputJsonValue {
 }
 
 const VERSION_MODELS = ["Evaluator", "EvaluatorVersion", "EvaluatorVersionLabel"] as const;
+/** Evaluators whose versions one staff read of prompts loads at once. */
+const EVALUATORS_PER_PROMPT_READ = 100;
+type EvaluatorModelRow = { id: string; projectId: string; type: string; config: unknown };
+/** The evaluator delegates, plus the raw read the staff count makes across projects. */
+type PrismaEvaluatorDatabase = Pick<
+  PrismaClient,
+  "evaluator" | "evaluatorVersion" | "evaluatorVersionLabel" | "$transaction" | "$queryRaw"
+>;
 type VersionTransaction = PrismaRepositoryTransactionClient<typeof VERSION_MODELS>;
+/** A version write's transaction, which locks rows with raw SQL. */
+type VersionWriteTransaction = VersionTransaction &
+  Pick<Prisma.TransactionClient, "$queryRaw" | "$executeRaw">;
 
 type VersionRow = {
   id: string;
@@ -199,7 +229,14 @@ export class PrismaEvaluatorRepository
   )
   implements EvaluatorRepository
 {
-  static readonly create = this.factory((prisma) => new PrismaEvaluatorRepository(prisma));
+  // Its own create, not `this.factory`: the factory's model-scoped client carries no `$queryRaw`.
+  static create({ prisma }: { prisma: PrismaEvaluatorDatabase }): PrismaEvaluatorRepository {
+    return new PrismaEvaluatorRepository(prisma);
+  }
+
+  private constructor(private readonly database: PrismaEvaluatorDatabase) {
+    super(database);
+  }
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {
     const row = await this.prisma.evaluator.findFirst({
@@ -297,6 +334,125 @@ export class PrismaEvaluatorRepository
       .toSorted(compareEvaluatorsForList);
   }
 
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    if (models.length === 0) return [];
+    const rows = await this.database.$queryRaw<EvaluatorModelRow[]>`
+      SELECT * FROM (
+        SELECT "id", "projectId", "type", "config" FROM "Evaluator" WHERE "archivedAt" IS NULL
+        UNION ALL
+        SELECT e."id", e."projectId", v."type", v."config"
+        FROM "EvaluatorVersionLabel" l
+        JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+        JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      ) saved
+      WHERE ARRAY[
+        "config"->'settings'->>'model', "config"->'settings'->>'embeddings_model',
+        "config"->>'model', "config"->>'embeddings_model'
+      ] && ${[...models]}::text[]
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    if (models.length === 0) return [];
+    const rows = await this.database.$queryRaw<EvaluatorVersionRow[]>`
+      WITH saved AS (
+        SELECT "id", "projectId", NULL::text AS "label", "type", "config" FROM "Evaluator"
+        UNION ALL
+        SELECT e."id", e."projectId", l."label", v."type", v."config"
+        FROM "EvaluatorVersionLabel" l
+        JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+        JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      )
+      SELECT * FROM saved
+      WHERE "id" IN (
+        SELECT "id" FROM saved
+        WHERE ARRAY[
+          "config"->'settings'->>'model', "config"->'settings'->>'embeddings_model',
+          "config"->>'model', "config"->>'embeddings_model'
+        ] && ${[...models]}::text[]
+      )
+      ${skipTenantCheck({
+        // Staff read which projects run a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return findEvaluatorModelUses({ rows, models });
+  }
+
+  /** Walks the evaluators a batch at a time and keeps only the counts of each batch's versions. */
+  async findPromptConditions({
+    afterEvaluatorId = "",
+    limit = Number.POSITIVE_INFINITY,
+  }: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]> {
+    const found: EvaluatorPromptConditions[] = [];
+    let after = afterEvaluatorId;
+    while (found.length < limit) {
+      const batch = await this.database.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "Evaluator" WHERE "id" > ${after}
+        ORDER BY "id" LIMIT ${EVALUATORS_PER_PROMPT_READ}
+        ${skipTenantCheck({
+          // Staff read which saved judges hold a condition in their prompt (ADR-202)
+          SKIP_TENANT_CHECK: true,
+        })}
+      `;
+      const last = batch.at(-1);
+      if (!last) break;
+      const rows = await this.#promptVersionRows(batch.map(({ id }) => id));
+      found.push(...findEvaluatorPromptConditions({ rows }));
+      after = last.id;
+    }
+    return found.slice(0, limit);
+  }
+
+  /** The versions of these evaluators that hold a tag, in the order of their evaluators' ids. */
+  async #promptVersionRows(ids: string[]): Promise<EvaluatorPromptVersionRow[]> {
+    const rows = await this.database.$queryRaw<EvaluatorPromptVersionRow[]>`
+      SELECT e."id", e."projectId", e."archivedAt" IS NOT NULL AS "isArchived",
+        TRUE AS "isLatest", e."type", e."config", e."engine"
+      FROM "Evaluator" e
+      WHERE e."id" = ANY(${ids}) AND POSITION('{%' IN e."config"::text) > 0
+      UNION ALL
+      SELECT e."id", e."projectId", e."archivedAt" IS NOT NULL, FALSE,
+        v."type", v."config", v."engine"
+      FROM "EvaluatorVersion" v
+      JOIN "Evaluator" e ON e."id" = v."evaluatorId"
+      WHERE v."evaluatorId" = ANY(${ids}) AND POSITION('{%' IN v."config"::text) > 0
+        AND EXISTS (
+          SELECT 1 FROM "EvaluatorVersion" later
+          WHERE later."evaluatorId" = v."evaluatorId" AND later."version" > v."version"
+        )
+      ${skipTenantCheck({
+        // Staff read which saved judges hold a condition in their prompt (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    const place = new Map(ids.map((id, index) => [id, index]));
+    return rows.toSorted((a, b) => (place.get(a.id) ?? 0) - (place.get(b.id) ?? 0));
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const rows = await this.database.$queryRaw<{ workflowVersionId: string }[]>`
+      SELECT "workflowVersionId" FROM "Evaluator"
+      WHERE "archivedAt" IS NULL AND "workflowVersionId" IS NOT NULL
+      UNION
+      SELECT v."workflowVersionId"
+      FROM "EvaluatorVersionLabel" l
+      JOIN "EvaluatorVersion" v ON v."id" = l."versionId"
+      JOIN "Evaluator" e ON e."id" = l."evaluatorId" AND e."archivedAt" IS NULL
+      WHERE v."workflowVersionId" IS NOT NULL
+      ${skipTenantCheck({
+        // Staff count every project's saved use of a model its provider shuts down (ADR-202)
+        SKIP_TENANT_CHECK: true,
+      })}
+    `;
+    return rows.map((row) => row.workflowVersionId);
+  }
+
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
     const rows = await this.prisma.evaluator.findMany({
       where: { copiedFromEvaluatorId: input.evaluatorId, archivedAt: null },
@@ -363,6 +519,8 @@ export class PrismaEvaluatorRepository
       author: input.author,
       commitMessage: input.commitMessage,
       onWorkflowId: input.onWorkflowId,
+      onRead: input.onRead,
+      restore: input.isRestore ? { workflowId: input.data.workflowId ?? null } : undefined,
       data,
     });
 
@@ -385,12 +543,14 @@ export class PrismaEvaluatorRepository
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void> {
     await this.#writeWithVersion({
       projectId: input.projectId,
       id: input.id,
       author: void 0,
       commitMessage: input.commitMessage,
+      onRead: input.onRead,
       data: {
         name: input.name,
         config: jsonInput(input.config),
@@ -781,11 +941,15 @@ export class PrismaEvaluatorRepository
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
     onWorkflowId?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
+    restore?: { workflowId: string | null };
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
       try {
-        return await this.transaction((transaction) => this.#writeOnce({ transaction, ...input }));
+        return await this.database.$transaction((transaction) =>
+          this.#writeOnce({ transaction, ...input }),
+        );
       } catch (error) {
         if (isVersionRace(error)) continue;
         if (isRecordNotFoundError(error)) throw new EvaluatorNotFoundError(input.id);
@@ -798,27 +962,33 @@ export class PrismaEvaluatorRepository
   }
 
   async #writeOnce(input: {
-    transaction: VersionTransaction;
+    transaction: VersionWriteTransaction;
     projectId: string;
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
     onWorkflowId?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
+    restore?: { workflowId: string | null };
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
-    const { transaction } = input;
+    const { transaction, restore } = input;
     // Takes the row lock before the read, so `before` and the latest version are the last
-    // committed writer's; the update below sets updatedAt again anyway.
-    const locked = await transaction.evaluator.updateMany({
-      where: { id: input.id, projectId: input.projectId },
-      data: { updatedAt: toDate(nowInstant()) },
-    });
-    if (locked.count === 0) throw new EvaluatorNotFoundError(input.id);
+    // committed writer's.
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Evaluator"
+      WHERE "id" = ${input.id} AND "projectId" = ${input.projectId} FOR UPDATE`;
     const before = await transaction.evaluator.findFirst({
       where: { id: input.id, projectId: input.projectId },
     });
     if (!before) throw new EvaluatorNotFoundError(input.id);
     assertOnWorkflow({ row: before, workflowId: input.onWorkflowId });
+    if (input.onRead && readDiffers({ row: mapRow(before), read: input.onRead })) {
+      throw new EvaluatorReadStaleError(input.id);
+    }
+    if (restore?.workflowId && restore.workflowId !== before.workflowId) {
+      await this.#assertWorkflowFree({ ...input, workflowId: restore.workflowId });
+    }
     const updated = await transaction.evaluator.update({
       where: { id: input.id, projectId: input.projectId },
       data: {
@@ -827,7 +997,15 @@ export class PrismaEvaluatorRepository
       },
     });
     const changed = evaluatorVersionChanged({ before: mapRow(before), after: mapRow(updated) });
-    if (!changed) return { row: updated, version: null };
+    if (!changed) {
+      if (!restore) return { row: updated, version: null };
+      const { updatedAt, updatedById } = before;
+      const row = await transaction.evaluator.update({
+        where: { id: input.id, projectId: input.projectId },
+        data: { updatedAt, updatedById },
+      });
+      return { row, version: null };
+    }
     const old = mapRow(before);
     await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
     const version = await this.#appendVersion({
@@ -837,6 +1015,27 @@ export class PrismaEvaluatorRepository
       commitMessage: input.commitMessage,
     });
     return { row: updated, version };
+  }
+
+  /** Refuses a workflow another evaluator runs; restores of one workflow wait for each other. */
+  async #assertWorkflowFree(input: {
+    transaction: VersionWriteTransaction;
+    projectId: string;
+    id: string;
+    workflowId: string;
+  }): Promise<void> {
+    const { transaction, projectId, id, workflowId } = input;
+    await transaction.$executeRaw`
+      ${skipTenantCheck({
+        // An advisory lock on one project's workflow reads no table.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT pg_advisory_xact_lock(hashtextextended(${`evaluator-workflow:${projectId}:${workflowId}`}, 0))`;
+    const owner = await transaction.evaluator.findFirst({
+      where: { projectId, workflowId, archivedAt: null, id: { not: id } },
+      select: { id: true },
+    });
+    if (owner) throw new EvaluatorWorkflowAlreadyAssignedError(workflowId);
   }
 
   async #appendVersion(input: {

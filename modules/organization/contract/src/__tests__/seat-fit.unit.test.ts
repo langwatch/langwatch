@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { seatsFree } from "../seat-fit.ts";
+import { seatsFree } from "../admission-seat.ts";
 
 const seats = { fullMembers: 2, liteMembers: 5, developers: 9 };
 

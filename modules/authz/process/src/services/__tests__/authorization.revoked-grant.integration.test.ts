@@ -25,6 +25,7 @@ import { PrismaAuthzRevocationRepository } from "../../repositories/prisma/prism
 import { AuthorizationService } from "../authorization.service.ts";
 import { AuthzCollectorService } from "../authz-collector.service.ts";
 import { AuthzGrantsCommandDispatcher } from "../authz-grants-command-dispatcher.service.ts";
+import { NO_PERSONAL_PROJECTS } from "../authz-personal-projects.service.ts";
 import { AuthzService } from "../authz.service.ts";
 
 const DB_URL = process.env.DATABASE_URL ?? process.env.LANGWATCH_TEST_DATABASE_URL;
@@ -72,6 +73,8 @@ describe.skipIf(!DB_URL)("given an aggregate project with one member and an admi
       }),
       collector,
       sharedReads: reader,
+      personalProjects: { judgeEach: async () => NO_PERSONAL_PROJECTS },
+      looks: { record: async () => undefined },
     });
   };
 

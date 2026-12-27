@@ -230,6 +230,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       AnchorKind: { source: "anchorKind" },
       AnchorId: { source: "anchorId" },
       AnchorPath: { source: "anchorPath", content: "output" },
+      correction: "omit", // exposing it changes the view and needs a reprovision step
     },
   }),
   anomaly_alerts: defineTableCatalogue({
@@ -287,7 +288,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Score: { source: "score" },
       Label: { source: "label" },
       Passed: { source: "passed" },
-      Details: { source: "details", content: ["input", "output"] }, // quotes input and output
+      Details: { source: "details", content: ["input", "output", "tools"] }, // quotes the run
       Cost: { source: "cost", access: { allOf: ["cost:view"] } },
       DatasetSlug: { source: "datasetSlug" },
       DatasetId: { source: "datasetId" },
@@ -712,6 +713,9 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Name: { source: "name" },
       Description: { source: "description", content: "output" },
       EvaluatorId: { source: "evaluatorId" },
+      evaluatorLabel: "omit", // exposing it changes the view and needs a reprovision step
+      variables: "omit", // exposing it changes the view and needs a reprovision step
+      usesMonitor: "omit", // which of two ways the guardrail runs; internal until monitors go
       Direction: { source: "direction" },
       FailureMode: { source: "failureMode" },
       ArchivedAt: { source: "archivedAt" },
@@ -1007,7 +1011,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       Status: "inherit",
       QuestionParts: { content: "output" },
       AnswerParts: { content: "output" },
-      ToolCallsPayload: { source: "ToolCalls", content: "output" }, // not the ToolCalls count
+      // The tool calls themselves, not the ToolCalls count.
+      ToolCallsPayload: { source: "ToolCalls", content: ["output", "tools"] },
       PlanPayload: { source: "Plan", content: "output" }, // not a plan label
       Error: { content: "output" },
       StartedAt: "inherit",
@@ -1030,6 +1035,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       MessageId: "inherit",
       Role: "inherit",
       Parts: { content: "output" },
+      UserId: "omit", // message authors are not offered to LangWatchQL yet
       SourceEventId: "inherit",
       OccurredAt: "inherit",
       AcceptedAt: "inherit",
@@ -1156,8 +1162,12 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       dailyCapUsd: "omit",
       matchPlan: "omit",
       cappedUntil: "omit",
+      autoPausedCause: "omit", // picks the pause notice's words; AutoPausedReason is what is read
       systemCreated: "omit", // a billing mark, not something a reader filters on (ADR-266)
       batchStartsAt: "omit", // the batch clock's first window, internal to it (ADR-266)
+      evaluatorSince: "omit", // read by a backtest alone, to leave out older verdicts (ADR-244)
+      piiEnabledAt: "omit", // read by the upgrade's move alone (ADR-274)
+      piiPriceConfirmedAt: "omit", // read before a PII check runs (ADR-274)
       preconditionsAfterQuery: "omit", // whether a match answers to the preconditions (ADR-274)
     },
   }),
@@ -1545,7 +1555,7 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       TenantId: { source: "projectId" },
       TraceEditOverlayId: { source: "id" },
       TraceId: { source: "traceId" },
-      Patch: { source: "patch", content: "output" },
+      Patch: { source: "patch", content: ["output", "input", "tools"] }, // edits any span field
       CreatedById: { source: "createdById" },
       UpdatedById: { source: "updatedById" },
       CreatedAt: { source: "createdAt" },
@@ -1601,6 +1611,8 @@ export const LWQL_POSTGRES_CATALOGUE = defineLwqlCatalog({
       matchPlan: "omit", // derived from the statement, read only by automation
       monitorId: "omit", // the online evaluation a follow-up names, read only by automation
       queryMigration: "omit", // what the silent migration decided, read only by automation
+      savedById: "omit", // who last saved the trigger, read only by automation
+      queryRefusedAt: "omit", // the count before a pause, read only by automation
     },
   }),
   virtual_key_scopes: defineTableCatalogue({

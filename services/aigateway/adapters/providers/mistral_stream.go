@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/bytedance/sonic"
-	bfopenai "github.com/maximhq/bifrost/core/providers/openai"
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/tidwall/gjson"
 	"github.com/tidwall/sjson"
@@ -25,16 +24,16 @@ import (
 )
 
 // Mistral's reasoning models stream delta.content as a list of thinking and
-// text parts before it turns to plain strings. Bifrost v1.5.17 types that
+// text parts before it turns to plain strings. Bifrost types that
 // field as a string and drops every such chunk, the first words of the reply
 // with it (#10880). This lane reads Mistral's stream itself, folds the lists
 // into content and reasoning, and hands Bifrost-shaped chunks to the iterator.
 
-// usesMistralStreamLane reports whether a chat stream goes through this lane:
-// the stock Mistral provider only, so base-URL and private-endpoint
-// credentials keep their own routes.
+// usesMistralStreamLane reports whether a Mistral stream goes through this
+// lane: the stock provider, or a saved base URL (Bifrost's vLLM provider).
+// A private-endpoint binding pins its own provider key and stays on Bifrost.
 func usesMistralStreamLane(cred domain.Credential, provider bfschemas.ModelProvider) bool {
-	return cred.ProviderID == domain.ProviderMistral && provider == bfschemas.Mistral
+	return cred.ProviderID == domain.ProviderMistral && (provider == bfschemas.Mistral || provider == bfschemas.VLLM)
 }
 
 // mistralStreamCall is one chat stream for the Mistral lane: the request as
@@ -44,27 +43,41 @@ type mistralStreamCall struct {
 	bfReq   *bfschemas.BifrostChatRequest
 	cred    domain.Credential
 	dropped []string
+	// inbound is the caller's chat body, nil for a converted request.
+	inbound []byte
+	// asked is the caller's body in its own API.
+	asked []byte
 }
 
 // dispatchMistralChatStream sends the request Bifrost would have built to
 // Mistral and streams the answer back through bifrostStreamIterator, so role
 // repair, usage and the params_dropped signal stay as for every other chat.
 func (r *BifrostRouter) dispatchMistralChatStream(ctx context.Context, call mistralStreamCall) (domain.StreamIterator, error) {
+	ch, cancel, err := r.startMistralChat(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+}
+
+// startMistralChat opens the stream and returns its chunks with the function
+// that ends it. /v1/responses reads the same chunks.
+func (r *BifrostRouter) startMistralChat(ctx context.Context, call mistralStreamCall) (chan *bfschemas.BifrostStreamChunk, context.CancelFunc, error) {
 	laneCtx, cancel := context.WithCancel(ctx)
 	req, err := r.mistralStreamRequest(laneCtx, call)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
 	}
 	body, err := r.openMistralStream(ctx, req)
 	if err != nil {
 		cancel()
-		return nil, err
+		return nil, nil, err
 	}
 	ch := make(chan *bfschemas.BifrostStreamChunk, bfschemas.DefaultStreamBufferSize)
 	pump := &mistralPump{ctx: laneCtx, ch: ch, model: call.bfReq.Model, started: time.Now()}
 	go pump.run(body)
-	return &bifrostStreamIterator{ch: ch, paramsDropped: call.dropped, cancel: cancel}, nil
+	return ch, cancel, nil
 }
 
 // openMistralStream sends the request and returns the event-stream body,
@@ -79,8 +92,9 @@ func (r *BifrostRouter) openMistralStream(ctx context.Context, req *http.Request
 			})
 		}
 		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
-			"reason": fmt.Sprintf("mistral stream dispatch: %v", err),
-			"fault":  "provider",
+			"message": "the gateway could not connect to the provider",
+			"reason":  fmt.Sprintf("mistral stream dispatch: %v", err),
+			"fault":   "provider",
 		})
 	}
 	resp.Body = newIdleLimitedBody(resp.Body, r.mistralIdleTimeout)
@@ -177,6 +191,7 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	client.Timeout = 0
 	if transport, ok := client.Transport.(*http.Transport); ok {
 		transport.ResponseHeaderTimeout = ProviderRequestTimeoutSeconds * time.Second
+		transport.TLSHandshakeTimeout = mistralTLSHandshakeTimeout
 		if proxy, err := url.Parse(outboundDebugProxy()); err == nil && proxy.Host != "" {
 			transport.Proxy = http.ProxyURL(proxy)
 		}
@@ -184,30 +199,36 @@ func newMistralStreamClient(policy customerEndpointPolicy) *http.Client {
 	return client
 }
 
-// mistralStreamRequest builds the outbound request from Bifrost's own OpenAI
-// conversion, so parameter handling matches the non-streaming call.
+// mistralTLSHandshakeTimeout bounds a host that accepts the connection but
+// never completes TLS, as the a2a proxy bounds its upstreams.
+const mistralTLSHandshakeTimeout = 10 * time.Second
+
+// mistralStreamRequest builds the outbound request with the body a whole call
+// sends, so parameters and messages are handled alike.
 func (r *BifrostRouter) mistralStreamRequest(ctx context.Context, call mistralStreamCall) (*http.Request, error) {
-	wire := bfopenai.ToOpenAIChatRequest(call.bfCtx, call.bfReq)
-	if wire == nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "chat request could not be converted for mistral"})
-	}
-	wire.Stream = bfschemas.Ptr(true)
-	wire.StreamOptions = &bfschemas.ChatStreamOptions{IncludeUsage: bfschemas.Ptr(true)}
-	body, err := sonic.Marshal(wire)
+	chat := mistralChat{bfCtx: call.bfCtx, bfReq: call.bfReq, cred: call.cred, stream: true, inbound: call.inbound, asked: call.asked}
+	body, _, err := chat.body(ctx)
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": err.Error()})
+		return nil, err
 	}
 	base := mistralEUBaseURL
-	if r.mistralBaseURL != "" {
+	if own := credBaseURL(call.cred); own != "" {
+		base = normalizeOpenAICompatBaseURL(own)
+	} else if r.mistralBaseURL != "" {
 		base = r.mistralBaseURL
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{"reason": err.Error()})
+		return nil, herr.New(ctx, domain.ErrProviderConnectionFailed, herr.M{
+			"message": "the gateway could not build a request to the provider's address",
+			"reason":  err.Error(),
+		})
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
-	req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	if call.cred.APIKey != "" {
+		req.Header.Set("Authorization", "Bearer "+call.cred.APIKey)
+	}
 	return req, nil
 }
 
@@ -245,13 +266,12 @@ type mistralPump struct {
 func (p *mistralPump) emit(chunk *bfschemas.BifrostStreamChunk) bool {
 	if resp := chunk.BifrostChatResponse; resp != nil {
 		resp.ExtraFields = bfschemas.BifrostResponseExtraFields{
-			RequestType:            bfschemas.ChatCompletionStreamRequest,
-			Provider:               bfschemas.Mistral,
-			OriginalModelRequested: p.model,
-			ResolvedModelUsed:      p.model,
-			ChunkIndex:             p.index,
-			Latency:                time.Since(p.started).Milliseconds(),
+			RequestType: bfschemas.ChatCompletionStreamRequest,
+			ChunkIndex:  p.index,
+			Latency:     time.Since(p.started).Milliseconds(),
 		}
+		stamped := bfschemas.BifrostResponse{ChatResponse: resp}
+		stamped.PopulateRoutingInfo(bfschemas.RoutingInfo{Provider: bfschemas.Mistral, Model: p.model})
 		p.index++
 	}
 	select {
@@ -303,7 +323,7 @@ func mistralInBandError(errField gjson.Result) *bfschemas.BifrostStreamChunk {
 func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 	return &bfschemas.BifrostStreamChunk{BifrostError: &bfschemas.BifrostError{
 		Error:       &bfschemas.ErrorField{Message: message},
-		ExtraFields: bfschemas.BifrostErrorExtraFields{Provider: bfschemas.Mistral},
+		ExtraFields: bfschemas.BifrostErrorExtraFields{RoutingInfo: bfschemas.RoutingInfo{Provider: bfschemas.Mistral}},
 	}}
 }
 
@@ -311,17 +331,22 @@ func mistralStreamError(message string) *bfschemas.BifrostStreamChunk {
 // chunk into a content string and, when there is thinking, a reasoning
 // string. A chunk whose content is already a string is returned unchanged.
 func foldMistralContentParts(payload string) string {
-	for i, choice := range gjson.Get(payload, "choices").Array() {
-		parts := choice.Get("delta.content")
-		if !parts.IsArray() {
-			continue
-		}
-		text, thinking := splitMistralParts(parts)
-		prefix := fmt.Sprintf("choices.%d.delta.", i)
-		payload, _ = sjson.Set(payload, prefix+"content", text)
-		if thinking != "" {
-			payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
-		}
+	for i := range gjson.Get(payload, "choices").Array() {
+		payload = foldMistralParts(payload, fmt.Sprintf("choices.%d.delta.", i))
+	}
+	return payload
+}
+
+// foldMistralParts folds the content list of the message found at the prefix.
+func foldMistralParts(payload, prefix string) string {
+	parts := gjson.Get(payload, prefix+"content")
+	if !parts.IsArray() {
+		return payload
+	}
+	text, thinking := splitMistralParts(parts)
+	payload, _ = sjson.Set(payload, prefix+"content", text)
+	if thinking != "" {
+		payload, _ = sjson.Set(payload, prefix+"reasoning", thinking)
 	}
 	return payload
 }

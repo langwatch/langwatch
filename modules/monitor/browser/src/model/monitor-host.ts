@@ -9,6 +9,8 @@ import { createContext, useContext } from "react";
 export type MonitorScope = {
   projectId: string | undefined;
   projectSlug: string | undefined;
+  /** The project's organization, whose plan words a paused online evaluation. */
+  organizationId?: string | undefined;
 };
 
 /** One project the reader may replicate a monitor into. */
@@ -73,7 +75,20 @@ export abstract class MonitorHostApi {
   /** Whether the project has the online evaluation editor; undefined while not yet answered. */
   abstract isEditorEnabled(): boolean | undefined;
 
+  /** Whether PII detection is charged for here: on Cloud, unless LangWatch still pays for it. */
+  abstract isPiiPriced(): boolean;
+
   abstract openOverlay(request: MonitorOverlayRequest): void;
+
+  /** Opens the create-an-evaluator steps over the page and closes them once one is saved. */
+  abstract createEvaluator(request: {
+    onCreated: (evaluatorId: string) => void;
+    /** What the evaluation gives its judge, which a new workflow starts out reading. */
+    inputs: readonly string[];
+  }): void;
+
+  /** Opens "Add to Dataset" over the page on these rows, each its values by name. */
+  abstract addToDataset(rows: readonly Readonly<Record<string, string>>[]): void;
 
   abstract succeeded(notice: MonitorSuccessNotice): void;
   abstract failed(failure: MonitorFailureNotice): void;

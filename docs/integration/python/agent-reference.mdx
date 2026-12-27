@@ -156,7 +156,9 @@ Keyword arguments on a hook join the agent's run parameters. If the agent and a 
 
 Each hook returns a dict with the optional keys `changes` and `state`, or `None`. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
+From `langwatch` 2.4.0, the SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, `None` or a list, and `state` is missing, `None` or a dict; any other dict is sent as the state itself. A hook written before `changes` existed that returns only a `state` key sends what that key holds as the state.
+
+Up to 2.3.0 the SDK sends any dict a hook returns as the state, so `changes` never reaches the run: on those versions, return the state dict itself, such as `{"customer_id": "cus_123"}`.
 
 If a change is not a string, the hook fails, and its state is still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so.
 

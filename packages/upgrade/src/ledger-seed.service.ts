@@ -34,13 +34,14 @@ export class UpgradeLedgerSeedService {
     );
   }
 
-  async seed(): Promise<UpgradeRun> {
+  /** `signal` is the upgrade lease's: once it aborts, no step is written. */
+  async seed({ signal }: { signal?: AbortSignal } = {}): Promise<UpgradeRun> {
     await this.ledger.createTables();
     const run = await this.ledger.startRun({ kind: "seed" });
     try {
       const written = await this.ledger.writeInferredSteps({
         runId: run.id,
-        steps: await this.readHistory(),
+        steps: await this.readHistory({ signal }),
       });
       return await this.ledger.finishRun({
         runId: run.id,
@@ -61,16 +62,18 @@ export class UpgradeLedgerSeedService {
    * Re-reads the tools' records into every row still inferred, under the seed run that wrote it:
    * an installation upgraded by an image older than the ledger moves only those records.
    */
-  async reinfer({ seedRunId }: { seedRunId: string }): Promise<void> {
-    await this.ledger.writeInferredSteps({ runId: seedRunId, steps: await this.readHistory() });
+  async reinfer({ seedRunId, signal }: { seedRunId: string; signal?: AbortSignal }): Promise<void> {
+    const steps = await this.readHistory({ signal });
+    await this.ledger.writeInferredSteps({ runId: seedRunId, steps });
   }
 
-  /** Prisma's and goose's own history, as inferred steps. */
-  async readHistory(): Promise<InferredStep[]> {
+  /** Prisma's and goose's own history, as inferred steps; throws once `signal` aborts. */
+  async readHistory({ signal }: { signal?: AbortSignal } = {}): Promise<InferredStep[]> {
     const prisma = prismaSteps({ rows: await readPrismaMigrations({ postgres: this.postgres }) });
     const goose = this.clickhouse
-      ? gooseSteps({ rows: await readGooseVersions({ clickhouse: this.clickhouse }) })
+      ? gooseSteps({ rows: await readGooseVersions({ clickhouse: this.clickhouse, signal }) })
       : [];
+    signal?.throwIfAborted();
     return [...prisma, ...goose];
   }
 }

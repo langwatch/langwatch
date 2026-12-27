@@ -38,6 +38,7 @@ import {
   SPAN_RECEIVED_EVENT_TYPE,
   TRACE_FAILED_EVENT_TYPE,
   TRACE_RECEIVED_EVENT_TYPE,
+  TRACK_EVENT_SPAN_NAME,
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
@@ -290,6 +291,19 @@ describe("the evaluation-day map", () => {
 
     const days = await deliverEach([
       { ...backfill, data: { ...backfill.data, origin: "backfill" } } as typeof backfill,
+    ]);
+
+    await expect(
+      days.findForProjects({ projectIds: ["project-1"], afterDay: "2026-01-01" }),
+    ).resolves.toEqual([]);
+  });
+
+  /** @scenario "An audit result is no use of the product" */
+  it("marks no day for an audit result", async () => {
+    const audit = reported("project-1", NOON);
+
+    const days = await deliverEach([
+      { ...audit, data: { ...audit.data, origin: "audit" } } as typeof audit,
     ]);
 
     await expect(
@@ -661,6 +675,16 @@ describe("the trace-day spans fold", () => {
     );
     expect(filter?.(child)).toBe(false);
     expect(foldAll([child])).toEqual(fold.init());
+  });
+
+  /** @scenario "A feedback event is not counted as a trace" */
+  it("declines a feedback span, and counts none a replay hands it", () => {
+    const feedback = spanOf(
+      spanReceived({ id: "feedback", createdAt: NOON, name: TRACK_EVENT_SPAN_NAME }),
+    );
+
+    expect(fold.options?.enqueue?.filter?.(feedback)).toBe(false);
+    expect(foldAll([root("trace-1"), feedback]).traceCount).toBe(1);
   });
 
   /** @scenario "Sample and Langy traces are not counted" */

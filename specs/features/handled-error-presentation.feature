@@ -227,6 +227,7 @@ Feature: Handled errors — what the customer actually reads
     Then it is woven into the description
     But when it is absent, or of an unexpected type
     Then the description falls back rather than rendering the raw value
+    And a time, memory or scan refusal whose meta sets ignoresTimeRange is told only which limit it hit, with no time range or filter step
 
   @unit @bdd @handled-errors @presentation
   Scenario: The refusal names the reserved parameter the caller actually supplied
@@ -418,6 +419,6 @@ Feature: Handled errors — what the customer actually reads
   Scenario: An account under review reads as one clean message
     Given a person whose account is under sign-up review is refused a key
     When the refusal is shown to them
-    Then it opens with "Your account is being reviewed; this unlocks shortly."
+    Then it opens with "Your account is being reviewed."
     And no sentence or clause in it is said twice
     And an API or CLI caller is still told that reading and setting up keep working

@@ -1,8 +1,11 @@
 /**
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-code-engine.feature
+ * @see modules/evaluation/specs/evaluator-test-on-rows.feature
+ * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import type { Evaluator, SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type {
   StudioClientEvent,
@@ -146,6 +149,82 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
     });
   });
 
+  describe("given code no evaluator holds yet", () => {
+    const unsaved = {
+      code: "class Code:\n    def __call__(self, answer: str, expected: str):\n        return True\n",
+      inputs: [
+        { identifier: "answer", type: "str" },
+        { identifier: "expected", type: "str" },
+      ],
+      outputs: [{ identifier: "passed", type: "bool" }],
+    };
+    const runUnsaved = async (data: Record<string, unknown>) => {
+      const { service, started } = buildService();
+      const result = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: "",
+        unsaved,
+        data,
+        engineRun: ENGINE_RUN,
+      });
+      return { result, started };
+    };
+
+    /** @scenario "Code runs before it is saved" */
+    it("runs it in the sandbox with the engine's time limit", async () => {
+      const { result, started } = await runUnsaved(BOTH);
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      const code = payloadOf(started[0]).workflow.nodes.find((node) => node.type === "code");
+      expect(code?.data.parameters).toEqual([
+        { identifier: "code", type: "code", value: unsaved.code },
+        { identifier: "timeout_ms", type: "int", value: 30_000 },
+      ]);
+    });
+
+    /** @scenario "Unsaved code missing a variable fails the row before the code starts" */
+    it("starts no code when a variable is missing", async () => {
+      const { result, started } = await runUnsaved({ answer: "Paris" });
+
+      expect(started).toHaveLength(0);
+      expect(errorTypeOf(result)).toBe("CodeVariableMissing");
+      expect(result.details).toContain('"expected"');
+    });
+  });
+
+  describe("given code that is the untouched exact match program", () => {
+    const program = exactCheckProgramOf({ evaluatorType: "langevals/exact_match", settings: {} });
+    if (program.kind !== "code") throw new Error("the settings were refused");
+    const { config } = program;
+    const runOf = async (code: string) => {
+      const { service, started } = buildService();
+      const result = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: "",
+        unsaved: { ...config, code },
+        data: { output: "Paris", expected_output: "Rome" },
+        engineRun: ENGINE_RUN,
+      });
+      return { result, started };
+    };
+
+    /** @scenario "A check answered in our process starts no code" */
+    it("answers with no run", async () => {
+      const { result, started } = await runOf(config.code);
+
+      expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
+      expect(started).toEqual([]);
+    });
+
+    /** @scenario "A check with changed code runs in the sandbox" */
+    it("runs the code once a line of it is changed", async () => {
+      const { result, started } = await runOf(config.code + "\n# mine\n");
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      expect(started).toHaveLength(1);
+    });
+  });
+
   describe("given a code evaluator run without the code engine's checks", () => {
     /** @scenario Outside the code engine a missing variable still reads as empty text */
     it("runs the code with expected as empty text and no time limit of its own", async () => {
@@ -240,6 +319,24 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
 
       expect(errorTypeOf(result)).toBe("CodeRaised");
       expect(result.details).toBe(message);
+    });
+
+    /** @scenario "Code that got no turn in the sandbox answers that it was busy" */
+    it("answers CodeRunnerBusy, with and without the code engine's checks", async () => {
+      const busy: WorkflowRunAnswer = {
+        status: "error",
+        error: { type: "code_runner_busy", message: "too many code blocks" },
+      };
+      const { result } = await runEngine({ answer: busy });
+      const { service } = buildService(busy);
+      const unchecked = await service.execute({
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        data: BOTH,
+      });
+
+      expect(errorTypeOf(result)).toBe("CodeRunnerBusy");
+      expect(unchecked).toEqual(result);
     });
 
     /** @scenario A failure of the engine itself is not blamed on the code */

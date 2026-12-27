@@ -60,13 +60,57 @@ describe("given a session this replica holds", () => {
 });
 
 describe("given a tool run for a session", () => {
-  /** @scenario "The hosted MCP's own API calls are counted with client hosted-mcp" */
-  it("runs it with the session's key, marked as the hosted MCP", async () => {
+  /**
+   * @scenario "The hosted MCP's own API calls are counted with client hosted-mcp"
+   * @scenario "A hosted session's tools run against the session's own project"
+   */
+  it("runs it with the session's key and project, marked as the hosted MCP", async () => {
     initConfig({ endpoint: "https://app.langwatch.ai" });
     const { sessions } = heldSession({});
 
-    const config = await sessions.runAs("key-a", async () => tryGetConfig());
+    const config = await sessions.runAs({ apiKey: "key-a", projectId: "project-1" }, async () =>
+      tryGetConfig(),
+    );
 
-    expect(config).toMatchObject({ apiKey: "key-a", hosted: true });
+    expect(config).toMatchObject({ apiKey: "key-a", projectId: "project-1", hosted: true });
+  });
+});
+
+describe("given a session's tools are installed", () => {
+  async function installedFor({ apiKey, userId }: { apiKey: string; userId: string | undefined }) {
+    const asked: (string | undefined)[] = [];
+    const sessions = McpSessionService.create({
+      records: MemoryMcpSessionRepository.create(),
+      sessionTools: {
+        registerMcpTools: ({ callerUserId }) => {
+          asked.push(callerUserId);
+        },
+      },
+    });
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: () => "s-2" });
+    await sessions.connectServer({ transport, apiKey, projectId: "project-1", userId });
+    await transport.close();
+    return asked;
+  }
+
+  describe("when the access token's person did not resolve", () => {
+    /** @scenario "A signed-in session whose person did not resolve is not offered a key's tools" */
+    it("installs no governance tool, rather than a project key's", async () => {
+      expect(await installedFor({ apiKey: "lw_at_person", userId: undefined })).toEqual([]);
+    });
+  });
+
+  describe("when the bearer is a person's access token", () => {
+    it("installs the governance tools as that person", async () => {
+      expect(await installedFor({ apiKey: "lw_at_person", userId: "user-1" })).toEqual(["user-1"]);
+    });
+  });
+
+  describe("when the bearer is a project key", () => {
+    it("installs the governance tools with no person", async () => {
+      expect(await installedFor({ apiKey: "sk-lw-project", userId: undefined })).toEqual([
+        undefined,
+      ]);
+    });
   });
 });

@@ -7,7 +7,8 @@ Feature: Legacy project keys are ingestion-only, enforced per project
   prompts read, prompts write, traces read, annotations read, scenarios, evaluations,
   experiments and connected agents. A flag opens routes, not permissions: a route that asks the same permission without naming
   the flag is outside the key's scopes. A project on the `legacy_project_key_full_access`
-  flag keeps full access and writes no legacy key log line.
+  flag keeps full access and writes no legacy key log line. The key of a closed personal project
+  only sends, whatever flag lists it (personal-project-readers.feature, PP13).
 
   Outside its scopes, a legacy key is report-only by default: the request is answered as
   before, and the line "legacy project key outside its scopes" is logged with
@@ -145,6 +146,45 @@ Feature: Legacy project keys are ingestion-only, enforced per project
       When it calls the project-keyed health probes
       Then the collector probe runs
       And every other probe answers 403 with the code "legacy_project_key_ingestion_only"
+
+  Rule: the refusal says why, in words that fit the project
+
+    # The code, status, meta and log line are the same for both kinds of project.
+    @integration
+    Scenario: Every door tells a personal project's own key what it still does and what to use
+      Given a personal project, and its legacy key
+      When the key calls the project door or the key door, with or without a permission, the hosted MCP or a health probe other than the collector
+      Then each answers 403 with the handled error "legacy_project_key_ingestion_only"
+      And the message says the project is personal, and that the key can only send traces, logs, metrics and tracked events
+      And every door but the hosted MCP says to create a personal key in Settings > API Keys
+      And the words follow authz's answer that the project is closed, not the project's own row, and the REST doors ask authz once
+
+    @integration
+    Scenario: An enforced shared project's key is told of the scopes, not of a personal project
+      Given a shared project on the enforced flag, and its legacy key
+      When the key is refused at any of those doors
+      Then the message says the key is limited to ingestion and the scopes enabled for its project
+
+    # The hosted MCP takes a sign-in or a project key, and no other API key.
+    @integration
+    Scenario: The hosted MCP tells a refused project key to sign in instead
+      Given a personal project or a shared project on the enforced flag, and its legacy key
+      When the key opens a session on the hosted MCP
+      Then the message says to sign in from the MCP client, and not to create a key
+
+    @integration
+    Scenario: Only the personal project's own key hears that the project is personal
+      Given a personal project
+      When another project's legacy key, an API key without the permission or an unknown key is refused
+      Then no message says that a project is personal, and nothing names that project
+
+    @unit
+    Scenario: The web copy for a refused project key is true of shared and personal projects
+      Given the web only knows the refusal's code
+      When it explains "legacy_project_key_ingestion_only"
+      Then it says a shared project can allow the key more and a personal project cannot
+      And it points at Settings > API Keys and at the docs page on API keys
+      And the tip says that only a personal key made by the project's owner works on a personal project
 
   Rule: a project on the full-access flag keeps full access
 

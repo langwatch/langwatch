@@ -78,6 +78,7 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
   );
   const service = OnlineEvaluationResultsService.create({
     repository,
+    windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {

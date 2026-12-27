@@ -3,7 +3,7 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 26 of 30 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # 30 of 34 scenarios bound. Remaining 4 @unimplemented scenarios:
   # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
   # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
   # - "Migration adds origin precondition": no migration test exists
@@ -224,8 +224,10 @@ Feature: Online Evaluation Preconditions Renewal
   # ────────────────────────────────────────────
   # Preconditions no run can apply
   # ────────────────────────────────────────────
-  # A run never applies an element it cannot read, and never drops one either:
-  # dropping a "not_contains" would widen what the evaluation judges and spends on.
+  # A run never drops an element it cannot read: it holds the run with a named reason.
+  # The one exception is a stored "not_contains" on a field no run reads: that field has no
+  # value, which never contains the text, so the element holds for every trace, as it did
+  # before writes were checked. Writes refuse such an element for every rule.
 
   @unit
   Scenario: Each precondition element no run can apply is named by its position
@@ -259,6 +261,37 @@ Feature: Online Evaluation Preconditions Renewal
     When a trace arrives
     Then the evaluation is reported as skipped with a reason naming precondition 1 and its field
     And no evaluator is called
+
+  @unit
+  Scenario Outline: A stored not_contains on a field no run reads still judges the trace
+    Given an online evaluation stored before preconditions were checked on write
+    And its only precondition is <field> not_contains "<value>" <key>
+    When a trace arrives
+    Then the evaluation judges the trace, as it did before the check
+    And a field with no value counts as not containing the text
+
+    Examples:
+      | field             | value  | key          |
+      | evaluations.label | x      | with no key  |
+      | traces.name       | health | with no key  |
+      | metadata.value    | free   | with no key  |
+      | spans.media       | image  | with no key  |
+
+  @unit
+  Scenario: A stored contains, is or matches_regex on a field no run reads still holds the run
+    Given an online evaluation stored before preconditions were checked on write
+    And its only precondition is evaluations.label, traces.name or metadata.value with no key,
+      under the rule "contains", "is" or "matches_regex"
+    When a trace arrives
+    Then the evaluation is reported as skipped with a reason naming precondition 0
+    And no evaluator is called
+
+  @unit
+  Scenario: A new not_contains on a field no run reads is still refused on write
+    Given a create or update of an online evaluation, or a try-out on sample traces
+    And its precondition is evaluations.label, traces.name or metadata.value with no key, under "not_contains"
+    When the input is validated
+    Then it is refused naming precondition 0
 
   # ────────────────────────────────────────────
   # Default Origin Precondition

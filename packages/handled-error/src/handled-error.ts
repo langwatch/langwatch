@@ -53,6 +53,9 @@ export function traceLinksFor(traceId: string | undefined): TraceLinks {
   return HandledError.traceLinks(traceId);
 }
 
+/** Marks an error rebuilt from another service's answer, whose text no log line may keep. */
+const RELAYED_ERROR = Symbol.for("langwatch.relayed-error");
+
 /** One runtime constructor shared by every copy of this package in a realm. */
 const HANDLED_ERROR_RUNTIME = Symbol.for("@langwatch/handled-error/runtime/v1");
 
@@ -232,8 +235,8 @@ export const HandledError: typeof HandledErrorRuntime = handledErrorConstructor(
 
 /**
  * Deserialize a herr wire envelope into a HandledError chain. A `tree_zebra` herr from service
- * A IS a `tree_zebra` HandledError here — same code, same meta, same reasons; nothing marks it
- * as having crossed a wire.
+ * A IS a `tree_zebra` HandledError here: same code, same meta, same reasons. The logger alone
+ * tells it apart, and logs its code without its text.
  */
 export function handledErrorFromHerr(
   body: HerrEnvelope,
@@ -256,6 +259,7 @@ export function handledErrorFromHerr(
         reasons: (body.reasons ?? []).map((r) => handledErrorFromHerr(r)),
       });
       this.name = code;
+      Object.defineProperty(this, RELAYED_ERROR, { value: true });
     }
   })();
 }
@@ -414,6 +418,11 @@ export const TRANSIENT_REFUSAL_CODES = [
   // Bindings exist but this deployment cannot sign them: the operator must read why (ADR-203).
   "private_model_endpoints_unavailable",
   "service_unavailable",
+  // Only staff read these; each must say which store is not set up or did not answer (ADR-202).
+  "staff_observability_not_configured",
+  "staff_observability_store_unavailable",
+  "staff_trace_store_unavailable",
+  "staff_traces_not_configured",
   "upgrade_in_progress",
 ] as const satisfies readonly AppErrorCode[];
 

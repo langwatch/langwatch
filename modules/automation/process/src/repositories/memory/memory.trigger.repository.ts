@@ -1,5 +1,6 @@
 import {
   TriggerNotFoundError,
+  TriggerQueryChangedError,
   triggerSchema,
   type CreateTriggerCommand,
   type Trigger,
@@ -12,7 +13,12 @@ import { nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { traceFireReuseCutoff } from "../../rules/trace-fire-reuse.rules.ts";
 import {
+  refusalClearedByNewQuery,
+  startsRefusalsOver,
+} from "../../rules/trigger-query-save.rules.ts";
+import {
   TriggerRepository,
+  type CheckedTriggerQuery,
   type ReportScheduleTarget,
   type TriggerJsonColumn,
   type TriggerJsonText,
@@ -291,7 +297,10 @@ export class MemoryTriggerRepository extends TriggerRepository {
       row.filterQuery === expected.filterQuery &&
       JSON.stringify(row.filters) === JSON.stringify(expected.filters) &&
       (row.query ?? null) === expected.query;
-    if (row && unchanged) this.write({ ...row, ...input.write });
+    if (row && unchanged) {
+      this.write({ ...row, ...input.write });
+      this.memory.queryRefusedAt.delete(row.id);
+    }
     return Promise.resolve(unchanged);
   }
 
@@ -367,14 +376,18 @@ export class MemoryTriggerRepository extends TriggerRepository {
     return Promise.resolve(row);
   }
 
-  async update(input: UpdateTriggerCommand): Promise<Trigger> {
-    const changes: Record<string, unknown> = { ...input };
-    const stored = await this.findByIdOrThrow({
-      triggerId: input.id,
-      projectId: input.projectId,
-    });
+  async update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger> {
+    // Read, checked and written with no await between: another save never lands in the middle.
+    const stored = this.memory.triggers.get(input.id);
+    if (stored?.projectId !== input.projectId) throw new TriggerNotFoundError();
+    if (checked && (stored.query ?? null) !== checked.query) throw new TriggerQueryChangedError();
+    const changes: Record<string, unknown> = {
+      ...input,
+      ...refusalClearedByNewQuery({ before: stored, command: input }),
+    };
     const row = triggerSchema.parse({ ...stored, ...changes, updatedAt: toDate(nowInstant()) });
     this.write(row);
+    if (startsRefusalsOver(input)) this.memory.queryRefusedAt.delete(row.id);
     this.dropJsonText({
       triggerId: row.id,
       columns: (["filters", "actionParams"] as const).filter(

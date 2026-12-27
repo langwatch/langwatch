@@ -1,5 +1,5 @@
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import { deriveEvaluatorResultCause, type EvaluationApi } from "@langwatch/evaluation-contract";
 import {
   createTenantId,
   type EventingParticipation,
@@ -49,6 +49,7 @@ import type { SnapshotUpdateBroadcastSubscriberDeps } from "./snapshot-update-br
 type SimulationTraceReads = Pick<
   TraceApi,
   | "findSummary"
+  | "findErasedTraceIds"
   | "deriveScenarioRoleMetrics"
   | "readOrderedSpansForTrace"
   | "resolveApiKeyProtections"
@@ -200,6 +201,7 @@ export class SimulationProcessingRuntimeAdapter {
         findSummary: (input) => traces.findSummary(input),
         computeRunMetrics: (data) => commands.computeRunMetrics(data),
       },
+      erasedTraces: traces,
       retention: {
         resolve: (tenantId) => retention.getResolvedForProject({ projectId: tenantId }),
       },
@@ -227,15 +229,18 @@ export class SimulationProcessingRuntimeAdapter {
           };
         },
       },
-      runEvaluation: ({ projectId, evaluatorType, data, settings, workflowId, verdictEngine }) =>
-        grading.evaluations.runEvaluator({
-          projectId,
-          evaluatorType,
-          data,
+      runEvaluation: async ({ settings, workflowId, verdictEngine, ...run }) => {
+        const result = await grading.evaluations.runEvaluator({
+          projectId: run.projectId,
+          evaluatorType: run.evaluatorType,
+          data: run.data,
           settings: settings ?? {},
           ...(workflowId !== undefined && { workflowId }),
           verdictEngine: verdictEngine ?? null,
-        }),
+        });
+        if (result.status !== "error") return result;
+        return { ...result, reason: deriveEvaluatorResultCause(result) };
+      },
       reportEvaluation: (report) => grading.evaluations.reportEvaluation(report),
       recordEvaluations: (data) => simulations.recordEvaluations(data),
     };

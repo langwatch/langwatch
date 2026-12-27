@@ -36,6 +36,7 @@ import {
   isMigrationStep,
   type MigrationStepReport,
 } from "@langwatch/upgrade/step";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WebhookApi } from "@langwatch/webhook-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -93,6 +94,7 @@ async function bootWorker({ slack }: { slack: SlackApi }) {
       notification: createApiFixture<NotificationService>(),
       slack,
       webhook: createApiFixture<WebhookApi>(),
+      user: createApiFixture<UserApi>(),
     })
     .boot();
   const automations = runtime.service(AutomationApi);

@@ -175,6 +175,13 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     When a trace's text is judged
     Then the verdict is still answered
 
+  @unit
+  Scenario: A result waits for a failed lookup of deleted traces and is then kept
+    Given the record of deleted traces cannot be read the first time it is asked
+    When a trace's text is judged
+    Then the lookup is asked again and the result is kept
+    And a result whose lookup keeps failing is not kept, and the failure is logged
+
   # ============================================================================
   # Each source
   # ============================================================================

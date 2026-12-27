@@ -67,6 +67,15 @@ const canonicalMessageSchema = z.object({
   content: z.string(),
 });
 
+/**
+ * A turn mixing tool results with other text has role `tool`; `mixed` holds the role it was sent
+ * under and its text by writer. For the log join alone: no read answers with it.
+ */
+const claudeRequestMessageSchema = z.object({
+  ...canonicalMessageSchema.shape,
+  mixed: z.object({ role: z.string(), parts: z.array(canonicalMessageSchema) }).optional(),
+});
+
 const claudeToolResultSchema = z.object({
   useId: z.string(),
   text: z.string(),
@@ -82,7 +91,7 @@ export const deriveClaudeRequestContentInputSchema: DeriveClaudeRequestContentIn
   deriveClaudeRequestContentInputSchemaDefinition;
 
 const deriveClaudeRequestContentResultSchemaDefinition = z.object({
-  messages: z.array(canonicalMessageSchema).nullable(),
+  messages: z.array(claudeRequestMessageSchema).nullable(),
   toolResults: z.array(claudeToolResultSchema),
 });
 export interface DeriveClaudeRequestContentResultSchema extends Named<

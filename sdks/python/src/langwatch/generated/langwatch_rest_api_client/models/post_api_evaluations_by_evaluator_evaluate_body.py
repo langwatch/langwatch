@@ -34,8 +34,11 @@ class PostApiEvaluationsByEvaluatorEvaluateBody:
             evaluator's settings. Anything omitted falls back to the saved evaluator or monitor, then to the evaluator's own
             defaults.
         as_guardrail (bool | None | Unset): Evaluate as a guardrail: a skipped or failed evaluation answers `passed`
-            rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`. The
-            /api/guardrails path sets this for you. Default: False.
+            rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so
+            does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails
+            path sets this for you. Default: False.
+        thread_id (str | Unset): Guardrails only: the conversation this request belongs to. Its stored traces are read
+            into the `conversation` variable, unless you send that variable yourself. Needs the traces:view permission.
     """
 
     data: PostApiEvaluationsByEvaluatorEvaluateBodyData
@@ -45,6 +48,7 @@ class PostApiEvaluationsByEvaluatorEvaluateBody:
     name: None | str | Unset = UNSET
     settings: None | PostApiEvaluationsByEvaluatorEvaluateBodySettingsType0 | Unset = UNSET
     as_guardrail: bool | None | Unset = False
+    thread_id: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -92,6 +96,8 @@ class PostApiEvaluationsByEvaluatorEvaluateBody:
         else:
             as_guardrail = self.as_guardrail
 
+        thread_id = self.thread_id
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
@@ -111,6 +117,8 @@ class PostApiEvaluationsByEvaluatorEvaluateBody:
             field_dict["settings"] = settings
         if as_guardrail is not UNSET:
             field_dict["as_guardrail"] = as_guardrail
+        if thread_id is not UNSET:
+            field_dict["thread_id"] = thread_id
 
         return field_dict
 
@@ -188,6 +196,8 @@ class PostApiEvaluationsByEvaluatorEvaluateBody:
 
         as_guardrail = _parse_as_guardrail(d.pop("as_guardrail", UNSET))
 
+        thread_id = d.pop("thread_id", UNSET)
+
         post_api_evaluations_by_evaluator_evaluate_body = cls(
             data=data,
             trace_id=trace_id,
@@ -196,6 +206,7 @@ class PostApiEvaluationsByEvaluatorEvaluateBody:
             name=name,
             settings=settings,
             as_guardrail=as_guardrail,
+            thread_id=thread_id,
         )
 
         post_api_evaluations_by_evaluator_evaluate_body.additional_properties = d

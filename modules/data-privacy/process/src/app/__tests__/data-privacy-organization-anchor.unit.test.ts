@@ -53,7 +53,7 @@ async function organizationWithNoProject({
     }),
     dependencies: {
       permissions: authz,
-      featureFlags: createApiFixture<FeatureFlagApi>(),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       entitlements: createApiFixture<EntitlementApi>(),
     },
     projectScopes,

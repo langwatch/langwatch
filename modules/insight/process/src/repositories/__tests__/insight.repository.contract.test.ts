@@ -4,12 +4,18 @@
  * always, and Postgres when a test database is named at `LANGWATCH_TEST_DATABASE_URL`.
  * @see modules/insight/specs/insight-inbox.feature
  * @see modules/insight/specs/insight-feed-card-actions.feature
+ * @see modules/insight/specs/insight-team-feed.feature
  */
 
 import { randomUUID } from "node:crypto";
 
 import { createTenantId, type StoredProjection } from "@langwatch/eventing";
-import { InsightNotFoundError } from "@langwatch/insight-contract";
+import {
+  INSIGHT_AGGREGATE_TYPE,
+  INSIGHT_EVENT_TYPES,
+  INSIGHT_EVENT_VERSIONS,
+  InsightNotFoundError,
+} from "@langwatch/insight-contract";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -19,8 +25,14 @@ import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { createTestLogger } from "@langwatch/test-harness";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { z } from "zod";
 
-import type { InsightReaderState } from "../../eventing/insight-reader.projection.ts";
+import {
+  applyInsightReaderEvent,
+  createInsightReaderProjection,
+  type InsightReaderState,
+} from "../../eventing/insight-reader.projection.ts";
+import { INSIGHT_EVENT_SCHEMAS } from "../../eventing/insight.events.ts";
 import type { InsightState } from "../../eventing/insight.projection.ts";
 import { insightReaderKey } from "../../rules/insight-reader-key.rules.ts";
 import type { InsightRepositories } from "../insight.repositories.ts";
@@ -36,6 +48,15 @@ type Backend = Readonly<{
 
 const OWNER = "user-owner";
 const OTHER = "user-other";
+const NOT_ON_TEAM = "user-c";
+const STORED_EVENT = z.discriminatedUnion("type", INSIGHT_EVENT_SCHEMAS);
+const NO_READER_STATE = createInsightReaderProjection({
+  store: MemoryInsightRepositories.create().insightReaderProjection,
+}).init();
+const TURN_SOURCE = {
+  kind: "evaluation_investigation" as const,
+  ref: { monitorId: "m1", idempotencyKey: "k1" },
+};
 const HOUR_MS = 3_600_000;
 const FILED_AT = Date.UTC(2026, 9, 9, 7);
 
@@ -63,11 +84,13 @@ function insight(overrides: Partial<InsightState> = {}): InsightState {
     source: null,
     board: null,
     filedVia: "chat",
+    audience: "person",
     ownerUserId: OWNER,
     filedByUserId: OWNER,
     findingKey: null,
     actions: [],
     draft: null,
+    turnSource: null,
     filedAt: FILED_AT,
     renewedAt: null,
     ...overrides,
@@ -112,17 +135,57 @@ function contractCases(backend: Backend): void {
     userId: string;
     state: Partial<InsightReaderState>;
   }) =>
-    backend.repositories().insightReaderProjection.store(
-      folded({
-        state: { seenAt: null, archivedAt: null, keptAt: null, postponedUntil: null, ...state },
-        at: FILED_AT,
-      }),
-      {
-        tenantId: createTenantId(backend.projectId()),
-        aggregateId: insightId,
-        key: insightReaderKey({ insightId, userId }),
-      },
+    backend
+      .repositories()
+      .insightReaderProjection.store(
+        folded({ state: { ...NO_READER_STATE, ...state }, at: FILED_AT }),
+        {
+          tenantId: createTenantId(backend.projectId()),
+          aggregateId: insightId,
+          key: insightReaderKey({ insightId, userId }),
+        },
+      );
+
+  /** Folds one member's acts on an insight in order, and writes their row as the fold does. */
+  const actInOrder = async ({
+    insightId,
+    userId,
+    acts,
+  }: {
+    insightId: string;
+    userId: string;
+    acts: { type: string; version: string; at: number; data?: Record<string, unknown> }[];
+  }) => {
+    const state = acts.reduce(
+      (current, { type, version, at, data = {} }) =>
+        applyInsightReaderEvent(
+          current,
+          STORED_EVENT.parse({
+            id: `event_${randomUUID()}`,
+            aggregateId: insightId,
+            aggregateType: INSIGHT_AGGREGATE_TYPE,
+            tenantId: backend.projectId(),
+            createdAt: at,
+            occurredAt: at,
+            type,
+            version,
+            data: { insightId, userId, ...data },
+          }),
+        ),
+      NO_READER_STATE,
     );
+    await act({ insightId, userId, state });
+  };
+
+  const teamFeedOf = (userId: string) =>
+    backend.repositories().insights.findTeamForReader({
+      projectId: backend.projectId(),
+      userId,
+      limit: 500,
+    });
+
+  const fileForTeam = (overrides: Partial<InsightState> & { projectId?: string } = {}) =>
+    file({ filedVia: "run", audience: "team", ownerUserId: null, ...overrides });
 
   const inboxOf = (userId: string) =>
     backend.repositories().insights.findForReader({
@@ -253,6 +316,194 @@ function contractCases(backend: Backend): void {
         [insightId, actions, draft, postponedUntil],
         [plain, [], { ...draft, header: null }, null],
       ]);
+    });
+  });
+
+  describe("when a person row names no owner and member A filed it", () => {
+    /** @scenario "A null owner on a person row still means its filer's" */
+    it("answers it to its filer, and to member B in neither feed nor by id", async () => {
+      const insightId = await file({ ownerUserId: null, filedByUserId: OWNER });
+
+      const owned = await inboxOf(OWNER);
+      expect(owned.map((entry) => [entry.id, entry.ownerUserId])).toEqual([[insightId, OWNER]]);
+      await expect(inboxOf(OTHER)).resolves.toEqual([]);
+      await expect(teamFeedOf(OTHER)).resolves.toEqual([]);
+      await expect(refusalOf(read({ insightId, userId: OTHER }))).resolves.toMatchObject({
+        code: "insight_not_found",
+      });
+    });
+  });
+
+  describe("when member A's team turn filed a team insight", () => {
+    it("lists it in every member's team feed and in no personal feed, its filer's included", async () => {
+      const insightId = await fileForTeam({ filedByUserId: OWNER });
+      await fileForTeam({ projectId: backend.otherProjectId() });
+
+      for (const userId of [OWNER, OTHER, NOT_ON_TEAM]) {
+        const team = await teamFeedOf(userId);
+        expect(team.map((entry) => [entry.id, entry.audience, entry.ownerUserId])).toEqual([
+          [insightId, "team", null],
+        ]);
+        await expect(inboxOf(userId)).resolves.toEqual([]);
+      }
+      await expect(read({ insightId, userId: OTHER })).resolves.toMatchObject({
+        id: insightId,
+        audience: "team",
+        ownerUserId: null,
+      });
+    });
+
+    it("leaves the personal insights out of the team feed, and counts the limit over team ones", async () => {
+      await file({ filedAt: FILED_AT + 3 * HOUR_MS });
+      await fileForTeam({ filedAt: FILED_AT });
+      const second = await fileForTeam({ filedAt: FILED_AT + HOUR_MS });
+      const third = await fileForTeam({ filedAt: FILED_AT + 2 * HOUR_MS });
+
+      const newest = await backend.repositories().insights.findTeamForReader({
+        projectId: backend.projectId(),
+        userId: OTHER,
+        limit: 2,
+      });
+
+      expect(newest.map((entry) => entry.id)).toEqual([third, second]);
+    });
+  });
+
+  describe("when members act on a team insight", () => {
+    /** @scenario "Seen, kept, done and postponed on a team insight are per member" */
+    it("answers each member their own state, and one who did nothing reads it unseen", async () => {
+      const insightId = await fileForTeam();
+      const until = FILED_AT + 72 * HOUR_MS;
+      await actInOrder({
+        insightId,
+        userId: OWNER,
+        acts: [
+          {
+            type: INSIGHT_EVENT_TYPES.SEEN,
+            version: INSIGHT_EVENT_VERSIONS.SEEN,
+            at: FILED_AT + 1,
+          },
+          {
+            type: INSIGHT_EVENT_TYPES.KEPT,
+            version: INSIGHT_EVENT_VERSIONS.KEPT,
+            at: FILED_AT + 2,
+          },
+        ],
+      });
+      await actInOrder({
+        insightId,
+        userId: OTHER,
+        acts: [
+          {
+            type: INSIGHT_EVENT_TYPES.POSTPONED,
+            version: INSIGHT_EVENT_VERSIONS.POSTPONED,
+            at: FILED_AT + 3,
+            data: { until },
+          },
+          {
+            type: INSIGHT_EVENT_TYPES.ARCHIVED,
+            version: INSIGHT_EVENT_VERSIONS.ARCHIVED,
+            at: FILED_AT + 4,
+          },
+        ],
+      });
+
+      const [ownFeed] = await teamFeedOf(OWNER);
+      const [otherFeed] = await teamFeedOf(OTHER);
+      const [notOnTeamFeed] = await teamFeedOf(NOT_ON_TEAM);
+
+      expect(ownFeed).toMatchObject({
+        id: insightId,
+        seenAt: FILED_AT + 1,
+        keptAt: FILED_AT + 2,
+        archivedAt: null,
+      });
+      expect(otherFeed).toMatchObject({ id: insightId, archivedAt: FILED_AT + 4 });
+      expect(notOnTeamFeed).toMatchObject({
+        id: insightId,
+        seenAt: null,
+        archivedAt: null,
+        keptAt: null,
+        postponedUntil: null,
+      });
+    });
+  });
+
+  describe("when members reacted to team insights", () => {
+    it("answers each team insight the filters match with its members' own state, and no one else", async () => {
+      const first = await fileForTeam({ filedAt: FILED_AT + HOUR_MS, turnSource: TURN_SOURCE });
+      const second = await fileForTeam({
+        filedAt: FILED_AT,
+        turnSource: { ...TURN_SOURCE, ref: { monitorId: "m2", idempotencyKey: "k1" } },
+      });
+      const personal = await file({ turnSource: TURN_SOURCE });
+      await act({ insightId: first, userId: OWNER, state: { seenAt: FILED_AT, keptAt: FILED_AT } });
+      await act({
+        insightId: first,
+        userId: OTHER,
+        state: { actedAt: FILED_AT, actionKind: "action", actionId: "a_0123456789" },
+      });
+      await act({ insightId: second, userId: OTHER, state: { postponedAt: FILED_AT } });
+      await act({ insightId: personal, userId: OWNER, state: { seenAt: FILED_AT } });
+      const readersOf = (filters: { insightIds?: string[]; turnSource?: typeof TURN_SOURCE }) =>
+        backend
+          .repositories()
+          .insights.findTeamReaders({ projectId: backend.projectId(), limit: 500, ...filters });
+
+      const both = await readersOf({ insightIds: [first, second, personal] });
+      expect(both).toEqual([
+        {
+          insightId: first,
+          members: [
+            {
+              ...NO_READER_STATE,
+              userId: OTHER,
+              actedAt: FILED_AT,
+              actionKind: "action",
+              actionId: "a_0123456789",
+            },
+            { ...NO_READER_STATE, userId: OWNER, seenAt: FILED_AT, keptAt: FILED_AT },
+          ],
+        },
+        {
+          insightId: second,
+          members: [{ ...NO_READER_STATE, userId: OTHER, postponedAt: FILED_AT }],
+        },
+      ]);
+      await expect(readersOf({ turnSource: TURN_SOURCE })).resolves.toEqual([both[0]]);
+      await expect(readersOf({ insightIds: [personal] })).resolves.toEqual([]);
+      await expect(
+        backend.repositories().insights.findTeamReaders({
+          projectId: backend.otherProjectId(),
+          insightIds: [first],
+          limit: 500,
+        }),
+      ).resolves.toEqual([]);
+    });
+  });
+
+  describe("when team insights were filed from turn sources", () => {
+    it("finds the team insight of that exact source in this project, whatever the ref's key order", async () => {
+      const insightId = await fileForTeam({ turnSource: TURN_SOURCE });
+      await fileForTeam({
+        turnSource: { ...TURN_SOURCE, ref: { monitorId: "m1", idempotencyKey: "k2" } },
+      });
+      await file({ turnSource: TURN_SOURCE });
+      await fileForTeam({ projectId: backend.otherProjectId(), turnSource: TURN_SOURCE });
+      const bySource = (projectId: string, ref: Record<"monitorId" | "idempotencyKey", string>) =>
+        backend.repositories().insights.findTeamBySource({
+          projectId,
+          turnSource: { kind: "evaluation_investigation", ref },
+        });
+
+      const found = await bySource(backend.projectId(), { idempotencyKey: "k1", monitorId: "m1" });
+      expect(found.map((record) => [record.id, record.turnSource])).toEqual([
+        [insightId, TURN_SOURCE],
+      ]);
+      expect(found[0]).not.toHaveProperty("seenAt");
+      await expect(
+        bySource(backend.projectId(), { monitorId: "m1", idempotencyKey: "k9" }),
+      ).resolves.toEqual([]);
     });
   });
 

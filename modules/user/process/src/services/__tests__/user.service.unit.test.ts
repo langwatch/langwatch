@@ -62,6 +62,7 @@ class StubRepository implements UserRepository {
   findSignedInSince = vi.fn(async () => []);
   hasAccountOnDomain = vi.fn(async () => false);
   findCreatedSince = vi.fn(async (): Promise<UserProfile[]> => []);
+  findEmailVerifications = vi.fn(async () => []);
   findAccountsOnDomain = vi.fn(async () => []);
   hasAnyAccount = vi.fn(async () => true);
   findFirstCreatedId = vi.fn(async (): Promise<string | null> => user.id);

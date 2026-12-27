@@ -1,11 +1,12 @@
 import { getInsight as apiGetInsight, type InsightResponse } from "../langwatch-api-insights.ts";
 import { INSIGHT_UNTRUSTED_NOTE, insightOneLine, insightUntrustedFence } from "./format-insight.ts";
 
-/** One of your insights in full: its text, the actions its card offers, and its draft. */
+/** One of your insights, or a team insight, in full: text, card actions and draft. */
 export async function handleGetInsight(params: { insightId: string }): Promise<string> {
   const insight = await apiGetInsight(params.insightId);
 
   const lines: string[] = [`# Insight ${insight.id}\n`];
+  if (insight.audience) lines.push(`**Audience**: ${insight.audience}`);
   lines.push(`**Tone**: ${insight.tone}`);
   if (insight.board) {
     const widget = insight.board.widget ? ` / ${insight.board.widget.name}` : "";

@@ -15,7 +15,7 @@ import {
 } from "@opentelemetry/api";
 import { ATTR_HTTP_ROUTE, ATTR_URL_PATH } from "@opentelemetry/semantic-conventions";
 
-import { redactSharePaths } from "./browserErrors.ts";
+import { describeErrorValue, redactSharePaths, sanitiseErrorMessage } from "./browserErrors.ts";
 import {
   ATTR_NAVIGATION_FROM_PATH,
   ATTR_NAVIGATION_SUPERSEDED,
@@ -123,7 +123,7 @@ function handleFor(span: Span, spanContext: Context): NavigationSpanHandle {
       try {
         span.setStatus({
           code: SpanStatusCode.ERROR,
-          message: error instanceof Error ? error.message : String(error),
+          message: sanitiseErrorMessage({ message: describeErrorValue({ value: error }) }),
         });
       } catch {
         // Best effort: the span keeps whatever status it already carried.

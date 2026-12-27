@@ -1,6 +1,7 @@
 /**
- * A card's click or comment, posted to Langy (not insight's) as the clicker. The live tier is a
- * stub until Langy posts as a member (langwatch/langwatch#10603), then it binds `LangyApi`.
+ * A card's click or comment, posted to Langy (not insight's) as the clicker, and the source of
+ * the team turn that files an insight. The live tier is a stub until Langy posts as a member and
+ * exposes a turn's source (langwatch/langwatch#10603), then it binds `LangyApi`.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
@@ -8,6 +9,7 @@ import {
   type INSIGHT_LANGY_POST_STATUSES,
   InsightLangyBusyError,
   InsightLangyUnavailableError,
+  InsightTeamTurnUnavailableError,
 } from "@langwatch/insight-contract";
 
 /**
@@ -55,20 +57,43 @@ export interface InsightLangyChannel {
     projectId: string;
     idempotencyKey: string;
   }): Promise<InsightLangyPosted | null>;
+
+  /** Whether Langy runs the team turn that answers a press or comment on a team card. */
+  isTeamTurnAvailable(input: { projectId: string }): Promise<boolean>;
+}
+
+/** A turn's source as Langy stores it: any kind, a string-to-string ref; insight checks it. */
+export type InsightLangyTurnSource = Readonly<{
+  kind: string;
+  ref: Readonly<Record<string, string>>;
+}>;
+
+/** The source a team Langy turn was started with, read server-side, never from the model. */
+export interface InsightTurnSourceChannel {
+  /** `LangyApi.findTurnSource`'s shape: one source, or none for a turn started without one. */
+  findTurnSource(input: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<InsightLangyTurnSource[]>;
 }
 
 /** Every channel insight holds, as the container hands them to the module class. */
 export interface InsightChannels {
   readonly langy: InsightLangyChannel;
+  readonly turnSources: InsightTurnSourceChannel;
 }
 
 /**
- * Langy's refusal of a post, as insight answers it: a turn in progress (by its `code`, as a
- * HandledError or after crossing a transport) is busy; anything else is answered unchanged.
+ * Langy's refusal of a post, as insight answers it, by its `code` (a HandledError or after
+ * crossing a transport): a turn in progress is busy, no team turn is the team turn unavailable,
+ * and anything else is answered unchanged.
  */
 export function insightLangyPostRefusalOf({ error }: { error: unknown }): unknown {
   const code = typeof error === "object" && error !== null && "code" in error ? error.code : null;
-  return code === "langy_turn_in_progress" ? new InsightLangyBusyError() : error;
+  if (code === "langy_turn_in_progress") return new InsightLangyBusyError();
+  if (code === "langy_unattended_team_unavailable") return new InsightTeamTurnUnavailableError();
+  return error;
 }
 
 /** Runs one post to Langy, answering its refusal in insight's words. */
@@ -86,7 +111,7 @@ async function postToLangy({
 
 /**
  * The live tier until Langy's side lands: every post refuses, so no click claims a send and no
- * receipt is ever kept.
+ * receipt is ever kept; no team turn answers, and no turn has a source, so a filing has none.
  */
 export class StubInsightChannels {
   static readonly requires = [] as const;
@@ -101,7 +126,9 @@ export class StubInsightChannels {
             },
           }),
         findPosted: async () => null,
+        isTeamTurnAvailable: async () => false,
       },
+      turnSources: { findTurnSource: async () => [] },
     };
   }
 }

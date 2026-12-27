@@ -15,6 +15,7 @@ import {
   type ConfigureInsightDailyRunInput,
   InsightApi,
   type FileInsightInput,
+  type FileTeamInsightInput,
   type InsightActionRun,
   type InsightClicker,
   type InsightCommentSent,
@@ -23,7 +24,11 @@ import {
   type InsightDailyRun,
   type InsightDailyRunRequested,
   type InsightDailyRunSetting,
+  type FindInsightsBySourceInput,
+  type GetInsightReactionsInput,
   type InsightEntry,
+  type InsightReactions,
+  type InsightRecord,
   type InsightApi as InsightApiContract,
   type InsightOperatorDailySchedule,
   type PostponeInsightInput,
@@ -60,6 +65,7 @@ import { InsightDailyScheduleCleanupService } from "../services/insight-daily-sc
 import { InsightDailyScheduleOperatorService } from "../services/insight-daily-schedule-operator.service.ts";
 import { InsightDailyScheduleReconcileService } from "../services/insight-daily-schedule-reconcile.service.ts";
 import { InsightDailyScheduleService } from "../services/insight-daily-schedule.service.ts";
+import { InsightReactionService } from "../services/insight-reaction.service.ts";
 import { InsightRolloutService } from "../services/insight-rollout.service.ts";
 import { InsightRunGateService } from "../services/insight-run-gate.service.ts";
 import { InsightRunQueryService } from "../services/insight-run-query.service.ts";
@@ -99,6 +105,7 @@ export class InsightModule implements InsightApiContract {
 
   readonly #insights: InsightService;
   readonly #actions: InsightActionService;
+  readonly #reactions: InsightReactionService;
   readonly #commands: InsightCommandsService;
   readonly #rollout: InsightRolloutService;
   readonly #pipeline: InsightPipelineDefinition;
@@ -112,6 +119,7 @@ export class InsightModule implements InsightApiContract {
   private constructor(parts: {
     insights: InsightService;
     actions: InsightActionService;
+    reactions: InsightReactionService;
     commands: InsightCommandsService;
     rollout: InsightRolloutService;
     pipeline: InsightPipelineDefinition;
@@ -124,6 +132,7 @@ export class InsightModule implements InsightApiContract {
   }) {
     this.#insights = parts.insights;
     this.#actions = parts.actions;
+    this.#reactions = parts.reactions;
     this.#commands = parts.commands;
     this.#rollout = parts.rollout;
     this.#pipeline = parts.pipeline;
@@ -174,13 +183,19 @@ export class InsightModule implements InsightApiContract {
       commands: dailyRunCommands,
     });
     return new InsightModule({
-      insights: InsightService.create({ insights: repositories.insights, commands }),
+      insights: InsightService.create({
+        insights: repositories.insights,
+        commands,
+        turnSources: channels.turnSources,
+        rollout,
+      }),
       actions: InsightActionService.create({
         insights: repositories.insights,
         schedules: repositories.dailySchedules,
         commands,
         langy: channels.langy,
       }),
+      reactions: InsightReactionService.create({ insights: repositories.insights }),
       commands,
       rollout,
       pipeline: buildInsightPipeline({
@@ -249,9 +264,19 @@ export class InsightModule implements InsightApiContract {
     return this.#insights.findForReader(input);
   }
 
+  async findTeamInsights(input: { projectId: string; userId: string }): Promise<InsightEntry[]> {
+    await this.#rollout.assertEnabled(input);
+    return this.#insights.findTeamForReader(input);
+  }
+
   async fileInsight(input: FileInsightInput & { userId: string }): Promise<InsightEntry> {
     await this.#rollout.assertEnabled(input);
     return this.#insights.file(input);
+  }
+
+  async fileTeamInsight(input: FileTeamInsightInput): Promise<InsightRecord> {
+    await this.#rollout.assertEnabled(input);
+    return this.#insights.fileForTeam(input);
   }
 
   async markInsightsSeen(input: {
@@ -286,6 +311,24 @@ export class InsightModule implements InsightApiContract {
   async postponeInsight(input: PostponeInsightInput & Reader): Promise<void> {
     await this.#rollout.assertActionsEnabled(input);
     await this.#insights.postpone(input);
+  }
+
+  async getReactions(input: GetInsightReactionsInput): Promise<InsightReactions[]> {
+    await this.#rollout.assertEnabled(input);
+    return this.#reactions.find(input);
+  }
+
+  async getInsightReactions(input: {
+    projectId: string;
+    insightId: string;
+  }): Promise<InsightReactions> {
+    await this.#rollout.assertEnabled(input);
+    return this.#reactions.get(input);
+  }
+
+  async findBySource(input: FindInsightsBySourceInput): Promise<InsightRecord[]> {
+    await this.#rollout.assertEnabled(input);
+    return this.#insights.findBySource(input);
   }
 
   async listInsightsForAgent(input: { projectId: string } & Reader): Promise<InsightEntry[]> {

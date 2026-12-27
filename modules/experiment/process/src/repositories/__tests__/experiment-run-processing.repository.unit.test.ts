@@ -115,6 +115,7 @@ function compose(options: { foldCacheTtlSeconds?: number } = {}) {
       cells: createApiFixture<ExperimentRunCellService>({}, "cells"),
     }),
     runExecution: createApiFixture<ExperimentRunExecutionEffects>({}, "runExecution"),
+    erasedTraces: { findErasedTraceIds: async () => [] },
     traceMetricsSync: async () => undefined,
     runActivity: createApiFixture<ExperimentRunActivityRecorder>({}, "runActivity"),
     runFrames: createExperimentRunFramesSubscriber({

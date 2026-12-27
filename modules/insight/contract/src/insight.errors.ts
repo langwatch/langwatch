@@ -104,3 +104,20 @@ export class InsightPersonalKeyRequiredError extends HandledError {
     this.name = "InsightPersonalKeyRequiredError";
   }
 }
+
+/**
+ * A press or comment on a team insight while Langy cannot run the team's turn that answers it
+ * (ADR-006, decision 13); nothing was posted or recorded. Langy's own refusal,
+ * `langy_unattended_team_unavailable`, answers as this one.
+ */
+export class InsightTeamTurnUnavailableError extends HandledError {
+  declare readonly code: "insight_team_turn_unavailable";
+
+  constructor() {
+    super("insight_team_turn_unavailable", "The team's Langy cannot answer this card yet.", {
+      httpStatus: 403,
+      fault: "customer",
+    });
+    this.name = "InsightTeamTurnUnavailableError";
+  }
+}

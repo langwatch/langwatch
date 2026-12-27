@@ -885,6 +885,26 @@ describe("creating a run behind the routed Instant flag", () => {
     expect(estimate).not.toHaveProperty("isPriceMaximum");
   });
 
+  /** @scenario "A free run whose ceiling does not fit is created unrouted" */
+  it("shows the ceiling and refuses the run where no hosted classifier could judge it", async () => {
+    const { service, creates } = harness({
+      standing: { ...FREE, remainingUsd: 0.1 },
+      isRunRouted: true,
+      routedEstimate: { ...ROUTED_ESTIMATE, isOnlyRouted: true },
+      holdLimitUsd: 0.1,
+    });
+
+    const estimate = await service.estimateRun({
+      projectId: "project-1",
+      actor: ACTOR,
+      input: { sql: "SELECT 1" },
+    });
+
+    expect(estimate).toMatchObject({ priceUsd: 0.26, isPriceMaximum: true });
+    await expect(create(service)).rejects.toBeInstanceOf(InstantEvalFreeBudgetExhaustedError);
+    expect(creates.calls).toEqual([]);
+  });
+
   /** @scenario "A routed estimate's price is its maximum" */
   it("estimates a routed run with its maximum price and says so", async () => {
     const { service } = harness({

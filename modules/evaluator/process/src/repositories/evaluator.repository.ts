@@ -3,6 +3,10 @@ import type {
   EvaluatorConfig,
   EvaluatorCopy,
   EvaluatorEngine,
+  EvaluatorModelCount,
+  EvaluatorModelUse,
+  EvaluatorPromptConditions,
+  EvaluatorPromptConditionsQuery,
   EvaluatorTemplateRef,
   EvaluatorUpdateInput,
   EvaluatorVersionAuthorKind,
@@ -43,7 +47,22 @@ export type UpdatePersistedEvaluatorInput = Pick<
   workflowVersionId?: string | null;
   /** Refuses the write unless the row is still a workflow evaluator on this workflow. */
   onWorkflowId?: string;
+  /** The config and engine the caller read; a row that differs throws EvaluatorReadStaleError. */
+  onRead?: Pick<Evaluator, "config" | "engine">;
+  /**
+   * An older version written back whole: a row that already holds it keeps its last editor and
+   * time, and a workflow another evaluator runs throws EvaluatorWorkflowAlreadyAssignedError.
+   */
+  isRestore?: boolean;
 };
+
+/** The row changed after the caller read it, so nothing was written; read it again and retry. */
+export class EvaluatorReadStaleError extends Error {
+  constructor(evaluatorId: string) {
+    super(`Evaluator ${evaluatorId} changed after it was read`);
+    this.name = "EvaluatorReadStaleError";
+  }
+}
 
 /**
  * One page of evaluators scanned for workflow pins: the pinned ones, and the last id scanned so a
@@ -133,6 +152,14 @@ export interface EvaluatorRepository {
     projectIds: string[];
     excludingSlugs?: readonly string[];
   }): Promise<number>;
+  /** Active evaluators whose settings name one of the models, per model and project. */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /** Evaluators with a latest or labelled version on a model, archived ones included. */
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
+  /** The workflow versions active evaluators run: pinned on the row, or on a labelled version. */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
+  /** Judges with `{% %}` tags in their latest or an older version, archived ones included. */
+  findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
   findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]>;
   create(input: PersistEvaluatorInput): Promise<Evaluator>;
   /**
@@ -149,6 +176,7 @@ export interface EvaluatorRepository {
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void>;
   findVersions(input: {
     projectId: string;

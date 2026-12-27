@@ -585,6 +585,7 @@ function organizationApi(organizations = new Organizations()): OrganizationApi {
 function authorizationApi(authorization = new Authorization()): AuthzApi {
   return createApiFixture<AuthzApi>({
     getDecision: (input) => authorization.getDecision(input),
+    passesOwnerOnlyRule: async () => true,
     getStanding: async () => ({ person: true, organization: true }),
   });
 }
@@ -594,6 +595,9 @@ const noApiKeys = createApiFixture<ApiKeyApi>({ findById: async () => null });
 
 class Defaults implements ModelDefaultRepository {
   configs: ModelDefaultConfig[] = [];
+  countByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
   findForProject(): Promise<ModelDefaultConfig[]> {
     return Promise.resolve(this.configs);
   }

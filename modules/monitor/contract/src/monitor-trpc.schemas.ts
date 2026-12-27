@@ -36,7 +36,10 @@ export const monitorApiMonitorInputSchema: MonitorApiMonitorInputSchema =
 const monitorApiToggleInputSchemaDefinition = z.object({
   id: z.string(),
   projectId: z.string(),
-  enabled: z.boolean(),
+  /** Left out, a yes to the price is kept and an evaluation paused meanwhile stays paused. */
+  enabled: z.boolean().optional(),
+  /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
+  confirmsPiiPrice: z.literal(true).optional(),
 });
 export interface MonitorApiToggleInputSchema extends Named<
   typeof monitorApiToggleInputSchemaDefinition
@@ -93,6 +96,8 @@ const monitorApiCreateInputSchemaDefinition = z.object({
   level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
   evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
+  confirmsPiiPrice: z.literal(true).optional(),
   ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiCreateInputSchema extends Named<
@@ -118,6 +123,8 @@ const monitorApiUpdateInputSchemaDefinition = z.object({
   level: monitorLevelInputSchema.optional(),
   threadIdleTimeout: z.number().int().positive().nullable().optional(), // Idle timeout (seconds)
   evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
+  /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
+  confirmsPiiPrice: z.literal(true).optional(),
   ...monitorQueryWriteSchema.shape,
 });
 export interface MonitorApiUpdateInputSchema extends Named<
@@ -125,6 +132,26 @@ export interface MonitorApiUpdateInputSchema extends Named<
 > {}
 export const monitorApiUpdateInputSchema: MonitorApiUpdateInputSchema =
   monitorApiUpdateInputSchemaDefinition;
+
+/** Changing only what an online evaluation judges, on the monitor as the page read it. */
+const monitorApiPatchInputSchemaDefinition = z.object({
+  id: z.string().min(1),
+  projectId: z.string().min(1),
+  /** The updatedAt the page read: a monitor written since refuses. */
+  revision: z.iso.datetime({ offset: true }).pipe(z.coerce.date()),
+  changes: z
+    .object({
+      level: monitorLevelInputSchema.optional(),
+      sample: z.number().min(0).max(1).optional(),
+      ...monitorQueryWriteSchema.shape,
+    })
+    .strict(),
+});
+export interface MonitorApiPatchInputSchema extends Named<
+  typeof monitorApiPatchInputSchemaDefinition
+> {}
+export const monitorApiPatchInputSchema: MonitorApiPatchInputSchema =
+  monitorApiPatchInputSchemaDefinition;
 
 export type MonitorApiProjectInput = z.infer<typeof monitorApiProjectInputSchema>;
 export type MonitorApiMonitorInput = z.infer<typeof monitorApiMonitorInputSchema>;

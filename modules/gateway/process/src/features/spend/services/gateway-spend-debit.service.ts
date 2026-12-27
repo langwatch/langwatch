@@ -12,6 +12,7 @@ import { Temporal } from "@langwatch/time";
 import type { WriteGatewayDebitsPayload } from "../../../eventing/gateway-debit.intent.ts";
 import type { GatewayBudgetSpendRepository } from "../../../repositories/gateway-budget-spend.repository.ts";
 import type { GatewayChangeEventsRepository } from "../../../repositories/gateway-change-event.repository.ts";
+import { debitedNanoUsdFor } from "../../../rules/gateway-debit.rules.ts";
 import { EMPTY_SPEND_USAGE } from "../../../rules/gateway-spend-projection.rules.ts";
 import type { GatewayService } from "../../../services/gateway.service.ts";
 import type { BudgetChangeEventDedupeService } from "../../budget/services/gateway-budget-change-dedupe.service.ts";
@@ -130,6 +131,7 @@ export class GatewaySpendDebitService {
   ): GatewayBudgetDebitRow[] {
     return budgets.map(({ budget, bucketScopeId }) => ({
       ...this.debitOf(payload, providerKey),
+      amountNanoUsd: debitedNanoUsdFor({ payload, budget }),
       budgetId: budget.id,
       scope: budget.scopeType,
       scopeId: bucketScopeId,

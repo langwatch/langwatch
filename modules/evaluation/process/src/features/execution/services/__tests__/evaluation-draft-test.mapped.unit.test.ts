@@ -27,6 +27,8 @@ import { describe, expect, it } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
+import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
@@ -51,6 +53,8 @@ const passed = async () => ({ status: "processed" as const, score: 1, passed: tr
 function executionOver(lost: string[] = []): EvaluationExecutionService {
   const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
+    isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -84,7 +88,10 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -92,7 +99,6 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>({
       evaluatePiiOnModel: async () => ({
         kind: "answered",
@@ -164,8 +170,11 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
       },
     },
     execution,
+    preconditions: { pick: async () => ({ ids: [], checked: 0 }) },
     costs: { recordEntry: async ({ id }) => ({ id }) },
+    topics: MemoryEvaluationTopicsChannel.create(),
     traces: { resolveViewerProtections: async () => ({ canSeeCosts: true }) as never },
+    retention: { getRetentionDays: async () => 0 },
   });
   const result = await service.test({
     input: onlineEvaluationTestInputSchema.parse({

@@ -1,6 +1,6 @@
 /**
- * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1).
- * Automation lends the follow-up actions block and the delete prompt's note.
+ * Extension points monitor's online evaluation editor and list host, lent by peers (§10.1), and
+ * the PII price question monitor lends. Automation lends the follow-up actions and the notes.
  */
 import { uiTokens } from "@langwatch/module";
 
@@ -21,13 +21,47 @@ export type OnlineEvaluationFollowUpActionsProps = {
   showIssues: boolean;
   /** Tells the editor a ticked action misses something, which blocks the evaluation's save. */
   onBlockedChange: (blocked: boolean) => void;
+  /** Tells the editor whether the row differs from what is saved, so leaving asks first. */
+  onChangedChange?: (changed: boolean) => void;
   /** At batch level only the alert is offered; a dataset or label already ticked stays shown. */
   isBatch?: boolean;
+  /** The scores a score judge answers with, so an average score alert starts inside them. */
+  scoreRange?: { min: number; max: number };
+  /** Whether results carry a score or a pass or fail; undefined when the engine does not say. */
+  answers?: "score" | "verdict";
 };
 
 export const OnlineEvaluationFollowUpActionsToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationFollowUpActionsProps>("onlineEvaluationFollowUpActions");
+
+/** The yes to the price as a save carries it; empty where PII detection has no price. */
+export type PiiPriceAnswer = { confirmsPiiPrice?: true };
+
+/** The price of PII detection, asked before a peer's form saves one that is on. */
+export type PiiPriceQuestionProps = {
+  projectId: string;
+  /** Called at once where there is no price to agree to. */
+  onConfirm: (answer: PiiPriceAnswer) => void;
+  onClose: () => void;
+};
+
+export const PiiPriceQuestionToken =
+  uiTokens("monitor").component<PiiPriceQuestionProps>("piiPriceQuestion");
+
+/** The evaluator page: How to judge beside Test it, with its own header and Save. */
+export type EvaluatorEditorPageProps = {
+  projectId: string;
+  projectSlug: string;
+  /** Absent for a new evaluator. */
+  evaluatorId?: string | undefined;
+  /** The template a new evaluator starts from. */
+  templateId?: string | undefined;
+};
+
+/** Lent by monitor to evaluator's screens, as the judge and the query are monitor's to edit. */
+export const EvaluatorEditorPageToken =
+  uiTokens("monitor").component<EvaluatorEditorPageProps>("evaluatorEditorPage");
 
 /** A line in the delete prompt saying what is deleted with the evaluation. */
 export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: string };
@@ -35,6 +69,23 @@ export type OnlineEvaluationDeleteNoteProps = { projectId: string; monitorId: st
 export const OnlineEvaluationDeleteNoteToken = uiTokens(
   "monitor",
 ).extension<OnlineEvaluationDeleteNoteProps>("onlineEvaluationDeleteNote");
+
+/** The form a person corrects one evaluation result with, lent to the trace drawer (ADR-283). */
+export type EvaluationCorrectionFormProps = {
+  projectId: string;
+  evaluationId: string;
+  /** Whether the person may change the judge (`evaluations:update`), and so teach it. */
+  canTeach: boolean;
+  onClose: () => void;
+  /** The correction is kept; its example may still be on its way. */
+  onCorrected: () => void;
+  /** Everything asked for is kept, said in words. */
+  onSaved: (words: string) => void;
+};
+
+export const EvaluationCorrectionFormToken = uiTokens(
+  "monitor",
+).component<EvaluationCorrectionFormProps>("evaluationCorrectionForm");
 
 /** A line in the replicate prompt, drawn once another project is picked, saying what stays. */
 export type OnlineEvaluationReplicateNoteProps = { projectId: string; monitorId: string };

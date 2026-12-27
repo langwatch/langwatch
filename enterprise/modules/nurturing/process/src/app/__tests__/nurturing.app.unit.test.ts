@@ -25,6 +25,13 @@ function moduleWith(customerIo: CustomerIoChannel | undefined): Promise<Nurturin
       customerIoBaseUrl: void 0,
       posthogKey: void 0,
       posthogHost: void 0,
+      emailVerifiedSync: {
+        enabled: false,
+        scope: "list",
+        userIds: [],
+        maxPerRun: 500,
+        laterRunsBeforeAlarm: 4,
+      },
     },
     resources: { own: () => void 0, ownService: () => void 0 },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
@@ -36,7 +43,9 @@ function moduleWith(customerIo: CustomerIoChannel | undefined): Promise<Nurturin
 describe("given the nurturing module", () => {
   describe("when it is built with a Customer.io channel", () => {
     it("syncs organization usage", async () => {
-      const app = await moduleWith(createApiFixture<CustomerIoChannel>({}, "CustomerIoChannel"));
+      const app = await moduleWith(
+        createApiFixture<CustomerIoChannel>({ isEnabled: () => true }, "CustomerIoChannel"),
+      );
 
       expect(app.syncsOrganizationUsage()).toBe(true);
     });

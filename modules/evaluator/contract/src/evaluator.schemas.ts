@@ -15,7 +15,7 @@ import {
   newEvaluatorId,
 } from "./evaluator.ts";
 import type { Evaluator, EvaluatorWithFields } from "./evaluator.ts";
-import { evaluatorsSchema } from "./evaluators.generated.ts";
+import { evaluatorsSchema, retiredEvaluatorSettingsSchemas } from "./evaluators.ts";
 
 /** One project. The list read names it and nothing else. */
 const evaluatorApiProjectInputSchemaDefinition = z.object({ projectId: z.string() });
@@ -24,6 +24,22 @@ export interface EvaluatorApiProjectInputSchema extends Named<
 > {}
 export const evaluatorApiProjectInputSchema: EvaluatorApiProjectInputSchema =
   evaluatorApiProjectInputSchemaDefinition;
+
+/** What the plan says about creating one more evaluator, counted over the organization. */
+const evaluatorCreationAllowanceSchemaDefinition = z.discriminatedUnion("capped", [
+  z.object({ capped: z.literal(false) }),
+  z.object({
+    capped: z.literal(true),
+    used: z.number().int().nonnegative(),
+    max: z.number().int().nonnegative(),
+  }),
+]);
+export interface EvaluatorCreationAllowanceSchema extends Named<
+  typeof evaluatorCreationAllowanceSchemaDefinition
+> {}
+export const evaluatorCreationAllowanceSchema: EvaluatorCreationAllowanceSchema =
+  evaluatorCreationAllowanceSchemaDefinition;
+export type EvaluatorCreationAllowance = z.infer<typeof evaluatorCreationAllowanceSchema>;
 
 /** One evaluator inside one project, addressed by `id`. */
 const evaluatorApiEvaluatorIdInputSchemaDefinition = z.object({
@@ -309,12 +325,12 @@ const settingsSchemas: Readonly<Record<string, SettingsSchema>> = Object.fromEnt
   Object.entries(evaluatorsSchema.shape).map(([type, schema]) => [type, schema.shape.settings]),
 );
 
-/** A built-in evaluator's settings schema; custom and retired evaluators have none. */
+/** A built-in evaluator's settings schema, a retired one's included; a custom one has none. */
 export type EvaluatorSettingsSchemaLookup =
   | { found: true; schema: SettingsSchema }
   | { found: false };
 
 export function evaluatorSettingsSchemaFor(checkType: string): EvaluatorSettingsSchemaLookup {
-  const schema = settingsSchemas[checkType];
+  const schema = settingsSchemas[checkType] ?? retiredEvaluatorSettingsSchemas(checkType)[0];
   return schema ? { found: true, schema } : { found: false };
 }

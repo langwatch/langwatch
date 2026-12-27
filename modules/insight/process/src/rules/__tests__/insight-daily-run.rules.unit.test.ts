@@ -21,11 +21,14 @@ import {
   dailyRunWindows,
   dailyScheduleId,
   decideRunFindings,
+  insightIdsFiledByRun,
   matchableInsightsOfBoard,
   openInsightsOfBoard,
   pointerName,
   runFindingPointer,
   runInsightId,
+  toKnownFiledCount,
+  withFiledCount,
 } from "../insight-daily-run.rules.ts";
 
 const DAY_MS = 86_400_000;
@@ -43,8 +46,10 @@ const entry = (overrides: Partial<InsightEntry> = {}): InsightEntry => ({
   lwql: null,
   replay: null,
   source: null,
+  turnSource: null,
   board: { id: "dashboard-1", name: "Costs", widget: null },
   filedVia: "run",
+  audience: "person",
   ownerUserId: "user-1",
   filedByUserId: null,
   findingKey: null,
@@ -110,6 +115,57 @@ describe("the ids a run derives", () => {
     expect(boardCheckInsightId({ ...at, key: "1" })).not.toBe(id);
     expect(boardCheckInsightId({ ...at, runId: "run-2", key: "0" })).not.toBe(id);
     expect(runInsightId({ ...at, position: 0 })).not.toBe(id);
+  });
+});
+
+describe("insightIdsFiledByRun", () => {
+  /** @scenario "A retry counts the cards an earlier attempt filed" */
+  it("names the run's findings and its board check's cards, and no other insight", () => {
+    const run = { scheduleId: "schedule-1", runId: "run-1" };
+    const key = "board-check:no-traffic";
+    const finding = entry({ id: runInsightId({ ...run, position: 0 }) });
+    const lastFinding = entry({ id: runInsightId({ ...run, position: 9 }), findingKey: "cost" });
+    const card = entry({ id: boardCheckInsightId({ ...run, key }), findingKey: key });
+    const others = [
+      entry({ id: runInsightId({ ...run, runId: "run-2", position: 0 }), renewedAt: SLOT }),
+      entry({ id: boardCheckInsightId({ ...run, runId: "run-2", key }), findingKey: key }),
+      entry(),
+    ];
+
+    expect(insightIdsFiledByRun({ entries: [finding, ...others, lastFinding, card], run })).toEqual(
+      [finding.id, lastFinding.id, card.id],
+    );
+  });
+});
+
+describe("withFiledCount", () => {
+  /** @scenario "The board check's cards are counted however the run ends" */
+  it("turns a quiet end that filed something into filed, and only counts on any other", () => {
+    const filed = { filedCount: 2 };
+
+    expect(withFiledCount({ end: { outcome: "nothing", reason: "no_new_traces" }, filed })).toEqual(
+      { outcome: "filed", reason: null, filedCount: 2 },
+    );
+    expect(withFiledCount({ end: { outcome: "failed", reason: "timeout" }, filed })).toEqual({
+      outcome: "failed",
+      reason: "timeout",
+      filedCount: 2,
+    });
+    expect(
+      withFiledCount({
+        end: { outcome: "nothing", reason: "no_new_traces" },
+        filed: { filedCount: 0 },
+      }),
+    ).toEqual({ outcome: "nothing", reason: "no_new_traces", filedCount: 0 });
+  });
+});
+
+describe("toKnownFiledCount", () => {
+  /** @scenario "An outcome stored before a count could be unknown keeps its count" */
+  it("keeps a count that says nothing of being unknown, zero included", () => {
+    expect(toKnownFiledCount({ filedCount: 2 })).toBe(2);
+    expect(toKnownFiledCount({ filedCount: 0 })).toBe(0);
+    expect(toKnownFiledCount({ filedCount: 2, isFiledCountUnknown: true })).toBeNull();
   });
 });
 

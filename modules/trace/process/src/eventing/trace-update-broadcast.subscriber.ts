@@ -45,7 +45,7 @@ export function createTraceUpdateBroadcastHandler(
         {
           tenantId,
           traceId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to broadcast trace update — non-fatal",
       );

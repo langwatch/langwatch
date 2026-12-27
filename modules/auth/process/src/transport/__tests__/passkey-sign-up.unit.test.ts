@@ -71,6 +71,7 @@ class SilentAnnouncements extends BetterAuthAnnouncements {
   reportError(): void {}
   ssoAutoAddNurturing(): void {}
   sessionNurturing(): void {}
+  sessionRenewalNurturing(): void {}
 }
 
 const announcements = new SilentAnnouncements();

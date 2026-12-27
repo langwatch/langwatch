@@ -236,6 +236,46 @@ Feature: Langy drives the open page through typed UI actions
     When a different session reports a completion
     Then the completion is dropped and the claimant's completion still lands
 
+  # A team conversation lets a teammate's tab follow a running turn it did not
+  # start. The page actions and navigation that turn asks for belong to the
+  # person who started it, so they run only in that person's own tabs.
+  @unit
+  Scenario: Only the turn's own user may claim its action
+    Given an action published for one member's turn in a team conversation
+    When another member's session claims it
+    Then the claim is refused and the turn's own user can still claim it
+
+  @unit
+  Scenario: Only the turn's own user may complete its action
+    Given an action published for one member's turn and claimed by another member
+    When that other member reports a completion
+    Then the completion is dropped and the action stays pending
+
+  @unit
+  Scenario: An action recorded without its turn's user is refused
+    Given a pending action recorded before actions named their turn's user
+    When any session claims or completes it
+    Then the claim and the completion are both refused
+
+  @integration
+  Scenario: A tab following another person's turn does not act on the page
+    Given a tab shows a team conversation's running turn that another member started
+    When the turn asks the page to navigate or to run a page action
+    Then the tab stays where it is and does not claim the action
+
+  @integration
+  Scenario: A late instruction from another person's settled turn does not act on the page
+    Given a tab followed another member's turn, which settled while its stream stayed open
+    And the tab has adopted the conversation's next running turn
+    When the settled turn's stream still delivers a navigation or a page action
+    Then the tab stays where it is and does not claim the action
+
+  @integration
+  Scenario: The turn's own user still acts on the page from any of their tabs
+    Given the member who started the turn opens it after a reload or in a second tab
+    When the turn asks the page to navigate or to run a page action
+    Then that tab navigates and claims the action
+
   @unit
   Scenario: The worker env carries the conversation id for the UI channel
     Given a worker is spawned for a conversation

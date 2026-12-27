@@ -17,7 +17,15 @@ import {
   type LocalWriteParams,
 } from "../../../agent/local-control-protocol";
 import { LocalCallFailure } from "./errors";
-import { resolvePathInsideRoot } from "./policy";
+import { makeFolders, NO_FOLLOW, NotAPlainStep, openPlain, stepsArePlain } from "./folder-files";
+import {
+  isSecretPath,
+  leadsNowhereKnown,
+  placeOf,
+  readingOutside,
+  resolvePathInsideRoot,
+  unclearLinkMessage,
+} from "./policy";
 
 /** Directories skipped when the folder has no `.gitignore` to read. */
 const ALWAYS_SKIPPED = new Set([".git", "node_modules"]);
@@ -36,13 +44,115 @@ const DEFAULT_READ_LINES = 2_000;
  */
 export function insideRoot({ target, root }: { target: string; root: string }): string {
   const check = resolvePathInsideRoot({ target, root });
-  if (!check.inside) {
+  const outside = readingOutside({ check, root, opensLink: true });
+  if (outside !== null) {
     throw new LocalCallFailure({
       code: "path_refused",
-      message: `Only paths inside ${root} are allowed. "${target}" resolves to ${check.resolved}, which is outside it.`,
+      message: `Only paths inside ${root} are allowed. "${target}" resolves to ${outside}, which is outside it.`,
     });
   }
-  return check.resolved;
+  return placeOf(check);
+}
+
+/** Where a write to the path lands, judged: inside the folder, through no link of unknown end. */
+export function writePlace({ target, root }: { target: string; root: string }): string {
+  const check = resolvePathInsideRoot({ target, root });
+  if (leadsNowhereKnown(check)) {
+    throw new LocalCallFailure({ code: "path_refused", message: unclearLinkMessage(target) });
+  }
+  return insideRoot({ target, root });
+}
+
+const changedSince = ({ target, now }: { target: string; now: string }): LocalCallFailure =>
+  new LocalCallFailure({
+    code: "path_refused",
+    message: `"${target}" changed since it was decided: it now leads to ${now}, so nothing was written.`,
+  });
+
+/** The place to write to: the one decided on, refused when the path now leads elsewhere. */
+function placeToWrite({
+  target,
+  root,
+  decided,
+}: {
+  target: string;
+  root: string;
+  decided?: string;
+}): string {
+  const place = writePlace({ target, root });
+  if (decided !== undefined && place !== decided) throw changedSince({ target, now: place });
+  return place;
+}
+
+/**
+ * Writes to a place already judged. Missing folders are made one step at a time
+ * and a step that is not a plain folder stops it; then every step is resolved
+ * and checked again, and the file is opened without following a link.
+ */
+export function writeInside({
+  place,
+  root,
+  content,
+}: {
+  place: string;
+  root: string;
+  content: string;
+}): void {
+  const rootReal = fs.realpathSync.native(root);
+  let fd: number;
+  try {
+    makeFolders({ folder: path.dirname(place), rootReal });
+    if (isFolder(place)) throw wrongKind({ step: place });
+    const now = writePlace({ target: place, root });
+    if (now !== place || !stepsArePlain({ place, rootReal })) {
+      throw changedSince({ target: place, now });
+    }
+    fd = openPlain({ place, flags: WRITE_FLAGS });
+  } catch (error) {
+    if (!(error instanceof NotAPlainStep)) throw error;
+    if (error.kind === "wrong kind") throw wrongKind({ step: error.step });
+    throw changedSince({ target: place, now: error.step });
+  }
+  try {
+    fs.writeFileSync(fd, content, "utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+const WRITE_FLAGS = fs.constants.O_WRONLY | fs.constants.O_CREAT | fs.constants.O_TRUNC;
+
+const isFolder = (place: string): boolean => {
+  try {
+    return fs.lstatSync(place).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+/** A folder where the file goes, or a file where a folder on the way goes. */
+const wrongKind = ({ step }: { step: string }): LocalCallFailure =>
+  new LocalCallFailure({
+    code: "exec_failed",
+    message: `${step} is ${isFolder(step) ? "a folder" : "not a folder"}, so nothing was written there.`,
+  });
+
+/** The text of a place, or null when it is not there; a link at its last step is not followed. */
+function currentText(place: string): string | null {
+  let fd: number;
+  try {
+    fd = fs.openSync(place, fs.constants.O_RDONLY | NO_FOLLOW);
+  } catch {
+    return null;
+  }
+  try {
+    return fs.readFileSync(fd, "utf8");
+  } catch {
+    // A folder opens but cannot be read as text: there is no such file.
+    return null;
+  } finally {
+    fs.closeSync(fd);
+  }
 }
 
 const notFound = ({ target }: { target: string }): LocalCallFailure =>
@@ -75,11 +185,18 @@ export function readFile({ params, root }: { params: LocalReadParams; root: stri
  * Writes the file, creating the directories it needs. The boundary is checked
  * again on the resolved path right before the write.
  */
-export function writeFile({ params, root }: { params: LocalWriteParams; root: string }): string {
-  const target = insideRoot({ target: params.path, root });
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  insideRoot({ target, root });
-  fs.writeFileSync(target, params.content, "utf8");
+export function writeFile({
+  params,
+  root,
+  decided,
+}: {
+  params: LocalWriteParams;
+  root: string;
+  /** The place the path led to when the call was decided. */
+  decided?: string;
+}): string {
+  const target = placeToWrite({ target: params.path, root, ...(decided ? { decided } : {}) });
+  writeInside({ place: target, root, content: params.content });
   const lines = params.content === "" ? 0 : params.content.split("\n").length;
   return `Wrote ${path.relative(root, target)} (${lines} line${lines === 1 ? "" : "s"}).`;
 }
@@ -89,12 +206,18 @@ export function writeFile({ params, root }: { params: LocalWriteParams; root: st
  * to the wrong place; anything else is an error the model can act on. An append goes at the end of
  * the file, on its own line, and creates the file when there is none.
  */
-export function editFile({ params, root }: { params: LocalEditParams; root: string }): string {
-  const target = insideRoot({ target: params.path, root });
-  let content: string;
-  try {
-    content = fs.readFileSync(target, "utf8");
-  } catch {
+export function editFile({
+  params,
+  root,
+  decided,
+}: {
+  params: LocalEditParams;
+  root: string;
+  decided?: string;
+}): string {
+  const target = placeToWrite({ target: params.path, root, ...(decided ? { decided } : {}) });
+  let content = currentText(target);
+  if (content === null) {
     if (!params.edits.every(isAppendEdit)) {
       throw notFound({ target: params.path });
     }
@@ -120,9 +243,7 @@ export function editFile({ params, root }: { params: LocalEditParams; root: stri
     }
     content = content.replace(edit.oldText, edit.newText);
   }
-  insideRoot({ target, root });
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, content, "utf8");
+  writeInside({ place: target, root, content });
   return `Applied ${params.edits.length} edit${params.edits.length === 1 ? "" : "s"} to ${path.relative(root, target)}.`;
 }
 
@@ -146,21 +267,18 @@ export function writeLangwatchEnv({
   apiKey,
   endpoint,
   projectName,
+  decided,
 }: {
   params: LocalLangwatchEnvParams;
   root: string;
   apiKey: string;
   endpoint: string;
   projectName: string;
+  decided?: string;
 }): string {
   const relative = params.path ?? ".env";
-  const target = insideRoot({ target: relative, root });
-  let content = "";
-  try {
-    content = fs.readFileSync(target, "utf8");
-  } catch {
-    content = "";
-  }
+  const target = placeToWrite({ target: relative, root, ...(decided ? { decided } : {}) });
+  const content = currentText(target) ?? "";
   const values: Record<(typeof LANGWATCH_ENV_VARIABLES)[number], string> = {
     LANGWATCH_API_KEY: apiKey,
     LANGWATCH_ENDPOINT: endpoint,
@@ -178,9 +296,7 @@ export function writeLangwatchEnv({
   for (const name of LANGWATCH_ENV_VARIABLES) {
     if (!seen.has(name)) kept.push(`${name}=${values[name]}`);
   }
-  insideRoot({ target, root });
-  fs.mkdirSync(path.dirname(target), { recursive: true });
-  fs.writeFileSync(target, `${kept.join("\n")}\n`, "utf8");
+  writeInside({ place: target, root, content: `${kept.join("\n")}\n` });
   return `Set LANGWATCH_API_KEY and LANGWATCH_ENDPOINT in ${path.relative(root, target)} for project ${projectName}.`;
 }
 
@@ -415,6 +531,17 @@ export function grepMatcher(params: Pick<LocalGrepParams, "pattern" | "literal" 
   }
 }
 
+/** The line that names the files a search left out, up to ten, empty when none. */
+function leftOutNote(leftOut: string[]): string {
+  if (leftOut.length === 0) return "";
+  const files =
+    leftOut.length === 1
+      ? "1 file that may hold secrets was"
+      : `${leftOut.length} files that may hold secrets were`;
+  const more = leftOut.length > 10 ? ` and ${leftOut.length - 10} more` : "";
+  return `\n[${files} left out: ${leftOut.slice(0, 10).join(", ")}${more}; reading one asks first]`;
+}
+
 /** Text search over the folder, with the matching lines and their numbers. */
 export function grep({ params, root }: { params: LocalGrepParams; root: string }): string {
   const from = insideRoot({ target: params.path ?? ".", root });
@@ -424,18 +551,25 @@ export function grep({ params, root }: { params: LocalGrepParams; root: string }
   const context = params.context ?? 0;
   const rules = loadIgnoreRules(root);
   const found: string[] = [];
+  const leftOut: string[] = [];
 
   for (const relative of walkFiles({ from, root, rules })) {
     if (found.length >= limit) break;
     if (glob && !glob.test(relative)) continue;
+    // Links are not walked and the start is its real path, so the name is the file read.
+    if (isSecretPath(relative)) {
+      leftOut.push(relative);
+      continue;
+    }
     const lines = searchableLines(path.join(root, relative));
     appendMatchingLines({ relative, lines, matcher, context, limit, found });
   }
   const prefix = fallbackNote ? `${fallbackNote}\n` : "";
-  if (found.length === 0) return `${prefix}No line matches ${params.pattern}.`;
+  const suffix = leftOutNote(leftOut);
+  if (found.length === 0) return `${prefix}No line matches ${params.pattern}.${suffix}`;
   return found.length >= limit
-    ? `${prefix}${found.join("\n")}\n[stopped at ${limit} matches]`
-    : `${prefix}${found.join("\n")}`;
+    ? `${prefix}${found.join("\n")}\n[stopped at ${limit} matches]${suffix}`
+    : `${prefix}${found.join("\n")}${suffix}`;
 }
 
 /** File names under the folder that match a glob. */

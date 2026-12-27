@@ -25,8 +25,8 @@ A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`;
 
 | Drawer                 | Opens                                                           | Opened from                  |
 | ---------------------- | --------------------------------------------------------------- | ---------------------------- |
-| `automation`           | `src/features/authoring/ui/sections/automation-drawer.tsx`      | analytics, navigation, trace |
-| `editAutomationFilter` | `src/features/authoring/ui/sections/automation-drawer.tsx`      | –                            |
+| `automation`           | `src/ui/sections/automation-statement-drawer.tsx`               | analytics, navigation, trace |
+| `editAutomationFilter` | `src/ui/sections/automation-statement-drawer.tsx`               | –                            |
 | `viewAutomation`       | `src/features/authoring/ui/sections/view-automation-drawer.tsx` | langy                        |
 | `automationStatement`  | `src/ui/sections/automation-statement-drawer.tsx`               | –                            |
 

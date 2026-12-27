@@ -3,7 +3,7 @@
  * builder's format and transforming them for the frontend.
  */
 
-import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
+import { EvaluatorExecutionError, parseEvaluatorFailureHint } from "@langwatch/evaluation-contract";
 import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
 import {
   type EvaluationV3EvaluatorResult,
@@ -103,6 +103,18 @@ const classifyEvaluatorExecutionError = (
 };
 
 /**
+ * An evaluator column's fields as its node emitted them, never named here, so one removed from the
+ * End node never sticks. A failure's hint is for our own readers: the cell shows its details.
+ */
+const extractEvaluatorColumn = (outputs: Record<string, unknown>): unknown => {
+  const shown = Object.entries(outputs).filter(
+    ([key, value]) =>
+      value !== undefined && value !== null && !(key === "hint" && outputs.status === "error"),
+  );
+  return shown.length > 0 ? Object.fromEntries(shown) : undefined;
+};
+
+/**
  * Extracts target output from execution outputs, handling evaluator-as-target and backward
  * compatibility for the "output" key. Client-side formatTargetOutput handles display.
  */
@@ -112,18 +124,7 @@ export const extractTargetOutput = (
 ): unknown => {
   if (!outputs) return undefined;
 
-  // Evaluator-as-target: return all non-null/undefined output fields dynamically.
-  // This avoids hardcoding specific field names (like `details`) which can cause
-  // "sticky" fields that persist even after removal from the End node.
-  if (options?.isEvaluatorAsTarget) {
-    const result: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(outputs)) {
-      if (value !== undefined && value !== null) {
-        result[key] = value;
-      }
-    }
-    return Object.keys(result).length > 0 ? result : undefined;
-  }
+  if (options?.isEvaluatorAsTarget) return extractEvaluatorColumn(outputs);
 
   // Empty outputs
   const keys = Object.keys(outputs);
@@ -252,6 +253,18 @@ const skippedResult = (executionState: {
 };
 
 /**
+ * The cause the evaluator's own answer names by its hint. A failure of the run itself, and an
+ * answer from an engine that forwards no hint, name none and are read by their text.
+ */
+const answeredReasonOf = (
+  executionError: string | undefined,
+  outputs: Record<string, unknown> | undefined,
+): { reason?: string } => {
+  const reason = executionError ? undefined : parseEvaluatorFailureHint(outputs?.hint);
+  return reason ? { reason } : {};
+};
+
+/**
  * The result of an evaluator that failed outright, either at execution or by
  * returning an error status. A recognised 401/403 carries a customer-facing
  * domain error; anything else stays an opaque failure.
@@ -259,15 +272,20 @@ const skippedResult = (executionState: {
 const errorResult = (
   executionError: string | undefined,
   outputs: Record<string, unknown> | undefined,
-): SingleEvaluationResult & { domainError?: ReturnType<EvaluatorExecutionError["serialize"]> } => {
+): EvaluationV3EvaluatorResult => {
   const rawErrorDetails =
     executionError ?? (outputs?.details as string | undefined) ?? "Unknown evaluator error";
-  const classifiedDomainError = classifyEvaluatorExecutionError(rawErrorDetails);
+  const answered = answeredReasonOf(executionError, outputs);
+  const classifiedDomainError =
+    answered.reason === "evaluator_error"
+      ? undefined
+      : classifyEvaluatorExecutionError(rawErrorDetails);
   return {
     status: "error",
     error_type: "EvaluatorError",
     details: rawErrorDetails,
     traceback: [],
+    ...answered,
     ...(classifiedDomainError ? { domainError: classifiedDomainError.serialize() } : {}),
   };
 };
@@ -334,9 +352,7 @@ export const mapEvaluatorResult = ({
   // Check for errors: either execution-level error OR evaluator returned error status in outputs
   const hasEvaluatorError = !!executionState.error || executionState.outputs?.status === "error";
 
-  let result: SingleEvaluationResult & {
-    domainError?: ReturnType<EvaluatorExecutionError["serialize"]>;
-  };
+  let result: EvaluationV3EvaluatorResult;
   if (hasEvaluatorError) {
     result = errorResult(executionState.error, executionState.outputs);
   } else if (executionState.outputs?.status === "skipped") {
@@ -538,6 +554,7 @@ const workflowErrorResult = (executionState: {
         : undefined) ??
       "Unknown evaluator error",
     traceback: [],
+    ...answeredReasonOf(executionState.error, executionState.outputs),
     ...(domainError ? { domainError } : {}),
   };
 };

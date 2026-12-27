@@ -1,3 +1,4 @@
+import { isUnreactedEvaluationOrigin } from "@langwatch/evaluation-contract";
 import { z } from "zod";
 
 const TERMINAL_EVALUATION_STATUSES: ReadonlySet<string> = new Set([
@@ -38,7 +39,7 @@ type EvaluationMatchEvent = {
 
 /**
  * Where an evaluation event settles: on its trace, or (unsettled, stale, traceless, or a
- * backfill result written for history) on itself, so it never waits behind a trace's results.
+ * backfill or audit result) on itself, so it never waits behind a trace's results.
  */
 type EvaluationMatchScope = { kind: "trace"; traceId: string } | { kind: "evaluation" };
 
@@ -52,7 +53,7 @@ function evaluationMatchScopeOf(input: {
   if (!parsed.success || !isTerminalEvaluationStatus(parsed.data.status)) {
     return { kind: "evaluation" };
   }
-  if (parsed.data.origin === "backfill") return { kind: "evaluation" };
+  if (isUnreactedEvaluationOrigin(parsed.data.origin)) return { kind: "evaluation" };
   const { traceId } = parsed.data;
   return traceId === undefined ? { kind: "evaluation" } : { kind: "trace", traceId };
 }

@@ -13,6 +13,7 @@ import {
   InsightLangyBusyError,
   InsightLangyUnavailableError,
   InsightPersonalKeyRequiredError,
+  InsightTeamTurnUnavailableError,
 } from "../insight.errors.ts";
 import {
   insightFiledEventDataSchema,
@@ -626,6 +627,7 @@ describe("given the refusals a card's actions answer with", () => {
       new InsightLangyUnavailableError(),
       new InsightConversationMissingError("insight-1"),
       new InsightPersonalKeyRequiredError(),
+      new InsightTeamTurnUnavailableError(),
     ];
 
     expect(refusals.map(({ code, httpStatus, fault }) => ({ code, httpStatus, fault }))).toEqual([
@@ -635,6 +637,7 @@ describe("given the refusals a card's actions answer with", () => {
       { code: "insight_langy_unavailable", httpStatus: 503, fault: "platform" },
       { code: "insight_conversation_missing", httpStatus: 409, fault: "customer" },
       { code: "insight_personal_key_required", httpStatus: 403, fault: "customer" },
+      { code: "insight_team_turn_unavailable", httpStatus: 403, fault: "customer" },
     ]);
   });
 });

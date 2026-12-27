@@ -4,6 +4,7 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
   describeAudience,
+  EMPTY_AUDIENCE,
   isContentVisible,
   isContentVisibleToKey,
   isContentVisibleToPublic,
@@ -411,10 +412,12 @@ function uniformContentCategories(canSee: boolean): Protections["contentCategori
   ) as Protections["contentCategories"];
 }
 
+/** Who may read a category a rule limits; dropped content, stored before the rule, no one may. */
 function formatRestrictLabel(category: ResolvedCategory): string | null {
-  return category.disposition === "restrict"
-    ? describeAudience(category.audience, { groups: {} })
-    : null;
+  if (category.disposition === "capture") return null;
+  const audience = category.disposition === "drop" ? EMPTY_AUDIENCE : category.audience;
+
+  return describeAudience(audience, { groups: {} });
 }
 
 /** No person reads: a key sees what a rule names it for (ADR-208), anyone else as the public. */

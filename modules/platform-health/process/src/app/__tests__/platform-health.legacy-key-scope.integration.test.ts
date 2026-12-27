@@ -1,11 +1,11 @@
 /**
  * @vitest-environment node
- * The project-keyed `/api/health/*` probes with a legacy project key, through the module's own
- * key resolution: every probe runs and logs outside the collector, only the collector runs once
- * the project is on `legacy_project_key_scope_enforced`, and full access runs all silently.
+ * The project-keyed `/api/health/*` probes with a legacy project key.
  * @see modules/auth/specs/legacy-project-key-scope.feature
+ * @see specs/ai-gateway/governance/personal-project-readers.feature
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
@@ -26,6 +26,11 @@ const LEGACY_KEY = "legacy-project-key";
 const FULL_ACCESS = "legacy_project_key_full_access";
 const ENFORCED = "legacy_project_key_scope_enforced";
 
+const SHARED_REFUSAL =
+  "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key with the permissions this call needs and send it instead.";
+const PERSONAL_REFUSAL =
+  "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. For anything else, create a personal key in Settings > API Keys and use that.";
+
 const PROJECT = {
   id: "project-1",
   name: "Project",
@@ -37,8 +42,16 @@ const PROJECT = {
   kind: "application",
 };
 
-async function probes({ enabled }: { enabled: readonly string[] }) {
+async function probes({
+  enabled,
+  isPersonal = false,
+}: {
+  enabled: readonly string[];
+  isPersonal?: boolean;
+}) {
   const { logger, lines } = createTestLogger();
+  const flagReads: string[] = [];
+  const project = { ...PROJECT, isPersonal, ownerUserId: isPersonal ? "olive" : null };
   const canaries = MemorySubsystemProbeChannel.create({
     answer: () => new Response(JSON.stringify({ passed: true }), { status: 200 }),
   });
@@ -49,13 +62,21 @@ async function probes({ enabled }: { enabled: readonly string[] }) {
       projects: createApiFixture<ProjectApi>(),
       apiKeys: createApiFixture<ApiKeyApi>({
         findResolvedToken: async ({ token }) =>
-          token === LEGACY_KEY ? { type: "legacyProjectKey", project: PROJECT } : null,
+          token === LEGACY_KEY ? { type: "legacyProjectKey", project } : null,
       }),
       scenarios: createApiFixture<ScenarioApi>(),
       suites: createApiFixture<SuiteApi>(),
       langy: createApiFixture<LangyApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (flag) => enabled.includes(flag),
+        isEnabled: async (flag) => {
+          flagReads.push(flag);
+          return enabled.includes(flag);
+        },
+      }),
+      // As authz answers a caller that names nobody: every personal project is closed to it.
+      authorization: createApiFixture<AuthzApi>({
+        findClosedPersonalProjects: async ({ asker, projectIds }) =>
+          new Set(isPersonal && asker.type === "anonymous" ? projectIds : []),
       }),
     },
     config: { publicBaseUrl: undefined, probeModel: PLATFORM_HEALTH_DEFAULT_PROBE_MODEL },
@@ -67,9 +88,10 @@ async function probes({ enabled }: { enabled: readonly string[] }) {
 
   return {
     canaries,
+    flagReads,
     lines,
-    probe: (check: "collector" | "evaluations" | "processor") =>
-      app.probeWithProjectKey({ check, headers: { "x-auth-token": LEGACY_KEY }, signal: void 0 }),
+    probe: (check: "collector" | "evaluations" | "processor", key = LEGACY_KEY) =>
+      app.probeWithProjectKey({ check, headers: { "x-auth-token": key }, signal: void 0 }),
     scenarios: () =>
       app.probeWithProjectKey({
         check: "scenarios",
@@ -110,6 +132,7 @@ describe("a legacy project key on the project-keyed health probes", () => {
     });
 
     /** @scenario "A legacy project key on an enforced project may run only the collector health probe" */
+    /** @scenario "An enforced shared project's key is told of the scopes, not of a personal project" */
     it("refuses every other probe with the ingestion-only code, sending no canary", async () => {
       const { probe, scenarios, canaries } = await probes({ enabled: [ENFORCED] });
 
@@ -119,7 +142,10 @@ describe("a legacy project key on the project-keyed health probes", () => {
         await scenarios(),
       ]) {
         expect(response.status).toBe(403);
-        expect(await response.json()).toMatchObject({ code: "legacy_project_key_ingestion_only" });
+        expect(await response.json()).toEqual({
+          code: "legacy_project_key_ingestion_only",
+          message: SHARED_REFUSAL,
+        });
       }
       expect(canaries.requests()).toEqual([]);
     });
@@ -134,6 +160,52 @@ describe("a legacy project key on the project-keyed health probes", () => {
 
       expect(response.status).toBe(200);
       expect(canaries.requests()).toHaveLength(1);
+    });
+  });
+
+  describe("when its project is a personal one", () => {
+    const EVERY_ACCESS = { enabled: [FULL_ACCESS], isPersonal: true };
+
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
+    it("runs the collector probe", async () => {
+      const { probe, canaries } = await probes(EVERY_ACCESS);
+
+      const response = await probe("collector");
+
+      expect(response.status).toBe(200);
+      expect(canaries.requests().length).toBeGreaterThan(0);
+    });
+
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
+    /** @scenario "Every door tells a personal project's own key what it still does and what to use" */
+    it("refuses every other probe before a flag is read, and starts nothing", async () => {
+      const { probe, scenarios, canaries, flagReads } = await probes(EVERY_ACCESS);
+
+      for (const response of [
+        await probe("evaluations"),
+        await probe("processor"),
+        await scenarios(),
+      ]) {
+        expect(response.status).toBe(403);
+        expect(await response.json()).toEqual({
+          code: "legacy_project_key_ingestion_only",
+          message: PERSONAL_REFUSAL,
+        });
+      }
+      expect(canaries.requests()).toEqual([]);
+      expect(flagReads).toEqual([]);
+    });
+
+    /** @scenario "Only the personal project's own key hears that the project is personal" */
+    it("tells an unknown key nothing of the project", async () => {
+      const { probe } = await probes(EVERY_ACCESS);
+
+      const response = await probe("evaluations", "no-such-key");
+
+      expect(response.status).toBe(401);
+      expect(await response.text()).not.toMatch(/personal project|project-1/);
     });
   });
 });

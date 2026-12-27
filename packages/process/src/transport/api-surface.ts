@@ -535,6 +535,8 @@ function trpcLanes(trpc: TrpcHost, { plainHttp }: { plainHttp: boolean }): Hono 
       router: trpc.router,
       createContext,
       allowBatching: false,
+      // A query whose input is too long for a URL is sent as a POST; a mutation never runs on GET.
+      allowMethodOverride: true,
       responseMeta: ({ errors }) => ({ headers: trpc.retryAfterHeaders({ errors }) }),
       onError: ({ error }) => {
         failure = error;

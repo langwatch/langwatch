@@ -57,6 +57,8 @@ describe("the automation tRPC namespace", () => {
         "getTriggers",
         "getWebhookDeliveries",
         "listSlackChannels",
+        "previewMatchedEmail",
+        "previewQueryMatches",
         "previewTriggerEmail",
         "saveFollowUpActions",
         "testFireTemplate",
@@ -66,6 +68,7 @@ describe("the automation tRPC namespace", () => {
       ]);
     });
 
+    /** @scenario "No trace text stands in the address of an email preview" */
     it("reads with a query and changes with a mutation", () => {
       const { router } = mount();
       const kinds = Object.fromEntries(
@@ -94,6 +97,8 @@ describe("the automation tRPC namespace", () => {
         getTriggers: "query",
         getWebhookDeliveries: "query",
         listSlackChannels: "mutation",
+        previewMatchedEmail: "mutation",
+        previewQueryMatches: "query",
         previewTriggerEmail: "query",
         saveFollowUpActions: "mutation",
         testFireTemplate: "mutation",

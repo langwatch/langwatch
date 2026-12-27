@@ -94,7 +94,7 @@ beforeEach(() => {
           currentTurnId: null,
           lastModel: null,
         }),
-        recordUserMessage: async () => ({ messageId: "message_1" }),
+        recordSystemNotice: async () => ({ messageId: "message_1" }),
       },
       events: {
         connectLocalWorkspace: async () => undefined,

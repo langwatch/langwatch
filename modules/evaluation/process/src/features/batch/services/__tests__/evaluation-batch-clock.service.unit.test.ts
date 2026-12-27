@@ -3,6 +3,7 @@ import type { MonitorApi, MonitorBatchSchedule } from "@langwatch/monitor-contra
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import { MemoryEvaluationBackfillRepository } from "../../../../repositories/memory/memory.evaluation-backfill.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "../../../../repositories/memory/memory.evaluation-batch-window.repository.ts";
 import { BATCH_STALE_REASON } from "../../../../rules/evaluation-batch.rules.ts";
 import { EvaluationBatchClockService } from "../evaluation-batch-clock.service.ts";
@@ -44,6 +45,8 @@ async function clockOver(input: { schedules: MonitorBatchSchedule[]; flagOn: Set
       },
     },
     stuckRuns: { sweep: async () => 0 },
+    backfills: MemoryEvaluationBackfillRepository.create(),
+    backfillRunner: { run: async () => undefined },
   });
   return { clock, flagReads, windows, settled };
 }
@@ -67,7 +70,7 @@ describe("the batch clock", () => {
   });
 
   /** @scenario "The clock records a window stuck for over an hour even when no new window is due" */
-  it("records a window claimed over an hour ago as failed, and sends no run for it", async () => {
+  it("records a window claimed over an hour ago as crashed, and sends no run for it", async () => {
     const { clock, windows } = await clockOver({
       schedules: [scheduleOf("monitor-ran", "project-ran")],
       flagOn: new Set(["project-ran"]),
@@ -81,7 +84,7 @@ describe("the batch clock", () => {
     ).toEqual([
       expect.objectContaining({
         periodEndMs: LATEST_END,
-        status: "failed",
+        status: "crashed",
         error: BATCH_STALE_REASON,
       }),
     ]);

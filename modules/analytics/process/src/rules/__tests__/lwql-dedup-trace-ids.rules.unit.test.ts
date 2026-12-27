@@ -213,6 +213,11 @@ describe("given a pass statement over a twin-able view", () => {
       `SELECT TraceId FROM (SELECT * FROM traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (SELECT TraceId FROM (SELECT * FROM spans WHERE ${WINDOW}) AS spans WHERE SpanName = 'refund')`,
       `SELECT TraceId FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (SELECT TraceId FROM (SELECT * FROM spans WHERE ${WINDOW}) AS spans WHERE TraceId IN (${IDS}) AND (SpanName = 'refund'))`,
     ],
+    [
+      "a trace subquery over the same view, inside its own window",
+      `SELECT TraceId FROM (SELECT * FROM traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (SELECT TraceId FROM (SELECT * FROM traces WHERE ${WINDOW}) AS traces WHERE SpanCount > 3)`,
+      `SELECT TraceId FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (SELECT TraceId FROM (SELECT * FROM ${TWIN} AS traces WHERE ${WINDOW}) AS traces WHERE TraceId IN (${IDS}) AND (SpanCount > 3))`,
+    ],
   ];
 
   describe("when a time window is around its view", () => {

@@ -21,11 +21,10 @@ cp ../../modules/trace/contract/src/trace-format.schemas.ts src/internal/generat
 # whose output no consumer reads is a build step that can only break. Restore
 # from those two files if the CLI ever needs them.
 
-# Evaluator catalog + settings schemas are Zod-first (generated from langevals);
-# copy verbatim — no ts-to-zod step.
-cp ../../services/langevals/ts-integration/evaluators.generated.ts src/internal/generated/types/evaluators.generated.ts
+# Evaluator catalog + settings schemas are Zod-first; copy verbatim.
+cp ../../modules/evaluator/contract/src/evaluators.catalogue.ts src/internal/generated/types/evaluators.generated.ts
 
-# The platform accepts the langevals catalog PLUS its hand-written native
+# The platform accepts that catalog PLUS its hand-written native
 # evaluators (pure Zod + literals). Copy the native module verbatim so the
 # CLI's client-side evaluator-type validation accepts exactly the set the API
 # accepts — same two sources, same merge (see the platform's evaluators.ts).
@@ -152,6 +151,6 @@ node scripts/generate-skills-bundle.mjs
 # pins the mirror byte-for-byte; regenerate with this script after editing the
 # canonical package.
 mkdir -p src/internal/generated/redaction
-for f in markers.ts secrets.ts sessionReport.ts; do
+for f in jsonEscapes.ts markers.ts secrets.ts sessionReport.ts; do
   cp "../../packages/redaction/src/$f" "src/internal/generated/redaction/$f"
 done

@@ -1,5 +1,5 @@
 /**
- * The one-statement automation editor (release_online_evaluations_editor): Plain words and Query
+ * The one-statement automation editor (release_online_evaluations_editor): Simple and Query
  * over one LangWatchQL statement, a When row, the estimate, the destination, Send a test and Save.
  * Spec: modules/automation/specs/automations-page.feature
  */
@@ -15,7 +15,7 @@ import type {
   ValueAlertRule,
 } from "@langwatch/automation-contract";
 import { Drawer } from "@langwatch/design-system/drawer";
-import { Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
+import { Code, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
 import { useState } from "react";
 
@@ -26,7 +26,11 @@ import {
 } from "../../behavior/automation-session.ts";
 import { useAutomation, useMonitorNames } from "../../behavior/use-automation-reads.ts";
 import { useFollowUpDestinations } from "../../behavior/use-follow-up-actions.ts";
-import { AutomationDrawer } from "../../features/authoring/ui/sections/automation-drawer.tsx";
+import {
+  AutomationDrawer,
+  type UiAutomationDrawerProps,
+} from "../../features/authoring/ui/sections/automation-drawer.tsx";
+import { NextFiringSection } from "../../features/authoring/ui/sections/next-firing-section.tsx";
 import { ViewAutomationDrawer } from "../../features/authoring/ui/sections/view-automation-drawer.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
@@ -44,16 +48,18 @@ import {
   effectiveDelivery,
   opensInStatementEditor,
   shouldProposeValueShape,
+  VALUE_QUERY_EXAMPLE,
 } from "../../model/statement-trigger-draft.ts";
 import { describeTriggerCondition } from "../../model/trigger-condition-words.ts";
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
 import { InlinePicker } from "../blocks/follow-up-controls.tsx";
 import { ValueRuleFields } from "../blocks/value-rule-fields.tsx";
+import { StatementMatchPreview } from "./statement-match-preview.tsx";
 
 type Parsed = { plan: TriggerMatchPlan } | undefined;
 
 const TABS = [
-  { value: "words", label: "Plain words" },
+  { value: "words", label: "Simple" },
   { value: "query", label: "Query" },
 ] as const;
 
@@ -145,13 +151,7 @@ function StatementWords({
   statement: string;
   evaluationName: string | undefined;
 }) {
-  if (!plan) {
-    return (
-      <Text textStyle="sm" color="fg.muted">
-        Write a query on traces or evaluations in Query.
-      </Text>
-    );
-  }
+  if (!plan) return null;
   const subject = subjectWords({ plan, evaluationName });
   const condition = describeTriggerCondition({
     query: statement,
@@ -166,6 +166,42 @@ function StatementWords({
       Watches {subject}, and fires on {condition}.
     </Text>
   );
+}
+
+/** About how many traces match a day and, of many, a query to alert on a rate with. */
+function MatchEstimate({
+  plan,
+  matchesPerDay,
+  isSaved,
+}: {
+  plan: TriggerMatchPlan | undefined;
+  matchesPerDay: number | undefined;
+  /** A saved automation keeps its kind, so an alert on a rate is a separate one. */
+  isSaved: boolean;
+}) {
+  if (matchesPerDay === undefined) return null;
+  return (
+    <VStack align="stretch" gap={1} data-testid="statement-estimate">
+      <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
+      {shouldProposeValueShape({ plan, matchesPerDay }) && (
+        <VStack align="stretch" gap={1} data-testid="statement-value-advice">
+          <Text textStyle="xs" color="fg.muted">
+            {isSaved
+              ? "To alert on a rate, create a separate automation with a query such as:"
+              : "To alert on a rate instead, use a query such as:"}
+          </Text>
+          <Code size="sm" variant="surface" whiteSpace="pre-wrap" wordBreak="break-word">
+            {VALUE_QUERY_EXAMPLE}
+          </Code>
+        </VStack>
+      )}
+    </VStack>
+  );
+}
+
+/** Without a query the Simple tab is empty, so a new automation opens where it is written. */
+function firstTabOf(trigger: StoredStatementTrigger | undefined): string {
+  return trigger?.query ? "words" : "query";
 }
 
 function StatementEditorBody({
@@ -194,6 +230,7 @@ function StatementEditorBody({
   const [cadence, setCadence] = useState<NotificationCadence>(
     (trigger?.notificationCadence as NotificationCadence | undefined) ?? DEFAULT_FOLLOW_UP_CADENCE,
   );
+  const [tab, setTab] = useState(firstTabOf(trigger));
   const [hasAttempted, setHasAttempted] = useState(false);
   const useDescribe = (query: string) => useDescribeStatement({ projectId, monitorId, query });
   const parse = useLwqlStatementParse<Parsed>({
@@ -253,6 +290,7 @@ function StatementEditorBody({
       projectId,
       name,
       automationId: trigger?.id,
+      rule: isValue ? rule : undefined,
     });
     if (!input) return;
     testFire.mutate(input, {
@@ -265,7 +303,7 @@ function StatementEditorBody({
     <Drawer
       title={trigger ? "Edit automation" : "New automation"}
       onClose={onClose}
-      size="lg"
+      size="xl"
       busy={upsert.isPending}
       footer={{
         primaryAction: { type: "submit", label: "Save", loading: upsert.isPending },
@@ -278,6 +316,9 @@ function StatementEditorBody({
       onSubmit={onSave}
     >
       <VStack align="stretch" gap={4}>
+        {trigger && !trigger.active && (
+          <NextFiringSection automationId={trigger.id} projectId={projectId} />
+        )}
         <Field.Root invalid={hasAttempted && name.trim() === ""}>
           <Field.Label>Name</Field.Label>
           <Input aria-label="Name" value={name} onChange={(event) => setName(event.target.value)} />
@@ -285,6 +326,8 @@ function StatementEditorBody({
         </Field.Root>
         <StatementEditorTabs
           tabs={TABS}
+          tab={tab}
+          onTabChange={setTab}
           panes={{
             words: (
               <VStack align="stretch" gap={3}>
@@ -315,17 +358,7 @@ function StatementEditorBody({
             Fix the query to save.
           </Text>
         )}
-        {matchesPerDay !== undefined && (
-          <VStack align="stretch" gap={1} data-testid="statement-estimate">
-            <Text textStyle="sm">Matches about {aboutWords(matchesPerDay)} a day.</Text>
-            {shouldProposeValueShape({ plan, matchesPerDay }) && (
-              <Text textStyle="xs" color="fg.muted" data-testid="statement-value-advice">
-                That is one message per match. A value alert fires once when a count or rate crosses
-                a line: select it AS value, with a count() AS n.
-              </Text>
-            )}
-          </VStack>
-        )}
+        <MatchEstimate plan={plan} matchesPerDay={matchesPerDay} isSaved={trigger !== undefined} />
         <VStack align="stretch" gap={2}>
           <InlinePicker
             label="Action"
@@ -363,7 +396,50 @@ function StatementEditorBody({
             </Text>
           )}
         </VStack>
+        <StatementMatchPreview
+          projectId={projectId}
+          statement={parse.statement}
+          plan={plan}
+          isConfirmed={parse.isConfirmed}
+          name={name}
+          delivery={delivery}
+          templates={trigger?.templates}
+          message={trigger?.message ?? null}
+          cadence={cadence}
+          rule={rule}
+        />
       </VStack>
+    </Drawer>
+  );
+}
+
+/** What stands in the editor's place while its automation is read, or when it cannot be opened. */
+function UnopenedAutomationDrawer({
+  stored,
+  onClose,
+}: {
+  stored: ReturnType<typeof useAutomation>;
+  onClose: () => void;
+}) {
+  // A read that answers null is done: the automation was deleted, or never was in this project.
+  const isGone = stored.data === null;
+  const problem = isGone
+    ? {
+        title: "This automation no longer exists.",
+        description:
+          "It may have been deleted. The Automations page lists the ones this project has.",
+      }
+    : { title: "Couldn't load this automation.", onRetry: () => void stored.refetch() };
+  const isSettled = isGone || stored.isError;
+  return (
+    <Drawer
+      title="Edit automation"
+      onClose={onClose}
+      size="lg"
+      loading={!isSettled}
+      error={isSettled ? problem : undefined}
+    >
+      {null}
     </Drawer>
   );
 }
@@ -390,24 +466,7 @@ export function AutomationStatementDrawer({
     );
   }
   if (automationId && !stored.data) {
-    return (
-      <Drawer
-        title="Edit automation"
-        onClose={onClose}
-        size="lg"
-        loading={!stored.isError}
-        error={
-          stored.isError
-            ? {
-                title: "Couldn't load this automation.",
-                onRetry: () => void stored.refetch(),
-              }
-            : undefined
-        }
-      >
-        {null}
-      </Drawer>
-    );
+    return <UnopenedAutomationDrawer stored={stored} onClose={onClose} />;
   }
   return (
     <StatementEditorBody
@@ -440,4 +499,34 @@ export function RegisteredAutomationStatementDrawer({
     );
   }
   return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
+}
+
+/** The editor as the registry opens it by address, such as from an email: a query opens as one. */
+export function RegisteredAutomationEditorDrawer({ onClose, ...props }: UiAutomationDrawerProps) {
+  const close = useCloseAddressedDrawer();
+  const { project } = useOrganizationTeamProject();
+  const isEnabled = useAutomationHost().isQueryEditorEnabled();
+  const { automationId } = props;
+  const stored = useAutomation({ projectId: project?.id ?? "", triggerId: automationId });
+  // Which editor it is hangs on both reads: until then nothing to type into, and so to lose.
+  const isUndecided =
+    isEnabled === undefined ||
+    (isEnabled && automationId && stored.data === undefined && !stored.isError);
+  if (isUndecided) {
+    return (
+      <Drawer
+        title={automationId ? "Edit automation" : "Automation"}
+        onClose={onClose ?? close}
+        size="lg"
+        loading
+      >
+        {null}
+      </Drawer>
+    );
+  }
+  const isStatement = stored.data === null || (stored.data && opensInStatementEditor(stored.data));
+  if (isEnabled && automationId && isStatement) {
+    return <AutomationStatementDrawer automationId={automationId} onClose={onClose ?? close} />;
+  }
+  return <AutomationDrawer {...props} onClose={onClose ?? close} />;
 }

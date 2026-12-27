@@ -9,6 +9,7 @@ import {
   INSIGHT_COMMAND_TYPES,
   INSIGHT_EVENT_TYPES,
   INSIGHT_EVENT_VERSIONS,
+  insightActedEventDataSchema,
   insightFiledEventDataSchema,
   insightPostponedEventDataSchema,
   insightReaderEventDataSchema,
@@ -94,4 +95,18 @@ export const PostponeInsightCommand = defineCommand({
   groupKey: byProject,
   idempotencyKey: (data) =>
     `${data.tenantId}:insight:${data.insightId}:postponed:${data.userId}:${data.occurredAt}`,
+});
+
+/** Keyed by the click, as Langy's receipt of the post is, so a retried click records once. */
+export const ActOnInsightCommand = defineCommand({
+  commandType: INSIGHT_COMMAND_TYPES.ACT,
+  eventType: INSIGHT_EVENT_TYPES.ACTED,
+  eventVersion: INSIGHT_EVENT_VERSIONS.ACTED,
+  aggregateType: INSIGHT_AGGREGATE_TYPE,
+  schema: insightActedEventDataSchema,
+  aggregateId: (data) => data.insightId,
+  groupKey: byProject,
+  idempotencyKey: (data) =>
+    `${data.tenantId}:insight:${data.insightId}:acted:${data.actionId ?? "comment"}:${data.clickId}`,
+  spanAttributes: (data) => ({ "payload.kind": data.kind }),
 });

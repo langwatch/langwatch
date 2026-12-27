@@ -85,6 +85,8 @@ const executeEvaluationCommandDataSchemaDefinition = z.object({
         .optional(),
     })
     .optional(),
+  // Sent by a backfill over stored traces (ADR-277): its row, and the monitor it was read at
+  backfill: z.object({ id: z.string().min(1), monitorRevision: z.number().int() }).optional(),
   // The result this run reads, when its monitor runs after another evaluation's (ADR-254)
   dependency: z
     .object({
@@ -187,6 +189,8 @@ const reportEvaluationCommandDataSchemaDefinition = z.object({
   origin: evaluationOriginSchema.nullish(),
   /** The conversation the evaluated trace belongs to; an older worker drops it. */
   conversationId: z.string().min(1).nullish(),
+  /** An error's cause or a skip's code, when the sender knows it; an older worker drops it. */
+  reason: z.string().nullish(),
   occurredAt: z.number(),
 });
 export interface ReportEvaluationCommandDataSchema extends Named<
@@ -196,3 +200,25 @@ export const reportEvaluationCommandDataSchema: ReportEvaluationCommandDataSchem
   reportEvaluationCommandDataSchemaDefinition;
 
 export type ReportEvaluationCommandData = z.infer<typeof reportEvaluationCommandDataSchema>;
+
+/**
+ * The reports of one request or span, which share one time. A report of an evaluation reported
+ * before it is timed a millisecond later, so the order they were sent in still shows when an
+ * earlier one is retried and accepted last (evaluation-run.feature).
+ */
+export function timedInReportOrder<Report extends { evaluationId: string; occurredAt: number }>({
+  reports,
+}: {
+  reports: readonly Report[];
+}): Report[] {
+  const lastReportedAt = new Map<string, number>();
+
+  return reports.map((report) => {
+    const previous = lastReportedAt.get(report.evaluationId);
+    const occurredAt =
+      previous === undefined ? report.occurredAt : Math.max(report.occurredAt, previous + 1);
+    lastReportedAt.set(report.evaluationId, occurredAt);
+
+    return { ...report, occurredAt };
+  });
+}

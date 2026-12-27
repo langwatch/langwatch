@@ -13,6 +13,7 @@ import type { OrganizationSeatPeakRepository } from "./organization-seat-peak.re
 import type { OrganizationSeatRepository } from "./organization-seat.repository.ts";
 import type { OrganizationUserDirectoryRepository } from "./organization-user-directory.repository.ts";
 import type { OrganizationRepository } from "./organization.repository.ts";
+import type { OverseerAccessRequestRepository } from "./overseer-access-request.repository.ts";
 import type { PendingSeatRoleChangeRepository } from "./pending-seat-role-change.repository.ts";
 import type { PlusAddressDecisionClaimRepository } from "./plus-address-decision-claim.repository.ts";
 import type { PlusAddressDomainRepository } from "./plus-address-domain.repository.ts";
@@ -76,6 +77,8 @@ export interface OrganizationRepositories {
   readonly seatHolds: SeatHoldRepository;
   /** Seat requests, one row per organization and address. */
   readonly seatRequests: SeatRequestRepository;
+  /** Each organization's request for overseer access (overseer-access-request.feature). */
+  readonly overseerAccessRequests: OverseerAccessRequestRepository;
   /** The mail outbox for seat requests and refused sign-ins. */
   readonly accessNotices: OrganizationAccessNoticeRepository;
 }

@@ -11,7 +11,7 @@ import {
   INSTANT_EVAL_PRICING,
   instantEvalQuestionTokens,
 } from "@langwatch/instant-eval-judge-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   InstantEvalEstimateService,
@@ -292,6 +292,28 @@ describe("given a routed run's estimate", () => {
     });
 
     expect(two.routedCeilingNanoUsd).toBeGreaterThan(one.routedCeilingNanoUsd ?? 0);
+  });
+
+  /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
+  it("takes the deployed prices' own rates, asks about every call and says when it is the only price", async () => {
+    const routedSearchCall = vi.fn<InstantEvalRoutingRead["routedSearchCall"]>(async () => ({
+      outcome: "routed",
+      ceilingNanoUsd: HEADROOM_NANO_USD,
+      isOnlyAnswer: true,
+      runCeiling: { usdPerMillionTokens: 0.2, usdPerMillionQuestions: 130 },
+    }));
+
+    const result = await estimate({ routing: { routedSearchCall } });
+
+    const perToken = result.totalTokens * 0.2 * 1_000;
+    const perQuestion = 200 * 130 * 1_000;
+    expect(result.routedCeilingNanoUsd).toBe(
+      Math.round(perToken + perQuestion) + HEADROOM_NANO_USD,
+    );
+    expect(result.isOnlyRouted).toBe(true);
+    expect(routedSearchCall).toHaveBeenCalledWith(
+      expect.objectContaining({ coverage: "every_call" }),
+    );
   });
 
   /** @scenario "A run that is not routed is created exactly as before" */

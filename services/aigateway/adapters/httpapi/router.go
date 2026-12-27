@@ -27,6 +27,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaytracer"
@@ -182,6 +183,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
 			v1.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			v1.Use(DispatchMetaMiddleware())
+			v1.Use(IdempotencyKeyMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			v1.Post("/chat/completions", chatHandler(deps))
@@ -309,12 +311,6 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
-		if app.ForwardsLangWatchModel(bundle, model) {
-			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -427,12 +423,6 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
 			return
 		}
-		if app.ForwardsLangWatchModel(bundle, model) {
-			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -502,10 +492,6 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
 		model := app.PeekModel(body)
 		if app.ForwardsLangWatchModel(bundle, model) {
-			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
 			answerRelayedJSON(deps, deps.App.HandleForwardedDecisions, call)
 			return
 		}
@@ -542,8 +528,8 @@ func geminiDecisionsHandler(deps RouterDeps) http.HandlerFunc {
 
 // systemOneRouteHandler serves POST /v1/systemone for both of its callers. A
 // LangWatch key, or a body naming a langwatch/* model, goes to LangWatch's own
-// hosted models; any other call is relayed to the key's TypeSafe provider (TypeSafe
-// Jev's System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
+// hosted models; any other call is relayed to the key's TypeSafe or Azure provider
+// (the System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
 func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 	deps.HeartbeatInterval = -1
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -562,10 +548,6 @@ func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
 		model := app.PeekModel(body)
 		if app.ForwardsLangWatchModel(bundle, model) {
-			if err := app.RefuseLangWatchModelsIdempotencyKey(r.Context(), idempotencyKey(r)); err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
 			answerRelayedJSON(deps, deps.App.HandleForwardedSystemOne, call)
 			return
 		}
@@ -2290,7 +2272,8 @@ func writeError(logger *zap.Logger, w http.ResponseWriter, ctx context.Context, 
 	}
 	var e herr.E
 	if errors.As(err, &e) {
-		herr.WriteHTTP(w, domain.Remediate(withFault(e)))
+		answer := domain.Remediate(withFault(e))
+		herr.WriteHTTPRecorded(w, answer, logsafe.Handled(answer))
 		return
 	}
 	herr.WriteHTTP(w, domain.Remediate(withFault(herr.New(ctx, domain.ErrInternal, nil))))

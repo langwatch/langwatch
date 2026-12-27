@@ -5,7 +5,7 @@ import { organizationTeamMemberInputSchema } from "./team.ts";
 
 /**
  * The transport inputs the team surface publishes; two of these reads also
- * carry `organizationApiScopeSchema` from `organization.api.ts`.
+ * carry `organizationApiScopeSchema` from `organization.trpc-schemas.ts`.
  */
 
 /** A team addressed by its slug within an organization. */

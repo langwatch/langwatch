@@ -1,4 +1,10 @@
 import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import { CONTRACT_BUDGET_EXTERNAL_ID } from "@langwatch/enterprise-connect-contract";
+import {
+  type GatewayBudgetResource,
+  PROJECT_COST_RULE_RATE_VERSION,
+  rateSpendNanoUsd,
+} from "@langwatch/gateway-contract";
 import { z } from "zod";
 
 import type { WriteGatewayDebitsPayload } from "../eventing/gateway-debit.intent.ts";
@@ -7,6 +13,7 @@ import type {
   ConfirmSpendCommandData,
   FailSpendCommandData,
 } from "../eventing/gateway-spend-commands.process.ts";
+import { EMPTY_SPEND_USAGE } from "./gateway-spend-projection.rules.ts";
 
 /** Who a debit is charged to, from the outcome itself or the admission remembered. */
 export type DebitAttribution = Pick<
@@ -104,4 +111,24 @@ export function debitOfOutcome({
     duration_ms: data.duration_ms,
     occurred_at: data.occurred_at,
   };
+}
+
+/**
+ * What one budget is debited. A Connect contract is charged the list price, so a customer's own
+ * cost rule never moves what LangWatch enforces or reports against a contract (10986).
+ */
+export function debitedNanoUsdFor({
+  payload,
+  budget,
+}: {
+  payload: WriteGatewayDebitsPayload;
+  budget: Pick<GatewayBudgetResource, "externalId">;
+}): number {
+  const isContract = budget.externalId === CONTRACT_BUDGET_EXTERNAL_ID;
+  if (!isContract || payload.rate_version !== PROJECT_COST_RULE_RATE_VERSION) {
+    return payload.cost_nano_usd;
+  }
+  // The rating the row would have had without the project's price: provider usage, base rates.
+  const usage = payload.usage ?? EMPTY_SPEND_USAGE;
+  return rateSpendNanoUsd({ model: payload.model, usage, promptTokensForTier: 0 }).costNanoUsd;
 }

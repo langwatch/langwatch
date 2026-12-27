@@ -4,9 +4,6 @@
  * @vitest-environment node
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
-import { createHash, randomBytes } from "node:crypto";
-
-import { API_KEY_PREFIX } from "@langwatch/api-key-contract";
 import { AUTHZ_ENGINE_MIGRATION_NAME } from "@langwatch/authz-contract";
 import { generate } from "@langwatch/ksuid";
 import { OrganizationApi } from "@langwatch/organization-contract";
@@ -19,6 +16,7 @@ import {
   openLivePrisma,
   removeSignedUpRows,
   seedProject,
+  seedRestrictedProjectKey,
   type LiveApi,
 } from "./api-live.fixture.ts";
 
@@ -90,46 +88,15 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
   }
 
   /** The member's own key, holding only analytics:view on the project, as the mint writes it. */
-  async function seedPersonalKey({ userId }: { userId: string }): Promise<string> {
-    const lookupId = randomBytes(8).toString("hex");
-    const secret = randomBytes(24).toString("hex");
-    const apiKey = await prisma.apiKey.create({
-      data: {
-        name: `insights reader ${ns}`,
-        lookupId,
-        hashedSecret: createHash("sha256").update(secret).digest("hex"),
-        permissionMode: "restricted",
-        userId,
-        createdByUserId: userId,
-        organizationId,
-      },
+  function seedPersonalKey({ userId }: { userId: string }): Promise<string> {
+    return seedRestrictedProjectKey({
+      prisma,
+      organizationId,
+      projectId,
+      userId,
+      permissions: ["analytics:view"],
+      name: `insights reader ${ns}`,
     });
-    const roleId = `apikey:${apiKey.id}`;
-    await prisma.role.create({
-      data: {
-        id: roleId,
-        organizationId,
-        name: roleId,
-        permissions: ["analytics:view"],
-        kind: "system_api_key",
-        occurredAt: new Date(),
-      },
-    });
-    await prisma.grant.create({
-      data: {
-        id: `grant-${apiKey.id}`,
-        organizationId,
-        principalType: "API_KEY",
-        principalId: apiKey.id,
-        roleKey: `custom:${roleId}`,
-        source: "grants-service",
-        scopeType: "PROJECT",
-        scopeId: projectId,
-        occurredAt: new Date(),
-      },
-    });
-
-    return `${API_KEY_PREFIX}${lookupId}_${secret}`;
   }
 
   async function read({ path, key }: { path: string; key: string }) {
@@ -186,7 +153,8 @@ describe.skipIf(!stores)("given a member's personal API key with analytics:view"
       organizationIds: organizationId ? [organizationId] : [],
     });
     await connection?.close();
-  });
+    // 30 s, because closing the api and its worker takes 7 to 10 s by itself.
+  }, 30_000);
 
   describe("when an administrator removes the member from the organisation", () => {
     /** @scenario "A key whose owner left the organisation reads no insights" */

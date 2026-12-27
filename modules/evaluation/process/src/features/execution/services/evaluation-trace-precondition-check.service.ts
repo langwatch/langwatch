@@ -35,8 +35,17 @@ export class EvaluationTracePreconditionCheckService {
     private readonly preconditions: EvaluationPreconditionService,
   ) {}
 
-  /** The trace's spans, as every check here reads them. */
-  spansOf(data: ExecuteEvaluationCommandData): Promise<EvaluationTraceSpan[]> {
+  /** The trace's spans, as every check here reads them; none are read when no check needs them. */
+  async spansFor({
+    data,
+    evaluatorType,
+    preconditions,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    evaluatorType: string;
+    preconditions: unknown;
+  }): Promise<EvaluationTraceSpan[]> {
+    if (!this.preconditions.needSpans({ evaluatorType, preconditions })) return [];
     return this.traces.getEvaluationSpans({
       tenantId: data.tenantId,
       traceId: data.traceId,

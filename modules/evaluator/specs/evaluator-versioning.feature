@@ -153,6 +153,108 @@ Feature: Evaluator versions and deploy labels
     When a user runs "langwatch evaluator undeploy <idOrSlug> production"
     Then the label is removed
 
+  # --- Restore ---
+
+  @integration
+  Scenario: Restoring a version replaces the whole evaluator
+    Given a decision model judge whose version 1 has failing answers and an extra question
+    And version 2 has another name, another prompt, a new setting and neither of them
+    When a client calls POST /api/v1/evaluators/:evaluatorId/versions/1/restore
+    Then version 3 has the name, settings, failing answers and extra question of version 1
+    And the setting version 2 added is gone
+    And the response says "saved": true and "restoredVersion": 1
+
+  @integration
+  Scenario: Restoring a workflow evaluator brings back its workflow and pinned version
+    Given a workflow evaluator pinned to version 1 of one workflow in its version 2
+    And its version 3 runs another workflow
+    When version 2 is restored
+    Then the evaluator runs the first workflow again, pinned to version 1
+
+  @integration
+  Scenario: Restoring the version an evaluator already is saves nothing
+    Given an evaluator that already is version 1
+    When version 1 is restored
+    Then no version is added
+    And its last editor and the time of its last edit stay as they were
+    And the response says "saved": false
+
+  @integration
+  Scenario: A restore of a version the evaluator does not have is refused
+    When version 9 of an evaluator with one version is restored
+    Then it is refused with code "evaluator_version_not_found"
+
+  @unit
+  Scenario: A restore that would take another evaluator's workflow is refused
+    Given version 1 ran a workflow that another evaluator runs now
+    When version 1 is restored
+    Then it is refused with code "evaluator_workflow_already_assigned"
+    And no version is added
+    And of two evaluators restored to one workflow at the same moment, one is refused
+
+  @unit
+  Scenario: A restore of a version whose workflow is archived is refused
+    Given version 1 ran one workflow and version 2 runs another
+    And the first workflow is archived
+    When version 1 is restored
+    Then it is refused with code "workflow_not_found"
+    And no version is added and the evaluator keeps running the second workflow
+    And an older version on the workflow the evaluator still runs is refused too
+
+  @unit
+  Scenario: A restore of a check that no longer runs is refused
+    Given version 1 ran an evaluator type LangWatch has retired
+    When version 1 is restored
+    Then it is refused and the evaluator keeps its latest version
+
+  @unit
+  Scenario: The CLI saves an older evaluator version again
+    Given an evaluator with three versions and "production" on version 3
+    When I run "langwatch evaluator restore" with version 1
+    Then the platform restores version 1 whole and I see it is saved as version 4
+    And I see that the label did not move
+    And a version that is not a number is refused before any request
+
+  @unit
+  Scenario: A client says when a restore saved nothing
+    Given an evaluator that already is version 1
+    When I restore version 1 from the CLI or over MCP
+    Then I read that it is already the same and nothing was saved
+
+  @unit
+  Scenario: A client stops when the server restored another version
+    Given a server that answers with another version than the one asked for
+    When I restore version 1 from the CLI or over MCP
+    Then the command fails and names both versions
+    And a server without the restore operation is named as the reason, and nothing is saved
+
+  @unit
+  Scenario: The CLI sets the extra questions of a decision model judge
+    When I run "langwatch evaluator create" or "update" with --decision-asks
+    Then the platform receives them, and --decision-asks none clears them
+
+  @unit
+  Scenario: The CLI changes the program of a code evaluator
+    When I run "langwatch evaluator update" with --code or --input
+    Then only the program or the inputs change
+
+  @unit
+  Scenario: The CLI refuses a flag of another kind of evaluator
+    When I run "langwatch evaluator update" with --code on a judge, or --settings on a code evaluator
+    Then it is refused before anything is saved, and the error names the flag that fits
+
+  @unit
+  Scenario: The CLI shows an evaluator's id and extra questions
+    When I create an evaluator and read it with "langwatch evaluator get"
+    Then the create prints its id and the command that judges live traffic with it
+    And the read prints its extra questions and reasons
+
+  @unit
+  Scenario: The CLI creates an evaluator that runs a workflow
+    When I run "langwatch evaluator create" with --workflow-id
+    Then it is created around that workflow
+    And flags of another kind of evaluator are refused
+
   @unit
   Scenario: A monitor pinned to a label runs that evaluator version
     Given a monitor on an evaluator, pinned to the label "production"
@@ -186,6 +288,12 @@ Feature: Evaluator versions and deploy labels
     Given several gateway guardrail monitors on the same evaluator
     When the gateway lists the enabled guardrail monitors
     Then the evaluator is read once for all of them
+
+  @unit
+  Scenario: The variables of an evaluator are those of the version at the label
+    Given a code evaluator whose "production" version reads "question" and whose latest also reads "answer"
+    When the evaluator at "production" is read with its variables
+    Then only "question" is listed
 
   @unit
   Scenario: An archived evaluator runs no version

@@ -36,15 +36,23 @@ For example, the first run on the [overview](/features/instant-evals/overview) j
 
 LangWatch can turn on routed search for your organization; it is off until then. With it on, a judged LangWatchQL query is answered by the LangWatch Judge, which may check a question more than once. Its price is what those checks cost LangWatch, plus 30%, rather than the rate above. Runs keep the rate above unless routed Instant is on (below).
 
-Each routed query is held at 0.78 USD before it starts, the most it can be charged: its 0.60 USD cost ceiling plus 30%, by default. No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs 0.78 USD of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
+Each routed query is held, before it starts, at the most it can be charged: its cost ceiling plus 30%. The ceiling follows the query's rows and questions, so a few short rows hold a few cents. Most larger queries hold 0.78 USD, and one whose rows need more holds more.
+
+No check is sent once what the query has spent leaves the ceiling no room for it. That text keeps the answer it already has, or is skipped as `query_cost_ceiling`. Without a paid plan, a routed query needs that much of the free budget left to start, and is refused with `instant_eval_free_budget_exhausted` otherwise.
 
 ### Routed Instant
 
-LangWatch can also turn on routed Instant for your organization; it is off until then. With it on, a run, a judged query, a yes or no LLM judge on LangWatch Instant (preview) and a yes or no call to the [Decisions](/ai-gateway/api/decisions) or System One endpoint are answered by the LangWatch Judge, which may check a question more than once. Their price is what those checks cost LangWatch, plus 30%.
+LangWatch can also turn on routed Instant for your organization; it is off until then. With it on, a run, a judged query, a yes or no LLM judge or guardrail on LangWatch Instant (preview) and a yes or no call to the [Decisions](/ai-gateway/api/decisions) or System One endpoint are answered by the LangWatch Judge, which may check a question more than once. Their price is what those checks cost LangWatch, plus 30%.
 
-Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category, a mix of kinds or a guardrail check keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
+Routed Instant only takes calls whose questions are all yes or no, at most 20 of them. A score, a category or a mix of kinds keeps the single call and the rate above, except that routed search, where it is on, also takes a judged query that mixes kinds. A call on your own decision model is never routed, and [your provider bills you for it](/features/instant-evals/own-model).
 
 A routed run is held at a cost ceiling that is set when it is created, from the same sample of rows the estimate reads: about 0.15 USD per million tokens the judge reads, counting the text once for each question, plus room for one row. The estimate shows the ceiling plus 30% as **Cost, at most**, the free budget holds that amount, and the run is never charged more than its ceiling plus 30%. Most runs cost less.
+
+The cost estimate in the online evaluation editor is an expected price, not a maximum. A check on LangWatch Instant (preview) that is routed is shown at the current price of the models that answer it, plus 30%.
+
+A decision model answers all the questions of a check in one request, so it reads the text once. A language model reads it once for each question, and each answer adds its own price. When a check first rates how hard each question is, that difficulty rating also reads the text once per question. Yes or no, score and category questions are all priced this way when they are routed.
+
+A check that needs a second model can cost more than the estimate shows, and the note under the estimate says how it was priced.
 
 The ceiling is taken again when the run is created, so new traces in between can raise it. The app and the CLI send the maximum they showed you with the run, which is then held to it. Through the API, send it yourself as `confirmedMaxPriceUsd`. Rows past the maximum are skipped, and a run that can no longer be held to one is refused, so you can estimate it again.
 
@@ -79,13 +87,17 @@ Without a paid plan, your organization can spend 1 USD on Instant Evals in total
 
 An online evaluation that judges with LangWatch Instant is refused the same way on every trace. After 10 refused traces within an hour it pauses itself: the list shows **Paused: free evals used up**, and its page has an **Upgrade plan** button that opens Plan & billing. It stays off after you upgrade; open it and press **Turn back on**.
 
-A paid plan has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. A gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
+The judge of an online evaluation keeps a 1 USD limit on every plan that is not billed per use, paid tiered plans included. A free organization sees the words above. When an organization on a paid tiered plan reaches it, or its plan cannot be read at that moment, the list shows **Paused: Instant Evals limit reached** and the page says what helps: pick another model for the evaluator, or contact LangWatch. It never offers an upgrade.
+
+A plan billed per use has no free budget and no 1 USD limit; the row cap still applies. Instant Evals are not charged on its invoice yet. Runs and judged queries on a paid tiered plan have no 1 USD limit either.
+
+On every plan, a gateway budget set to block on the project, the team or the organization still applies: once it is reached, a new run or a judged query is refused with `instant_eval_gateway_budget_exceeded`, and a run under way stops there and keeps the verdicts it wrote.
 
 ## Where the spend shows up
 
-Every finished run and every judged query is one row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
+Every finished run and every judged query is a row on the same spend ledger the LangWatch AI Gateway writes, labelled Instant Evals on the [spend page](/ai-gateway/billing-events). A failed attempt that was tried again, or a model that answered after LangWatch stopped waiting for it, may add a row of its own. A [gateway budget](/ai-gateway/budgets) on a project, a team or the organization counts Instant Evals against it the same way it counts gateway traffic, so one budget caps both.
 
-If you cancel a run, you pay for the rows it judged before it stopped, and a run that judged no rows is free.
+If you cancel a run, you pay for the rows it judged before it stopped. On a routed run or query you also pay for the checks of an attempt that failed, and for a check that finishes after LangWatch stopped waiting for it. The price on the run includes these, and a late check can still raise it for a few minutes after the run ends.
 
 ## What is stored
 

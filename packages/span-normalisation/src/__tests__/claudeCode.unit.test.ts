@@ -449,6 +449,48 @@ describe("buildInputMessagesFromRequestBody tool-result turns", () => {
   });
 });
 
+describe("deriveClaudeRequestBody turns mixing typed text with tool results", () => {
+  const mixedTurn = {
+    role: "user",
+    content: [
+      { type: "text", text: "before the results" },
+      { type: "tool_result", tool_use_id: "toolu_1", content: "balance 4471" },
+      { type: "text", text: "now fix it" },
+    ],
+  };
+  const heldTurn = {
+    role: "tool",
+    content: "before the results\n\nbalance 4471\n\nnow fix it",
+    mixed: {
+      role: "user",
+      parts: [
+        { role: "user", content: "before the results" },
+        { role: "tool", content: "balance 4471" },
+        { role: "user", content: "now fix it" },
+      ],
+    },
+  };
+
+  /** @scenario "Tool results in a mixed user turn are hidden and the typed text is not" */
+  it("reads the turn as the tools' and says beside it which text is whose", () => {
+    const body = JSON.stringify({ messages: [mixedTurn] });
+
+    expect(claudeCodeRequestService.deriveClaudeRequestBody(body).messages).toEqual([heldTurn]);
+  });
+
+  /** @scenario "Tool results in a mixed user turn are hidden and the typed text is not" */
+  it("reads a truncated body's mixed turn the same way", () => {
+    const full = JSON.stringify({
+      messages: [mixedTurn, { role: "user", content: "x".repeat(200) }],
+    });
+    const { messages } = claudeCodeRequestService.deriveClaudeRequestBody(
+      full.slice(0, full.length - 120),
+    );
+
+    expect(messages?.[0]).toEqual(heldTurn);
+  });
+});
+
 describe("extractAssistantOutputFromResponseBody", () => {
   it("renders a tool_use reply as the output so a tool-deciding call is not empty", () => {
     const body = JSON.stringify({
@@ -733,6 +775,26 @@ describe("salvageTruncatedRequestBody (claude's 60KB inline cap)", () => {
     expect(system.content).toContain("working in the acme repo");
     expect(system.content).toContain("[system prompt truncated");
     expect(out.some((m) => m.content === "hi")).toBe(true);
+  });
+
+  /** @scenario "A cut through an emoji leaves no half character in the recovered text" */
+  it.each([
+    ["between the two escapes", "\\ud83d"],
+    ["inside the second escape", "\\ud83d\\ude0"],
+    ["between the raw halves", "\ud83d"],
+  ])("drops the half emoji when the cut lands %s", (_where, half) => {
+    const raw = `{"messages":[{"role":"user","content":"q"}],"system":"Kept 😀 then ${half}`;
+    const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;
+    const system = out.find((m) => m.role === "system")!;
+    expect(system.content.split("\n\n")[0]).toBe("Kept 😀 then ");
+  });
+
+  /** @scenario "A cut through an emoji leaves no half character in the recovered text" */
+  it("keeps a whole emoji the cut landed right after", () => {
+    const raw = '{"messages":[{"role":"user","content":"q"}],"system":"Kept \\ud83d\\ude00';
+    const out = claudeCodeRequestService.buildInputMessagesFromRequestBody(raw)!;
+    const system = out.find((m) => m.role === "system")!;
+    expect(system.content.split("\n\n")[0]).toBe("Kept 😀");
   });
 
   it("recovers a partial STRING system value cut mid-escape", () => {

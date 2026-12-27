@@ -3,7 +3,11 @@
  * BYTE-FAITHFUL, SPAN HALF ONLY.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import type {
+  PiiLevel,
+  PiiReadAround,
+  ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type {
@@ -14,8 +18,7 @@ import type {
 } from "@langwatch/otlp/trace-request";
 import {
   isHeldOutIdentifierAttribute,
-  redactAttributeNative,
-  redactStringNative,
+  redactStringInTurns,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
@@ -23,6 +26,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import {
   markPiiAnalysisIncomplete,
   markUnfinishedIncomplete,
+  redactKeyValuesNative,
   storeAnswered,
   maskSpanNationalIds,
   spanAttributeSetsOf,
@@ -40,8 +44,9 @@ import {
   analysisItemOf,
   budgetUsedAfter,
 } from "../rules/pii-redaction-budget.rules.ts";
-import { spanCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
+import { analysisCallsOf, spanGroupsOf } from "../rules/pii-span-calls.rules.ts";
 import { OtlpRecordPiiRedactionService } from "./otlp-record-pii-redaction.service.ts";
+import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 import {
   DEFAULT_PII_REDACTION_MAX_ATTRIBUTE_LENGTH,
   type OtlpSpanPiiRedactionServiceDependencies,
@@ -95,48 +100,23 @@ export class OtlpSpanPiiRedactionService {
     this.records = OtlpRecordPiiRedactionService.create({ deps: merged, policy: this.policy });
   }
 
-  private redactKeyValuesNative(
-    attributes: OtlpKeyValue[],
-    policy: ResolvedDataPrivacy,
-    compiled: {
-      secrets: readonly RegExp[] | undefined;
-      piiExceptions: readonly RegExp[] | undefined;
-    },
-  ): void {
-    for (const attr of attributes) {
-      const value = attr.value.stringValue;
-      if (typeof value === "string" && value.length > 0) {
-        const { text } = redactAttributeNative({
-          key: attr.key,
-          value,
-          policy,
-          compiledSecretPatterns: compiled.secrets,
-          compiledPiiExceptions: compiled.piiExceptions,
-        });
-        if (text !== value) {
-          attr.value.stringValue = text;
-        }
-      }
-    }
-  }
-
   /**
    * Native in-process pass over every string attribute, event/link attribute, status message,
    * and resource attribute of a span. Runs the secrets scrubber (when enabled) and
    * essential-PII recognizers (when the effective level is essential).
    */
-  private applyNativeSpanPass(
+  private async applyNativeSpanPass(
     span: OtlpSpan,
     resource: OtlpResource | null,
     policy: ResolvedDataPrivacy,
-  ): void {
+  ): Promise<void> {
     if (!this.policy.nativePassActive(policy)) {
       return;
     }
 
     const compiled = this.policy.compileNativePatterns(policy);
     for (const attrs of spanAttributeSetsOf(span)) {
-      this.redactKeyValuesNative(attrs, policy, compiled);
+      await redactKeyValuesNative({ attributes: attrs, policy, compiled });
     }
 
     if (
@@ -144,7 +124,7 @@ export class OtlpSpanPiiRedactionService {
       typeof span.status.message === "string" &&
       span.status.message.length > 0
     ) {
-      const { text } = redactStringNative({
+      const { text } = await redactStringInTurns({
         text: span.status.message,
         policy,
         compiledSecretPatterns: compiled.secrets,
@@ -156,7 +136,7 @@ export class OtlpSpanPiiRedactionService {
     }
 
     if (resource?.attributes) {
-      this.redactKeyValuesNative(resource.attributes, policy, compiled);
+      await redactKeyValuesNative({ attributes: resource.attributes, policy, compiled });
     }
   }
 
@@ -219,7 +199,9 @@ export class OtlpSpanPiiRedactionService {
       return;
     }
 
-    for (const { span, resource } of spans) this.applyNativeSpanPass(span, resource, native.policy);
+    for (const { span, resource } of spans) {
+      await this.applyNativeSpanPass(span, resource, native.policy);
+    }
     await this.escalateAfterNative({ spans, policy: native.policy, level: native.level, tenantId });
   }
 
@@ -246,6 +228,7 @@ export class OtlpSpanPiiRedactionService {
             entities: lambda.entities,
             exceptPatterns: lambda.exceptPatterns,
             effectivePiiLevel: level,
+            readAround: lambda.readAround,
             scope: piiModelScopeOf(policy.pii),
           },
           projectId: tenantId,
@@ -258,6 +241,11 @@ export class OtlpSpanPiiRedactionService {
           for (const { span } of spans) markPiiAnalysisIncomplete(span);
         }
       } catch (error) {
+        // Stopped on purpose: stored with the native floor, and marked so it can be found.
+        if (error instanceof PiiCheckStoppedError) {
+          markUnfinishedIncomplete({ spans, finished });
+          return;
+        }
         // Production enforces the service: rethrow so names are never stored. Elsewhere the
         // native floor stands and unfinished spans are marked, so the gap is visible.
         if (this.deps.isProduction) {
@@ -276,7 +264,7 @@ export class OtlpSpanPiiRedactionService {
   /**
    * The analysis-service batch path for spans: collects every string value of each span
    * (attributes, events, links, status message, resource), each within its own budget, and sends
-   * the spans in as few calls as fit the model's batch size (`spanCallsOf`), each span's key kept.
+   * the spans in as few calls as fit the model's batch (`analysisCallsOf`), each span's key kept.
    */
   private async lambdaRedactSpans({
     spans,
@@ -299,6 +287,7 @@ export class OtlpSpanPiiRedactionService {
       entities?: readonly string[];
       exceptPatterns?: readonly string[];
       effectivePiiLevel?: PiiLevel;
+      readAround?: PiiReadAround | undefined;
       scope?: PiiModelScope;
     };
   }): Promise<boolean> {
@@ -308,6 +297,7 @@ export class OtlpSpanPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved,
     });
     // Skipped (disabled, or no service outside production): the caller marks a strict pass.
@@ -334,7 +324,15 @@ export class OtlpSpanPiiRedactionService {
       storeAnswered({ collected, done: new Set(done.map(({ span }) => span)), cleared, finished });
     store(collected.filter(({ sent }) => sent.length === 0));
     const failures: unknown[] = [];
-    for (const call of spanCallsOf(collected.map(({ sent }) => sent))) {
+    const sent = collected.map((each) => each.sent);
+    this.policy.countAroundPatterns(
+      sent.flat().map(({ item }) => item),
+      options,
+    );
+    for (const call of analysisCallsOf({
+      spans: sent,
+      together: options.readAround?.mode === "redact",
+    })) {
       try {
         await this.clearSpanCall({ call, options, cleared });
         store(call);

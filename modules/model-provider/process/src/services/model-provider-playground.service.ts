@@ -5,6 +5,7 @@ import {
   type ModelProviderPlaygroundRequest,
   type ModelProviderPlaygroundStatus,
 } from "@langwatch/model-provider-contract";
+import { createLogger } from "@langwatch/observability";
 import { nlpInternalSecretHeaders } from "@langwatch/process/nlp-internal-secret";
 import {
   AggregateProjectIsReadOnlyError,
@@ -16,6 +17,8 @@ import { streamText, type ModelMessage } from "ai";
 import type { PrivateModelEndpointService } from "../features/private-endpoint/services/private-model-endpoint.service.ts";
 import { getProjectModelProviders } from "../rules/legacy-model-provider.rules.ts";
 import type { ModelProviderUsageMeteringService } from "./model-provider-usage-metering.service.ts";
+
+const logger = createLogger("langwatch:modelProviders:playground");
 
 type PlaygroundProvider = Readonly<{
   id: string;
@@ -103,6 +106,17 @@ export class ModelProviderPlaygroundService {
         system: input.systemPrompt?.trim() ? input.systemPrompt : undefined,
         messages: input.messages as ModelMessage[],
         maxRetries: chosen.provider.customKeys ? 1 : 3,
+        // The SDK's default prints the whole error, request included, to the console.
+        // An error event of a stream is the provider's own object: only its type is logged.
+        onError: ({ error }) =>
+          logger.warn(
+            {
+              projectId: input.projectId,
+              model: input.model,
+              error: error instanceof Error ? error : { type: typeof error },
+            },
+            "Playground stream failed",
+          ),
       });
       const response = result.toTextStreamResponse();
 

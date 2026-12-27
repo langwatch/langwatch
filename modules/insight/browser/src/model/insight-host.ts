@@ -12,6 +12,8 @@ export type InsightHostProject = {
   slug: string;
   /** The project's kind (`application`, `aggregate`, ...), when the scope has read it. */
   kind?: string;
+  /** Whether it is a member's personal project, which has no Team feed (ADR-006). */
+  isPersonal?: boolean;
 };
 
 export type InsightSuccessNotice = { title: string; description?: string };

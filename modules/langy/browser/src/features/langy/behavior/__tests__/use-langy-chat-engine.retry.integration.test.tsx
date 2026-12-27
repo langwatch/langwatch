@@ -57,8 +57,9 @@ const history: LangyMessageDto[] = [
     role: "user",
     parts: [{ type: "text", text: "Local folder connected" }],
     createdAtMs: 0,
+    author: null,
   },
-  { id: "failed-reply", role: "assistant", parts: [plan], createdAtMs: 0 },
+  { id: "failed-reply", role: "assistant", parts: [plan], createdAtMs: 0, author: null },
 ];
 
 describe("useLangyChatEngine retryTurn", () => {
@@ -102,7 +103,7 @@ describe("useLangyChatEngine retryTurn", () => {
       act(() =>
         result.current.applyHistoryToEngine([
           history[0]!,
-          { id: "empty", role: "assistant", parts: [], createdAtMs: 0 },
+          { id: "empty", role: "assistant", parts: [], createdAtMs: 0, author: null },
         ]),
       );
 

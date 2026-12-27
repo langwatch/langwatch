@@ -2085,19 +2085,22 @@ function mount(world: ReturnType<typeof deviceFlowWorld>) {
   const fetchAt = async (path: string, init?: RequestInit): Promise<Response> =>
     hono.fetch(new Request(`http://api.test${path}`, init));
 
+  const postText = (path: string, body: string, contentType = "application/json") =>
+    fetchAt(path, {
+      method: "POST",
+      headers: { "content-type": contentType, cookie: BROWSER_COOKIE },
+      body,
+    });
+
   return {
     get: (path: string) => fetchAt(path, { headers: { cookie: BROWSER_COOKIE } }),
-    post: (path: string, body: unknown) =>
-      fetchAt(path, {
-        method: "POST",
-        headers: { "content-type": "application/json", cookie: BROWSER_COOKIE },
-        body: JSON.stringify(body),
-      }),
+    post: (path: string, body: unknown) => postText(path, JSON.stringify(body)),
+    postText,
   };
 }
 
 /** A refusal the application named, as the process's own boundary reads one. */
-function refusalOf(error: unknown): { code: string; status: 400 | 403 | 500 } | null {
+function refusalOf(error: unknown): { code: string; status: 400 | 403 | 422 | 500 } | null {
   if (typeof error !== "object" || error === null) return null;
 
   const code = Reflect.get(error, "code");
@@ -2105,7 +2108,7 @@ function refusalOf(error: unknown): { code: string; status: 400 | 403 | 500 } | 
 
   if (typeof code !== "string") return null;
 
-  return { code, status: status === 400 || status === 403 ? status : 500 };
+  return { code, status: status === 400 || status === 403 || status === 422 ? status : 500 };
 }
 
 describe("given a refusal on the device flow", () => {
@@ -2127,6 +2130,75 @@ describe("given a refusal on the device flow", () => {
 
       expect(await exactly(polled)).toEqual(
         rfc(408, "expired_token", "Device code expired or unknown"),
+      );
+    });
+  });
+
+  describe("when a request carries no well-formed device code", () => {
+    /** @scenario "An exchange without a well-formed device code answers invalid_request" */
+    it.each([
+      ["malformed JSON", "{"],
+      ["an empty body", ""],
+      ["a body that is not an object", "[]"],
+      ["no device code", "{}"],
+      ["a device code that is not text", JSON.stringify({ device_code: { id: 1 } })],
+      ["a NUL character", JSON.stringify({ device_code: "code\0" })],
+      ["characters no code is minted with", JSON.stringify({ device_code: "claim:code" })],
+    ])("answers 400 invalid_request at the exchange to %s", async (_label, body) => {
+      const api = mount(deviceFlowWorld());
+
+      const polled = await api.postText("/api/auth/cli/exchange", body);
+
+      expect(await exactly(polled)).toEqual(
+        rfc(400, "invalid_request", "A valid device_code is required"),
+      );
+    });
+
+    /** @scenario "An exchange without a well-formed device code answers invalid_request" */
+    it("answers 400 to a pending login's user code sent as its device code", async () => {
+      const api = mount(deviceFlowWorld());
+      const started = await api.post("/api/auth/cli/device-code", {});
+      const { user_code } = deviceGrantSchema.parse(await started.json());
+
+      const polled = await api.post("/api/auth/cli/exchange", {
+        device_code: `usercode:${user_code}`,
+      });
+
+      expect(await exactly(polled)).toEqual(
+        rfc(400, "invalid_request", "A valid device_code is required"),
+      );
+    });
+
+    it("names client_info when that is the field it cannot read", async () => {
+      const api = mount(deviceFlowWorld());
+
+      const polled = await api.post("/api/auth/cli/exchange", {
+        device_code: "never-minted",
+        client_info: { hostname: 1 },
+      });
+
+      expect(await exactly(polled)).toEqual(
+        rfc(400, "invalid_request", "A valid client_info is required"),
+      );
+    });
+
+    /** @scenario "An approval stream without a well-formed device code is refused as invalid" */
+    it("answers 422 validation_error at the approval stream", async () => {
+      const api = mount(deviceFlowWorld());
+      const started = await api.post("/api/auth/cli/device-code", {});
+      const { user_code } = deviceGrantSchema.parse(await started.json());
+
+      const answers = await Promise.all(
+        ["", "?device_code=", "?device_code=code%00", `?device_code=usercode:${user_code}`].map(
+          async (query) => {
+            const watched = await api.get(`/api/auth/cli/device-approval${query}`);
+            return { status: watched.status, body: await watched.json() };
+          },
+        ),
+      );
+
+      expect(answers).toEqual(
+        answers.map(() => ({ status: 422, body: { error: "validation_error" } })),
       );
     });
   });

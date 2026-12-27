@@ -467,6 +467,8 @@ func TestHandleChat_TerminatesOnUpstream400(t *testing.T) {
 	var ue *domain.UpstreamError
 	require.ErrorAs(t, err, &ue)
 	assert.Equal(t, 400, ue.StatusCode)
+	assert.Equal(t, "gpt-4", ue.Model)
+	assert.Equal(t, string(domain.ProviderOpenAI), ue.Provider)
 }
 
 func TestHandleChat_EmitsTraceAfterSuccess(t *testing.T) {

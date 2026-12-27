@@ -5,6 +5,7 @@
 import {
   ALL_PERMISSIONS,
   type AuthzPermission,
+  PERSONAL_PROJECTS_VIEW_PERMISSION,
   permissionSatisfiedBy,
 } from "@langwatch/authorization";
 
@@ -314,6 +315,11 @@ export function roleKeyForTeamRole(role: "ADMIN" | "MEMBER" | "VIEWER" | "CUSTOM
   }
 }
 
+/** Admin on the organization confers everything but the right given by name alone (ADR-272). */
+const ORGANIZATION_ADMIN_PERMISSIONS = ALL_PERMISSIONS.filter(
+  (permission) => permission !== PERSONAL_PROJECTS_VIEW_PERMISSION,
+);
+
 /** What a binding confers, read the way the engine's matcher reads it. */
 export function permissionsConferred({
   role,
@@ -341,7 +347,9 @@ function listedPermissions({
 }): readonly string[] {
   if (role === "CUSTOM") return customPermissions;
   if (scopeType === "ORGANIZATION") {
-    return role === "ADMIN" ? ALL_PERMISSIONS : [...builtinRolePermissions("org-member")];
+    return role === "ADMIN"
+      ? ORGANIZATION_ADMIN_PERMISSIONS
+      : [...builtinRolePermissions("org-member")];
   }
 
   return [...builtinRolePermissions(roleKeyForTeamRole(role))];

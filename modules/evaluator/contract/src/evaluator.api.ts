@@ -11,20 +11,24 @@ import type {
   EvaluatorEngineMoveInput,
   EvaluatorEngineMoveReport,
 } from "./evaluator-engine-move.ts";
-import type { DecisionAsks } from "./evaluator-engine.ts";
+import type { DecisionAsks, JudgeExample, JudgeExamplesHeld } from "./evaluator-engine.ts";
 import type { EvaluatorIdOrSlugInput, ResolvedEvaluatorExecution } from "./evaluator-execution.ts";
+import type { EvaluatorProposal, EvaluatorProposalInput } from "./evaluator-proposal.ts";
 import type { EvaluatorTemplate, EvaluatorTemplateRef } from "./evaluator-template.ts";
 import type {
   AssignEvaluatorLabelInput,
   EvaluatorCaller,
   EvaluatorLabel,
+  EvaluatorVersionRestore,
   EvaluatorVersions,
   EvaluatorVersionSelector,
   RemoveEvaluatorLabelInput,
+  RestoreEvaluatorVersionInput,
 } from "./evaluator-version.ts";
 import type {
   EvaluatorCascadeArchive,
   EvaluatorCopy,
+  EvaluatorCreationAllowance,
   EvaluatorHistoryEntry,
   EvaluatorPushToCopiesResult,
   EvaluatorRelatedEntities,
@@ -32,7 +36,8 @@ import type {
   EvaluatorWorkflowFields,
 } from "./evaluator.schemas.ts";
 import type { Evaluator, EvaluatorConfig, EvaluatorWithFields } from "./evaluator.ts";
-import type { SingleEvaluationResult } from "./evaluators.generated.ts";
+import type { SingleEvaluationResult } from "./evaluators.catalogue.ts";
+import type { EvaluatorPromptTagCounts } from "./prompt-variables.ts";
 
 /** Which workflow version a workflow evaluator's run uses. */
 export type EvaluatorWorkflowRun =
@@ -80,9 +85,26 @@ export type EvaluatorUpdateInput = {
   decisionAsks?: DecisionAsks | null;
 };
 
+/** What an exact check needs beyond its data, to be answered here or in the sandbox (ADR-287). */
+export type ExactCheckRun = Readonly<{
+  projectId: string;
+  settings: Record<string, unknown> | undefined;
+  /** How long the code may run before the sandbox stops it. */
+  timeoutMs: number;
+  /** A guardrail holds a request open, so it never waits for the project's own function. */
+  isGuardrail?: boolean;
+  /** The caller cannot wait for a sandbox to start, so only an answer without one helps. */
+  isDirectOnly?: boolean;
+  signal?: AbortSignal | undefined;
+  /** Nobody waits for the check, so it starts after the runs somebody waits for. */
+  isBackground?: boolean | undefined;
+}>;
+
 export type NativeEvaluatorExecutionInput = {
   evaluatorType: string;
   data: Record<string, unknown>;
+  /** Given for an exact check, and only for one. */
+  exactCheck?: ExactCheckRun;
 };
 
 export type EvaluatorResultAugmentationInput = {
@@ -93,16 +115,72 @@ export type EvaluatorResultAugmentationInput = {
   result: SingleEvaluationResult;
 };
 
+/** How many evaluators of one project are saved on one model. */
+export type EvaluatorModelCount = Readonly<{
+  model: string;
+  projectId: string;
+  evaluators: number;
+}>;
+
+/**
+ * One evaluator saved on one model: at its latest version, or at the version a deploy label points
+ * to. `runsModelAtLabel` says whether a caller that pins a label, or none, runs the model.
+ */
+export type EvaluatorModelUse = Readonly<{
+  model: string;
+  projectId: string;
+  evaluatorId: string;
+  isLatest: boolean;
+  /** Labels whose version is on the model. */
+  labels: readonly string[];
+  /** The evaluator's other labels, whose versions are not. */
+  otherLabels: readonly string[];
+}>;
+
+export type EvaluatorPromptConditionsQuery = Readonly<{
+  afterEvaluatorId?: string;
+  limit?: number;
+}>;
+
+/** One saved judge whose prompt or messages hold `{% %}` tags. */
+export type EvaluatorPromptConditions = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  isArchived: boolean;
+  /** Tags in the latest version. */
+  latest: EvaluatorPromptTagCounts;
+  /** Older versions that hold each form. */
+  olderVersions: EvaluatorPromptTagCounts;
+}>;
+
 export interface EvaluatorApi {
   /** Runs a code evaluator's program in the process's own code sandbox. */
   executeCode(input: CodeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
-  /** Runs a native evaluator through the NLP engine. */
+  /**
+   * Runs a native evaluator. An exact check the code engine cannot run here answers an error of
+   * type `EXACT_CHECK_ENGINE_UNAVAILABLE`. Callers check the result's status, since a program that
+   * raises answers an error, and handle a throw, since an engine that gives no answer throws.
+   */
   executeNative(input: NativeEvaluatorExecutionInput): Promise<SingleEvaluationResult>;
   /** Reshapes a native evaluator's raw result onto mapped data and dropped categories. */
   augmentResult(input: EvaluatorResultAugmentationInput): SingleEvaluationResult;
   /** Resolves an evaluator by id or slug into what running it needs. */
   resolveForExecution(input: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution>;
 
+  /** Unarchived evaluators saved on any of the models, across every project (staff reads). */
+  countByModel(input: { models: readonly string[] }): Promise<EvaluatorModelCount[]>;
+  /**
+   * Evaluators saved on any of the models, across every project (staff reads). Archived ones are
+   * included, because an online evaluation or a guardrail still on one runs it.
+   */
+  findModelUses(input: { models: readonly string[] }): Promise<EvaluatorModelUse[]>;
+  /** Workflow versions unarchived evaluators are pinned to, across every project (staff reads). */
+  findPinnedWorkflowVersionIds(): Promise<string[]>;
+  /**
+   * Judges whose prompt or messages hold `{% %}` tags, in every project (staff reads), in the
+   * store's id order: every one, or the first `limit` after `afterEvaluatorId`.
+   */
+  findPromptConditions(input: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]>;
   /** Every evaluator in the project. */
   getAll(input: { projectId: string }): Promise<Evaluator[]>;
   /** Every evaluator in the project, with its computed input and output fields. */
@@ -145,10 +223,14 @@ export interface EvaluatorApi {
    * evaluator cap applies to every caller but `system`.
    */
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
+  /** What the plan says about creating one more evaluator, before `create` refuses it. */
+  getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance>;
   /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
   /** One shipped template. @throws EvaluatorTemplateNotFoundError when none carries the id. */
   getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;
+  /** An evaluation Langy proposes from a plain description, for the editor to open unsaved. */
+  proposeTemplate(input: EvaluatorProposalInput): Promise<EvaluatorProposal>;
   /**
    * Creates any kind of evaluator for the public API; a built-in one runs on the
    * project's resolved default and embeddings models.
@@ -160,6 +242,8 @@ export interface EvaluatorApi {
     config: EvaluatorConfig;
     workflowId?: string;
     id?: string;
+    failOn?: readonly string[];
+    decisionAsks?: DecisionAsks;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator>;
   /** Creates an evaluator against models already resolved by the caller. */
@@ -189,6 +273,28 @@ export interface EvaluatorApi {
     evaluatorId?: string;
     version?: number | null;
   }): Promise<EvaluatorWorkflowRun>;
+  /**
+   * Keeps a corrected result on the judge as an example it reads before judging, as a new version
+   * (ADR-283); the same correction replaces its own. Refused for no judge, or past the limit.
+   */
+  addJudgeExample(
+    input: EvaluatorLineageScope & { example: JudgeExample; caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
+  /**
+   * Brings every judge of the project holding the correction's example in line with it, each as
+   * one new version: the answer and note it has now, or no example where it has none or the judge
+   * cannot give it. A judge that holds none is left as it is.
+   */
+  followJudgeExample(input: {
+    projectId: string;
+    annotationId: string;
+    correction: Pick<JudgeExample, "expected" | "note"> | null;
+    caller: EvaluatorCaller;
+  }): Promise<void>;
+  /** Takes the example made from this correction off the judge, as a new version. */
+  removeJudgeExample(
+    input: EvaluatorLineageScope & { annotationId: string; caller: EvaluatorCaller },
+  ): Promise<JudgeExamplesHeld>;
   /** Soft-deletes an evaluator; a labelled one needs `evaluators:deploy` of `caller`. */
   archive(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
   /** Archives the evaluator and its workflow, and records `lw.evaluator.deleted`. */
@@ -197,6 +303,10 @@ export interface EvaluatorApi {
   ): Promise<EvaluatorCascadeArchive>;
   /** Every version of the evaluator, newest first, with the labels on each. */
   listVersions(input: EvaluatorLineageScope): Promise<EvaluatorVersions>;
+  /** Saves a whole older version as the latest one, unless the evaluator already is that one. */
+  restoreVersion(
+    input: RestoreEvaluatorVersionInput & { caller?: EvaluatorCaller },
+  ): Promise<EvaluatorVersionRestore>;
   /** Points a deploy label at one of the evaluator's versions. */
   assignLabel(
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
@@ -207,6 +317,8 @@ export interface EvaluatorApi {
    * monitor's pin). `version` names the version it reads; null when the evaluator has none.
    */
   atLabelOrLatest(input: { evaluator: Evaluator; label: string | null }): Promise<Evaluator>;
+  /** The evaluator as given, at the version it holds, with the variables that version reads. */
+  describeFields(input: { evaluator: Evaluator }): Promise<EvaluatorWithFields>;
   /** Replicates the evaluator, and the workflow backing it, into another project. */
   copy(input: {
     evaluatorId: string;

@@ -38,18 +38,24 @@ export class AuthUnavailableError extends HandledError {
 /**
  * The door refuses a declaration that spends, mints a credential or sends to a URL while the
  * caller's account waits on sign-up review (ADR-223 decision 3); everything else stays open.
+ * A self-hosted install reviews its own accounts, so there the contact is its administrator.
  */
 export class AccountUnderReviewError extends HandledError {
   declare readonly code: "account_under_review";
 
-  constructor() {
+  constructor({ selfHosted = false }: { selfHosted?: boolean | undefined } = {}) {
+    const contact = selfHosted
+      ? "Questions? Ask your administrator"
+      : "Questions? Email support@langwatch.ai";
+    const { tips = [] } = remediation("account_under_review");
     super(
       "account_under_review",
-      "Your account is being reviewed; this unlocks shortly. Reading and setting up keep working in the meantime.",
+      `Your account is being reviewed. This usually doesn't take long. ${contact}.`,
       {
         httpStatus: 403,
         fault: "customer",
-        ...remediation("account_under_review"),
+        tips: [contact, ...tips],
+        ...(selfHosted ? { meta: { deployment: "self_hosted" } } : {}),
       },
     );
     this.name = "AccountUnderReviewError";

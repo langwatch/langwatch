@@ -21,6 +21,9 @@ export class TestUserApi implements UserApi {
   findSignInAccounts: UserApi["findSignInAccounts"] = (input) =>
     this.overrides.findSignInAccounts?.(input) ?? this.unimplemented("findSignInAccounts");
 
+  listEmailVerifications: UserApi["listEmailVerifications"] = (input) =>
+    this.overrides.listEmailVerifications?.(input) ?? this.unimplemented("listEmailVerifications");
+
   hasAccountOnDomain: UserApi["hasAccountOnDomain"] = (input) =>
     this.overrides.hasAccountOnDomain?.(input) ?? this.unimplemented("hasAccountOnDomain");
 

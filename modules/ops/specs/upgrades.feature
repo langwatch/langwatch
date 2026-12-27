@@ -94,6 +94,13 @@ Feature: Ops shows an installation's release upgrades, read-only
     When an operator opens the Organizations tab
     Then only the held organization is counted as needing attention
 
+  @unit
+  Scenario: A listing of held tenants leaves out the settled ones
+    Given a step whose `migrated` is its steady state
+    And one organization settled in step and another held
+    When the tenant rows are listed for held tenants only
+    Then only the held organization is answered
+
   # Held until a person acts (the user proves the account, an operator lifts a pin): expected,
   # so counted apart rather than listed (2026-10-21).
   @integration

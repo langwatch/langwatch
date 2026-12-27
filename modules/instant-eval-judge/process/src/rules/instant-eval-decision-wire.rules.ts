@@ -10,6 +10,7 @@ import {
   instantEvalTokenCountSchema,
   toClassifierQuestions,
   type InstantEvalDecisionWire,
+  type InstantEvalMediaPart,
   type InstantEvalQuestion,
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
@@ -22,14 +23,21 @@ export function decisionRequestBodyOf({
   providerModel,
   text,
   questions,
+  media = [],
+  isCacheExplicit = false,
 }: {
   wire: InstantEvalDecisionWire;
   providerModel: string;
   text: string;
   questions: readonly InstantEvalQuestion[];
+  /** Images and audio beside the text; only Gemini's wire carries them. */
+  media?: readonly InstantEvalMediaPart[] | undefined;
+  /** Asks OpenAI to write no prompt cache of its own accord, which it charges more for. */
+  isCacheExplicit?: boolean | undefined;
 }): Record<string, unknown> {
   if (wire === "gemini_decisions") {
-    return { model: providerModel, input: text, questions: toGeminiDecisionQuestions(questions) };
+    const input = media.length === 0 ? text : [...media.map(toGeminiPart), { type: "text", text }];
+    return { model: providerModel, input, questions: toGeminiDecisionQuestions(questions) };
   }
   if (wire !== "openai_decisions") {
     return { model: providerModel, state: text, questions: toClassifierQuestions(questions) };
@@ -38,7 +46,13 @@ export function decisionRequestBodyOf({
     model: providerModel,
     input: text,
     questions: questions.map(toOpenAiDecisionQuestion),
+    ...(isCacheExplicit ? { prompt_cache_options: { mode: "explicit" } } : {}),
   };
+}
+
+function toGeminiPart(part: InstantEvalMediaPart): Record<string, unknown> {
+  if (part.type === "text") return { type: "text", text: part.text };
+  return { type: part.type, data: part.data, mime_type: part.mediaType };
 }
 
 /** The Jev questions, with a yes or no question's sides under Gemini's description keys. */
@@ -134,6 +148,33 @@ export function parseDecisionResponse({
     wire === "cloudflare_jev" && isRecord(body) && isRecord(body.result) ? body.result : body;
   const parsed = classifierResponseSchema.safeParse(unwrapped);
   return parsed.success ? parsed.data : undefined;
+}
+
+const decisionUsageSchema = z.object({
+  usage: z.object({
+    input_tokens: instantEvalTokenCountSchema,
+    output_tokens: instantEvalTokenCountSchema,
+    total_input_tokens: instantEvalTokenCountSchema,
+    total_output_tokens: instantEvalTokenCountSchema,
+  }),
+});
+
+/** The tokens an answer reports under its wire's own names, whatever the rest of it looks like. */
+export function readDecisionUsage({
+  wire,
+  body,
+}: {
+  wire: InstantEvalDecisionWire;
+  body: unknown;
+}): { inputTokens: number; outputTokens: number | undefined } {
+  const usage = decisionUsageSchema.safeParse(body).data?.usage;
+  if (wire === "gemini_decisions") {
+    return {
+      inputTokens: usage?.total_input_tokens ?? 0,
+      outputTokens: usage?.total_output_tokens,
+    };
+  }
+  return { inputTokens: usage?.input_tokens ?? 0, outputTokens: usage?.output_tokens };
 }
 
 function parseGeminiDecision(body: unknown): ClassifierResponse | undefined {

@@ -16,7 +16,12 @@ import type {
   PiiRedactionModelFallbackReason,
 } from "./pii-analysis-metrics-otel.service.ts";
 import type { PiiEvaluationModelUsage } from "./pii-evaluation-model.service.ts";
-import type { PiiRedactionModelRoutingService } from "./pii-redaction-model-routing.service.ts";
+import type {
+  PiiRedactionModelRouting,
+  PiiRedactionModelRoutingService,
+  PiiRoutingRefusal,
+  TraceUse,
+} from "./pii-redaction-model-routing.service.ts";
 
 /** A routing read that failed, so the batch took the safe path. */
 type RoutingWarning = { projectId: string; reason: string };
@@ -152,26 +157,28 @@ export class PiiRedactionModelUsageService {
     this.log[level](line, PII_REDACTION_MODEL_USAGE_MESSAGE);
   }
 
-  /** Where a batch goes, the model or Presidio, its fallback counted when it was refused. */
-  async modelRoutingOf({
+  /** Where a batch goes, uncounted: the caller knows what the model would have read of it. */
+  routingOf(input: { projectId: string; use: TraceUse }): Promise<PiiRedactionModelRouting> {
+    return this.routing.routingOf(input);
+  }
+
+  /** Counts a batch the routing refused, by the texts and characters the model would have read. */
+  countRefused({
+    routing,
     projectId,
     texts,
     characters,
   }: {
+    routing: PiiRoutingRefusal;
     projectId: string;
     texts: number;
     characters: number;
-  }): Promise<
-    Readonly<{ kind: "model"; organizationId: string; priced: boolean }> | { kind: "presidio" }
-  > {
-    const routing = await this.routing.routingOf({ projectId });
-    if (routing.kind === "model" || routing.kind === "presidio") return routing;
+  }): void {
     const { organizationId } = routing;
     const call = usageCallOf({ organizationId, projectId, texts, characters });
     // Refused routings log their line once a minute; a failed read logged its own warning.
     const line = routing.kind !== "routing_error" && routing.firstInAMinute;
     this.#routingFellBack({ call, outcome: routing.kind, line });
-    return { kind: "presidio" };
   }
 
   /**
@@ -184,7 +191,7 @@ export class PiiRedactionModelUsageService {
     line,
   }: {
     call: RoutingCall;
-    outcome: "not_licensed" | "not_accepted" | "no_credits" | "routing_error";
+    outcome: "not_licensed" | "not_accepted" | "no_credits" | "financing_capped" | "routing_error";
     line: boolean;
   }): void {
     const { organizationId, characters } = call;

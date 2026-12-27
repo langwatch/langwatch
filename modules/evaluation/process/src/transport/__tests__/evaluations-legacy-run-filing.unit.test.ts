@@ -4,7 +4,7 @@
  * under the evaluation's id, an evaluate call under an id of its own, which the results never read.
  * @see modules/evaluation/specs/online-evaluation-results.feature
  */
-import { createRestRuntime } from "@langwatch/api/rest";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import type {
   EvaluationApi,
   ReportEvaluationCommandData,
@@ -14,7 +14,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 
@@ -22,6 +22,7 @@ function doorOver(app: EvaluationApi) {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -29,6 +30,9 @@ function doorOver(app: EvaluationApi) {
     },
   });
   const mounted = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => app,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
@@ -47,6 +51,7 @@ function appWithOnlineEvaluation() {
   const reported: Partial<ReportEvaluationCommandData>[] = [];
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
+    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async () => ({

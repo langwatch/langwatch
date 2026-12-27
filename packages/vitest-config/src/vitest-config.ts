@@ -126,6 +126,9 @@ export function moduleVitestTestOptions(
     exclude: [...(exclude ?? DEFAULT_EXCLUDE), BROWSER_TEST_GLOB],
     ...(include ? { include } : {}),
     ...(testTimeout === undefined ? {} : { testTimeout }),
+    // A repository contract suite may open its Postgres connection in its first hook, which can
+    // pass vitest's 10 s on a busy runner. The integration lanes allow the same minute.
+    ...(kind === "jsdom" ? {} : { hookTimeout: 60_000 }),
     ...(dir === undefined ? {} : { dir }),
     ...test,
     // A `test.setupFiles` adds to the guards rather than replacing them.

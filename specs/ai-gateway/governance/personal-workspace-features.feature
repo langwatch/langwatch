@@ -198,8 +198,8 @@ Feature: Personal-workspace progressive feature unlock — minimal-by-default, c
         `annotations.*`, `automations.*`) STAY OPEN — calling them with
         valid auth still resolves data
         (the bundle is a UX/nav predicate, NOT an authorization gate)
-    And admin tooling reading the personal-project context still sees
-        all four data shapes (used by support / debugging / migration)
+    And the bundle changes nothing about who may read them: that is
+        personal-project-privacy.feature
 
   # ---------------------------------------------------------------------------
   # Reversibility — disable behavior per feature

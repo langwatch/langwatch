@@ -42,8 +42,9 @@ func ParseJobLog(log string) []Measurement {
 			found = append(found, Measurement{Package: match[1], Script: match[2], Seconds: seconds, Part: match[3]})
 			continue
 		}
-		if len(found) > 0 && strings.Contains(line, cacheReplay) {
-			found[len(found)-1].Cached = true
+		// A part always runs uncached; a replay named in its output is a build one of its tests started.
+		if last := len(found) - 1; last >= 0 && found[last].Part == "" && strings.Contains(line, cacheReplay) {
+			found[last].Cached = true
 		}
 	}
 	return found
@@ -51,6 +52,12 @@ func ParseJobLog(log string) []Measurement {
 
 // Script is one package script, as the split register names it.
 type Script struct{ Package, Script string }
+
+// ScriptPart is one part of a split script, "<index>/<total>".
+type ScriptPart struct {
+	Script
+	Part string
+}
 
 // ParseSplits reads the scripts the split register divides: `<package>  <script>  <parts>`
 // per line, `#` comments ignored. Any other line is skipped; cmd/packagesuites refuses it.

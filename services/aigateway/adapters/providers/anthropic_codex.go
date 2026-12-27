@@ -42,7 +42,7 @@ func buildCodexMessagesRequest(
 		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
 	}
 
-	wire := bfopenai.ToOpenAIResponsesRequest(bfReq)
+	wire := bfopenai.ToOpenAIResponsesRequest(bfCtx, bfReq)
 	if wire == nil {
 		return nil, anthropicUpstreamError(http.StatusBadRequest,
 			"anthropic messages body could not be converted for codex")

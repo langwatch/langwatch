@@ -3,7 +3,11 @@ import { z } from "zod";
 
 import { modelCatalogEntrySchema, getAllModels } from "./catalog/model-catalog.ts";
 import { customModelEntrySchema, type CustomModelEntry } from "./custom-model.ts";
-import { pickParameterConstraints, parameterConstraintsSchema } from "./model-provider-registry.ts";
+import {
+  pickParameterConstraints,
+  parameterConstraintsSchema,
+  type ModelProviderEditorValue,
+} from "./model-provider-registry.ts";
 import {
   modelProviderScopeSchema,
   type Model,
@@ -144,6 +148,24 @@ function toLegacyCustomModel(model: Model, mode: CustomModelEntry["mode"]): Cust
       : { supportedParameters: model.supportedParameters }),
     ...(model.multimodalInputs === undefined ? {} : { multimodalInputs: model.multimodalInputs }),
   });
+}
+
+/** A provider row as the model selection reads it, its custom models under their editor names. */
+export function toSelectableProvider(
+  row: Pick<
+    ModelProviderSummary,
+    "provider" | "enabled" | "customModels" | "customEmbeddingsModels"
+  > & { servedModels: string[] | null },
+): ModelProviderEditorValue {
+  return {
+    provider: row.provider,
+    enabled: row.enabled,
+    customModels: row.customModels.map((model) => toLegacyCustomModel(model, "chat")),
+    customEmbeddingsModels: row.customEmbeddingsModels.map((model) =>
+      toLegacyCustomModel(model, "embedding"),
+    ),
+    servedModels: row.servedModels,
+  };
 }
 
 /** Lossless compatibility mapper for existing Model Provider transports. */
