@@ -2487,6 +2487,62 @@ model EvaluationReviewBatch {
   @@index([projectId, monitorId, closedAt])
 }
 
+/// What one daily check of an online evaluation counted (ADR-283): never a trace id or text.
+model EvaluationReviewCheck {
+  id               String   @id
+  projectId        String
+  monitorId        String
+  /// thumbs | rejudge
+  kind             String
+  /// The UTC day it ran, YYYY-MM-DD
+  day              String
+  /// The evaluator version it checked; null when the evaluation has none
+  evaluatorVersion Int?
+  compared         Int
+  agreed           Int
+  /// Why judging again ended early: budget | errors | no_model | no_results
+  note             String?
+  createdAt        DateTime
+
+  @@unique([monitorId, kind, day])
+  @@index([createdAt])
+}
+
+/// One result of an online evaluation judged again by a stronger model (ADR-283). It is never a row
+/// of evaluation_runs, so nothing a customer reads as a result changes. Erased with its trace.
+model EvaluationAuditResult {
+  id               String   @id
+  projectId        String
+  monitorId        String
+  /// The stored result that was judged again
+  evaluationId     String
+  traceId          String
+  evaluatorVersion Int?
+  model            String
+  /// The UTC day it was judged again, YYYY-MM-DD
+  day              String
+  /// agrees | differs | not_compared
+  agreement        String
+  passed           Boolean?
+  label            String?
+  error            String?
+  costUsd          Float?
+  createdAt        DateTime
+
+  @@unique([projectId, evaluationId])
+  @@index([projectId, traceId])
+  @@index([projectId, monitorId, createdAt])
+  @@index([createdAt])
+}
+
+/// The online evaluations a member lets a stronger model judge again; no row means off (ADR-283).
+model EvaluationAuditSwitch {
+  monitorId   String   @id
+  projectId   String
+  enabledById String
+  enabledAt   DateTime
+}
+
 /// One backfill of an online evaluation over the traces a project already stores: where it stands,
 /// what it counted and spent, and how it ended (ADR-277).
 model OnlineEvaluationBackfill {

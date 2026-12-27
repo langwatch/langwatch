@@ -14,13 +14,13 @@ import {
 } from "@langwatch/monitor-contract/draft";
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
-import { useDatasetRows, type DatasetPicks } from "../../behavior/use-dataset-rows.ts";
-import { sharedQueryOf, type SharedQuery } from "../../behavior/use-evaluator-form.ts";
 import {
   useLangyEdit,
   type LangyEdit,
   type SavedStatement,
-} from "../../behavior/use-langy-edit.ts";
+} from "../../behavior/langy/use-langy-edit.ts";
+import { useDatasetRows, type DatasetPicks } from "../../behavior/use-dataset-rows.ts";
+import { sharedQueryOf, type SharedQuery } from "../../behavior/use-evaluator-form.ts";
 import type { BacktestDataset } from "../../behavior/use-online-evaluation-backtest.ts";
 import { type QueryRows, type RowsStatus, useQueryRows } from "../../behavior/use-query-rows.ts";
 import {
@@ -220,7 +220,7 @@ export function QuerySource({
   const query = useQueryRows({ projectId, evaluatorId, origin, start, own, variables, isShown });
   const upstream = useUpstreamEvaluationChoices({ projectId, monitorId: origin?.monitor.id });
   const { what, picks } = query;
-  const langy = useLangyEdit({ what, firstTab: "plain", saved });
+  const langy = useLangyEdit({ what, held: query.held, firstTab: "plain", saved });
   const [opened] = useState(() => origin && sharedQueryOf({ origin, what }));
   useEffect(() => {
     if (origin) onQuery?.(sharedQueryOf({ origin, what, opened }));

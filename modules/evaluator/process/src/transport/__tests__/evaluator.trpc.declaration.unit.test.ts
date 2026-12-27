@@ -79,6 +79,7 @@ describe("the evaluator tRPC declaration", () => {
         ["getCreationAllowance", "query", "evaluations:create"],
         ["create", "mutation", "evaluations:create"],
         ["update", "mutation", "evaluations:update"],
+        ["checkUpdate", "mutation", "evaluations:update"],
         ["useWorkflowVersion", "mutation", "evaluations:update"],
         ["followLatestWorkflowVersion", "mutation", "evaluations:update"],
         ["getRelatedEntities", "query", "evaluations:view"],
@@ -100,7 +101,7 @@ describe("the evaluator tRPC declaration", () => {
     });
 
     /** @scenario "A save that adds an example needs permission to read annotations" */
-    it("asks for annotations:view on the two writes that can add an example", () => {
+    it("asks for annotations:view on the writes that can add an example, and on their check", () => {
       const asked: Record<string, unknown> = {};
       const runtime: TrpcProcedureFactory<object> = {
         procedure: ({ procedure, permissionsWhenPresent }) => {
@@ -117,6 +118,7 @@ describe("the evaluator tRPC declaration", () => {
       expect(asked).toEqual({
         "evaluators.create": whenAdded,
         "evaluators.update": whenAdded,
+        "evaluators.checkUpdate": whenAdded,
       });
     });
 

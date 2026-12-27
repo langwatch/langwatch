@@ -8,7 +8,9 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi, Plan } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { MonitorRunningEvaluator } from "@langwatch/monitor-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -86,6 +88,10 @@ export function createEvaluatorTestApp(
     editorFlag?: boolean;
     flags?: FeatureFlagApi;
     privacy?: Partial<DataPrivacyApi>;
+    /** What the gateway answers about its guardrails; a save stops none unless the case says so. */
+    guardrails?: Partial<GatewayApi>;
+    /** The online evaluations that are on and run each evaluator; none unless given. */
+    running?: readonly MonitorRunningEvaluator[];
     /** The checks that run the project's evaluators; none unless the case names them. */
     channels?: Partial<EvaluatorChannels>;
     /** The corrections a save's examples are made from. */
@@ -116,12 +122,6 @@ export function createEvaluatorTestApp(
   const app = EvaluatorModule.createWithGraph(
     {
       repositories: { evaluators: repository },
-      channels: {
-        corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
-        monitors: { list: async () => [] },
-        guardrails: { listGuardrails: async () => [] },
-        ...input.channels,
-      },
       dependencies: {
         permissions,
         auditLog:
@@ -155,6 +155,19 @@ export function createEvaluatorTestApp(
           }),
           ...input.privacy,
         }),
+      },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
+          ...input.guardrails,
+        }),
+        corrections: createApiFixture<AnnotationApi>(input.corrections ?? {}),
+        monitors: {
+          list: async () => [],
+          findRunningByEvaluator: async () => [...(input.running ?? [])],
+        },
+        ...input.channels,
       },
       config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
       resources: new ResourceScope(),

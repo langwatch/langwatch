@@ -9,6 +9,24 @@ const codeConfig = {
 };
 
 describe("pinning and unpinning a workflow evaluator", () => {
+  /** @scenario "Another workflow version of an evaluator that runs waits for a click" */
+  it("names the online evaluations a restore puts on another workflow version", async () => {
+    const running = [{ id: "monitor_1", name: "Orders", evaluatorLabel: null }];
+    const { app, store, createPinned } = setup({ running });
+    const { id: evaluatorId } = await createPinned();
+    store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
+    await app.useWorkflowVersion({ id: evaluatorId, projectId, caller: ada });
+
+    const older = await app.previewRestore({ projectId, evaluatorId, version: 2 });
+    const same = await app.previewRestore({ projectId, evaluatorId, version: 3 });
+
+    expect(older).toMatchObject({
+      isAnotherWorkflowVersion: true,
+      running: [{ id: "monitor_1", name: "Orders" }],
+    });
+    expect(same).toMatchObject({ isAnotherWorkflowVersion: false, running: [] });
+  });
+
   describe("when the person stays on the published version", () => {
     /** @scenario "Staying on a version pins the evaluator" */
     it("appends a version pinned to the published workflow version", async () => {

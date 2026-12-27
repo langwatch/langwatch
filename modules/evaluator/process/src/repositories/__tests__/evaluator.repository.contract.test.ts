@@ -437,7 +437,13 @@ function contractCases(backend: Backend): void {
       const config = { evaluatorType: "langevals/exact_match" };
       const late = await Promise.allSettled([
         backend.repository().update({ ...scope, data: { config }, onRead: stale }),
-        backend.repository().updateNameAndConfig({ ...scope, name: "Late", config, onRead: stale }),
+        backend.repository().updateNameAndConfig({
+          ...scope,
+          name: "Late",
+          type: "evaluator",
+          config,
+          onRead: stale,
+        }),
       ]);
       for (const write of late) {
         expect(write).toMatchObject({ reason: expect.any(EvaluatorReadStaleError) });
@@ -448,7 +454,7 @@ function contractCases(backend: Backend): void {
       });
     });
 
-    it("pushes a name and config onto a replica without answering a row", async () => {
+    it("pushes a name, type and config onto a replica without answering a row", async () => {
       const created = await create();
 
       await expect(
@@ -456,12 +462,13 @@ function contractCases(backend: Backend): void {
           id: created.id,
           projectId: backend.projectId(),
           name: "Pushed",
-          config: { evaluatorType: "langevals/exact_match" },
+          type: "code",
+          config: { code: "class Code: ..." },
         }),
       ).resolves.toBeUndefined();
       await expect(
         backend.repository().findById({ id: created.id, projectId: backend.projectId() }),
-      ).resolves.toMatchObject({ name: "Pushed" });
+      ).resolves.toMatchObject({ name: "Pushed", type: "code" });
     });
   });
 

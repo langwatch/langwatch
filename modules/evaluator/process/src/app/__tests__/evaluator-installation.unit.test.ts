@@ -40,12 +40,12 @@ async function bootEvaluator() {
       testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
+      testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
       testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
       testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
       testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
-      testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>() }),
       testPeer({ token: GatewayApi, instance: createApiFixture<GatewayApi>() }),
     ],
     surface: () => ({

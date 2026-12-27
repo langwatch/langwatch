@@ -15,7 +15,7 @@ import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { LicensingApi } from "@langwatch/enterprise-licensing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
-import { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { type Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type {
   EventingCommands,
   EventingCommandSender,
@@ -59,6 +59,7 @@ import {
   type GatewayEndUserSpendQuery,
   type GatewayEndUserSpendResponse,
   type GatewaySpendEventsPage,
+  type GatewayStoppedGuardrail,
   type GatewaySpendEventsQuery,
   type GatewaySpendSummariesPage,
   type GatewaySpendSummariesQuery,
@@ -2441,6 +2442,10 @@ export class GatewayModule implements GatewayApi, GatewayInternalDoorApi, Gatewa
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]> {
     return this.#dependencies.budgetDecisions.findAttachedGuardrails(input.evaluatorIds);
+  }
+
+  findGuardrailsStoppedBy(input: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]> {
+    return this.#dependencies.budgetDecisions.findGuardrailsStoppedBy(input);
   }
 
   listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]> {

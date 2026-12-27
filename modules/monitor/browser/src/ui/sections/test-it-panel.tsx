@@ -245,7 +245,21 @@ function RowEnd({
   if (trace.judged) {
     const canDisagree = trace.judged.status === "processed";
     return (
-      <HStack gap={1} flexShrink={0}>
+      // Stacked, so beside Langy's panel the trace itself still has room.
+      <VStack align="flex-end" gap={1} flexShrink={0}>
+        <HStack gap={1}>
+          <VerdictBadge trace={trace.judged} reading={reading} />
+          <IconButton
+            size="2xs"
+            variant="ghost"
+            aria-label={isOpen ? "Hide what the judge read" : "Show what the judge read"}
+            aria-expanded={isOpen}
+            onClick={onToggleOpen}
+            data-testid={`test-row-${trace.traceId}`}
+          >
+            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+          </IconButton>
+        </HStack>
         {canDisagree && (
           <Button
             size="2xs"
@@ -258,18 +272,7 @@ function RowEnd({
             Disagree
           </Button>
         )}
-        <VerdictBadge trace={trace.judged} reading={reading} />
-        <IconButton
-          size="2xs"
-          variant="ghost"
-          aria-label={isOpen ? "Hide what the judge read" : "Show what the judge read"}
-          aria-expanded={isOpen}
-          onClick={onToggleOpen}
-          data-testid={`test-row-${trace.traceId}`}
-        >
-          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-        </IconButton>
-      </HStack>
+      </VStack>
     );
   }
   if (trace.row?.status === "running" || isRunningAll) {

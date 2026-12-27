@@ -1,6 +1,7 @@
 import type {
   EnabledGuardrailMonitor,
   MonitorBatchSchedule,
+  MonitorPlace,
   Monitor,
   MonitorCreateInput,
   MonitorEnabledGuardrailInput,
@@ -37,6 +38,8 @@ export interface MonitorRepository {
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
   /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
   findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
+  /** Enabled per-message monitors that run on arriving traces, across projects, by id. */
+  findOnMessagePlaces(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]>;
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
