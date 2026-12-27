@@ -179,15 +179,9 @@ describe("given the CLI's UI-action door", () => {
     ])("tells the fallback whether $key covers dataset rows", async (expected) => {
       const granted: readonly string[] = expected.granted;
       const dispatched: unknown[] = [];
-      const service = LangyUiActionDoorService.create({
-        callers: {
-          getCaller: async () => ({ dark: false, projectId: PROJECT.id, userId: "user-1" }),
-        },
-        catalog: LangyUiActionCatalogService.create(),
-        authz: createApiFixture<AuthzApi>({
-          hasApiKeyPermission: async ({ permission }) => granted.includes(permission),
-        }),
-        actions: createApiFixture<LangyUiActionService>({
+      const service = door({
+        held: granted,
+        actions: {
           dispatch: async (input) => {
             dispatched.push(input);
             return {
@@ -198,7 +192,7 @@ describe("given the CLI's UI-action door", () => {
               result: null,
             };
           },
-        }),
+        },
       });
 
       await service.dispatch({

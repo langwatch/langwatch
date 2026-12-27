@@ -29,7 +29,11 @@ import {
   type ShownWords,
   writeQuery,
 } from "./online-evaluation-draft-edits.ts";
-import { type DraftIssue, savedLevelOf } from "./online-evaluation-draft-fields.ts";
+import {
+  type DraftIssue,
+  type MonitorDraft,
+  savedLevelOf,
+} from "./online-evaluation-draft-fields.ts";
 import type { DraftField, DraftRevision, EditorDraft } from "./online-evaluation-draft.ts";
 import { endRuleDraftOf } from "./online-evaluation-end-rule.ts";
 import { judgeOverSelection } from "./online-evaluation-judge-source.ts";
