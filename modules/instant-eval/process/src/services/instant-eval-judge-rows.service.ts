@@ -185,7 +185,7 @@ export class InstantEvalJudgeRowsService {
       if (!judgement.isRouteDropped) answered.push({ unit, judgement });
     };
     await ask(units);
-    const isCancelled = await reask.drain(ask);
+    await reask.drain(ask);
     const recalled = recall?.recalled.length ?? 0;
     assertNotAllLost({ lost, units, recalled });
     if (recall && source) {
@@ -193,6 +193,8 @@ export class InstantEvalJudgeRowsService {
     }
     // Thrown after what was judged is kept, so a page judged again recalls it.
     reask.assertAllSent();
+    // Read last, so a stop during the write above still names the rows left unsent.
+    const isCancelled = signal?.aborted === true;
 
     const judged = instantEvalJudgedRows({ rows, questions, cells });
 
@@ -410,9 +412,8 @@ function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Runs the units with a fixed number in flight, answering whether a stop ended
- * the scheduling. A stop settles what is in flight rather than throwing: a
- * unit already answered was paid for, and its verdict is kept.
+ * Runs the units with a fixed number in flight. A stop settles what is in flight rather than
+ * throwing: a unit already answered was paid for, and its verdict is kept.
  */
 async function inParallel<T>({
   items,
@@ -424,7 +425,7 @@ async function inParallel<T>({
   limit: number;
   run: (item: T) => Promise<void>;
   signal: AbortSignal | null;
-}): Promise<boolean> {
+}): Promise<void> {
   let next = 0;
   const take = () => items[next++];
   await Promise.all(
@@ -432,8 +433,6 @@ async function inParallel<T>({
       drain({ take, run, signal }),
     ),
   );
-
-  return signal?.aborted === true;
 }
 
 /**

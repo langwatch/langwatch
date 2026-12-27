@@ -22,16 +22,15 @@ export class InstantEvalReaskService<T> {
   }
 
   /**
-   * Asks for the items held after each wait in turn, until none is left or a stop comes; answers
-   * whether one came. `ask` adds back what is refused again.
+   * Asks for the items held after each wait in turn, until none is left or a stop comes. `ask`
+   * adds back what is refused again.
    */
-  async drain(ask: (items: readonly T[]) => Promise<boolean>): Promise<boolean> {
+  async drain(ask: (items: readonly T[]) => Promise<void>): Promise<void> {
     for (const waitMs of INSTANT_EVAL_REASK_WAITS_MS) {
       if (this.signal?.aborted || this.#unsent.length === 0) break;
       await this.#wait(waitMs);
       await ask(this.#unsent.splice(0));
     }
-    return this.signal?.aborted === true;
   }
 
   /** Throws where an item is still unsent after every wait, and no stop is why. */

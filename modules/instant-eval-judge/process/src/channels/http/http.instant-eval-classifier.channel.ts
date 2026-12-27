@@ -355,7 +355,8 @@ function readAnswer({
   isTruncated: boolean;
 }): Attempt {
   const parsed = classifierResponseSchema.safeParse(body);
-  if (parsed.data?.usage?.input_tokens === undefined) request.onUsageUnread?.();
+  // An answer always read some tokens: none, or zero, is a usage that never came back.
+  if (!parsed.data?.usage?.input_tokens) request.onUsageUnread?.();
   if (!parsed.success) {
     return {
       kind: "permanent",

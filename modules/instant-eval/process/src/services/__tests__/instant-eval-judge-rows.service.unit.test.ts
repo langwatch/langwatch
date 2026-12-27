@@ -119,6 +119,23 @@ describe("given a page where one text was refused unsent, for a reason that pass
     expect(cancellation).toEqual({ unjudgedRows: [1] });
   });
 
+  /** @scenario "A page stopped while it waits to ask again leaves those rows unjudged" */
+  it("names the row it left when the stop comes while what was answered is kept", async () => {
+    const stop = new AbortController();
+    const { service, write } = refusingSecond(Infinity);
+    write.mockImplementationOnce(async () => stop.abort());
+
+    const judging = service.judgeRows({
+      ...BATCH,
+      signal: stop.signal,
+      isReasked: true,
+      source: { kind: "run", id: "run-1" },
+    });
+    await vi.runAllTimersAsync();
+
+    expect((await judging).cancellation).toEqual({ unjudgedRows: [1] });
+  });
+
   /** @scenario "A judged query records the skip instead of asking again" */
   it("records the skip on a batch that is not asked again", async () => {
     const { service, texts } = refusingSecond(Infinity);

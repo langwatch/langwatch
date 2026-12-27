@@ -297,6 +297,11 @@ describe("given a caller that asks to be told when a usage is lost", () => {
   it.each([
     { name: "a cut-off answer, then a readable one", first: cutOff, told: 1 },
     { name: "an answer with no usage", first: answers({ ...ANSWER, usage: undefined }), told: 1 },
+    {
+      name: "an answer that says it read nothing",
+      first: answers({ ...ANSWER, usage: { input_tokens: 0, output_tokens: 0 } }),
+      told: 1,
+    },
     { name: "an answer of another shape", first: answers({ detail: "ok" }), told: 1 },
     { name: "a readable answer", first: answers(ANSWER), told: 0 },
     {
