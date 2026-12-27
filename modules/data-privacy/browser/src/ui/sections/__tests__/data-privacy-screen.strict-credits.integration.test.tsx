@@ -267,9 +267,7 @@ describe("given a Cloud organisation with prepaid credits released", () => {
 
       const banner = screen.getByTestId("strict-credits-ran-out");
       expect(banner.textContent).toContain("Credits ran out. Strict is back on the basic check.");
-      expect(
-        within(picker()).getByText("Currently on rule-based (Presidio), no charge"),
-      ).toBeInTheDocument();
+      expect(within(picker()).getByText("Currently on rule-based, no charge")).toBeInTheDocument();
       await userEvent.setup().click(within(banner).getByRole("button", { name: "Add credits" }));
       expect(host.navigations).toEqual(["/settings/subscription?credits=add&from=data_privacy"]);
     });

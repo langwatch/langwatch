@@ -1,7 +1,6 @@
 /**
- * Strict on deployments without Presidio, from the module's operations down to the HTTP channels:
- * a self-hosted install that runs only the PII redaction model, and `@langwatch/server`, which
- * names a langevals that has no Presidio.
+ * Strict where the PII redaction model does not take the span, from the module's operations down to
+ * the HTTP channels: the process checks it, and calls Presidio only when an operator went back.
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
@@ -110,8 +109,8 @@ async function install({
   return { app, dlp, redact };
 }
 
-/** What `@langwatch/server` tells the app: a langevals, and that it has no Presidio. */
-const NPX = { langevalsEndpoint: "http://localhost:5562", enablePresidio: "false" };
+/** A deployment that names langevals, whose Presidio nothing calls, and no model. */
+const NO_MODEL = { langevalsEndpoint: "http://localhost:5562" };
 
 describe("given a production install under a strict rule", () => {
   afterEach(() => {
@@ -134,24 +133,24 @@ describe("given a production install under a strict rule", () => {
     });
   });
 
-  describe("when its langevals has no Presidio and there is no model", () => {
-    /** @scenario "A deployment without the model or Presidio checks strict spans in its own process" */
-    it("stores the span masked by the process and marked, and calls nothing", async () => {
+  describe("when there is no model", () => {
+    /** @scenario "A strict span the model does not take is checked in the process" */
+    it("stores the span masked by the process, unmarked, and calls nothing", async () => {
       const urls = modelOverHttp();
-      const { redact, dlp } = await install({ settings: NPX });
+      const { redact, dlp } = await install({ settings: NO_MODEL });
 
       const stored = await redact("then Maria Lopez wrote to ana@example.com");
 
       expect(stored.text).not.toMatch(/Maria|Lopez|ana@/);
       expect(stored.text).toMatch(/^then .* wrote to \[EMAIL_ADDRESS\]$/);
-      expect(stored.isMarked).toBe(true);
+      expect(stored.isMarked).toBe(false);
       expect(urls).toEqual([]);
       expect(dlp.inspections).toEqual([]);
     });
 
     /** @scenario "Log records and metric points are checked in the process the same way" */
     it("masks the names of log records and metric points", async () => {
-      const { app } = await install({ settings: NPX });
+      const { app } = await install({ settings: NO_MODEL });
       const log = { body: "then Maria wrote", attributes: {}, resourceAttributes: {} };
       const metric = { attributes: { note: "then Maria wrote" }, resourceAttributes: {} };
 
@@ -164,7 +163,7 @@ describe("given a production install under a strict rule", () => {
 
     /** @scenario "Log records and metric points are checked in the process the same way" */
     it("stores a name it misses in a log record as sent, adding no marker", async () => {
-      const { app } = await install({ settings: NPX });
+      const { app } = await install({ settings: NO_MODEL });
       const log = { body: "maria lopez called", attributes: {}, resourceAttributes: {} };
 
       await app.redactLog(log, "STRICT", dataPrivacyTestGraph.projectId);
@@ -173,9 +172,9 @@ describe("given a production install under a strict rule", () => {
     });
   });
 
-  describe("when its model is down and there is no Presidio", () => {
-    /** @scenario "A strict span is checked in the process when the model does not answer and there is no Presidio" */
-    it("stores the span masked by the process and marked", async () => {
+  describe("when its model is down", () => {
+    /** @scenario "A strict span is checked in the process when the model does not answer" */
+    it("stores the span masked by the process, unmarked", async () => {
       vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
       const { redact, dlp } = await install({
         licensed: true,
@@ -184,7 +183,7 @@ describe("given a production install under a strict rule", () => {
 
       const stored = await redact("then Maria wrote to ana@example.com");
 
-      expect(stored).toEqual({ text: "then [PERSON] wrote to [EMAIL_ADDRESS]", isMarked: true });
+      expect(stored).toEqual({ text: "then [PERSON] wrote to [EMAIL_ADDRESS]", isMarked: false });
       expect(dlp.inspections).toEqual([]);
     });
   });

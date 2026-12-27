@@ -8,10 +8,11 @@ Feature: Redacting personal data from traces
   # pattern-based identifiers - emails, phone numbers, credit cards, IP
   # addresses, national IDs (including the Brazilian CPF) - and runs natively in
   # the ingestion pipeline with no external call, so it is fast and cheap.
-  # "Strict" additionally catches names and locations, which need the heavier
-  # analysis service. "Custom" lets a team pick exactly which identifiers to
-  # redact: the pattern-based ones run natively, and any that need the analysis
-  # service (names, locations) are sent there only when selected. "Disabled"
+  # "Strict" additionally catches names and locations: the PII redaction model
+  # for organizations on it, a check in the process for everyone else
+  # (modules/data-privacy/specs/pii-local-names.feature). "Custom" lets a team pick
+  # exactly which identifiers to redact: the pattern-based ones run natively, and
+  # names and locations are looked for only when selected. "Disabled"
   # turns it off. Like secrets, detected PII is replaced with a redaction
   # placeholder, and the level is part of the same scoped privacy policy so it
   # inherits org -> department -> team -> project.
@@ -46,9 +47,9 @@ Feature: Redacting personal data from traces
   # Strict layers names and locations on top of the essential entities. If the
   # analysis service is unreachable outside production, or not set up at all,
   # strict must not leave everything exposed: the native essential pass still
-  # scrubs emails, cards, and the other pattern-based identifiers. Where no
-  # service is set up, a check in the process masks the names it can find, and
-  # misses some.
+  # scrubs emails, cards, and the other pattern-based identifiers. Where the
+  # model does not take the trace, a check in the process masks the names and
+  # places it finds.
   @integration
   Scenario: Strict falls back to the native essential floor when the analysis service is unavailable
     Given the resolved PII level for "web-app" is strict

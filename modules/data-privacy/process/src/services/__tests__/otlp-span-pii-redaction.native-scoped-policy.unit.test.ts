@@ -8,7 +8,7 @@ import type { OtlpKeyValue, OtlpSpan } from "@langwatch/otlp/trace-request";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { OtlpSpanPiiRedactionService } from "../otlp-span-pii-redaction.service.ts";
-import { PresidioNotConfiguredError } from "../pii-analysis.service.ts";
+import { PresidioNotUsedError } from "../pii-analysis.service.ts";
 
 /** The analysis-service batch call the strict level escalates to. */
 type BatchClearPIIFunction = (
@@ -97,7 +97,7 @@ function transportFor(batch: BatchClearPIIFunction) {
 /** Neither the model nor Presidio is set up. */
 function notConfigured() {
   return vi.fn<BatchClearPIIFunction>(async () => {
-    throw new PresidioNotConfiguredError("not configured");
+    throw new PresidioNotUsedError("not configured");
   });
 }
 
@@ -579,8 +579,7 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
       });
     }
 
-    /** @scenario An incomplete strict redaction is marked on the trace */
-    it("marks the span incomplete when the analysis service is not configured", async () => {
+    it("masks the name itself and marks nothing when no service takes the span", async () => {
       const batchSpy = notConfigured();
       const service = strictService({
         isProduction: false,
@@ -595,10 +594,11 @@ describe("OtlpSpanPiiRedactionService scoped-policy native redaction", () => {
         tenantId: TENANT,
       });
 
-      expect(attr(span, "input")).not.toContain("a@b.com");
-      expect(attr(span, PII_INCOMPLETE)).toBe("strict");
+      expect(attr(span, "input")).not.toMatch(/a@b.com|John|New York/);
+      expect(attr(span, PII_INCOMPLETE)).toBeUndefined();
     });
 
+    /** @scenario An incomplete strict redaction is marked on the trace */
     it("keeps the native floor and marks the span when the analysis service errors", async () => {
       const batchSpy = vi.fn<BatchClearPIIFunction>(async () => {
         throw new Error("503 service unavailable");

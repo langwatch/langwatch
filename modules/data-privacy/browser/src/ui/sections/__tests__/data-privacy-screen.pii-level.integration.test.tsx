@@ -192,7 +192,7 @@ describe("given the Data Privacy page", () => {
       ).toBeInTheDocument();
       expect(
         screen.getByText(
-          "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.",
+          "If the model is unavailable or a span's text is over 8,000 characters in total, that span is redacted by our rule-based detector instead.",
         ),
       ).toBeInTheDocument();
     });
@@ -207,7 +207,7 @@ describe("given the Data Privacy page", () => {
 
       expect(
         await screen.findByText(
-          "If the model cannot answer a span, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
+          "If the model cannot answer a span, that span is redacted by our rule-based detector instead. A span over 8,000 characters is sent to the model in several parts and billed once on its own characters; the overlap between parts is free.",
         ),
       ).toBeInTheDocument();
     });

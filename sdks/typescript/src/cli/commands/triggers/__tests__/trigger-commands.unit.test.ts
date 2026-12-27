@@ -91,6 +91,7 @@ describe("listTriggersCommand()", () => {
   });
 
   describe("when the table is printed", () => {
+    /** @scenario List triggers */
     it("shows each automation's kind, query and rule", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -151,6 +152,7 @@ describe("getTriggerCommand()", () => {
   });
 
   describe("when trigger is found", () => {
+    /** @scenario Get trigger details by ID */
     it("fetches and displays details", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -275,6 +277,7 @@ describe("createTriggerCommand()", () => {
   });
 
   describe("when valid action is provided", () => {
+    /** @scenario Create an email trigger */
     it("creates the trigger", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -382,6 +385,7 @@ describe("createTriggerCommand()", () => {
       expect(printed).toContain("slack_1 in C123");
     });
 
+    /** @scenario Create a Slack trigger */
     it("still sends a legacy webhook URL as given", async () => {
       mockFetch.mockResolvedValue({ ok: true, json: async () => makeTrigger() });
 
@@ -437,6 +441,7 @@ describe("updateTriggerCommand()", () => {
   });
 
   describe("when disabling a trigger", () => {
+    /** @scenario Update trigger to disable it */
     it("sends PATCH with active=false", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -668,6 +673,7 @@ describe("deleteTriggerCommand()", () => {
   });
 
   describe("when trigger exists", () => {
+    /** @scenario Delete a trigger */
     it("deletes the trigger", async () => {
       mockFetch.mockResolvedValue({
         ok: true,
@@ -680,6 +686,64 @@ describe("deleteTriggerCommand()", () => {
         "http://localhost:5560/api/v1/triggers/trigger_abc",
         expect.objectContaining({ method: "DELETE" }),
       );
+    });
+  });
+});
+
+describe("--cadence", () => {
+  /** @scenario Set how often a trigger sends */
+  it("saves how often a trigger sends, on a create and an update", async () => {
+    const mockFetch = vi.fn(async (_url: string, _init: RequestInit) => ({
+      ok: true,
+      json: async () => makeTrigger(),
+    }));
+    global.fetch = mockFetch as unknown as typeof fetch;
+    vi.spyOn(console, "log").mockImplementation(noop);
+    const cadence = "hourly_digest";
+
+    await createTriggerCommand("Digest", { action: "SEND_EMAIL", cadence });
+    await updateTriggerCommand("trigger_abc", { cadence });
+
+    const bodies = mockFetch.mock.calls.map(
+      ([, init]) => JSON.parse(init.body as string) as Record<string, unknown>,
+    );
+    expect(bodies[0]).toMatchObject({ notificationCadence: cadence });
+    expect(bodies[1]).toEqual({ notificationCadence: cadence });
+  });
+});
+
+describe("listTriggersCommand() with no trigger", () => {
+  /** @scenario List triggers when none exist */
+  it("says there is none and how to create one", async () => {
+    global.fetch = vi.fn(async () => ({ ok: true, json: async () => [] })) as never;
+    const printed = vi.spyOn(console, "log").mockImplementation(noop);
+
+    const result = await listTriggersCommand();
+    result?.table?.();
+
+    const text = printed.mock.calls.flat().join("\n");
+    expect(text).toContain("No triggers found.");
+    expect(text).toContain("langwatch trigger create");
+  });
+});
+
+describe("createTriggerCommand() with filters", () => {
+  /** @scenario Create a trigger with filters */
+  it("sends the filters as an object", async () => {
+    const mockFetch = vi.fn(async (_url: string, _init: RequestInit) => ({
+      ok: true,
+      json: async () => makeTrigger(),
+    }));
+    global.fetch = mockFetch as unknown as typeof fetch;
+    vi.spyOn(console, "log").mockImplementation(noop);
+
+    await createTriggerCommand("Filtered Alert", {
+      action: "SEND_EMAIL",
+      filters: '{"error":["true"]}',
+    });
+
+    expect(JSON.parse(mockFetch.mock.calls[0]![1].body as string)).toMatchObject({
+      filters: { error: ["true"] },
     });
   });
 });

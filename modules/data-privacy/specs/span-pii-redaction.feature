@@ -78,17 +78,16 @@ Feature: Redacting personal data out of a span at ingestion
   @unit
   Scenario: An unavailable analysis service marks the span rather than hiding the gap
     Given a scope whose resolved policy names the strict PII level
-    And a deployment that named no analysis service
+    And an operator went back to Presidio, which cannot be reached
     When a process redacts a span outside production
     Then the native floor still scrubbed the pattern-based identifiers
-    And the names the process finds on its own are masked
     And the span carries the marker that says the deep redaction did not complete
     And redacting the same span again does not stamp the marker twice
 
   @unit
   Scenario: Production refuses a span it could not fully scrub
     Given a scope whose resolved policy names the strict PII level
-    And an analysis service that cannot be reached
+    And an operator went back to Presidio, which cannot be reached
     When a production process redacts a span
     Then the span is refused rather than stored
 
@@ -99,21 +98,29 @@ Feature: Redacting personal data out of a span at ingestion
     Then the model's findings are masked
     And the span carries no incomplete marker
 
-  # @langwatch/server installs a langevals without Presidio and says so to the app.
+  # How the check in the process finds names and places: pii-local-names.feature.
   @unit
-  Scenario: A deployment without the model or Presidio checks strict spans in its own process
-    Given a deployment that names LANGEVALS_ENDPOINT, sets LANGWATCH_ENABLE_PRESIDIO to false and names no model
+  Scenario: A strict span the model does not take is checked in the process
+    Given a deployment that names LANGEVALS_ENDPOINT and no PII redaction model
     When a production process redacts a strict span
-    Then the names that check finds are masked, and the pattern-based identifiers too
-    And the span is stored with the marker that says names may remain
+    Then the names and places that check finds are masked, and the pattern-based identifiers too
+    And the span carries no incomplete marker, as its names were checked
     And neither langevals nor Google DLP is called
 
   @unit
-  Scenario: A strict span is checked in the process when the model does not answer and there is no Presidio
-    Given a deployment that names the PII redaction model, which is down, and no LANGEVALS_ENDPOINT
+  Scenario: A strict span is checked in the process when the model does not answer
+    Given a deployment that names the PII redaction model, which is down
     When a production process redacts a strict span
     Then the names that check finds are masked
-    And the span is stored with the marker that says names may remain
+    And the span carries no incomplete marker
+
+  # The way back while the check in the process is new.
+  @unit
+  Scenario: An operator can go back to Presidio
+    Given ops_pii_presidio_fallback_enabled is on and the deployment has Presidio
+    When a strict batch the model did not take is analysed
+    Then Presidio answers it, then Google DLP when Presidio fails
+    And with the flag off, unreadable, or no Presidio set up, the process checks the batch
 
   @unit
   Scenario: Strict analysis switched off marks the span where there is no Presidio
@@ -135,7 +142,7 @@ Feature: Redacting personal data out of a span at ingestion
     Then a text that is only a span type or an HTTP method, such as CHAIN or POST, is stored as sent
     And a finding a do-not-redact exception matches whole is stored as sent
     And JSON text stays valid JSON
-    And a custom rule with only places masks people too, as the check cannot tell them apart
+    And a custom rule with only places leaves people as sent
 
   @unit
   Scenario: Presidio counts as not set up when LANGWATCH_ENABLE_PRESIDIO is an off word
@@ -345,7 +352,8 @@ Feature: Redacting personal data out of a span at ingestion
 
   # The PII redaction model: a second analysis service on Presidio's own
   # exchange, for allowlisted organizations only. It never weakens today's path:
-  # anything other than a clean answer falls back to Presidio, then Google DLP.
+  # anything other than a clean answer goes to the check in the process. Where a scenario below
+  # says Presidio answers, that check does, unless an operator went back to Presidio, then Google DLP.
 
   @unit
   Scenario: An allowlisted organization's strict analysis goes to the PII redaction model
@@ -369,11 +377,11 @@ Feature: Redacting personal data out of a span at ingestion
     And that count never delays the batch, never logs and never takes the once-a-minute usage line
 
   @unit
-  Scenario: An organization not allowlisted keeps the Presidio path
+  Scenario: An organization not allowlisted is checked in the process
     Given a deployment that names the PII redaction model
     And the project's organization is not allowlisted for it
     When a strict batch is analysed
-    Then Presidio answers it and the model is not called
+    Then the process checks it and the model is not called
     And a span redacted through the whole module never invokes the model's Lambda
 
   # Self-hosted, the model comes with the Enterprise licence and has no usage price. Routing
@@ -422,7 +430,7 @@ Feature: Redacting personal data out of a span at ingestion
   # On LangWatch Cloud a priced organization reaches the model only once an organization admin
   # accepted its price (ADR-201 decision 15). An organization on Strict without a recorded
   # acceptance, including one that confirmed the price before this change, keeps rule-based
-  # detection (Presidio) at no charge until an organization admin accepts again, however Strict
+  # detection at no charge until an organization admin accepts again, however Strict
   # was set. The free list needs no acceptance, and self-hosted never reads either.
 
   @unit
@@ -437,11 +445,11 @@ Feature: Redacting personal data out of a span at ingestion
     And nothing is priced
 
   @unit
-  Scenario: Strict set through the API, project settings or a rule stays on Presidio until the price is accepted
+  Scenario: Strict set through the API, project settings or a rule stays on the check in the process until the price is accepted
     Given a LangWatch Cloud organization with the model flag on, not on the free list, that never accepted the price
     When its project is set to Strict through project settings or the API, or its organization rule is set to Strict
     And the project sends a span
-    Then Presidio redacts the span, the model is not called and nothing is priced
+    Then the process checks the span, neither the model nor Presidio is called and nothing is priced
 
   @unit
   Scenario: An organization that accepted the price goes to the model and is priced

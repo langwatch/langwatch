@@ -193,7 +193,7 @@ const save = ({ app }: Project, config: DataPrivacyConfig) =>
 
 describe("given a Strict rule", () => {
   /** @scenario "A rule without patterns redacts as before" */
-  it("sends whole texts to the model, and to the analyzer when the model is refused", async () => {
+  it("sends whole texts to the model, and checks them in the process when the model is refused", async () => {
     const free = await project();
     const refused = await project({ isFree: false });
     const found = LETTER.replace("Mira Oldenkamp", "[PERSON]");
@@ -201,8 +201,8 @@ describe("given a Strict rule", () => {
     expect(await free.store(LETTER)).toEqual([found]);
     expect(free.model.sent.join("")).toContain("The file of Oldenkamp is open.");
     expectNoRuleBasedAnalysis(free);
-    await refused.store(LETTER);
-    expect(refused.presidio.sent).toEqual([LETTER]);
+    expect((await refused.store(LETTER)).join("")).not.toContain("Mira Oldenkamp");
+    expect(refused.presidio.sent).toEqual([]);
   });
 
   describe("when it counts around patterns", () => {

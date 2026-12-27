@@ -25,7 +25,7 @@ import { NAME_AND_PLACE_ENTITIES, presidioEntitiesFor } from "../rules/pii-analy
 import { asksForNames } from "../rules/pii-local-check.rules.ts";
 import { reconcilePiiLevel } from "../rules/pii-redaction-level.rules.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
-import { type PiiAnalysisService, PresidioNotConfiguredError } from "./pii-analysis.service.ts";
+import { type PiiAnalysisService, PresidioNotUsedError } from "./pii-analysis.service.ts";
 import { type ClearedBatch, PiiLocalCheckService } from "./pii-local-check.service.ts";
 import type { PiiReadAroundRedactionService } from "./pii-read-around-redaction.service.ts";
 import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
@@ -187,7 +187,7 @@ const batchClearPII = async ({
       recordKeys,
     });
   } catch (error) {
-    if (error instanceof PiiCheckStoppedError || error instanceof PresidioNotConfiguredError) {
+    if (error instanceof PiiCheckStoppedError || error instanceof PresidioNotUsedError) {
       throw error;
     }
     // The DLP fallback redacts by level, not by the custom entity subset; the
@@ -283,7 +283,7 @@ export class PiiRedactionPolicyService {
     try {
       return { texts: await this.clearByService(items, options), mayHoldNames: false };
     } catch (error) {
-      if (!(error instanceof PresidioNotConfiguredError)) throw error;
+      if (!(error instanceof PresidioNotUsedError)) throw error;
       return this.localCheck.clear({ items, options });
     }
   }

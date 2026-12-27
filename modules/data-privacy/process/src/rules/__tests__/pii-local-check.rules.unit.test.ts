@@ -12,6 +12,7 @@ const masked = (text: string, scope: Partial<LocalCheckScope> = {}): Promise<str
     item: { text, isNameExempt: false },
     scope: { level: "STRICT", ...scope },
     hasNativeFloor: true,
+    segmenter: new Intl.Segmenter("zh", { granularity: "word" }),
   });
 
 describe("given a text checked in this process", () => {
@@ -34,7 +35,7 @@ describe("given a text checked in this process", () => {
 
   /** @scenario "The check in the process keeps what is not a name or must not be hidden" */
   it("keeps JSON valid where a mask starts inside a long escape", async () => {
-    const text = `{"content":"${"\\".repeat(9)}u004daria"}`;
+    const text = `{"content":"my name is ${"\\".repeat(9)}u004daria Lopez"}`;
 
     const cleared = await masked(text);
 
@@ -43,9 +44,11 @@ describe("given a text checked in this process", () => {
   });
 
   /** @scenario "The check in the process keeps what is not a name or must not be hidden" */
-  it("masks people under a custom rule with only places", async () => {
-    const cleared = await masked("then Maria wrote", { entities: ["LOCATION"] });
+  it("keeps people under a custom rule with only places", async () => {
+    const text = "my name is Julia Brandt and I live in Rotterdam";
 
-    expect(cleared).toBe("then [LOCATION] wrote");
+    const cleared = await masked(text, { entities: ["LOCATION"] });
+
+    expect(cleared).toBe("my name is Julia Brandt and I live in [LOCATION]");
   });
 });

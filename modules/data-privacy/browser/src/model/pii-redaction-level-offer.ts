@@ -69,13 +69,15 @@ export function strictFallbackNote({ split, free = false }: { split: boolean; fr
   const when = split
     ? "If the model cannot answer a span"
     : `If the model is unavailable or a span's text is over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`;
-  const note = `${when}, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.`;
+  const note = `${when}, that span is redacted by our rule-based detector instead.`;
   if (!split) return note;
   return free
     ? `${note} ${STRICT_SPLIT_NOTE}.`
     : `${note} ${STRICT_SPLIT_NOTE} and billed once on its own characters; the overlap between parts is free.`;
 }
-const STRICT_RULE_BASED = "Strict here uses the rule-based detector.";
+/** What the rule-based detector leaves in the text, said wherever Strict runs on it. */
+export const RULE_BASED_LIMIT_NOTE = `The rule-based detector does not hide names in Japanese, Korean or Thai. The ${PII_REDACTION_MODEL_NAME} finds more.`;
+const STRICT_RULE_BASED = `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT_NOTE}`;
 
 /** Self-hosted Strict without the model: why, and what to do. Never names LangWatch Cloud. */
 export const STRICT_RULE_BASED_NOTES = {
@@ -87,12 +89,10 @@ export type StrictRuleBasedNote = keyof typeof STRICT_RULE_BASED_NOTES;
 export const STRICT_BILLED_NOTE =
   "Strict is billed from the next trace. Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
 
-export const STRICT_RULE_BASED_BADGE = "Currently on rule-based (Presidio), no charge";
+export const STRICT_RULE_BASED_BADGE = "Currently on rule-based, no charge";
 export const SWITCH_TO_MODEL_LABEL = "Switch to the PII Redaction Model";
-export const STRICT_ACCEPTANCE_NOTE =
-  "Switching to the model asks an organization admin to accept its price first.";
-export const STRICT_AWAITS_ADMIN_NOTE =
-  "Strict stays rule-based (Presidio), at no charge, until an organization admin accepts the model's price.";
+export const STRICT_ACCEPTANCE_NOTE = `Switching to the model asks an organization admin to accept its price first. ${RULE_BASED_LIMIT_NOTE}`;
+export const STRICT_AWAITS_ADMIN_NOTE = `Strict stays rule-based, at no charge, until an organization admin accepts the model's price. ${RULE_BASED_LIMIT_NOTE}`;
 
 /**
  * The model on offer: priced in the subscription's currency; priced before that currency is read,

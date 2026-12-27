@@ -339,8 +339,9 @@ describe("given evaluations that leave follow-up jobs behind", () => {
       const { worker, nowMs, claims, dueMs } = await shareIsFull();
 
       await worker.complete(claims[0]!);
-      expect(Number(await redis.zscore(`${prefix}ready`, followUp(0)))).toBe(dueMs);
-      expect(groupsOf(await dispatch({ worker, nowMs: nowMs + 1 }))).toEqual([followUp(0)]);
+      const next = await dispatch({ worker, nowMs: nowMs + 1 });
+      expect(groupsOf(next)).toEqual([followUp(0)]);
+      expect(next[0]?.originalScore).toBe(dueMs);
 
       await worker.complete(claims[1]!);
       expect(groupsOf(await dispatch({ worker, nowMs: nowMs + 2 }))).toEqual([evaluation(4)]);

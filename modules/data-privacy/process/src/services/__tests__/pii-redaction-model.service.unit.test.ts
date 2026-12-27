@@ -50,7 +50,7 @@ import type {
   PiiRedactionModelFallbackReason,
   PiiRedactionModelPressure,
 } from "../pii-analysis-metrics-otel.service.ts";
-import { PiiAnalysisService } from "../pii-analysis.service.ts";
+import { PiiAnalysisService, PRESIDIO_FALLBACK_FLAG } from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
@@ -394,6 +394,7 @@ function setup({
       now: () => Date.now(),
     }),
     metrics: { presidioCalled: () => {} },
+    featureFlags: { isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG },
     log: { error: () => {} },
     dlp: GoogleDlpRedactionService.create({ dlp, disabled: false, metrics }),
   });

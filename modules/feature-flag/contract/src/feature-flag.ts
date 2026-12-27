@@ -101,6 +101,14 @@ export const FEATURE_FLAGS = [
     legacyEnvVar: "OPS_PII_STRICT_PRESIDIO_REDACTION_DISABLED",
     legacyStoredKey: "ops_pii_strict_presidio_redaction_disabled",
   },
+  {
+    key: "ops_pii_presidio_fallback_enabled",
+    scope: "SYSTEM",
+    defaultValue: false,
+    description:
+      "Sends the PII checks that the PII model does not do to Presidio, then Google DLP, instead of the check inside the LangWatch process. Off by default. Emergency operator rollback; it needs a langevals with Presidio (LANGEVALS_ENDPOINT).",
+    family: "Collector",
+  },
   // Kill switch for the evaluator settings recovery (langwatch#6397): without
   // it, a prompt stored at the top level of `config` was silently dropped and
   // replaced by langevals' strict default, which scored every trace 0.

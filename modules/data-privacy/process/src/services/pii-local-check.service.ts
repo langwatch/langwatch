@@ -1,29 +1,33 @@
-import type { PiiLevel } from "@langwatch/data-privacy-contract";
-import { createLogger } from "@langwatch/observability";
+import {
+  PII_MODEL_MAX_TEXT_CHARACTERS,
+  type PiiLevel,
+  type PiiLocalEvaluation,
+  type PiiLocalEvaluationInput,
+  PiiTextTooLongError,
+} from "@langwatch/data-privacy-contract";
 import { compilePiiExceptPatterns } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import { asksForNames, locallyMaskedText } from "../rules/pii-local-check.rules.ts";
-
-const logger = createLogger("langwatch:data-privacy:pii-local-check");
+import { locallyEvaluated } from "../rules/pii-local-evaluation.rules.ts";
+import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
 
 /**
- * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when only
- * this process checked them, which misses some names.
+ * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when the
+ * rule could not be read, as it may have asked for names nothing looked for.
  */
 export type ClearedBatch = Readonly<{ texts: (string | null)[]; mayHoldNames: boolean }>;
 
-/** The check a deployment without Presidio makes in its own process, when no model answered. */
+/** The check this process makes of every text the PII redaction model did not answer. */
 export class PiiLocalCheckService {
-  static create({
-    log = logger,
-  }: { log?: { warn(message: string): void } } = {}): PiiLocalCheckService {
-    return new PiiLocalCheckService(log);
+  static create(): PiiLocalCheckService {
+    return new PiiLocalCheckService();
   }
 
-  private hasWarned = false;
+  /** Splits Chinese, which has no spaces, into words. */
+  private readonly segmenter = new Intl.Segmenter("zh", { granularity: "word" });
 
-  private constructor(private readonly log: { warn(message: string): void }) {}
+  private constructor() {}
 
   async clear({
     items,
@@ -45,23 +49,25 @@ export class PiiLocalCheckService {
       exceptions: compilePiiExceptPatterns(options.exceptPatterns ?? []),
     };
     const hasNativeFloor = options.effectivePiiLevel !== undefined;
-    // An unread rule may have asked for names, so its texts are marked as if it had.
-    const mayHoldNames = asksForNames(scope) || options.levelUnresolved === true;
-    if (mayHoldNames) this.warnOnce();
+    const mayHoldNames = options.levelUnresolved === true && !asksForNames(scope);
     const texts: (string | null)[] = [];
     for (const item of items) {
-      const masked = await locallyMaskedText({ item, scope, hasNativeFloor });
+      const masked = await locallyMaskedText({
+        item,
+        scope,
+        hasNativeFloor,
+        segmenter: this.segmenter,
+      });
       texts.push(masked === item.text ? null : masked);
     }
     return { texts, mayHoldNames };
   }
 
-  /** Said once per process: every such span carries its own mark. */
-  private warnOnce(): void {
-    if (this.hasWarned) return;
-    this.hasWarned = true;
-    this.log.warn(
-      "names are checked in this process, which misses some: Presidio is not set up, and the PII redaction model is not set up or did not answer",
-    );
+  /** One evaluator or guardrail text, with the length limit of the model's own check. */
+  async evaluate({ text, entities }: PiiLocalEvaluationInput): Promise<PiiLocalEvaluation> {
+    if (batchCharactersOf([text]) > PII_MODEL_MAX_TEXT_CHARACTERS) {
+      throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
+    }
+    return locallyEvaluated({ text, entities, segmenter: this.segmenter });
   }
 }

@@ -22,6 +22,7 @@ import { MemoryGoogleDlpChannel } from "../../channels/memory/memory.google-dlp.
 import { MemoryPresidioChannel } from "../../channels/memory/memory.presidio.channel.ts";
 import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import { PII_REDACTION_MODEL_FLAG } from "../../rules/pii-redaction-model.rules.ts";
+import { PRESIDIO_FALLBACK_FLAG } from "../../services/pii-analysis.service.ts";
 import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
 
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
@@ -78,7 +79,7 @@ const sentBatches = (channel: MemoryPresidioChannel) =>
   channel.batches.filter((batch) => batch.texts.length > 0);
 
 async function redactStrict(app: Awaited<ReturnType<typeof createDataPrivacyTestApp>>) {
-  const span = spanWith("call Ana");
+  const span = spanWith("please call Ana Silva");
   await app.redactSpan({ span, resource: null, piiRedactionLevel: "STRICT", tenantId: PROJECT_ID });
   return span.attributes[0]?.value.stringValue;
 }
@@ -90,8 +91,8 @@ describe("given the PII redaction model wired into the module", () => {
 
   describe("when the deployment names the model's Lambda alias", () => {
     describe("and the organization does not have the flag", () => {
-      /** @scenario "An organization not allowlisted keeps the Presidio path" */
-      it("redacts through Presidio and never invokes the Lambda", async () => {
+      /** @scenario "An organization not allowlisted is checked in the process" */
+      it("checks in the process and never invokes the Lambda", async () => {
         const invokes: unknown[] = [];
         const lambda = {
           send: (command: unknown) => {
@@ -116,8 +117,8 @@ describe("given the PII redaction model wired into the module", () => {
 
         const redacted = await redactStrict(app);
 
-        expect(redacted).toBe("call [PERSON]");
-        expect(sentBatches(presidio)).toHaveLength(1);
+        expect(redacted).toBe("please call [PERSON]");
+        expect(sentBatches(presidio)).toEqual([]);
         expect(invokes).toHaveLength(0);
         expect(reads).toContain(PII_REDACTION_MODEL_FLAG);
       });
@@ -169,7 +170,8 @@ describe("given the PII redaction model wired into the module", () => {
       const app = await createDataPrivacyTestApp({
         dependencies: {
           featureFlags: createApiFixture<FeatureFlagApi>({
-            isEnabled: async (key) => key === PII_REDACTION_MODEL_FLAG,
+            isEnabled: async (key) =>
+              key === PII_REDACTION_MODEL_FLAG || key === PRESIDIO_FALLBACK_FLAG,
           }),
           permissions,
           entitlements,
@@ -213,7 +215,7 @@ describe("given the PII redaction model wired into the module", () => {
 
   describe("when the deployment names no model", () => {
     /** @scenario "A deployment that names no model behaves exactly as today" */
-    it("redacts through Presidio, reads no model flag and sends nothing to a model", async () => {
+    it("checks in the process, reads no model flag and sends nothing to a model or Presidio", async () => {
       const fetchSpy = vi.spyOn(globalThis, "fetch");
       const presidio = presidioAnswering();
       const { featureFlags, reads } = flagsOff();
@@ -234,8 +236,8 @@ describe("given the PII redaction model wired into the module", () => {
 
       const redacted = await redactStrict(app);
 
-      expect(redacted).toBe("call [PERSON]");
-      expect(sentBatches(presidio)).toHaveLength(1);
+      expect(redacted).toBe("please call [PERSON]");
+      expect(sentBatches(presidio)).toEqual([]);
       expect(reads).not.toContain(PII_REDACTION_MODEL_FLAG);
       expect(fetchSpy).not.toHaveBeenCalled();
     });
