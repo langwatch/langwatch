@@ -230,6 +230,6 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The monitor module declares the move as an organization tenant step
     When the worker collects the installed migration steps
-    Then monitor:move-to-queries and monitor:move-retired-evaluators are background tenant steps on the organization axis
+    Then monitor:move-to-queries, monitor:move-retired-evaluators and monitor:move-dropped-evaluators are background tenant steps on the organization axis
     And each runs automatically for every organization, on self-hosted and on Cloud
     And each waits until no process of an older release is running

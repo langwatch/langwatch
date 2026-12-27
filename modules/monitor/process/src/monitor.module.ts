@@ -74,7 +74,7 @@ export const monitorProcessModule: PublishedProcessModule<
       needsOldWritersGone: true,
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
-      enrolledAutomatically: false,
+      enrolledAutomatically: true,
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
