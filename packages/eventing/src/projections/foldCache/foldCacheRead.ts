@@ -21,8 +21,9 @@ export function foldCacheKey({
 }
 
 /**
- * The state a fold last cached, for a reader outside the fold: none when it is not cached or
- * cannot be read, or is older than the row, so the caller asks the durable store.
+ * The state a fold last cached, for a reader outside the fold: none when it is not cached, cannot
+ * be read, or this process knows that it is older than the row. The caller then asks the durable
+ * store. Another process can still answer an older state until the entry expires.
  */
 export async function findCachedFoldState<State>({
   redis,

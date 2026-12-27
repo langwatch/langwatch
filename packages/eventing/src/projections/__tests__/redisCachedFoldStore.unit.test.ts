@@ -314,11 +314,15 @@ describe("RedisCachedFoldStore", () => {
   });
 
   describe("given an older state is cached and the newer one's cache write is rejected", () => {
+    const OLDER = { count: 1, UpdatedAt: 100 };
+    const NEWER = { count: 2, UpdatedAt: 200 };
+    const LATER = { count: 3, UpdatedAt: 300 };
+
     async function storeNewerOver(redis: ReturnType<typeof createRedis>) {
-      const { store } = createStoreOver(redis, createInnerStore({ count: 2, UpdatedAt: 200 }));
-      await store.store({ count: 1, UpdatedAt: 100 }, CONTEXT);
+      const { store } = createStoreOver(redis, createInnerStore(NEWER));
+      await store.store(OLDER, CONTEXT);
       redis.set.mockRejectedValueOnce(new Error("OOM"));
-      await store.store({ count: 2, UpdatedAt: 200 }, CONTEXT);
+      await store.store(NEWER, CONTEXT);
       const readOutside = () =>
         findCachedFoldState<TestState>({
           redis: redis as never,
@@ -328,45 +332,33 @@ describe("RedisCachedFoldStore", () => {
         });
       return { store, readOutside };
     }
-    const NEWER = { kind: "folded", state: { count: 2, UpdatedAt: 200 } };
 
-    /** @scenario a rejected fold cache write leaves no older state to read */
-    it("drops the older entry, so the durable store answers", async () => {
+    /** @scenario a reader outside the fold is not given a state older than the row */
+    it("answers a reader outside the fold as not cached, and leaves the fold its entry", async () => {
       const redis = createRedis();
       const { store, readOutside } = await storeNewerOver(redis);
 
-      expect(redis.values.has(CACHE_KEY)).toBe(false);
       await expect(readOutside()).resolves.toEqual([]);
-      await expect(store.get("agg-1", CONTEXT)).resolves.toEqual(NEWER);
+      await expect(store.get("agg-1", CONTEXT)).resolves.toEqual({ kind: "folded", state: OLDER });
+      expect(redis.del).not.toHaveBeenCalled();
     });
 
-    /** @scenario a rejected fold cache write leaves no older state to read */
-    it("does not read an entry it could not drop, and drops it once Redis answers", async () => {
-      vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
-      try {
-        const redis = createRedis();
-        redis.del.mockRejectedValueOnce(new Error("READONLY"));
-        const { store, readOutside } = await storeNewerOver(redis);
+    /** @scenario a reader outside the fold is not given a state older than the row */
+    it("answers that reader from the cache again once a later state is cached", async () => {
+      const { store, readOutside } = await storeNewerOver(createRedis());
 
-        expect(redis.values.has(CACHE_KEY)).toBe(true);
-        await expect(readOutside()).resolves.toEqual([]);
-        await expect(store.get("agg-1", CONTEXT)).resolves.toEqual(NEWER);
+      await store.store(LATER, CONTEXT);
 
-        await vi.advanceTimersByTimeAsync(1_000);
-        expect(redis.values.has(CACHE_KEY)).toBe(false);
-      } finally {
-        vi.useRealTimers();
-      }
+      await expect(readOutside()).resolves.toEqual([LATER]);
     });
 
-    it("reads the entry again once a later state is cached", async () => {
-      const redis = createRedis();
-      redis.del.mockRejectedValueOnce(new Error("READONLY"));
-      const { store, readOutside } = await storeNewerOver(redis);
+    /** @scenario a reader outside the fold is not given a state older than the row */
+    it("answers that reader from the cache again once a replay cached its row", async () => {
+      const { store, readOutside } = await storeNewerOver(createRedis());
 
-      await store.store({ count: 3, UpdatedAt: 300 }, CONTEXT);
+      await store.replayTier().store(LATER, CONTEXT);
 
-      await expect(readOutside()).resolves.toEqual([{ count: 3, UpdatedAt: 300 }]);
+      await expect(readOutside()).resolves.toEqual([LATER]);
     });
   });
 

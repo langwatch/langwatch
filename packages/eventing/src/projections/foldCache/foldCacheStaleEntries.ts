@@ -4,8 +4,9 @@ import { nowEpochMs } from "@langwatch/time";
 const staleUntilMs = new WeakMap<object, Map<string, number>>();
 
 /**
- * Marks an entry a newer durable write could neither replace nor drop. This process then reads the
- * key as not cached until the entry expires, is dropped, or is written again.
+ * Marks an entry whose replacement Redis refused after the durable write. Readers outside the fold
+ * do not use it in this process until it expires, is written again or a replay drops it. The fold
+ * still does: the entry records which events it holds, and may be the only copy of its state.
  */
 export function markFoldCacheEntryStale({
   redis,
