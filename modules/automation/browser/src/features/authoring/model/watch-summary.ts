@@ -16,6 +16,7 @@ export function watchSummary({
   graphName,
   filterQuery,
   hasStructuredFilters = false,
+  keptQuery,
 }: {
   isWatchingGraph: boolean;
   /** The watched graph's name, once its row has loaded. */
@@ -23,11 +24,14 @@ export function watchSummary({
   filterQuery?: string | null;
   /** A legacy automation authored with structured filters instead of a query. */
   hasStructuredFilters?: boolean;
+  /** The LangWatchQL query a save keeps, when no conditions are set. */
+  keptQuery?: string | null;
 }): WatchSummary {
   if (isWatchingGraph) {
     const name = graphName?.trim();
     return { label: name ? `Graph · ${name}` : "Graph", detail: null };
   }
+  if (keptQuery) return { label: "Query", detail: keptQuery };
   const query = filterQuery?.trim();
   if (query) return { label: "Trace filter", detail: query };
   return { label: "Trace filter", detail: hasStructuredFilters ? "Structured filters" : null };

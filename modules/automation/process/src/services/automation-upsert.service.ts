@@ -76,6 +76,15 @@ export type PlannedQuerySave = Readonly<{
 /** What an update that states `query: null` writes: the query-born columns cleared. */
 const CLEARED_QUERY = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
 
+/** Whether it says which traces by a filter query or by structured filters. */
+function statesTraceFilter(
+  condition: Pick<AutomationApiUpsertInput, "filterQuery" | "filters">,
+): boolean {
+  return (
+    (condition.filterQuery ?? "").trim() !== "" || hasActionableTriggerFilters(condition.filters)
+  );
+}
+
 const jsonObjectSchema = z.record(z.string(), z.unknown());
 
 export class AutomationUpsertService {
@@ -98,7 +107,8 @@ export class AutomationUpsertService {
     input: AutomationApiUpsertInput;
     author: AutomationAuthor;
   }): Promise<Trigger> {
-    const { input, author } = args;
+    const { author } = args;
+    const input = await this.withKeptQuery(args.input);
     const query = normaliseStatedQuery(input.query);
     if (query) {
       const planned = await this.planQuerySave({ input, query, author });
@@ -235,6 +245,20 @@ export class AutomationUpsertService {
       owner: { monitorId: columns.monitorId, customGraphId: input.customGraphId ?? null },
     });
     return { input, columns, rule, parsedActionParams, replacedActionParams };
+  }
+
+  /**
+   * An update that states neither a query nor a condition over a trace automation whose query is
+   * its only condition: the drawer has no field for that query, so the save keeps it.
+   */
+  private async withKeptQuery(input: AutomationApiUpsertInput): Promise<AutomationApiUpsertInput> {
+    const { triggerId, projectId } = input;
+    if (!triggerId || input.query !== undefined || input.customGraphId || input.report)
+      return input;
+    if (statesTraceFilter(input)) return input;
+    const stored = await this.collaborators.automation.findById({ triggerId, projectId });
+    if (!stored?.query || statesTraceFilter(stored)) return input;
+    return { ...input, query: stored.query, monitorId: input.monitorId ?? stored.monitorId };
   }
 
   /** An update stating query null, or omitting it over a stored one, drops the query columns;
