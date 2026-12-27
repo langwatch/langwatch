@@ -1083,6 +1083,18 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And the booking is released
 
     @unit
+    Scenario: A long Azure refusal reaches the caller whole
+      When Azure refuses the socket with an error body longer than one kilobyte
+      Then the client receives the whole body
+
+    @unit
+    Scenario: A relayed socket does not dial an endpoint the gateway's policy refuses
+      Given a gateway that requires https for customer endpoints
+      When a client opens a socket on a credential whose endpoint is http
+      Then the socket is refused as bad_request and the provider key is not sent
+      And the booking is released
+
+    @unit
     Scenario: An Azure error during the call reaches the client and the call goes on
       Given a session whose transcription deployment does not exist, or whose limit is hit mid call
       When Azure sends an error event

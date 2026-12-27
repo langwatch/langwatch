@@ -138,6 +138,44 @@ func TestRelayPassesAzuresOwnRefusalOn(t *testing.T) {
 	}
 }
 
+// @scenario "A long Azure refusal reaches the caller whole"
+func TestRelayKeepsALongAzureRefusalWhole(t *testing.T) {
+	t.Parallel()
+	body := `{"error":{"code":"DeploymentNotFound","message":"` + strings.Repeat("deployment ", 400) + `"}}`
+	r := newAzureRelayRig(t)
+	r.vendor.refuse, r.vendor.refusal = http.StatusNotFound, body
+	_, _, err := websocket.Dial(context.Background(), r.gateway.URL, nil)
+	require.Error(t, err)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var refusal *domain.UpstreamError
+	require.Len(t, r.refusals, 1)
+	require.ErrorAs(t, r.refusals[0], &refusal)
+	assert.JSONEq(t, body, string(refusal.Body))
+}
+
+// @scenario "A relayed socket does not dial an endpoint the gateway's policy refuses"
+func TestRelaySendsNoKeyToARefusedEndpoint(t *testing.T) {
+	t.Parallel()
+	r := newRelayRig(t, domain.RealtimeKindRealtime, func(o *Options) {
+		o.CheckCredential = func(ctx context.Context, _ domain.Credential) error {
+			return herr.New(ctx, domain.ErrBadRequest, herr.M{"reason": "endpoint must use https"})
+		}
+	})
+	_, _, err := websocket.Dial(context.Background(), r.gateway.URL, nil)
+	require.Error(t, err)
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	require.Len(t, r.refusals, 1)
+	assert.True(t, herr.IsCode(r.refusals[0], domain.ErrBadRequest))
+	assert.Equal(t, []string{"dial_failed"}, r.released, "the booking is given back")
+	r.vendor.mu.Lock()
+	defer r.vendor.mu.Unlock()
+	assert.Empty(t, r.vendor.requests, "the vendor was never dialed")
+}
+
 func TestRelayKeepsARefusedAzureKeyToItself(t *testing.T) {
 	t.Parallel()
 	r := newAzureRelayRig(t)

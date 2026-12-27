@@ -34,6 +34,28 @@ func (r *BifrostRouter) VoiceHTTPClient() *http.Client {
 	return fallbackRealtimeClient(r.endpointPolicy)
 }
 
+// CheckVoiceCredential applies the endpoint policy to a credential whose
+// socket is dialed outside Dispatch, before its key is sent anywhere.
+func (r *BifrostRouter) CheckVoiceCredential(ctx context.Context, cred domain.Credential) error {
+	if err := r.validateCredentialEndpoints(ctx, cred); err != nil {
+		return err
+	}
+	return refuseBoundRealtimeEndpoint(ctx, cred)
+}
+
+// refuseBoundRealtimeEndpoint refuses a credential on a private endpoint. The
+// voice client is shared by every tenant, so it cannot be pinned to one
+// organization's private endpoint, and a bound name is not resolved (ADR-203).
+func refuseBoundRealtimeEndpoint(ctx context.Context, cred domain.Credential) error {
+	ep, bound := boundEndpointForCredential(cred)
+	if !bound {
+		return nil
+	}
+	return herr.NewLight(ctx, domain.ErrBadRequest, herr.M{
+		"reason": "customer endpoint " + ep.Hostname + " is bound to a private endpoint, which realtime sessions cannot use yet",
+	})
+}
+
 // OpenAIVoiceEndpoint resolves an OpenAI voice path against the credential's
 // own host, so the server-side socket reaches the region the call is in. An
 // Azure resource serves the same paths under /openai.

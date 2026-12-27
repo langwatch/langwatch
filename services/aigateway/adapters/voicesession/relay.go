@@ -159,15 +159,24 @@ func (m *Manager) Relay(w http.ResponseWriter, req *http.Request, call RelayCall
 
 // dialRelay opens the vendor socket through the endpoint policy client.
 func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Conn, error) {
-	target := m.relayEndpoint(call.Ticket.Session.Credential, call.Path)
+	cred := call.Ticket.Session.Credential
+	if m.checkCredential != nil {
+		if err := m.checkCredential(ctx, cred); err != nil {
+			return nil, err
+		}
+	}
+	target := m.relayEndpoint(cred, call.Path)
 	if call.RawQuery != "" {
 		target += "?" + call.RawQuery
 	}
 	ctx, cancel := context.WithTimeout(ctx, m.timing.CallTimeout)
 	defer cancel()
+	recorder := &refusalRecorder{next: m.vendor.client.Transport}
+	client := *m.vendor.client
+	client.Transport = recorder
 	//nolint:bodyclose // coder/websocket closes the handshake response body itself.
 	vendor, resp, err := websocket.Dial(ctx, target, &websocket.DialOptions{
-		HTTPClient:   m.vendor.client,
+		HTTPClient:   &client,
 		HTTPHeader:   call.Header,
 		Subprotocols: call.Subprotocols,
 	})
@@ -178,7 +187,7 @@ func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Con
 		}
 		m.logger.Warn("voice_relay_dial_failed",
 			zap.String("session_id", call.Ticket.Session.SessionID), zap.Error(err))
-		if refusal := azureRefusal(call.Ticket, resp); refusal != nil {
+		if refusal := azureRefusal(call.Ticket, resp, recorder.body); refusal != nil {
 			return nil, refusal
 		}
 		return nil, herr.New(ctx, domain.ErrProviderError, meta)
@@ -195,10 +204,35 @@ func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Con
 	return vendor, nil
 }
 
+// relayRefusalBytes is how much of a refused handshake's answer is kept.
+const relayRefusalBytes = 64 << 10
+
+// refusalRecorder keeps the body of a refused handshake, of which
+// coder/websocket passes on the first kilobyte only.
+type refusalRecorder struct {
+	next http.RoundTripper
+	body []byte
+}
+
+func (rec *refusalRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	next := rec.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	resp, err := next.RoundTrip(req)
+	if err != nil || resp.StatusCode == http.StatusSwitchingProtocols || resp.Body == nil {
+		return resp, err
+	}
+	rec.body, _ = io.ReadAll(io.LimitReader(resp.Body, relayRefusalBytes))
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(rec.body))
+	return resp, nil
+}
+
 // azureRefusal is Azure's own answer to a socket it would not open, for the
 // refusals a caller can act on: an unknown deployment or a limit that is hit.
 // A refused provider key is not one of them, and answers as a provider error.
-func azureRefusal(ticket *domain.VoiceRelayTicket, resp *http.Response) error {
+func azureRefusal(ticket *domain.VoiceRelayTicket, resp *http.Response, body []byte) error {
 	if resp == nil || ticket.Session.Credential.ProviderID != domain.ProviderAzure {
 		return nil
 	}
@@ -213,12 +247,8 @@ func azureRefusal(ticket *domain.VoiceRelayTicket, resp *http.Response) error {
 		Provider:   string(domain.ProviderAzure),
 		Model:      ticket.Model,
 	}
-	if resp.Body != nil {
-		// coder/websocket keeps the first kilobyte of the answer, so a longer
-		// one is cut short and is left out.
-		if body, err := io.ReadAll(resp.Body); err == nil && gjson.ValidBytes(body) {
-			refusal.Body = body
-		}
+	if gjson.ValidBytes(body) {
+		refusal.Body = body
 	}
 	if after := resp.Header.Get("Retry-After"); after != "" {
 		refusal.Headers = map[string]string{"Retry-After": after}
