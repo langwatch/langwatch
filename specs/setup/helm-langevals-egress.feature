@@ -12,7 +12,7 @@ Feature: The evaluations service follows the shared outbound policy on the chart
 
   @e2e
   Scenario: the evaluations service reaches the same model servers as the NLP service by default
-    Given the chart's default values
+    Given langevals is turned on and every other value is the default
     When the evaluations Deployment is rendered
     Then BLOCK_LOCAL_HTTP_CALLS is "false", as on the NLP service
     And no ALLOWED_PROXY_HOSTS is set

@@ -9,7 +9,6 @@ CH_IMAGE  := langwatch/clickhouse-serverless:next
 CH_CHART  := ../clickhouse-serverless
 APP_IMAGE      := langwatch/langwatch:local
 NLP_IMAGE      := langwatch/langwatch_nlp:local
-LANGEVALS_IMAGE := langwatch/langevals:local
 APP_DIR        := ../..
 HELM_SAFE      := ./examples/helm-safe.sh
 
@@ -28,14 +27,12 @@ images:
 	$(MAKE) -C $(CH_CHART) images
 	docker build -t $(APP_IMAGE) -f $(APP_DIR)/infra/docker/Dockerfile $(APP_DIR)
 	docker build -t $(NLP_IMAGE) -f $(APP_DIR)/infra/docker/Dockerfile.go-services --target nlp $(APP_DIR)
-	docker build -t $(LANGEVALS_IMAGE) -f $(APP_DIR)/infra/docker/Dockerfile.langevals $(APP_DIR)
 
 ## Build + load all images into Kind
 images-local: images
 	kind load docker-image $(CH_IMAGE) --name $(KIND_CLUSTER)
 	kind load docker-image $(APP_IMAGE) --name $(KIND_CLUSTER)
 	kind load docker-image $(NLP_IMAGE) --name $(KIND_CLUSTER)
-	kind load docker-image $(LANGEVALS_IMAGE) --name $(KIND_CLUSTER)
 
 # ── Lint & Template ──────────────────────────────────────────────────────────
 

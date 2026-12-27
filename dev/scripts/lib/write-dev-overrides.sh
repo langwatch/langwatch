@@ -14,7 +14,7 @@
 # Presets (passed as $1):
 #   all-local         Local CH+PG+Redis, no NLP, local-FS for stored-objects.
 #                     The fast-iteration default.
-#   all-local-nlp     all-local + nlpgo (Go NLP engine) + langevals containers.
+#   all-local-nlp     all-local + nlpgo (Go NLP engine).
 #                     For NLP-touching work.
 #   dev-storage       Local CH+PG+Redis, NLP off, stored-objects -> dev S3
 #                     (runtime-storage-dev in lw-dev). Real AWS S3 driver
@@ -30,8 +30,8 @@
 #                     to point at shared dev infra. UI work only.
 #   migration         CH+PG on HOST ports (5432 / 8123) so prisma migrate
 #                     can run from host. No app, no Redis, no NLP, no S3.
-#   full-local        all-local + workers + ai-server + NLP +
-#                     langevals. Kitchen-sink local dev.
+#   full-local        all-local + workers + ai-server + NLP.
+#                     Kitchen-sink local dev.
 
 write_dev_overrides() {
   local preset="${1-}"
@@ -115,11 +115,10 @@ CLICKHOUSE_URL=http://default:langwatch@clickhouse:8123/langwatch
 LANGWATCH_ENDPOINT=http://app:5560
 EOF
 
-  # NLP / langevals overrides depend on which containers actually start.
+  # The NLP override depends on which containers actually start.
   case "$preset" in
     all-local-nlp|full-local)
       echo "LANGWATCH_NLP_SERVICE=http://langwatch_nlp:5561" >> "$out"
-      echo "LANGEVALS_ENDPOINT=http://langevals:5562" >> "$out"
       ;;
   esac
 

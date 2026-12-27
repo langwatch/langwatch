@@ -62,11 +62,10 @@ make images
 make images-local
 ```
 
-This builds four images:
+This builds three images:
 
 - `langwatch/langwatch:local`, App
 - `langwatch/langwatch_nlp:local`, NLP service
-- `langwatch/langevals:local`, Evaluators
 - `langwatch/clickhouse-serverless:next`, ClickHouse
 
 ### 3. Install the Helm Chart
@@ -117,7 +116,6 @@ The `values-local.yaml` profile deploys:
 | LangWatch App     | 1        | NodePort on 30560                        |
 | LangWatch Workers | 1        | Separate pod                             |
 | LangWatch NLP     | 1        |                                          |
-| LangEvals         | 1        |                                          |
 | PostgreSQL        | 1        | Chart-managed                            |
 | ClickHouse        | 1        | Chart-managed, standalone                |
 | Redis             | 1        | Chart-managed                            |
@@ -125,7 +123,7 @@ The `values-local.yaml` profile deploys:
 | Langy assistant   | 1        | Image pulled from Docker Hub             |
 
 - `autogen.enabled: true`, secrets are auto-generated
-- `pullPolicy: Never` for the app, NLP, LangEvals and ClickHouse images, so they must be built and loaded first
+- `pullPolicy: Never` for the app, NLP and ClickHouse images, so they must be built and loaded first
 - Prometheus and CronJobs are disabled to save resources
 
 ## Teardown

@@ -49,9 +49,9 @@
 <text x="326" y="432" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">sees the trace</text>
 <text x="326" y="450.5" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">in the browser</text>
 <rect x="658" y="372" width="160" height="104" rx="10" fill="#2a1c0d" stroke="#c8782a" stroke-width="1.5"/>
-<text x="738" y="411.5" font-size="16" font-weight="650" fill="#ffc78a" text-anchor="middle">LangEvals</text>
-<text x="738" y="432" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">runs the evaluators</text>
-<text x="738" y="450.5" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">you set up</text>
+<text x="738" y="411.5" font-size="16" font-weight="650" fill="#ffc78a" text-anchor="middle">NLP</text>
+<text x="738" y="432" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">runs code and</text>
+<text x="738" y="450.5" font-size="13.5" font-weight="400" fill="#b4bccb" text-anchor="middle">calls models</text>
 <rect x="864" y="372" width="160" height="104" rx="10" fill="#20202a" stroke="#565664" stroke-width="1.5"/>
 <text x="944" y="401.5" font-size="15" font-weight="650" fill="#f1f5f9" text-anchor="middle">Your model</text>
 <text x="944" y="420.5" font-size="15" font-weight="650" fill="#f1f5f9" text-anchor="middle">provider</text>
@@ -81,7 +81,7 @@
 <text x="64" y="661" font-size="14.5" font-weight="400" fill="#b4bccb" text-anchor="start">The Worker redacts PII, adds cost and metrics, and writes to ClickHouse.</text>
 <circle cx="664" cy="548" r="13" fill="#ff9d3b"/>
 <text x="664" y="553" font-size="14" font-weight="700" fill="#10101a" text-anchor="middle">5</text>
-<text x="688" y="553" font-size="14.5" font-weight="400" fill="#b4bccb" text-anchor="start">Evaluators you configured run in LangEvals. Scores go to ClickHouse.</text>
+<text x="688" y="553" font-size="14.5" font-weight="400" fill="#b4bccb" text-anchor="start">The Worker runs the evaluators you set up. Scores go to ClickHouse.</text>
 <circle cx="664" cy="584" r="13" fill="#ff9d3b"/>
 <text x="664" y="589" font-size="14" font-weight="700" fill="#10101a" text-anchor="middle">6</text>
 <text x="688" y="589" font-size="14.5" font-weight="400" fill="#b4bccb" text-anchor="start">The App reads ClickHouse and pushes the trace to the open browser.</text>

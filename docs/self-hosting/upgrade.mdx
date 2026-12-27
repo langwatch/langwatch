@@ -437,6 +437,17 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
+### langevals is off by default
+
+Evaluators, guardrails and topic clustering now run inside LangWatch, so the langevals service is no longer deployed. The upgrade moves every saved evaluator by itself. You can keep your old settings: they are accepted and do no harm.
+
+- **Helm**: `langevals.enabled` is now `false`. Without it the other `langevals` values have no effect, and `helm upgrade` prints a note when your release still sets them. Remove the `langevals` block and `images.langevals` from your values file.
+- **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
+- **LANGEVALS_ENDPOINT**: a deployment that still sets it starts as before, and the app and the workers each log one line saying it can go.
+- **npx @langwatch/server**: langevals is no longer installed or started.
+
+The upgrade frees 1 CPU and 6 Gi of memory requests on a default Helm install.
+
 ### ClickHouse cold storage keeps new data on the local disk (Helm)
 
 This applies only with `clickhouse.cold.enabled: true`, which is off by default. New data used to go straight to S3. It now stays on the local disk until it is older than `clickhouse.cold.defaultTtlDays` (49 days by default), and then moves to S3. Data already on S3 stays there.
@@ -454,6 +465,8 @@ clickhouse:
 Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickHouse's system logs and its index of the files on S3 are on the same disk and don't respect that limit. Once they use up the last 1 GB, inserts can fail.
 
 ### Evaluators and model servers on private addresses (Helm)
+
+This applies only while you run langevals, with `langevals.enabled: true` or on a chart before it was off by default.
 
 LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
 

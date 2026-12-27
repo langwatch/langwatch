@@ -16,7 +16,7 @@ const meta = {
   args: {
     status: "warning",
     title: "Evaluations and workflows are off.",
-    children: "Set LANGWATCH_NLP_SERVICE and LANGEVALS_ENDPOINT to turn them on.",
+    children: "Set LANGWATCH_NLP_SERVICE to turn them on.",
   },
 } satisfies Meta<typeof Banner>;
 

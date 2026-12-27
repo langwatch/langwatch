@@ -72,7 +72,7 @@ DEFAULTS=("CHECKPOINT_DISABLE=1" "VOICE_TUNNEL=false" "RAGAS_DO_NOT_TRACK=true")
 # @scenario "A default chart render switches off the third-party calls libraries would make"
 test_defaults() {
   local out="$tmpdir/default.yaml" err="$tmpdir/default.err"
-  if ! render_to "$out" "$err" t --set autogen.enabled=true; then
+  if ! render_to "$out" "$err" t --set autogen.enabled=true --set langevals.enabled=true; then
     fail "default-render" "default render failed:
 $(cat "$err")"
     return
