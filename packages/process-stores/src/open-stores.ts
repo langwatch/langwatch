@@ -179,6 +179,7 @@ function clickhouseConfigOf({
         clickhouse: {
           ...(url ? { url } : {}),
           ...readerConfigOf(reader),
+          ...(config.clickhouseCluster ? { cluster: config.clickhouseCluster } : {}),
           ...(config.clickhousePasswordFile ? { passwordFile: config.clickhousePasswordFile } : {}),
           ...privateRoutesConfigOf({ clickhouseRoutes, stagedRoutes }),
           poolSizing: config.clickhousePool,

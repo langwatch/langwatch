@@ -196,6 +196,7 @@ export class MonitorModule implements MonitorApi {
       queries: this.#queries,
       projects: dependencies.projects,
       holds,
+      privacy: dependencies.privacy,
     });
     this.#retiredMove = MonitorRetiredMoveService.create({
       repository: repositories.monitors,

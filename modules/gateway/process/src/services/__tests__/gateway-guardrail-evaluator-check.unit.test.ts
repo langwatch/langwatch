@@ -130,6 +130,37 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     vi.useRealTimers();
   });
 
+  /** @scenario "A gateway guardrail lets the call through at the maximum, and says so" */
+  it.each([
+    { failureMode: "FAIL_CLOSED", usesMonitor: false },
+    { failureMode: "FAIL_CLOSED", usesMonitor: true },
+    { failureMode: "FAIL_OPEN", usesMonitor: false },
+    { failureMode: "FAIL_OPEN", usesMonitor: true },
+  ] as const)(
+    "lets the call through with the reason at the PII maximum, $failureMode, on a monitor: $usesMonitor",
+    async (guardrail) => {
+      const details = "The text was not checked: this month's maximum for PII checks is reached.";
+      const { check } = checkerOf({
+        evaluator: PII,
+        checkType: "presidio/pii_detection",
+        guardrail,
+        outcome: {
+          status: "evaluated",
+          result: { status: "skipped", details },
+        },
+      });
+
+      await expect(check()).resolves.toMatchObject({
+        verdict: {
+          decision: "allow",
+          reason: details,
+          policies_triggered: [],
+          failed_open: [{ id: "gr-1", reason: details }],
+        },
+      });
+    },
+  );
+
   /** @scenario "The check runs the evaluator version at the label" */
   it("runs the version at the label with its settings and number", async () => {
     const { check, ran } = checkerOf({

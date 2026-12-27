@@ -103,6 +103,11 @@ export {
   ClickHouseWritesHeldError,
   OrganizationMoveUnknownError,
 } from "./organizationMoveErrors.ts";
+export type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
+export {
+  ClickHouseMutationFailedError,
+  ClickHouseMutationRunningError,
+} from "./trackedMutations.ts";
 export {
   isMoveFenceRefusal,
   isMoveNameOf,
