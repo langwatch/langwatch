@@ -171,7 +171,9 @@ describe("provider catalogue vendors", () => {
     it("finds mistral/ ids under mistralai and leaves Azure deployment names alone", () => {
       expect(isChatSurfaceCatalogModel("openai/gpt-audio")).toBe(false);
       expect(isChatSurfaceCatalogModel("azure/gpt-audio")).toBe(true);
+      expect(findModelById("mistral/mistral-5-nano")).toHaveLength(1);
       expect(isChatSurfaceCatalogModel("mistral/mistral-5-nano")).toBe(true);
+      expect(isChatSurfaceCatalogModel("mistral/voxtral-small-24b-2507")).toBe(true);
     });
   });
 

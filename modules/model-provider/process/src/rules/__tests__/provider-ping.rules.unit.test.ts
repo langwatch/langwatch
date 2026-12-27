@@ -38,6 +38,10 @@ describe("given a chat provider", () => {
 
       expect(models.length).toBeGreaterThan(0);
       expect(models).not.toContain("mistral-nemo");
+      const catalogued = new Set(
+        getModelsForProvider("mistral").map((model) => model.id.slice(model.id.indexOf("/") + 1)),
+      );
+      expect(models.every((model) => catalogued.has(model))).toBe(true);
       expect(models.every((model) => isPickableCatalogModel(`mistralai/${model}`))).toBe(true);
     });
 
