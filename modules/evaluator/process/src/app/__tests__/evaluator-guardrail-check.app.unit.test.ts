@@ -97,6 +97,21 @@ describe("Feature: A save of an evaluator keeps the gateway guardrails that run 
     });
   });
 
+  describe("given an older version that is code", () => {
+    /** @scenario "A restore that stops a guardrail is refused" */
+    it("refuses to restore it and adds no version", async () => {
+      const { app, asked } = appWithGuardrailsOn([SOURCE]);
+      await create(app, codeTaking("input", "output"));
+      asked.mockResolvedValueOnce([]);
+      await save(app, TEXT_RULES);
+
+      await expect(
+        app.restoreVersion({ projectId, evaluatorId: SOURCE, version: 1, caller: ada }),
+      ).rejects.toMatchObject({ code: "evaluator_guardrails_stopped" });
+      expect(await stored(app)).toMatchObject({ ...TEXT_RULES, version: 2 });
+    });
+  });
+
   describe("given guardrails that can run what is saved", () => {
     /** @scenario "A save the guardrails can run goes through" */
     it("saves the evaluator as code, with a new version", async () => {

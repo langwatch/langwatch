@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 
 import { dueOfLimitedScore } from "@langwatch/group-queue/operational";
 import IORedis, { type Redis } from "ioredis";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 
 import { QueueRedisRepository } from "../queue.repository.ts";
 
@@ -85,6 +85,23 @@ describe.skipIf(!redisUrl)("given a project with waiting traces and waiting eval
       expect(counts).toEqual([
         expect.objectContaining({ parkedGroups: 6, pendingJobs: 6, oldestPendingAt: 1_010 }),
       ]);
+    });
+  });
+
+  describe("when an operator opens a queue whose follow-up job is next in line", () => {
+    /** @scenario "The Queues page shows when a follow-up job that goes first was due" */
+    it("shows the time the job was due", async () => {
+      const readyQueue = `${queueName}-ready`;
+      const readyKey = `${readyQueue}:gq:ready`;
+      onTestFinished(async () => {
+        await redis.del(readyKey);
+      });
+      const score = waiting.find(({ groupId }) => groupId === followUp)!.score;
+      await redis.zadd(readyKey, score, followUp);
+
+      const [queue] = await repository.scanQueues({ queueNames: [readyQueue] });
+
+      expect(queue?.groups).toEqual([expect.objectContaining({ groupId: followUp, score: 60 })]);
     });
   });
 });

@@ -44,6 +44,13 @@ Feature: A save of an evaluator keeps the gateway guardrails that run it
       Then the write is refused and both copies are as they were
 
     @unit
+    Scenario: A restore that stops a guardrail is refused
+      Given an evaluator whose first version is code, and a built-in check since
+      And a gateway guardrail that runs its latest version and could not run the code
+      When the first version is restored
+      Then the restore is refused and the evaluator keeps its latest version
+
+    @unit
     Scenario: A copy becomes code when its source did
       Given an evaluator changed into code, with a copy
       When it is pushed to the copy

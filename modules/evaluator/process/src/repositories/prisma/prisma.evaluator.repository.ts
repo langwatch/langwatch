@@ -2,6 +2,7 @@ import {
   EvaluatorIdTakenError,
   EvaluatorNotFoundError,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowAlreadyAssignedError,
   EvaluatorWorkflowChangedError,
   evaluatorConfigSchema,
   evaluatorSchema,
@@ -146,6 +147,9 @@ type PrismaEvaluatorDatabase = Pick<
   "evaluator" | "evaluatorVersion" | "evaluatorVersionLabel" | "$transaction" | "$queryRaw"
 >;
 type VersionTransaction = PrismaRepositoryTransactionClient<typeof VERSION_MODELS>;
+/** A version write's transaction, which locks rows with raw SQL. */
+type VersionWriteTransaction = VersionTransaction &
+  Pick<Prisma.TransactionClient, "$queryRaw" | "$executeRaw">;
 
 type VersionRow = {
   id: string;
@@ -516,6 +520,7 @@ export class PrismaEvaluatorRepository
       commitMessage: input.commitMessage,
       onWorkflowId: input.onWorkflowId,
       onRead: input.onRead,
+      restore: input.isRestore ? { workflowId: input.data.workflowId ?? null } : undefined,
       data,
     });
 
@@ -939,11 +944,14 @@ export class PrismaEvaluatorRepository
     commitMessage: string | undefined;
     onWorkflowId?: string;
     onRead?: UpdatePersistedEvaluatorInput["onRead"];
+    restore?: { workflowId: string | null };
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
     for (let attempt = 1; attempt <= VERSION_WRITE_ATTEMPTS; attempt += 1) {
       try {
-        return await this.transaction((transaction) => this.#writeOnce({ transaction, ...input }));
+        return await this.database.$transaction((transaction) =>
+          this.#writeOnce({ transaction, ...input }),
+        );
       } catch (error) {
         if (isVersionRace(error)) continue;
         if (isRecordNotFoundError(error)) throw new EvaluatorNotFoundError(input.id);
@@ -956,23 +964,22 @@ export class PrismaEvaluatorRepository
   }
 
   async #writeOnce(input: {
-    transaction: VersionTransaction;
+    transaction: VersionWriteTransaction;
     projectId: string;
     id: string;
     author: EvaluatorWriteAuthor | undefined;
     commitMessage: string | undefined;
     onWorkflowId?: string;
     onRead?: UpdatePersistedEvaluatorInput["onRead"];
+    restore?: { workflowId: string | null };
     data: Prisma.EvaluatorUncheckedUpdateInput;
   }) {
-    const { transaction } = input;
+    const { transaction, restore } = input;
     // Takes the row lock before the read, so `before` and the latest version are the last
-    // committed writer's; the update below sets updatedAt again anyway.
-    const locked = await transaction.evaluator.updateMany({
-      where: { id: input.id, projectId: input.projectId },
-      data: { updatedAt: toDate(nowInstant()) },
-    });
-    if (locked.count === 0) throw new EvaluatorNotFoundError(input.id);
+    // committed writer's.
+    await transaction.$queryRaw`
+      SELECT "id" FROM "Evaluator"
+      WHERE "id" = ${input.id} AND "projectId" = ${input.projectId} FOR UPDATE`;
     const before = await transaction.evaluator.findFirst({
       where: { id: input.id, projectId: input.projectId },
     });
@@ -980,6 +987,9 @@ export class PrismaEvaluatorRepository
     assertOnWorkflow({ row: before, workflowId: input.onWorkflowId });
     if (input.onRead && readDiffers({ row: mapRow(before), read: input.onRead })) {
       throw new EvaluatorReadStaleError(input.id);
+    }
+    if (restore?.workflowId && restore.workflowId !== before.workflowId) {
+      await this.#assertWorkflowFree({ ...input, workflowId: restore.workflowId });
     }
     const updated = await transaction.evaluator.update({
       where: { id: input.id, projectId: input.projectId },
@@ -989,7 +999,15 @@ export class PrismaEvaluatorRepository
       },
     });
     const changed = evaluatorVersionChanged({ before: mapRow(before), after: mapRow(updated) });
-    if (!changed) return { row: updated, version: null };
+    if (!changed) {
+      if (!restore) return { row: updated, version: null };
+      const { updatedAt, updatedById } = before;
+      const row = await transaction.evaluator.update({
+        where: { id: input.id, projectId: input.projectId },
+        data: { updatedAt, updatedById },
+      });
+      return { row, version: null };
+    }
     const old = mapRow(before);
     await this.#firstVersion({ transaction, evaluator: old, createdById: old.createdById ?? null });
     const version = await this.#appendVersion({
@@ -999,6 +1017,27 @@ export class PrismaEvaluatorRepository
       commitMessage: input.commitMessage,
     });
     return { row: updated, version };
+  }
+
+  /** Refuses a workflow another evaluator runs; restores of one workflow wait for each other. */
+  async #assertWorkflowFree(input: {
+    transaction: VersionWriteTransaction;
+    projectId: string;
+    id: string;
+    workflowId: string;
+  }): Promise<void> {
+    const { transaction, projectId, id, workflowId } = input;
+    await transaction.$executeRaw`
+      ${skipTenantCheck({
+        // An advisory lock on one project's workflow reads no table.
+        SKIP_TENANT_CHECK: true,
+      })}
+      SELECT pg_advisory_xact_lock(hashtextextended(${`evaluator-workflow:${projectId}:${workflowId}`}, 0))`;
+    const owner = await transaction.evaluator.findFirst({
+      where: { projectId, workflowId, archivedAt: null, id: { not: id } },
+      select: { id: true },
+    });
+    if (owner) throw new EvaluatorWorkflowAlreadyAssignedError(workflowId);
   }
 
   async #appendVersion(input: {

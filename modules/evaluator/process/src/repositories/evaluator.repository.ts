@@ -49,6 +49,11 @@ export type UpdatePersistedEvaluatorInput = Pick<
   onWorkflowId?: string;
   /** The config and engine the caller read; a row that differs throws EvaluatorReadStaleError. */
   onRead?: Pick<Evaluator, "config" | "engine">;
+  /**
+   * An older version written back whole: a row that already holds it keeps its last editor and
+   * time, and a workflow another evaluator runs throws EvaluatorWorkflowAlreadyAssignedError.
+   */
+  isRestore?: boolean;
 };
 
 /** The row changed after the caller read it, so nothing was written; read it again and retry. */
