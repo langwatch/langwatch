@@ -966,6 +966,23 @@ describe("given PII detection that is switched off", () => {
   });
 
   /** @scenario "PII detection that is on says why it cannot run" */
+  it("says the organization needs a paid plan and to upgrade, with no price to confirm", () => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE" };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      "PII detection needs a paid plan. Upgrade your plan to use it. Traces until then are not checked.",
+    );
+    expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
   it("does not say it of one that is off", () => {
     state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
     renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());

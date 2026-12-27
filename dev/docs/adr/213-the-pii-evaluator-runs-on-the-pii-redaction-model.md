@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-02
 
-**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes; v6, 2026-12-27: a check on a deployment with no model is skipped, and its guardrail passes)
+**Status:** Accepted (v2, 2026-12-08: a check over 1,000 characters is cut into small pieces, a throttled check waits for room, and gateway request and response guardrails give PII detection 15 s; v3, 2026-12-08: a piece the model already answered is answered again from Redis for an hour; v4, 2026-12-22: the evaluate API's guardrail mode answers `passed: false` for a PII check that errored; v5, 2026-12-25: a check with no payer is skipped, and a guardrail that is not paid for passes; v6, 2026-12-27: a check on a deployment with no model is skipped, and its guardrail passes; an online evaluation without the plan or the licence is skipped)
 
 > One line: a `presidio/pii_detection` evaluation or guardrail check always runs on the LangWatch
 > PII model through data-privacy's `evaluatePiiOnModel`, billed per character for paid
@@ -53,7 +53,10 @@ min_threshold } }`, and a result with the findings and the anonymized text.
    skips it with the reason `pii_model_not_configured` (v6). A guardrail then lets the text through as
    one that is not paid for does, and its page says why: blocking would stop all traffic of an install
    that never set the model up. An online evaluation is skipped too, never an error on every trace, and
-   a backfill can judge those traces later. A model that is set up and fails still errors and blocks.
+   a backfill can judge those traces later. One without the plan or the licence is skipped the same way,
+   with the reason `pii_model_plan_required`: errors would pause it, and it would not start by itself
+   once it can run. A direct evaluate call still answers 402, so its caller reads what to upgrade. A
+   model that is set up and fails still errors and blocks.
 4. **Long texts are split, up to 1,000,000 characters.** A longer one is refused with
    `PiiTextTooLongError` (`pii_text_too_long`, 413), unless it is only whitespace, which passes
    with no call at any length. Trace processing refuses nothing: it redacts a
