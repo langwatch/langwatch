@@ -14,6 +14,7 @@ import {
   HIDDEN_ORIGINS_FROM_PARAM,
   HIDDEN_ORIGINS_PARAM,
   HIDDEN_ORIGINS_TO_PARAM,
+  HIDDEN_ORIGINS_TRACE_IDS_PARAM,
   HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
 } from "../trace-filter-hidden-origins.rules.ts";
 
@@ -141,6 +142,33 @@ describe("findHiddenOriginConditions", () => {
         [HIDDEN_ORIGINS_PARAM]: [LANGY_TRACE_ORIGIN],
         [HIDDEN_ORIGINS_TO_PARAM]: timeRange.to + HIDDEN_ORIGINS_WINDOW_MARGIN_MS,
       });
+    });
+  });
+
+  describe("given a read that names its trace ids", () => {
+    const conditionFor = (traceIds: readonly string[]) =>
+      findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN], timeRange, traceIds })[0];
+
+    /** @scenario "A search that names its traces checks only those for a hidden origin" */
+    it("bounds both inner reads by those ids, beside the tenant and the window", () => {
+      const condition = conditionFor(["trace-1", "trace-2"]);
+      const innerReads = condition?.sql.split("FROM trace_analytics WHERE ").slice(1) ?? [];
+
+      expect(innerReads).toHaveLength(2);
+      for (const innerRead of innerReads) {
+        expect(innerRead.startsWith("{{tenantSet}} AND OccurredAt >= ")).toBe(true);
+        expect(innerRead).toContain(
+          `AND TraceId IN ({${HIDDEN_ORIGINS_TRACE_IDS_PARAM}:Array(String)}) AND `,
+        );
+      }
+      expect(condition?.params[HIDDEN_ORIGINS_TRACE_IDS_PARAM]).toEqual(["trace-1", "trace-2"]);
+    });
+
+    it("looks the whole window up when the list of ids is empty", () => {
+      const condition = conditionFor([]);
+
+      expect(condition?.sql).not.toContain(HIDDEN_ORIGINS_TRACE_IDS_PARAM);
+      expect(condition?.params).not.toHaveProperty(HIDDEN_ORIGINS_TRACE_IDS_PARAM);
     });
   });
 
