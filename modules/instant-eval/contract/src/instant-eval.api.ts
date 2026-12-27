@@ -2,6 +2,7 @@ import type { Actor, RestCredentialPrincipal } from "@langwatch/authorization";
 import type {
   InstantEvalClassifierLimits,
   InstantEvalJudgement,
+  InstantEvalLateSpend,
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
@@ -253,6 +254,8 @@ export interface InstantEvalApi {
     questions: readonly InstantEvalQuestion[];
     /** Aborts the judgement when the caller has gone, as a hosted call's request does. */
     signal?: AbortSignal;
+    /** Told what a send cost when its usage came only after the call gave it up. */
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement>;
 
   /**

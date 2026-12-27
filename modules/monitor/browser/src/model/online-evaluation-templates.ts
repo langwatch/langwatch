@@ -13,15 +13,15 @@ import {
   type EvaluatorTemplateRef,
   type EvaluatorTemplateUseCase,
 } from "@langwatch/evaluator-contract";
-
-import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import {
   ENGINE_CHOICES,
-  judgeDraftOfTemplate,
-  judgeOfEvaluator,
   type JudgeBase,
   type JudgeDraft,
-} from "./online-evaluation-judge.ts";
+  judgeDraftOfTemplate,
+  judgeOfEvaluator,
+} from "@langwatch/monitor-contract/draft";
+
+import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
 
 /** The use cases as the gallery names them. */

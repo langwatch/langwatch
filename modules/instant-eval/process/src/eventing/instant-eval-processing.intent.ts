@@ -168,6 +168,15 @@ export interface InstantEvalOutcomeCommands {
     costUsd: number;
     priceUsd: number;
   }): Promise<unknown>;
+  /** Adds spend billed beside the run to its row; sent by the spend service, not by an intent. */
+  recordSpendBesideBilled(args: {
+    tenantId: string;
+    occurredAt: number;
+    runId: string;
+    besideId: string;
+    costUsd: number;
+    priceUsd: number;
+  }): Promise<unknown>;
   recordPageFailed(args: {
     tenantId: string;
     occurredAt: number;

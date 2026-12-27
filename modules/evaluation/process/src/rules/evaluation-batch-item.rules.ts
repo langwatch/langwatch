@@ -59,6 +59,14 @@ export function batchConversationSpansOf(
   return spans;
 }
 
+/** The spans as a results read takes them, so an item judged again in a window counts once. */
+export function batchItemsFieldOf(windows: Parameters<typeof batchConversationSpansOf>[0]): {
+  batchItems?: { conversationSpans: BatchConversationSpan[] };
+} {
+  if (windows.length === 0) return {};
+  return { batchItems: { conversationSpans: batchConversationSpansOf(windows) } };
+}
+
 /** Whether the evaluation's window that ends then lies in one of the spans. */
 export function isInBatchConversationSpan({
   spans,

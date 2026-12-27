@@ -59,11 +59,7 @@ import type {
 } from "@langwatch/staff-access-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
-import type {
-  TraceApi,
-  TraceErasureRepeatAnswer,
-  TraceErasureRepeatInput,
-} from "@langwatch/trace-contract";
+import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
@@ -75,8 +71,14 @@ import type { StaffAccessRequestSenders } from "../../../services/staff-access-r
 import { StaffAccessModule } from "../../staff-access.app.ts";
 import { copyCatalog } from "./copy-catalog.ts";
 import { activityPeers, type ActivityAsk } from "./staff-access-activity-peers.ts";
+import { erasureAnswers, erasurePeer } from "./staff-access-erasure-peers.ts";
 import { experimentPeer, experimentPeerState } from "./staff-access-experiment-peers.ts";
-import { modelPeers } from "./staff-access-model-peers.ts";
+import {
+  modelPeers,
+  modelRunPeers,
+  modelRunState,
+  monitorPromptConditionsAfter,
+} from "./staff-access-model-peers.ts";
 import { type OperatorGrantReads, operatorGrants } from "./staff-access-operator-grants.ts";
 import {
   platformPeers,
@@ -212,6 +214,8 @@ export function staffAccessWorld({
     platform: platformPeerState(),
     experiments: experimentPeerState(),
     topics: topicPeerState(),
+    /** What models.shutdown_projects read, and which projects are quiet. */
+    modelRuns: modelRunState(),
     providers: providerPeerState(),
     /** The suspension store is down: a whole run fails, as no person's refusal would. */
     suspendRefused: false,
@@ -235,11 +239,7 @@ export function staffAccessWorld({
       discoveries: [] as Parameters<OpsApi["discoverAggregates"]>[0][],
       starts: [] as (Parameters<OpsApi["startReplay"]>[0] & { auditRowsBefore: number })[],
     },
-    /** What trace answers about each organization's finished erasures, and every ask it got. */
-    erasures: {
-      left: new Map<string, TraceErasureRepeatAnswer>(),
-      asks: [] as (TraceErasureRepeatInput & { auditRowsBefore: number })[],
-    },
+    erasures: erasureAnswers(),
   };
 
   const billingPeer = leaseBilling({ billing, lease: state.lease, platform: state.platform });
@@ -419,6 +419,9 @@ export function staffAccessWorld({
     findById: copy.projects.findById as never,
     createInOrganization: copy.projects.createInOrganization as never,
     listIdsByOrganization: async ({ organizationId }) => [`${organizationId}_project`],
+    findLiveNonGovernanceIdsByOrganization: async ({ organizationId }) => [
+      `${organizationId}_project`,
+    ],
     ...platformPeers.projectNames(state.platform),
     ...(pageProjects ? pageProjectPeers(pageProjects) : {}),
   });
@@ -572,6 +575,7 @@ export function staffAccessWorld({
         ...activityPeers.gateway(state.activityAsks),
         ...providerPeers.gateway(state.providers),
         ...platformPeers.piiLedger(state.platform),
+        findAttachedGuardrails: modelRunPeers.guardrails,
       }),
       modelProviders: createApiFixture<ModelProviderApi>({
         ...providerPeers.modelProviders(state.providers),
@@ -584,29 +588,8 @@ export function staffAccessWorld({
       }),
       traces: createApiFixture<TraceApi>({
         countUsage: async () => ({ traces: 42, spans: 300 }),
-        repeatErasures: async (input) => {
-          state.erasures.asks.push({ ...input, auditRowsBefore: state.audit.length });
-          return (
-            state.erasures.left.get(input.organizationId) ?? {
-              checkedTraces: 0,
-              projects: [],
-              requests: [],
-              nextCursor: null,
-            }
-          );
-        },
-        countIngestionByProject: async ({ projectIds }) => {
-          // The trace store refuses a read over projects of more than one organization.
-          if (new Set(projectIds.map((id) => id.split("_project")[0])).size > 1) {
-            throw new Error("a trace count spans organizations");
-          }
-          return projectIds.map((projectId) => ({
-            projectId,
-            traces: 42,
-            lastTraceAt: Date.parse("2026-11-02T09:30:00Z"),
-            planLimitRefusals: 3,
-          }));
-        },
+        ...erasurePeer({ erasures: state.erasures, audit: state.audit }),
+        countIngestionByProject: modelRunPeers.ingestion(state.modelRuns),
         findTracePresence: async ({ projectId, traceId }) =>
           traceId === "trace_stored"
             ? [
@@ -643,6 +626,7 @@ export function staffAccessWorld({
             errorsByCode: [{ code: "provider_rate_limited", count: 4 }],
             lastErrorAt: Date.parse("2026-11-02T08:00:00Z"),
           })),
+        findLastEvaluations: modelRunPeers.lastEvaluations(state.modelRuns),
         ...platformPeers.evaluatorUsage(state.platform),
         ...platformPeers.typeRuns(state.platform),
         ...platformPeers.versionCoverage(state.platform),
@@ -662,13 +646,20 @@ export function staffAccessWorld({
       monitors: createApiFixture<MonitorApi>({
         getAllByIds: (input) => platformMonitors.getAllByIds(input),
         countByOwnModel: modelPeers.monitors,
+        findEnabledOnModels: modelRunPeers.monitors(state.modelRuns),
+        findPromptConditions: monitorPromptConditionsAfter,
         list: async (input) =>
           (state.platform.typeMonitors[input.projectId] as never) ?? copy.monitors.list(input),
         create: (input) => copy.monitors.create(input),
         findUnreadableQuerySettings: (input) => copy.monitors.findUnreadableQuerySettings(input),
       }),
       prompts: copy.prompts,
-      workflows: createApiFixture<WorkflowApi>({ countByModel: modelPeers.workflows }),
+      workflows: createApiFixture<WorkflowApi>({
+        countByModel: async (input) => {
+          state.modelRuns.workflowAsks.push(input);
+          return modelPeers.workflows(input);
+        },
+      }),
       datasets: copy.datasets,
       accountSuspensions: createApiFixture<AccountSuspensionApi>({
         previewSuspension: async (input) => (await accountSuspensions()).previewSuspension(input),

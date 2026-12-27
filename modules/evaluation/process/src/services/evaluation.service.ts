@@ -16,9 +16,11 @@ import {
   upsertEvaluationRunCommandSchema,
   type EvaluationExecutionResult,
   type EvaluationRunData,
+  type TraceEvaluationData,
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type ProjectLastEvaluation,
   type EvaluatorProjectUsageList,
   type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
@@ -165,6 +167,27 @@ export class EvaluationService {
     });
   }
 
+  /** Every run on any of these traces; without its inputs, which are heavy, unless asked for. */
+  async findRunsOfTraces({
+    tenantId,
+    traceIds,
+    withInputs,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+    withInputs: boolean;
+  }): Promise<TraceEvaluationData[]> {
+    if (traceIds.length === 0) return [];
+    return this.options.repository.findTraceEvaluations({
+      authorization: await this.ownProof({
+        projectId: tenantId,
+        entry: "EvaluationService.findRunsOfTraces",
+      }),
+      traceIds,
+      withoutInputs: !withInputs,
+    });
+  }
+
   /** A page of finished runs on a trace; a full page names where the next resumes. */
   async listEvaluationOutcomes(input: EvaluationOutcomesQuery): Promise<EvaluationOutcomePage> {
     const { tenantId, sinceMs, after, limit } = evaluationOutcomesQuerySchema.parse(input);
@@ -245,6 +268,10 @@ export class EvaluationService {
 
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]> {
     return this.evaluatorOutcomes.countEvaluatorOutcomes(input);
+  }
+
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]> {
+    return this.evaluatorOutcomes.findLastEvaluations(input);
   }
 
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {

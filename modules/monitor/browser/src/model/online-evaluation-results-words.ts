@@ -20,13 +20,16 @@ import {
   type EvaluatorEngineKind,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId, type SavedModelNotice } from "@langwatch/model-provider-contract";
+import { batchItemOf } from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
 import { LATE_TRACE_LIMIT_MS } from "@langwatch/trace-contract";
 
-import { batchItemOf } from "./online-evaluation-batch.ts";
 import { reasonTextOf, skipDetailOf } from "./online-evaluation-skip-words.ts";
 
 export type OnlineEvaluationSummary = OnlineEvaluationSummaries["evaluations"][number];
+
+/** What the page says beside the status of PII detection; null when nothing. */
+export type PiiStatus = "off_guardrail" | "price_unconfirmed" | null;
 
 /** One row of the list: the monitor as stored and its last seven days, when it ran. */
 export type OnlineEvaluationSummaryRow = {
@@ -40,6 +43,8 @@ export type OnlineEvaluationSummaryRow = {
   autoPausedReason: string | null;
   autoPausedCause?: string | null;
   executionMode: string;
+  /** What to say beside the status of PII detection; absent for any other engine. */
+  piiStatus?: PiiStatus;
   createdByName: string | null;
   /** Epoch milliseconds; null when the list did not carry it. */
   createdAt: number | null;
