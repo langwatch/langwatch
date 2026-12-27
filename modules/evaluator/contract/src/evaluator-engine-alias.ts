@@ -86,6 +86,68 @@ export function evaluatorModelsOf({ type, config }: EvaluatorLegacyFields): stri
   return [...new Set(models)];
 }
 
+/** The most tokens of text a judge reads when its settings leave `max_tokens` out. */
+const UNSET_TEXT_LIMIT = 128_000;
+
+/** The settings of an evaluator that decide what one run of it can cost. */
+export type EvaluatorPaidSettings = Readonly<{
+  /** The model that judges; empty when the settings name none. */
+  model: string;
+  embeddingsModel: string;
+  /** The most tokens of text the judge reads. */
+  textLimit: number;
+}>;
+
+/** What a saved evaluator pays for on each run, as its config says it. */
+export function evaluatorPaidSettingsOf({
+  type,
+  config,
+}: EvaluatorLegacyFields): EvaluatorPaidSettings {
+  const { model, embeddings_model, max_tokens } =
+    type === "evaluator" ? runSettingsOf(recordOf(config)) : {};
+  const isLimit = typeof max_tokens === "number" && Number.isFinite(max_tokens) && max_tokens > 0;
+  return {
+    model: typeof model === "string" ? model : "",
+    embeddingsModel: typeof embeddings_model === "string" ? embeddings_model : "",
+    textLimit: isLimit ? max_tokens : UNSET_TEXT_LIMIT,
+  };
+}
+
+/** Each way new settings can cost more, as a card names it; `label` is the deploy label moved. */
+export function paidSettingsChangeWords({
+  from,
+  to,
+  label,
+}: {
+  from: EvaluatorPaidSettings;
+  to: EvaluatorPaidSettings;
+  label?: string;
+}): string[] {
+  const of = label === undefined ? "" : ` of ${label}`;
+  const models = [
+    ["the judge model", from.model, to.model],
+    ["the embeddings model", from.embeddingsModel, to.embeddingsModel],
+  ] as const;
+  const tokens = (limit: number) => limit.toLocaleString("en-US");
+  return [
+    ...models.flatMap(([what, before, after]) =>
+      before === after
+        ? []
+        : [`change ${what}${of} from ${modelName(before)} to ${modelName(after)}`],
+    ),
+    ...(to.textLimit <= from.textLimit
+      ? []
+      : [
+          `raise the text limit of the judge${of} from ${tokens(from.textLimit)} to ` +
+            `${tokens(to.textLimit)} tokens`,
+        ]),
+  ];
+}
+
+function modelName(model: string): string {
+  return model || "the default model";
+}
+
 /** Whether an evaluator runs the model at a label; an unknown label, or none, runs the latest. */
 export function runsModelAtLabel({
   use,

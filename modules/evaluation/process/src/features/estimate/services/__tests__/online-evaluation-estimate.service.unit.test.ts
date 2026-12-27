@@ -1995,6 +1995,16 @@ describe("when the last price of a draft is read back", () => {
     );
   });
 
+  /** @scenario "An estimate answers when its price cannot be kept" */
+  it("still answers a prompt too long to keep a price for", async () => {
+    const { service } = serviceOf({ price: () => 0.001 });
+    const engine = { ...priced.engine, prompt: "x".repeat(100_001) };
+
+    const estimate = await service.estimate(inputOf({ ...priced, engine }), BY);
+
+    expect(estimate.valid).toBe(true);
+  });
+
   /** @scenario "A draft that could not be priced leaves no last price" */
   it("answers nothing for an evaluator that has no price", async () => {
     const { service } = serviceOf();

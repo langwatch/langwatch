@@ -33,7 +33,6 @@ import {
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
   type MonitorReplicationInput,
-  type MonitorRunningEvaluator,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
@@ -47,7 +46,6 @@ import { monitorReadOf, storedPreconditionsOf } from "../rules/monitor-move.rule
 import type { PiiSwitch } from "../rules/monitor-pii.rules.ts";
 import { unreadableQuerySettingIssue } from "../rules/monitor-query.rules.ts";
 import { slugifyMonitorName } from "../rules/monitor-slug.rules.ts";
-import { runsByItself } from "../rules/monitor-spending-change.rules.ts";
 import { MonitorEvaluatorInputsService } from "./monitor-evaluator-inputs.service.ts";
 import type { MonitorLifecycleFactsService } from "./monitor-lifecycle-facts.service.ts";
 import { MonitorParametersService } from "./monitor-parameters.service.ts";
@@ -116,22 +114,6 @@ export class MonitorService {
     );
     const versions = new Map<string, Promise<Evaluator>>();
     return Promise.all(guardrails.map((guardrail) => this.readable(guardrail, versions)));
-  }
-
-  /** The ones that judge something by themselves with this evaluator, whatever label they run. */
-  async findRunningByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<MonitorRunningEvaluator[]> {
-    const monitors = await this.options.repository.findAll({ projectId: input.projectId });
-
-    return monitors
-      .filter((monitor) => monitor.evaluatorId === input.evaluatorId && runsByItself(monitor))
-      .map(({ id, name, evaluatorLabel }) => ({
-        id,
-        name,
-        evaluatorLabel: evaluatorLabel ?? null,
-      }));
   }
 
   async listEnabledGuardrailMonitors(

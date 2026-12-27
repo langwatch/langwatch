@@ -83,6 +83,29 @@ Feature: Langy asks before it switches on something that spends
     And a second card says it stops at 500 USD a day
 
   @unit
+  Scenario Outline: A click to enable does not cover what was changed since
+    Given the person clicked Yes on the card to enable an online evaluation
+    And its saved <part> is changed
+    When Langy enables it
+    Then the request is refused with langy_confirmation_required
+    And a second card asks again
+
+    Examples:
+      | part                                   |
+      | share of traces checked                |
+      | query                                  |
+      | evaluator                              |
+      | judge model                            |
+      | evaluator settings, on the same evaluator |
+
+  @unit
+  Scenario: A limit that cannot be read refuses the change
+    Given it cannot be read whether the daily limit of an online evaluation stops its runs
+    When Langy raises that daily limit
+    Then the request fails and nothing is changed
+    And no card is shown
+
+  @unit
   Scenario: The card promises no daily limit where the editor is off
     Given a project without the new online evaluation editor, where no daily limit stops a run
     And an online evaluation that is off with a saved daily limit of 5 USD
@@ -161,11 +184,13 @@ Feature: Langy asks before it switches on something that spends
     When Langy creates the online evaluation, or enables one saved with the same content
     Then the card says "About $2.40 a day. It stops at $5 a day."
     And a count that stopped at its limit reads "At least $2.40 a day."
+    And the conditions it keeps were estimated with it
 
   @unit
   Scenario: The card shows no price that was estimated for something else
     Given Langy estimated the cost of an online evaluation
     When Langy creates one with another query, another judge model, another share or kept conditions
+    Or Langy enables one and sends the judge more of the trace in the same update
     Then the card shows the daily limit and no price
 
   @unit
@@ -197,6 +222,8 @@ Feature: Langy asks before it switches on something that spends
       | checks 50% of traces               | Raise the share of traces checked from 10% to 50%       |
       | picks another evaluator            | Change the evaluator                                    |
       | sets another judge model           | Change the judge model from openai/gpt-5-mini to openai/gpt-5.5 |
+      | raises the text limit of its judge | Raise the text limit of the judge from 1,024 to 200,000 tokens |
+      | sets another embeddings model      | Change the embeddings model from a/small to a/large     |
       | saves another query                | Change the query                                        |
       | removes one of its conditions      | Change the conditions                                   |
       | removes all of its conditions      | Remove the conditions                                   |
@@ -271,11 +298,35 @@ Feature: Langy asks before it switches on something that spends
     And a version the evaluator does not have is refused with no card
 
   @unit
+  Scenario: Raising the text limit of an evaluator that runs waits for a click
+    Given an online evaluation that is on runs the evaluator "Angry judge", whose judge reads up to 2,048 tokens
+    When Langy raises that limit to 200,000 tokens, or removes it, which allows 128,000
+    Then the request is refused with langy_confirmation_required
+    And a card asks "Raise the text limit of the judge from 2,048 to 200,000 tokens for evaluator "Angry judge"?"
+    And a deploy label moved to a version with a higher limit, or such a version restored, is asked about too
+    And a lower limit is saved with no card
+
+  @unit
+  Scenario: Another workflow version of an evaluator that runs waits for a click
+    Given an online evaluation that is on runs an evaluator pinned to a version of its workflow
+    When Langy restores or labels a version pinned to another version of the workflow
+    Then a card asks "Run another version of the workflow for evaluator "Order check"?"
+
+  @unit
+  Scenario: A click does not cover online evaluations that came to use the evaluator since
+    Given the person clicked Yes on a card that says 1 online evaluation uses the evaluator
+    And another online evaluation uses it now instead
+    When Langy sends the same request
+    Then the request is refused with langy_confirmation_required
+
+  @unit
   Scenario: Adding a question to an evaluator that runs waits for a click
     Given an online evaluation that is on runs the newest version of the evaluator "Angry judge"
     When Langy adds the question "tone" to the evaluator, or asks it for a reason
     Then the request is refused with langy_confirmation_required
     And a card asks "Add the question tone for evaluator "Angry judge"?"
+    And for the reason a card asks "Add a question for the reason for evaluator "Angry judge"?"
+    And an older version that asked for more, when it is restored, is asked about too
     And a deploy label moved to a version with one more question is asked about too
 
   @unit

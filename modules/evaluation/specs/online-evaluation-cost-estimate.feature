@@ -476,6 +476,12 @@ Feature: Cost strip for a draft online evaluation
       And another person is answered none, since the price counts what the key may read
 
     @unit
+    Scenario: An estimate answers when its price cannot be kept
+      Given a draft whose prompt is too long for its price to be kept
+      When a person asks for its estimate
+      Then the estimate is answered
+
+    @unit
     Scenario: A draft that could not be priced leaves no last price
       Given a person asked for the estimate of a draft whose evaluator has no price
       When the last price of that draft is read

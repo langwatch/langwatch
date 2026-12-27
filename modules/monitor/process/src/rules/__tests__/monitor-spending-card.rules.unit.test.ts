@@ -19,7 +19,11 @@ describe("changeWords", () => {
       changeWords([
         { kind: "daily_cap", fromUsd: 0.5, toUsd: 2.25 },
         { kind: "sample", of: "conversations", from: 0.125, to: 1 },
-        { kind: "model", from: "", to: "openai/gpt-5.5" },
+        {
+          kind: "judge",
+          from: { model: "", embeddingsModel: "", textLimit: 2048 },
+          to: { model: "openai/gpt-5.5", embeddingsModel: "", textLimit: 2048 },
+        },
       ]),
     ).toBe(
       "raise the daily limit from $0.50 to $2.25, raise the share of conversations checked from " +
@@ -32,6 +36,11 @@ describe("the amounts a card names", () => {
   it("writes whole dollars plainly and less than a cent in full", () => {
     expect(dailyLimitSentence(5)).toBe("It stops at $5 a day.");
     expect(dailyLimitSentence(0.005)).toBe("It stops at $0.005 a day.");
+  });
+
+  it("never reads two daily limits that differ the same", () => {
+    expect(dailyLimitSentence(0.014)).toBe("It stops at $0.014 a day.");
+    expect(dailyLimitSentence(0.0149)).toBe("It stops at $0.0149 a day.");
   });
 
   /** @scenario "The card shows no price when none is known" */

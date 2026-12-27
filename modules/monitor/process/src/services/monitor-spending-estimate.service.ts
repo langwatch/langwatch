@@ -1,4 +1,7 @@
-import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import {
+  onlineEvaluationEstimateInputSchema,
+  type EvaluationApi,
+} from "@langwatch/evaluation-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
   monitorModelsOf,
@@ -11,6 +14,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 
 import { monitorEvaluatorReadsOf } from "../rules/monitor-evaluator-reads.rules.ts";
+import type { MonitorParametersService } from "./monitor-parameters.service.ts";
 
 const logger = createLogger("langwatch:monitor:spending");
 
@@ -32,6 +36,8 @@ export type PricedMonitor = Pick<
 type MonitorSpendingEstimateServiceOptions = Readonly<{
   evaluators: Pick<EvaluatorApi, "findByIdWithFields">;
   estimates: Pick<EvaluationApi, "findCachedOnlineEvaluationCosts">;
+  /** The operator's settings switch, so the model read here is the one a run calls. */
+  switches: Pick<MonitorParametersService, "readRecoveryDisabled">;
 }>;
 
 /**
@@ -80,9 +86,13 @@ export class MonitorSpendingEstimateService {
     });
     if (!evaluator) return null;
     // A model the monitor names itself is not the one the evaluator was priced on.
-    const { models, isOwn } = monitorModelsOf({ evaluator, parameters });
+    const recoveryDisabled = await this.options.switches.readRecoveryDisabled();
+    const { models, isOwn } = monitorModelsOf({ evaluator, parameters, recoveryDisabled });
     if (isOwn && models.length > 0) return null;
 
+    const conditions = onlineEvaluationEstimateInputSchema.shape.preconditions.parse(
+      withoutQueryOnlyPrecondition(monitor.preconditions) ?? undefined,
+    );
     const [estimated] = await this.options.estimates.findCachedOnlineEvaluationCosts(
       {
         projectId,
@@ -90,6 +100,7 @@ export class MonitorSpendingEstimateService {
         query,
         sample: monitor.sample,
         engine: monitorEvaluatorReadsOf(evaluator).engine,
+        ...(conditions?.length ? { preconditions: conditions } : {}),
       },
       { askerId },
     );
@@ -97,16 +108,9 @@ export class MonitorSpendingEstimateService {
   }
 }
 
-/** An estimate prices runs on live traffic of the newest version, with no conditions kept. */
-function isEstimable({
-  executionMode,
-  evaluatorLabel,
-  preconditions,
-  schedule,
-}: PricedMonitor): boolean {
-  const kept: unknown = withoutQueryOnlyPrecondition(preconditions);
-  const keepsNone = kept == null || (Array.isArray(kept) && kept.length === 0);
+/** An estimate prices runs on live traffic of the newest version. */
+function isEstimable({ executionMode, evaluatorLabel, schedule }: PricedMonitor): boolean {
   // An estimate counts each day once, which a window of its own length does not.
   const readsEachDayOnce = schedule?.windowDays === undefined;
-  return executionMode === "ON_MESSAGE" && !evaluatorLabel && keepsNone && readsEachDayOnce;
+  return executionMode === "ON_MESSAGE" && !evaluatorLabel && readsEachDayOnce;
 }

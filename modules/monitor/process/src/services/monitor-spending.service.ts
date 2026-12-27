@@ -1,3 +1,5 @@
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type {
   MonitorCreateInput,
   MonitorExecutionMode,
@@ -8,12 +10,14 @@ import type {
   MonitorSpendingPreview,
   MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
 
 import {
   spendingChangesOf,
   staysRunning,
   switchesOn,
 } from "../rules/monitor-spending-change.rules.ts";
+import { ONLINE_EVALUATIONS_EDITOR_FLAG } from "./monitor-query.service.ts";
 import type { MonitorSaveService } from "./monitor-save.service.ts";
 import type {
   MonitorSpendingEstimateService,
@@ -25,8 +29,9 @@ type MonitorSpendingServiceOptions = Readonly<{
   monitors: Pick<MonitorService, "getById" | "assertSwitchableOn">;
   saves: Pick<MonitorSaveService, "assertCreatable" | "assertPatchable">;
   estimates: Pick<MonitorSpendingEstimateService, "lastEstimate">;
-  /** Whether release_online_evaluations_editor is on for the project. */
-  isEnabled: (projectId: string) => Promise<boolean>;
+  evaluators: Pick<EvaluatorApi, "findById" | "atLabelOrLatest">;
+  featureFlags: Pick<FeatureFlagApi, "resolveEnabledState">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
 }>;
 
 /** What no estimate reads, so after a change of it the last estimate is no longer the price. */
@@ -52,6 +57,7 @@ export class MonitorSpendingService {
     by: MonitorSpendingAsker,
   ): Promise<MonitorSpendingPreview> {
     await this.options.saves.assertCreatable(input);
+    const { projectId, evaluatorId = null, evaluatorLabel } = input;
     return {
       name: input.name,
       starts: input.enabled !== false,
@@ -61,10 +67,11 @@ export class MonitorSpendingService {
         monitor: {
           ...input,
           level: input.level ?? "trace",
-          evaluatorId: input.evaluatorId ?? null,
+          evaluatorId,
         },
         by,
       }),
+      runsOn: await this.evaluatorAsItRuns({ projectId, evaluatorId, evaluatorLabel }),
     };
   }
 
@@ -108,20 +115,39 @@ export class MonitorSpendingService {
       before: await this.enforcedCapOf(monitor),
       after: await this.enforcedCapOf(after),
     };
-    const raised = staysRunning({ monitor, changes })
-      ? spendingChangesOf({ monitor, changes, caps })
-      : [];
+    const isAsked = starts || staysRunning({ monitor, changes });
+    const raised = isAsked ? spendingChangesOf({ monitor, changes, caps }) : [];
     const isRepriced = raised.some(({ kind }) => NOT_ESTIMATED.has(kind));
-    const isPriced = starts || (raised.length > 0 && !isRepriced);
+    const costsMore = starts || raised.length > 0;
     return {
       name: monitor.name,
       starts,
-      changes: raised,
+      changes: starts ? [] : raised,
       dailyCapUsd: caps.after,
-      estimated: isPriced
-        ? await this.options.estimates.lastEstimate({ monitor: after, by })
-        : null,
+      estimated:
+        costsMore && !isRepriced
+          ? await this.options.estimates.lastEstimate({ monitor: after, by })
+          : null,
+      runsOn: costsMore ? { ...after, ...(await this.evaluatorAsItRuns(after)) } : null,
     };
+  }
+
+  /** What decides the cost of a run of the evaluator, at the label it runs; empty without one. */
+  private async evaluatorAsItRuns({
+    projectId,
+    evaluatorId,
+    evaluatorLabel = null,
+  }: {
+    projectId: string;
+    evaluatorId: string | null;
+    evaluatorLabel?: string | null | undefined;
+  }): Promise<Readonly<{ evaluator?: object }>> {
+    if (evaluatorId === null) return {};
+    const newest = await this.options.evaluators.findById({ id: evaluatorId, projectId });
+    if (!newest) return {};
+    const { type, config, engine, workflowId, workflowVersionId } =
+      await this.options.evaluators.atLabelOrLatest({ evaluator: newest, label: evaluatorLabel });
+    return { evaluator: { type, config, engine, workflowId, workflowVersionId } };
   }
 
   /**
@@ -138,7 +164,21 @@ export class MonitorSpendingService {
     dailyCapUsd?: number | null | undefined;
   }): Promise<number | null> {
     if (!dailyCapUsd || executionMode !== "ON_MESSAGE") return null;
-    return (await this.options.isEnabled(projectId)) ? dailyCapUsd : null;
+    return (await this.hasEditor(projectId)) ? dailyCapUsd : null;
+  }
+
+  /** @throws when the flag cannot be read: read as off, a raised cap would show no card. */
+  private async hasEditor(projectId: string): Promise<boolean> {
+    const organizationId = await this.options.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    const state = await this.options.featureFlags.resolveEnabledState(
+      ONLINE_EVALUATIONS_EDITOR_FLAG,
+      { kind: "project", projectId, organizationId },
+    );
+    if (state === "unreadable") {
+      throw new Error("Could not read whether a daily limit stops this online evaluation");
+    }
+    return state === "on";
   }
 }
 
@@ -149,7 +189,9 @@ function monitorAfter({
 }: {
   monitor: MonitorWithEvaluator;
   changes: MonitorPatchInput["changes"];
-}): PricedMonitor & Pick<MonitorWithEvaluator, "dailyCapUsd"> {
+}): PricedMonitor &
+  Pick<MonitorWithEvaluator, "dailyCapUsd" | "endRule"> &
+  Readonly<{ mappings: unknown }> {
   const kept = <Value>(change: Value | undefined, saved: Value): Value =>
     change === undefined ? saved : change;
   return {
@@ -164,5 +206,7 @@ function monitorAfter({
     evaluatorLabel: kept(changes.evaluatorLabel, monitor.evaluatorLabel),
     schedule: kept(changes.schedule, monitor.schedule),
     dailyCapUsd: kept(changes.dailyCapUsd, monitor.dailyCapUsd),
+    endRule: kept(changes.endRule, monitor.endRule),
+    mappings: kept<unknown>(changes.mappings, monitor.mappings),
   };
 }

@@ -44,7 +44,9 @@ export function OnlineEvaluationBatchList({
           <ListTable.Row>
             <ListTable.ColumnHeader width="34%">Window</ListTable.ColumnHeader>
             <ListTable.ColumnHeader width="14%">Status</ListTable.ColumnHeader>
-            <ListTable.ColumnHeader width="52%">{batchItemsHeaderOf(query)}</ListTable.ColumnHeader>
+            <ListTable.ColumnHeader width="52%">
+              {batchItemsHeaderOf({ query, batches })}
+            </ListTable.ColumnHeader>
           </ListTable.Row>
         </ListTable.Header>
         <ListTable.Body>

@@ -122,6 +122,10 @@ const judge = {
   settings: { model: "openai/gpt-5-mini", prompt: "Is the customer angry? {{input}}" },
 };
 
+type ChangeCase = [what: string, body: Record<string, unknown>];
+type RaiseCase = [...ChangeCase, change: string, cost: string | undefined];
+type ConditionsCase = [what: string, kept: Record<string, unknown>[], change: string];
+
 type Estimates = NonNullable<
   NonNullable<Parameters<typeof mountMonitorRest>[0]>["estimates"]
 >["findCachedOnlineEvaluationCosts"];
@@ -405,6 +409,56 @@ describe("given a Langy key that changes a saved online evaluation", () => {
     });
   });
 
+  /** @scenario "A click to enable does not cover what was changed since" */
+  it.each<ChangeCase>([
+    ["share", { sample: 1 }],
+    ["query", { query: running.query }],
+    ["evaluator", { evaluatorId: "evaluator-2" }],
+  ])("asks again when the saved %s was changed after the Yes", async (_what, change) => {
+    const api = mountRunning({
+      seed: [{ ...on, enabled: false, sample: 0.1, parameters: {} }],
+    });
+    const enable = () => api.patch(`/api/monitors/${on.id}`, { enabled: true });
+    await enable();
+    clickYes();
+    expect((await api.patch(`/api/monitors/${on.id}`, change)).status).toBe(200);
+
+    expect((await enable()).status).toBe(409);
+    expect(cards).toHaveLength(2);
+  });
+
+  /** @scenario "A click to enable does not cover what was changed since" */
+  it("asks again when the judge model it holds itself was changed after the Yes", async () => {
+    const api = mount();
+    const path = "/api/monitors/monitor-off";
+    await api.patch(path, { enabled: true });
+    clickYes();
+    const changed = await api.patch(path, { parameters: { model: "openai/gpt-5.5" } });
+    expect(changed.status).toBe(200);
+
+    expect((await api.patch(path, { enabled: true })).status).toBe(409);
+    expect(cards).toHaveLength(2);
+  });
+
+  /** @scenario "A click to enable does not cover what was changed since" */
+  it("asks again when the evaluator itself was changed after the Yes", async () => {
+    const settings = { model: "openai/gpt-5-mini" };
+    const api = mountMonitorRest({
+      seed: [off],
+      onlineEvaluationsEditor: true,
+      analytics,
+      evaluatorConfigs: { "evaluator-1": { ...judge, settings } },
+      key: { isLangy: true, confirmations },
+    });
+    const enable = () => api.patch("/api/monitors/monitor-off", { enabled: true });
+    await enable();
+    clickYes();
+    settings.model = "openai/gpt-5.5";
+
+    expect((await enable()).status).toBe(409);
+    expect(cards).toHaveLength(2);
+  });
+
   /** @scenario "The card promises no daily limit where the editor is off" */
   it("says there is no daily limit on a project without the new editor", async () => {
     await mount(true, false).post("/api/monitors/monitor-off/toggle", { enabled: true });
@@ -478,7 +532,7 @@ describe("given a Langy key that changes a saved online evaluation", () => {
 
 describe("given a Langy key that changes one that is on", () => {
   /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
-  it.each<[string, Record<string, unknown>, string, string | undefined]>([
+  it.each<RaiseCase>([
     ["sets a higher limit", { dailyCapUsd: 5 }, "raise the daily limit from $1 to $5", undefined],
     ["removes the limit", { dailyCapUsd: null }, "remove the daily limit of $1", undefined],
     [
@@ -531,7 +585,43 @@ describe("given a Langy key that changes one that is on", () => {
   });
 
   /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
-  it.each<[string, Record<string, unknown>[], string]>([
+  it("names a higher text limit and another embeddings model it holds itself", async () => {
+    const parameters = {
+      model: "openai/gpt-5-mini",
+      embeddings_model: "a/small",
+      max_tokens: 2048,
+    };
+    const api = mountRunning({ seed: [{ ...on, evaluatorId: null, evaluator: null, parameters }] });
+    const path = `/api/monitors/${on.id}`;
+
+    const lowered = await api.patch(path, { parameters: { ...parameters, max_tokens: 1024 } });
+    expect(lowered.status).toBe(200);
+    expect(cards).toEqual([]);
+
+    const raised = await api.patch(path, {
+      parameters: { ...parameters, embeddings_model: "a/large", max_tokens: 200_000 },
+    });
+    expect(raised.status).toBe(409);
+    expect(shown()[0]?.starts).toMatchObject({
+      change:
+        "change the embeddings model from a/small to a/large and " +
+        "raise the text limit of the judge from 1,024 to 200,000 tokens",
+    });
+  });
+
+  /** @scenario "A limit that cannot be read refuses the change" */
+  it("refuses with no card when it cannot be read whether the limit holds", async () => {
+    const api = mountRunning();
+    api.recoverySwitch.unreadable = true;
+
+    expect((await api.patch(RUNNING, { dailyCapUsd: 50 })).status).toBe(500);
+    expect(cards).toEqual([]);
+    api.recoverySwitch.unreadable = false;
+    expect(await monitorsOf(api)).toEqual([expect.objectContaining({ dailyCapUsd: 1 })]);
+  });
+
+  /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
+  it.each<ConditionsCase>([
     ["removes one condition", [HELLO], "change the conditions"],
     ["removes every condition", [], "remove the conditions"],
   ])("asks before it %s", async (_what, preconditions, change) => {
@@ -656,7 +746,7 @@ describe("given a Langy key that changes one that is on", () => {
   });
 
   /** @scenario "Lowering the cost of an online evaluation that is on asks for no click" */
-  it.each<[string, Record<string, unknown>]>([
+  it.each<ChangeCase>([
     ["lowers the limit", { dailyCapUsd: 0.5 }],
     ["checks fewer traces", { sample: 0.05 }],
     ["renames it", { name: "Upset customers" }],
@@ -740,7 +830,7 @@ describe("given an estimate of what an online evaluation costs", () => {
   });
 
   /** @scenario "The card shows no price that was estimated for something else" */
-  it.each<[string, Record<string, unknown>]>([
+  it.each<ChangeCase>([
     ["query", { query: "SELECT TraceId, Input AS input, Output AS output FROM traces" }],
     ["share", { sample: 1 }],
     ["judge model", { evaluatorId: "evaluator-2" }],
@@ -762,6 +852,38 @@ describe("given an estimate of what an online evaluation costs", () => {
     });
 
     await api.post(`${RUNNING}/toggle`, { enabled: true });
+
+    expect(shown()[0]?.starts).toEqual({ recordId: running.id, cost: "It stops at $1 a day." });
+  });
+
+  /** @scenario "The card shows what it costs a day when that was just estimated" */
+  it("says so when the conditions it keeps were estimated too", async () => {
+    const preconditions = [{ field: "input", rule: "contains", value: "order" }] as const;
+    const api = mountRunning({
+      estimates: async ({ preconditions: counted }) =>
+        JSON.stringify(counted) === JSON.stringify(preconditions)
+          ? [{ costPerDayUsd: 2.4, isAtLeast: false }]
+          : [],
+      seed: [{ ...running, enabled: false, preconditions: [...preconditions] }],
+    });
+
+    await api.post(`${RUNNING}/toggle`, { enabled: true });
+
+    expect(shown()[0]?.starts).toMatchObject({ estimate: "About $2.40 a day." });
+  });
+
+  /** @scenario "The card shows no price that was estimated for something else" */
+  it("shows no price when the enable also sends the judge more of the trace", async () => {
+    const mapping = { input: { source: "input" } };
+    const api = mountRunning({
+      estimates: async () => [{ costPerDayUsd: 2.4, isAtLeast: false }],
+      seed: [{ ...running, enabled: false, mappings: { mapping, expansions: [] } }],
+    });
+
+    await api.patch(RUNNING, {
+      enabled: true,
+      mappings: { mapping: { ...mapping, spans: { source: "spans" } } },
+    });
 
     expect(shown()[0]?.starts).toEqual({ recordId: running.id, cost: "It stops at $1 a day." });
   });

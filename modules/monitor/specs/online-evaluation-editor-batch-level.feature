@@ -268,6 +268,7 @@ Feature: Batch level in the online evaluation editor
     Given a batch-level evaluation over traces and one over conversations
     When the member opens their Results tab
     Then the counts of each window stand under "Traces" for the one and "Conversations" for the other
+    And windows that ran before the query changed keep the name of what they counted
 
   @unit
   Scenario: The Results tab counts a batch evaluation's items, never batches

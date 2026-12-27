@@ -1,6 +1,7 @@
 import {
   decisionAsksOf,
-  evaluatorModelsOf,
+  evaluatorPaidSettingsOf,
+  paidSettingsChangeWords,
   type AssignEvaluatorLabelInput,
   type Evaluator,
   type EvaluatorScope,
@@ -26,7 +27,8 @@ type ComparedEvaluator = Omit<Evaluator, "config"> & Readonly<{ config: unknown 
 
 /**
  * What the online evaluations that are on would run once an evaluator changes, read before it
- * does: another model, or one more question. Spec: specs/langy/langy-spending-confirmation.feature
+ * does: another model, more text or one more question.
+ * Spec: specs/langy/langy-spending-confirmation.feature
  */
 export class EvaluatorSpendingService {
   static create(options: EvaluatorSpendingServiceOptions): EvaluatorSpendingService {
@@ -117,17 +119,30 @@ export class EvaluatorSpendingService {
     after: ComparedEvaluator;
     isReached: (monitor: MonitorRunningEvaluator) => boolean;
   }): Promise<EvaluatorSpendingPreview> {
-    const model = { from: judgeModelOf(before), to: judgeModelOf(after) };
+    const settings = { from: evaluatorPaidSettingsOf(before), to: evaluatorPaidSettingsOf(after) };
     const added = addedAsksOf({ before, after });
-    const { name } = after;
-    const costsMore = model.from !== model.to || added.questions.length > 0 || added.reason;
-    if (!costsMore) return { name, model, added, runningCount: 0 };
+    const { name, type, config, engine, workflowId, workflowVersionId = null } = after;
+    const isAnotherWorkflowVersion =
+      type === "workflow" &&
+      (workflowId !== before.workflowId ||
+        workflowVersionId !== (before.workflowVersionId ?? null));
+    const runsOn = { type, config, engine, workflowId, workflowVersionId };
+    const preview = { name, settings, added, isAnotherWorkflowVersion, runsOn };
+    const costsMore =
+      paidSettingsChangeWords(settings).length > 0 ||
+      added.questions.length > 0 ||
+      added.reason ||
+      isAnotherWorkflowVersion;
+    if (!costsMore) return { ...preview, running: [] };
 
     const running = await this.options.monitors.findRunningByEvaluator({
       projectId: after.projectId,
       evaluatorId: after.id,
     });
-    return { name, model, added, runningCount: running.filter(isReached).length };
+    return {
+      ...preview,
+      running: running.filter(isReached).map(({ id, name: called }) => ({ id, name: called })),
+    };
   }
 
   /** A label that points at no version runs the newest one, as no label does. */
@@ -156,9 +171,4 @@ function addedAsksOf({
     questions: questions.flatMap(({ id }) => (known.has(id) ? [] : [id])),
     reason: !!reasons && !savedReasons,
   };
-}
-
-/** The model the judge answers with; empty when its settings name none. */
-function judgeModelOf({ type, config }: Pick<ComparedEvaluator, "type" | "config">): string {
-  return evaluatorModelsOf({ type, config })[0] ?? "";
 }

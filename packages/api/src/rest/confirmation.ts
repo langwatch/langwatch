@@ -59,6 +59,11 @@ export type RestSpendingStart = Readonly<{
    * under it, so a Yes still counts once the estimate is out of date.
    */
   estimate?: string;
+  /**
+   * What it would run on beyond what the card says. The click is kept under it and no card shows
+   * it, so a Yes covers nothing once any of it has changed.
+   */
+  runsOn?: unknown;
 }>;
 
 /** What a route that starts something that spends declares about it. */
@@ -100,7 +105,7 @@ export type RestConfirmationTarget = Readonly<{
    */
   name: () => Promise<string | null | undefined>;
   /** Present exactly when the request starts something that spends. */
-  starts?: Omit<RestSpendingStart, "name" | "resource" | "action">;
+  starts?: Omit<RestSpendingStart, "name" | "resource" | "action" | "runsOn">;
 }>;
 
 /** Where the clicks are kept. */
@@ -314,7 +319,7 @@ function removalQuestion<Api>({
 
 /**
  * What this request would start, or null when it starts nothing. The click is kept under the whole
- * request and what its card says but the estimate, so a Yes never covers one that would cost more.
+ * request, what its card says but the estimate, and what it would run on, saved values included.
  */
 async function spendingQuestion<Api>({
   spending,
@@ -336,8 +341,15 @@ async function spendingQuestion<Api>({
 
   const start = await spending.starts({ app: app(), projectId, input: fields, askerId });
   if (!start) return null;
-  const { name, resource = spending.resource, action = spending.action, ...starts } = start;
-  const { estimate: _estimate, ...covered } = start;
+  const { estimate, ...covered } = start;
+  const {
+    name,
+    resource = spending.resource,
+    action = spending.action,
+    runsOn: _,
+    ...said
+  } = covered;
+  const starts = { ...said, ...(estimate === undefined ? {} : { estimate }) };
 
   return {
     resource,

@@ -4,6 +4,7 @@ import {
   type OnlineEvaluationEstimateInput,
   type OnlineEvaluationEstimateReader,
 } from "@langwatch/evaluation-contract";
+import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import {
@@ -12,6 +13,8 @@ import {
   estimateCacheKey,
 } from "../rules/online-evaluation-estimate.rules.ts";
 import type { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
+
+const logger = createLogger("langwatch:evaluation:online-estimate");
 
 const lastPriceSchema = z.object({ costPerDayUsd: z.number().min(0), isAtLeast: z.boolean() });
 type LastPrice = z.infer<typeof lastPriceSchema>;
@@ -29,7 +32,10 @@ export class OnlineEvaluationEstimateLastPriceService {
 
   private constructor(private readonly cache: OnlineEvaluationEstimateCacheService) {}
 
-  /** Keeps what the estimate quoted; an unpriced draft and a key of no person or id keep none. */
+  /**
+   * Keeps what the estimate quoted; an unpriced draft and a key of no person or id keep none. One
+   * that cannot be kept is only logged: the estimate it came from still answers.
+   */
   async remember({
     input,
     by,
@@ -43,11 +49,15 @@ export class OnlineEvaluationEstimateLastPriceService {
     if (askerId === undefined || !estimate.valid || estimate.costPerDayUsd === null) return;
     const { costPerDayUsd, calls } = estimate;
     const value: LastPrice = { costPerDayUsd, isAtLeast: calls.isAtLeast };
-    await this.cache.save({
-      key: lastPriceKey({ input, askerId }),
-      value,
-      ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS,
-    });
+    try {
+      await this.cache.save({
+        key: lastPriceKey({ input, askerId }),
+        value,
+        ttlSeconds: ESTIMATE_COUNT_TTL_SECONDS,
+      });
+    } catch (error) {
+      logger.warn({ projectId: input.projectId, error }, "Could not keep the price of an estimate");
+    }
   }
 
   /** The price kept for this draft and asker, or none. */

@@ -36,6 +36,7 @@ describe("mappingsReadMore", () => {
     ["the trace may be longer", digest(1_000), digest(2_000)],
     ["the trace is no longer cut", digest(1_000), digest()],
     ["one more field of each trace is picked", thread("input"), thread("input", "output")],
+    ["a thread that picked no field picks another", thread(), thread("input", "spans")],
   ])("is true when %s", (_what, before, after) => {
     expect(mappingsReadMore({ before, after })).toBe(true);
   });
@@ -49,6 +50,12 @@ describe("mappingsReadMore", () => {
     ["neither names a field", null, mapped({})],
     ["the trace is cut shorter", digest(), digest(1_000)],
     ["fewer fields of each trace are picked", thread("input", "output"), thread("input")],
+    ["a thread that picked no field names those it sent", thread(), thread("trace_id", "input")],
+    [
+      "the same fields come in another order",
+      mapped({ all: { source: "metadata" }, plan: { source: "metadata", key: "plan" } }),
+      mapped({ plan: { source: "metadata", key: "plan" }, all: { source: "metadata" } }),
+    ],
     [
       "one metadata key is picked",
       mapped({ input: { source: "metadata" } }),

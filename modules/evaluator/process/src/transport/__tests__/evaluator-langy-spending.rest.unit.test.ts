@@ -41,20 +41,32 @@ const judgeOn = (model: string, prompt = "Is the customer angry? {{input}}") => 
   evaluatorType: "langevals/llm_boolean",
   settings: { model, prompt },
 });
+/** The smaller model with a text limit, or none. */
+const readingUpTo = (max_tokens?: number) => {
+  const judge = judgeOn(MINI);
+  return max_tokens === undefined
+    ? judge
+    : { ...judge, settings: { ...judge.settings, max_tokens } };
+};
 const running = (evaluatorLabel: string | null, id = "monitor_1"): MonitorRunningEvaluator => ({
   id,
   name: "Angry customers",
   evaluatorLabel,
 });
 
+type AskCase = [what: string, asks: DecisionAsks, change: string];
+
 type Card = { resource: string; action: string; name: string | null | undefined; starts: unknown };
 let cards: Card[];
 let hasClicked: boolean;
+/** What each click would have been kept under. */
+let asked: string[];
 
 const confirmations: RestConfirmationGate = {
   confirm: async ({ resource, action, targets }) => {
     if (hasClicked) return;
-    for (const { name, starts } of targets) {
+    for (const { id, name, starts } of targets) {
+      asked.push(id);
       cards.push({ resource, action, name: await name(), starts });
     }
     throw new ConfirmationRequiredError({ message: "Click first.", resource, action });
@@ -150,6 +162,7 @@ async function mountLabelled(monitors: MonitorRunningEvaluator[]) {
 beforeEach(() => {
   cards = [];
   hasClicked = false;
+  asked = [];
 });
 
 describe("given a Langy key that saves an evaluator", () => {
@@ -184,7 +197,7 @@ describe("given a Langy key that saves an evaluator", () => {
   });
 
   /** @scenario "Adding a question to an evaluator that runs waits for a click" */
-  it.each<[string, DecisionAsks, string]>([
+  it.each<AskCase>([
     ["one question", { questions: [TONE, TOPIC] }, "add the question topic"],
     ["a reason", { questions: [TONE], reasons: REASONS }, "add a question for the reason"],
   ])("asks before it adds %s", async (_what, decisionAsks, change) => {
@@ -202,6 +215,30 @@ describe("given a Langy key that saves an evaluator", () => {
 
     hasClicked = true;
     expect((await put(EVALUATOR, { decisionAsks })).status).toBe(200);
+  });
+
+  /** @scenario "Raising the text limit of an evaluator that runs waits for a click" */
+  it("names both text limits, and lowers one without asking", async () => {
+    const { put } = await mount({ monitors: [running(null)] });
+    expect((await put(EVALUATOR, { config: readingUpTo(2048) })).status).toBe(200);
+    expect(cards).toEqual([]);
+
+    expect((await put(EVALUATOR, { config: readingUpTo(200_000) })).status).toBe(409);
+    expect(cards[0]?.starts).toMatchObject({
+      change: "raise the text limit of the judge from 2,048 to 200,000 tokens",
+    });
+  });
+
+  /** @scenario "A click does not cover online evaluations that came to use the evaluator since" */
+  it("asks again when another online evaluation took the place of the one it named", async () => {
+    const monitors = [running(null)];
+    const { put } = await mount({ monitors });
+    await put(EVALUATOR, { config: judgeOn(LARGE) });
+    monitors.splice(0, 1, running(null, "monitor_2"));
+    await put(EVALUATOR, { config: judgeOn(LARGE) });
+
+    expect(cards[0]?.starts).toEqual(cards[1]?.starts);
+    expect(new Set(asked).size).toBe(2);
   });
 
   /** @scenario "Removing a question from an evaluator that runs asks for no click" */
@@ -319,6 +356,26 @@ describe("given a Langy key that points a deploy label", () => {
     expect(cards[0]?.starts).toMatchObject({ change: "add the question tone to production" });
   });
 
+  /** @scenario "Raising the text limit of an evaluator that runs waits for a click" */
+  it("names the text limit a labelled version, or a restored one, would raise", async () => {
+    const { app, put, post } = await mount({ monitors: [running("production"), running(null)] });
+    const scope = { projectId: PROJECT.id, evaluatorId: "evaluator_1", caller: ADA };
+    const save = { id: "evaluator_1", projectId: PROJECT.id, caller: ADA };
+    await app.update({ ...save, data: { config: readingUpTo(2048) } });
+    await app.assignLabel({ ...scope, label: "production", version: 2 });
+
+    expect((await put(PRODUCTION, { version: 1 })).status).toBe(409);
+    expect((await post(`${EVALUATOR}/versions/1/restore`, {})).status).toBe(409);
+    expect(cards.map(({ starts }) => starts)).toEqual([
+      expect.objectContaining({
+        change: "raise the text limit of the judge of production from 2,048 to 128,000 tokens",
+      }),
+      expect.objectContaining({
+        change: "raise the text limit of the judge from 2,048 to 128,000 tokens",
+      }),
+    ]);
+  });
+
   /** @scenario "Changing an evaluator that nothing runs asks for no click" */
   it("moves a label that no online evaluation runs without asking", async () => {
     const { put } = await mountLabelled([running(null)]);
@@ -356,6 +413,26 @@ describe("given a Langy key that restores an older version", () => {
     hasClicked = true;
     expect((await post(RESTORE, {})).status).toBe(200);
     expect(await savedModel()).toBe(MINI);
+  });
+
+  /** @scenario "Adding a question to an evaluator that runs waits for a click" */
+  it("names the question and the reason an older version asked for", async () => {
+    const { app, post } = await mount({
+      monitors: [running(null)],
+      judge: { model: DECISION, decisionAsks: { questions: [TONE], reasons: REASONS } },
+    });
+    await app.update({
+      id: "evaluator_1",
+      projectId: PROJECT.id,
+      data: {},
+      decisionAsks: null,
+      caller: ADA,
+    });
+
+    expect((await post(RESTORE, {})).status).toBe(409);
+    expect(cards[0]?.starts).toMatchObject({
+      change: "add the question tone and add a question for the reason",
+    });
   });
 
   /** @scenario "Restoring a version on another model waits for a click" */

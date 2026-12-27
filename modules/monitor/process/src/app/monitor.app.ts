@@ -84,10 +84,12 @@ import {
 } from "../services/monitor-lifecycle-facts.service.ts";
 import { MonitorMoveHoldService } from "../services/monitor-move-hold.service.ts";
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
+import { MonitorParametersService } from "../services/monitor-parameters.service.ts";
 import { MonitorQueryRewriteService } from "../services/monitor-query-rewrite.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
 import { MonitorRetiredMoveService } from "../services/monitor-retired-move.service.ts";
+import { MonitorRunningEvaluatorService } from "../services/monitor-running-evaluator.service.ts";
 import { MonitorSaveService } from "../services/monitor-save.service.ts";
 import { MonitorSpendingEstimateService } from "../services/monitor-spending-estimate.service.ts";
 import { MonitorSpendingService } from "../services/monitor-spending.service.ts";
@@ -131,6 +133,7 @@ export class MonitorModule implements MonitorApi {
   static readonly config = monitorConfig;
 
   #monitors: MonitorService;
+  #running: MonitorRunningEvaluatorService;
   #usage: MonitorRepositories["monitors"];
   #catalogue: MonitorCatalogService;
   #permissions: AuthzApi;
@@ -159,6 +162,7 @@ export class MonitorModule implements MonitorApi {
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
       lifecycleFacts: this.#lifecycleFacts,
     });
+    this.#running = MonitorRunningEvaluatorService.create({ repository: repositories.monitors });
     this.#catalogue = MonitorCatalogService.create({ repository: repositories.monitors });
     this.#queries = MonitorQueryService.create({
       analytics: dependencies.analytics,
@@ -185,8 +189,14 @@ export class MonitorModule implements MonitorApi {
       estimates: MonitorSpendingEstimateService.create({
         evaluators: dependencies.evaluators,
         estimates: channels.estimates,
+        switches: MonitorParametersService.create({
+          evaluators: dependencies.evaluators,
+          featureFlags: dependencies.featureFlags,
+        }),
       }),
-      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+      evaluators: dependencies.evaluators,
+      featureFlags: dependencies.featureFlags,
+      projects: dependencies.projects,
     });
     const holds = MonitorMoveHoldService.create({
       flags: dependencies.featureFlags,
@@ -317,7 +327,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   findRunningByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorRunningEvaluator[]> {
-    return this.#monitors.findRunningByEvaluator(input);
+    return this.#running.findRunning(input);
   }
 
   findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]> {

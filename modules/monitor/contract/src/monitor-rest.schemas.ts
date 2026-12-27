@@ -1,4 +1,5 @@
 import {
+  DEFAULT_TRACE_FIELDS,
   mappingStateSchema,
   SERVER_ONLY_THREAD_SOURCES,
   SERVER_ONLY_TRACE_SOURCES,
@@ -285,12 +286,31 @@ export function mappingsReadMore({ before, after }: { before: unknown; after: un
   const saved = fieldsOf(before);
   const next = fieldsOf(after);
   if (next.length === 0) return saved.length > 0;
-  return next.some((field) => {
-    const at = saved.findIndex((wider) => covers({ wider, field }));
-    // Each saved field stands for one, so the same text sent twice reads as more.
-    if (at >= 0) saved.splice(at, 1);
-    return at < 0;
-  });
+  return !eachHasItsOwn({ fields: next, saved });
+}
+
+/**
+ * Whether each field has a saved one of its own that covers it, in whatever order they are named:
+ * one that is taken moves on when it can, and the same text sent twice needs two.
+ */
+function eachHasItsOwn({
+  fields,
+  saved,
+}: {
+  fields: readonly MappedField[];
+  saved: readonly MappedField[];
+}): boolean {
+  const takenBy = new Map<number, MappedField>();
+  const place = (field: MappedField, tried: Set<number>): boolean =>
+    saved.some((wider, at) => {
+      if (tried.has(at) || !covers({ wider, field })) return false;
+      tried.add(at);
+      const holder = takenBy.get(at);
+      if (holder && !place(holder, tried)) return false;
+      takenBy.set(at, field);
+      return true;
+    });
+  return fields.every((field) => place(field, new Set()));
 }
 
 function fieldsOf(mappings: unknown): MappedField[] {
@@ -312,10 +332,16 @@ function covers({ wider, field }: { wider: MappedField; field: MappedField }): b
 
 /** With none picked the reader sends a set of its own, so that covers only itself. */
 function picksWithin({ wider, field }: { wider: MappedField; field: MappedField }): boolean {
-  const picked = new Set(wider.selectedFields);
-  const asked = field.selectedFields ?? [];
+  const picked = new Set<string>(selectedFieldsOf(wider));
+  const asked = selectedFieldsOf(field);
   if (picked.size === 0 || asked.length === 0) return picked.size === asked.length;
   return asked.every((name) => picked.has(name));
+}
+
+/** The fields a thread's traces send when none is picked are named, so they can be compared. */
+function selectedFieldsOf({ source, selectedFields = [] }: MappedField): readonly string[] {
+  if (source === "traces" && selectedFields.length === 0) return DEFAULT_TRACE_FIELDS;
+  return selectedFields;
 }
 
 function maxTokensOf(field: MappedField): number {

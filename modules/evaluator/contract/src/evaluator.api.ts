@@ -7,6 +7,7 @@ import { moduleApi } from "@langwatch/module";
 import type { Trace } from "@langwatch/trace-contract";
 
 import type { CodeEvaluatorExecutionInput } from "./code-evaluator.ts";
+import type { EvaluatorPaidSettings } from "./evaluator-engine-alias.ts";
 import type {
   EvaluatorEngineMoveInput,
   EvaluatorEngineMoveReport,
@@ -88,12 +89,16 @@ export type EvaluatorUpdateInput = {
 /** What a change of an evaluator does to the online evaluations that are on, before it runs. */
 export type EvaluatorSpendingPreview = Readonly<{
   name: string;
-  /** The model that judges, before and after; empty where the settings name none. */
-  model: Readonly<{ from: string; to: string }>;
+  /** What each run pays for, before and after. */
+  settings: Readonly<{ from: EvaluatorPaidSettings; to: EvaluatorPaidSettings }>;
   /** What the judge would be asked on top of what it answers now: question ids, and a reason. */
   added: Readonly<{ questions: readonly string[]; reason: boolean }>;
-  /** How many online evaluations that are on would run the change; 0 asks nothing. */
-  runningCount: number;
+  /** Whether a workflow evaluator would run another version of its workflow. */
+  isAnotherWorkflowVersion: boolean;
+  /** The online evaluations that are on and would run the change; none asks nothing. */
+  running: readonly Readonly<{ id: string; name: string }>[];
+  /** The evaluator as the change leaves it: a click is kept under it, and no card shows it. */
+  runsOn: unknown;
 }>;
 
 /** What an exact check needs beyond its data, to be answered here or in the sandbox (ADR-287). */

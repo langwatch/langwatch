@@ -12,6 +12,7 @@ import {
   requestValidationErrorFrom,
   type RestDoorCredential,
   type RestSpendingConfirmation,
+  type RestSpendingStart,
   type RestTransportDeclaration,
 } from "@langwatch/api/rest";
 import {
@@ -29,6 +30,7 @@ import {
   type Evaluator,
   type EvaluatorCaller,
   type EvaluatorConfig,
+  type EvaluatorSpendingPreview,
   type EvaluatorWithFields,
   isJudgeEngine,
   recordedEvaluatorEngineSchema,
@@ -169,7 +171,26 @@ function updatedConfigOf({
   return updated;
 }
 
-/** Asks when an update gives online evaluations that are on another model or one more question. */
+/** The card of a change that reaches online evaluations that are on. */
+function startOf({
+  preview,
+  id,
+  label,
+}: {
+  preview: EvaluatorSpendingPreview;
+  id: string;
+  label?: string;
+}): RestSpendingStart {
+  return {
+    name: preview.name,
+    recordId: id,
+    change: spendingChangeWords({ preview, ...(label === undefined ? {} : { label }) }),
+    cost: runningSentence(preview),
+    runsOn: { evaluator: preview.runsOn, by: preview.running.map((each) => each.id).toSorted() },
+  };
+}
+
+/** Asks when an update lets online evaluations that are on cost more. */
 const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
   resource: "evaluator",
   action: "change",
@@ -190,13 +211,8 @@ const updateSpends: RestSpendingConfirmation<EvaluatorApi> = {
       ...(failOn === undefined ? {} : { failOn }),
       ...(decisionAsks === undefined ? {} : { decisionAsks }),
     });
-    if (preview.runningCount === 0) return null;
-    return {
-      name: preview.name,
-      recordId: id,
-      change: spendingChangeWords({ preview }),
-      cost: runningSentence(preview),
-    };
+    if (preview.running.length === 0) return null;
+    return startOf({ preview, id });
   },
 };
 
@@ -207,13 +223,8 @@ const restoreSpends: RestSpendingConfirmation<EvaluatorApi> = {
   starts: async ({ app, projectId, input }) => {
     const { evaluatorId, version } = evaluatorVersionRestParamsSchema.parse(input);
     const preview = await app.previewRestore({ projectId, evaluatorId, version });
-    if (preview.runningCount === 0) return null;
-    return {
-      name: preview.name,
-      recordId: evaluatorId,
-      change: spendingChangeWords({ preview }),
-      cost: runningSentence(preview),
-    };
+    if (preview.running.length === 0) return null;
+    return startOf({ preview, id: evaluatorId });
   },
 };
 
@@ -225,13 +236,8 @@ const labelSpends: RestSpendingConfirmation<EvaluatorApi> = {
     const { evaluatorId, label } = evaluatorLabelRestParamsSchema.parse(input);
     const { version } = evaluatorLabelRestBodySchema.parse(input);
     const preview = await app.previewLabel({ projectId, evaluatorId, label, version });
-    if (preview.runningCount === 0) return null;
-    return {
-      name: preview.name,
-      recordId: evaluatorId,
-      change: spendingChangeWords({ preview, label }),
-      cost: runningSentence(preview),
-    };
+    if (preview.running.length === 0) return null;
+    return startOf({ preview, id: evaluatorId, label });
   },
 };
 

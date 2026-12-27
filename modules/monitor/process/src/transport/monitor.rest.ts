@@ -99,8 +99,13 @@ function createInputOf({
 }
 
 /** One that starts to run: what it is expected to cost, and where it stops. */
-function switchedOn({ name, dailyCapUsd, estimated }: MonitorSpendingPreview): RestSpendingStart {
-  return { name, ...estimateSentence(estimated), cost: dailyLimitSentence(dailyCapUsd) };
+function switchedOn({
+  name,
+  dailyCapUsd,
+  estimated,
+  runsOn,
+}: MonitorSpendingPreview): RestSpendingStart {
+  return { name, ...estimateSentence(estimated), cost: dailyLimitSentence(dailyCapUsd), runsOn };
 }
 
 /** Asks before a create that would be saved and switched on. */

@@ -22,9 +22,21 @@ export type BatchStatusWords = Readonly<{
 /** The reason a failed window shows when it recorded none. */
 const UNKNOWN_FAILURE = "Stopped before it finished";
 
-/** The header over how far each window got: the items its counts are in. */
-export function batchItemsHeaderOf(query: string | null | undefined): string {
-  return batchItemOf(query ?? undefined) === "conversation" ? "Conversations" : "Traces";
+/**
+ * The header over how far each window got: the items its counts are in, by what each window ran
+ * on. A window that kept none counts as the query reads now, and windows that differ name both.
+ */
+export function batchItemsHeaderOf({
+  query,
+  batches,
+}: {
+  query: string | null | undefined;
+  batches: readonly Pick<OnlineEvaluationBatch, "item">[];
+}): string {
+  const now = batchItemOf(query ?? undefined) === "conversation" ? "conversation" : "trace";
+  const items = new Set(batches.map(({ item = now }) => item));
+  if (items.size > 1) return "Traces or conversations";
+  return items.has("conversation") ? "Conversations" : "Traces";
 }
 
 /** A window's status in one line: how many of its matches were judged, or why it stopped. */

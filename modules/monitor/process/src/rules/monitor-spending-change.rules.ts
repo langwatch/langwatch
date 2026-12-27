@@ -2,10 +2,11 @@
  * Which part of a patch lets an online evaluation that is on cost more. Pure.
  * Spec: specs/langy/langy-spending-confirmation.feature
  */
+import { paidSettingsChangeWords } from "@langwatch/evaluator-contract";
 import {
   mappingsReadMore,
+  monitorPaidSettingsOf,
   monitorQueryLevelOf,
-  savedModelOfMonitor,
   storedMonitorLevel,
   type MonitorExecutionMode,
   type MonitorPatchInput,
@@ -132,7 +133,7 @@ function sampleChange({
   return [{ kind: "sample", of, from: monitor.sample, to: sample }];
 }
 
-/** Another evaluator, or the same one on a model the monitor itself names. */
+/** Another evaluator, or the same one on settings the monitor itself names. */
 function judgeChange({
   monitor,
   changes,
@@ -148,9 +149,10 @@ function judgeChange({
   if (isAnother) return [{ kind: "evaluator" }];
   if (parameters === undefined) return [];
 
-  const from = savedModelOfMonitor(monitor);
-  const to = savedModelOfMonitor({ evaluator: monitor.evaluator, parameters });
-  return from === to ? [] : [{ kind: "model", from, to }];
+  const from = monitorPaidSettingsOf(monitor);
+  const to = monitorPaidSettingsOf({ evaluator: monitor.evaluator, parameters });
+  const costsMore = paidSettingsChangeWords({ from, to }).length > 0;
+  return costsMore ? [{ kind: "judge", from, to }] : [];
 }
 
 /** A level reads other records with the same words, so a new one is a new query. */
