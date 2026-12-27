@@ -51,6 +51,7 @@ export const useDatasetRecordSync = ({
 }: DatasetRecordSyncParams) => {
   const savedTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pendingOpsRef = useRef(0);
+  const updating = useRef(new Set<string>());
 
   // Mutations stored in refs so mutation state changes (isLoading, etc.)
   // don't re-trigger the sync effect.
@@ -141,6 +142,7 @@ export const useDatasetRecordSync = ({
         pending: pendingChangesRef.current,
         deleteMutation: deleteRef.current,
         updateMutation: updateRef.current,
+        updating: updating.current,
         // Read through the refs: a retry after a refusal needs the record and columns as they are.
         resolveFullRecord: (dbDatasetId, recordId) =>
           resolveFullRecordRef.current(dbDatasetId, recordId),
@@ -173,7 +175,10 @@ type RecordSyncMutations = {
     ReturnType<typeof datasetClient.datasetRecord.deleteMany.useMutation>,
     "mutate"
   >;
-  updateMutation: Pick<ReturnType<typeof datasetClient.datasetRecord.update.useMutation>, "mutate">;
+  updateMutation: Pick<
+    ReturnType<typeof datasetClient.datasetRecord.update.useMutation>,
+    "mutateAsync"
+  >;
 };
 
 /** Which of one dataset's pending changes are deletions and which are full-record updates. */
@@ -211,8 +216,9 @@ type DatasetChangeSync = RecordSyncMutations & {
   recordChanges: PendingSavedChanges[string] | undefined;
   resolveFullRecord: DatasetRecordSyncParams["resolveFullRecord"];
   resolveColumns: DatasetRecordSyncParams["resolveColumns"];
+  updating: Set<string>;
   /** The record's queued change now; a column edit re-keys it into a new object. */
-  currentChange: (dbDatasetId: string, recordId: string) => unknown;
+  currentChange: (dbDatasetId: string, recordId: string) => Record<string, unknown> | undefined;
   clearPendingChange: DatasetRecordSyncParams["clearPendingChange"];
   start: () => void;
   succeed: () => void;
@@ -247,58 +253,74 @@ function syncDatasetChanges(sync: DatasetChangeSync): void {
     );
   }
 
-  for (const recordId of recordsToUpdate) syncRecordUpdate({ sync, recordId, attempt: 0 });
+  for (const recordId of recordsToUpdate) void syncRecordUpdate(sync, recordId);
 }
 
-/** Sends one record in full; the backend replaces the entire entry. */
-function syncRecordUpdate({
+/** Keep one writer per row. A later edit replaces the queued change with a new object. */
+async function syncRecordUpdate(sync: DatasetChangeSync, recordId: string): Promise<void> {
+  const { projectId, dbDatasetId, updating, currentChange } = sync;
+  const key = JSON.stringify([projectId, dbDatasetId, recordId]);
+  if (updating.has(key)) return;
+
+  let record = sync.resolveFullRecord(dbDatasetId, recordId);
+  if (!record) return;
+
+  updating.add(key);
+  sync.start();
+  try {
+    while (record) {
+      const sentChange = currentChange(dbDatasetId, recordId);
+      if (!sentChange || sentChange._delete === true) break;
+
+      await writeRecord({ sync, recordId, record, sentChange });
+      if (currentChange(dbDatasetId, recordId) === sentChange) {
+        sync.clearPendingChange(dbDatasetId, recordId);
+        break;
+      }
+      record = sync.resolveFullRecord(dbDatasetId, recordId);
+    }
+    sync.succeed();
+  } catch (error) {
+    logger.error({ error }, "Failed to sync saved record");
+    sync.fail(error instanceof Error ? error : new Error(String(error)));
+  } finally {
+    updating.delete(key);
+  }
+}
+
+async function writeRecord({
   sync,
   recordId,
-  attempt,
+  record,
+  sentChange,
 }: {
   sync: DatasetChangeSync;
   recordId: string;
-  attempt: number;
-}): void {
+  record: Record<string, unknown>;
+  sentChange: Record<string, unknown>;
+}): Promise<void> {
   const { projectId, dbDatasetId, updateMutation, resolveColumns } = sync;
-  const fullRecord = sync.resolveFullRecord(dbDatasetId, recordId);
-  if (!fullRecord) return;
+  const { id: _id, ...updatedRecord } = record;
+  let columns = resolveColumns(dbDatasetId);
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await updateMutation.mutateAsync({
+        projectId,
+        datasetId: dbDatasetId,
+        recordId,
+        updatedRecord,
+        ...(columns ? { columns } : {}),
+      });
+      return;
+    } catch (error) {
+      // A newer full row supersedes this write, including a rename that re-keyed the edit.
+      if (sync.currentChange(dbDatasetId, recordId) !== sentChange) return;
+      if (attempt > 0 || !(error instanceof Error) || error.message !== STALE_COLUMNS) throw error;
 
-  const { id: _id, ...recordData } = fullRecord;
-  const sentChange = sync.recordChanges?.[recordId];
-  const columns = resolveColumns(dbDatasetId);
-  sync.start();
-  updateMutation.mutate(
-    {
-      projectId,
-      datasetId: dbDatasetId,
-      recordId,
-      updatedRecord: recordData,
-      ...(columns ? { columns } : {}),
-    },
-    {
-      onSuccess: () => {
-        sync.clearPendingChange(dbDatasetId, recordId);
-        sync.succeed();
-      },
-      onError: (error) => {
-        const stale = error.message === STALE_COLUMNS;
-        // A rename re-keyed the queued change, which syncs again under the new names.
-        if (stale && sync.currentChange(dbDatasetId, recordId) !== sentChange) {
-          sync.succeed();
-          return;
-        }
-        // A reorder moved no values: send the same record once more under the new order.
-        const reordered = JSON.stringify(resolveColumns(dbDatasetId)) !== JSON.stringify(columns);
-        if (stale && attempt === 0 && reordered) {
-          // Start the retry first, so the pending count never reaches zero in between.
-          syncRecordUpdate({ sync, recordId, attempt: attempt + 1 });
-          sync.succeed();
-          return;
-        }
-        logger.error({ error }, "Failed to sync saved record");
-        sync.fail(error);
-      },
-    },
-  );
+      // A reorder moved no values. Retry once under the new column order.
+      const latest = resolveColumns(dbDatasetId);
+      if (JSON.stringify(columns) === JSON.stringify(latest)) throw error;
+      columns = latest;
+    }
+  }
 }
