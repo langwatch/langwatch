@@ -117,19 +117,58 @@ describe("given two versions of a deterministic judge", () => {
   });
 
   /** @scenario "Compare shows what a deterministic version changed" */
-  it("reads a move from an LLM judge as the engine becoming Deterministic", () => {
+  it("reads a move from an LLM judge as the engine becoming Query result", () => {
     const changes = evaluatorVersionChanges({
       before: judge({ model: "openai/gpt-5", prompt: "Same" }),
       after: deterministic({ resultType: "matched", column: "matched", failOnMatch: true }),
     });
     expect(changes.find((change) => change.key === "engine")).toMatchObject({
       before: "LLM judge",
-      after: "Deterministic",
+      after: "Query result",
     });
     expect(changes.find((change) => change.key === "column")).toMatchObject({
       status: "added",
       after: "matched",
     });
+  });
+});
+
+describe("given two versions of an exact check", () => {
+  const check = (evaluatorType: string, settings: Record<string, unknown>) => ({
+    id: "version",
+    type: "evaluator",
+    config: { evaluatorType, settings },
+  });
+
+  /** @scenario "Compare shows what changed in an exact check" */
+  it("shows the switch that changed in an exact match", () => {
+    const match = (case_sensitive: boolean) => check("langevals/exact_match", { case_sensitive });
+    expect(evaluatorVersionChanges({ before: match(false), after: match(true) })).toEqual([
+      {
+        key: "ignoresCase",
+        label: "Ignore upper and lower case",
+        status: "changed",
+        kind: "value",
+        before: "On",
+        after: "Off",
+      },
+    ]);
+  });
+
+  /** @scenario "Compare shows what changed in an exact check" */
+  it("shows the rules before and after", () => {
+    const rules = (value: string) =>
+      check("langevals/basic", { rules: [{ field: "output", rule: "contains", value }] });
+    expect(evaluatorVersionChanges({ before: rules("refund"), after: rules("return") })).toEqual([
+      {
+        key: "rules",
+        label: "Pass when",
+        status: "changed",
+        kind: "text",
+        before: 'Output contains "refund"',
+        after: 'Output contains "return"',
+      },
+    ]);
   });
 });
 

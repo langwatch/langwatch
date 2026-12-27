@@ -175,7 +175,8 @@ export class InstantEvalJudgeRowsService {
           (await this.#classify({ projectId, unit, signal, usage, lost, routing })) ??
           LOST_JUDGEMENT;
         record({ unit, judgement, cells, usage });
-        answered.push({ unit, judgement });
+        // Kept, it would answer a later routed call as if the routed models had judged it.
+        if (!judgement.isRouteDropped) answered.push({ unit, judgement });
       },
     });
     // Every unit failing is the judge not answering at all, and rows of nulls

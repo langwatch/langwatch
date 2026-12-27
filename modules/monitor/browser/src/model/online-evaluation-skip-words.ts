@@ -4,10 +4,13 @@
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
+import { EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON } from "@langwatch/evaluation-contract";
+
 const SKIP_REASON_WORDS: ReadonlyMap<string, string> = new Map([
   ["nothing_to_judge", "nothing to judge"],
   ["classifier_input_too_large", "too long to judge"],
   ["guardrail_stream_chunk", "only part of a streamed reply"],
+  [EVALUATION_PII_MONTHLY_MAXIMUM_SKIP_REASON, "the monthly maximum for PII checks is reached"],
 ]);
 
 /** The code stored beside a skip's text; absent on an older run, whose text is read instead. */

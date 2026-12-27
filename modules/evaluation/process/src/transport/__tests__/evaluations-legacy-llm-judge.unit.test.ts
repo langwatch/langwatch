@@ -21,6 +21,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../__tests__/support/judge-files.fixtures.ts";
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../features/evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
@@ -142,6 +143,7 @@ function projectWith({
   });
   const runner = EvaluationVerdictRunService.create({ execution });
   const app = createApiFixture<EvaluationApi>({
+    ...lateEvaluateCallsOverMemory(),
     guardrailCallsFailClosed: () => flag().catch(() => false),
     findModelForFeature: async () => null,
     findMonitorBySlug: async () => null,

@@ -76,6 +76,7 @@ export class HostedServicesService {
       .classify(
         {
           projectId,
+          ...(caller.projectId ? {} : { organizationId: caller.organizationId }),
           text: request.text,
           questions: request.questions,
           onLateSpend: (spent) => void this.#meter({ billedTo, spent }),
@@ -201,6 +202,8 @@ export interface HostedJudge {
   classify(
     input: {
       projectId: string;
+      /** Named only for a key with no project, whose `projectId` is its rate share alone. */
+      organizationId?: string;
       text: string;
       questions: readonly InstantEvalQuestion[];
       onLateSpend: (spend: InstantEvalLateSpend) => void;

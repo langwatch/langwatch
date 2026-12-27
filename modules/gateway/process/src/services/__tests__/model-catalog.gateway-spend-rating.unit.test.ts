@@ -93,6 +93,24 @@ describe("rateSpendNanoUsd", () => {
     });
   });
 
+  describe("given a Google duplex voice session", () => {
+    /** @scenario "The parts of a duplex session have a price" */
+    it("rates audio, video and standby by the second and thinking by the token", () => {
+      const cost = (model: string, measured: Partial<SpendUsage>) =>
+        spendRating.rateSpendNanoUsd({ model, usage: usage(measured) }).costNanoUsd;
+      const minute = { audio_ms: 60_000 };
+
+      expect(cost("gemini-live-duplex-1", minute)).toBe(90_000_000);
+      expect(cost("gemini/gemini-live-duplex-1", minute)).toBe(90_000_000);
+      expect(cost("gemini/gemini-live-duplex-1:video", minute)).toBe(105_000_000);
+      expect(cost("gemini/gemini-live-duplex-1:standby", minute)).toBe(20_000_000);
+      const thinking = "gemini/gemini-live-duplex-1:thinking";
+      expect(cost(thinking, { input_tokens: 1_000_000 })).toBe(1_500_000_000);
+      expect(cost(thinking, { output_tokens: 1_000_000 })).toBe(7_500_000_000);
+      expect(cost(thinking, { cache_read_input_tokens: 1_000_000 })).toBe(75_000_000);
+    });
+  });
+
   describe("given hour-long cache writes", () => {
     it("prices them above the short-lived rate", () => {
       const short = spendRating.rateSpendNanoUsd({

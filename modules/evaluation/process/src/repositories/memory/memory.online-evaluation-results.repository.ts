@@ -295,6 +295,7 @@ export class MemoryOnlineEvaluationResultsRepository extends OnlineEvaluationRes
       .flatMap((run): StoredLatestResult[] => {
         const { status } = run;
         if (status !== "processed" && status !== "error" && status !== "skipped") return [];
+        if (input.failedOnly && status !== "error" && run.passed !== false) return [];
         return [
           {
             evaluationId: run.evaluationId,

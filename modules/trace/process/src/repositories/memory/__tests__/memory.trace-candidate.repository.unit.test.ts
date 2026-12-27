@@ -81,6 +81,44 @@ describe("MemoryTraceCandidateRepository", () => {
     expect(await candidates.count(range)).toBe(1);
   });
 
+  it("lists the traces whose latest vote is a thumbs down, the latest first", async () => {
+    const spans = MemoryTraceSpanStore.create();
+    const votes = [
+      { traceId: "down", at: 5, vote: "-1" },
+      { traceId: "changed", at: 6, vote: "-1" },
+      { traceId: "changed", at: 7, vote: "1" },
+      { traceId: "softened", at: 2, vote: "-1" },
+      { traceId: "softened", at: 3, vote: "0.5" },
+      { traceId: "again", at: 1, vote: "1" },
+      { traceId: "again", at: 8, vote: "-1" },
+      { traceId: "later", at: 20_000, vote: "-1" },
+    ];
+    for (const { traceId, at, vote } of votes) {
+      spans.put(
+        createApiFixture<SpanInsertData>({
+          tenantId: projectId,
+          traceId,
+          spanId: `vote-${traceId}-${at}`,
+          name: "langwatch.track_event",
+          startTimeUnixMs: at,
+          spanAttributes: {},
+          events: [
+            {
+              name: "thumbs_up_down",
+              timeUnixMs: at,
+              attributes: { "event.metrics.vote": vote },
+            },
+          ],
+        }),
+      );
+    }
+    const removals = MemoryTraceRemovalRepository.create();
+    const candidates = MemoryTraceCandidateRepository.create({ spans, removals });
+
+    expect(await candidates.findThumbsDown({ ...range, limit: 9 })).toEqual(["again", "down"]);
+    expect(await candidates.findThumbsDown({ ...range, limit: 1 })).toEqual(["again"]);
+  });
+
   it("samples a trace by its id, whatever else is stored", async () => {
     const stored = Array.from({ length: 200 }, (_, at) => ({ traceId: `trace-${at}`, at }));
     const input = { ...range, everyNth: 5, limit: 1_000 };

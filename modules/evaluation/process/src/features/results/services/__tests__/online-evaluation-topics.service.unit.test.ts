@@ -87,9 +87,10 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
         return found;
       },
     }),
-    traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({ canSeeCosts: true }),
-    }),
+    readers: {
+      protectionsOf: async () => ({ canSeeCosts: true }),
+    },
+    traces: createApiFixture<TraceApi>({}),
     editorFlag: EvaluationEditorFlagService.create({
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,

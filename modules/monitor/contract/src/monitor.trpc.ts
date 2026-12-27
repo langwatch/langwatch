@@ -25,6 +25,7 @@ import {
   monitorApiToggleInputSchema,
   monitorApiUpdateInputSchema,
   monitorNameAvailabilitySchema,
+  monitorPiiCheckTermsSchema,
   monitorWriteAcknowledgedSchema,
 } from "./monitor-trpc.schemas.ts";
 import { monitorSchema, monitorWithEvaluatorSchema } from "./monitor.ts";
@@ -93,4 +94,13 @@ export const monitorTrpc = defineTrpcContract("monitors")
   .query("templateSpanNames")
   .withInput(monitorApiProjectInputSchema)
   .withOutput(monitorTemplateSpanNamesSchema)
+
+  .query("getPiiCheckTerms")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorPiiCheckTermsSchema)
+
+  /** An organization admin's yes to the price of PII checks, for the whole organization. */
+  .mutation("acceptPiiChecksPrice")
+  .withInput(monitorApiProjectInputSchema)
+  .withOutput(monitorWriteAcknowledgedSchema)
   .build();

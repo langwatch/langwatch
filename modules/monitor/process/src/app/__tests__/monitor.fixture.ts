@@ -5,7 +5,11 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
+import type {
+  DataPrivacyApi,
+  PiiCheckTerms,
+  PiiEvaluationAccess,
+} from "@langwatch/data-privacy-contract";
 import {
   EvaluatorNotFoundError,
   evaluatorSchema,
@@ -23,6 +27,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { MonitorChannels } from "../../channels/monitor.channels.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import type { MonitorRepositories } from "../../repositories/monitor.repositories.ts";
 import { MonitorModule } from "../monitor.app.ts";
@@ -195,10 +200,16 @@ export function createMonitorTestApp(
     /** Describes a statement; absent, every describe refuses by name. */
     analytics?: AnalyticsApi;
     modelProviders?: ModelProviderApi;
+    /** What an estimate quoted a moment ago; nothing when absent. */
+    estimates?: MonitorChannels["estimates"];
     /** Whether the plan includes PII detection; absent, it does. */
     piiAccess?: () => PiiEvaluationAccess;
     /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
     piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
+    /** The terms its PII checks run under; absent, the price is accepted. */
+    piiTerms?: () => PiiCheckTerms["terms"];
+    /** Replaces the reads above for what a test asks data privacy itself. */
+    privacy?: Partial<DataPrivacyApi>;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -208,6 +219,9 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
+    channels: {
+      estimates: input.estimates ?? { findCachedOnlineEvaluationCosts: async () => [] },
+    },
     config: {
       publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
       isSaas: input.isSaas ?? false,
@@ -246,6 +260,13 @@ export function createMonitorTestApp(
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
         isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
+        getPiiCheckTerms: async () => ({
+          terms: input.piiTerms?.() ?? { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+        ...input.privacy,
       }),
     },
     resources: new ResourceScope(),
