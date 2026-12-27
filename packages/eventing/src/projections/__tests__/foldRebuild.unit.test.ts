@@ -315,6 +315,54 @@ describe("rebuilding a fold's aggregate for a missed hand-off", () => {
     });
   });
 
+  describe("given an aggregate that started long before the event its fold missed", () => {
+    const [first, missed] = [at(1_000), at(9_000)];
+    const log = [first, missed];
+
+    /** Notes where each read of the history starts. */
+    function notingFold({ isPaged }: { isPaged: boolean }) {
+      const counting = countingFold({ log: () => log });
+      const starts = new Set<number | undefined>();
+      counting.fold.eventLoader = async ({ occurredAtMs }) => {
+        starts.add(occurredAtMs);
+        return log;
+      };
+      if (isPaged) {
+        counting.fold.options = { ...counting.fold.options, refoldOnOutOfOrder: false };
+        counting.fold.eventLoaderUpToPaged = async ({ upToEvent }) => {
+          starts.add(upToEvent.occurredAt);
+          return log;
+        };
+      }
+      return { ...counting, starts };
+    }
+
+    describe.each([{ isPaged: false }, { isPaged: true }])("when paged is $isPaged", (shape) => {
+      /** @scenario "A rebuild reads the log from the aggregate's first event" */
+      it("reads from the first event on", async () => {
+        const { fold, starts } = notingFold(shape);
+        fold.findFirstOccurredAt = async () => first.occurredAt;
+
+        await executor.rebuild(fold, missed, context);
+
+        expect([...starts]).toEqual([first.occurredAt]);
+      });
+
+      /** @scenario "A rebuild leaves the stored row where it is filed" */
+      it("keeps the named fields of the stored state and folds the rest again", async () => {
+        const { fold, current } = notingFold(shape);
+        const { apply } = fold;
+        fold.apply = (state, event) => ({ ...state, ...apply(state, event) });
+        fold.options = { ...fold.options, keptOnRebuild: () => ({ filedAt: 7 }) };
+        await executor.execute(fold, first, context);
+
+        await executor.rebuild(fold, missed, context);
+
+        expect(current()?.state).toMatchObject({ filedAt: 7, seen: [first.id, missed.id] });
+      });
+    });
+  });
+
   describe("given a fold that missed several events of one aggregate", () => {
     const log = Array.from({ length: 9 }, (_, i) => ({
       ...at(1_000 * (i + 1)),

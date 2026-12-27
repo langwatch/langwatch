@@ -336,6 +336,19 @@ function startsBeforeCheckpoint({
   );
 }
 
+/** The state a rebuild folds onto: init(), with what the fold keeps of the stored state. */
+function rebuildBase<State, E extends Event>({
+  projection,
+  loaded,
+}: {
+  projection: FoldProjectionDefinition<State, E>;
+  loaded: State | null;
+}): State {
+  const base = projection.init();
+  if (loaded === null) return base;
+  return { ...base, ...projection.options?.keptOnRebuild?.(loaded) };
+}
+
 export class FoldProjectionExecutor {
   /**
    * Events per page for both paged history reads: the streaming store-miss re-fold
@@ -1139,11 +1152,17 @@ export class FoldProjectionExecutor {
     // Only the earliest vouches otherwise, so a later one cannot hide a history that lags
     // behind the stored state: the batch is fenced as strictly as each event alone.
     const vouching = redeliversAppliedKey ? [] : [earliest];
+    const first = await projection.findFirstOccurredAt?.({
+      tenantId: context.tenantId,
+      aggregateId: context.aggregateId,
+    });
+    const readFromMs = Math.min(earliest.occurredAt, first ?? earliest.occurredAt);
     if (readsKeyOrderedPages(projection)) {
       return this.streamRebuild({
         projection,
         missed,
-        earliest,
+        base: rebuildBase({ projection, loaded }),
+        readFrom: { ...earliest, occurredAt: readFromMs },
         vouching,
         context,
         loadedAppliedIds: appliedEventIds,
@@ -1154,7 +1173,7 @@ export class FoldProjectionExecutor {
       projection,
       delivered: vouching,
       context,
-      occurredAtMs: earliest.occurredAt,
+      occurredAtMs: readFromMs,
       loadedAppliedIds: appliedEventIds,
       stateFrontierOccurredAtMs: typeof frontier === "number" ? frontier : 0,
     });
@@ -1169,7 +1188,7 @@ export class FoldProjectionExecutor {
     const combined = [...history.filter(consumes), ...unread].toSorted((a, b) =>
       compareFoldEvents(projection, a, b),
     );
-    let state = projection.init();
+    let state = rebuildBase({ projection, loaded });
     for (const event of combined) {
       state = projection.apply(state, event);
     }
@@ -1202,7 +1221,8 @@ export class FoldProjectionExecutor {
   private async streamRebuild<State, E extends Event>(request: {
     projection: FoldProjectionDefinition<State, E>;
     missed: readonly E[];
-    earliest: E;
+    base: State;
+    readFrom: E;
     vouching: readonly E[];
     context: ProjectionStoreContext;
     loadedAppliedIds: readonly string[];
@@ -1249,7 +1269,8 @@ export class FoldProjectionExecutor {
   private async streamHistoryForRebuild<State, E extends Event>({
     projection,
     missed,
-    earliest,
+    base,
+    readFrom,
     vouching,
     context,
     loadedAppliedIds,
@@ -1257,19 +1278,21 @@ export class FoldProjectionExecutor {
   }: {
     projection: FoldProjectionDefinition<State, E>;
     missed: readonly E[];
-    earliest: E;
+    base: State;
+    /** Names when the aggregate's history starts. */
+    readFrom: E;
     vouching: readonly E[];
     context: ProjectionStoreContext;
     loadedAppliedIds: readonly string[];
     stateFrontierOccurredAtMs: number;
   }): Promise<RebuildPass<State> & { hasGap: boolean }> {
     // Upper bound past every event, so queued live jobs skip themselves on the applied
-    // set. `occurredAt` stays the earliest missed event's: it is the only predicate that prunes
+    // set. `occurredAt` is where the history starts: it is the only predicate that prunes
     // partitions on the paged read, and zeroing it makes every page a full cold scan.
-    const logHead: E = { ...earliest, createdAt: Number.MAX_SAFE_INTEGER };
+    const logHead: E = { ...readFrom, createdAt: Number.MAX_SAFE_INTEGER };
     const consumes = projectionConsumes<E, Event>(projection);
     const pass: RebuildPass<State> = {
-      state: projection.init(),
+      state: base,
       appliedTail: [],
       appliedCount: 0,
       maxOccurredAt: 0,

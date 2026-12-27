@@ -54,6 +54,7 @@ func (i *importer) resend(ctx context.Context, waiting []failing) error {
 	if err != nil {
 		return err
 	}
+	// However many of them fail again, the others leave the list and the next part is sent.
 	if err := i.deliver(ctx, items, true); err != nil {
 		return err
 	}
@@ -69,15 +70,28 @@ func (i *importer) resend(ctx context.Context, waiting []failing) error {
 	return i.pace.sent(ctx, items)
 }
 
-// again reads the documents of traces once more.
+var (
+	errGone       = errors.New("elasticsearch does not have the trace any more")
+	errUnreadable = errors.New("elasticsearch could not load the document")
+)
+
+// again reads the documents of traces once more. One that Elasticsearch cannot give has its
+// outcome already, and only a search that fails stops the import.
 func (i *importer) again(ctx context.Context, waiting []failing) ([]*item, error) {
 	out := make([]*item, 0, len(waiting))
 	for _, trace := range waiting {
 		found, err := i.source.document(ctx, sourceTrace{id: trace.TraceID, startedAt: trace.StartedAt})
-		if err != nil {
+		switch {
+		case errors.Is(err, errGone) || errors.Is(err, errUnreadable):
+			out = append(out, &item{
+				converted: converted{traceID: trace.TraceID, startedAt: trace.StartedAt},
+				outcome:   result{Status: statusRejected, Error: err.Error()},
+			})
+		case err != nil:
 			return nil, fmt.Errorf("reading the trace %s again: %w", trace.TraceID, err)
+		default:
+			out = append(out, itemOf(found))
 		}
-		out = append(out, itemOf(found))
 	}
 	return out, nil
 }
@@ -107,8 +121,11 @@ func (e *elastic) document(ctx context.Context, trace sourceTrace) (hit, error) 
 				return found, nil
 			}
 		}
+		if slices.Contains(read.unreadable, trace.id) {
+			return hit{}, errUnreadable
+		}
 		if len(read.after) == 0 {
-			return hit{}, errors.New("elasticsearch does not have it any more")
+			return hit{}, errGone
 		}
 		place.after = read.after
 	}

@@ -183,7 +183,7 @@ func TestRunListsWhatStaysBehind(t *testing.T) {
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(list)), "\n")
 	require.Len(t, lines, 2)
-	assert.JSONEq(t, `{"trace_id":"trace-0002","reason":"Elasticsearch could not load the document"}`, lines[0])
+	assert.JSONEq(t, `{"trace_id":"trace-0002","reason":"elasticsearch could not load the document"}`, lines[0])
 	assert.JSONEq(t, `{"trace_id":"trace-0005","reason":"not storable"}`, lines[1])
 }
 

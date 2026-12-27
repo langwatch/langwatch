@@ -5,6 +5,7 @@ import { derive, getEnvironment } from "@langwatch/ksuid";
 import type { Event } from "../domain/types.ts";
 import type { SealedFoldProjection, SealedMapProjection } from "../projections/sealedProjection.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
+import type { StoredEventKey } from "../stores/eventStore.types.ts";
 import type { ReplayEvent } from "./replayEventSource.ts";
 import { FoldAccumulator, MapAccumulator, type ReplayAccumulator } from "./replayExecutor.ts";
 import { replayFold } from "./replayProjections.ts";
@@ -32,68 +33,79 @@ export function withStableIds<E extends Event>({
   });
 }
 
+/** Names what a command writes, the same on each of its attempts whatever the log holds by then. */
+export function historyToken(events: readonly Event[]): string {
+  return createHash("sha256")
+    .update(events.map(({ id }) => id).join("\n"), "utf8")
+    .digest("hex");
+}
+
 /**
- * Splits a batch by what the log already holds of each aggregate. One with no event, or only this
- * batch's own from an earlier attempt, is folded whole here. One another command wrote to goes to
- * the projection lanes, without the events that command already recorded.
+ * What of a batch goes in, what of that the log still misses, and which of its aggregates other
+ * commands wrote to. An event another command recorded under the same key stays out, unless an
+ * earlier attempt took it already.
  */
 export function splitHistory<E extends Event>({
   events,
   stored,
 }: {
   events: readonly E[];
-  stored: readonly Event[];
-}): { whole: E[]; known: E[] } {
-  const own = new Set(events.map(({ id }) => id));
-  const others = stored.filter(({ id }) => !own.has(id));
-  const knownAggregates = new Set(others.map(({ aggregateId }) => aggregateId));
+  stored: readonly StoredEventKey[];
+}): { taken: E[]; missing: E[]; shared: ReadonlySet<string> } {
+  const batch = new Set(events.map(({ id }) => id));
+  const attempted = new Set(stored.map(({ id }) => id));
+  const others = stored.filter(({ id }) => !batch.has(id));
   const recorded = new Set(others.map(({ idempotencyKey }) => idempotencyKey));
+  const taken = events.filter(
+    ({ id, idempotencyKey }) =>
+      attempted.has(id) || idempotencyKey === undefined || !recorded.has(idempotencyKey),
+  );
   return {
-    whole: events.filter(({ aggregateId }) => !knownAggregates.has(aggregateId)),
-    known: events.filter(
-      ({ aggregateId, idempotencyKey }) =>
-        knownAggregates.has(aggregateId) &&
-        (idempotencyKey === undefined || !recorded.has(idempotencyKey)),
-    ),
+    taken,
+    missing: taken.filter(({ id }) => !attempted.has(id)),
+    shared: new Set(others.map(({ aggregateId }) => aggregateId)),
   };
 }
 
 /**
- * Folds the history of many aggregates in memory and writes each projection once, as a replay does,
- * but leaves no copy in the fold cache. A store whose rows add up goes last: a retry replaces the
- * rows of every other. Each write settles before a failure is thrown, so no retry runs beside one.
+ * Writes a batch's projections once from memory, as a replay does, but leaves no copy in the fold
+ * cache. The folds of a shared aggregate are left to `refoldShared`. A store whose rows add up
+ * goes last: a retry replaces the rows of every other. Each write settles before one is thrown.
  */
 export async function foldHistory<E extends Event>({
   events,
+  shared,
   folds,
   maps,
+  deduplicationToken,
   retentionResolver,
+  refoldShared,
 }: {
   events: readonly E[];
+  /** The aggregates that hold more than this batch, whose state no batch may write alone. */
+  shared: ReadonlySet<string>;
   folds: readonly SealedFoldProjection<E>[];
   maps: readonly SealedMapProjection<E>[];
+  deduplicationToken: string;
   retentionResolver: RetentionPolicyResolver | undefined;
+  /** Runs once the folds are written, so it sees what another command recorded meanwhile. */
+  refoldShared: () => Promise<void>;
 }): Promise<void> {
   const retention = retentionResolver === undefined ? {} : { retentionResolver };
-  const deduplicationToken = createHash("sha256")
-    .update(events.map(({ id }) => id).join("\n"), "utf8")
-    .digest("hex");
   const enabledMaps = maps.filter(({ definition }) => !definition.options?.disabled);
   const openMap = (sealed: SealedMapProjection<E>): ReplayAccumulator =>
     sealed.open(
       (map): ReplayAccumulator => new MapAccumulator(map, { ...retention, deduplicationToken }),
     );
-  const replaced: ReplayAccumulator[] = [
-    ...folds
-      .filter(({ definition }) => !definition.options?.disabled)
-      .map((sealed) =>
-        replayFold(sealed).open(
-          (fold): ReplayAccumulator =>
-            new FoldAccumulator(fold, { ...retention, leavesNoCopy: true }),
-        ),
+  const folded = folds
+    .filter(({ definition }) => !definition.options?.disabled)
+    .map((sealed) =>
+      replayFold(sealed).open(
+        (fold): ReplayAccumulator =>
+          new FoldAccumulator(fold, { ...retention, leavesNoCopy: true }),
       ),
-    ...enabledMaps.filter((sealed) => !addsUp(sealed)).map(openMap),
-  ];
+    );
+  const replaced = enabledMaps.filter((sealed) => !addsUp(sealed)).map(openMap);
   const addedUp = enabledMaps.filter(addsUp).map(openMap);
   for (const event of events) {
     const replayed: ReplayEvent = {
@@ -101,11 +113,13 @@ export async function foldHistory<E extends Event>({
       timestamp: event.createdAt,
       idempotencyKey: event.idempotencyKey ?? event.id,
     };
-    for (const accumulator of [...replaced, ...addedUp]) accumulator.apply(replayed);
+    const taking = shared.has(event.aggregateId) ? [] : folded;
+    for (const accumulator of [...taking, ...replaced, ...addedUp]) accumulator.apply(replayed);
   }
-  const written = await Promise.allSettled(replaced.map((each) => each.flush()));
+  const written = await Promise.allSettled([...folded, ...replaced].map((each) => each.flush()));
   const failed = written.find((outcome) => outcome.status === "rejected");
   if (failed) throw failed.reason;
+  await refoldShared();
   for (const each of addedUp) await each.flush();
 }
 

@@ -312,6 +312,24 @@ Feature: Old traces of a self-hosted install come in through an import door
     When its job runs again
     Then every table holds what an import that was never refused leaves there
 
+  @integration
+  Scenario: An import delivered again counts a live span in between once
+    Given an import that was stored, and a live span that then joined one of its traces
+    When the import's job is delivered again
+    Then every table counts the imported spans and the live one once
+
+  @integration
+  Scenario: An import delivered again after its last write replaces its rows
+    Given an import whose job failed after its last insert
+    When its job runs again
+    Then every table except the hourly rollup holds each trace once
+
+  @integration
+  Scenario: An import into a trace that is live joins the state in the cache
+    Given a live trace whose state is in the fold cache
+    When an import brings in more of that trace, and its job is delivered twice
+    Then every table counts the live parts and the imported ones once
+
   @unit @integration
   Scenario: Old traces sent twice at once count once
     Given the same old traces sent again before the first job ran

@@ -23,7 +23,7 @@ import type { ProjectionRegistry } from "../projections/projectionRegistry.ts";
 import { ProjectionRouter } from "../projections/projectionRouter.ts";
 import { DispatchError } from "../queues/dispatchError.ts";
 import type { DeduplicationConfig, EventSourcedQueueProcessor } from "../queues/index.ts";
-import { foldHistory, splitHistory, withStableIds } from "../replay/historyFold.ts";
+import { foldHistory, historyToken, splitHistory, withStableIds } from "../replay/historyFold.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore, EventStoreReadContext } from "../stores/eventStore.types.ts";
@@ -378,7 +378,8 @@ export class EventSourcingService<
 
   /**
    * Stores the events of old aggregates brought in whole: one append, then each projection
-   * written once from memory (ADR-289). An aggregate another command wrote to takes the lanes.
+   * written once from memory (ADR-289). An aggregate another command wrote to is folded again
+   * from the log, in its own lane, so neither a retry nor a live event counts twice or is lost.
    */
   async storeHistory({
     events,
@@ -404,62 +405,67 @@ export class EventSourcingService<
         this.storeAdmittedEvents({
           produced: withStableIds({ events, sentAtMs }),
           context,
-          store: async (admitted) => {
-            const { whole, known } = await this.splitByStored({ events: admitted, context });
-            await this.storeSplitWithinSpan({ whole, known, context, span });
-          },
+          store: (admitted) => this.storeHistoryWithinSpan({ events: admitted, context, span }),
         }),
     );
   }
 
-  /** The batch's aggregates the log holds only from this command, and those others wrote to. */
+  private async storeHistoryWithinSpan({
+    events,
+    context,
+    span,
+  }: {
+    events: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+    span: Span;
+  }): Promise<void> {
+    const projections = this.router.historyProjections();
+    const storeStart = performance.now();
+    const { taken, missing, shared } = await this.splitByStored({ events, context });
+    if (taken.length === 0) return;
+    // Never an event twice: a second copy would replace a later report under the same key.
+    if (missing.length > 0) await this.appendEvents({ events: missing, context, span });
+    const leanedEvents = taken.map((event) => this.prepareEventForProjection(event));
+    span.addEvent("history.fold.start");
+    await foldHistory({
+      ...projections,
+      events: leanedEvents,
+      shared,
+      deduplicationToken: historyToken(events),
+      retentionResolver: this.retentionPolicyResolver,
+      refoldShared: () => this.refoldShared({ events: leanedEvents, context }),
+    });
+    span.addEvent("history.fold.complete");
+    this.countStored({ events: missing, storeStart });
+  }
+
+  /** Asks the log again, so an event recorded while the folds were written is folded in too. */
+  private async refoldShared({
+    events,
+    context,
+  }: {
+    events: readonly EventType[];
+    context: EventStoreReadContext<EventType>;
+  }): Promise<void> {
+    const { shared } = await this.splitByStored({ events, context });
+    await this.router.rebuildAggregatesOf(
+      events.filter(({ aggregateId }) => shared.has(aggregateId)),
+    );
+  }
+
   private async splitByStored({
     events,
     context,
   }: {
     events: readonly EventType[];
     context: EventStoreReadContext<EventType>;
-  }): Promise<{ whole: EventType[]; known: EventType[] }> {
+  }): Promise<ReturnType<typeof splitHistory<EventType>>> {
     const aggregateIds = [...new Set(events.map(({ aggregateId }) => aggregateId))];
-    const stored = await this.eventStore.findEventsOfAggregates({
+    const stored = await this.eventStore.findEventKeysOfAggregates({
       aggregates: aggregateIds.map((aggregateId) => ({ tenantId: context.tenantId, aggregateId })),
       aggregateType: this.aggregateType,
     });
     return splitHistory({ events, stored });
-  }
-
-  /**
-   * The aggregates others wrote to take the lanes last, once nothing is left to fail: a retry of
-   * the folds would otherwise hand their events over a second time.
-   */
-  private async storeSplitWithinSpan({
-    whole,
-    known,
-    context,
-    span,
-  }: {
-    whole: readonly EventType[];
-    known: readonly EventType[];
-    context: EventStoreReadContext<EventType>;
-    span: Span;
-  }): Promise<void> {
-    const { folds, maps } = this.router.historyProjections();
-    const storeStart = performance.now();
-    const events = [...whole, ...known];
-    if (events.length === 0) return;
-    const leanedEvents = await this.appendEvents({ events, context, span });
-    if (whole.length > 0) {
-      span.addEvent("history.fold.start");
-      await foldHistory({
-        events: leanedEvents.slice(0, whole.length),
-        folds,
-        maps,
-        retentionResolver: this.retentionPolicyResolver,
-      });
-      span.addEvent("history.fold.complete");
-    }
-    await this.handOver({ leanedEvents: leanedEvents.slice(whole.length), context, span });
-    this.countStored({ events, storeStart });
   }
 
   /** Stores what the pipeline's admission and gate let through; with neither, every event. */

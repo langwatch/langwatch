@@ -56,6 +56,7 @@ func Run(ctx context.Context, options Options, log io.Writer) (*Summary, error) 
 
 func open(ctx context.Context, options Options, log io.Writer) (*importer, error) {
 	target := newLangWatch(options)
+	target.notice = &notice{log: log}
 	limits, err := target.settings(ctx)
 	if err != nil {
 		return nil, err
@@ -77,8 +78,10 @@ func open(ctx context.Context, options Options, log io.Writer) (*importer, error
 			return nil, err
 		}
 	}
+	source := newElastic(options, project)
+	source.notice = target.notice
 	out := &importer{
-		options: options, settings: limits, source: newElastic(options, project), checkpoint: checkpoint,
+		options: options, settings: limits, source: source, checkpoint: checkpoint,
 		sender: sender{
 			langwatch: target, project: limits.ProjectID, batch: min(options.Batch, limits.MaxTraces),
 			maxBytes: limits.MaxBodyBytes - limits.MaxBodyBytes/20, concurrency: options.Concurrency,
@@ -242,6 +245,9 @@ func (i *importer) handle(ctx context.Context, read fetched) error {
 	if err := i.deliver(ctx, items, doubtful > 0 || i.options.SkipExisting); err != nil {
 		return err
 	}
+	if err := i.watch(items); err != nil {
+		return err
+	}
 	i.checkpoint.After, i.checkpoint.LastTraceID = read.after, last
 	i.checkpoint.Sending = max(0, doubtful-documents)
 	if err := i.note(items, read.unreadable); err != nil {
@@ -265,7 +271,7 @@ func (i *importer) note(items []*item, unreadable []string) error {
 	}
 	for _, id := range unreadable {
 		i.checkpoint.Unreadable++
-		if err := i.reject(id, "Elasticsearch could not load the document"); err != nil {
+		if err := i.reject(id, errUnreadable.Error()); err != nil {
 			return err
 		}
 	}
@@ -283,10 +289,7 @@ func (i *importer) deliver(ctx context.Context, items []*item, lookFirst bool) e
 		}
 		ready = withStatus(ready, "")
 	}
-	if err := i.sender.send(ctx, ready); err != nil {
-		return err
-	}
-	return i.watch(ready)
+	return i.sender.send(ctx, ready)
 }
 
 // items converts the documents of a page, leaving out the second copy of a trace that is in two

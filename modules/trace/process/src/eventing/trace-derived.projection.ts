@@ -9,6 +9,7 @@ import { NON_BILLABLE_ATTR } from "@langwatch/span-normalisation";
 import { nowInstant } from "@langwatch/time";
 import {
   anchorStorageTime,
+  storedAnchorOf,
   type AnnotationAddedEvent,
   annotationAddedEventSchema,
   type AnnotationRemovedEvent,
@@ -366,6 +367,7 @@ export class TraceAnalyticsFoldProjection
     refoldOnStoreMiss: true,
     trustAbsentMiss: true,
     refoldOnOutOfOrder: false,
+    keptOnRebuild: storedAnchorOf,
     readWindow: { widthMs: TRACE_ANALYTICS_READ_WINDOW_MS, anchorOf: traceFoldReadAnchorMs },
     coalesceMaxBatch: TRACE_ANALYTICS_COALESCE_MAX_BATCH,
     // Order-insensitive (refoldOnOutOfOrder false): a redriven event folds late, not wrong (§9).

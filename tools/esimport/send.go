@@ -105,6 +105,7 @@ func (s sender) deliver(ctx context.Context, batch []*item) error {
 		if pending = withStatus(batch, statusFailed); len(pending) == 0 {
 			break
 		}
+		s.notice.waiting(attempt, fmt.Errorf("%d traces were not stored: %s", len(pending), pending[0].outcome.Error))
 		if err := pause(ctx, s.wait(attempt, nil)); err != nil {
 			return err
 		}

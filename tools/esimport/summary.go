@@ -95,7 +95,7 @@ func (s *Summary) Print(out io.Writer, asJSON bool) error {
 	line("traces "+verb, s.Imported)
 	line("  of earlier months, not counted towards the plan", s.Uncounted)
 	line("  of the current month, counted", s.Imported-s.Uncounted)
-	line("traces LangWatch had already", s.AlreadyThere)
+	line("traces LangWatch had already, not sent again", s.AlreadyThere)
 	line("traces not imported", s.NotImported)
 	if s.Failing > 0 {
 		line("traces LangWatch failed to store, run this again", s.Failing)

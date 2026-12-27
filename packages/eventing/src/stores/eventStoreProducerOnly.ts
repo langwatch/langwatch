@@ -4,6 +4,7 @@ import { ConfigurationError } from "../services/errorHandling.ts";
 import type {
   EventStore,
   EventStoreAggregateKey,
+  StoredEventKey,
   EventStoreEventReadInput,
   EventStoreReadContext,
 } from "./eventStore.types.ts";
@@ -43,6 +44,13 @@ export class EventStoreProducerOnly<
     aggregateType: AggregateType;
   }): Promise<readonly EventType[]> {
     return Promise.reject(this.refuse("findEventsOfAggregates"));
+  }
+
+  findEventKeysOfAggregates(_request: {
+    aggregates: readonly EventStoreAggregateKey[];
+    aggregateType: AggregateType;
+  }): Promise<readonly StoredEventKey[]> {
+    return Promise.reject(this.refuse("findEventKeysOfAggregates"));
   }
 
   getEventsOccurredSince(_request: {

@@ -1,9 +1,13 @@
 package esimport
 
 import (
+	"bytes"
 	"context"
+	"fmt"
 	"net/http"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -46,6 +50,92 @@ func TestATraceThatAlwaysFailsIsPassedAndSaidToBeMissing(t *testing.T) {
 			assert.Equal(t, 7, summary.Imported)
 		})
 	}
+}
+
+// leaveFailing runs an import that leaves the named traces on the list, all others are stored.
+func leaveFailing(t *testing.T, target *fakeLangWatch, options Options, odd ...string) {
+	t.Helper()
+	target.answer = func(trace object) result {
+		if slices.Contains(odd, textOf(trace["trace_id"])) {
+			return result{Status: statusFailed, Error: "the queue is full"}
+		}
+		return result{Status: statusImported}
+	}
+	_, err := Run(t.Context(), options, t.Output())
+	require.ErrorContains(t, err, "the queue is full")
+}
+
+func TestKeptTracesThatFailAgainHoldNoOtherBack(t *testing.T) {
+	_, target, options := install(t, 40)
+	var kept []string
+	for index := range 14 {
+		kept = append(kept, fmt.Sprintf("trace-%04d", 2*index))
+	}
+	leaveFailing(t, target, options, kept...)
+	target.answer = func(trace object) result {
+		if slices.Contains(kept[:7], textOf(trace["trace_id"])) {
+			return result{Status: statusFailed, Error: "the queue is full"}
+		}
+		return result{Status: statusImported}
+	}
+
+	summary, err := Run(t.Context(), options, t.Output())
+
+	require.ErrorContains(t, err, "7 traces are not in LangWatch")
+	assert.Len(t, target.traces, 33)
+	summary.total()
+	assert.Equal(t, 33, summary.Imported)
+	assert.Equal(t, 7, summary.Failing)
+}
+
+func TestAKeptTraceThatIsGoneHoldsNoOtherBack(t *testing.T) {
+	source, target, options := install(t, 9)
+	leaveFailing(t, target, options, "trace-0002", "trace-0005")
+	target.answer = nil
+	source.traces = slices.DeleteFunc(source.traces, func(one stored) bool { return one.id == "trace-0002" })
+
+	summary, err := Run(t.Context(), options, t.Output())
+
+	require.NoError(t, err)
+	assert.Contains(t, target.traces, "trace-0005")
+	list, err := os.ReadFile(summary.RejectedFile)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"trace_id":"trace-0002","reason":"elasticsearch does not have the trace any more"}`, string(list))
+	summary.total()
+	assert.Equal(t, 0, summary.Failing)
+	assert.Equal(t, 1, summary.NotImported)
+}
+
+func TestKeptTracesStayWhileElasticsearchDoesNotAnswer(t *testing.T) {
+	source, target, options := install(t, 9)
+	leaveFailing(t, target, options, "trace-0002", "trace-0005")
+	target.answer, source.broken = nil, 1000
+
+	_, err := Run(t.Context(), options, t.Output())
+
+	require.ErrorContains(t, err, "reading the trace trace-0002 again")
+	source.broken = 0
+	summary, err := Run(t.Context(), options, t.Output())
+	require.NoError(t, err)
+	assert.Len(t, target.traces, 9)
+	assert.Empty(t, summary.RejectedFile)
+}
+
+func TestTheOperatorReadsWhyTheImportStandsStill(t *testing.T) {
+	_, target, options := install(t, 9)
+	held := 0
+	target.status = func() int {
+		if held++; held < 15 {
+			return http.StatusServiceUnavailable
+		}
+		return 0
+	}
+	var screen bytes.Buffer
+
+	_, err := Run(t.Context(), options, &screen)
+
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(screen.String(), "waiting, and trying again: answered 503"))
 }
 
 func TestAnOutageInTheMiddleOfAPageLosesNoTrace(t *testing.T) {

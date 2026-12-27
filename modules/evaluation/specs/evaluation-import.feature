@@ -17,6 +17,18 @@ Feature: The evaluations of old traces come in together
     Then the rows are those of an import that was never refused
 
   @integration
+  Scenario: Evaluations whose import is delivered again count once
+    Given an import of evaluations that was stored, and a live report that followed for one of them
+    When the import's job is delivered again
+    Then each evaluation counts once, and the live report stays
+
+  @integration
+  Scenario: Evaluations imported onto live ones count once
+    Given evaluations that were reported live
+    When an import brings them in again beside new ones, and its job is delivered twice
+    Then each evaluation counts once
+
+  @integration
   Scenario: An evaluation of a trace deleted forever is not imported
     Given an import with an evaluation of a kept trace and one of a trace deleted forever
     When it is imported

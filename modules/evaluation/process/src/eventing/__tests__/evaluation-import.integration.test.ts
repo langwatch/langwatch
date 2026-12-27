@@ -95,6 +95,7 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
     };
     const analytics = new Map<string, unknown>();
     const rollup: unknown[] = [];
+    const inserted = new Set<string>();
     const routed = vendorQueryClient({
       vendor: clickHouse,
       indexes: [...EVALUATION_ID_INDEXES, ...EVALUATION_SECOND_ID_INDEXES],
@@ -152,8 +153,14 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
               writing("rollup");
               rollup.push({ ...row, retentionDays });
             },
-            appendEvaluationAnalyticsRollupBatch: async ({ rows, retentionDays }) => {
+            appendEvaluationAnalyticsRollupBatch: async ({
+              rows,
+              retentionDays,
+              deduplicationToken = randomUUID(),
+            }) => {
               writing("rollup");
+              if (inserted.has(deduplicationToken)) return;
+              inserted.add(deduplicationToken);
               rollup.push(...rows.map((row) => ({ ...row, retentionDays })));
             },
           }),
@@ -189,6 +196,11 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
       tenantId,
       dispatcher,
       queue,
+      /** One import command, whose job a test may have delivered more than once. */
+      importOf: (evaluations: ReportEvaluationCommandData[]) => {
+        const job = { tenantId, batchId: randomUUID(), occurredAt: nowEpochMs(), evaluations };
+        return { deliver: () => pipeline.commands.importEvaluations.send(job) };
+      },
       held: async () => ({
         runs: await read(
           "SELECT * FROM evaluation_runs FINAL WHERE TenantId = {tenantId:String} ORDER BY EvaluationId",
@@ -251,6 +263,69 @@ describe.skipIf(!enabled)("given the finished evaluations of old traces", () => 
       },
       120_000,
     );
+  });
+
+  describe("when the job is delivered again and one was reported live in between", () => {
+    const newer = (tenantId: string) => ({
+      ...evaluationsOf(tenantId)[1]!,
+      score: 0.2,
+      passed: false,
+      occurredAt: OLD + 60_000,
+    });
+    const importedThenReported = async () => {
+      const { tenantId, dispatcher, queue, held } = worker();
+      for (const each of [...evaluationsOf(tenantId), newer(tenantId)]) {
+        await dispatcher.reportEvaluation(each);
+        await queue.drain({ rounds: 5 });
+      }
+      expect(queue.failures).toEqual([]);
+      return withoutSchedule(await held());
+    };
+    /** A live report does not find a run this old, so it files the run under its own time. */
+    const withoutSchedule = <Held extends { runs: unknown[] }>(held: Held) => ({
+      ...held,
+      runs: held.runs.map((run) => ({ ...(run as object), ScheduledAt: undefined })),
+    });
+
+    /** @scenario "Evaluations whose import is delivered again count once" */
+    it.each<{ refused?: Store }>([{}, { refused: "rollup" }])(
+      "keeps the live report and counts each once (%o)",
+      async ({ refused }) => {
+        const { tenantId, dispatcher, queue, importOf, held } = worker({
+          ...(refused && { refused }),
+        });
+        const job = importOf(evaluationsOf(tenantId));
+        await job.deliver();
+        await queue.drain();
+        expect(queue.failures).toHaveLength(refused ? 1 : 0);
+
+        await dispatcher.reportEvaluation(newer(tenantId));
+        await queue.drain({ rounds: 5, newestFirst: true });
+        await job.deliver();
+        await queue.drain({ rounds: 5 });
+
+        expect(queue.failures).toHaveLength(refused ? 1 : 0);
+        expect(withoutSchedule(await held())).toEqual(await importedThenReported());
+      },
+      120_000,
+    );
+
+    /** @scenario "Evaluations imported onto live ones count once" */
+    it("counts each once when they were reported live before the import", async () => {
+      const { tenantId, dispatcher, queue, importOf, held } = worker();
+      const [first] = evaluationsOf(tenantId);
+      await dispatcher.reportEvaluation(first!);
+      await queue.drain({ rounds: 5 });
+
+      const job = importOf(evaluationsOf(tenantId));
+      for (let delivery = 0; delivery < 2; delivery++) {
+        await job.deliver();
+        await queue.drain({ rounds: 5 });
+      }
+
+      expect(queue.failures).toEqual([]);
+      expect(await held()).toEqual(await reportedOneByOne());
+    }, 120_000);
   });
 
   describe("when they are sent twice before the first job runs", () => {

@@ -291,7 +291,7 @@ When the workers are still behind, look again later. This needs Elasticsearch an
 ./esimport -check
 ```
 
-A trace that is still missing after the workers are done can be sent again with a new checkpoint. The command then sends only the traces LangWatch does not have in full:
+A trace that is still missing after the workers are done can be sent again with a new checkpoint. The command then sends only the traces LangWatch does not have in full. Wait half an hour after the import before you do this: until then LangWatch counts the trace as queued and does not store it again.
 
 ```bash
 ./esimport -checkpoint second.json -skip-existing

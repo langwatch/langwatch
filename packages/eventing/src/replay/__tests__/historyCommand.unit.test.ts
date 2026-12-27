@@ -61,6 +61,8 @@ function worker({
   const told: string[] = [];
   const uncached: string[] = [];
   const refusals = new Set<string>();
+  const tokens = new Set<string>();
+  const duringWrites: (() => Promise<void>)[] = [];
   const write = (store: string) => {
     if (refusals.delete(store)) throw new Error(`${store} is unreachable`);
     writes.push(store);
@@ -93,6 +95,7 @@ function worker({
             totals.set(String(aggregateId), points);
           },
           storeBatch: async (entries) => {
+            for (const during of duringWrites.splice(0)) await during();
             write("total");
             for (const { state, context } of entries) {
               totals.set(String(context.aggregateId), state.points);
@@ -126,8 +129,10 @@ function worker({
             write("sums");
             added.push(points);
           },
-          bulkAppend: async (points) => {
+          bulkAppend: async (points, { deduplicationToken }) => {
             write("sums");
+            if (deduplicationToken !== undefined && tokens.has(deduplicationToken)) return;
+            if (deduplicationToken !== undefined) tokens.add(deduplicationToken);
             added.push(...points);
           },
         },
@@ -144,6 +149,8 @@ function worker({
     ...pipeline.commands,
     queue: eventing.queue,
     refuseOnce: (store: string) => refusals.add(store),
+    /** Runs once the job has read the log and before its fold is written. */
+    beforeFoldWrite: (during: () => Promise<void>) => duringWrites.push(during),
     writes,
     told,
     uncached,
@@ -170,6 +177,12 @@ const TWO_GAMES_HELD = {
   totals: { chess: 3, go: 12 },
   rows: [1, 2, 4, 8],
   added: [1, 2, 4, 8],
+};
+
+const TWO_GAMES_AND_ONE_HELD = {
+  totals: { chess: 19, go: 12 },
+  rows: [1, 2, 4, 8, 16],
+  added: [1, 2, 4, 8, 16],
 };
 
 describe("given a command that brings in history", () => {
@@ -220,7 +233,7 @@ describe("given a command that brings in history", () => {
   });
 
   describe("when another command wrote to one of its aggregates", () => {
-    /** @scenario "An aggregate another command wrote to takes the projection lanes" */
+    /** @scenario "An aggregate another command wrote to is folded again from the log" */
     it("adds only the event that is new, onto the stored state", async () => {
       const { recordScores, importScores, queue, stored, held } = worker();
       await recordScores.send(batchOf(score("chess", 1)));
@@ -236,7 +249,7 @@ describe("given a command that brings in history", () => {
   });
 
   describe("when a store refuses a batch with one known aggregate and one new", () => {
-    /** @scenario "A retry of a mixed batch hands the known aggregate over once" */
+    /** @scenario "A retry of a mixed batch counts the known aggregate once" */
     it.each(["total", "rows", "sums"])("counts nothing twice for %s", async (refused) => {
       const { recordScores, importScores, queue, stored, held, refuseOnce } = worker();
       await recordScores.send(batchOf(score("chess", 1)));
@@ -249,6 +262,72 @@ describe("given a command that brings in history", () => {
       expect(queue.failures).toHaveLength(1);
       expect([await stored("chess"), await stored("go")]).toEqual([2, 2]);
       expect(held()).toEqual(TWO_GAMES_HELD);
+    });
+  });
+
+  describe("when its job is delivered again after every store took its write", () => {
+    /** @scenario "A job delivered again after its writes counts nothing twice" */
+    it("leaves the same data", async () => {
+      const { importScores, queue, stored, held } = worker();
+      await importScores.send(TWO_GAMES);
+      await queue.drain();
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toEqual([]);
+      expect([await stored("chess"), await stored("go")]).toEqual([2, 2]);
+      expect(held()).toEqual(TWO_GAMES_HELD);
+    });
+
+    /** @scenario "An event another command records between two deliveries counts once" */
+    it("counts an event recorded in between once", async () => {
+      const { recordScores, importScores, queue, stored, held } = worker();
+      await importScores.send(TWO_GAMES);
+      await queue.drain();
+      await recordScores.send(batchOf(score("chess", 16)));
+      await queue.drain({ rounds: 3 });
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain({ rounds: 3 });
+
+      expect(queue.failures).toEqual([]);
+      expect([await stored("chess"), await stored("go")]).toEqual([3, 2]);
+      expect(held()).toEqual(TWO_GAMES_AND_ONE_HELD);
+    });
+
+    /** @scenario "A known aggregate whose job is delivered again counts nothing twice" */
+    it("counts an aggregate that was known before the first delivery once", async () => {
+      const { recordScores, importScores, queue, stored, held } = worker();
+      await recordScores.send(batchOf(score("chess", 16)));
+      await queue.drain({ rounds: 3 });
+
+      for (let delivery = 0; delivery < 3; delivery++) {
+        await importScores.send(TWO_GAMES);
+        await queue.drain({ rounds: 3 });
+      }
+
+      expect(queue.failures).toEqual([]);
+      expect([await stored("chess"), await stored("go")]).toEqual([3, 2]);
+      expect(held()).toEqual(TWO_GAMES_AND_ONE_HELD);
+    });
+  });
+
+  describe("when another command records an event while the job writes", () => {
+    /** @scenario "An event recorded while history is written is not lost" */
+    it("keeps that event in the folded state", async () => {
+      const { recordScores, importScores, queue, stored, held, beforeFoldWrite } = worker();
+      beforeFoldWrite(async () => {
+        await recordScores.send(batchOf(score("chess", 16)));
+        await queue.drain({ rounds: 3 });
+      });
+
+      await importScores.send(TWO_GAMES);
+      await queue.drain({ rounds: 5 });
+
+      expect(queue.failures).toEqual([]);
+      expect([await stored("chess"), await stored("go")]).toEqual([3, 2]);
+      expect(held()).toEqual(TWO_GAMES_AND_ONE_HELD);
     });
   });
 

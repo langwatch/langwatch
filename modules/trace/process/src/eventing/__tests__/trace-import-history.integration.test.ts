@@ -10,13 +10,13 @@ import {
   type EventSourcedQueueDefinition,
   type EventSourcedQueueProcessor,
   EventSourcing,
-  type FoldProjectionStore,
 } from "@langwatch/eventing";
 import {
   EventingClickHouseEventRepository,
   EventingClickHouseEventStore,
 } from "@langwatch/eventing/server";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { RedisConnection } from "@langwatch/redis-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 import type { CollectorEvaluationReceivedEventData } from "@langwatch/trace-contract";
@@ -53,6 +53,8 @@ import { TraceSummaryProjectionClickHouseRepository } from "../../repositories/c
 import { MemoryTraceImportClaimRepository } from "../../repositories/memory/memory.trace-import-claim.repository.ts";
 import { MemoryTraceSpanDedupRepository } from "../../repositories/memory/memory.trace-span-dedup.repository.ts";
 import { MemoryTraceRepositories } from "../../repositories/memory/memory.trace.repositories.ts";
+import { RedisTraceAnalyticsFoldCacheRepository } from "../../repositories/redis/redis.trace-analytics-fold-cache.repository.ts";
+import { RedisTraceSummaryFoldCacheRepository } from "../../repositories/redis/redis.trace-summary-fold-cache.repository.ts";
 import { TraceAnchorService } from "../../services/trace-anchor.service.ts";
 import { TraceEvaluationOutcomeService } from "../../services/trace-evaluation-outcome.service.ts";
 import { TraceProcessingCommandsService } from "../../services/trace-processing-commands.service.ts";
@@ -66,10 +68,13 @@ const retention = { traces: 365, scenarios: 30, experiments: 30 };
 
 type Job = Record<string, unknown>;
 
+const STORING_JOBS = new Set(["command", "projection", "projectionRebuild", "handler"]);
+
 /** The shared queue as a list the test runs, in order, one job at a time. */
 class SteppedQueue implements EventSourcedQueueProcessor<Job> {
   readonly ran: string[] = [];
   readonly #waiting: Job[] = [];
+  readonly #imports: Job[] = [];
 
   constructor(private readonly definition: EventSourcedQueueDefinition<Job>) {}
 
@@ -82,15 +87,28 @@ class SteppedQueue implements EventSourcedQueueProcessor<Job> {
   async close(): Promise<void> {}
   async waitUntilReady(): Promise<void> {}
 
-  /** Runs what stores data; a reaction is only noted, since its peers are not installed. */
-  async drain({ failOnce = false }: { failOnce?: boolean } = {}): Promise<void> {
+  /** Puts each import that ran in the queue again, as one whose worker never acknowledged it. */
+  redeliver(): void {
+    this.#waiting.push(...this.#imports.splice(0));
+  }
+
+  /**
+   * Runs what stores data; a reaction is only noted, since its peers are not installed. A job that
+   * fails runs again at once with `failOnce`, and only when it is redelivered with `leaveFailed`.
+   */
+  async drain({
+    failOnce = false,
+    leaveFailed = false,
+  }: { failOnce?: boolean; leaveFailed?: boolean } = {}): Promise<void> {
     for (let job = this.#waiting.shift(); job; job = this.#waiting.shift()) {
       const kind = String(job.__jobType);
       this.ran.push(`${kind}/${String(job.__jobName)}`);
-      if (kind !== "command" && kind !== "projection" && kind !== "handler") continue;
+      if (!STORING_JOBS.has(kind)) continue;
+      if (job.__jobName === "importTraces") this.#imports.push(job);
       try {
         await this.definition.process(job);
       } catch (error) {
+        if (leaveFailed) continue;
         if (!failOnce) throw error;
         await this.definition.process(job);
       }
@@ -115,20 +133,21 @@ class NoErasures extends TraceIngressErasures {
   }
 }
 
-/** The fold cache as a map: live folds read back the whole state they stored, as from Redis. */
-function heldStore<State>(store: FoldProjectionStore<State>): FoldProjectionStore<State> {
-  const held = new Map<string, State>();
+/** The fold cache over a map in Redis's place, which outlives a job but not its importer. */
+function foldCaches() {
+  const entries = new Map<string, string>();
+  const redis = createApiFixture<RedisConnection>({
+    get: async (key) => entries.get(String(key)) ?? null,
+    set: async (...[key, value, ...options]: unknown[]) => {
+      const held = options.includes("NX") ? entries.get(String(key)) : undefined;
+      entries.set(String(key), held ?? String(value));
+      return "OK" as const;
+    },
+    del: async (...keys: unknown[]) => keys.filter((key) => entries.delete(String(key))).length,
+  });
   return {
-    get: async (aggregateId, context) => {
-      const state = held.get(aggregateId);
-      return state === undefined ? store.get(aggregateId, context) : { kind: "folded", state };
-    },
-    store: async (state, context) => {
-      const stored = await store.store(state, context);
-      held.set(String(context.key ?? context.aggregateId), stored ?? state);
-      return stored;
-    },
-    replayTier: () => store,
+    summaryFoldCache: RedisTraceSummaryFoldCacheRepository.create({ redis, ttlSeconds: 300 }),
+    analyticsFoldCache: RedisTraceAnalyticsFoldCacheRepository.create({ redis, ttlSeconds: 300 }),
   };
 }
 
@@ -188,8 +207,7 @@ function importer({
     },
     repositories: {
       ...MemoryTraceRepositories.create(),
-      summaryFoldCache: { cached: heldStore },
-      analyticsFoldCache: { cached: heldStore },
+      ...foldCaches(),
       recordedSpans: ClickHouseTraceRecordedSpanRepository.create(traceQueryClientFor(client)),
       summaryProjection: TraceSummaryProjectionClickHouseRepository.create(storage),
       analyticsProjection,
@@ -256,7 +274,8 @@ function importer({
     sendHistory: (traces: Job[]) => send({ traces }),
     /** Span by span, as the door sends traces of today: the clock stands at the traces' own. */
     sendLive: (traces: Job[]) => send({ traces, at: OLD + DAY_MS }),
-    drain: (options?: { failOnce?: boolean }) => queue!.drain(options),
+    drain: (options?: { failOnce?: boolean; leaveFailed?: boolean }) => queue!.drain(options),
+    redeliver: () => queue!.redeliver(),
     ran: () => queue!.ran,
     /** What evaluation reports once it stored each evaluation, on trace's own subscriber. */
     reportEvaluations: () =>
@@ -505,14 +524,6 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
       async (table) => {
         const [known, ...others] = batch(4);
         const cut = { ...known, spans: (known!.spans as Job[]).slice(0, 1) };
-        const live = tenantOf();
-        for (const traces of [[cut], [known!, ...others]]) {
-          const door = importer({ client, tenant: live });
-          await door.sendLive(traces);
-          await door.drain();
-          await door.reportEvaluations();
-          await door.drain();
-        }
         const tenant = tenantOf();
         const before = importer({ client, tenant });
         await before.sendHistory([cut]);
@@ -524,9 +535,78 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
         await door.drain({ failOnce: true });
 
         expect(seen.refused).toBe(1);
-        expect(await rowsOf({ client, tenant })).toEqual(await rowsOf({ client, tenant: live }));
+        expect(await rowsOf({ client, tenant })).toEqual(await liveRowsOf(batch(4)));
       },
     );
+  });
+
+  describe("when the job is delivered again and a live span came in between", () => {
+    const whole = batch(3);
+    const cut = whole.map((trace) => ({ ...trace, spans: (trace.spans as Job[]).slice(0, 1) }));
+
+    /** @scenario "An import delivered again counts a live span in between once" */
+    it("counts every span once after a delivery that failed at its last write", async () => {
+      const tenant = tenantOf();
+      const { refusing, seen } = refusingOnce({ client, table: "trace_analytics_rollup" });
+      const door = importer({ client: refusing, tenant });
+      await door.sendHistory(cut);
+      await door.drain({ leaveFailed: true });
+      expect(seen.refused).toBe(1);
+
+      await door.sendLive(whole);
+      await door.drain();
+      door.redeliver();
+      await door.drain();
+
+      expect(await rowsOf({ client, tenant })).toEqual(await liveRowsOf(whole));
+    });
+
+    /** @scenario "An import delivered again after its last write replaces its rows" */
+    it("counts every span once after a delivery that wrote everything", async () => {
+      const tenant = tenantOf();
+      const door = importer({ client, tenant });
+      await door.sendHistory(cut);
+      await door.drain();
+
+      await door.sendLive(whole);
+      await door.drain();
+      door.redeliver();
+      await door.drain();
+
+      // One ClickHouse server keeps a repeated insert of the rollup (ADR-289, Consequences).
+      const { trace_analytics_rollup: _held, ...held } = await rowsOf({ client, tenant });
+      const { trace_analytics_rollup: _expected, ...expected } = await liveRowsOf(whole);
+      expect(held).toEqual(expected);
+    });
+
+    /** @scenario "An import into a trace that is live joins the state in the cache" */
+    it("counts every span once in a trace whose live state is cached", async () => {
+      const tenant = tenantOf();
+      const door = importer({ client, tenant });
+      await door.sendLive(cut);
+      await door.drain();
+      await door.reportEvaluations();
+      await door.drain();
+
+      await door.sendHistory(whole);
+      await door.drain();
+      // The log keeps a verdict as evaluation reported it and as the import brought it.
+      const { event_log: _log, ...once } = await rowsOf({ client, tenant });
+      const { event_log: _expectedLog, ...expected } = await liveRowsOf(whole);
+      expect(once).toEqual(expected);
+
+      door.redeliver();
+      await door.drain();
+      const {
+        event_log: _again,
+        trace_analytics_rollup: _twice,
+        ...twice
+      } = await rowsOf({
+        client,
+        tenant,
+      });
+      expect(twice).toEqual({ ...expected, trace_analytics_rollup: undefined });
+    });
   });
 
   describe("when the same traces are sent twice before the first job runs", () => {
@@ -600,7 +680,11 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
         await door.reportEvaluations();
         await door.drain();
       }
-      const expected = await rowsOf({ client, tenant: live });
+      const expected = {
+        // An import folds the trace again from its log, so it knows the root the row left out.
+        sendHistory: await liveRowsOf(whole),
+        sendLive: await rowsOf({ client, tenant: live }),
+      };
       for (const later of ["sendHistory", "sendLive"] as const) {
         const tenant = tenantOf();
         const before = importer({ client, tenant });
@@ -611,7 +695,7 @@ describe.skipIf(!testClickHouseConfigured())("given old traces with evaluations 
         await after[later](whole);
         await after.drain();
 
-        expect(await rowsOf({ client, tenant })).toEqual(expected);
+        expect(await rowsOf({ client, tenant })).toEqual(expected[later]);
       }
     });
   });

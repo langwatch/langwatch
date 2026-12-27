@@ -25,17 +25,43 @@ Feature: A command brings in old aggregates whole
     And the rows that add up are written once, after every other store took its own
 
   @unit
-  Scenario: An aggregate another command wrote to takes the projection lanes
+  Scenario: An aggregate another command wrote to is folded again from the log
     Given an aggregate with an event another command recorded
     When a history command brings in that event again and a new one
-    Then only the new event is added to the log, and it is folded onto the stored state
+    Then only the new event is added to the log
+    And the fold's state is replaced by one of all the aggregate's events, in its own lane
 
   @unit
-  Scenario: A retry of a mixed batch hands the known aggregate over once
+  Scenario: A retry of a mixed batch counts the known aggregate once
     Given an aggregate with an event another command recorded
     When a history command brings in a new event for it and a new aggregate
     And one store refuses the first write
     Then its job runs again and every event counts once
+
+  @unit
+  Scenario: A job delivered again after its writes counts nothing twice
+    Given a history command that wrote every store
+    When the same job is delivered again
+    Then the log and every store are as they were
+
+  @unit
+  Scenario: An event another command records between two deliveries counts once
+    Given a history command that wrote every store
+    And another command that then records an event for one of its aggregates
+    When the history job is delivered again
+    Then every event of both commands counts once
+
+  @unit
+  Scenario: A known aggregate whose job is delivered again counts nothing twice
+    Given an aggregate with an event another command recorded
+    When a history command brings in a new event for it and its job is delivered three times
+    Then every event counts once
+
+  @unit
+  Scenario: An event recorded while history is written is not lost
+    Given a history command that is writing its folds
+    When another command records an event for one of the aggregates before the job ends
+    Then the fold holds that event and those of the history command
 
   @unit
   Scenario: A history command does not coalesce its appends

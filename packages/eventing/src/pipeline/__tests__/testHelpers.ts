@@ -40,6 +40,7 @@ export function createMockEventStore<T extends Event>(): {
     getEvent: vi.fn(),
     getEvents: vi.fn().mockResolvedValue([]),
     findEventsOfAggregates: vi.fn().mockResolvedValue([]),
+    findEventKeysOfAggregates: vi.fn().mockResolvedValue([]),
     getEventsOccurredSince: vi.fn().mockResolvedValue([]),
     getEventsUpTo: vi
       .fn()

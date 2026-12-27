@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"sync"
 	"time"
 )
 
@@ -35,6 +36,31 @@ type endpoint struct {
 	base    string
 	header  http.Header
 	backoff time.Duration
+	notice  *notice
+}
+
+// notice tells the operator why the import stands still, at most once a minute.
+type notice struct {
+	sync.Mutex
+	log  io.Writer
+	last time.Time
+}
+
+// patience is how many tries in a row fail before the operator hears of it.
+const patience = 3
+
+func (n *notice) waiting(attempt int, reason error) {
+	if n == nil || attempt+1 < patience {
+		return
+	}
+	n.Lock()
+	defer n.Unlock()
+	now := time.Now()
+	if now.Sub(n.last) < time.Minute {
+		return
+	}
+	n.last = now
+	_, _ = fmt.Fprintf(n.log, "%s  waiting, and trying again: %v\n", now.Format(time.TimeOnly), reason)
 }
 
 type question struct {
@@ -91,6 +117,7 @@ func (e endpoint) retrying(ctx context.Context, ask question) ([]byte, error) {
 		if !mayPass(err) {
 			return nil, err
 		}
+		e.notice.waiting(attempt, err)
 		if err := pause(ctx, e.wait(attempt, err)); err != nil {
 			return nil, err
 		}

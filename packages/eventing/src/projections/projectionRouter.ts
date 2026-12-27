@@ -1071,6 +1071,21 @@ export class ProjectionRouter<
     else await this.rebuildState({ projectionName: lane, missed: event, context });
   }
 
+  /** Rebuilds the folds of these events' aggregates from the log, each in its own ordered lane. */
+  async rebuildAggregatesOf(events: readonly EventType[]): Promise<void> {
+    for (const [lane, { definition: fold }] of this.foldProjections) {
+      if (fold.options?.disabled) continue;
+      const earliest = new Map<string, EventType>();
+      const taken = foldEventsFor(fold, events)
+        .filter((event) => this.foldEnqueueAccepts({ fold, name: lane, event }))
+        .toSorted((a, b) => b.occurredAt - a.occurredAt);
+      for (const event of taken) earliest.set(event.aggregateId, event);
+      for (const event of earliest.values()) {
+        await this.requestRebuild({ kind: "fold", lane, event });
+      }
+    }
+  }
+
   /** Why one aggregate's history cannot rebuild this fold, if it cannot. */
   private foldRebuildBlocker(lane: string): string | undefined {
     const fold = this.foldProjections.get(lane)?.definition;
