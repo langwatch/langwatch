@@ -292,7 +292,7 @@ export type AgreeWithResultInput = z.infer<typeof agreeWithResultInputSchema>;
 
 const evaluationRejudgeSchemaDefinition = z.object({
   isOn: z.boolean(),
-  /** Whether results are judged again as the evaluation is set up now; without it only off works. */
+  /** Whether results are judged again as the evaluation is set up now. Off works without it. */
   isOffered: z.boolean(),
   /** The stronger model that judges; null when the project has none set. */
   model: z.string().nullable(),
