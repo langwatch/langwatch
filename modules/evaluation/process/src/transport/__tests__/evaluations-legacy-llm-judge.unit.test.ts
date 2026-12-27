@@ -201,6 +201,7 @@ const BOTH_DOORS = [
   `guardrails/${encodeURIComponent(BOOLEAN.type)}`,
   `evaluations/${BOOLEAN.type}`,
 ];
+const IMAGE = "data:image/png;base64,AAAA";
 const data = { input: "Where is my order?", output: "It ships tomorrow." };
 
 describe("Feature: The evaluate API and guardrails run the same LLM judge as online evaluations", () => {
@@ -236,14 +237,9 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
     });
 
     /** @scenario "An input, output or context that is one image is sent as an image" */
-    it("judges a whole image in the app and never asks langevals", async () => {
-      const image = "data:image/png;base64,AAAA";
-      const fields = [
-        { input: image },
-        { output: ` ![a cat](${image}) ` },
-        { contexts: ["", image] },
-      ];
-      for (const field of fields) {
+    it.each([{ input: IMAGE }, { output: ` ![a cat](${IMAGE}) ` }, { contexts: ["", IMAGE] }])(
+      "judges a whole image in the app and never asks langevals: %j",
+      async (field) => {
         const { call, judged, evaluate } = projectWith({ flag: ON });
 
         await call(BOOLEAN.type, { data: { ...data, ...field }, settings: BOOLEAN.settings });
@@ -253,8 +249,8 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
           messages.flatMap(({ content }) => [content].flat()),
         );
         expect(parts).toContainEqual({ type: "image", data: "AAAA", mediaType: "image/png" });
-      }
-    });
+      },
+    );
 
     /** @scenario "The variables a caller sends fill the judge's prompt" */
     it("fills a variable sent beside the output", async () => {

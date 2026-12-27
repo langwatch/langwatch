@@ -250,6 +250,7 @@ describe("given the program of a competitor blocklist", () => {
     ["a name in another alphabet", ["Ακμή"], "Paris"],
     ["an empty name", ["Acme", ""], "Paris"],
     ["no names", [], "Paris"],
+    ["a name of tens of thousands of letters", ["a".repeat(40_000)], "Paris"],
     ["a letter only Python reads as another's case", ["Kiwi"], "Kiwi"],
     [
       "a very long search",

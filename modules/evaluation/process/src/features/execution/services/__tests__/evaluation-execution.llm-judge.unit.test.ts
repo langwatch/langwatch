@@ -38,6 +38,17 @@ vi.mock("@langwatch/observability", async (importOriginal) => {
 
 const MODEL = "openai/gpt-6-luna";
 const PASS_FAIL: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
+const CORRECTED: EvaluatorEngine = {
+  ...PASS_FAIL,
+  examples: [
+    {
+      annotationId: "annotation-1",
+      variables: { output: "Try looking harder." },
+      expected: { passed: false },
+      note: "It mocks the customer",
+    },
+  ],
+};
 
 function buildTrace(overrides: Partial<Trace> = {}): Trace {
   return {
@@ -592,9 +603,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       ],
     ])("asks judgeStructured with the flag %s", async (_name, flag) => {
       const { service, evaluate, calls } = buildService({ flag });
+      const corrected = { ...judgeRun, monitor: monitorWith(CORRECTED) };
 
-      expect((await service.execute(judgeRun)).status).toBe("processed");
+      expect((await service.execute(corrected)).status).toBe("processed");
       expect(calls).toHaveLength(1);
+      expect(JSON.stringify(calls[0]?.messages)).toContain("It mocks the customer");
       expect(evaluate).not.toHaveBeenCalled();
     });
   });

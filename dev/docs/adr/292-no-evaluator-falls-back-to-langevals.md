@@ -14,7 +14,7 @@
 
 ## Decision
 
-1. **The flag no longer decides where a judge runs.** It still decides what it says elsewhere: the editor, a judge's extra questions, corrections and files, and whether a guardrail call with no verdict passes (ADR-282).
+1. **The flag no longer decides where a judge runs.** It still decides what it says elsewhere: the editor, the extra questions of a judge on a decision model, and whether a guardrail call with no verdict passes (ADR-282). An LLM judge reads the corrections saved with its evaluator and the files of the trace whatever the flag says.
 2. **A judge saved with no engine runs as the judge its type and settings name.** Such an online evaluation was saved by an earlier release.
 3. **The competitor blocklist is answered in our process**, as exact match and plain basic rules are. It is the one check of the sandbox a streamed chunk has a use for. Names our process does not compare as Python does stay in the sandbox.
 4. **A check that cannot run is an error.** Its text names what is wrong: the settings, a streamed chunk, no NLP service, code switched off, no Python, or a missing library.
@@ -22,9 +22,11 @@
 ## Consequences
 
 - A gateway guardrail on streamed chunks that runs a member's own pattern, a format check or a context check gives no verdict. The gateway lets the chunk through and names the guardrail as failed open, as it did when langevals did not answer within 50 ms.
-- A self-hosted installation with no NLP service, or with code switched off, no longer has those exact checks. Exact match, plain basic rules and the competitor blocklist need neither.
+- A self-hosted installation with no NLP service, or with code switched off, no longer has those exact checks. Exact match, basic rules without a pattern and the competitor blocklist need neither, except for names in other alphabets than Latin and texts over the limits of our process.
 - An app newer than its NLP service gives an error for the format and context checks that need a library, until that service is updated.
-- A judge's result on a project with the flag off comes from the same prompt and model, through our own call.
+- A judge's result on a project with the flag off comes from the same prompt and model, through our own call. It can differ where the evaluator holds corrections or the trace holds files, which langevals was not given.
+- The judge gets the saved temperature, reasoning effort and token budget. `top_p`, `seed` and the two penalties are not sent, as with the flag on.
+- A self-hosted installation needs the NLP service for LLM judges, whose model calls go through its proxy.
 
 ## Alternatives
 

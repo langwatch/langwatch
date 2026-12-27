@@ -12,6 +12,8 @@ type CompetitorNamesAnswer =
 
 /** Names times characters: more go to the sandbox, so one check never holds the process long. */
 const MAX_SEARCH_COST = 2_000_000;
+/** Characters of all the names together: JavaScript refuses a pattern of some tens of thousands. */
+const MAX_NAMES_LENGTH = 10_000;
 /** Letters of western European languages; the micro sign has a Greek twin only Python matches. */
 const COMPARABLE_NAME = /^[\x20-\x7e -´¶-ÿ]+$/;
 /** Letters Python reads as the other case of a western one, and JavaScript does not. */
@@ -30,6 +32,7 @@ export function competitorNamesAnswerOf({
 }): CompetitorNamesAnswer {
   const isComparable =
     names.length > 0 &&
+    names.join("|").length <= MAX_NAMES_LENGTH &&
     names.every((name) => COMPARABLE_NAME.test(name)) &&
     !PYTHON_ONLY_CASE.test(input) &&
     !PYTHON_ONLY_CASE.test(output) &&

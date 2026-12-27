@@ -23,6 +23,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a project with release_online_evaluations_editor off, or one whose flag read fails
     When an LLM judge evaluation runs for a trace
     Then the judge is asked through judgeStructured and langevals is never called
+    And it reads the corrections saved with its evaluator
 
   @unit
   Scenario: A judge saved with no engine runs as the judge its settings name
