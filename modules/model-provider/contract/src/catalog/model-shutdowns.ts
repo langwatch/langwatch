@@ -1,4 +1,4 @@
-import { nowInstant, Temporal } from "@langwatch/time";
+import { nowEpochMs, Temporal } from "@langwatch/time";
 
 /**
  * The day each provider shuts a catalogue model down, from its own deprecations page, UTC. One
@@ -81,7 +81,9 @@ const MODEL_SHUTDOWN_DATES: Readonly<Record<string, string>> = {
 /** The catalogue ids with a shutdown date, for the check that each one names a catalogue model. */
 export const modelIdsWithShutdownDate: readonly string[] = Object.keys(MODEL_SHUTDOWN_DATES);
 
-const todayUtc = (): string => nowInstant().toString().slice(0, 10);
+/** Read through `Date`, the clock a test's fake timers control; `Temporal.Now` ignores them. */
+const todayUtc = (): string =>
+  Temporal.Instant.fromEpochMilliseconds(nowEpochMs()).toString().slice(0, 10);
 
 /** Whether a model still answers at its provider, and the day it stopped when it does not. */
 export type ModelShutdown = { isShutDown: false } | { isShutDown: true; date: string };
