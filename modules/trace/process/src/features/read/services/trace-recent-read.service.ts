@@ -4,7 +4,7 @@ import { deserialize, serialize } from "node:v8";
 import { nowInstant } from "@langwatch/time";
 import type { Trace, TraceSummaryData } from "@langwatch/trace-contract";
 
-import type { TraceSummaryFoldCacheRepository } from "../../../repositories/trace-summary-fold-cache.repository.ts";
+import type { CachedTraceSummaryReader } from "../../../repositories/trace-summary-fold-cache.repository.ts";
 import { CODING_AGENT_ORIGIN } from "../../claude-code/rules/claude-code-log-enrichment.rules.ts";
 import type { TraceRemovalRepository } from "../../removal/repositories/trace-removal.repository.ts";
 
@@ -32,7 +32,7 @@ type Copy = Readonly<{ bytes: Uint8Array; until: number }>;
 type Reading = { bytes: Promise<Uint8Array[]>; isRemoved?: Promise<boolean> };
 
 type RecentReadDeps = Readonly<{
-  summaries: Pick<TraceSummaryFoldCacheRepository, "findCachedSummary">;
+  summaries: CachedTraceSummaryReader;
   removals: Pick<TraceRemovalRepository, "findRows">;
   now?: () => number;
   maxBytes?: number;

@@ -500,7 +500,7 @@ import type { TracePayloadReaderRepository } from "../repositories/trace-payload
 import type { TraceProjectedReadRepository } from "../repositories/trace-projected-read.repository.ts";
 import { TraceRecordRepository } from "../repositories/trace-record.repository.ts";
 import type { TraceSpanDedupRepository } from "../repositories/trace-span-dedup.repository.ts";
-import type { TraceSummaryFoldCacheRepository } from "../repositories/trace-summary-fold-cache.repository.ts";
+import type { CachedTraceSummaryReader } from "../repositories/trace-summary-fold-cache.repository.ts";
 import { TraceSummaryReaderRepository } from "../repositories/trace-summary-reader.repository.ts";
 import {
   TRACE_SUMMARY_LOOKUP_FORWARD_MS,
@@ -5281,7 +5281,7 @@ class TraceComposedIngressCommand extends TraceIngressCommand {
 
 type FoldedSummaryDeps = Readonly<{
   store: FoldProjectionStore<TraceSummaryData>;
-  cache?: Pick<TraceSummaryFoldCacheRepository, "findCachedSummary">;
+  cache?: CachedTraceSummaryReader;
   removals?: Pick<TraceRemovalRepository, "findRows">;
 }>;
 
