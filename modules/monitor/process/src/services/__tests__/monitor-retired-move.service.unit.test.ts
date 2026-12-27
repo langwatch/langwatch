@@ -79,6 +79,54 @@ describe("the step that moves retired evaluators", () => {
     });
   });
 
+  describe("given checks retired after that step was finished", () => {
+    const checks = (options: { azureSafety?: boolean } = {}) =>
+      harness({
+        seed: [
+          monitorRow({ id: "topic", evaluatorId: "topic", checkType: "langevals/off_topic" }),
+          monitorRow({ id: "azure", evaluatorId: "azure", checkType: "azure/jailbreak" }),
+        ],
+        evaluators: {
+          topic: { evaluatorType: "langevals/off_topic", settings: {} },
+          azure: { evaluatorType: "azure/jailbreak", settings: {} },
+        },
+        ...options,
+      });
+
+    /** @scenario "The later retired checks move in an organization that finished the earlier step" */
+    /** @scenario "A check that never judged is not switched on by the move" */
+    it("moves one that judged, and switches off one whose service was never set up", async () => {
+      const installed = await checks();
+
+      const outcome = await step(installed);
+
+      expect(outcome).toMatchObject({
+        status: "finalized",
+        report: { switchedOff: ["azure"], changedDuringMove: [] },
+      });
+      expect(await installed.stored("topic")).toMatchObject({
+        checkType: "langevals/llm_category",
+        enabled: true,
+      });
+      expect(await installed.stored("azure")).toMatchObject({
+        checkType: "azure/jailbreak",
+        enabled: false,
+      });
+      expect(await step(installed)).toMatchObject({ report: { switchedOff: [] } });
+    });
+
+    /** @scenario "A check that never judged is not switched on by the move" */
+    it("keeps an online evaluation on where the keys are there", async () => {
+      const installed = await checks({ azureSafety: true });
+
+      expect(await step(installed)).toMatchObject({ report: { switchedOff: [] } });
+      expect(await installed.stored("azure")).toMatchObject({
+        checkType: "langevals/llm_boolean",
+        enabled: true,
+      });
+    });
+  });
+
   describe("given Cloud, with the editor flag of the project off", () => {
     /** @scenario "Language checks move in an organization that finished the engine move before" */
     it("holds the project and moves nothing", async () => {

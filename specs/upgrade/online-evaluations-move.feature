@@ -3,6 +3,8 @@ Feature: Online evaluations move to engines and queries on upgrade
   engine and online evaluations with preconditions and no query. The worker's two tenant steps
   (evaluator:move-to-engines, monitor:move-to-queries) leave every langevals evaluator moved or
   left with a reason, and every online evaluation's query mapped or left with a reason. ADR-274.
+  An organization that finished both on an earlier release gets the judges of the evaluators retired
+  since from monitor:move-retired-evaluators (ADR-286) and monitor:move-dropped-evaluators (ADR-288).
 
   Background:
     Given a self-hosted install whose project holds one online evaluation per langevals evaluator type

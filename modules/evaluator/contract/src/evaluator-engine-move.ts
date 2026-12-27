@@ -21,6 +21,8 @@ export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
   "settings_on_monitor",
   /** Its monitors set different questions, so no one judge is what they all run. */
   "monitor_settings_differ",
+  /** The service it sent its texts to was never set up, so it judged nothing (ADR-288). */
+  "never_judged",
 ] as const;
 export const evaluatorEngineMoveLeftReasonSchema = z.enum(EVALUATOR_ENGINE_MOVE_LEFT_REASONS);
 export type EvaluatorEngineMoveLeftReason = z.infer<typeof evaluatorEngineMoveLeftReasonSchema>;

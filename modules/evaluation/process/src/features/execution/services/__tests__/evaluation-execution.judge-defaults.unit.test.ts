@@ -176,7 +176,7 @@ describe("EvaluationExecutionService default mappings", () => {
     it("keeps the trace input and output", async () => {
       const { service, evaluated, traceBudgets } = buildService();
 
-      await run({ service, evaluatorType: "openai/moderation", mappings: null });
+      await run({ service, evaluatorType: "ragas/response_relevancy", mappings: null });
 
       expect(evaluated[0]!.data.input).toBe("How much is the stay?");
       expect(evaluated[0]!.data.output).toBe("The total is 1,200.");

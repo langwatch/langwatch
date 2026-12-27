@@ -85,7 +85,7 @@ async function runWith(input: Parameters<typeof settle>[0]) {
 }
 
 const LABELLED_EXACT_MATCH = {
-  checkType: "openai/moderation",
+  checkType: "presidio/pii_detection",
   config: { evaluatorType: "langevals/exact_match", settings: {} },
 } as const;
 
@@ -95,7 +95,7 @@ describe("Feature: An online evaluation runs the evaluator version its monitor r
       /** @scenario The engine comes from the resolved version, not from the monitor row */
       it("calls the engine the version names and reports it", async () => {
         const { call, events } = await runWith({
-          checkType: "openai/moderation",
+          checkType: "presidio/pii_detection",
           config: { evaluatorType: "langevals/exact_match", settings: {} },
         });
 

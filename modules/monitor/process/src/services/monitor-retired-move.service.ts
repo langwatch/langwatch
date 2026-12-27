@@ -23,14 +23,16 @@ type MonitorRetiredMoveDeps = Readonly<{
 type RetiredMoveReport = {
   held: MonitorMoveReport["held"][number][];
   evaluators: EvaluatorEngineMoveItem[];
+  /** Monitors switched off: the service their check needs was never set up (ADR-288). */
+  switchedOff: string[];
   /** Monitors saved while their check type was written; the next pass writes it. */
   changedDuringMove: string[];
 };
 
 /**
  * Moves an organization's evaluators of a retired id onto the judge it means (ADR-286), reading
- * the parameters of the monitors that run them, and names that judge on those monitors. It leaves
- * their queries alone. Level-triggered: a second pass finds nothing to move.
+ * the parameters of the monitors that run them, and names that judge on those monitors, or switches
+ * off one that never judged. Their queries stay. A second pass finds nothing to move.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 export class MonitorRetiredMoveService {
@@ -48,7 +50,12 @@ export class MonitorRetiredMoveService {
     signal?: AbortSignal;
   }): Promise<TenantMigrationOutcome> {
     const projectIds = await this.deps.projects.listIdsByOrganization({ organizationId });
-    const report: RetiredMoveReport = { held: [], evaluators: [], changedDuringMove: [] };
+    const report: RetiredMoveReport = {
+      held: [],
+      evaluators: [],
+      switchedOff: [],
+      changedDuringMove: [],
+    };
     for (const projectId of projectIds.toSorted()) {
       if (signal?.aborted) {
         return { status: "migrated", heldReason: "pending", report: { ...report, aborted: true } };
@@ -76,9 +83,37 @@ export class MonitorRetiredMoveService {
       dryRun: false,
     });
     report.evaluators.push(...items);
+    const neverJudged = new Set(
+      items.flatMap(({ evaluatorId, reason }) => (reason === "never_judged" ? [evaluatorId] : [])),
+    );
     for (const monitor of monitors) {
-      if (!(await this.namesItsJudge(monitor))) report.changedDuringMove.push(monitor.id);
+      const isWritten = neverJudged.has(monitor.evaluatorId ?? "")
+        ? await this.switchesOff({ monitor, report })
+        : await this.namesItsJudge(monitor);
+      if (!isWritten) report.changedDuringMove.push(monitor.id);
     }
+  }
+
+  /** An online evaluation that never judged anything is off; false when it changed meanwhile. */
+  private async switchesOff({
+    monitor,
+    report,
+  }: {
+    monitor: MonitorWithEvaluator;
+    report: RetiredMoveReport;
+  }): Promise<boolean> {
+    const { id, projectId, checkType, enabled } = monitor;
+    if (!enabled) return true;
+    const isWritten = await this.deps.repository.recordMove({
+      id,
+      projectId,
+      revision: fromDate(monitor.updatedAt),
+      readCheckType: checkType,
+      checkType,
+      switchOff: true,
+    });
+    if (isWritten) report.switchedOff.push(id);
+    return isWritten;
   }
 
   /** Writes the check type of the version the monitor runs; false when it changed meanwhile. */

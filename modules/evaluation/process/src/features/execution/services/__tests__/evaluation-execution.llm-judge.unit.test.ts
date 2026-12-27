@@ -271,8 +271,8 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         });
         await service.execute({
           ...judgeRun,
-          evaluatorType: "openai/moderation",
-          monitor: monitorWith({ kind: "specialised", evaluatorType: "openai/moderation" }),
+          evaluatorType: "ragas/response_relevancy",
+          monitor: monitorWith({ kind: "specialised", evaluatorType: "ragas/response_relevancy" }),
         });
         await service.execute({ ...judgeRun, monitor: monitorWith(null) });
 

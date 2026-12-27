@@ -86,7 +86,6 @@ describe("findMissingGuardrailVariables", () => {
 describe("readsStoredConversation", () => {
   it.each([
     [{ checkType: JUDGE, sent: {}, requiredFields: [] }, true],
-    [{ checkType: "langevals/query_resolution", sent: {}, requiredFields: [] }, true],
     [{ checkType: "code/evaluator_2", sent: {}, requiredFields: ["conversation"] }, true],
     [{ checkType: "code/evaluator_2", sent: {}, requiredFields: ["reply"] }, false],
     [{ checkType: "langevals/competitor_blocklist", sent: {}, requiredFields: [] }, false],
@@ -130,9 +129,6 @@ describe("a guardrail's conversation", () => {
           requiredFields: [],
           settings: { prompt: "Is the user happy?" },
         }),
-      ).toEqual(["conversation"]);
-      expect(
-        missing({ input: "hi", conversation }, "langevals/query_resolution", ["conversation"]),
       ).toEqual(["conversation"]);
     },
   );

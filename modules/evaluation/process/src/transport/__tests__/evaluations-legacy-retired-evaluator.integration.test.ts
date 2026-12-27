@@ -112,6 +112,7 @@ async function doorOver({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
           findResolvedDefault: async () => null,
+          getExecutionProviders: async () => ({}),
         }),
       }),
       testPeer({
@@ -258,6 +259,18 @@ describe("a guardrail call by the old id", () => {
       status: "skipped",
       passed: false,
       details: expect.stringContaining("no expected language"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  it("passes when the service it needs was never set up", async () => {
+    const { call, asked } = await doorOver();
+
+    expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+      status: "skipped",
+      passed: true,
+      details: expect.stringContaining("Azure Safety provider not configured"),
     });
     expect(asked).toEqual([]);
   });

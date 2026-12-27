@@ -1196,12 +1196,10 @@ function main() {
 const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
   "Expected Answer": [
     "exact-match-evaluator",
-    "llm-answer-match",
     "llm-factual-match",
     "bleu-score",
     "rouge-score",
     "sql-query-equivalence",
-    "semantic-similarity-evaluator",
   ],
   "LLM as Judge": [
     "llm-as-a-judge-boolean-evaluator",
@@ -1220,17 +1218,8 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "context-precision",
     "context-recall",
   ],
-  "Quality Aspects": ["valid-format-evaluator", "off-topic-evaluator", "query-resolution"],
-  Safety: [
-    "azure-content-safety",
-    "azure-jailbreak-detection",
-    "azure-prompt-shield",
-    "openai-moderation",
-    "presidio-pii-detection",
-    "competitor-blocklist",
-    "competitor-allowlist-check",
-    "competitor-llm-check",
-  ],
+  "Quality Aspects": ["valid-format-evaluator"],
+  Safety: ["presidio-pii-detection", "competitor-blocklist"],
 };
 
 function buildBuiltInEvaluatorNav(): (string | { group: string; pages: string[] })[] {

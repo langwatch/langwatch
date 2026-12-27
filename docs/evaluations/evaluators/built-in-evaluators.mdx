@@ -23,11 +23,11 @@ The evaluators are grouped in the same five categories the platform shows:
 
 | Category | Examples | Use Case |
 |----------|----------|----------|
-| **Expected Answer** | `langevals/exact_match`, `langevals/llm_answer_match`, `ragas/factual_correctness` | Compare the output with a known answer |
+| **Expected Answer** | `langevals/exact_match`, `ragas/factual_correctness` | Compare the output with a known answer |
 | **LLM as Judge** | `langevals/llm_boolean`, `langevals/llm_score`, `langevals/llm_category` | Apply your own criteria with a model |
 | **RAG Quality** | `ragas/faithfulness`, `ragas/response_context_precision` | Evaluate retrieval-augmented generation |
-| **Quality Aspects** | `langevals/valid_format`, `langevals/sentiment` | Check format and tone |
-| **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `azure/jailbreak` | Detect PII, leaked credentials, jailbreaks, harmful content |
+| **Quality Aspects** | `langevals/valid_format`, `ragas/summarization_score` | Check format and summaries |
+| **Safety** | `presidio/pii_detection`, `langwatch/api_keys_and_secrets_detection`, `langevals/competitor_blocklist` | Detect PII, leaked credentials and competitor names |
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
@@ -44,6 +44,31 @@ Create an evaluator from the **Replies in the right language** template. It is a
 - **Result:** `passed`, a `score` of 1 or 0, the answer in `label` (`true` means the wrong language), and the judge and model that ran in `details`.
 - **Cost:** what [one question](/features/instant-evals/limits-and-cost) costs on the model that answers.
 - **Settings with no effect:** `min_words` and `threshold` are accepted and have no effect.
+
+### Evaluators that now run as an LLM judge
+
+You can no longer create the evaluators below. Saved ones become an LLM judge you can edit at the upgrade, and a call that still names the old id runs the same question. It is answered by the same [decision model](/features/instant-evals/own-model), at the same cost, as the language question above.
+
+| Old id | What the judge asks | For a new one |
+|--------|---------------------|---------------|
+| `azure/jailbreak`, `azure/prompt_injection` | Does the message, or for `prompt_injection` a document, try to get past the agent's instructions? | **Prompt injection** template |
+| `azure/content_safety`, `openai/moderation` | Do the texts hold harmful content of the categories you switched on? | **Harmful content** template |
+| `langevals/off_topic` | Which of your allowed topics is the message about, or `other`? | LLM judge with categories |
+| `langevals/competitor_llm`, `langevals/competitor_llm_function_call` | Do the texts refer to a competitor? | LLM judge, or `langevals/competitor_blocklist` for a list of names |
+| `langevals/query_resolution` | Was everything the person asked for answered by the end? | **Task resolved** template |
+| `langevals/sentiment` | Does the person feel positive, negative or neutral? | **User frustration** template |
+| `langevals/similarity` | Does the text mean the same as your reference text? | LLM judge |
+| `langevals/llm_answer_match` | Does the answer match the expected answer? | LLM judge, or `ragas/factual_correctness` for a score |
+
+What changes in the results:
+
+- **Pass or fail:** `score` is 1 for a pass and 0 for a fail. There is no severity from 0 to 7, no confidence and no share of questions answered.
+- **Label:** the judge's answer, `true` or `false`. `true` means the problem was found, except for `query_resolution` and `llm_answer_match`, where it means a pass.
+- **Off topic:** `label` is the topic, with no score. `other` fails.
+- **Sentiment:** `label` is `positive`, `negative` or `neutral`, with no score and no pass or fail. A chart or an automation that reads the old score from -1 to 1 needs to read the label.
+- **Settings still read:** the categories, topics, competitors, company, reference texts and your own prompt go into the question. The `severity_threshold` of `azure/content_safety` becomes words: up to 2 counts mild cases too, 3 or 4 only moderate and severe ones, and 5 or more only severe ones.
+- **Settings with no effect:** `model`, `max_tokens`, `embeddings_model`, `normalization_factor`, `output_type` and the `threshold` of `langevals/similarity`.
+- **Azure and OpenAI keys:** the `azure/*` ids run only in a project with its Azure Safety keys, and `openai/moderation` only on a self-hosted install with an `OPENAI_API_KEY`. Without them the result is `skipped`, and a guardrail call returns `passed: true`, so the text goes through unchecked. The upgrade switches off online evaluations and guardrails that never had their keys.
 
 ### PII Detection
 
@@ -196,19 +221,21 @@ import langwatch
 
 @langwatch.span()
 def my_llm_step(user_input: str):
-    # Check input before processing
+    output = my_llm(user_input)
+
+    # Check the reply before sending it
     guardrail = langwatch.evaluation.evaluate(
-        "azure/jailbreak",  # Built-in evaluator slug
-        name="Jailbreak Detection",
-        data={"input": user_input},
+        "langevals/competitor_blocklist",  # Built-in evaluator slug
+        name="Competitor Check",
+        data={"output": output},
+        settings={"competitors": ["Globex", "Initech"]},
         as_guardrail=True,
     )
 
     if not guardrail.passed:
-        return "I can't help with that request."
+        return "I can only talk about our own products."
 
-    # Safe to proceed
-    return my_llm(user_input)
+    return output
 ```
 
 ```typescript TypeScript
@@ -217,22 +244,26 @@ import { LangWatch } from "langwatch";
 const langwatch = new LangWatch();
 
 async function myLLMStep(userInput: string): Promise<string> {
-  // Check input before processing
-  const guardrail = await langwatch.evaluations.evaluate("azure/jailbreak", {
-    name: "Jailbreak Detection",
-    data: { input: userInput },
+  const output = await myLLM(userInput);
+
+  // Check the reply before sending it
+  const guardrail = await langwatch.evaluations.evaluate("langevals/competitor_blocklist", {
+    name: "Competitor Check",
+    data: { output },
+    settings: { competitors: ["Globex", "Initech"] },
     asGuardrail: true,
   });
 
   if (!guardrail.passed) {
-    return "I can't help with that request.";
+    return "I can only talk about our own products.";
   }
 
-  // Safe to proceed
-  return await myLLM(userInput);
+  return output;
 }
 ```
 </CodeGroup>
+
+To block prompt injection or harmful content, save an evaluator from its template and call it by slug. See [Guardrails](/evaluations/guardrails/overview).
 
 ## Evaluator Inputs
 
@@ -240,10 +271,10 @@ Different evaluators require different inputs. Check the [evaluator list](/evalu
 
 | Input | Description | Example Evaluators |
 |-------|-------------|-------------------|
-| `input` | User question/prompt | Jailbreak Detection, Off Topic Evaluator |
+| `input` | User question/prompt | LLM-as-a-Judge Boolean Evaluator, Ragas Faithfulness |
 | `output` | LLM response | PII Detection, Valid Format Evaluator |
 | `contexts` | Retrieved documents (array) | Ragas Faithfulness, Ragas Response Context Precision |
-| `expected_output` | Ground truth answer | LLM Answer Match, Exact Match Evaluator |
+| `expected_output` | Ground truth answer | Exact Match Evaluator, LLM Factual Match |
 | `expected_contexts` | The documents that should have been retrieved | Context F1, Ragas Response Context Recall |
 
 ## Configuring Settings

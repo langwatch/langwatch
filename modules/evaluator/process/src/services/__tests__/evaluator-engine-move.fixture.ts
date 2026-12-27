@@ -2,7 +2,11 @@
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
-import type { DecisionModelResolution, ModelProviderApi } from "@langwatch/model-provider-contract";
+import type {
+  DecisionModelResolution,
+  ModelProviderApi,
+  ModelProviderExecution,
+} from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
@@ -12,6 +16,14 @@ import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts"
 export const projectId = "project-1";
 export const organizationId = "organization-1";
 
+const AZURE_SAFETY = {
+  enabled: true,
+  customKeys: {
+    AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.cognitiveservices.azure.com",
+    AZURE_CONTENT_SAFETY_KEY: "key",
+  },
+} as unknown as ModelProviderExecution;
+
 /** One move service over the memory twin, with the install answers a test may change. */
 export function setup({
   isSaas = false,
@@ -20,6 +32,8 @@ export function setup({
   piiAccess = { kind: "available" },
   decisionModels = [],
   column = { kind: "langwatch" },
+  azureSafety = false,
+  isOpenAiKeySet = false,
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
@@ -30,6 +44,9 @@ export function setup({
   decisionModels?: string[];
   /** What the project's Instant Evals run on. */
   column?: DecisionModelResolution;
+  /** Whether the projects have their Azure Safety keys. */
+  azureSafety?: boolean;
+  isOpenAiKeySet?: boolean;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
   const install: { piiAccess: PiiEvaluationAccess | Error } = { piiAccess };
@@ -45,6 +62,7 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
+      getExecutionProviders: async () => (azureSafety ? { azure_safety: AZURE_SAFETY } : {}),
     }),
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
     flags: createApiFixture<FeatureFlagApi>({
@@ -52,6 +70,7 @@ export function setup({
         typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,
     }),
     isSaas,
+    isOpenAiKeySet,
   });
   const create = ({
     id,

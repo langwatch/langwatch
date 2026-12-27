@@ -16,7 +16,7 @@ import {
 
 // A real, non-native builtin evaluator with no required fields, so the fixed
 // trace's default input/output pass straight through.
-const BUILTIN_EVALUATOR = "openai/moderation";
+const BUILTIN_EVALUATOR = "ragas/response_relevancy";
 
 function buildTrace(overrides: Partial<Trace> = {}): Trace {
   return {

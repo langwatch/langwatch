@@ -1721,7 +1721,11 @@ function publishedResult({
       // disagree. Only the fields named here leave the boundary.
       ...(result.cost ? { cost: result.cost } : {}),
       ...(isGuardrail
-        ? { passed: !blocks && guardrailPassesWhenSkipped({ evaluatorType: checkType }) }
+        ? {
+            passed:
+              !blocks &&
+              guardrailPassesWhenSkipped({ evaluatorType: checkType, details: result.details }),
+          }
         : {}),
     };
   }

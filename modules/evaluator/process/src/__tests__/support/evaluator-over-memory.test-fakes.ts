@@ -9,7 +9,7 @@ import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privac
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi, ModelProviderExecution } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -26,17 +26,28 @@ function unreachable(what: string): () => never {
   };
 }
 
+const AZURE_SAFETY = {
+  enabled: true,
+  customKeys: {
+    AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.cognitiveservices.azure.com",
+    AZURE_CONTENT_SAFETY_KEY: "key",
+  },
+} as unknown as ModelProviderExecution;
+
 /** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
 export function evaluatorOverMemory({
   workflows = {},
   enabledFlags = [],
   piiAccess = { kind: "available" },
+  azureSafety = false,
 }: {
   workflows?: Partial<WorkflowApi>;
   /** The feature flags on for every project, release_online_evaluations_editor among them. */
   enabledFlags?: readonly string[];
   /** Whether a project may run the PII model, or a read that fails; available unless said. */
   piiAccess?: PiiEvaluationAccess | Error;
+  /** Whether every project has its Azure Safety keys. */
+  azureSafety?: boolean;
 } = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
@@ -69,6 +80,7 @@ export function evaluatorOverMemory({
         modelProviders: createApiFixture<ModelProviderApi>({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
+          getExecutionProviders: async () => (azureSafety ? { azure_safety: AZURE_SAFETY } : {}),
         }),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",

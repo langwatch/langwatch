@@ -129,7 +129,11 @@ describe("monitor app installation", () => {
 
     try {
       expect(runtime.migrationSteps(isDeclaredMigrationStep)).toEqual(
-        ["monitor:move-to-queries", "monitor:move-retired-evaluators"].map((id) =>
+        [
+          "monitor:move-to-queries",
+          "monitor:move-retired-evaluators",
+          "monitor:move-dropped-evaluators",
+        ].map((id) =>
           expect.objectContaining({
             id,
             kind: "tenant",

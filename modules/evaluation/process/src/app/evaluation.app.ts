@@ -7,12 +7,10 @@ import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import {
-  AZURE_SAFETY_ENV_VARS,
   deriveEvaluatorId,
   EvaluationApi,
   evaluationBrowserConfig,
   evaluationConfig,
-  isAzureEvaluatorType,
   type CustomEvaluator,
   type EvaluationServerConfig,
   type DatasetEvaluationRow,
@@ -444,7 +442,6 @@ export class EvaluationModule implements EvaluationApiContract {
   } as const;
 
   readonly #service: EvaluationService;
-  readonly #azureSafety: AzureSafetyCredentialsService;
   /** Whether the PII evaluator runs for a project's organization (ADR-213). */
   readonly #privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   readonly #environment: Pick<EvaluatorEnvironmentService, "read">;
@@ -596,7 +593,6 @@ export class EvaluationModule implements EvaluationApiContract {
     this.#executionIntent = executionIntent;
     this.#eventing = eventing;
     this.#erasedTraces = EvaluationErasedTraceService.create({ traces: dependencies.traces });
-    this.#azureSafety = AzureSafetyCredentialsService.create(dependencies.modelProviders);
     this.#privacy = dependencies.privacy;
     this.#environment = members.environment;
     this.#customEvaluators = members.customEvaluators;
@@ -1338,12 +1334,6 @@ export class EvaluationModule implements EvaluationApiContract {
   }
 
   async listEvaluators(input: EvaluationProjectScope): Promise<EvaluatorCatalogue> {
-    // Azure Safety evaluators resolve their credentials solely from the
-    // project's azure_safety model provider. There is no environment fallback,
-    // so an unconfigured provider reports them as missing. Resolved once and
-    // reused for all three Azure evaluator types.
-    const azure = await this.#azureSafety.resolveForTenant({ tenantId: input.projectId });
-    const azureMissing = azure.kind === "configured" ? [] : [...AZURE_SAFETY_ENV_VARS];
     const environment = this.#environment.read();
     const piiAccess = await this.#privacy.getPiiEvaluationAccess({ projectId: input.projectId });
     const catalogue: EvaluatorCatalogue = {};
@@ -1356,9 +1346,7 @@ export class EvaluationModule implements EvaluationApiContract {
 
       catalogue[key] = {
         ...evaluator,
-        missingEnvVars: isAzureEvaluatorType(key)
-          ? azureMissing
-          : [...evaluator.envVars].filter((name) => !environment[name]),
+        missingEnvVars: [...evaluator.envVars].filter((name) => !environment[name]),
         ...(unavailable ? { unavailable } : {}),
       };
     }

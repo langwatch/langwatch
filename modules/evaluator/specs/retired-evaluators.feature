@@ -8,6 +8,11 @@ Feature: A retired evaluator is a judge with a prompt you can read
   API, an SDK, an experiment, a workflow or a guardrail runs it. "lingua/language_detection" is the
   first row: the question of the "Replies in the right language" template.
 
+  ADR-288 adds the checks a Python service, Azure Content Safety or OpenAI's moderation API answered:
+  "azure/content_safety", "azure/jailbreak", "azure/prompt_injection", "openai/moderation" and, under
+  "langevals/", "off_topic", "competitor_llm", "competitor_llm_function_call", "query_resolution",
+  "sentiment", "similarity" and "llm_answer_match".
+
   @unit
   Scenario: A retired evaluator is not in the catalogue
     When the built-in evaluators are listed
@@ -29,6 +34,41 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When the judge is read from the table
     Then its question asks whether the reply is in Dutch and reads the output only
     And set to "input matches output" its question asks whether both are in Dutch
+
+  @unit
+  Scenario: Each check of a retired service asks what its settings said
+    Given a saved check of one of the ids ADR-288 retires, with settings of its own
+    When the judge is read from the table
+    Then content safety and moderation ask about the categories that are switched on
+    And off topic offers each allowed topic and "other", and "other" fails
+    And the competitor checks name the company and its competitors
+    And similarity fails a text that breaks its rule, whichever way the rule goes
+    And answer match keeps the prompt it was saved with
+    And sentiment answers positive, negative or neutral, and neither passes nor fails
+    And a text in the settings that looks like a variable is not read as one
+
+  @unit
+  Scenario: A category check answers with one of its labels
+    Given a call that names "langevals/off_topic" with two allowed topics
+    When it is evaluated
+    Then the decision model is offered both topics and "other"
+    And an answer of "other" does not pass, and an answer of a topic does
+
+  @unit
+  Scenario: A check whose service was never set up still judges nothing
+    Given a project with no Azure Safety keys
+    When a call by one of the "azure/" ids is evaluated
+    Then the result is skipped with the message that names the Azure Safety provider
+    And no model is asked
+    And "openai/moderation" is skipped the same way on the hosted product, and on a self-hosted install with no OpenAI key
+    And where the keys are there its judge answers
+
+  @unit
+  Scenario: A guardrail whose service was never set up still lets the text through
+    Given a guardrail by one of the "azure/" ids in a project with no Azure Safety keys
+    When a text is checked
+    Then the guardrail answers passed, as it did before
+    And a guardrail of a retired id that skipped for any other reason answers not passed
 
   @unit
   Scenario: The settings no question reads are accepted

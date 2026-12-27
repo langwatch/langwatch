@@ -51,7 +51,7 @@ export class EvaluatorModelEnvService {
       headers: {},
     };
 
-    if (settings && typeof settings.model === "string" && evaluatorType !== "openai/moderation") {
+    if (settings && typeof settings.model === "string") {
       resolved = merged(
         resolved,
         await this.#modelProviders.prepareEvaluatorModelEnv({

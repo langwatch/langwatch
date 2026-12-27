@@ -4,7 +4,7 @@
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { onlineEvaluationEstimateEngineSchema } from "@langwatch/evaluation-contract";
-import { promptVariablesOf } from "@langwatch/evaluator-contract";
+import { promptVariablesOf, readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { canHoldQueryResult } from "../online-evaluation-deterministic.ts";
@@ -16,6 +16,7 @@ import {
   sourceWithRename,
 } from "../online-evaluation-judge-source.ts";
 import {
+  answersOf,
   CONVERSATION_DEFAULT_PROMPTS,
   DEFAULT_JUDGE,
   DEFAULT_PROMPTS,
@@ -234,6 +235,29 @@ describe("given a saved evaluator", () => {
       prompt: "Is {{output}} polite?",
       failOn: ["false"],
     });
+  });
+
+  it.each([
+    { evaluatorType: "langevals/off_topic", answers: ["orders", "other"], failOn: ["other"] },
+    {
+      evaluatorType: "langevals/sentiment",
+      answers: ["positive", "negative", "neutral"],
+      failOn: [],
+    },
+  ])("opens the category judge $evaluatorType means with its answers", (retired) => {
+    const read = readRetiredEvaluator({
+      evaluatorType: retired.evaluatorType,
+      settings: { allowed_topics: [{ topic: "orders", description: "Where an order is" }] },
+    });
+    if (read.kind !== "retired") throw new Error("the id is not in the table");
+    const { engine, ...config } = read.judgeOn("langwatch/instant-evals");
+    const reading = judgeOfEvaluator({ id: "evaluator_1", type: "evaluator", config, engine });
+    if (reading.kind !== "editable") throw new Error("expected an editable judge");
+
+    expect(reading.judge).toMatchObject({ engine: "decision", resultType: "category" });
+    expect(answersOf(reading.judge)).toEqual(retired.answers);
+    expect(reading.judge.failOn).toEqual(retired.failOn);
+    expect(judgeIssuesOf({ judge: reading.judge, variables: ["input"] })).toEqual([]);
   });
 
   it("keeps the settings the form does not show when written back", () => {

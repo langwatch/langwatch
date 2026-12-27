@@ -25,7 +25,7 @@ import { judgeFiles } from "./support/judge-files.fixtures.ts";
 
 const PROJECT_ID = "project-1";
 const TRACE_ID = "trace-1";
-const EVALUATOR = "openai/moderation";
+const EVALUATOR = "ragas/response_relevancy";
 
 function setup() {
   const readTracesWithSpans = vi.fn<TraceApi["readTracesWithSpans"]>(async ({ traceIds }) => [

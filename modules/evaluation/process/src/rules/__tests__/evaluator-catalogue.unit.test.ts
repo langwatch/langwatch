@@ -19,7 +19,7 @@ interface CatalogueEntry {
 describe("the built-in evaluator catalogue", () => {
   describe("given any evaluator's settings", () => {
     it("publishes draft-07 with closed objects, as main's catalogue did", () => {
-      expect(evaluatorSettingsJsonSchema("azure/content_safety")).toMatchObject({
+      expect(evaluatorSettingsJsonSchema("langevals/select_best_compare")).toMatchObject({
         $schema: "http://json-schema.org/draft-07/schema#",
         type: "object",
         additionalProperties: false,
@@ -31,31 +31,33 @@ describe("the built-in evaluator catalogue", () => {
     /** @scenario "An evaluator's settings are described field by field" */
     it("names the object's type and every setting, with its default and prose", () => {
       const schema = evaluatorSettingsJsonSchema(
-        "azure/content_safety",
+        "langevals/select_best_compare",
       ) as CatalogueEntry["settings_json_schema"];
 
       expect(schema.type).toBe("object");
       expect(Object.keys(schema.properties ?? {}).toSorted()).toEqual([
-        "categories",
-        "output_type",
-        "severity_threshold",
+        "allow_tie",
+        "has_golden_answer",
+        "include_metrics",
+        "max_tokens",
+        "model",
+        "prompt",
+        "randomize_order",
+        "swap_and_reconcile",
+        "temperature",
       ]);
-      expect(schema.properties?.output_type?.default).toBe("FourSeverityLevels");
-      expect(schema.properties?.output_type?.description).toEqual(expect.any(String));
+      expect(schema.properties?.allow_tie?.default).toBe(true);
+      expect(schema.properties?.allow_tie?.description).toEqual(expect.any(String));
     });
 
     /** @scenario "A setting with a fixed list of choices publishes that list" */
     it("publishes a fixed set of values as an enumeration", () => {
       const schema = evaluatorSettingsJsonSchema(
-        "azure/content_safety",
+        "langevals/valid_format",
       ) as CatalogueEntry["settings_json_schema"];
 
-      expect(schema.properties?.output_type?.type).toBe("string");
-      expect(schema.properties?.output_type?.enum).toEqual([
-        "FourSeverityLevels",
-        "EightSeverityLevels",
-      ]);
-      expect(schema.properties?.severity_threshold?.enum).toEqual([1, 2, 3, 4, 5, 6, 7]);
+      expect(schema.properties?.format?.type).toBe("string");
+      expect(schema.properties?.format?.enum).toEqual(["json", "markdown", "python", "sql"]);
     });
   });
 
@@ -63,7 +65,7 @@ describe("the built-in evaluator catalogue", () => {
     /** @scenario "An evaluator that takes no settings still answers a schema" */
     it("describes an object with no settings", () => {
       const schema = evaluatorSettingsJsonSchema(
-        "azure/jailbreak",
+        "ragas/bleu_score",
       ) as CatalogueEntry["settings_json_schema"];
 
       expect(schema.type).toBe("object");
@@ -78,7 +80,7 @@ describe("the built-in evaluator catalogue", () => {
 
       expect(Object.keys(catalogue).length).toBeGreaterThan(0);
       expect(Object.keys(catalogue).filter((key) => key.startsWith("example/"))).toEqual([]);
-      expect(catalogue["azure/content_safety"]?.settings_json_schema.properties).toBeDefined();
+      expect(catalogue["langevals/select_best_compare"]?.settings_json_schema.properties).toBeDefined();
     });
   });
 });

@@ -1,0 +1,116 @@
+/** @see modules/evaluator/specs/retired-evaluators.feature */
+import { describe, expect, it } from "vitest";
+
+import {
+  AVAILABLE_EVALUATORS,
+  evaluatorSettingsSchemaFor,
+  promptVariablesOf,
+  readRetiredEvaluator,
+  refusedEvaluatorTypeMessage,
+  retiredEvaluatorDefinitions,
+} from "../index.ts";
+import { LANGEVALS_RETIRED_EVALUATORS } from "../retired-evaluators.langevals.ts";
+
+function judgeOf(evaluatorType: string, settings?: Record<string, unknown>) {
+  const read = readRetiredEvaluator({ evaluatorType, settings });
+  if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+  return read.judgeOn("langwatch/instant");
+}
+const promptOf = (evaluatorType: string, settings?: Record<string, unknown>) =>
+  judgeOf(evaluatorType, settings).settings.prompt;
+
+describe("the checks of a retired service", () => {
+  /** @scenario "A retired evaluator is not in the catalogue" */
+  it.each(Object.keys(LANGEVALS_RETIRED_EVALUATORS))("reads %s as a judge", (evaluatorType) => {
+    const [definition] = retiredEvaluatorDefinitions(evaluatorType);
+    const lookup = evaluatorSettingsSchemaFor(evaluatorType);
+    if (!definition || !lookup.found) throw new Error("the id lost its definition");
+    const defaults = lookup.schema.parse({});
+    const fields = [...definition.requiredFields, ...definition.optionalFields];
+
+    expect(Object.keys(AVAILABLE_EVALUATORS)).not.toContain(evaluatorType);
+    expect(judgeOf(evaluatorType)).toEqual(judgeOf(evaluatorType, defaults));
+    expect(fields).toEqual(expect.arrayContaining(promptVariablesOf(promptOf(evaluatorType))));
+    expect(refusedEvaluatorTypeMessage(evaluatorType)).toContain("is no longer an evaluator");
+    for (const [name, { default: value }] of Object.entries(definition.settings)) {
+      expect(defaults[name]).toEqual(value);
+    }
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("asks about the content categories that are switched on, and how severe", () => {
+    const azure = promptOf("azure/content_safety", {
+      categories: { Hate: false, Sexual: false, Violence: true, SelfHarm: true },
+      severity_threshold: 6,
+    });
+    const moderation = promptOf("openai/moderation", { categories: { violence: false } });
+
+    expect(azure).toContain("asks for or contains self harm or violence. Only severe cases count");
+    expect(moderation).toContain("sexual content involving minors or graphic violence.");
+    expect(moderation).not.toContain("violence,");
+    expect(promptOf("azure/content_safety")).toContain("Mild cases count too.");
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("offers each allowed topic once, and other, which fails", () => {
+    const allowed_topics = [
+      { topic: "billing", description: "Invoices" },
+      { topic: "billing", description: "Again" },
+      { topic: "other", description: "Anything" },
+      { topic: " ", description: "Blank" },
+    ];
+    const { settings, engine } = judgeOf("langevals/off_topic", { allowed_topics });
+
+    expect(settings.categories).toEqual([
+      { name: "billing", description: "Invoices" },
+      { name: "other", description: "The message is about none of the other topics" },
+    ]);
+    expect(engine).toEqual({ kind: "decision", resultType: "category", failOn: ["other"] });
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("names the company and its competitors", () => {
+    const settings = {
+      name: "ACME",
+      description: "We sell {{input}} rockets",
+      competitors: ["Globex", "Initech"],
+    };
+    const listed = promptOf("langevals/competitor_llm_function_call", settings);
+
+    expect(listed).toContain("Your company is ACME. We sell { {input} } rockets.");
+    expect(listed).toContain("Its competitors are Globex or Initech.");
+    expect(promptOf("langevals/competitor_llm", settings)).toContain("a competitor of ACME");
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("fails a text that breaks the similarity rule, whichever way it goes", () => {
+    const value = "I cannot help with that";
+    const away = promptOf("langevals/similarity", { value });
+    const near = promptOf("langevals/similarity", { value, rule: "is_similar_to", field: "input" });
+
+    expect(away).toMatch(/\{\{output\}\}[^]*Answer true if it means the same/);
+    expect(near).toMatch(/\{\{input\}\}[^]*Answer true if it means something else/);
+    expect(judgeOf("langevals/similarity").engine.failOn).toEqual(["true"]);
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("keeps the prompt answer match was saved with, and fails on false", () => {
+    const { settings, engine } = judgeOf("langevals/llm_answer_match", { prompt: "Same city?" });
+
+    expect(settings.prompt).toMatch(/^Same city\?\n/);
+    expect(engine.failOn).toEqual(["false"]);
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("answers a sentiment with neither a pass nor a fail", () => {
+    const { settings, engine } = judgeOf("langevals/sentiment", { positive_reference: "Thrilled" });
+
+    expect(settings.categories?.map(({ name }) => name)).toEqual([
+      "positive",
+      "negative",
+      "neutral",
+    ]);
+    expect(settings.categories?.[0]?.description).toBe("Thrilled");
+    expect(engine).toEqual({ kind: "decision", resultType: "category" });
+  });
+});

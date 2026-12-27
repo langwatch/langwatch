@@ -133,7 +133,7 @@ describe("Feature: The engine an evaluator judges with", () => {
         "langevals/llm_score",
         "langevals/llm_category",
         "langevals/exact_match",
-        "openai/moderation",
+        "presidio/pii_detection",
       ]) {
         const mapped = engineOf({ type: "evaluator", config: { evaluatorType } });
         if (mapped.kind !== "derived") throw new Error(`${evaluatorType} maps onto no engine`);

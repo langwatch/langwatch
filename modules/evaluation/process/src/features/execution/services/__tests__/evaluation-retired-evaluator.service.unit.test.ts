@@ -38,6 +38,17 @@ const OWN_RESOLUTION = {
 const TEXTS = { input: "Waar is mijn bestelling?", output: "Your order ships tomorrow." };
 
 /** The probability that the reply is in the wrong language. */
+const labelled =
+  (label: string): Judge =>
+  async () => ({
+    outcome: "judged",
+    judgement: {
+      verdicts: [{ questionId: "judge", label }],
+      inputTokens: 80,
+      isTextTruncated: false,
+    },
+    priceUsd: PRICE_USD,
+  });
 const answering =
   (probability: number): Judge =>
   async () => ({
@@ -67,12 +78,15 @@ function setup({
   own = [],
   isSaas = true,
   ownColumn = false,
+  env = {},
 }: {
   /** The project's Instant Evals run on its own model. */
   ownColumn?: boolean;
   judge: Judge;
   own?: string[];
   isSaas?: boolean;
+  /** The variables the check's old service was set up with. */
+  env?: Record<string, string>;
 }) {
   const calls: InstantEvalJudgeCall[] = [];
   const service = EvaluationExecutionService.create({
@@ -81,7 +95,7 @@ function setup({
     authz: createApiFixture(),
     traces: createApiFixture(),
     spanDigest: createApiFixture(),
-    modelEnvResolver: createApiFixture(),
+    modelEnvResolver: { resolveForEvaluator: async () => ({ env, headers: {} }) },
     langevalsClient: {
       evaluate: () => {
         throw new Error("a retired evaluator never reaches the evaluator service");
@@ -116,10 +130,15 @@ function setup({
   const run = ({
     settings = {},
     data = TEXTS,
-  }: { settings?: Record<string, unknown>; data?: Record<string, unknown> } = {}) =>
+    evaluatorType = LANGUAGE_DETECTION,
+  }: {
+    settings?: Record<string, unknown>;
+    data?: Record<string, unknown>;
+    evaluatorType?: string;
+  } = {}) =>
     service.executeForData({
       projectId: "project-1",
-      evaluatorType: LANGUAGE_DETECTION,
+      evaluatorType,
       data: { type: "default", data },
       settings,
     });
@@ -257,5 +276,62 @@ describe("a run that names a retired evaluator", () => {
         expect(calls).toEqual([]);
       },
     );
+  });
+
+  describe("given a check that answers with a topic", () => {
+    const run = { evaluatorType: "langevals/off_topic", data: { input: TEXTS.input } };
+    const settings = {
+      allowed_topics: [
+        { topic: "orders", description: "Where an order is" },
+        { topic: "returns", description: "Sending something back" },
+      ],
+    };
+
+    /** @scenario "A category check answers with one of its labels" */
+    it.each([
+      { label: "orders", passed: true },
+      { label: "other", passed: false },
+    ])("answers passed $passed for $label", async ({ label, passed }) => {
+      const { run: evaluate, calls } = setup({ judge: labelled(label) });
+
+      const result = await evaluate({ ...run, settings });
+
+      expect(result).toMatchObject({ status: "processed", label, passed });
+      expect(JSON.stringify(calls[0]?.questions[0])).toMatch(/orders.*returns.*other/);
+    });
+  });
+
+  describe("given a check that needed a service of its own", () => {
+    const AZURE = { AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme", AZURE_CONTENT_SAFETY_KEY: "k" };
+    const OPENAI = { OPENAI_API_KEY: "sk-test" };
+
+    /** @scenario "A check whose service was never set up still judges nothing" */
+    it.each([
+      { evaluatorType: "azure/content_safety", says: "Azure Safety provider not configured" },
+      { evaluatorType: "azure/jailbreak", says: "Azure Safety provider not configured" },
+      { evaluatorType: "azure/prompt_injection", says: "Azure Safety provider not configured" },
+      { evaluatorType: "openai/moderation", env: OPENAI, says: "never set up here" },
+      { evaluatorType: "openai/moderation", isSaas: false, says: "never set up here" },
+    ])("skips $evaluatorType and asks no model", async ({ evaluatorType, says, ...install }) => {
+      const { run, calls } = setup({ judge: answering(0.9), ...install });
+
+      const result = await run({ evaluatorType });
+
+      expect(result).toMatchObject({ status: "skipped", details: expect.stringContaining(says) });
+      expect(calls).toEqual([]);
+    });
+
+    /** @scenario "A check whose service was never set up still judges nothing" */
+    it.each([
+      { evaluatorType: "azure/content_safety", env: AZURE },
+      { evaluatorType: "openai/moderation", env: OPENAI, isSaas: false },
+    ])("asks its judge for $evaluatorType where it was", async ({ evaluatorType, ...install }) => {
+      const { run, calls } = setup({ judge: answering(0.9), ...install });
+
+      const result = await run({ evaluatorType });
+
+      expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
+      expect(calls).toHaveLength(1);
+    });
   });
 });

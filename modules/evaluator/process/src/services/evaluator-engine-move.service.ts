@@ -39,9 +39,14 @@ type Deps = Readonly<{
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
   privacy: Pick<DataPrivacyApi, "getPiiEvaluationAccess">;
   /** The decision model a moved language check names. */
-  models: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+  models: Pick<
+    ModelProviderApi,
+    "resolveDecisionModel" | "listDecisionModelsForProject" | "getExecutionProviders"
+  >;
   /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;
+  /** Whether the install has the OpenAI key its moderation checks ran on. */
+  isOpenAiKeySet: boolean;
 }>;
 
 /** A project the organization pass did not move, as the monitor move reports it too. */

@@ -20,6 +20,9 @@ var (
 	evaluatorEntry  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": \{$`)
 	retiredEntry    = regexp.MustCompile(`^  \[([A-Z_]+)\]: \{$`)
 	retiredTypeID   = regexp.MustCompile(`^export const ([A-Z_]+) = "([a-z_]+/[a-z_0-9]+)";$`)
+	retiredRow      = regexp.MustCompile(`^const ([a-zA-Z]+): RetiredEvaluator = \{$`)
+	retiredRowBase  = regexp.MustCompile(`^  \.\.\.([a-zA-Z]+),$`)
+	retiredRowType  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": ([a-zA-Z]+),$`)
 	guardrailLine   = regexp.MustCompile(`^ {4,6}isGuardrail: (true|false),`)
 	requiredLine    = regexp.MustCompile(`^ {4,6}requiredFields: \[(.*)$`)
 	quotedFieldName = regexp.MustCompile(`"([a-z_]+)"`)
@@ -73,7 +76,7 @@ func productEvaluators(t *testing.T) map[string]*productEvaluator {
 		}
 		return match[1], true
 	})
-	if len(listed) < 30 {
+	if len(listed) < 20 {
 		t.Fatalf("read only %d evaluators from %s: its shape changed", len(listed), EvaluatorListFile)
 	}
 	return listed
@@ -103,6 +106,37 @@ func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 	return retired
 }
 
+// retiredRows reads RetiredRowsFile; a row that spreads another starts from what that one says.
+func retiredRows(t *testing.T) map[string]*productEvaluator {
+	t.Helper()
+	lines := sourceLines(t, RetiredRowsFile)
+	rows := readEvaluators(lines, func(line string) (string, bool) {
+		match := retiredRow.FindStringSubmatch(line)
+		if match == nil {
+			return "", false
+		}
+		return match[1], true
+	})
+	retired := map[string]*productEvaluator{}
+	name := ""
+	for _, line := range lines {
+		if match := retiredRow.FindStringSubmatch(line); match != nil {
+			name = match[1]
+		}
+		if match := retiredRowBase.FindStringSubmatch(line); match != nil && rows[name] != nil && rows[match[1]] != nil {
+			rows[name].guardrail = rows[name].guardrail || rows[match[1]].guardrail
+			rows[name].required = append(rows[name].required, rows[match[1]].required...)
+		}
+		if match := retiredRowType.FindStringSubmatch(line); match != nil && rows[match[2]] != nil {
+			retired[match[1]] = rows[match[2]]
+		}
+	}
+	if len(retired) < 11 {
+		t.Fatalf("read only %d retired evaluators from %s: its shape changed", len(retired), RetiredRowsFile)
+	}
+	return retired
+}
+
 // @scenario "Every evaluator type the product lists or has retired has a case"
 func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	cases, err := EvaluatorCases()
@@ -111,6 +145,7 @@ func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	}
 	listed := productEvaluators(t)
 	maps.Copy(listed, retiredEvaluators(t))
+	maps.Copy(listed, retiredRows(t))
 	for index := range cases {
 		each := &cases[index]
 		product, ok := listed[each.Type]

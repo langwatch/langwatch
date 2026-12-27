@@ -168,10 +168,10 @@ async function bootEvaluation({
 
 function evaluateStreamed(door: Awaited<ReturnType<typeof bootEvaluation>>["door"]) {
   return door.fetch(
-    new Request("http://api.test/api/evaluations/openai/moderation/evaluate", {
+    new Request("http://api.test/api/evaluations/ragas/response_relevancy/evaluate", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify({ data: { output: "hello" }, settings: {} }),
+      body: JSON.stringify({ data: { input: "hi", output: "hello" }, settings: {} }),
     }),
   );
 }

@@ -68,6 +68,7 @@ import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
 import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
+import { EvaluationRetiredSetupService } from "./evaluation-retired-setup.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -220,6 +221,7 @@ export class EvaluationExecutionService {
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly retired: EvaluationRetiredEvaluatorService;
+  private readonly retiredSetup: EvaluationRetiredSetupService;
   private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
@@ -232,6 +234,7 @@ export class EvaluationExecutionService {
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.retired = EvaluationRetiredEvaluatorService.create(deps);
+    this.retiredSetup = EvaluationRetiredSetupService.create(deps);
     const { langevalsRun } = this;
     this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
@@ -431,8 +434,14 @@ export class EvaluationExecutionService {
 
   /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
   private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    const { projectId } = params;
+    const [notSetUp] = await this.retiredSetup.findSkips({
+      projectId,
+      evaluatorType: params.evaluatorType,
+    });
+    if (notSetUp) return notSetUp;
     const [judge] = await this.retired.judgesOf({
-      projectId: params.projectId,
+      projectId,
       evaluatorType: params.evaluatorType,
       settings: params.settings,
     });

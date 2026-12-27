@@ -223,8 +223,8 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
     it("leaves every other evaluator on langevals", async () => {
       const { call, judged, evaluate } = projectWith({ flag: ON });
 
-      await call("openai/moderation", { data, settings: {} });
-      await call("langevals/sentiment", { data, settings: {} });
+      await call("ragas/response_relevancy", { data, settings: {} });
+      await call("ragas/rubrics_based_scoring", { data, settings: {} });
 
       expect(evaluate).toHaveBeenCalledTimes(2);
       expect(judged).toEqual([]);
