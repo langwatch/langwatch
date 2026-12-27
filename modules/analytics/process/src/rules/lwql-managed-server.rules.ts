@@ -66,6 +66,11 @@ export function hiddenSystemTablesOf({ renamed }: { renamed: readonly string[] }
   return [...hidden, ...renamed.filter((name) => hidden.has(name.replace(/_\d+$/, "")))];
 }
 
+/** A row policy's name on a managed server, where each reader has policies of its own. */
+export function policyNameOfReader({ reader, name }: { reader: string; name: string }): string {
+  return `${reader}_${name}`;
+}
+
 /** Whether some server accepts the setting: the declared prefix, or the managed one's name. */
 export function isAcceptedTenantSetting(name: string): boolean {
   return name.startsWith(LWQL_SELF_RUN_SETTING_PREFIX) || name === LWQL_MANAGED_TENANT_SETTING;

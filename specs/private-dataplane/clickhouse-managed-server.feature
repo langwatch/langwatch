@@ -455,6 +455,38 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it sees none
     And another user still sees the delete
 
+  @unit
+  Scenario: A row policy on a managed server carries the name of its reader
+    When LangWatchQL is provisioned on a managed server and on a self-run server
+    Then each row policy of the managed server's reader has the reader in its name
+    And the self-run server's row policies are named after their table alone
+
+  @integration
+  Scenario: Setting up a second reader leaves the first one's policies as they are
+    Given a database on a managed server with the row policies of one reader
+    When LangWatchQL is provisioned there for another organization
+    Then the first reader's policies are the same as before
+    And each reader is given the rows its own key hash names
+
+  @integration
+  Scenario: A row policy with the former name goes once the new one is there
+    Given a managed server's reader has row policies named after their table alone
+    When LangWatchQL is provisioned there again
+    Then the reader has the policies that carry its name and none of the former ones
+    And a policy with the former name that applies to another user too stays
+
+  @integration
+  Scenario: The set-up stops when the database has another reader
+    Given a database on a managed server that another organization's reader may read
+    When LangWatchQL is provisioned there
+    Then it stops before it writes anything and names that reader
+
+  @unit
+  Scenario: The upgrade says which reader to drop
+    Given the set-up on a managed server stopped because of another reader
+    When the upgrade reports it
+    Then the warning names the organization, the database and the other reader
+
   # ---------------------------------------------------------------------------
   # Operations
   # ---------------------------------------------------------------------------
