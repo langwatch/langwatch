@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { promptWithRename, variableRenameOf } from "../online-evaluation-variable-rename.ts";
+import { promptWithRename, detectVariableRename } from "../online-evaluation-variable-rename.ts";
 
 const RENAME = { from: "output", to: "answer" };
 const INPUT = { name: "input", expression: "CapturedInput" };
@@ -20,7 +20,9 @@ describe("online evaluation variable rename", () => {
 
   /** @scenario "A rename reaches only the variable's own references" */
   it("reads one name changed in place as a rename", () => {
-    expect(variableRenameOf({ before: [INPUT, OUTPUT], after: [INPUT, ANSWER] })).toEqual(RENAME);
+    expect(detectVariableRename({ before: [INPUT, OUTPUT], after: [INPUT, ANSWER] })).toEqual(
+      RENAME,
+    );
   });
 
   /** @scenario "A rename reaches only the variable's own references" */
@@ -29,12 +31,14 @@ describe("online evaluation variable rename", () => {
     { change: "removed", before: [INPUT, OUTPUT], after: [INPUT] },
     { change: "reordered", before: [INPUT, OUTPUT], after: [OUTPUT, INPUT] },
   ])("does not read an $change variable as a rename", ({ before, after }) => {
-    expect(variableRenameOf({ before, after })).toBeUndefined();
+    expect(detectVariableRename({ before, after })).toBeUndefined();
   });
 
   /** @scenario "A variable replaced by one that reads something else is not a rename" */
   it("does not read a variable that reads something else as a rename", () => {
     const model = { name: "model", expression: "Models" };
-    expect(variableRenameOf({ before: [INPUT, OUTPUT], after: [INPUT, model] })).toBeUndefined();
+    expect(
+      detectVariableRename({ before: [INPUT, OUTPUT], after: [INPUT, model] }),
+    ).toBeUndefined();
   });
 });

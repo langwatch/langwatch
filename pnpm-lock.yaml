@@ -12483,9 +12483,6 @@ importers:
       '@langwatch/prompt-client':
         specifier: workspace:*
         version: link:../../prompt/client
-      '@langwatch/redaction':
-        specifier: workspace:*
-        version: link:../../../packages/redaction
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
@@ -12593,9 +12590,18 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/redaction':
+        specifier: workspace:*
+        version: link:../../../packages/redaction
+      '@langwatch/time':
+        specifier: workspace:*
+        version: link:../../../packages/time
       '@noble/hashes':
         specifier: 'catalog:'
         version: 2.4.0
+      diff:
+        specifier: 'catalog:'
+        version: 9.0.0
       zod:
         specifier: 'catalog:'
         version: 4.6.7

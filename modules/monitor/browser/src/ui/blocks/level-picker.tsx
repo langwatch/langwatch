@@ -3,8 +3,7 @@
  * of either on a schedule.
  */
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
-
-import type { LevelChoice } from "../../model/online-evaluation-query-words.ts";
+import type { LevelChoice } from "@langwatch/monitor-contract/draft";
 
 const LEVELS = [
   { value: "trace", label: "Trace" },
