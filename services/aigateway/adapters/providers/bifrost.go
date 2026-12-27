@@ -308,13 +308,8 @@ func (r *BifrostRouter) Dispatch(ctx context.Context, req *domain.Request, cred 
 	// model dispatch, no usage on the answer. It branches before the
 	// provider mapping because the route already named the vendor.
 	if req.Type == domain.RequestTypeRealtimeSession {
-		// The mint runs on a client shared by every tenant, so it cannot be
-		// pinned to one organization's private endpoint; refuse rather than
-		// resolve a bound name (ADR-203).
-		if ep, bound := boundEndpointForCredential(cred); bound {
-			return nil, herr.NewLight(ctx, domain.ErrBadRequest, herr.M{
-				"reason": "customer endpoint " + ep.Hostname + " is bound to a private endpoint, which realtime sessions cannot use yet",
-			})
+		if err := refuseBoundRealtimeEndpoint(ctx, cred); err != nil {
+			return nil, err
 		}
 		return r.dispatchRealtimeSession(ctx, req, cred)
 	}

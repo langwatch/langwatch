@@ -12,6 +12,8 @@ import {
   type EvaluationReviews,
   type EvaluationReviewsInput,
   evaluationReviewTrpc,
+  type EvaluatorCorrections,
+  type EvaluatorCorrectionsInput,
   type RemoveReviewExampleInput,
   type ReviewBatchInput,
   type ReviewCounts,
@@ -31,6 +33,9 @@ export interface EvaluationReviewBrowserApi {
     correct(input: CorrectResultInput, by: By): Promise<CorrectedResult>;
     addExample(input: AddReviewExampleInput, by: By): Promise<ReviewExamplesHeld>;
     removeExample(input: RemoveReviewExampleInput, by: By): Promise<ReviewExamplesHeld>;
+  };
+  correctionLists(): {
+    getCorrections(input: EvaluatorCorrectionsInput, by: By): Promise<EvaluatorCorrections>;
   };
   reviewBatches(): {
     getReviews(input: EvaluationReviewsInput, by: By): Promise<EvaluationReviews>;
@@ -62,6 +67,11 @@ export const evaluationReviewTrpcTransport: TrpcRouterDeclaration<
   .procedure("removeExample")
   .withPermission("evaluations:update")
   .handle(({ app, input, actor }) => app.corrections().removeExample(input, { id: actor.id }))
+
+  // As `addExample`: what it answers is copied onto the judge, the reviewers' notes included.
+  .procedure("getCorrections")
+  .withPermission(["evaluations:update", "traces:view", "annotations:view"])
+  .handle(({ app, input, actor }) => app.correctionLists().getCorrections(input, { id: actor.id }))
 
   .procedure("getReviews")
   .withPermission("evaluations:view")

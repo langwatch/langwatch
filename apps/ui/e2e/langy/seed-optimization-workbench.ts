@@ -17,8 +17,8 @@ import { api, ensurePromptId } from "./workbench-rest";
 
 const RUN_STAMP = String(Math.floor(Date.now() / 60_000));
 
-const DATASET_ID = "dataset-seed";
-const BASELINE_TARGET_ID = "target-baseline";
+export const DATASET_ID = "dataset-seed";
+export const BASELINE_TARGET_ID = "target-baseline";
 
 export interface SeededWorkbench {
   experimentSlug: string;
@@ -112,7 +112,7 @@ const baselineInputs = ({ readsPolicy }: { readsPolicy: boolean }) => [
 ];
 
 /** The prompt column the loop treats as the control. */
-function buildBaselineTarget({
+export function buildBaselineTarget({
   promptId,
   readsPolicy = false,
 }: {
@@ -157,7 +157,7 @@ function buildAnswerMatchEvaluator() {
 }
 
 /** Grades a label, which is right or wrong with nothing in between. */
-function buildExactMatchEvaluator() {
+export function buildExactMatchEvaluator() {
   return {
     id: "evaluator-exact-match",
     evaluatorType: "langevals/exact_match",
