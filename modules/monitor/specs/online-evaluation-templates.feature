@@ -87,6 +87,14 @@ Feature: Start an online evaluation from templates
     And picking a use case shows its templates with their engine, level and result
 
   @integration
+  Scenario: The rail shows no count before it is read
+    Given the templates are still loading
+    When a member opens New online evaluation
+    Then each entry shows a placeholder where its count goes, never 0
+    And once they are read each entry shows how many it lists
+    And when they cannot be read no entry of templates shows a count
+
+  @integration
   Scenario: Searching finds templates from every use case
     When a member types "tool" in the template search
     Then the templates whose name or question mention it are listed from every use case

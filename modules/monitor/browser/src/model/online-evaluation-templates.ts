@@ -47,9 +47,23 @@ export type GallerySection = TemplateSection | "evaluators";
 export type GallerySectionEntry = Readonly<{
   section: GallerySection;
   label: string;
-  /** How many it lists; undefined until they are read. */
-  count: number | undefined;
+  /** How many it lists; "unread" where the read failed. */
+  count: number | "loading" | "unread";
 }>;
+
+/** What a section counts, as its query answers: a failed refresh keeps the last answer. */
+type Counted<Item> = Readonly<{ items: readonly Item[] | undefined; isError: boolean }>;
+
+function countOf<Item>({
+  items,
+  isError,
+  isCounted = () => true,
+}: Counted<Item> & {
+  isCounted?: (item: Item) => boolean;
+}): GallerySectionEntry["count"] {
+  if (items) return items.filter(isCounted).length;
+  return isError ? "unread" : "loading";
+}
 
 /** Whether a template is listed under the section. */
 export function isInSection({
@@ -64,26 +78,26 @@ export function isInSection({
   return template.useCases.includes(section);
 }
 
-/** The rail's entries: All templates, each use case with a template, Security, Your evaluators. */
+/** The rail's entries: All templates, each use case but an empty one, Security, Your evaluators. */
 export function gallerySectionsOf({
   templates,
-  evaluatorCount,
+  evaluators,
 }: {
-  templates: readonly EvaluatorTemplate[];
-  evaluatorCount: number | undefined;
+  templates: Counted<EvaluatorTemplate>;
+  evaluators: Counted<unknown>;
 }): readonly GallerySectionEntry[] {
   const count = (section: TemplateSection) =>
-    templates.filter((template) => isInSection({ template, section })).length;
+    countOf({ ...templates, isCounted: (template) => isInSection({ template, section }) });
   const useCases = EVALUATOR_TEMPLATE_USE_CASES.map((useCase) => ({
     section: useCase,
     label: USE_CASE_LABELS[useCase],
     count: count(useCase),
-  })).filter((entry) => entry.count > 0);
+  })).filter((entry) => entry.count !== 0);
   return [
-    { section: "all", label: "All templates", count: templates.length },
+    { section: "all", label: "All templates", count: count("all") },
     ...useCases,
     { section: "security", label: "Security", count: count("security") },
-    { section: "evaluators", label: "Your evaluators", count: evaluatorCount },
+    { section: "evaluators", label: "Your evaluators", count: countOf(evaluators) },
   ];
 }
 
