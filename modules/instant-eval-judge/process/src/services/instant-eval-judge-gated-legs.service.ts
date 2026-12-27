@@ -174,7 +174,12 @@ export class InstantEvalJudgeGatedLegsService {
     if (left.length > 0) await Promise.allSettled([heldBy]);
     if (left.length === 0 || !this.input.isRetryLeft()) return { own };
     this.input.flag(failedFlag);
-    const asked = await this.input.ask({ backend: other, questions: left, skip: [backend] });
+    const asked = await this.input.ask({
+      backend: other,
+      questions: left,
+      skip: [backend],
+      isRestPassedOn: true,
+    });
     return { own, other: asked };
   }
 }
