@@ -35,6 +35,8 @@ export type InstantEvalJudgeQuestionsAsk = InstantEvalJudgeAsk &
     compared?: InstantEvalJudgeCompared;
     /** A later step's: the backends that already answered a question, not asked it again. */
     answeredBy?: InstantEvalJudgeAnsweredBy;
+    /** A later step's: the full trace, which a decision model judges in place of the view. */
+    text?: string;
   }>;
 
 type InstantEvalJudgeStepLegsInput = Readonly<{
@@ -131,6 +133,7 @@ export class InstantEvalJudgeStepLegsService {
     const leg = await this.input.ask({
       backend,
       questions: unsure,
+      text: this.input.plan.fullText,
       skip: [...new Set([...others, ...answeredAll])],
       isFirstTry: this.input.tries.state === 0,
       ...(held ? { held, answeredBy } : {}),

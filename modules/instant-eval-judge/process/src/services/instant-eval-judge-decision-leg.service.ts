@@ -57,7 +57,7 @@ export class InstantEvalJudgeDecisionLegService {
     return new InstantEvalJudgeDecisionLegService(input);
   }
 
-  /** One backend's answer; `text` in place of the plan's view is the gate's framing of the case. */
+  /** One backend's answer; `text`, a gate's framing or the full trace, replaces the plan's view. */
   async ask({
     backend,
     kind,

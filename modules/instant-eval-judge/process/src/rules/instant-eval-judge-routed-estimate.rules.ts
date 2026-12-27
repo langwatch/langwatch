@@ -148,11 +148,11 @@ function sendsOfPlan({
     : [
         ...askedBackendsOf({
           backend: primary,
-          skip: pairWith ?? (gate && escalateTo),
+          skip: [pairWith ?? (gate && escalateTo)],
           plan,
           table,
         }),
-        ...askedBackendsOf({ backend: pairWith, skip: primary, plan, table }),
+        ...askedBackendsOf({ backend: pairWith, skip: [primary], plan, table }),
       ];
   if (legs.length > 0) {
     return [...gateSends, ...legs.flatMap((backend) => sendsOf({ ...ask, backend, comparedIds }))];
@@ -162,6 +162,7 @@ function sendsOfPlan({
   const next = steps.slice(1).flatMap((step) =>
     askedBackendsOf({ backend: step.backend, plan, table }).map((backend) => ({
       backend,
+      isLaterStep: true,
       comparedIds: step === steps.at(-1) ? new Set<string>() : comparedIds,
     })),
   );
@@ -187,35 +188,41 @@ function laterSendsOf({
 }): Send[] {
   const { steps } = plan;
   if (!steps) return [];
-  const asked = steps.flatMap((step, at) =>
-    askedBackendsOf({ backend: step.backend, plan, table }).map((backend) => ({
-      backend,
-      share: step.expectedShare ?? 1,
-      isLast: at === steps.length - 1,
-    })),
-  );
+  const asked: { backend: string; share: number; isLast: boolean }[] = [];
+  for (const [at, step] of steps.entries()) {
+    // A fallback two steps share answered for the earlier one, so the later one does not ask it.
+    const skip = asked.map(({ backend }) => backend);
+    for (const backend of askedBackendsOf({ backend: step.backend, skip, plan, table })) {
+      asked.push({
+        backend,
+        share: step.expectedShare ?? 1,
+        isLast: at === steps.length - 1,
+      });
+    }
+  }
   return asked.slice(1).flatMap(({ backend, share, isLast }) => {
     const comparedIds = new Set(isLast ? [] : questions.map(({ id }) => id));
-    const sends = sendsOf({ backend, plan, table, pricing, questions, comparedIds });
+    const ask = { backend, plan, table, pricing, questions, comparedIds };
+    const sends = sendsOf({ ...ask, isLaterStep: true });
     return sends.map((send) => ({ ...send, share }));
   });
 }
 
-/** The backend a leg asks, or none: its own if switched on, else its first fallback but `skip`. */
+/** The backend a leg asks, or none: its own if switched on, else its first fallback not skipped. */
 function askedBackendsOf({
   backend,
-  skip,
+  skip = [],
   plan,
   table,
 }: {
   backend: string | undefined;
-  skip?: string | undefined;
+  skip?: readonly (string | undefined)[];
   plan: Plan;
   table: InstantEvalJudgeRouteTable;
 }): string[] {
   if (backend === undefined) return [];
   return [backend, ...(plan.fallbacks[backend] ?? [])]
-    .filter((name) => name !== skip && table.backends[name]?.enabled === true)
+    .filter((name) => !skip.includes(name) && table.backends[name]?.enabled === true)
     .slice(0, 1);
 }
 
@@ -252,6 +259,7 @@ function sendsOf({
   pricing,
   questions,
   comparedIds,
+  isLaterStep = false,
 }: {
   backend: string;
   plan: Plan;
@@ -259,10 +267,14 @@ function sendsOf({
   pricing: InstantEvalJudgeRoutePricing;
   questions: readonly InstantEvalQuestion[];
   comparedIds: ReadonlySet<string>;
+  /** A later step judges the full trace, whatever view the plan chose. */
+  isLaterStep?: boolean;
 }): Send[] {
   const kind = table.backends[backend]?.kind;
   if (!isInstantEvalJudgeLlmKind(kind)) {
-    const { text } = instantEvalJudgeDecisionTextOf({ plan, table, kind });
+    const text = isLaterStep
+      ? plan.fullText
+      : instantEvalJudgeDecisionTextOf({ plan, table, kind }).text;
     const inputTokens = estimateInstantEvalRequestTokens({ text, questions });
     return [{ backend, inputTokens, outputTokens: 0 }];
   }

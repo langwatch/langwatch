@@ -147,8 +147,8 @@ function isViewAllowed({
 }
 
 /**
- * What a decision backend is sent: the planned view when the table allows its kind on it, else the
- * full trace. The plan checks only the primary and pair, so a fallback or a later step is checked
+ * What a first step's decision backend is sent: the planned view when the table allows its kind on
+ * it, else the full trace. The plan checks only the primary and pair, so a fallback is checked
  * here.
  */
 export function instantEvalJudgeDecisionTextOf({

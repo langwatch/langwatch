@@ -82,8 +82,9 @@ export class InstantEvalJudgeBackendSendService {
   }
 
   /**
-   * `text` in place of the plan's view is the gate's framing of the case. `limitMs`, a guardrail's,
-   * bounds the send and its wait on the limiter. An LLM says how sure it is for `comparedIds`.
+   * `text` in place of the plan's view is the gate's framing of the case, or a later step's full
+   * trace. `limitMs`, a guardrail's, bounds the send and its wait on the limiter. An LLM says how
+   * sure it is for `comparedIds`.
    */
   async send({
     backend,

@@ -284,6 +284,28 @@ describe("a route of three steps", () => {
     });
   });
 
+  describe("when the first step judges a partial view", () => {
+    /** @scenario "The text view is judged only by a decision model allowed to read it" */
+    it("sends the later decision step the full trace, though its kind may read the view", async () => {
+      const inputViews: InstantEvalJudgeRouteTable["inputViews"] = {
+        default: "text",
+        byCategory: {},
+        allowedKinds: { text: ["systemone", "decisions"], tools: [] },
+      };
+      const { classify, hostedDecisions } = harness({
+        second: says(0.9),
+        table: { ...stepsTable(), inputViews },
+      });
+
+      await classify({ ...DIRECT, views: { text: "late" } });
+
+      expect(hostedDecisions.requests.map(({ text }) => text)).toEqual([
+        "late",
+        "user: late again",
+      ]);
+    });
+  });
+
   describe("when a backend retries a refusal", () => {
     const refusedOnce = <T>(refusal: T, answer: T) => {
       let sends = 0;

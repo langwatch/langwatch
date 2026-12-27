@@ -284,6 +284,7 @@ export class InstantEvalJudgeRouteRunService {
     questions,
     compared,
     answeredBy,
+    text,
     ...ask
   }: InstantEvalJudgeQuestionsAsk): Promise<Leg> {
     const { backend } = ask;
@@ -298,6 +299,7 @@ export class InstantEvalJudgeRouteRunService {
       const leg = await this.askOne({
         backend: candidate,
         questions: asked,
+        ...(text === undefined ? {} : { text }),
         limitMs,
         comparedIds,
       });
@@ -329,7 +331,7 @@ export class InstantEvalJudgeRouteRunService {
   private async askOne(input: {
     backend: string;
     questions: readonly InstantEvalQuestion[];
-    /** A decision model's own text in place of the plan's view: the gate's framing of the case. */
+    /** A decision model's own text in place of the plan's view: a gate's, or the full trace. */
     text?: string;
     /** Shorter than the backend's own timeout, on a guardrail. */
     limitMs?: number | undefined;
