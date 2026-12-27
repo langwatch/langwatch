@@ -60,7 +60,7 @@ describe.skipIf(!redisUrl)("given a project with waiting traces and waiting eval
       });
       expect(parked.total).toBe(1);
       expect(parked.tenants).toEqual([
-        expect.objectContaining({ tenantId: project, groupCount: 6 }),
+        expect.objectContaining({ tenantId: project, groupCount: 6, oldestParkedMs: 1_010 }),
       ]);
 
       const pages = await Promise.all(

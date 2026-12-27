@@ -26,7 +26,10 @@ describe("given a queue built from an eventing definition that names limited gro
     /** @scenario "The groups a pipeline limits are limited on the queue" */
     it("runs 4 of 10 at once, and a group that is not limited beside them", async () => {
       const name = `test/eqlimited/${crypto.randomUUID().slice(0, 8)}`;
-      const release = Promise.withResolvers<void>();
+      let release = () => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
       const started: string[] = [];
       const queue = createEventingGroupQueueFactory({
         dependencies: { redis, policy: { tenantConcurrencyCap: 5 } },
@@ -36,11 +39,11 @@ describe("given a queue built from an eventing definition that names limited gro
         limitedGroups: () => [{ prefix: "command/evaluation:", goesFirst: false }],
         process: async ({ group }) => {
           started.push(String(group));
-          await release.promise;
+          await released;
         },
       });
       onTestFinished(async () => {
-        release.resolve();
+        release();
         await queue.close();
         const keys = await redis.keys(`{${name}}*`);
         if (keys.length > 0) await redis.del(...keys);

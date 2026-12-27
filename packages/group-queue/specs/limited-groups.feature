@@ -192,6 +192,7 @@ Feature: Slow jobs hold only part of a tenant's slots
       Given a project with waiting traces and waiting evaluations
       When an operator opens the parked projects, the project's groups and its counts
       Then the project is listed once with both kinds
+      And its longest wait is that of the oldest job, not of the follow-up job that goes first
       And its groups are paged in the order they leave, oldest first within each kind
       And a follow-up job shows the time it was due
 
@@ -211,6 +212,19 @@ Feature: Slow jobs hold only part of a tenant's slots
       When the queue asks which groups are limited
       Then the groups that record an evaluation's outcome are limited, and go first
       And the groups that record spans are not
+
+    @unit
+    Scenario Outline: The jobs an evaluation's result starts in another pipeline are limited
+      Given the <pipeline> pipeline is registered
+      When its lanes for an evaluation's result are read
+      Then they are limited, and go first
+
+      Examples:
+        | pipeline   |
+        | automation |
+        | topic      |
+        | digest     |
+        | nurturing  |
 
     @integration
     Scenario: The groups a pipeline limits are limited on the queue

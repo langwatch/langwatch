@@ -1044,6 +1044,8 @@ export class QueueRedisRepository extends QueueRepository {
     for (const entry of entries) {
       pipeline.zcard(`${prefix}parked:${entry}`);
       pipeline.zrange(`${prefix}parked:${entry}`, 0, 0);
+      // Jobs that go first stand at the head with a score below zero, and may have waited less.
+      pipeline.zrangebyscore(`${prefix}parked:${entry}`, 0, "+inf", "LIMIT", 0, 1);
     }
     const results = await pipeline.exec();
 
@@ -1051,11 +1053,13 @@ export class QueueRedisRepository extends QueueRepository {
     const headGroups: { tenantId: string; groupId: string }[] = [];
     for (let i = 0; i < entries.length; i++) {
       const tenantId = tenantOfParkedEntry(entries[i]!);
-      const depth = Number(results?.[i * 2]?.[1] ?? 0) || 0;
+      const depth = Number(results?.[i * 3]?.[1] ?? 0) || 0;
       if (depth === 0) continue;
       depths.set(tenantId, (depths.get(tenantId) ?? 0) + depth);
-      const head = (results?.[i * 2 + 1]?.[1] as string[]) ?? [];
-      if (head[0]) headGroups.push({ tenantId, groupId: head[0] });
+      const heads = [results?.[i * 3 + 1]?.[1], results?.[i * 3 + 2]?.[1]] as (string[] | null)[];
+      for (const groupId of new Set(heads.flatMap((head) => head ?? []))) {
+        headGroups.push({ tenantId, groupId });
+      }
     }
 
     const ageMs = await this.oldestJobPerTenant({ prefix, headGroups });
@@ -1068,7 +1072,7 @@ export class QueueRedisRepository extends QueueRepository {
     }));
   }
 
-  /** Age from each tenant's head parked group's oldest job. Closest answer to
+  /** Age from each tenant's head parked groups' oldest job. Closest answer to
    * "how long has this tenant been waiting" without walking every parked group. */
   private async oldestJobPerTenant({
     prefix,

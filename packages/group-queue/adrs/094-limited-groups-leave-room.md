@@ -92,6 +92,9 @@ The key names are chosen for the previous release, which knows neither set.
 - Limited by group, not by event: the folds of a trace run the outcome event of an evaluation in the
   same groups as its spans, so that part still uses the slots of trace intake. The usage meter
   counts spans and evaluations in the same groups and is not limited either.
+- When the project's default topic evaluation finds a topic, it sends an `assignTopic` command to
+  the trace. Topic clustering sends the same command, so it is not limited: a share would hold
+  clustering back as well.
 - The free 20% needs a free worker slot. Enough projects with a backlog can fill a worker together;
   more replicas or the fair-dispatch budget solve that, not this share.
 - An evaluation that is reported by an SDK leaves the same jobs and is held to the same share.
