@@ -1084,6 +1084,29 @@ describe("EvaluationExecutionService for an organization LangWatch switched its 
     });
   });
 
+  describe("given a judge whose prompt holds a condition", () => {
+    /** @scenario "A decision model is asked the settled question" */
+    it("asks the side the run takes, without a tag", async () => {
+      const prompt = "Is it {% if tone %}{{tone}}{% else %}polite{% endif %}?";
+      const { service, calls } = buildService();
+      const judged = (data: Record<string, unknown>) =>
+        service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType: "langevals/llm_boolean",
+          data: { type: "default", data: { output: "hi", ...data } },
+          settings: { ...BOOLEAN_SETTINGS, prompt },
+        });
+
+      await judged({});
+      await judged({ tone: "cheerful" });
+
+      expect(calls.map(({ questions }) => questions[0]?.instructions)).toEqual([
+        "Is it polite?",
+        "Is it the tone below?",
+      ]);
+    });
+  });
+
   describe("given a judge on Instant Evals in a project whose column is its own decision model", () => {
     it("runs on the own model and never reads the hosted switch", async () => {
       const { service, calls, isHostedOff } = buildService({

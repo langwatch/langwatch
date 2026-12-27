@@ -46,6 +46,7 @@ import {
   instantEvalRecalledResultOf,
   instantEvalSkipResultOf,
 } from "../../../rules/instant-eval-judge-result.rules.ts";
+import { settledJudgePromptOf } from "../../../rules/judge-prompt-conditions.rules.ts";
 import {
   EvaluationJudgeRouteService,
   type EvaluationJudgeRouting,
@@ -140,7 +141,7 @@ export class EvaluationJudgingService {
   }
 
   async answer({
-    judge,
+    judge: saved,
     data,
     settings,
     droppedCategories,
@@ -168,6 +169,12 @@ export class EvaluationJudgingService {
     /** The files of the trace's input and output, which its captured text leaves out. */
     traceMedia?: JudgeTraceMedia | undefined;
   }): Promise<SingleEvaluationResult> {
+    const prompt = settledJudgePromptOf({
+      prompt: saved.settings.prompt,
+      data: data.data,
+      traceMedia: call.traceMedia,
+    });
+    const judge = { ...saved, settings: { ...saved.settings, prompt } } as InstantEvalJudge;
     // One lookup per call, made only when a flag read needs it, never cached across calls.
     let organization: Promise<string | undefined> | undefined;
     const organizationOf = () =>

@@ -49,6 +49,7 @@ import {
   llmJudgeSettingsOf,
   llmJudgeTemplateOf,
   type LlmJudgeVerdict,
+  settledJudgeRunOf,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   judgeStableContextOf,
@@ -356,11 +357,15 @@ export class EvaluationLlmJudgeService {
     ...call
   }: LlmJudgeCall): Promise<CausedEvaluationResult> {
     const { projectId, data, promptCache, signal } = call;
-    const judgeSettings = llmJudgeSettingsOf({ resultType: engine.resultType, settings });
+    const run = settledJudgeRunOf({
+      settings: llmJudgeSettingsOf({ resultType: engine.resultType, settings }),
+      data,
+      traceMedia,
+    });
     const media = await this.readMedia({
       projectId,
-      settings: judgeSettings,
-      data,
+      settings: run.settings,
+      data: run.data,
       stableVariables: promptCache?.stableVariables,
       traceMedia,
       signal,
@@ -368,8 +373,7 @@ export class EvaluationLlmJudgeService {
     const unread = judgeMediaSkipOf({ found: media.scan.found, outcomes: media.outcomes });
     if (unread.kind === "skip") return skippedResultOf(unread);
 
-    const ask = (view: JudgeMediaView) =>
-      this.ask({ ...call, queued, engine, settings: judgeSettings, view });
+    const ask = (view: JudgeMediaView) => this.ask({ ...call, ...run, queued, engine, view });
     const first = await ask(judgeMediaViewOf(media));
     const deaf = first.kind === "refused" ? deafJudgeModelOf({ ...media, ...first }) : HEARS;
     const asked =
@@ -379,7 +383,7 @@ export class EvaluationLlmJudgeService {
     if (asked.kind === "skip") return skippedResultOf(asked);
     if (asked.kind === "refused") {
       const { error } = asked;
-      return this.failures.resultOf({ error, queued, projectId, model: judgeSettings.model });
+      return this.failures.resultOf({ error, queued, projectId, model: run.settings.model });
     }
     const { answered, note, judgedOn } = asked;
     const augmented = this.deps.evaluators.augmentResult({
@@ -392,6 +396,7 @@ export class EvaluationLlmJudgeService {
         verdict: answered.object,
         costUsd: answered.costUsd,
         note,
+        list: { scoreFromList: run.settings.scoreFromList, data },
       }),
     });
     return withJudgedOn({
@@ -414,10 +419,18 @@ export class EvaluationLlmJudgeService {
     signal,
   }: LlmJudgeAsk): Promise<LlmJudgeAsked> {
     const budget = llmJudgeTokenBudgetOf({ ...settings, mediaTokens: view.tokens });
-    const examples = llmJudgeExampleTurnsOf({ engine, budget });
+    const { skipOverMaxTokens, scoreFromList, maxTokens } = settings;
+    // An example's answer is a score, and a judge that lists its verdicts never gives one.
+    const examples = scoreFromList
+      ? { messages: [], tokens: 0 }
+      : llmJudgeExampleTurnsOf({ engine, budget });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
-      settings: { ...settings, maxTokens: budget - examples.tokens },
+      settings: {
+        ...settings,
+        // A limit that skips is on the content alone, so examples take nothing of it.
+        maxTokens: skipOverMaxTokens ? maxTokens : budget - examples.tokens,
+      },
       data: { ...data, ...view.values },
       stableVariables: promptCache?.stableVariables,
       contextOnly: promptCache?.contextOnly,

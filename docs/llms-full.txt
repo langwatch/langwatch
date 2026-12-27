@@ -43462,7 +43462,7 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
 
 ### Variables
 
-Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
+Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. A name the prompt only reads inside its own `{% if name %}...{% endif %}` can be left out. Over REST, the variables can be the keys of the body:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
@@ -44181,7 +44181,9 @@ An online evaluation has a query that chooses what to judge, a level that says w
 
 <Steps>
 <Step title="Create the evaluator">
-The judge's prompt reads the names your query selects as `{{name}}`.
+The judge's prompt reads the names your query selects as `{{name}}`. To send a section only when a
+name has a value, wrap it in `{% if name %}...{% endif %}`, with `{% else %}` for when it has none.
+Other tags, such as loops and comparisons, are sent as plain text.
 
 ```bash
 langwatch evaluator create "Request solved" \

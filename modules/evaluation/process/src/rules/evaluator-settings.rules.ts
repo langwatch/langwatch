@@ -1,4 +1,8 @@
-import { PII_DETECTION_EVALUATOR, piiEntitySwitchesOf } from "@langwatch/evaluator-contract";
+import {
+  PII_DETECTION_EVALUATOR,
+  pickJudgeOptions,
+  piiEntitySwitchesOf,
+} from "@langwatch/evaluator-contract";
 import type { z } from "zod";
 
 /** The generation parameters an evaluator's judge model may carry: main's whitelist. */
@@ -25,8 +29,8 @@ export function pickGenerationParams(
 }
 
 /**
- * Settings parsed by the evaluator's own schema, with the generation parameters the parse
- * would drop put back. Throws the schema's error when the settings are invalid.
+ * Settings parsed by the evaluator's own schema, with the generation parameters and the judge
+ * options the parse would drop put back. Throws the schema's error when the settings are invalid.
  */
 export function parseDispatchSettings({
   schema,
@@ -36,7 +40,11 @@ export function parseDispatchSettings({
   settings: Record<string, unknown>;
 }): Record<string, unknown> | undefined {
   if (!schema) return undefined;
-  return { ...pickGenerationParams(settings), ...schema.parse(settings) };
+  return {
+    ...pickGenerationParams(settings),
+    ...pickJudgeOptions(settings),
+    ...schema.parse(settings),
+  };
 }
 
 /**

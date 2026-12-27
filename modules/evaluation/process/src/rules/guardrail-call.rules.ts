@@ -19,11 +19,13 @@ import {
   judgeTextOf,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
+  settledPromptOf,
   type SingleEvaluationResult,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 
 import { instantEvalJudgeOf } from "./instant-eval-judge-dispatch.rules.ts";
+import { hasPromptValue } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The longest a guardrail call waits before it answers, whatever its evaluator is doing. */
@@ -182,7 +184,11 @@ export function findMissingGuardrailVariables({
     sent[name] !== null &&
     (name !== GUARDRAIL_CONVERSATION_VARIABLE || mayStartEmpty || !isBlank(sent[name]));
   const isJudge = LLM_JUDGES.has(checkType);
-  const named = isJudge ? promptVariablesOf(judgeTextOf(settings)) : [];
+  // A thread's first message is told that nothing came before it, so its conversation has a value.
+  const hasValue = (name: string): boolean =>
+    name === GUARDRAIL_CONVERSATION_VARIABLE ? has(name) : hasPromptValue({ name, data: sent });
+  const read = settledPromptOf({ prompt: judgeTextOf(settings), hasValue });
+  const named = isJudge ? promptVariablesOf(read) : [];
   const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
   if (missing.length > 0) return missing;
   if (!isJudge) {

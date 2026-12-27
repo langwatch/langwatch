@@ -11,7 +11,7 @@ import {
 import type { JudgeMessage } from "@langwatch/model-provider-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 
-import type { LlmJudgeVerdict } from "./evaluation-llm-judge.rules.ts";
+import type { LlmJudgeSingleVerdict } from "./evaluation-llm-judge.rules.ts";
 
 /** The share of what a judge can read that its examples may take. */
 const EXAMPLES_SHARE = 0.25;
@@ -40,7 +40,7 @@ function answersOf({
 }: {
   engine: EvaluatorJudgeEngine;
   example: JudgeExample;
-}): LlmJudgeVerdict[] {
+}): LlmJudgeSingleVerdict[] {
   const reasoning = note || NO_NOTE;
   if (expected.passed !== undefined && engine.resultType === "pass_fail") {
     const failsOnTrue = engine.failOn?.includes("true") ?? false;
@@ -55,7 +55,7 @@ function answersOf({
   return [];
 }
 
-type Taught = { text: string; answer: LlmJudgeVerdict };
+type Taught = { text: string; answer: LlmJudgeSingleVerdict };
 
 /** The examples the judge can answer, oldest first, each as its text and its answer. */
 function taughtOf(engine: EvaluatorJudgeEngine): Taught[] {
@@ -118,7 +118,7 @@ function saidOf({
   answer,
   askedScoreOf,
 }: {
-  answer: LlmJudgeVerdict;
+  answer: LlmJudgeSingleVerdict;
   askedScoreOf: (score: number) => number;
 }): string {
   if ("result" in answer) return String(answer.result);
