@@ -29,6 +29,7 @@ import {
 } from "../../model/online-evaluation-evaluator-picker.ts";
 import { labelAfterJudge } from "../../model/online-evaluation-evaluator-target.ts";
 import { type GivenToJudge, givenToJudgeOf } from "../../model/online-evaluation-given.ts";
+import type { DraftStep } from "./langy-marks.ts";
 import { type OpenEditor, type ReadEditor, stateOf, writeWindowOf } from "./open-editor.ts";
 import { wordsBeforeOf } from "./use-langy-edit.ts";
 
@@ -202,6 +203,7 @@ function writeAtOnce({
   const { judge } = stateOf(editor).draft;
   // A page that closed meanwhile holds no draft to write.
   let outcome: UpdateOutcome = { kind: "draft_changed", changed: sentFieldsOf(update) };
+  const steps: DraftStep[] = [];
   held.edit((draft) => {
     const changed = changedSinceOf({ draft, revision, update });
     if (changed.length > 0) {
@@ -228,8 +230,10 @@ function writeAtOnce({
     const to = () => withItsLabel({ editor, update, before: draft, after: written.draft });
     const next = editAsLangy({ draft, words: wordsBeforeOf(what), to });
     outcome = { kind: "written", revision: next.revision };
+    steps.push({ before: draft, after: next });
     return next;
   });
+  steps.forEach(form.followExamples);
   return outcome;
 }
 

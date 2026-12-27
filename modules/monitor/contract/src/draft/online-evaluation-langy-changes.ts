@@ -169,7 +169,10 @@ function withJudgeBefore({
     .flatMap((field) => open[field]?.from ?? [])
     .toSorted((one, other) => latestOf(one) - latestOf(other));
   if (first?.form && isJudgeUntouchedSince({ from: first, draft, open })) {
-    const { judge, fittedTo, filledModel } = first.form;
+    const { judge: source, fittedTo, filledModel } = first.form;
+    // Langy writes no examples: the page's own corrections of them since then stay.
+    const { examples } = draft.form.judge.judge;
+    const judge = { ...source, judge: { ...source.judge, examples } };
     const form = { ...draft.form, judge, fittedTo, filledModel };
     return marked({ before: draft, after: { ...draft, form }, fields });
   }

@@ -320,3 +320,17 @@ export function acceptEvaluator({
   const judge = { ...source, judge: { ...source.judge, saved } };
   return { ...draft, form: { ...draft.form, judge } };
 }
+
+/** The page's own correction: the examples the judge holds once a save dropped some. */
+export function replaceExamples({
+  draft,
+  examples,
+}: {
+  draft: EditorDraft;
+  examples: JudgeDraft["examples"];
+}): EditorDraft {
+  const { judge: source } = draft.form;
+  if (isSame(source.judge.examples, examples)) return draft;
+  const judge = { ...source, judge: { ...source.judge, examples } };
+  return { ...draft, form: { ...draft.form, judge } };
+}

@@ -38,7 +38,8 @@ const undoJudge = (draft: EditorDraft): EditorDraft => {
     },
   };
   const selection = { level: "trace", variables: ["input"] } as const;
-  langyMarksOf({ held, selection, origin: undefined }).judge.undo();
+  const followExamples = () => undefined;
+  langyMarksOf({ held, selection, origin: undefined, followExamples }).judge.undo();
   return seen.draft;
 };
 

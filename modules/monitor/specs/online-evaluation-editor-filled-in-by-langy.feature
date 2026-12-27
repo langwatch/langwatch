@@ -157,6 +157,21 @@ Feature: Langy fills in the online evaluation editor
     Then the boxes of the range show 0 and 10
     And after Undo they show 1 and 5
 
+  @unit
+  Scenario: Undo leaves the examples of the judge as they are now
+    Given Langy wrote the prompt of a judge with examples
+    And a save then dropped one of them
+    When the member undoes how to judge
+    Then the prompt is as it was before Langy
+    And the dropped example stays out
+
+  @integration
+  Scenario: The examples follow the version Langy picks
+    Given the version under a deploy label holds an example the latest one lacks
+    When Langy picks that label
+    Then How to judge lists the example
+    And after Undo it lists none
+
   @integration
   Scenario: Edit with Langy and Langy in the panel share one Undo
     Given Edit with Langy changed the query

@@ -82,6 +82,17 @@ async function open() {
   return view;
 }
 
+/** A saved evaluation with an LLM judge, opened to edit. */
+async function openSaved() {
+  store.saved = saved({ ...JUDGE, mappings: null }, { query: QUERY });
+  const params = { monitorId: "monitor_1" };
+  renderWithMonitorHost(
+    <EditOnlineEvaluationScreen />,
+    new FakeMonitorHost({ params, grants: GRANTS, editorEnabled: true }),
+  );
+  await pause();
+}
+
 /** The answer of an action, which waits for renders: `waitFor` lets them happen meanwhile. */
 async function answerOf(running: unknown): Promise<unknown> {
   const answers: unknown[] = [];
@@ -286,16 +297,7 @@ describe("given the member pressed Save", () => {
 
   /** @scenario "Langy writes nothing behind a save" */
   it("refuses an update until the dialog for the new version is closed", async () => {
-    store.saved = saved({ ...JUDGE, mappings: null }, { query: QUERY });
-    renderWithMonitorHost(
-      <EditOnlineEvaluationScreen />,
-      new FakeMonitorHost({
-        params: { monitorId: "monitor_1" },
-        grants: GRANTS,
-        editorEnabled: true,
-      }),
-    );
-    await pause();
+    await openSaved();
     const { judge } = (await read()).draft;
     const settings = { ...(judge?.config.settings as object), prompt: PROMPT };
     const sent = { ...judge, config: { ...judge?.config, settings } };
@@ -433,6 +435,39 @@ describe("given Langy wrote into the form", () => {
     expect(draft).toMatchObject({ name: "Sorry", sample: 1 });
     expect(draft.judge?.config).toMatchObject({ settings: { prompt: PROMPT } });
     expect(langyWrote).toEqual(["query"]);
+  });
+
+  /** @scenario "The examples follow the version Langy picks" */
+  it("lists the examples of the label it picks, and of the version before after Undo", async () => {
+    const row = { config: JUDGE.evaluator.config, type: "evaluator", author: null, labels: [] };
+    const bare = { kind: "llm_judge", resultType: "boolean" };
+    const example = {
+      annotationId: "annotation_1",
+      variables: { output: "Sure, whatever." },
+      expected: { passed: false },
+      note: "",
+    };
+    const createdAt = new Date("2026-12-12T10:00:00Z");
+    store.versions.evaluator_saved = {
+      versions: [
+        { ...row, createdAt, id: "v2", version: 2, engine: bare },
+        { ...row, createdAt, id: "v1", version: 1, engine: { ...bare, examples: [example] } },
+      ],
+      labels: [{ label: "production", version: 1 }],
+      availableLabels: ["production"],
+    };
+    await openSaved();
+    expect(screen.queryByTestId("review-example")).toBeNull();
+
+    expect(await update({ evaluatorLabel: "production" })).toMatchObject({
+      status: "written",
+      state: { draft: { evaluatorLabel: "production" } },
+    });
+    expect(await screen.findByTestId("review-example")).toHaveTextContent("Sure, whatever.");
+
+    await user().click(screen.getByRole("button", { name: "Undo how to judge" }));
+    await waitFor(() => expect(screen.queryByTestId("review-example")).toBeNull());
+    expect((await read()).draft.evaluatorLabel).toBeNull();
   });
 
   /** @scenario "Edit with Langy and Langy in the panel share one Undo" */

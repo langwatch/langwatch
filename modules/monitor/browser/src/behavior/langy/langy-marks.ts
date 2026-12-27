@@ -38,6 +38,9 @@ type Undoing = Readonly<{
   origin: EditOrigin | undefined;
 }>;
 
+/** A draft before and after a change made outside the form's own setters. */
+export type DraftStep = Readonly<{ before: EditorDraft; after: EditorDraft }>;
+
 /** The fields as they were before Langy; a deploy label never goes along to another evaluator. */
 function undoneOf({
   draft,
@@ -59,13 +62,27 @@ function undoneOf({
 
 export function langyMarksOf({
   held,
+  followExamples,
   ...undoing
-}: Undoing & { held: HeldDraft<EditorDraft> }): LangyMarks {
+}: Undoing & {
+  held: HeldDraft<EditorDraft>;
+  /** Shows the examples of the version an Undo goes back to. */
+  followExamples: (step: DraftStep) => void;
+}): LangyMarks {
   const lit = Object.keys(langyChangesOf(held.draft)) as DraftField[];
+  const undo = (fields: readonly DraftField[]) => {
+    const steps: DraftStep[] = [];
+    held.edit((draft) => {
+      const after = undoneOf({ draft, fields, ...undoing });
+      steps.push({ before: draft, after });
+      return after;
+    });
+    steps.forEach(followExamples);
+  };
   const markOf = (fields: readonly DraftField[]): LangyMark => ({
     isLit: fields.length > 0,
     keep: () => held.edit((draft) => keepLangyChanges({ draft, fields })),
-    undo: () => held.edit((draft) => undoneOf({ draft, fields, ...undoing })),
+    undo: () => undo(fields),
   });
   return {
     name: markOf(lit.filter((field) => field === "name")),

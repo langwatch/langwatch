@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptQuery,
   editJudge,
+  replaceExamples,
   setLevel,
   setName,
   writeQuery,
@@ -91,6 +92,21 @@ describe("undoing what Langy wrote", () => {
       prompt: "Is {{output}} a real apology?",
       llmModel: "openai/gpt-5.5",
     });
+  });
+
+  /** @scenario "Undo leaves the examples of the judge as they are now" */
+  it("leaves out an example the page dropped since", () => {
+    const [kept, dropped] = ["annotation_1", "annotation_2"].map((annotationId) => ({
+      annotationId,
+      variables: { output: "Sure, whatever." },
+      expected: { passed: false },
+      note: "",
+    }));
+    const start = replaceExamples({ draft: opened(), examples: [kept!, dropped!] });
+    const written = asLangy(start, (draft) => prompted(draft, "Is {{output}} an apology?"));
+    const draft = undo(replaceExamples({ draft: written, examples: [kept!] }), JUDGE_FIELDS);
+
+    expect(shownOf(draft)).toEqual({ ...shownOf(start), examples: [kept] });
   });
 
   /** @scenario "Two writes by Langy are undone together" */
