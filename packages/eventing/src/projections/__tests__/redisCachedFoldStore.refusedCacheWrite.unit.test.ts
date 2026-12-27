@@ -128,6 +128,17 @@ describe("given a batch folded on a cached state, whose own cache write Redis re
     await expect(deliver([b], 1)).rejects.toBeInstanceOf(FoldCacheWriteRefusedError);
   });
 
+  /** @scenario a batch folded on a cached state runs again when its cache write is rejected */
+  it("fails the job too when Redis does not say how long the older entry has left", async () => {
+    const { deliver, redis, refuseNextCacheWrite } = createTallyFold({ writesRow: () => true });
+    await deliver([a], 1);
+    refuseNextCacheWrite();
+    redis.expire.mockRejectedValueOnce(new Error("READONLY"));
+    redis.pttl.mockRejectedValueOnce(new Error("LOADING"));
+
+    await expect(deliver([b], 1)).rejects.toBeInstanceOf(FoldCacheWriteRefusedError);
+  });
+
   /** @scenario an older entry that cannot be kept long enough is waited out */
   it("waits out an entry that would expire before the next run, and completes the job", async () => {
     const { deliver, entries, redis, refuseNextCacheWrite, rows } = createTallyFold({
@@ -208,6 +219,21 @@ describe("given a batch whose cache read failed and whose cache write is refused
     await deliver([c], 1);
 
     expect(rows.at(-1)?.counted).toEqual(["a", "b", "c"]);
+  });
+
+  /** @scenario a batch whose cache read, write and expiry are all rejected completes */
+  it("completes the job when Redis does not say whether an entry is there", async () => {
+    const { deliver, redis, refuseNextCacheWrite, rows } = createTallyFold({
+      writesRow: () => true,
+    });
+    await deliver([a], 1);
+    redis.get.mockRejectedValueOnce(new Error("LOADING"));
+    refuseNextCacheWrite();
+    redis.expire.mockRejectedValueOnce(new Error("READONLY"));
+
+    await deliver([b], 1);
+
+    expect(rows.at(-1)?.counted).toEqual(["a", "b"]);
   });
 
   /** @scenario a batch runs again when both its cache read and its cache write are rejected */

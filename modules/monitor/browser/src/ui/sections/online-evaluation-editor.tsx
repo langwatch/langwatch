@@ -50,10 +50,15 @@ import {
   useUpstreamEvaluationChoices,
 } from "../../behavior/use-upstream-evaluations.ts";
 import { useWhatToEvaluate, type WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
+import { runsOnExamples } from "../../model/judge-examples.ts";
 import { verdictReadingOf } from "../../model/judge-verdict.ts";
 import { type MonitorFailureNotice, useMonitorHost } from "../../model/monitor-host.ts";
 import { testBatchLineOf } from "../../model/online-evaluation-batch-words.ts";
-import { sharedEvaluatorNoteOf, type EditContext } from "../../model/online-evaluation-edit.ts";
+import {
+  sharedEvaluatorNoteOf,
+  type EditContext,
+  type EditOrigin,
+} from "../../model/online-evaluation-edit.ts";
 import { hasIssues } from "../../model/online-evaluation-form-issues.ts";
 import { judgedOnOf } from "../../model/online-evaluation-judged-on.ts";
 import type { MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
@@ -103,6 +108,17 @@ function failureNoticeOf(
 /** The notice a save ends on: the version it wrote, if it wrote one. */
 function savedTitleOf({ version }: { version: number | null }): string {
   return version === null ? "Online evaluation saved" : `Saved as v${version}`;
+}
+
+/** The evaluator an edit goes on writing to; none for a new one. */
+function keptEvaluatorIdOf({
+  form,
+  edit,
+}: {
+  form: OnlineEvaluationForm;
+  edit: EditContext | undefined;
+}): string | undefined {
+  return form.keepsEvaluator ? edit?.origin.evaluatorId : undefined;
 }
 
 /** The version of a picked evaluator that runs, and what picks another one. */
@@ -206,6 +222,25 @@ function pickedEvaluatorOf({ engine, saved }: OnlineEvaluationForm["judge"]) {
   return engine === "specialised" ? saved : null;
 }
 
+/** The versions of the evaluator the edit opened, and of the one picked. */
+type RunVersions = Record<"kept" | "picked", ReturnType<typeof useEvaluatorVersions>>;
+
+/** Whether the version a save runs holds examples to name; older servers refuse the field. */
+function isTaughtBy({
+  form,
+  versions,
+  origin,
+}: {
+  form: OnlineEvaluationForm;
+  versions: RunVersions;
+  origin: EditOrigin | undefined;
+}): boolean {
+  const { label, keepsEvaluator } = form;
+  if (!keepsEvaluator) return runsOnExamples({ ...versions.picked, label });
+  const opened = origin?.judge.examples ?? [];
+  return opened.length > 0 || runsOnExamples({ ...versions.kept, label });
+}
+
 /** Test it for the editor: the run, why it cannot start, and how to start it. */
 function useEditorTest({
   projectId,
@@ -213,6 +248,8 @@ function useEditorTest({
   form,
   estimate,
   uses,
+  versions,
+  origin,
 }: {
   projectId: string;
   what: WhatToEvaluate;
@@ -220,6 +257,9 @@ function useEditorTest({
   estimate: TestEstimate;
   /** The version of the evaluator picked that a save runs. */
   uses: UsesVersion;
+  versions: RunVersions;
+  /** The saved evaluation an edit opened, whose evaluator it may go on running. */
+  origin: EditOrigin | undefined;
 }) {
   const test = useOnlineEvaluationTest({ projectId });
   const picks = useTestReads({ isBatch: what.isBatch });
@@ -258,6 +298,8 @@ function useEditorTest({
       isQueryConfirmed: what.isConfirmed,
       hasJudgeIssues: form.issues.judge.length > 0,
     }) ?? (picked ? versionBlockedReason({ version: picked.version, uses }) : undefined);
+  const evaluatorId = form.keepsEvaluator ? origin?.evaluatorId : picked?.id;
+  const isTaught = isTaughtBy({ form, versions, origin });
   const draft = {
     statement: what.sentStatement,
     write: form.write,
@@ -266,21 +308,25 @@ function useEditorTest({
     mappings: form.ownInputs?.mappings,
     preconditions,
     workflowId: picked?.workflowId ?? undefined,
+    examplesOf: evaluatorId && isTaught ? { evaluatorId, label: form.label } : undefined,
   };
+  // Examples changed and not saved yet are the draft's own, so the test reads those.
+  const tested =
+    form.keepsEvaluator && form.isExamplesChanged ? { ...draft, examplesOf: undefined } : draft;
   const listed = previewOf({
     parses: parses && isRead,
     traces: preview.data?.traces,
     isError: preview.isError,
     retry: () => void preview.refetch(),
   });
-  const input = { draft, reads };
+  const input = { draft: tested, reads };
   const run = test.runFor(input);
   const batchWindow = run.status === "done" ? run.result.window : preview.data?.window;
   const isLatestBatch = schedule !== undefined && reads.window === undefined;
   const noun = level === "conversation" ? "conversations" : "traces";
   return {
     run,
-    rows: test.rowsOf(draft),
+    rows: test.rowsOf(tested),
     preview: listed,
     hasNoConversationIds,
     hasUnreadImages,
@@ -419,6 +465,8 @@ function VersionDialogs({
     open: isVersionOpen,
     onClose: onVersionClose,
     nextVersion,
+    examplesWords: form.examplesWords,
+    isComparing: form.isReadingLatest,
     label: form.label,
     canMoveLabel,
     isSaving: form.isSaving,
@@ -636,6 +684,8 @@ export function OnlineEvaluationEditor({
     form,
     estimate: testEstimate,
     uses: pickedUses,
+    versions: { kept: versions, picked: pickedVersions },
+    origin,
   });
   const sharedNote = sharedEvaluatorNoteOf(
     useEvaluatorSharers({
@@ -661,6 +711,7 @@ export function OnlineEvaluationEditor({
   const save = () => {
     // The version dialog opens only on a form that can save; otherwise Save marks what is missing.
     if (origin && form.isJudgeChanged && form.canSave) {
+      form.refreshLatest();
       setIsVersionOpen(true);
       return;
     }
@@ -735,6 +786,7 @@ export function OnlineEvaluationEditor({
                 <SectionRule />
                 <HowToJudgeSection
                   projectId={projectId}
+                  evaluatorId={keptEvaluatorIdOf({ form, edit })}
                   judge={form.judge}
                   onChange={form.setJudge}
                   onEvaluatorRead={form.readEvaluator}
