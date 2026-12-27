@@ -8,11 +8,7 @@ import {
   displayTypedValue,
   serializeOptionalTypedScalarValue,
 } from "@langwatch/design-system/json-value-text";
-import {
-  isJsonParameterValue,
-  type RunParameterValues,
-  type ScenarioParameterDefinition,
-} from "@langwatch/scenario-contract";
+import type { RunParameterValues, ScenarioParameterDefinition } from "@langwatch/scenario-contract";
 
 /** The declared type of each named parameter, for reading typed values. */
 export function parameterTypes(
@@ -49,14 +45,36 @@ export function formatStoredParameterLine(values: RunParameterValues): string {
     .join(", ");
 }
 
+/** A declaration as the line reads it; `defaultVaries` when the scenarios resolve it apart. */
+export type LineParameterDefinition = ScenarioParameterDefinition & { defaultVaries?: boolean };
+
+/** Two parameter values as the run compares them. */
+function isSameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
+
 /**
- * The line a set of declared parameters starts on: every default, in order. An object or list
- * default is left out: the line is text, and the run takes the scenario's own on the server.
+ * Whether a declared default may be written on the line: only when sending it gives the run
+ * exactly what leaving it out gives. Its text must read back as the same value, it must be one
+ * of its own options, and every scenario of the run must resolve the same default.
  */
-export function formatParameterLine(definitions: readonly ScenarioParameterDefinition[]): string {
+export function defaultRidesOnLine(definition: LineParameterDefinition): boolean {
+  const { name, defaultValue, type, options } = definition;
+  if (definition.secret === true || definition.defaultVaries === true) return false;
+  // No default writes `name=`, which sends nothing: the same as leaving it out.
+  if (defaultValue === undefined) return true;
+  if (options && options.length > 0 && !options.some((option) => isSameValue(option, defaultValue)))
+    return false;
+  const pairs = parseParameterLine(`${name}=${displayTypedValue({ value: defaultValue, type })}`);
+  if (pairs.length !== 1) return false;
+  const sent = serializeOptionalTypedScalarValue({ raw: pairs[0]![1], type });
+  return isSameValue(sent, defaultValue);
+}
+
+/** The line a set of declared parameters starts on: every default that may ride on it, in order. */
+export function formatParameterLine(definitions: readonly LineParameterDefinition[]): string {
   return definitions
-    .filter((definition) => definition.secret !== true)
-    .filter(({ defaultValue }) => defaultValue === undefined || !isJsonParameterValue(defaultValue))
+    .filter(defaultRidesOnLine)
     .map(
       (definition) =>
         `${definition.name}=${displayTypedValue({
@@ -65,6 +83,24 @@ export function formatParameterLine(definitions: readonly ScenarioParameterDefin
         })}`,
     )
     .join(", ");
+}
+
+/**
+ * The line with the default of every declared parameter it does not name yet appended, so an
+ * agent picked after the line was written still fills in what it declares.
+ */
+export function lineWithMissingDefaults({
+  line,
+  definitions,
+}: {
+  line: string;
+  definitions: readonly LineParameterDefinition[];
+}): string {
+  const named = new Set(parseParameterLine(line).map(([name]) => name));
+  const missing = formatParameterLine(
+    definitions.filter((definition) => !named.has(definition.name)),
+  );
+  return [line, missing].filter((part) => part !== "").join(", ");
 }
 
 /**
