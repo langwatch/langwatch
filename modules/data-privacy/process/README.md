@@ -485,8 +485,9 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedac
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |
 | config | `langevalsEndpoint`            | `LANGEVALS_ENDPOINT`                 | `../contract/src/data-privacy.config.ts:26` |
-| config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:31` |
-| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:33` |
-| config | `modelDataResidency`           | `MODEL_DATA_RESIDENCY`               | `../contract/src/data-privacy.config.ts:35` |
+| config | `enablePresidio`               | `LANGWATCH_ENABLE_PRESIDIO`          | `../contract/src/data-privacy.config.ts:28` |
+| config | `piiRedactionModelEndpoint`    | `PII_REDACTION_MODEL_ENDPOINT`       | `../contract/src/data-privacy.config.ts:33` |
+| config | `isSaas`                       | `IS_SAAS`                            | `../contract/src/data-privacy.config.ts:35` |
+| config | `modelDataResidency`           | `MODEL_DATA_RESIDENCY`               | `../contract/src/data-privacy.config.ts:37` |
 
 <!-- readme:generated:end -->

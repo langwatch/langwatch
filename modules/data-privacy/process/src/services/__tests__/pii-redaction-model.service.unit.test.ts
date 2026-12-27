@@ -125,6 +125,16 @@ function hangingPresidio() {
   return { signals, channel };
 }
 
+/** The channel, with the empty batch that asks whether it is set up always answered. */
+function answeringEmptyBatches(channel: PresidioChannel): PresidioChannel {
+  return {
+    detect: (request) =>
+      request.texts.length === 0
+        ? Promise.resolve({ kind: "detected", results: [] })
+        : channel.detect(request),
+  };
+}
+
 /** A Lambda client whose invoke never answers until its abort signal fires, as the SDK does. */
 function hangingLambda() {
   const signals: AbortSignal[] = [];
@@ -1687,8 +1697,6 @@ describe("PiiRedactionModelService", () => {
         const signals: AbortSignal[] = [];
         const presidioChannel: PresidioChannel = {
           detect: (request: PiiDetectionRequest) => {
-            if (request.texts.length === 0)
-              return Promise.resolve({ kind: "detected", results: [] });
             const answerMs = answersAfterMs[signals.length];
             signals.push(request.signal);
             return new Promise((resolve, reject) => {
@@ -1699,7 +1707,9 @@ describe("PiiRedactionModelService", () => {
             });
           },
         };
-        const { analysis, dlp } = setup({ presidioChannel });
+        const { analysis, dlp } = setup({
+          presidioChannel: answeringEmptyBatches(presidioChannel),
+        });
         answerAnaThenNothing({ dlp, windows: 5 });
         const policy = PiiRedactionPolicyService.create({
           transport: analysis,
