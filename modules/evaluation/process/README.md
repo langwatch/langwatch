@@ -532,9 +532,9 @@ Contract `../contract/src/evaluation-review.trpc.ts:31`, router `src/transport/e
 
 | Procedure                          | Kind     | Gate                                                                 | Input                             | Output                       |
 | ---------------------------------- | -------- | -------------------------------------------------------------------- | --------------------------------- | ---------------------------- |
-| `evaluationReviews.getResult`      | query    | Permission `evaluations:view and traces:view`                        | `reviewResultInputSchema`         | `reviewResultSchema`         |
+| `evaluationReviews.getResult`      | query    | Permission `evaluations:view and traces:view and annotations:view`   | `reviewResultInputSchema`         | `reviewResultSchema`         |
 | `evaluationReviews.correct`        | mutation | Permission `annotations:create and evaluations:view`                 | `correctResultInputSchema`        | `correctedResultSchema`      |
-| `evaluationReviews.addExample`     | mutation | Permission `evaluations:update and traces:view`                      | `addReviewExampleInputSchema`     | `reviewExamplesHeldSchema`   |
+| `evaluationReviews.addExample`     | mutation | Permission `evaluations:update and traces:view and annotations:view` | `addReviewExampleInputSchema`     | `reviewExamplesHeldSchema`   |
 | `evaluationReviews.removeExample`  | mutation | Permission `evaluations:update`                                      | `removeReviewExampleInputSchema`  | `reviewExamplesHeldSchema`   |
 | `evaluationReviews.getCorrections` | query    | Permission `evaluations:update and traces:view and annotations:view` | `evaluatorCorrectionsInputSchema` | `evaluatorCorrectionsSchema` |
 | `evaluationReviews.getReviews`     | query    | Permission `evaluations:view`                                        | `evaluationReviewsInputSchema`    | `evaluationReviewsSchema`    |
