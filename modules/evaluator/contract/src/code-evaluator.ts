@@ -124,6 +124,9 @@ export const EXACT_CHECK_TYPES = [
   "langevals/basic",
   "langevals/competitor_blocklist",
   "langevals/valid_format",
+  "ragas/context_precision",
+  "ragas/context_recall",
+  "ragas/context_f1",
 ] as const;
 
 export type ExactCheckType = (typeof EXACT_CHECK_TYPES)[number];

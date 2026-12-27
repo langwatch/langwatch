@@ -393,6 +393,7 @@ export function createEventingGroupQueueFactory({
           }
         : undefined,
       onExhausted: eventingDefinition.onExhausted,
+      limitedGroups: eventingDefinition.limitedGroups,
     });
 
     const refuse = <T>(run: () => Promise<T>) =>

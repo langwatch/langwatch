@@ -20,7 +20,12 @@ import {
   STAGING_DEPTH_REPORT_FLOOR,
 } from "./metrics.ts";
 import { isPlausibleReadyScore, MIN_PLAUSIBLE_EPOCH_MS } from "./readyScore.ts";
-import { type GroupStagingScripts, pendingGroupsKey, ROUTING_META_HELPER_LUA } from "./scripts.ts";
+import {
+  type GroupStagingScripts,
+  pendingGroupsKey,
+  ROUTING_META_HELPER_LUA,
+  tenantOfParkedEntry,
+} from "./scripts.ts";
 import { tenantIdFromGroupId } from "./storage.ts";
 
 /**
@@ -239,10 +244,11 @@ export class GroupQueueMetricsCollector {
       let parkedGroupCount = 0;
       const parkedByTenant = new Map<string, number>();
       const parkedTenants = await this.params.redisConnection.smembers(parkedTenantsKey);
-      for (const tenantId of parkedTenants) {
-        const count = await this.params.redisConnection.zcard(`${keyPrefix}parked:${tenantId}`);
+      for (const entry of parkedTenants) {
+        const count = await this.params.redisConnection.zcard(`${keyPrefix}parked:${entry}`);
         parkedGroupCount += count;
-        if (count > 0) parkedByTenant.set(tenantId, count);
+        const tenantId = tenantOfParkedEntry(entry);
+        if (count > 0) parkedByTenant.set(tenantId, (parkedByTenant.get(tenantId) ?? 0) + count);
       }
       this.logParkTransitions(parkedByTenant);
 
