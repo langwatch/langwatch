@@ -82863,14 +82863,13 @@ Create one rule per row. Each rule matches the prefix and expires objects after 
 | Prefix | Written by | Eager delete | Lifecycle rule |
 | --- | --- | --- | --- |
 | `trace-blobs/spool/` | Trace spool (ADR-022) | Yes | Expire after 3 days |
-| `langevals-staging/` | Evaluation, oversized langevals request bodies | Yes | Expire after 3 days |
 | `studio-staging/` | Workflow studio payloads | Yes | Expire after 3 days |
 | `group-queue/` | Group-queue S3 tier | No | Expire after 7 days |
 | `evaluation-inputs/r<days>/` | Evaluation inputs | No | One rule per retention class: `r90` after 90 days, `r180` after 180, `r365` after 365, `r730` after 730 |
 | `evaluation-inputs/r-indefinite/` | Evaluation inputs | No | None. Kept for ever |
 | `upgrade-diagnostics/` | Received upgrade diagnostics, on LangWatch Cloud only. A self-hosted install never writes under this prefix | No | Expire after 30 days |
 
-Prefixes are matched from the start of the key, so each one is the first segment of the object key. Existing prefixes are unchanged: if you already hold rules for the three older ones, they keep working.
+Prefixes are matched from the start of the key, so each one is the first segment of the object key. Existing prefixes are unchanged, so the rules you already hold keep working. LangWatch no longer writes under `langevals-staging/`: you can delete that rule three days after you upgrade.
 
 ## Which destinations accept oversized writes
 
@@ -84152,7 +84151,7 @@ A self-hosted install sends LangWatch one usage report a day, and a licensed ins
 
 Two hosted services do carry content: Instant Evals and managed models. They run only when the license names them, and an administrator can switch either off.
 
-Calls to third parties that libraries inside the images would make on their own (a Cloudflare tunnel, Prisma's version check, RAGAS analytics, price list and tokenizer downloads) are off by default. See [Third-party calls that are off by default](#third-party-calls-that-are-off-by-default).
+Calls to third parties that libraries inside the images would make on their own (a Cloudflare tunnel, Prisma's version check, tokenizer downloads) are off by default. See [Third-party calls that are off by default](#third-party-calls-that-are-off-by-default).
 
 This page lists every outbound connection the install can make, what each carries, and which switch stops it. You can read the exact usage report on **Settings, Checkup**.
 
@@ -84321,11 +84320,11 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Presidio runs inside LangEvals, in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
+Presidio runs in the cluster. Strict PII redaction stays in the cluster unless the Google DLP fallback above is set up.
 
 ### Third-party calls that are off by default
 
-Libraries inside the images can call third parties on their own. A self-hosted install switches each of these off by default: the code, the images and the `npx @langwatch/server` launcher set the defaults below, and the Helm chart sets them again in a ConfigMap. The images carry the tokenizer files and the model prices they need.
+Libraries inside the images can call third parties on their own. A self-hosted install switches each of these off by default: the code, the images and the `npx @langwatch/server` launcher set the defaults below, and the Helm chart sets them again in a ConfigMap. The app image carries the tokenizer files it needs.
 
 #### `api.trycloudflare.com` and the Cloudflare tunnel edge; `cloudflare-dns.com`, `dns.google`
 
@@ -85191,7 +85190,7 @@ helm install langwatch ./langwatch \
 
 The overlay comes from the chart you pulled, so it always matches the chart version you install.
 
-This configures smaller resource limits, single replicas, and disables evaluator preloading to reduce memory usage. Suitable for development, demos, and small teams.
+This configures smaller resource limits and single replicas. Suitable for development, demos, and small teams.
 
 ## Production Deployment
 
@@ -88825,7 +88824,7 @@ In-cluster datastores satisfy read-only-root policies, but managed databases (th
 LangWatch includes a built-in PII redaction pipeline step that automatically detects and masks personally identifiable information in traces before storage.
 
 - **On by default** at the essential level (secrets and common identifiers), configurable per project
-- The strict level adds a pass through the Presidio analysis service in LangEvals
+- The strict level adds a pass through the Presidio analysis service
 - `app.features.disableStrictPiiRedaction: true` skips only that strict pass. Secrets and essential PII redaction still run (not recommended)
 - Runs as part of the event sourcing pipeline in workers
 
@@ -88844,7 +88843,7 @@ LangWatch container images and CLI packages are published with verifiable supply
 
 ### Container images (Docker Hub)
 
-Every release of `langwatch/langwatch`, `langwatch/langwatch_nlp`, `langwatch/langevals`, `langwatch/ai-gateway`, `langwatch/langyagent` and `langwatch/pii-redaction-model` is signed with [Sigstore](https://www.sigstore.dev/) cosign using keyless OIDC. Both the multi-arch index manifest and each per-platform manifest (linux/amd64, linux/arm64) are signed by digest. A CycloneDX SBOM is generated per platform and attached as a cosign attestation against the matching platform manifest digest, so the SBOM you verify always corresponds to the architecture you actually pulled.
+Every release of `langwatch/langwatch`, `langwatch/langwatch_nlp`, `langwatch/ai-gateway`, `langwatch/langyagent` and `langwatch/pii-redaction-model` is signed with [Sigstore](https://www.sigstore.dev/) cosign using keyless OIDC. Both the multi-arch index manifest and each per-platform manifest (linux/amd64, linux/arm64) are signed by digest. A CycloneDX SBOM is generated per platform and attached as a cosign attestation against the matching platform manifest digest, so the SBOM you verify always corresponds to the architecture you actually pulled.
 
 Verify a signature with [cosign](https://github.com/sigstore/cosign):
 
@@ -90291,14 +90290,14 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ## Breaking Changes
 
-### langevals is off by default
+### The langevals service is removed
 
-Evaluators, guardrails and topic clustering now run inside LangWatch, so the langevals service is no longer deployed. The upgrade moves every saved evaluator by itself. You can keep your old settings: they are accepted and do no harm.
+Evaluators, guardrails and topic clustering now run inside LangWatch, so there is no langevals service to deploy. The upgrade moves every saved evaluator by itself.
 
-- **Helm**: `langevals.enabled` is now `false`. Without it the other `langevals` values have no effect, and `helm upgrade` prints a note when your release still sets them. Remove the `langevals` block and `images.langevals` from your values file.
+- **Helm**: the chart accepts and ignores `langevals`, `images.langevals` and `app.upstreams.langevals`, including `langevals.enabled: true`. While your release still sets one of them, `helm install` and `helm upgrade` print a note. Remove them from your values file. An upgrade with `--reuse-values` also carries over the old chart's defaults, so it keeps printing the note. Use `--reset-then-reuse-values` instead (Helm 3.14 or later).
 - **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
-- **LANGEVALS_ENDPOINT**: a deployment that still sets it starts as before, and the app and the workers each log one line saying it can go.
-- **npx @langwatch/server**: langevals is no longer installed or started.
+- **LANGEVALS_ENDPOINT**: LangWatch ignores it. Remove the line from your env file or your `extraEnvs`.
+- **npx @langwatch/server**: langevals is no longer installed or started. To free the disk its Python environment used, delete `~/.langwatch/venvs`.
 
 The upgrade frees 1 CPU and 6 Gi of memory requests on a default Helm install.
 
@@ -90320,20 +90319,17 @@ Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickH
 
 ### Evaluators and model servers on private addresses (Helm)
 
-This applies only while you run langevals, with `langevals.enabled: true` or on a chart before it was off by default.
+LLM evaluators call their models through the NLP service, so `langwatch_nlp.security` decides which addresses they reach, as it does for workflows. By default `langwatch_nlp.security.blockLocalHTTPCalls` is `false`, and an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Charts 3.35.0 to 3.37.0 refused those addresses for evaluators.
 
-LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
-
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
+`langevals.security` is ignored. If you blocked private addresses there, or with `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`, set the block on the NLP service. List each internal host that evaluators or workflows still need, host name only:
 
 ```yaml
-langevals:
+langwatch_nlp:
   security:
+    blockLocalHTTPCalls: true
     allowedProxyHosts:
       - ollama.internal.example.com
 ```
-
-Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
@@ -90371,7 +90367,7 @@ With `className: nginx` the chart still adds the streaming and timeout annotatio
 
 A values file that still sets `gateway.ingress.*` fails to render with a message naming `ingress.gateway.host`, so the Ingress cannot disappear on upgrade without an error. `gateway.ingress.enabled: false` on its own is accepted. If you route to the gateway another way, remove the block and set `gateway.publicUrl`. See [Routing and ingress controllers](/self-hosting/deployment/routing).
 
-The gateway PodDisruptionBudget now uses `maxUnavailable: 1` and renders only when the gateway runs more than one pod. The app, workers, NLP and LangEvals budgets also render only above one replica. The chart refuses a budget that leaves no pod evictable, such as `minAvailable` equal to `replicaCount` or `maxUnavailable: 0`.
+The gateway PodDisruptionBudget now uses `maxUnavailable: 1` and renders only when the gateway runs more than one pod. The app, workers and NLP budgets also render only above one replica. The chart refuses a budget that leaves no pod evictable, such as `minAvailable` equal to `replicaCount` or `maxUnavailable: 0`.
 
 ### Helm installs with autogen off and Argo CD
 

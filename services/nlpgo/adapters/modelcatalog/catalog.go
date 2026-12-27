@@ -1,5 +1,5 @@
 // Package modelcatalog reads what LangWatch's model catalog records about how
-// a model takes a request. It is the same catalog the app and langevals read
+// a model takes a request. It is the same catalog the app reads
 // (modules/model-provider/contract/src/catalog), so the engine learns a model's
 // capabilities from its catalog entry rather than from its name.
 package modelcatalog

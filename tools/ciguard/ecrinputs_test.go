@@ -44,7 +44,7 @@ func TestEveryImageIsPlannedFromItsInputs(t *testing.T) {
 			return strings.Replace(s, "-workflow .github/workflows/publish-docker-ecr.yml ", "", 1)
 		},
 		"a build table missing an image create-manifest tags": func(s string) string {
-			return strings.Replace(s, `{"image":"langwatch-eval-ragas",`, `{"name":"langwatch-eval-ragas",`, 1)
+			return strings.Replace(s, `{"image":"langwatch-nlp-lambda",`, `{"name":"langwatch-nlp-lambda",`, 1)
 		},
 		"a service build that does not record its inputs": func(s string) string {
 			return strings.Replace(s, "            org.langwatch.inputs=${{ matrix.inputs }}\n", "", 1)

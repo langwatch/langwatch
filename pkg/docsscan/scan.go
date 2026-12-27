@@ -110,7 +110,7 @@ var selfIdentifyingVersionPatterns = []*regexp.Regexp{
 // `langwatch/clickhouse-serverless` is deliberately absent: it is versioned
 // independently, so holding it to appVersion would report a correct reference as
 // drift and tell the author to break it.
-const releaseImages = `(?:langwatch|langwatch_nlp|langevals)`
+const releaseImages = `(?:langwatch|langwatch_nlp)`
 
 // namespaceStart is what may precede the `langwatch/` namespace: the start of the
 // line, or any character that cannot itself be part of a path component. Without
