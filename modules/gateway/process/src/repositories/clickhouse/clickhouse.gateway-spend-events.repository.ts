@@ -1,4 +1,8 @@
-import type { ClickHouseQueryClient, IdBoundOptions } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseQueryClient,
+  COUNT_SETTINGS,
+  type IdBoundOptions,
+} from "@langwatch/clickhouse-client";
 import {
   type GatewaySpendDay,
   type GatewayUsageCount,
@@ -1288,6 +1292,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
             query,
             query_params: since === undefined ? { tenantId } : { tenantId, since },
             format: "JSONEachRow",
+            clickhouse_settings: COUNT_SETTINGS,
+            retryOnTimeout: false,
           });
           return usageRowsSchema.parse(await result.json())[0];
         };

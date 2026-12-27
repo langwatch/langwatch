@@ -502,6 +502,7 @@ export class ClickHouseMonitorPerformanceRepository extends MonitorPerformanceRe
           query_params: { tenantId, evaluatorIds, since: clickHouseMomentOf(since) },
           format: "JSONEachRow",
           clickhouse_settings: ANALYTICS_CLICKHOUSE_SETTINGS,
+          retryOnTimeout: false,
         });
         return result.json<ClickHouseOnlineRunTallyRow>();
       },

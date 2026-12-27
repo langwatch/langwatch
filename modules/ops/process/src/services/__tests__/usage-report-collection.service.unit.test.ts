@@ -843,8 +843,20 @@ describe("given a ClickHouse that does not answer", () => {
     "clickhouse_unavailable",
     "Database temporarily unavailable",
   );
-  const overTimeLimit = Object.assign(new Error("Timeout exceeded"), { code: "159" });
-  const askedWhenScenariosFailWith = async (failure: Error) => {
+  const overTimeLimit = Object.assign(
+    new Error("Timeout exceeded: elapsed 25000 ms, maximum: 25000 ms."),
+    { name: "ClickHouseError", code: "159", type: "TIMEOUT_EXCEEDED" },
+  );
+  const lifetimeOnly = (read: { since?: number }) => read.since === undefined;
+  const askedWhen = async ({
+    owner: failing,
+    failure,
+    fails = () => true,
+  }: {
+    owner: string;
+    failure: Error;
+    fails?: (read: { since?: number }) => boolean;
+  }) => {
     const peers = state.peers();
     const asked: string[] = [];
     const watched = <T extends { countUsage: (read: never) => Promise<unknown> }>(
@@ -854,7 +866,7 @@ describe("given a ClickHouse that does not answer", () => {
       ...peer,
       countUsage: (read: never) => {
         asked.push(owner);
-        return owner === "scenarios" ? Promise.reject(failure) : peer.countUsage(read);
+        return owner === failing && fails(read) ? Promise.reject(failure) : peer.countUsage(read);
       },
     });
     const collected = await collector({
@@ -872,7 +884,10 @@ describe("given a ClickHouse that does not answer", () => {
   describe("when the report is taken", () => {
     /** @scenario "A ClickHouse that does not answer is not asked again for the same report" */
     it("asks it nothing more, and names every count it still owed", async () => {
-      const { payload, missingCounts, asked } = await askedWhenScenariosFailWith(unavailable);
+      const { payload, missingCounts, asked } = await askedWhen({
+        owner: "scenarios",
+        failure: unavailable,
+      });
 
       expect(asked).toEqual(["traces", "traces", "traces", "scenarios"]);
       expect(missingCounts).toEqual([
@@ -888,11 +903,33 @@ describe("given a ClickHouse that does not answer", () => {
 
     /** @scenario "A count over its time limit does not stop the ClickHouse counts after it" */
     it("still asks the others when one count ran over its time limit", async () => {
-      const { payload, missingCounts, asked } = await askedWhenScenariosFailWith(overTimeLimit);
+      const { payload, missingCounts, asked } = await askedWhen({
+        owner: "scenarios",
+        failure: overTimeLimit,
+      });
 
       expect(asked).toHaveLength(5 * 3 + 1);
       expect(missingCounts).toEqual(["scenarios"]);
       expect(payload).toMatchObject({ gateway_requests: 0, online_evaluation_runs_7d: 0 });
+    });
+
+    /** @scenario "A slow lifetime trace count leaves the rest of the report whole" */
+    it("still asks its windows and every other owner when the lifetime trace count is slow", async () => {
+      const { payload, missingCounts, asked } = await askedWhen({
+        owner: "traces",
+        failure: overTimeLimit,
+        fails: lifetimeOnly,
+      });
+
+      expect(asked).toHaveLength(6 * 3 - 2);
+      expect(missingCounts).toEqual(["traces"]);
+      expect(payload).not.toHaveProperty("totalTraces");
+      expect(payload).toMatchObject({
+        traces_7d: 0,
+        traces_28d: 0,
+        totalScenarioEvents: 0,
+        gateway_requests: 0,
+      });
     });
   });
 });

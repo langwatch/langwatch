@@ -193,6 +193,28 @@ Feature: The usage report a self-hosted install sends
     When the report is taken
     Then every other ClickHouse count is still asked
 
+  @unit
+  Scenario: A slow lifetime trace count leaves the rest of the report whole
+    Given a ClickHouse that answers, and a lifetime trace count over its time limit
+    When the report is taken
+    Then the seven day and twenty-eight day trace figures are there
+    And every other ClickHouse count is still asked
+    And traces are the only count the report names as missing
+
+  @unit
+  Scenario: Every ClickHouse count of the report ends on its own time limit
+    Given the counts of traces, scenarios, instant evals, coding agents, the gateway and online evaluations
+    When each is asked of ClickHouse
+    Then every statement has a time limit shorter than the client waits for an answer
+    And a count over that limit is not tried again
+
+  @integration
+  Scenario: A slow count fails on its time limit, not as a ClickHouse that does not answer
+    Given a statement whose time limit is shorter than the client's wait
+    When ClickHouse is still working on it at that limit
+    Then it fails once with ClickHouse's own time limit error
+    And the same statement without a limit is refused as a ClickHouse that does not answer
+
   # ============================================================================
   # What they do, by family
   # ============================================================================

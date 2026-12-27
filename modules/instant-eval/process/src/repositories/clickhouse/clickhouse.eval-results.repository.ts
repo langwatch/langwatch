@@ -1,4 +1,4 @@
-import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import { COUNT_SETTINGS, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { INSTANT_EVAL_RESULTS_CEILING } from "@langwatch/instant-eval-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -289,6 +289,8 @@ export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
               ? { tenantId, status: "judged" }
               : { tenantId, status: "judged", since },
           format: "JSONEachRow",
+          clickhouse_settings: COUNT_SETTINGS,
+          retryOnTimeout: false,
         });
         const [row] = totalRowsSchema.parse(await result.json());
         return Number.parseInt(row?.Total ?? "0", 10);

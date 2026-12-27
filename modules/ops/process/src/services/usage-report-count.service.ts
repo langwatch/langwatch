@@ -88,7 +88,10 @@ export class UsageReportCountService {
   }
 }
 
-/** The refusal for a ClickHouse that did not answer; a query over its limit is another error. */
+/**
+ * The refusal for a ClickHouse that did not answer. Each count has a time limit under the client's
+ * own wait (`COUNT_SETTINGS`), so a slow one fails with ClickHouse's time limit error instead.
+ */
 function isClickHouseUnavailable(error: unknown): boolean {
   return HandledError.isHandled(error) && error.code === "clickhouse_unavailable";
 }
