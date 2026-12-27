@@ -62,6 +62,14 @@ Feature: Reviewing an online evaluation's results on its page
     And Finish batch finishes it
 
   @integration
+  Scenario: A result far down a long batch opens in view
+    Given an open batch of 40 results
+    When a person clicks a row near its end
+    Then that result opens above the list with its number, and the page scrolls to it
+    And its row is marked as the open one
+    And opening Review alone scrolls nothing
+
+  @integration
   Scenario: A save that ends late leaves the open result alone
     Given a person who opened another result while a review was saving
     When the save ends
@@ -117,6 +125,12 @@ Feature: Reviewing an online evaluation's results on its page
     Given a judge holding two examples
     When a person removes one in Review
     Then the other one is left
+
+  @integration
+  Scenario: Teaching the judge reads its versions again
+    Given an evaluator whose versions were already read
+    When a person adds an example with a correction, or removes one in Review
+    Then the evaluator's versions are read again, so the editor compares with the new one
 
   @integration
   Scenario: Examples that a deploy label keeps out of use say so

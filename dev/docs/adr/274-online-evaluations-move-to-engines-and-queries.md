@@ -58,10 +58,11 @@ every row the move writes, and so does this release with the editor flag turned 
    leaves it `pii_access_unreadable` and holds the organization `pending` in both steps. Leaving an
    evaluator `pii_model_unavailable` is an automatic wait; decision 12 says how it ends.
 
-   `lingua/language_detection` moves to `langevals/llm_boolean` on the `decision` engine, with the
-   question its settings ask. When only its online evaluations say which language, the evaluator step
-   leaves it `settings_on_monitor` and the monitor step moves it. Organizations that finished these
-   steps before get it from `monitor:move-retired-evaluators` ([ADR-286](./286-language-detection-asks-a-decision-model.md)).
+   `lingua/language_detection` moves to `langevals/llm_boolean` with the question its settings ask, on
+   the `decision` engine, or on `llm_judge` where a self-hosted project has no decision model. With no
+   model at all it is left `judge_model_unavailable`, an automatic wait. When only its online
+   evaluations say which language, the evaluator step leaves it `settings_on_monitor` and the monitor
+   step moves it. Organizations that finished these steps before get it from `monitor:move-retired-evaluators` ([ADR-286](./286-language-detection-asks-a-decision-model.md)).
 
    `azure/*` and `openai/moderation` run today on the customer's own Azure or OpenAI key, and are
    mostly skipped without one. A model question would start judging and paying, so they stay.

@@ -496,6 +496,28 @@ describe("given an evaluation set up before online evaluations had a query", () 
     });
   });
 
+  /** @scenario "A judge that becomes a new evaluator keeps its examples" */
+  it("writes the example a deleted evaluator's judge held on the new evaluator", async () => {
+    const example = {
+      annotationId: "annotation_1",
+      variables: { output: "Sure, whatever." },
+      expected: { passed: false },
+      note: "",
+    };
+    const running = older({});
+    const evaluator = {
+      ...running.evaluator,
+      engine: { kind: "llm_judge", resultType: "pass_fail", examples: [example] },
+      archivedAt: "2026-12-01T09:00:00.000Z",
+    };
+    await openSaved({ ...running, evaluator });
+    await save();
+    await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+    expect(wrote("evaluators.create")[0]).toMatchObject({
+      examples: { add: [example], remove: [] },
+    });
+  });
+
   /** @scenario "An evaluation still running a deleted evaluator is saved on a new one" */
   it("saves the judge of a deleted evaluator as a new evaluator", async () => {
     const running = older({ evaluatorLabel: "production" });

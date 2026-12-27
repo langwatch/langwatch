@@ -358,6 +358,7 @@ export const APP_ERROR_CODES = [
   "evaluation_trace_not_evaluatable",
   "evaluator_config_error",
   "evaluator_deployed_label_protected",
+  "evaluator_example_correction_gone",
   "evaluator_examples_full",
   "evaluator_examples_unavailable",
   "evaluator_execution_error",

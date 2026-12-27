@@ -61,6 +61,57 @@ Feature: A judge learns from the results people corrected
     Then the judge still holds the example
 
   @unit
+  Scenario: A save changes the judge and its examples in one version
+    Given the judge holds an example
+    When a person saves another prompt, adds an example and removes the one it held
+    Then one new version holds the prompt and the added example alone
+
+  @unit
+  Scenario: A save keeps an example added since the judge was opened
+    Given a person opened the judge before another added an example to it
+    When they save an example of their own
+    Then the judge holds both
+
+  @unit
+  Scenario: A save adds an example as its correction is by then
+    Given a person added a correction to the judge in its editor and has not saved
+    When another changes that correction's answer and note, and the first person saves
+    Then the judge holds the example with the changed answer and note
+
+  @unit
+  Scenario: A save with an example whose correction is gone is refused whole
+    Given a person added two corrections to the judge in its editor and has not saved
+    When one is deleted, or no longer corrects anything, and they save
+    Then it is refused, naming the correction that is gone, and the judge is unchanged
+
+  @unit
+  Scenario: A save past the limit, or with an answer the judge cannot give, is refused whole
+    Given the judge holds 8 examples
+    When a person saves another prompt and one more example
+    Then it is refused, saying a judge holds at most 8, and the prompt is unchanged
+    And a save that turns the 8 into another result type takes examples of that type
+    And an example the changed judge cannot answer is refused
+    And a save whose type no judge is known for takes no example, and the judge is unchanged
+
+  @unit
+  Scenario: A save that adds an example needs permission to read annotations
+    Given the example a save adds holds its correction's current answer and note
+    Then creating or saving an evaluator with an added example asks for annotations:view
+    And a save that adds none does not
+
+  @unit
+  Scenario: A save whose examples cannot be kept is refused whole
+    Given the judge holds an example
+    When online evaluations go off while a person's save removes that example
+    Then it is refused, and the judge is unchanged
+
+  @unit
+  Scenario: One correction named twice in a save is one example
+    When a person saves the judge with the same correction added twice
+    Then the judge holds one example of it
+    And it takes one of the 8 places
+
+  @unit
   Scenario: Examples the judge can no longer answer are dropped
     Given a category judge holding an example for each of two labels
     When a person renames one label
