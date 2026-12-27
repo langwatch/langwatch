@@ -99,7 +99,8 @@ function AcceptPriceDialog({
 }) {
   const { mayAccept, isAccepting, accept } = useAcceptPiiPrice({ projectId });
   if (mayAccept) {
-    const confirm: Asked["confirm"] = (answer) => void accept(() => asked.confirm(answer));
+    const confirm: Asked["confirm"] = (answer) =>
+      void accept({ onAccepted: () => asked.confirm(answer), onNotChargeable: asked.close });
     return (
       <QuotedPriceDialog
         isReady={isReady}

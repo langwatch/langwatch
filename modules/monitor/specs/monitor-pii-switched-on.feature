@@ -225,9 +225,16 @@ Feature: PII detection runs only once someone switches it on with its price know
   @integration
   Scenario: A price that could not be accepted switches nothing on
     Given an organization admin who said yes to the price
-    When the yes is refused or fails
+    When the yes is refused or fails, and a second yes could work
     Then a notice says why, nothing is switched on and the dialog stays open
     And while the yes is on its way the dialog cannot be cancelled or closed
+
+  @integration
+  Scenario: A price that no bill can charge closes the dialog
+    Given an organization admin who said yes to the price
+    When it is refused because LangWatch cannot charge the organization for it yet
+    Then the notice says so and names support@langwatch.ai once
+    And the dialog closes, since a second yes would be refused too, and nothing is switched on
 
   @integration
   Scenario: A member who may not accept the price is told to ask an admin
