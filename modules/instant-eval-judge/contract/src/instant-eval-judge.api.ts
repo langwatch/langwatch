@@ -490,6 +490,8 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
+  // LangWatch's own spending limit on its hosted models is reached: an outage on LangWatch's side.
+  "classifier_hosted_limit_reached",
   // A guardrail check ran out of its time before any backend answered (ADR-190 decision 18).
   "classifier_timed_out",
   // A query's or run page's cost ceiling had no room for this send's worst case: nothing sent.
