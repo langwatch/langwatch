@@ -220,7 +220,7 @@ describe("the simulation processing pipeline", () => {
     );
 
     /** @scenario "Spans that arrive after the first pass still reach the run's metrics" */
-    it("reads the summary once more after 10 minutes and dates the result after the first", async () => {
+    it("reads the summary once more after 10 minutes, dated after the first pass", async () => {
       const computeRunMetrics = vi.fn().mockResolvedValue(undefined);
       const findSummary = vi.fn().mockResolvedValue(
         createApiFixture<TraceSummaryData>({

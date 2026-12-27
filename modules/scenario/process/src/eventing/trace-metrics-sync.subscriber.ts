@@ -101,7 +101,7 @@ function setsAttribute({
   name: string;
 }): boolean {
   return attributes.some(({ key, value }) => {
-    if (key === name) return value.stringValue !== "";
+    if (key === name) return Object.values(value).some((set) => (set ?? "") !== "");
     if (!value.kvlistValue || !name.startsWith(`${key}.`)) return false;
     return setsAttribute({
       attributes: value.kvlistValue.values,

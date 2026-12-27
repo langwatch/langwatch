@@ -96,6 +96,8 @@ describe("the scenario run marker filter", () => {
   it.each([
     ["no attributes", []],
     ["an empty run id", [{ key: "scenario.run_id", value: { stringValue: "" } }]],
+    ["a run id with no value", [{ key: "scenario.run_id", value: {} }]],
+    ["a null run id", [{ key: "scenario.run_id", value: { stringValue: null } }]],
     [
       "other scenario attributes",
       [
