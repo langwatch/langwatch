@@ -286,8 +286,9 @@ func (s *session) observeInteraction(event Event) {
 
 func (s *session) enqueueInteraction(now time.Time, force bool) {
 	s.meter.Observe(s.interaction.latest.AudioSeconds)
-	for _, observation := range s.interaction.pending(now, s.manager.timing.UsageInterval, force) {
-		s.enqueue(observation)
+	due := s.interaction.pending(now, s.manager.timing.UsageInterval, force)
+	for i := range due {
+		s.enqueue(due[i])
 	}
 }
 

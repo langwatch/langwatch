@@ -6,6 +6,7 @@ package voicesession
 // Binds specs/ai-gateway/realtime-sessions.feature.
 
 import (
+	"bytes"
 	"fmt"
 	"testing"
 	"time"
@@ -64,7 +65,7 @@ func TestInteractionIsBilledByTheSecondsGoogleStates(t *testing.T) {
 	t.Parallel()
 	r := newInteractionRig(t, false, nil)
 	client, vendor := r.dial()
-	assert.Equal(t, []byte(duplexCreate), r.vendor.frame().data)
+	assert.True(t, bytes.Equal([]byte(duplexCreate), r.vendor.frame().data), "the opening goes out as it was given")
 
 	pass(t, vendor, client, `{"event_type":"interaction.created","interaction_id":"int_1"}`)
 	pass(t, vendor, client, `{"event_type":"output.audio.append","data":"QUJD"}`)
