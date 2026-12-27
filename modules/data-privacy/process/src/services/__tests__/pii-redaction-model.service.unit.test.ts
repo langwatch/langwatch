@@ -1569,7 +1569,7 @@ describe("PiiRedactionModelService", () => {
   });
 
   describe("given an organization not allowlisted for the model", () => {
-    /** @scenario "An organization not allowlisted keeps the Presidio path" */
+    /** @scenario "An operator can go back to Presidio" */
     it("sends the batch to Presidio and nothing to the model", async () => {
       const { analysis, presidio, memoryModel, sent } = setup({ allowlisted: false });
       presidio.answerWith(anonymized("call <PERSON>"));
