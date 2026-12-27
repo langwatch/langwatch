@@ -41,9 +41,12 @@ type relayVendor struct {
 	mu       sync.Mutex
 	requests []*http.Request
 	refuse   int
-	conns    chan *websocket.Conn
-	frames   chan relayFrame
-	closed   chan error
+	// refusal is the body and Retry-After a refused handshake carries.
+	refusal    string
+	retryAfter string
+	conns      chan *websocket.Conn
+	frames     chan relayFrame
+	closed     chan error
 }
 
 func newRelayVendor(t *testing.T) *relayVendor {
@@ -65,7 +68,11 @@ func (v *relayVendor) serve(w http.ResponseWriter, r *http.Request) {
 	refuse := v.refuse
 	v.mu.Unlock()
 	if refuse != 0 {
+		if v.retryAfter != "" {
+			w.Header().Set("Retry-After", v.retryAfter)
+		}
 		w.WriteHeader(refuse)
+		_, _ = w.Write([]byte(v.refusal))
 		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"realtime"}})
