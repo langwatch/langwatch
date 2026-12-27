@@ -4,7 +4,7 @@
 # Usage:
 #   dev/scripts/dev.sh                # interactive preset picker
 #   dev/scripts/dev.sh all-local      # local CH+PG+Redis+ui+api+workers, no NLP
-#   dev/scripts/dev.sh all-local-nlp  # all-local + nlpgo + langevals
+#   dev/scripts/dev.sh all-local-nlp  # all-local + nlpgo
 #   dev/scripts/dev.sh dev-storage    # local CH+PG+Redis, stored-objects -> dev S3
 #   dev/scripts/dev.sh dev-infra      # local redis + workers, everything else against shared dev
 #   dev/scripts/dev.sh frontend-only  # no compose, pure pnpm dev against .env URLs
@@ -31,7 +31,7 @@ Presets — pass as the first arg or pick interactively:
                   No NLP. Stored-objects fall back to local-FS. Fast iteration
                   default.
 
-  all-local-nlp   all-local + nlpgo (Go NLP engine) + langevals containers.
+  all-local-nlp   all-local + nlpgo (Go NLP engine).
 
   dev-storage     Local CH + PG + Redis + workers. Stored-objects route to the
                   dev S3 bucket runtime-storage-dev in lw-dev (eu-central-1).
@@ -318,8 +318,8 @@ run_all_local_nlp() {
   . "$(dirname "$0")/lib/sanitize-dev-env.sh"
   sanitize_localhost_dev_env
   write_overrides all-local-nlp
-  echo "Starting: backend + workers + nlpgo + langevals (preset=all-local-nlp)"
-  # `nlp` profile starts NLP/langevals; `workers` profile starts the worker
+  echo "Starting: backend + workers + nlpgo (preset=all-local-nlp)"
+  # `nlp` profile starts NLP; `workers` profile starts the worker
   # container. Both profiles must be passed — compose unions them.
   $COMPOSE --profile nlp --profile workers up
 }
@@ -543,7 +543,7 @@ cat <<'EOF'
 Pick a preset:
 
   1) all-local       Local CH + PG + Redis + app + workers. No NLP. Fast iteration.
-  2) all-local-nlp   all-local + nlpgo + langevals.
+  2) all-local-nlp   all-local + nlpgo.
   3) dev-storage     Local DBs + workers, stored-objects -> runtime-storage-dev (real AWS S3).
   4) dev-infra       Local app + Redis + workers, shared dev infra for PG/CH/NLP/S3. Most faithful e2e.
   5) frontend-only   No compose. UI / design / static iteration.

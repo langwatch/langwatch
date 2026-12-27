@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { predepGate } from "../../src/predeps/runner.ts";
 import type { PredepId } from "../../src/predeps/types.ts";
@@ -83,6 +83,11 @@ vi.mock("../../src/services/env-file.ts", () => ({
 // Import AFTER vi.mock so the runtime resolves the stubs.
 const { runtime } = await import("../../src/services/runtime.ts");
 
+afterEach(() => vi.unstubAllEnvs());
+
+/** What the backend was started with, last. */
+const backendEnv = () => langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
+
 function fakeCtx(): RuntimeContext {
   return {
     ports: {
@@ -147,7 +152,13 @@ describe("services/runtime", () => {
   });
 
   describe("when installServices is called", () => {
-    it("prepares only the uv environment and the tokenizer cache: the app tree is already in place", async () => {
+    it("builds no Python environment by default", async () => {
+      await runtime.installServices(fakeCtx());
+      expect(venvsFn).not.toHaveBeenCalled();
+    });
+
+    it("prepares LangEvals' uv environment when it is turned on: the app tree is already in place", async () => {
+      vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
       await runtime.installServices(fakeCtx());
       expect(venvsFn).toHaveBeenCalledTimes(1);
       // The assistant's CLI download depends on the feature toggles, not on the app tree.
@@ -159,7 +170,7 @@ describe("services/runtime", () => {
     it("starts the Go services and the backend after the stores, with no migration phase", async () => {
       const ctx = fakeCtx();
       const handles = await runtime.startAll(ctx);
-      expect(handles).toHaveLength(7);
+      expect(handles).toHaveLength(6);
       const positions: Record<string, number> = {};
       callLog.forEach((entry, idx) => {
         if (!(entry in positions)) positions[entry] = idx;
@@ -174,8 +185,38 @@ describe("services/runtime", () => {
       expect(positions["start:langwatch"]).toBeGreaterThan(infraEnd);
       // The assistant first, so the app is told whether it is there.
       expect(positions["start:langwatch"]).toBeGreaterThan(positions["start:langyagent"]!);
-      // LangEvals after its environment, and on nothing else.
-      expect(positions["start:langevals"]).toBeGreaterThan(positions.venvs!);
+    });
+
+    /** @scenario "LangEvals and uv are left out by default" */
+    it("starts no LangEvals and builds no environment for it", async () => {
+      const { ctx, arrive } = gatedCtx();
+      const booting = runtime.startAll(ctx);
+      // uv never arrives: nothing may wait on it.
+      arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "opencode", "app");
+      const handles = await booting;
+      expect(handles.map((handle) => handle.name)).toContain("langwatch");
+      expect(callLog).not.toContain("venvs");
+      expect(callLog).not.toContain("start:langevals");
+    });
+
+    /** @scenario "LANGWATCH_ENABLE_LANGEVALS=true starts LangEvals as before" */
+    it("starts LangEvals after its environment when it is turned on", async () => {
+      vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
+      expect(await runtime.startAll(fakeCtx())).toHaveLength(7);
+      expect(callLog.indexOf("start:langevals")).toBeGreaterThan(callLog.indexOf("venvs"));
+      expect(backendEnv().LANGEVALS_ENDPOINT).toBe("http://localhost:5562");
+    });
+
+    /** @scenario "An .env written by an earlier version does not point the app at a stopped LangEvals" */
+    it("hides the LangEvals address an earlier version wrote, and keeps any other", async () => {
+      const ctx = fakeCtx();
+      ctx.userEnv = { LANGEVALS_ENDPOINT: "http://localhost:5562" };
+      await runtime.startAll(ctx);
+      expect(backendEnv().LANGEVALS_ENDPOINT).toBeUndefined();
+
+      ctx.userEnv = { LANGEVALS_ENDPOINT: "http://evals.internal:5562" };
+      await runtime.startAll(ctx);
+      expect(backendEnv().LANGEVALS_ENDPOINT).toBe("http://evals.internal:5562");
     });
 
     it("runs the api and the worker as the one langwatch process, with no second worker spawn", async () => {
@@ -228,7 +269,7 @@ describe("services/runtime", () => {
 
       // A sibling still booting at the failure is stopped the moment it comes up.
       await vi.waitFor(() => {
-        for (const sibling of ["go", "langevals"]) {
+        for (const sibling of ["go"]) {
           expect(callLog).toContain(`stop:${sibling}`);
         }
         // Infra + the assistant come down with them.
@@ -266,9 +307,8 @@ describe("services/runtime", () => {
         expect(callLog).not.toContain("start:langyagent");
         expect(callLog).not.toContain("langy-cli");
         // Everything else is untouched.
-        expect(handles).toHaveLength(6);
+        expect(handles).toHaveLength(5);
         expect(callLog).toContain("start:langwatch");
-        expect(callLog).toContain("venvs");
       } finally {
         delete process.env.LANGWATCH_ENABLE_LANGY;
       }
@@ -310,7 +350,7 @@ describe("services/runtime", () => {
       // The whole install still boots; only the assistant is absent.
       expect(callLog).not.toContain("start:langyagent");
       expect(callLog).toContain("start:langwatch");
-      expect(handles).toHaveLength(6);
+      expect(handles).toHaveLength(5);
       // The app is told the assistant is off, not left pointing at a corpse.
       const childEnv = langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
       expect(childEnv.LANGWATCH_ENABLE_LANGY).toBe("false");
@@ -341,7 +381,7 @@ describe("services/runtime", () => {
       callLog.length = 0; // reset to count only stops
       await runtime.stopAll(handles);
       const stopOrder = callLog.filter((entry) => entry.startsWith("stop:"));
-      expect(stopOrder).toHaveLength(7);
+      expect(stopOrder).toHaveLength(6);
       // The backend drains before the stores it writes to go down.
       for (const store of ["postgres", "redis", "clickhouse"]) {
         expect(stopOrder.indexOf("stop:langwatch")).toBeLessThan(
@@ -374,13 +414,13 @@ describe("services/runtime", () => {
       const collector = (async () => {
         for await (const ev of events) {
           collected.push(ev);
-          if (collected.filter((e) => e.type === "healthy").length >= 7) break;
+          if (collected.filter((e) => e.type === "healthy").length >= 6) break;
         }
       })();
       await runtime.startAll(ctx);
       // Watchdog: if a regression makes one of the supervised services
       // skip its "healthy" emit, the collector loop above will block
-      // forever waiting for the 7th event. Race against a 5s timeout so
+      // forever waiting for the 6th event. Race against a 5s timeout so
       // the test fails loud instead of hanging the runner.
       await Promise.race([
         collector,
@@ -389,7 +429,7 @@ describe("services/runtime", () => {
             () =>
               reject(
                 new Error(
-                  `runtime.events collector did not see 7 healthy events within 5s — got ${
+                  `runtime.events collector did not see 6 healthy events within 5s — got ${
                     collected.filter((e) => e.type === "healthy").length
                   }`,
                 ),
@@ -408,7 +448,6 @@ describe("services/runtime", () => {
           "clickhouse",
           "langyagent",
           "go",
-          "langevals",
           "langwatch",
         ]),
       );
@@ -464,6 +503,7 @@ describe("services/runtime while the predeps are still arriving", () => {
 
   /** @scenario "The backend does not wait for LangEvals" */
   it("starts the backend while LangEvals' environment is still being prepared", async () => {
+    vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
     const { ctx, arrive } = gatedCtx();
     let finishVenvs = () => {};
     venvsFn.mockImplementationOnce(
@@ -486,6 +526,7 @@ describe("services/runtime while the predeps are still arriving", () => {
 
   /** @scenario "LangEvals failing its first boot still takes the stack down" */
   it("stops every service that started when LangEvals never comes up", async () => {
+    vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
     langevalsStub.fn.mockImplementationOnce(async () => {
       callLog.push("start:langevals");
       throw new Error("langevals did not become healthy: timed out");
@@ -539,6 +580,7 @@ describe("services/runtime when the person skips an optional predep", () => {
 
   /** @scenario "Skipping an optional predep starts LangWatch without what needs it" */
   it("starts the backend without LangEvals when uv was skipped", async () => {
+    vi.stubEnv("LANGWATCH_ENABLE_LANGEVALS", "true");
     const { ctx, gate, arrive } = skippableCtx();
     const booting = runtime.startAll(ctx);
 

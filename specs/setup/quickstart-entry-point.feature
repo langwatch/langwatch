@@ -181,16 +181,16 @@ Feature: make quickstart is the single dev environment entry point with intent-b
     And REDIS_URL is not overridden
 
   @unit
-  Scenario: all-local-nlp adds LANGWATCH_NLP_SERVICE and LANGEVALS_ENDPOINT on top of all-local
+  Scenario: all-local-nlp adds LANGWATCH_NLP_SERVICE on top of all-local
     When write_overrides is called with mode=all-local-nlp
     Then LANGWATCH_NLP_SERVICE points at langwatch_nlp:5561
-    And LANGEVALS_ENDPOINT points at langevals:5562
+    And LANGEVALS_ENDPOINT is not set
     And the three backend URLs are also overridden
 
   @unit
   Scenario: full-local overrides every infrastructure URL
     When write_overrides is called with mode=full-local
-    Then all five URLs (DATABASE_URL, REDIS_URL, CLICKHOUSE_URL, LANGWATCH_NLP_SERVICE, LANGEVALS_ENDPOINT) are present
+    Then all four URLs (DATABASE_URL, REDIS_URL, CLICKHOUSE_URL, LANGWATCH_NLP_SERVICE) are present
 
   @unit @unimplemented
   Scenario: contributor's .env is the source of truth for non-overridden values

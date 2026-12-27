@@ -1,7 +1,7 @@
 # values-e2e-full.yaml — Full-stack E2E test values for the langwatch Helm chart.
 #
 # Deploys the complete stack: ClickHouse (3-node replicated), app, workers (2),
-# NLP, and langevals — for end-to-end API testing including trace ingestion.
+# and NLP — for end-to-end API testing including trace ingestion.
 #
 # Requirements: all images pre-built and loaded into Kind
 #   make images-local   OR   the e2e-full-stack.sh script builds them automatically
@@ -16,9 +16,6 @@ images:
     tag: local
     pullPolicy: Never
   langwatch_nlp:
-    tag: local
-    pullPolicy: Never
-  langevals:
     tag: local
     pullPolicy: Never
 
@@ -58,13 +55,6 @@ langwatch_nlp:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { cpu: 1, memory: 1Gi }
-
-# ── Langevals ────────────────────────────────────────────────────────────────
-langevals:
-  replicaCount: 1
-  resources:
-    requests: { cpu: 100m, memory: 512Mi }
-    limits: { cpu: 1000m, memory: 4Gi }
 
 # ── ClickHouse (3-node replicated cluster with Keeper) ──────────────────────
 clickhouse:

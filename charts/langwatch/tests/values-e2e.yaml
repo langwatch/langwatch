@@ -1,6 +1,6 @@
 # values-e2e.yaml — CI e2e test values for the langwatch Helm chart.
 #
-# Skips private-registry images (app, workers, nlp, langevals) so the test
+# Skips private-registry images (app, workers, nlp) so the test
 # can run without Docker Hub credentials.  Focuses on validating the
 # infrastructure tier: ClickHouse, PostgreSQL, Redis, and chart wiring.
 #
@@ -45,9 +45,6 @@ workers:
   enabled: false
 
 langwatch_nlp:
-  replicaCount: 0
-
-langevals:
   replicaCount: 0
 
 # ── ClickHouse (chart-managed, known password for testing) ───────────────────

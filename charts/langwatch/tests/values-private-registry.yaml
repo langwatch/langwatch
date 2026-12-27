@@ -14,6 +14,9 @@ app:
     localFilesystem:
       serializeUpgradesImage: registry.example.com/mirror/k8s:1.34.9
 
+langevals:
+  enabled: true
+
 piiRedactionModel:
   enabled: true
 

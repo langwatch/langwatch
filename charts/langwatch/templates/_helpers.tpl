@@ -852,8 +852,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.nlpInternalSecretKey" . }}
       optional: true
+{{- if or .Values.langevals.enabled .Values.app.upstreams.langevals.name }}
 - name: LANGEVALS_ENDPOINT
   value: {{ .Values.app.upstreams.langevals.scheme | default "http" }}://{{ .Values.app.upstreams.langevals.name | default (printf "%s-langevals" .Release.Name) }}:{{ .Values.app.upstreams.langevals.port | default 5562 }}
+{{- end }}
 
 # Engine code-block timeout (seconds), propagated to all processes that invoke
 # nlpgo. Range-checked by the helper, which is why this is emitted through it

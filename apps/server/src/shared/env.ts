@@ -152,7 +152,6 @@ export function buildEnv({ ports, baseHost, overrides = {} }: EnvScaffoldInput):
   const privateEndpoints = ed25519Pair();
   set("LANGWATCH_PRIVATE_ENDPOINTS_SIGNING_KEY", privateEndpoints.signingKey);
   set("LANGWATCH_PRIVATE_ENDPOINTS_VERIFY_KEY", privateEndpoints.verifyKey);
-  set("LANGEVALS_ENDPOINT", portBound.LANGEVALS_ENDPOINT.expected);
   // LANGWATCH_ENDPOINT is where the engine POSTs evaluator runs and dataset
   // uploads; the default is the cloud app, which 401s for self-host. Pin it
   // to the local app so those calls hit the running stack.

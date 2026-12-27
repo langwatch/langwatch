@@ -174,7 +174,21 @@ on a `helm upgrade` or run the gateway out-of-band per
 docs/ai-gateway/self-hosting/helm.
 
 {{- end }}
-{{- if and .Release.IsUpgrade (eq (include "langwatch.langevals.blockLocalHTTPCalls" .) "true") }}
+{{- if or .Values.langevals.enabled .Values.app.upstreams.langevals.name }}
+
+NOTE: LangWatch no longer needs langevals. This install still
+{{ if .Values.langevals.enabled }}deploys it (langevals.enabled=true){{ else }}points at one (app.upstreams.langevals.name){{ end }}; a coming release
+removes it. Remove langevals, images.langevals and
+app.upstreams.langevals from your values.
+
+{{- else if .Release.IsUpgrade }}
+
+NOTE: LangWatch runs its evaluators itself and no longer deploys
+langevals. Any langevals, images.langevals and app.upstreams.langevals
+values in your file are ignored and can be removed.
+
+{{- end }}
+{{- if and .Values.langevals.enabled .Release.IsUpgrade (eq (include "langwatch.langevals.blockLocalHTTPCalls" .) "true") }}
 
 NOTE: LLM evaluators refuse model servers on private, loopback and
 link-local addresses in this install. If an evaluator calls one, list

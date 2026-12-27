@@ -63,6 +63,28 @@ function PageWithPositionedLayer() {
   );
 }
 
+describe("given a deployment that sets no LANGEVALS_ENDPOINT", () => {
+  /** @scenario "No banner asks for LANGEVALS_ENDPOINT" */
+  it("shows no banner saying evaluations are off, unless the workflow engine is missing", () => {
+    const renderBody = (hasNlpService: boolean) =>
+      renderWithDesignSystem(
+        <WithStubNavigationHost
+          readings={{ pathname: "/acme", deployment: { hasNlpService, hasLangevals: false } }}
+        >
+          <DashboardPageBody>page content</DashboardPageBody>
+        </WithStubNavigationHost>,
+      );
+
+    renderBody(true);
+    expect(screen.queryByText(/Evaluations and workflows are off/)).toBeNull();
+    cleanup();
+
+    renderBody(false);
+    expect(screen.getByText(/Evaluations and workflows are off/)).toBeTruthy();
+    expect(screen.getByText("Set LANGWATCH_NLP_SERVICE.")).toBeTruthy();
+  });
+});
+
 describe("given a project whose message limit is exceeded", () => {
   describe("when the page paints a positioned layer of its own", () => {
     it("stacks the banner above the page's own layer", () => {

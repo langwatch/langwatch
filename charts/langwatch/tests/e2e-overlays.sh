@@ -553,7 +553,7 @@ test_component_toggles() {
   sep; info "Suite: component enable flags"
 
   local on off
-  on=$(tmpl --set autogen.enabled=true)
+  on=$(tmpl --set autogen.enabled=true --set langevals.enabled=true)
   off=$(tmpl --set autogen.enabled=true \
     --set langwatch_nlp.enabled=false --set langevals.enabled=false \
     --set app.upstreams.nlp.name=external-nlp \
@@ -571,6 +571,30 @@ test_component_toggles() {
 
   # The app must still render — disabling a component must not take it down.
   assert_contains "toggles: app still renders with both disabled" "$off" "${RELEASE}-app"
+
+  test_langevals_off_by_default
+}
+
+# @scenario "A default install runs no langevals and sets no address for it"
+# @scenario "Values written for langevals still render"
+# @scenario "An operator can still run langevals or point at their own"
+test_langevals_off_by_default() {
+  local out
+  out=$(tmpl --set autogen.enabled=true)
+  assert_contains "langevals: app renders by default" "$out" "${RELEASE}-app"
+  assert_not_contains "langevals: not deployed by default" "$out" "${RELEASE}-langevals"
+  assert_not_contains "langevals: no address by default" "$out" "LANGEVALS_ENDPOINT"
+
+  out=$(tmpl --set autogen.enabled=true --set langevals.replicaCount=2 \
+    --set langevals.resources.limits.memory=8Gi --set images.langevals.tag=3.35.0 \
+    --set app.upstreams.langevals.port=5562)
+  assert_contains "langevals: old values still render" "$out" "${RELEASE}-app"
+  assert_not_contains "langevals: old values deploy nothing" "$out" "${RELEASE}-langevals"
+
+  out=$(tmpl --set autogen.enabled=true --set langevals.enabled=true)
+  assert_contains "langevals: address set when enabled" "$out" "http://${RELEASE}-langevals:5562"
+  out=$(tmpl --set autogen.enabled=true --set app.upstreams.langevals.name=external-langevals)
+  assert_contains "langevals: external address kept" "$out" "http://external-langevals:5562"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -627,7 +651,7 @@ test_size_overlays() {
     -f "${OVERLAYS}/access-nodeport.yaml")
   assert_contains "minimal: workers deployed" "$min_out" "# Source: langwatch/templates/workers/deployment.yaml"
   # Scoped to the app Deployment: the full render carries six other `replicas: 1`
-  # lines (redis, postgres, clickhouse, nlp, langevals), so a whole-document
+  # lines (redis, postgres, clickhouse, nlp), so a whole-document
   # grep passes even for size-prod, where the app has two.
   local min_app
   min_app=$(tmpl_only "templates/app/deployment.yaml" --set autogen.enabled=true \
@@ -673,7 +697,6 @@ HARDENED_WORKLOADS=(
   "templates/app/deployment.yaml"
   "templates/workers/deployment.yaml"
   "templates/langwatch_nlp/deployment.yaml"
-  "templates/langevals/deployment.yaml"
   "templates/postgresql/statefulset.yaml"
   "templates/redis/statefulset.yaml"
   "charts/gateway/templates/deployment.yaml"
@@ -708,6 +731,7 @@ HARDENED_WORKLOADS_GATED=(
   "charts/clickhouse/templates/keeper-statefulset.yaml"
   "charts/clickhouse/templates/backup-cronjobs.yaml"
   "templates/cronjobs/cronjobs.yaml"
+  "templates/langevals/deployment.yaml"
   # The pre-roll migration Job runs the app image with the app's own security
   # contexts and never calls the Kubernetes API. It renders only with
   # serializeUpgrades active.
@@ -857,6 +881,8 @@ test_pod_security() {
   # unrenderable because nothing in the repo ever rendered it.
   for tpl in "${HARDENED_WORKLOADS_GATED[@]}"; do
     case "$tpl" in
+      templates/langevals/*)
+        assert_workload_hardened "$tpl" --set autogen.enabled=true --set langevals.enabled=true ;;
       templates/cronjobs/*) assert_workload_hardened "$tpl" "${CRONJOB_FLAGS[@]}" ;;
       templates/app/migrate-pre-roll-job.yaml)
         assert_workload_hardened "$tpl" --set autogen.enabled=true \

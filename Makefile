@@ -12,7 +12,7 @@ help:
 	@echo "  Primary (Docker dev environment):"
 	@echo "    make quickstart                     interactive preset picker"
 	@echo "    make quickstart all-local           local CH+PG+Redis+app+workers, no NLP (fast iteration default)"
-	@echo "    make quickstart all-local-nlp       all-local + nlpgo + langevals"
+	@echo "    make quickstart all-local-nlp       all-local + nlpgo"
 	@echo "    make quickstart dev-storage         local DBs+workers, stored-objects -> dev S3 (runtime-storage-dev)"
 	@echo "    make refresh-dev-s3                 rotate AWS SSO creds in .env (run before dev-storage)"
 	@echo "    make quickstart dev-infra           local app + redis + workers compose; shared dev for PG/CH/NLP/S3"
@@ -374,7 +374,7 @@ tsc-watch:
 #   make quickstart frontend-only    # no compose, fastest
 #   make quickstart backend-shared   # postgres + redis + clickhouse + app
 #   make quickstart migration        # postgres + clickhouse on host ports
-#   make quickstart nlp              # backend + nlp + langevals
+#   make quickstart nlp              # backend + nlp
 #   make quickstart full-local       # --profile full
 ifeq (quickstart,$(firstword $(MAKECMDGOALS)))
   QUICKSTART_ARG := $(wordlist 2,$(words $(MAKECMDGOALS)),$(MAKECMDGOALS))

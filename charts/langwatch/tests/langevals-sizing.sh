@@ -37,7 +37,7 @@ failures=0
 # another component can never satisfy an assertion.
 render_langevals() {
   # shellcheck disable=SC2086
-  helm template lw . $1 | awk '
+  helm template lw . --set langevals.enabled=true $1 | awk '
     /^# Source: langwatch\/templates\/langevals\/deployment\.yaml/ { grab=1 }
     grab && /^# Source:/ && !/langevals\/deployment\.yaml/ { grab=0 }
     grab { print }
