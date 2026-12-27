@@ -138,10 +138,23 @@ type textItem struct {
 }
 
 // reasoningItem is the text of one reasoning item, with the signature the
-// provider checks when the item comes back.
+// provider checks when the item comes back, and the item id its events named.
 type reasoningItem struct {
+	id        string
 	text      strings.Builder
 	signature *string
+}
+
+// endedAsMessage reports the empty message bifrost ends a streamed Claude
+// thinking block with, on the Anthropic API and Vertex AI.
+func (r *reasoningItem) endedAsMessage(item *bfschemas.ResponsesMessage) bool {
+	if item.ResponsesReasoning != nil || item.Type == nil || *item.Type != bfschemas.ResponsesMessageTypeMessage {
+		return false
+	}
+	if r.id != "" && (item.ID == nil || *item.ID != r.id) {
+		return false
+	}
+	return item.Content == nil || (item.Content.ContentStr == nil && len(item.Content.ContentBlocks) == 0)
 }
 
 // contentPart is a part as the conversion numbered it.
@@ -177,8 +190,11 @@ func (e *responsesEvents) complete(event *bfschemas.BifrostResponsesStreamRespon
 	case bfschemas.ResponsesStreamResponseTypeOutputItemAdded:
 		e.added[indexOf(event)] = true
 	case bfschemas.ResponsesStreamResponseTypeContentPartAdded:
-		if event.Part != nil && event.Part.Signature != nil {
-			e.thoughtAt(indexOf(event)).signature = event.Part.Signature
+		if event.Part != nil && (event.Part.Signature != nil || event.Part.Type == bfschemas.ResponsesOutputMessageContentTypeReasoning) {
+			thought := e.thoughtOf(event)
+			if event.Part.Signature != nil {
+				thought.signature = event.Part.Signature
+			}
 		}
 	case bfschemas.ResponsesStreamResponseTypeFunctionCallArgumentsDone:
 		event.Arguments = argumentsOrObject(event.Arguments)
@@ -240,7 +256,7 @@ func (e *responsesEvents) placePart(event *bfschemas.BifrostResponsesStreamRespo
 // collectThought keeps the reasoning text and its signature, which the
 // conversion leaves out of the events that end the item.
 func (e *responsesEvents) collectThought(event *bfschemas.BifrostResponsesStreamResponse) {
-	thought := e.thoughtAt(indexOf(event))
+	thought := e.thoughtOf(event)
 	event.SummaryIndex = bfschemas.Ptr(0)
 	if event.Signature != nil {
 		thought.signature = event.Signature
@@ -252,11 +268,15 @@ func (e *responsesEvents) collectThought(event *bfschemas.BifrostResponsesStream
 	}
 }
 
-func (e *responsesEvents) thoughtAt(index int) *reasoningItem {
-	thought := e.thoughts[index]
+// thoughtOf is the reasoning item of an event that belongs to one.
+func (e *responsesEvents) thoughtOf(event *bfschemas.BifrostResponsesStreamResponse) *reasoningItem {
+	thought := e.thoughts[indexOf(event)]
 	if thought == nil {
 		thought = &reasoningItem{}
-		e.thoughts[index] = thought
+		e.thoughts[indexOf(event)] = thought
+	}
+	if event.ItemID != nil && thought.id == "" {
+		thought.id = *event.ItemID
 	}
 	return thought
 }
@@ -269,6 +289,10 @@ func (e *responsesEvents) finishItem(event *bfschemas.BifrostResponsesStreamResp
 		return
 	}
 	thought := e.thoughts[indexOf(event)]
+	if thought != nil && thought.endedAsMessage(item) {
+		item.Type, item.Role, item.Status, item.Content = bfschemas.Ptr(bfschemas.ResponsesMessageTypeReasoning), nil, nil, nil
+		item.ResponsesReasoning = &bfschemas.ResponsesReasoning{Summary: []bfschemas.ResponsesReasoningSummary{}}
+	}
 	if item.ResponsesReasoning != nil && thought != nil {
 		text := thought.text.String()
 		if thought.signature != nil {
