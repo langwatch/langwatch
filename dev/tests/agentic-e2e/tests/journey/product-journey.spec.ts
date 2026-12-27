@@ -192,13 +192,16 @@ test.describe("browser product journey", () => {
     test.skip(!OPENAI_API_KEY, NO_KEY);
 
     await openProjectPage("evaluators", "Evaluators");
-    await page.getByText(EVALUATOR_NAME).first().click();
+    // The card's own button covers the name.
+    await page.getByRole("button", { name: EVALUATOR_NAME }).first().click();
     await page.getByTestId("use-evaluator").click();
 
-    // The evaluation starts under the evaluator's name, on every trace.
-    await page.getByTestId("edit-evaluation-name").click({ timeout: 30000 });
-    await page.getByTestId("evaluation-name").fill(MONITOR_NAME);
+    // The evaluator page has a name field too, so wait for the evaluation's own button.
     const turnOn = page.getByTestId("save-evaluation");
+    await expect(turnOn).toBeVisible({ timeout: 30000 });
+    // The evaluation starts under the evaluator's name, on every trace.
+    await page.getByTestId("edit-evaluation-name").click();
+    await page.getByTestId("evaluation-name").fill(MONITOR_NAME);
     await turnOn.click();
     await expect(turnOn).not.toBeVisible({ timeout: 30000 });
 
