@@ -22,7 +22,6 @@ import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
@@ -105,7 +104,6 @@ function setup({
   isSaas?: boolean;
 }) {
   const calls: InstantEvalJudgeCall[] = [];
-  const asked: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
   const sent: Parameters<JudgeStructured>[0][] = [];
   const judgeStructured: JudgeStructured = async (input) => {
     sent.push(input);
@@ -131,15 +129,8 @@ function setup({
     spanDigest: createApiFixture(),
     modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: {
-      evaluate: async (call) => {
-        if (projectModel === null) throw new Error("no normal model is asked here");
-        asked.push(call);
-        return {
-          status: "processed",
-          passed: isWrongLanguage,
-          score: isWrongLanguage ? 1 : 0,
-          details: "The reply is English.",
-        };
+      evaluate: async () => {
+        throw new Error("langevals is not asked here");
       },
     },
     projectModels: {
@@ -172,7 +163,10 @@ function setup({
     projects,
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
-      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
+      models: createApiFixture<ModelProviderApi>({
+        assertEvaluatorModelEnabled: async () => {},
+        judgeStructured,
+      }),
       evaluators,
       media: judgeFiles(),
       nlpServiceUrl: "http://nlp:5561",
@@ -203,7 +197,7 @@ function setup({
       settings,
     });
   const instructions = () => calls.map((call) => call.questions[0]?.instructions);
-  return { run, runOnline, calls, asked, sent, instructions };
+  return { run, runOnline, calls, sent, instructions };
 }
 
 describe("a run that names a retired evaluator", () => {
@@ -260,7 +254,7 @@ describe("a run that names a retired evaluator", () => {
     ])(
       "asks the project's normal model, and answers passed $passed",
       async ({ isWrongLanguage, ...verdict }) => {
-        const { run, calls, asked } = setup({
+        const { run, calls, sent } = setup({
           isSaas: false,
           judge: notSetUp,
           own: ["langwatch/instant-evals"],
@@ -270,18 +264,17 @@ describe("a run that names a retired evaluator", () => {
 
         const result = await run({ settings: { min_words: 7 } });
 
-        expect(asked).toMatchObject([
-          {
-            evaluatorType: "langevals/llm_boolean",
-            settings: { model: PROJECT_MODEL, prompt: RIGHT_LANGUAGE_PROMPT },
-            data: TEXTS,
-          },
-        ]);
+        expect(sent).toMatchObject([{ model: PROJECT_MODEL }]);
+        const request = JSON.stringify(sent);
+        // The placeholders stand for the texts, so only the words between them are the same.
+        expect(request).toContain(RIGHT_LANGUAGE_PROMPT.split("{{")[0]);
+        expect(request).toContain(TEXTS.input);
+        expect(request).toContain(TEXTS.output);
         expect(calls).toEqual([]);
         expect(result).toMatchObject({
           status: "processed",
           ...verdict,
-          details: `Ran as langevals/llm_boolean on ${PROJECT_MODEL}. The reply is English.`,
+          details: `Ran as langevals/llm_boolean on ${PROJECT_MODEL}. Fine`,
         });
       },
     );
@@ -324,7 +317,7 @@ describe("a run that names a retired evaluator", () => {
   describe("given the organization's allowance is used", () => {
     /** @scenario "A used-up allowance is an error, not a free answer" */
     it("answers an error and asks no other model", async () => {
-      const { run, calls, asked } = setup({
+      const { run, calls, sent } = setup({
         judge: allowanceUsed,
         own: [OWN_MODEL],
         projectModel: PROJECT_MODEL,
@@ -337,7 +330,7 @@ describe("a run that names a retired evaluator", () => {
         details: expect.stringContaining("allowance is used"),
       });
       expect(calls).toHaveLength(1);
-      expect(asked).toEqual([]);
+      expect(sent).toEqual([]);
     });
   });
 
