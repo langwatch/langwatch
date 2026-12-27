@@ -515,6 +515,7 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
           expect(body).toStrictEqual({
             status: "processed",
             ...answered,
+            passed: as_guardrail ? (answered.passed ?? true) : answered.passed,
             details: REASONING,
             cost: COST,
           });
