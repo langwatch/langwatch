@@ -21,7 +21,7 @@ import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { DeterministicInstantEvalJudgeChannel } from "../../channels/memory/memory.instant-eval-judging.channel.ts";
 import type {
@@ -233,6 +233,28 @@ describe("a query on LangWatch's judge, with results kept", () => {
         expect(project.judge.requests).toHaveLength(2);
         expect(project.kept.store.findAll()).toHaveLength(2);
       });
+    });
+  });
+
+  describe("given a routed query whose route the judge dropped", () => {
+    /** @scenario "An answer whose route was dropped is delivered and never kept" */
+    it("delivers the answer, keeps nothing, and asks again next time", async () => {
+      const project = routedProject();
+      project.state.isSearchRouted = true;
+      const answer = project.judge.classify.bind(project.judge);
+      const dropping = vi.spyOn(project.judge, "classify").mockImplementation(async (...asked) => ({
+        ...(await answer(...asked)),
+        isRouteDropped: true,
+      }));
+
+      const judged = await project.ask();
+      expect(judged.rows[0]?.annoyed).toEqual(expect.any(Number));
+      expect(project.kept.store.findAll()).toEqual([]);
+
+      dropping.mockRestore();
+      await project.ask();
+      expect(project.judge.requests).toHaveLength(2);
+      expect(project.kept.store.findAll().map((row) => row.JudgeModel)).toEqual([ROUTED_SEARCH]);
     });
   });
 

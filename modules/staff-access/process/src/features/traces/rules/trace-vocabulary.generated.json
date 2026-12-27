@@ -2244,6 +2244,8 @@
     "guardrail_upstream_unavailable",
     "guided_onboarding_path_unknown",
     "health_check_failed",
+    "hosted_model_restricted",
+    "hosted_models_disabled",
     "hosted_service_unavailable",
     "http_error",
     "http_executor_unavailable",

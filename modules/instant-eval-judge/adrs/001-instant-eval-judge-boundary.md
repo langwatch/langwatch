@@ -79,6 +79,11 @@ contract, never its Api: billing's `lw.billing.usage_billing_changed`. A peer su
 dependency edge. It reads project's `Project` and organization's `Team` rows through their declared
 Postgres shares to place a project (round 46 E1, R40); a share is not an Api edge either.
 
+Its registry binds one channel to feature-flag's `*Api` to read an organization's two hosted model
+switches (`instant_evals_hosted_disabled`, `instant_evals_hosted_classifier_only`). A binding is not
+a peer, and feature-flag reaches no module that depends on the judge, so no cycle closes. The judge
+reads them because every hosted call passes through it, whichever door it came in by.
+
 ## Persistence
 
 Three Postgres tables, created in migration `20261007140001_instant_eval_judge_tables` (ADR-174

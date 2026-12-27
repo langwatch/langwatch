@@ -266,6 +266,13 @@ Feature: Internal feature flag system for system-level kill switches
            row-level default
 
     @unit
+    Scenario: a flag's state is unreadable while a creation date its age rule needs cannot be read
+      Given a flag with a new organizations rule
+      And an organization that cannot be read
+      When a caller asks for the flag's state
+      Then the answer is unreadable, not off
+
+    @unit
     Scenario: the creation date is fetched only for a flag that has an age rule
       Given a flag whose rules name only organizations and projects
       When the flag is read

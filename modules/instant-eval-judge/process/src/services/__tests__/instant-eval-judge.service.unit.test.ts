@@ -34,6 +34,7 @@ import type { InstantEvalClassifyRequest } from "../../channels/instant-eval-cla
 import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalProviderSpend } from "../../channels/instant-eval-judge.channels.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
@@ -211,6 +212,7 @@ function harness({
     limiter,
   });
   const service = InstantEvalJudgeService.create({
+    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels,
     ...(spend ? { spend } : {}),
     repositories,
@@ -927,6 +929,7 @@ describe("given a judge call the classifier answers", () => {
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const kept: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
         limiter,
@@ -1146,6 +1149,7 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
       const { logger, lines } = createTestLogger();
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories: MemoryInstantEvalJudgeRepositories.create(),
         limiter,
@@ -1265,7 +1269,7 @@ describe("given a judge call on an own decision model", () => {
         const ledger = MemoryInstantEvalProviderSpendChannel.create();
         const { service } = harness({ decisionAnswer, spend: ledger });
 
-        const judgement = await service.classifyOnce({
+        const judgement = await service.classifyUnmetered({
           ...call,
           decisionModel: { ...decisionModel, meteredBy: "gateway" },
         });
@@ -1663,7 +1667,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("asks the router, not the classifier, and records no spend", async () => {
       const { service, classifier, recorded } = harness();
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "llm_judge", tokens: 100 },
       });
@@ -1680,7 +1684,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
       const { service, classifier } = harness();
       const held: number[] = [];
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "search", tokens: 100 },
         costCeiling: {
@@ -1704,7 +1708,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("asks the router, which answers from the backends it can reach", async () => {
       const { service } = harness({ hasClassifier: false });
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "llm_judge", tokens: 100 },
       });
@@ -1718,7 +1722,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("is a skip, never a refusal", async () => {
       const { service } = harness({ hasClassifier: false });
 
-      const judgement = await service.classifyOnce(call);
+      const judgement = await service.classifyUnmetered(call);
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
     });
