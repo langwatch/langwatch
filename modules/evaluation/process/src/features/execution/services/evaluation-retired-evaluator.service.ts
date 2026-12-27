@@ -10,11 +10,7 @@ import {
   RIGHT_LANGUAGE_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import {
-  defaultJudgeModelOf,
-  isDecisionModelId,
-  type ModelProviderApi,
-} from "@langwatch/model-provider-contract";
+import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
@@ -81,8 +77,7 @@ export class EvaluationRetiredEvaluatorService {
       featureKey: PROJECT_JUDGE_FEATURE_KEY,
     });
     if (!model) return [{ ...read.judgeOn({ model: "", kind: "llm_judge" }), hasModel: false }];
-    const kind = isDecisionModelId(model) ? "decision" : "llm_judge";
-    return [{ ...read.judgeOn({ model, kind }), hasModel: true }];
+    return [{ ...read.judgeOn({ model, kind: "llm_judge" }), hasModel: true }];
   }
 
   /**

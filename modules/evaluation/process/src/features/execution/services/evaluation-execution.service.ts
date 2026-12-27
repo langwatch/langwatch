@@ -444,8 +444,11 @@ export class EvaluationExecutionService {
     const monitor = params.monitor && { ...params.monitor, engine };
     const reading = this.retired.readingOf({ judge, data: params.data.data });
     if (reading.kind === "unasked") return reading.result;
+    // Its question names all it reads, so the agent's own instructions are not sent beside it.
+    const context = { systemInstructions: "", variables: undefined };
     const data = { ...params.data, data: reading.data };
-    const result = await this.runEvaluator({ ...params, evaluatorType, settings, monitor, data });
+    const asked = { ...params, ...context, evaluatorType, settings, monitor, data };
+    const result = await this.runEvaluator(asked);
     return this.retired.resultOf({ judge, result });
   }
 

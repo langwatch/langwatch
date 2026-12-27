@@ -191,6 +191,23 @@ describe("EvaluatorEngineMoveService", () => {
       expect(second.items[0]).toMatchObject({ outcome: "already_moved" });
     });
 
+    /** @scenario "A language check waits while the project's normal model cannot run" */
+    it("is left while the normal model's provider is off", async () => {
+      const { repository, service, create, install } = setup({ projectModelRuns: false });
+      await create({ id: "plain", config: language({ min_words: 7 }) });
+
+      const first = await service.moveToEngines({ projectId, dryRun: false });
+      const versions = await repository.findVersions({ projectId, evaluatorId: "plain" });
+      install.projectModelRuns = true;
+      const second = await service.moveToEngines({ projectId, dryRun: false });
+
+      expect(first.items).toMatchObject([{ outcome: "left", reason: "judge_model_unavailable" }]);
+      expect(versions).toHaveLength(1);
+      expect(second.items).toMatchObject([
+        { outcome: "moved", after: { engineKind: "llm_judge" } },
+      ]);
+    });
+
     /** @scenario "A language check waits for a model where the project has none" */
     it("is left until the project has a model, and holds no organization", async () => {
       const { repository, service, create, install } = setup({ projectModel: null });

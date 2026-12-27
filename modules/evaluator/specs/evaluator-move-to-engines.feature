@@ -52,6 +52,14 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And a later run moves it once the project has a model
 
   @unit
+  Scenario: A language check waits while the project's normal model cannot run
+    Given a self-hosted install whose project has no decision model
+    And a normal model whose provider is switched off
+    When the move runs on its language detection evaluator
+    Then the evaluator is left with reason "judge_model_unavailable" and nothing is written
+    And a later run moves it once the provider is on
+
+  @unit
   Scenario: A language check keeps the settings its runs read
     Given language detection evaluators with their settings at the top level of the config
     And others with no settings of their own, whose online evaluations name the language

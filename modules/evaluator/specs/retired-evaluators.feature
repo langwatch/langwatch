@@ -51,6 +51,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And the details name the judge and that model
 
   @unit
+  Scenario: An online run sends only what the question names
+    Given a self-hosted install whose project has no decision model of its own
+    And an online evaluation that still names "lingua/language_detection"
+    When it is evaluated on a trace that carries the agent's system instructions
+    Then the normal model is sent the input and the output
+    And the system instructions are not sent
+
+  @unit
   Scenario: With no model at all the result says what to set up
     Given a self-hosted install whose project has no decision model and no normal model
     When a call by the old id is evaluated
@@ -106,7 +114,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
   Scenario: The budget and the variables of an unmoved online evaluation are its judge's
     Given an online evaluation that still names "lingua/language_detection"
     When it is evaluated
-    Then its budgets are asked for the decision model that will answer
+    Then its budgets are asked for the model that will answer, a decision model or the project's normal model
     And a query that does not select a field the question names records an error naming the field
 
   @unit

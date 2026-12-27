@@ -9,6 +9,7 @@ import {
   RIGHT_LANGUAGE_PROMPT,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   instantEvalSkipped,
   type InstantEvalJudgeApi,
@@ -17,12 +18,14 @@ import {
 import type { BuiltInModel, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
+import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 
 type Judge = InstantEvalJudgeApi["judge"];
 
@@ -39,6 +42,26 @@ const OWN_RESOLUTION = {
   apiKey: "sk-test",
 } as const;
 const TEXTS = { input: "Waar is mijn bestelling?", output: "Your order ships tomorrow." };
+
+const INSTRUCTIONS = "You are the ACME support agent. Never promise a refund.";
+const TRACE: Trace = {
+  trace_id: "trace-1",
+  project_id: "project-1",
+  metadata: {},
+  input: { value: TEXTS.input },
+  output: { value: TEXTS.output },
+  timestamps: { started_at: 1, inserted_at: 1, updated_at: 1 },
+  spans: [
+    {
+      span_id: "span-1",
+      trace_id: "trace-1",
+      type: "llm",
+      timestamps: { started_at: 1, finished_at: 2 },
+      params: { "gen_ai.system_instructions": INSTRUCTIONS },
+    },
+  ],
+};
+type JudgeStructured = ModelProviderApi["judgeStructured"];
 
 /** The probability that the reply is in the wrong language. */
 const answering =
@@ -72,7 +95,10 @@ function setup({
   ownColumn = false,
   projectModel = null,
   isWrongLanguage = true,
+  isEditorOn = false,
 }: {
+  /** The project has the new online evaluations editor, whose LLM judges run in TypeScript. */
+  isEditorOn?: boolean;
   /** The project's normal evaluator model, and what it answers the question. */
   projectModel?: string | null;
   isWrongLanguage?: boolean;
@@ -84,11 +110,28 @@ function setup({
 }) {
   const calls: InstantEvalJudgeCall[] = [];
   const asked: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
+  const sent: Parameters<JudgeStructured>[0][] = [];
+  const judgeStructured: JudgeStructured = async (input) => {
+    sent.push(input);
+    const usage = {
+      inputTokens: 1,
+      cacheReadInputTokens: 0,
+      cacheWriteInputTokens: 0,
+      outputTokens: 1,
+      reasoningTokens: 0,
+    };
+    const object = input.schema.parse({ reasoning: "Fine", result: isWrongLanguage });
+    return { object, model: PROJECT_MODEL, usage, costUsd: 0 };
+  };
+  const projects = createApiFixture<ProjectApi>({
+    findOrganizationId: async () => "organization-1",
+  });
+  const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const service = EvaluationExecutionService.create({
     isSaas,
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),
-    traces: createApiFixture(),
+    traces: createApiFixture<TraceApi>({ readTracesWithSpans: async () => [TRACE] }),
     spanDigest: createApiFixture(),
     modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
     langevalsClient: {
@@ -107,7 +150,7 @@ function setup({
       findModelToCall: async ({ featureKey }) =>
         featureKey === "evaluator.create_default" ? projectModel : null,
     },
-    evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+    evaluators,
     workflowExecutor: createApiFixture(),
     judges: {
       judge: async (call) => {
@@ -130,9 +173,30 @@ function setup({
     },
     media: judgeFiles(),
     monitorJudgments: notKeptMonitorJudgments(),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    projects,
     privacy: createApiFixture<DataPrivacyApi>(),
+    llmJudge: EvaluationLlmJudgeService.create({
+      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
+      projects,
+      evaluators,
+      media: judgeFiles(),
+    }),
   });
+  /** A run of an online evaluation on the trace, as its queued command reaches the engine. */
+  const runOnline = () =>
+    service.execute({
+      projectId: "project-1",
+      traceId: TRACE.trace_id,
+      evaluatorType: LANGUAGE_DETECTION,
+      settings: {},
+      mappings: null,
+      monitor: {
+        id: "monitor-1",
+        isGuardrail: false,
+        engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["true"] },
+      },
+    });
   const run = ({
     settings = {},
     data = TEXTS,
@@ -144,7 +208,7 @@ function setup({
       settings,
     });
   const instructions = () => calls.map((call) => call.questions[0]?.instructions);
-  return { run, calls, asked, instructions };
+  return { run, runOnline, calls, asked, sent, instructions };
 }
 
 describe("a run that names a retired evaluator", () => {
@@ -226,6 +290,25 @@ describe("a run that names a retired evaluator", () => {
         });
       },
     );
+
+    /** @scenario "An online run sends only what the question names" */
+    it("sends an online run's texts without the agent's system instructions", async () => {
+      const { runOnline, sent } = setup({
+        isSaas: false,
+        judge: notSetUp,
+        projectModel: PROJECT_MODEL,
+        isEditorOn: true,
+      });
+
+      const result = await runOnline();
+
+      const request = JSON.stringify(sent);
+      expect(sent).toHaveLength(1);
+      expect(request).toContain(TEXTS.input);
+      expect(request).toContain(TEXTS.output);
+      expect(request).not.toContain(INSTRUCTIONS);
+      expect(result).toMatchObject({ status: "processed", passed: false });
+    });
 
     /** @scenario "With no model at all the result says what to set up" */
     it("answers an error that says what to set up when there is no model", async () => {

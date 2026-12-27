@@ -83,6 +83,7 @@ export function evaluatorOverMemory({
               description: "",
             },
           }),
+          assertEvaluatorModelEnabled: async () => void 0,
         }),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",

@@ -4,6 +4,7 @@ import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-cont
 import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import {
   type DecisionModelResolution,
+  EvaluatorConfigError,
   type ModelProviderApi,
   ModelNotConfiguredError,
 } from "@langwatch/model-provider-contract";
@@ -26,6 +27,7 @@ export function setup({
   decisionModels = [],
   column = { kind: "langwatch" },
   projectModel = PROJECT_MODEL,
+  projectModelRuns = true,
 }: {
   isSaas?: boolean;
   flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
@@ -38,12 +40,15 @@ export function setup({
   column?: DecisionModelResolution;
   /** The project's normal evaluator model, or null where it has none. */
   projectModel?: string | null;
+  /** Whether a provider that is on can run that model. */
+  projectModelRuns?: boolean;
 } = {}) {
   const repository = MemoryEvaluatorRepository.create();
-  const install: { piiAccess: PiiEvaluationAccess | Error; projectModel: string | null } = {
-    piiAccess,
-    projectModel,
-  };
+  const install: {
+    piiAccess: PiiEvaluationAccess | Error;
+    projectModel: string | null;
+    projectModelRuns: boolean;
+  } = { piiAccess, projectModel, projectModelRuns };
   const service = EvaluatorEngineMoveService.create({
     repository,
     privacy: createApiFixture<DataPrivacyApi>({
@@ -73,6 +78,10 @@ export function setup({
           scope: "project",
           feature: { key: featureKey, role, displayName, description: "" },
         };
+      },
+      assertEvaluatorModelEnabled: async ({ model }) => {
+        if (install.projectModelRuns) return;
+        throw new EvaluatorConfigError(`Provider ${model.split("/")[0]} is not enabled`);
       },
     }),
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),

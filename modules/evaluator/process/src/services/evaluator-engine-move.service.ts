@@ -41,7 +41,10 @@ type Deps = Readonly<{
   /** The model a moved language check names. */
   models: Pick<
     ModelProviderApi,
-    "resolveDecisionModel" | "listDecisionModelsForProject" | "resolveModelForFeature"
+    | "resolveDecisionModel"
+    | "listDecisionModelsForProject"
+    | "resolveModelForFeature"
+    | "assertEvaluatorModelEnabled"
   >;
   /** The hosted product: a project waits for its editor flag there; self-hosted moves anyway. */
   isSaas: boolean;

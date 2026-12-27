@@ -22,9 +22,14 @@ import {
   sameStoredEngine,
 } from "../rules/evaluator-engine-move.rules.ts";
 
-/** The feature whose model is the project's normal evaluator model, and the refusals of none. */
+/** The feature whose model is the project's normal evaluator model. */
 const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
-const NO_MODEL_CODES: readonly string[] = ["model_not_configured", "model_restricted_for_feature"];
+/** The refusals that say the project has no such model, or one its providers cannot run. */
+const NO_MODEL_CODES: readonly string[] = [
+  "model_not_configured",
+  "model_restricted_for_feature",
+  "evaluator_config_error",
+];
 
 type Deps = Readonly<{
   /** Whether the project may run the PII evaluator on the PII model, as the evaluation asks. */
@@ -32,7 +37,10 @@ type Deps = Readonly<{
   /** The decision models a self-hosted project's own keys can run, and its normal model. */
   models: Pick<
     ModelProviderApi,
-    "resolveDecisionModel" | "listDecisionModelsForProject" | "resolveModelForFeature"
+    | "resolveDecisionModel"
+    | "listDecisionModelsForProject"
+    | "resolveModelForFeature"
+    | "assertEvaluatorModelEnabled"
   >;
   /**
    * The hosted product, where LangWatch Instant answers when the project has no model of its own
@@ -167,13 +175,15 @@ export class EvaluatorEngineMoveTargetService {
     return chosen.kind === "decision" ? chosen : this.#projectModelOf(projectId);
   }
 
+  /** The project's normal evaluator model, where one of its providers that are on can run it. */
   async #projectModelOf(projectId: string): Promise<JudgeModelRead> {
     try {
       const { model } = await this.deps.models.resolveModelForFeature({
         projectId,
         featureKey: PROJECT_JUDGE_FEATURE_KEY,
       });
-      return { kind: isDecisionModelId(model) ? "decision" : "llm_judge", model };
+      await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
+      return { kind: "llm_judge", model };
     } catch (error) {
       if (HandledError.isHandled(error) && NO_MODEL_CODES.includes(error.code)) {
         return { kind: "none" };
