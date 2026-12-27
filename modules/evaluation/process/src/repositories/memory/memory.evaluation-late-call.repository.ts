@@ -39,7 +39,9 @@ export class MemoryEvaluationLateCallRepository implements EvaluationLateCallRep
 
   renew({ key, holder, ttlMs }: HeldMark): Promise<void> {
     const mark = this.#live(key);
-    if (mark?.holder === holder) mark.expiresAtMs = this.nowMs() + ttlMs;
+    const expiresAtMs = this.nowMs() + ttlMs;
+    if (!mark) this.#marks.set(key, { holder, body: null, expiresAtMs });
+    else if (mark.holder === holder && mark.body === null) mark.expiresAtMs = expiresAtMs;
     return Promise.resolve();
   }
 
@@ -49,7 +51,8 @@ export class MemoryEvaluationLateCallRepository implements EvaluationLateCallRep
     body,
     ttlMs,
   }: HeldMark & Readonly<{ body: string | null }>): Promise<void> {
-    if (this.#live(key)?.holder !== holder) return Promise.resolve();
+    const mark = this.#live(key);
+    if (mark && mark.holder !== holder) return Promise.resolve();
     if (body === null) this.#marks.delete(key);
     else this.#marks.set(key, { holder, body, expiresAtMs: this.nowMs() + ttlMs });
     return Promise.resolve();

@@ -128,6 +128,7 @@ Feature: The evaluate and guardrail doors fail cleanly
     Given the store of late evaluate calls cannot be read or written
     When an evaluate call arrives
     Then it is judged as before
+    And a late judge's mark lost while it runs is written again once the store is back
 
   @unit
   Scenario: A body too large or too deep to tell apart is judged as before

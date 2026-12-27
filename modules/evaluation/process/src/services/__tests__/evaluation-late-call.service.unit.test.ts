@@ -176,6 +176,41 @@ describe("given a late judge whose pod stopped, so nobody renews its mark", () =
   });
 });
 
+describe("given a late judge whose mark was lost once", () => {
+  describe.each([
+    [
+      "the first write of the mark failed",
+      (repository: MemoryEvaluationLateCallRepository) =>
+        vi.spyOn(repository, "mark").mockRejectedValueOnce(new Error("redis is away")),
+    ],
+    [
+      "the store was away until the mark ran out",
+      (repository: MemoryEvaluationLateCallRepository) =>
+        vi
+          .spyOn(repository, "renew")
+          .mockRejectedValueOnce(new Error("redis is away"))
+          .mockRejectedValueOnce(new Error("redis is away"))
+          .mockRejectedValueOnce(new Error("redis is away")),
+    ],
+  ])("when %s and the same call is sent again", (_, lose) => {
+    /** @scenario "The marks of late calls failing never stop an evaluation" */
+    it("writes the mark again, so the resend starts no judge and gets the verdict", async () => {
+      const { repository, advance } = marks();
+      lose(repository);
+      const lateCalls = EvaluationLateCallService.create({ calls: repository });
+      const first = await lateCall({ lateCalls, advance });
+      await advance(MARK_TTL_MS + 6_000);
+
+      const again = await resent({ lateCalls, advance, ms: 1_000 });
+      expect(again.judges).toHaveLength(0);
+      first.judges[0]?.answer(VERDICT);
+      await advance(1_000);
+
+      await expect(again.answered).resolves.toEqual(VERDICT);
+    });
+  });
+});
+
 describe("given a late judge's verdict", () => {
   describe("when the same call is sent again more than 2 minutes after it", () => {
     /** @scenario "Different evaluate calls at the same time each get their own judge" */

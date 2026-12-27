@@ -125,20 +125,20 @@ export class EvaluationLateCallService {
       ? this.#renewing({ key: held.key, holder: held.holder, projectId })
       : NOOP;
     void running.then(
-      (late) => {
+      async (late) => {
         logger.info(
           { status: late.status },
           "evaluation finished after its caller stopped waiting",
         );
-        renewing();
+        await renewing();
         return (
           held &&
           this.#settle({ ...held, projectId, body: keepsLateAnswer(late) ? late.body : null })
         );
       },
-      (error: unknown) => {
+      async (error: unknown) => {
         logger.error({ err: error }, "evaluation failed after its caller stopped waiting");
-        renewing();
+        await renewing();
         return held && this.#settle({ ...held, projectId, body: null });
       },
     );
@@ -146,7 +146,7 @@ export class EvaluationLateCallService {
     throw new EvaluationResponseTimeoutError({ waitedMs: PLAIN_JSON_WAIT_MS });
   }
 
-  /** The call marked for this judge, unless another mark or a kept answer is already there. */
+  /** The call marked for this judge, unless another mark or a kept answer was already there. */
   async #mark({
     key,
     projectId,
@@ -160,27 +160,41 @@ export class EvaluationLateCallService {
       what: "mark",
       write: () => this.calls.mark({ key, holder, ttlMs: LATE_CALL_MARK_TTL_MS }),
     });
-    return taken === true ? { key, holder } : undefined;
+    // A write that failed or stalled may still have landed: renewing writes it again if lost.
+    return taken === false ? undefined : { key, holder };
   }
 
-  /** Renews the mark while the judge runs; the returned function stops it. */
-  #renewing({ key, holder, projectId }: { key: string; holder: string; projectId: string }) {
+  /** Renews the mark while the judge runs; the returned function stops it once no renew is out. */
+  #renewing({
+    key,
+    holder,
+    projectId,
+  }: {
+    key: string;
+    holder: string;
+    projectId: string;
+  }): () => Promise<void> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     let renewing = true;
+    let out: Promise<unknown> = Promise.resolve();
+    const renew = async () => {
+      await this.#store({
+        projectId,
+        what: "renew",
+        write: () => this.calls.renew({ key, holder, ttlMs: LATE_CALL_MARK_TTL_MS }),
+      });
+      if (renewing) next();
+    };
     const next = () => {
-      timer = setTimeout(async () => {
-        await this.#store({
-          projectId,
-          what: "renew",
-          write: () => this.calls.renew({ key, holder, ttlMs: LATE_CALL_MARK_TTL_MS }),
-        });
-        if (renewing) next();
+      timer = setTimeout(() => {
+        out = renew();
       }, LATE_CALL_RENEW_MS);
     };
     next();
-    return () => {
+    return async () => {
       renewing = false;
       clearTimeout(timer);
+      await out;
     };
   }
 
@@ -231,7 +245,7 @@ export class EvaluationLateCallService {
   }
 }
 
-const NOOP = () => undefined;
+const NOOP = (): Promise<void> => Promise.resolve();
 
 /** The work's answer, unless the signal ends the wait first: a read never outlasts the 95 s. */
 async function untilCut<T>({
