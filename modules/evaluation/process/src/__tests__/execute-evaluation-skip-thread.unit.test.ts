@@ -15,7 +15,10 @@ import {
   type EvaluationExecutionFixtureOptions,
 } from "./support/evaluation-execution.fixtures.ts";
 
-function buildDeps(overrides: EvaluationExecutionFixtureOptions = {}) {
+function buildDeps({
+  preconditions = [],
+  ...overrides
+}: EvaluationExecutionFixtureOptions & { preconditions?: unknown[] } = {}) {
   return buildExecutionDeps({
     monitor: buildMonitor({
       id: "monitor_1",
@@ -24,7 +27,7 @@ function buildDeps(overrides: EvaluationExecutionFixtureOptions = {}) {
       name: "Thread evaluator",
       level: "thread",
       sample: 1,
-      preconditions: [],
+      preconditions,
       mappings: {
         mapping: {
           conversation: { source: "formatted_traces", type: "thread" },
@@ -73,9 +76,25 @@ describe("ExecuteEvaluationCommand", () => {
     });
   });
 
+  describe("when no check needs the trace's spans", () => {
+    /** @scenario "A run reads the trace's spans for its checks only when a check needs them" */
+    it("judges without reading them", async () => {
+      const deps = buildDeps({
+        preconditions: [{ field: "input", rule: "not_contains", value: "never said" }],
+      });
+
+      await ExecuteEvaluationCommand.create(deps).handle(buildCommand());
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+      expect(deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when it reads spans for the trace", () => {
     it("passes the event occurredAt as the partition hint", async () => {
-      const deps = buildDeps();
+      const deps = buildDeps({
+        preconditions: [{ field: "spans.type", rule: "is", value: "llm" }],
+      });
       const command = ExecuteEvaluationCommand.create(deps);
       const cmd = buildCommand();
 

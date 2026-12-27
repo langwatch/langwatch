@@ -37,10 +37,8 @@ export class EvaluationPreconditionService {
     evaluatorType: string;
     spans: EvaluationTraceSpan[];
   }): boolean {
-    const [evaluator] = findEvaluatorDefinitions(input.evaluatorType);
-
     return (
-      !evaluator?.requiredFields.includes("contexts") ||
+      !requiresContexts(input.evaluatorType) ||
       input.spans.some((span) => span.type === "rag" && span.ragContextTexts.length > 0)
     );
   }
@@ -54,6 +52,14 @@ export class EvaluationPreconditionService {
     if (first === undefined) return [];
     const more = rest.length > 0 ? ` The list has ${rest.length} more problem(s).` : "";
     return [`${first.message}${more} Edit the online evaluation's preconditions to run it again.`];
+  }
+
+  /** Whether a check reads the trace's spans: the evaluator's contexts or a span precondition. */
+  needSpans(input: { evaluatorType: string; preconditions: unknown }): boolean {
+    if (requiresContexts(input.evaluatorType)) return true;
+    const parsed = preconditionsSchema.safeParse(input.preconditions);
+
+    return parsed.success && parsed.data.some(({ field }) => field.startsWith("spans."));
   }
 
   needEvents(preconditions: unknown): boolean {
@@ -111,4 +117,9 @@ export class EvaluationPreconditionService {
         })) ?? null,
     };
   }
+}
+
+function requiresContexts(evaluatorType: string): boolean {
+  const [evaluator] = findEvaluatorDefinitions(evaluatorType);
+  return evaluator?.requiredFields.includes("contexts") ?? false;
 }
