@@ -34,6 +34,37 @@ const refuseUnreadOutcome = ({
   );
 };
 
+const printTopics = ({
+  answer: { topics, outcome, totalItems },
+  days,
+}: {
+  answer: MonitorTopics;
+  days: number;
+}): void => {
+  if (topics.length === 0) {
+    console.log(chalk.gray(`  No topics in the last ${days} days.`));
+    return;
+  }
+  console.log(`  ${chalk.gray(`${totalItems} items, the last ${days} days`)}`);
+  formatTable({
+    data: topics.map(({ name, items, share, resolved }) => ({
+      Topic: sanitizeTerminalText(name),
+      Items: String(items),
+      Share: percent(share),
+      Resolved: resolved
+        ? `${percent(resolved.share)} (${resolved.passed} of ${resolved.judged})`
+        : "",
+    })),
+    headers: ["Topic", "Items", "Share", "Resolved"],
+    colorMap: { Topic: chalk.cyan },
+  });
+  if (outcome) {
+    console.log(
+      `  ${chalk.gray("Resolved reads")} ${sanitizeTerminalText(outcome.name)} (${outcome.monitorId})`,
+    );
+  }
+};
+
 /** The topics a topic evaluation put its items in, largest first, with the share resolved. */
 export const monitorTopicsCommand = async (
   reference: string,
@@ -50,7 +81,7 @@ export const monitorTopicsCommand = async (
       return read;
     },
   });
-  const { topics, outcome, totalItems } = answer;
+  const { topics } = answer;
   const nextWithoutTopics =
     days < LONGER_DAYS
       ? `langwatch monitor topics ${monitor.id} --days ${LONGER_DAYS}`
@@ -64,28 +95,7 @@ export const monitorTopicsCommand = async (
     data: { monitor: { id: monitor.id, name: monitor.name }, days, ...answer, next },
     table: () => {
       console.log();
-      if (topics.length === 0) {
-        console.log(chalk.gray(`  No topics in the last ${days} days.`));
-      } else {
-        console.log(`  ${chalk.gray(`${totalItems} items, the last ${days} days`)}`);
-        formatTable({
-          data: topics.map(({ name, items, share, resolved }) => ({
-            Topic: sanitizeTerminalText(name),
-            Items: String(items),
-            Share: percent(share),
-            Resolved: resolved
-              ? `${percent(resolved.share)} (${resolved.passed} of ${resolved.judged})`
-              : "",
-          })),
-          headers: ["Topic", "Items", "Share", "Resolved"],
-          colorMap: { Topic: chalk.cyan },
-        });
-        if (outcome) {
-          console.log(
-            `  ${chalk.gray("Resolved reads")} ${sanitizeTerminalText(outcome.name)} (${outcome.monitorId})`,
-          );
-        }
-      }
+      printTopics({ answer, days });
       for (const line of nextLines(next)) console.log(line);
       console.log();
     },
