@@ -92,7 +92,7 @@ type Options struct {
 	// DefaultTimeout caps execution when the request doesn't specify one.
 	DefaultTimeout time.Duration
 	// MaxConcurrentRuns caps how many runs may be in progress at once. A
-	// non-positive number means runsPerCPU for each CPU the process may use.
+	// non-positive number means the default runLimitOf works out.
 	MaxConcurrentRuns int
 	// EnvAllowlist names the environment variables propagated into the
 	// user-code subprocess. Anything not named here is withheld — the
@@ -271,38 +271,15 @@ func disabledMessage(exposure string) string {
 // Options.RunnerPath when a dev run overrides them. Neither is ever written to
 // disk; both travel to the interpreter over argv and in the payload.
 func New(opts Options) (*Executor, error) {
-	if opts.Python == "" {
-		opts.Python = "python3"
-	}
-	if opts.DefaultTimeout == 0 {
-		// Counterpart: NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_DEFAULT_SECONDS in
-		// platform/app/src/server/nlpgo/timeouts.ts, which the platform's client
-		// falls back to when the operator names no ceiling. Change both together.
-		opts.DefaultTimeout = 600 * time.Second
-	}
-	// Secure default: a nil allowlist means "the caller didn't opt out of
-	// the safe default", NOT "inherit everything". A non-nil empty slice is
-	// respected as an explicit "pass nothing".
-	if opts.EnvAllowlist == nil {
-		opts.EnvAllowlist = defaultEnvAllowlist
-	}
-	runnerSource := runnerPySource
-	fakeDspySource := fakeDspyPySource
-	if opts.RunnerPath != "" {
-		loaded, err := os.ReadFile(opts.RunnerPath)
-		if err != nil {
-			return nil, fmt.Errorf("codeblock: read runner %q: %w", opts.RunnerPath, err)
-		}
-		runnerSource = loaded
-		// The stand-in travels in the payload the runner reads, so an
-		// override of the runner is an override of the pair. A dev checkout
-		// that carries only the runner keeps the embedded stand-in.
-		sibling := filepath.Join(filepath.Dir(opts.RunnerPath), "fake_dspy.py")
-		if loaded, err := os.ReadFile(sibling); err == nil {
-			fakeDspySource = loaded
-		} else if !errors.Is(err, os.ErrNotExist) {
-			return nil, fmt.Errorf("codeblock: read fake_dspy %q: %w", sibling, err)
-		}
+	return newExecutor(opts, os.DirFS("/"))
+}
+
+// newExecutor is New with the file tree the container's CPU limit is read from.
+func newExecutor(opts Options, root fs.FS) (*Executor, error) {
+	opts = withDefaults(opts)
+	runnerSource, fakeDspySource, err := loadRunnerSources(opts.RunnerPath)
+	if err != nil {
+		return nil, err
 	}
 	// From here on this process spawns user code, so it takes on being the
 	// reaper for the descendants that detach from an execution, and takes its
@@ -347,9 +324,53 @@ func New(opts Options) (*Executor, error) {
 		scratchRoot:    scratchRoot,
 		payload:        channel,
 		egress:         egress,
-		slots:          newRunSlots(maxRunsFor(opts.MaxConcurrentRuns)),
+		slots:          newRunSlots(runLimitOf(root, runtimeAPI != "", opts.MaxConcurrentRuns)),
 		confined:       confined,
 	}, nil
+}
+
+// withDefaults fills in the options the caller left out.
+func withDefaults(opts Options) Options {
+	if opts.Python == "" {
+		opts.Python = "python3"
+	}
+	if opts.DefaultTimeout == 0 {
+		// Counterpart: NLPGO_ENGINE_CODE_BLOCK_TIMEOUT_DEFAULT_SECONDS in
+		// platform/app/src/server/nlpgo/timeouts.ts, which the platform's client
+		// falls back to when the operator names no ceiling. Change both together.
+		opts.DefaultTimeout = 600 * time.Second
+	}
+	// Secure default: a nil allowlist means "the caller didn't opt out of
+	// the safe default", NOT "inherit everything". A non-nil empty slice is
+	// respected as an explicit "pass nothing".
+	if opts.EnvAllowlist == nil {
+		opts.EnvAllowlist = defaultEnvAllowlist
+	}
+	return opts
+}
+
+// loadRunnerSources returns the runner and its fake dspy stand-in: the embedded
+// copies, or the files a dev run names with path.
+func loadRunnerSources(path string) (runner, fakeDspy []byte, err error) {
+	if path == "" {
+		return runnerPySource, fakeDspyPySource, nil
+	}
+	runner, err = os.ReadFile(path)
+	if err != nil {
+		return nil, nil, fmt.Errorf("codeblock: read runner %q: %w", path, err)
+	}
+	// The stand-in travels in the payload the runner reads, so an
+	// override of the runner is an override of the pair. A dev checkout
+	// that carries only the runner keeps the embedded stand-in.
+	sibling := filepath.Join(filepath.Dir(path), "fake_dspy.py")
+	fakeDspy, err = os.ReadFile(sibling)
+	if errors.Is(err, os.ErrNotExist) {
+		return runner, fakeDspyPySource, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("codeblock: read fake_dspy %q: %w", sibling, err)
+	}
+	return runner, fakeDspy, nil
 }
 
 // scratchRootMode is write and execute for the owner, and nothing else. The
