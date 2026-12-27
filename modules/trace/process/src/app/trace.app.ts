@@ -287,7 +287,7 @@ import {
   buildTraceProjectMilestonesPipeline,
   type TraceProjectMilestonesDefinition,
 } from "../eventing/trace-project-milestones.pipeline.ts";
-import { TraceSummaryStore } from "../eventing/trace-summary.store.ts";
+import { hasPersistableSignal, TraceSummaryStore } from "../eventing/trace-summary.store.ts";
 import { EventingTraceTopicAssignment } from "../eventing/trace-topic-assignment.commands.ts";
 import type { TraceBraidReadsRepository } from "../features/braid/repositories/trace-braid-reads.repository.ts";
 import {
@@ -459,6 +459,7 @@ import {
   type TraceRemovalPipelineDefinition,
 } from "../features/removal/eventing/trace-removal.pipeline.ts";
 import { TraceRemovalsStore } from "../features/removal/eventing/trace-removals.store.ts";
+import type { TraceRemovalRepository } from "../features/removal/repositories/trace-removal.repository.ts";
 import { TraceErasedIngestService } from "../features/removal/services/trace-erased-ingest.service.ts";
 import { TraceErasedWriteService } from "../features/removal/services/trace-erased-write.service.ts";
 import { TraceErasureFailedService } from "../features/removal/services/trace-erasure-failed.service.ts";
@@ -499,6 +500,7 @@ import type { TracePayloadReaderRepository } from "../repositories/trace-payload
 import type { TraceProjectedReadRepository } from "../repositories/trace-projected-read.repository.ts";
 import { TraceRecordRepository } from "../repositories/trace-record.repository.ts";
 import type { TraceSpanDedupRepository } from "../repositories/trace-span-dedup.repository.ts";
+import type { TraceSummaryFoldCacheRepository } from "../repositories/trace-summary-fold-cache.repository.ts";
 import { TraceSummaryReaderRepository } from "../repositories/trace-summary-reader.repository.ts";
 import {
   TRACE_SUMMARY_LOOKUP_FORWARD_MS,
@@ -1433,7 +1435,11 @@ export class TraceModule implements TraceApi, CollectorApp {
           queryClassification: TraceQueryClassificationService.create({
             evaluation: TraceModule.#composeQuery().evaluation,
           }),
-          summaryReader: FoldedTraceSummaryReader.create(summaryStore),
+          summaryReader: FoldedTraceSummaryReader.create({
+            store: summaryStore,
+            cache: options.repositories.summaryFoldCache,
+            removals: options.repositories.removals,
+          }),
           records: {
             getById: async ({ projectId, traceId }) => {
               const resolved = await protections.resolve({
@@ -5259,17 +5265,27 @@ class TraceComposedIngressCommand extends TraceIngressCommand {
   }
 }
 
-/** The trace tree's summary, read from the folded `trace_summaries` projection. */
+type FoldedSummaryDeps = Readonly<{
+  store: FoldProjectionStore<TraceSummaryData>;
+  cache?: Pick<TraceSummaryFoldCacheRepository, "findCachedSummary">;
+  removals?: Pick<TraceRemovalRepository, "findRows">;
+}>;
+
+/** The trace's summary: what its fold cached, else the `trace_summaries` row the fold wrote. */
 export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
-  static create(store: FoldProjectionStore<TraceSummaryData>): FoldedTraceSummaryReader {
-    return new FoldedTraceSummaryReader(store);
+  static create(deps: FoldedSummaryDeps): FoldedTraceSummaryReader {
+    return new FoldedTraceSummaryReader(deps);
   }
 
   #store: FoldProjectionStore<TraceSummaryData>;
+  #cache: FoldedSummaryDeps["cache"];
+  #removals: FoldedSummaryDeps["removals"];
 
-  private constructor(store: FoldProjectionStore<TraceSummaryData>) {
+  private constructor({ store, cache, removals }: FoldedSummaryDeps) {
     super();
     this.#store = store;
+    this.#cache = cache;
+    this.#removals = removals;
   }
 
   async findSummary({
@@ -5283,6 +5299,8 @@ export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
     occurredAtMs?: number;
     widen?: boolean;
   }): Promise<TraceSummaryData | null> {
+    const [cached] = await this.#findCached({ tenantId, traceId });
+    if (cached) return cached;
     const context = { aggregateId: traceId, tenantId: createTenantId(tenantId) };
     if (occurredAtMs === undefined) {
       const read = await this.#store.get(traceId, context);
@@ -5303,6 +5321,25 @@ export class FoldedTraceSummaryReader extends TraceSummaryReaderRepository {
     }
 
     return null;
+  }
+
+  /**
+   * The state the fold cached after it wrote the row, filed where the row is. None for a state the
+   * store would not have written, or a trace with a removal: the store decides those.
+   */
+  async #findCached({
+    tenantId,
+    traceId,
+  }: {
+    tenantId: string;
+    traceId: string;
+  }): Promise<TraceSummaryData[]> {
+    if (!this.#cache || !this.#removals) return [];
+    const [state] = await this.#cache.findCachedSummary({ tenantId, traceId });
+    if (!state || !hasPersistableSignal(state)) return [];
+    const removed = await this.#removals.findRows({ tenantId, traceIds: [traceId] });
+    if (removed.length > 0) return [];
+    return [{ ...state, traceId, storageAnchorMs: state.storageAnchorMs ?? state.createdAt }];
   }
 }
 

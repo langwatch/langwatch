@@ -102,7 +102,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
     it("finds it in one read, three days back and one day forward", async () => {
       const { store, reads } = storeOver({ storedAtMs: NOW_MS - 60_000 });
 
-      const summary = await FoldedTraceSummaryReader.create(store).findSummary({
+      const summary = await FoldedTraceSummaryReader.create({ store }).findSummary({
         tenantId: "tenant-1",
         traceId: "t1",
         occurredAtMs: NOW_MS,
@@ -122,7 +122,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
     it("finds it on the third step after reading 3, 7 and 21 days back", async () => {
       const { store, reads } = storeOver({ storedAtMs: NOW_MS - 20 * DAY_MS });
 
-      const summary = await FoldedTraceSummaryReader.create(store).findSummary({
+      const summary = await FoldedTraceSummaryReader.create({ store }).findSummary({
         tenantId: "tenant-1",
         traceId: "t1",
         occurredAtMs: NOW_MS,
@@ -141,7 +141,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
     it("finds nothing after the 30-day step and never resolves", async () => {
       const { store, reads } = storeOver({ storedAtMs: NOW_MS - 40 * DAY_MS });
 
-      const summary = await FoldedTraceSummaryReader.create(store).findSummary({
+      const summary = await FoldedTraceSummaryReader.create({ store }).findSummary({
         tenantId: "tenant-1",
         traceId: "t1",
         occurredAtMs: NOW_MS,
@@ -164,7 +164,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
       const spanAtMs = NOW_MS - 300 * DAY_MS;
       const { store, reads } = storeOver({ storedAtMs: spanAtMs - 60_000 });
 
-      const summary = await FoldedTraceSummaryReader.create(store).findSummary({
+      const summary = await FoldedTraceSummaryReader.create({ store }).findSummary({
         tenantId: "tenant-1",
         traceId: "t1",
         occurredAtMs: spanAtMs,
@@ -185,7 +185,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
       async (daysBack) => {
         const { store, reads } = storeOver({ storedAtMs: NOW_MS - daysBack * DAY_MS - 60_000 });
 
-        await FoldedTraceSummaryReader.create(store).findSummary({
+        await FoldedTraceSummaryReader.create({ store }).findSummary({
           tenantId: "tenant-1",
           traceId: "t1",
           occurredAtMs: NOW_MS,
@@ -205,7 +205,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
     it("reads the first slice once and misses a trace 20 days back", async () => {
       const { store, reads } = storeOver({ storedAtMs: NOW_MS - 20 * DAY_MS });
 
-      const summary = await FoldedTraceSummaryReader.create(store).findSummary({
+      const summary = await FoldedTraceSummaryReader.create({ store }).findSummary({
         tenantId: "tenant-1",
         traceId: "t1",
         occurredAtMs: NOW_MS,
@@ -226,7 +226,7 @@ describe("given a trace summary lookup anchored on its event's time", () => {
     it("resolves the trace's OccurredAt first and then finds it", async () => {
       const { store, reads } = storeOver({ storedAtMs: NOW_MS - 30 * DAY_MS });
 
-      const summary = await FoldedTraceSummaryReader.create(store).findSummary({
+      const summary = await FoldedTraceSummaryReader.create({ store }).findSummary({
         tenantId: "tenant-1",
         traceId: "t1",
       });

@@ -7,7 +7,6 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { createTenantId } from "@langwatch/eventing";
 import type { RedisConnection } from "@langwatch/redis-client";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it, type MockInstance, vi } from "vitest";
 
@@ -15,6 +14,8 @@ import {
   ownProof,
   ownProofAuthorizer,
 } from "../../../../__tests__/support/authorization-proofs.fixture.ts";
+import { startedTraceSummary } from "../../../../__tests__/support/trace-summary.fixture.ts";
+import { FoldedTraceSummaryReader } from "../../../../app/trace.app.ts";
 import { TraceSummaryStore } from "../../../../eventing/trace-summary.store.ts";
 import {
   authorizedClickHouseFor,
@@ -53,52 +54,21 @@ function redisOverMap(): RedisConnection {
   );
 }
 
-function summaryOf(traceId: string): TraceSummaryData {
-  return {
+const summaryOf = (traceId: string) =>
+  startedTraceSummary({
     traceId,
     spanCount: 2,
-    totalDurationMs: 100,
-    computedIOSchemaVersion: "v1",
-    computedInput: "in",
-    computedOutput: "out",
-    timeToFirstTokenMs: null,
-    timeToLastTokenMs: null,
-    tokensPerSecond: null,
-    containsErrorStatus: false,
-    containsOKStatus: true,
-    errorMessage: null,
-    models: [],
-    totalCost: null,
-    nonBilledCost: null,
-    tokensEstimated: false,
-    totalPromptTokenCount: null,
-    totalCompletionTokenCount: null,
-    outputFromRootSpan: true,
+    unpricedSpanCount: 0,
+    unpricedModels: [],
     outputSpanEndTimeMs: now,
-    blockedByGuardrail: false,
-    rootSpanType: null,
-    containsAi: false,
-    containsPrompt: false,
-    selectedPromptId: null,
-    selectedPromptSpanId: null,
-    selectedPromptStartTimeMs: null,
-    lastUsedPromptId: null,
-    lastUsedPromptVersionNumber: null,
-    lastUsedPromptVersionId: null,
-    lastUsedPromptSpanId: null,
-    lastUsedPromptStartTimeMs: null,
-    topicId: null,
-    subTopicId: null,
-    annotationIds: [],
     attributes: { "langwatch.origin": "application" },
-    traceName: "",
     occurredAt: now,
     storageAnchorMs: now,
     createdAt: now,
     updatedAt: now + 7,
     LastEventOccurredAt: now,
-  };
-}
+    idLayout: "v2",
+  });
 
 describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration)", () => {
   let ch: ClickHouseClient;
@@ -106,6 +76,8 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
   let mapping: LegacyTraceMappingService;
   let removals: ClickHouseTraceRemovalRepository;
   let recent: TraceRecentReadService;
+  let store: TraceSummaryStore;
+  let foldCache: RedisTraceSummaryFoldCacheRepository;
 
   beforeAll(async () => {
     ch = await startMigratedTraceClickHouse();
@@ -116,21 +88,20 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
       traceCanonicalisation: TraceCanonicalisationService.create(),
     });
     removals = ClickHouseTraceRemovalRepository.create(traceQueryClientFor(ch));
-    const foldCache = RedisTraceSummaryFoldCacheRepository.create({
+    foldCache = RedisTraceSummaryFoldCacheRepository.create({
       redis: redisOverMap(),
       ttlSeconds: 300,
     });
     recent = TraceRecentReadService.create({ summaries: foldCache, removals });
-    const fold = foldCache.cached(
-      TraceSummaryStore.create({
-        storage: TraceSummaryProjectionClickHouseRepository.create({
-          resolveClient: traceResolverFor(ch),
-          clickhouse: authorizedClickHouseFor(ch),
-        }),
-        defaultRetentionDays: () => 30,
-        authorize: ownProofAuthorizer,
+    store = TraceSummaryStore.create({
+      storage: TraceSummaryProjectionClickHouseRepository.create({
+        resolveClient: traceResolverFor(ch),
+        clickhouse: authorizedClickHouseFor(ch),
       }),
-    );
+      defaultRetentionDays: () => 30,
+      authorize: ownProofAuthorizer,
+    });
+    const fold = foldCache.cached(store);
     for (const traceId of ["shared", "single", "apart"]) {
       await ch.insert({
         table: "stored_spans",
@@ -161,6 +132,16 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
         tenantId: createTenantId(tenantId),
       });
     }
+    // The fold's rows are inserted asynchronously.
+    await vi.waitFor(async () => {
+      const stored = await ch.query({
+        query: `SELECT count() AS rows FROM trace_summaries WHERE TenantId = {tenantId:String}`,
+        query_params: { tenantId },
+        format: "JSONEachRow",
+      });
+      const [counted] = await stored.json<{ rows: number }>();
+      if (counted?.rows !== 3) throw new Error("the summaries are not stored yet");
+    }, 20_000);
   }, 120_000);
 
   afterAll(async () => {
@@ -195,6 +176,20 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
   const tenTimes = <T>(run: () => Promise<T>) =>
     Promise.all(Array.from({ length: EVALUATIONS }, run));
 
+  /** @scenario "A cached summary equals the row it was stored as" */
+  it("reads the same summary from the fold's cache as from its row", async () => {
+    const lookup = { tenantId, traceId: "single" };
+    const fromRow = await FoldedTraceSummaryReader.create({ store }).findSummary(lookup);
+    querySpy.mockClear();
+    const reader = FoldedTraceSummaryReader.create({ store, cache: foldCache, removals });
+
+    const fromCache = await reader.findSummary(lookup);
+
+    expect(fromCache).toMatchObject({ spanCount: 2, updatedAt: now + 7 });
+    expect(fromRow).toEqual({ ...fromCache, tenantId, LastEventOccurredAt: 0 });
+    expect(querySpy).toHaveBeenCalledTimes(1);
+  });
+
   /** @scenario "Ten evaluations of one trace read ClickHouse as often as one" */
   it("selects the trace once for ten evaluations, and not once it is deleted", async () => {
     const before = await selectsOf(() => tenTimes(() => read("apart")(undefined)));
@@ -207,13 +202,11 @@ describe.skipIf(!testClickHouseConfigured())("the shared trace read (integration
     const later = await selectsOf(() => ask("shared"));
 
     expect({ before, one, shared, later }).toEqual({
-      before: { traceReads: expect.any(Number), removalReads: 0 },
+      before: { traceReads: 30, removalReads: 0 },
       one: { traceReads: 2, removalReads: 0 },
       shared: { traceReads: 2, removalReads: 1 },
       later: { traceReads: 0, removalReads: 1 },
     });
-
-    expect(before.traceReads).toBeGreaterThanOrEqual(2 * EVALUATIONS);
 
     await removals.insertRows({
       tenantId,
