@@ -63,7 +63,10 @@ export type WorkflowRunOptions = Readonly<{
   signal?: AbortSignal;
   /** How long the caller waits for the answer; absent, as long as the engine call can take. */
   timeoutMs?: number | undefined;
-  /** False where the caller retries a pending run key itself, so the waits never stack. */
+  /**
+   * False where the caller retries a pending run key itself, so the waits never stack. Such a
+   * run comes from a queue, so its code starts after the runs somebody waits for.
+   */
   waitForPendingGrant?: boolean;
   /** The online evaluation the run is for, which its spend rows name (ADR-275). */
   onlineEvaluation?: WorkflowRunOnlineEvaluation | undefined;
@@ -285,6 +288,8 @@ export interface WorkflowApi {
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
     timeoutMs?: number;
+    /** Nobody waits for the run, so its code starts after the runs somebody waits for. */
+    isBackground?: boolean;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer>;
   /**
