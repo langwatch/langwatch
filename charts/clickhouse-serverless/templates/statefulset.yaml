@@ -195,6 +195,11 @@ spec:
               value: /etc/clickhouse-server/lwql
             {{- end }}
 
+            {{- if and (not (kindIs "invalid" .Values.asyncInsertBusyTimeoutMs)) (not (hasKey (.Values.env | default dict) "ASYNC_INSERT_BUSY_TIMEOUT_MS")) }}
+            - name: ASYNC_INSERT_BUSY_TIMEOUT_MS
+              value: {{ int .Values.asyncInsertBusyTimeoutMs | quote }}
+            {{- end }}
+
             # Advanced overrides (applied last — override any derived value above)
             {{- range $key, $value := .Values.env }}
             - name: {{ $key }}

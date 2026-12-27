@@ -184,7 +184,9 @@ func ComputeFromResources(cpu int, ramBytes int64, input *Input) *Computed {
 	c.AsyncInsertEnabled = 1
 	c.AsyncInsertWait = 1
 	c.AsyncInsertMaxDataSize = int(mb10)
-	c.AsyncInsertBusyTimeoutMs = 1000
+	// The longest a waited insert holds its caller. ClickHouse adapts the wait
+	// between 50 ms and this; higher means fewer, larger parts.
+	c.AsyncInsertBusyTimeoutMs = 200
 
 	// --- Insert performance ---
 	c.OptimizeOnInsert = 0

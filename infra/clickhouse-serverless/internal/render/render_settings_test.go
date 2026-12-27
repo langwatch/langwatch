@@ -116,6 +116,33 @@ func TestRenderAll_SettingEnvOverrides(t *testing.T) {
 	assertValue(t, "merge_tree", section(t, limits, "merge_tree"), "merge_max_block_size_bytes", 268435456)
 }
 
+// @scenario "A write waits at most 200 ms for its batch unless told otherwise"
+func TestRenderAll_AsyncInsertWait(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		env  string
+		want int
+	}{
+		{name: "default", want: 200},
+		{name: "follows its env var", env: "1000", want: 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.env != "" {
+				t.Setenv("ASYNC_INSERT_BUSY_TIMEOUT_MS", tc.env)
+			}
+			dir := t.TempDir()
+			renderInto(t, testInput(), dir)
+
+			profile := defaultProfile(t, dir)
+			assertValue(t, "default profile", profile, "async_insert_busy_timeout_ms", tc.want)
+			assertValue(t, "default profile", profile, "wait_for_async_insert", 1)
+			if _, ok := profile["async_insert_use_adaptive_busy_timeout"]; ok {
+				t.Error("default profile: the adaptive wait must stay at the ClickHouse default (on)")
+			}
+		})
+	}
+}
+
 // @scenario "Pool-entry thresholds follow an overridden background pool size"
 func TestRenderAll_PoolEntriesFollowEffectivePoolSize(t *testing.T) {
 	t.Run("derived from the override", func(t *testing.T) {
