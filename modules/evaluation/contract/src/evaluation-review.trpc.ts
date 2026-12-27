@@ -12,6 +12,8 @@ import {
   evaluationChecksSchema,
   evaluationReviewsInputSchema,
   evaluationReviewsSchema,
+  evaluatorCorrectionsInputSchema,
+  evaluatorCorrectionsSchema,
   removeReviewExampleInputSchema,
   reviewBatchInputSchema,
   reviewCountsSchema,
@@ -21,6 +23,12 @@ import {
   setRejudgeInputSchema,
   startedReviewBatchSchema,
 } from "./evaluation-review.schemas.ts";
+
+/** Named as text: annotation's contract depends on user's, and so on this one. */
+const CORRECTION_CHANGED = [
+  { event: "lw.annotation.updated", scope: "projectId" },
+  { event: "lw.annotation.deleted", scope: "projectId" },
+] as const;
 
 export const evaluationReviewTrpc = defineTrpcContract("evaluationReviews")
   /** One result as the caller reviews it: what can be corrected and their own correction. */
@@ -42,14 +50,15 @@ export const evaluationReviewTrpc = defineTrpcContract("evaluationReviews")
   .withInput(removeReviewExampleInputSchema)
   .withOutput(reviewExamplesHeldSchema)
 
-  // An example follows its correction in the worker, so these events make the listed ones stale.
-  // Named as text: annotation's contract depends on user's, and so on this one.
-  .query("getReviews", {
-    invalidatedBy: [
-      { event: "lw.annotation.updated", scope: "projectId" },
-      { event: "lw.annotation.deleted", scope: "projectId" },
-    ],
+  /** What people corrected of an evaluator's results, to pick examples from in its editor. */
+  .query("getCorrections", {
+    invalidatedBy: [{ event: "lw.annotation.created", scope: "projectId" }, ...CORRECTION_CHANGED],
   })
+  .withInput(evaluatorCorrectionsInputSchema)
+  .withOutput(evaluatorCorrectionsSchema)
+
+  // An example follows its correction in the worker, so these events make the listed ones stale.
+  .query("getReviews", { invalidatedBy: CORRECTION_CHANGED })
   .withInput(evaluationReviewsInputSchema)
   .withOutput(evaluationReviewsSchema)
 

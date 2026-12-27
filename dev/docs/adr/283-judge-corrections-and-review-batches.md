@@ -36,13 +36,16 @@ page already reads each result. None of them connects a person's disagreement to
    holding it, as one new version by the system, whoever changed it. A change made on the result
    or in a batch is followed before it is answered too, so the page lists what the judge holds. A
    change among the trace's annotations is followed by the worker, and its event has the Review tab
-   read again.
+   read again. In Review an example changes at once. In an evaluator's editor it waits for Save,
+   which sends the ones added and removed, so one added elsewhere in the meantime stays, and writes
+   one version.
 3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
    answer it should have given; the decision model gets them as text after its instructions.
    Together they take at most a quarter of what the judge can read; the oldest are left out first.
 4. **The text is read as the person who corrects.** Adding an example reads the stored inputs with
    that person's access. Text they may not read, tool calls included, or only a preview of,
-   makes no example.
+   makes no example. The editor lists the corrections of its evaluator found in the project's 200
+   newest, at most 30.
 5. **A review batch is one row.** `EvaluationReviewBatch` holds up to 40 sampled results of the
    version it runs over the last 30 days (ids and the answer given, never trace text) and who
    reviewed each. An item a batch window judged twice is sampled at its latest result.
@@ -100,4 +103,5 @@ page already reads each result. None of them connects a person's disagreement to
 - A release before this one reads the `evaluation` anchor as a comment on the whole trace, and
   drops `examples` when it saves the judge. Its migration is additive.
 - Every example makes each judge call longer, and so cost more, by at most a quarter of its input
-  limit.
+  limit. The cost estimate adds the size of all of them, so it is never too low.
+- A save's audit entry leaves the examples out: they quote traces.
