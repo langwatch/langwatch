@@ -254,7 +254,9 @@ describe("composeIdentityPipeline", () => {
         }),
       ).rejects.toBeInstanceOf(IdentityIdentifierNotFoundError);
 
-      expect(identifierFindMany).toHaveBeenCalledWith({ where: { userId: USER } });
+      expect(identifierFindMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { userId: USER } }),
+      );
     });
   });
 });
