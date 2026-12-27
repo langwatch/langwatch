@@ -84,12 +84,12 @@ func TestParseRealtimeUsageIgnoresAnImpossibleCacheSplit(t *testing.T) {
 	assert.Equal(t, 10, usage.BillableInputTokens())
 }
 
-// @scenario "The client-secret route is served only by an OpenAI credential"
-func TestRealtimeSurfacesNameOneVendorEach(t *testing.T) {
+// @scenario "The client-secret route is served only by an OpenAI or Azure OpenAI credential"
+func TestRealtimeSurfacesNameTheirVendors(t *testing.T) {
 	t.Parallel()
 
 	openai := domain.OpenAIRealtimeSurface()
-	assert.Equal(t, []domain.ProviderID{domain.ProviderOpenAI}, openai.Providers)
+	assert.Equal(t, []domain.ProviderID{domain.ProviderOpenAI, domain.ProviderAzure}, openai.Providers)
 	assert.Equal(t, "/v1/realtime/client_secrets", openai.Name)
 
 	eleven := domain.ElevenLabsConvAISurface()
@@ -114,11 +114,11 @@ func TestRealtimeRequestReportsItsOwnSurfaceAndModelPath(t *testing.T) {
 	assert.Equal(t, "model", chat.ModelBodyPath())
 }
 
-// @scenario "Cached audio tokens stay billed as audio"
+// @scenario "Cached audio tokens are billed at the cached audio rate"
 func TestParseRealtimeUsageReadsTheCachedTokenSplit(t *testing.T) {
 	t.Parallel()
 
-	type want struct{ text, audio, cacheRead, billable, outText, outAudio int }
+	type want struct{ text, audio, cacheRead, cacheReadAudio, billable, outText, outAudio int }
 	cases := map[string]struct {
 		body string
 		want want
@@ -133,21 +133,28 @@ func TestParseRealtimeUsageReadsTheCachedTokenSplit(t *testing.T) {
 			  "output_token_details":{"text_tokens":30,"audio_tokens":91}}}}`,
 			want: want{text: 119, audio: 13, cacheRead: 64, billable: 55, outText: 30, outAudio: 91},
 		},
-		// A long call replays its audio history from the cache. Only the text
-		// part is cache-read; all 900 audio tokens stay at the audio rate.
+		// A long call replays its audio history from the cache. 800 of the 900
+		// audio tokens are a cache read, and 100 are fresh.
 		"gpt-realtime-2.1, cache is mostly audio": {
 			body: `{"usage":{"input_tokens":1000,"output_tokens":300,
 			  "input_token_details":{"text_tokens":100,"audio_tokens":900,"cached_tokens":880,
 			    "cached_tokens_details":{"text_tokens":80,"audio_tokens":800}},
 			  "output_token_details":{"text_tokens":50,"audio_tokens":250}}}`,
-			want: want{text: 100, audio: 900, cacheRead: 80, billable: 20, outText: 50, outAudio: 250},
+			want: want{text: 900, audio: 100, cacheRead: 880, cacheReadAudio: 800, billable: 20, outText: 50, outAudio: 250},
 		},
 		"gpt-realtime-2.1-mini, cached audio only": {
 			body: `{"usage":{"input_tokens":640,"output_tokens":210,
 			  "input_token_details":{"text_tokens":40,"audio_tokens":600,"cached_tokens":512,
 			    "cached_tokens_details":{"text_tokens":0,"audio_tokens":512}},
 			  "output_token_details":{"text_tokens":10,"audio_tokens":200}}}`,
-			want: want{text: 40, audio: 600, cacheRead: 0, billable: 40, outText: 10, outAudio: 200},
+			want: want{text: 552, audio: 88, cacheRead: 512, cacheReadAudio: 512, billable: 40, outText: 10, outAudio: 200},
+		},
+		"more cached audio than audio": {
+			body: `{"usage":{"input_tokens":70,"output_tokens":45,
+			  "input_token_details":{"text_tokens":20,"audio_tokens":50,"cached_tokens":60,
+			    "cached_tokens_details":{"text_tokens":0,"audio_tokens":60}},
+			  "output_token_details":{"text_tokens":5,"audio_tokens":40}}}`,
+			want: want{text: 20, audio: 50, cacheRead: 0, billable: 20, outText: 5, outAudio: 40},
 		},
 		"gpt-realtime-2.1-mini, nothing cached": {
 			body: `{"usage":{"input_tokens":70,"output_tokens":45,
@@ -180,7 +187,7 @@ func TestParseRealtimeUsageReadsTheCachedTokenSplit(t *testing.T) {
 			require.NoError(t, err)
 			got := want{
 				text: usage.PromptTokens, audio: usage.InputAudioTokens,
-				cacheRead: usage.CacheReadTokens, billable: usage.BillableInputTokens(),
+				cacheRead: usage.CacheReadTokens, cacheReadAudio: usage.CacheReadAudioTokens, billable: usage.BillableInputTokens(),
 				outText: usage.CompletionTokens, outAudio: usage.OutputAudioTokens,
 			}
 			assert.Equal(t, tc.want, got)
@@ -265,11 +272,45 @@ func TestParseRealtimeUsagePostCapsABatch(t *testing.T) {
 func TestRealtimeTranscriptionModelIsACatalogID(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "openai/gpt-transcribe", domain.RealtimeTranscriptionModel(
+	openai := domain.Credential{ProviderID: domain.ProviderOpenAI}
+	assert.Equal(t, "openai/gpt-transcribe", domain.RealtimeTranscriptionModel(openai,
 		[]byte(`{"session":{"audio":{"input":{"transcription":{"model":"gpt-transcribe"}}}}}`)))
-	assert.Equal(t, "openai/whisper-1", domain.RealtimeTranscriptionModel(
+	assert.Equal(t, "openai/whisper-1", domain.RealtimeTranscriptionModel(openai,
 		[]byte(`{"session":{"audio":{"input":{"transcription":{"model":"openai/whisper-1"}}}}}`)))
-	assert.Empty(t, domain.RealtimeTranscriptionModel([]byte(`{"session":{"model":"gpt-realtime-2.1"}}`)))
+	assert.Empty(t, domain.RealtimeTranscriptionModel(openai, []byte(`{"session":{"model":"gpt-realtime-2.1"}}`)))
+}
+
+// @scenario "The transcription model reaches Azure by its deployment name"
+func TestAzureRealtimeNamesModelsByDeployment(t *testing.T) {
+	t.Parallel()
+
+	azure := domain.Credential{
+		ProviderID: domain.ProviderAzure, APIKey: "azure-key",
+		Extra: map[string]string{"deployment": "voice-prod"},
+		DeploymentMap: map[string]string{
+			"gpt-4o-transcribe": "listen-prod",
+			"gpt-4o-mini":       "shared",
+			"gpt-4o":            "shared",
+		},
+	}
+	update := func(model string) []byte {
+		return []byte(`{"type":"session.update","session":{"audio":{"input":{"transcription":{"model":"` + model + `"}}}}}`)
+	}
+
+	assert.Equal(t, "voice-prod", domain.RealtimeWireModel(azure, "gpt-realtime-2.1"))
+	for _, named := range []string{"gpt-4o-transcribe", "azure/gpt-4o-transcribe", "listen-prod"} {
+		assert.Equal(t, string(update("listen-prod")), string(domain.WithRealtimeWireTranscriber(azure, update(named))), named)
+		assert.Equal(t, "azure/gpt-4o-transcribe", domain.RealtimeTranscriptionModel(azure, update(named)), named)
+	}
+	assert.Equal(t, string(update("my-listener")), string(domain.WithRealtimeWireTranscriber(azure, update("azure/my-listener"))),
+		"a deployment the provider does not list is asked for by the name given, never by the session model's")
+	assert.Equal(t, "azure/gpt-4o", domain.RealtimeCatalogModel(azure, "shared"), "two models on one deployment always answer the same")
+
+	bare := []byte(`{"type":"session.update","session":{"instructions":"Be brief."}}`)
+	assert.Equal(t, string(bare), string(domain.WithRealtimeWireTranscriber(azure, bare)))
+	openai := domain.Credential{ProviderID: domain.ProviderOpenAI, APIKey: "sk", DeploymentMap: azure.DeploymentMap}
+	assert.Equal(t, string(update("gpt-4o-transcribe")), string(domain.WithRealtimeWireTranscriber(openai, update("gpt-4o-transcribe"))))
+	assert.Equal(t, "gpt-realtime-2.1", domain.RealtimeWireModel(openai, "gpt-realtime-2.1"))
 }
 
 // @scenario "Each token type bills under the default model of its socket"

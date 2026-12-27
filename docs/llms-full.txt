@@ -8729,7 +8729,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens are priced at the full audio input rate.
+Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -8870,7 +8870,36 @@ const ws = new WebSocket(
 
 The gateway answers the `realtime` subprotocol and never the key one. The key subprotocol, and any `openai-organization.` or `openai-project.` subprotocol, is not sent to OpenAI.
 
-Every `response.done` and every input transcription is recorded once, as on a brokered call. The route is served by an OpenAI credential. A key with only an Azure OpenAI credential answers `400 model_provider_not_bound`.
+Every `response.done` and every input transcription is recorded once, as on a brokered call. Input transcription is priced under the transcription model the session runs, also when the client sets it with `session.update` after the socket opened.
+
+The route is served by an OpenAI or an [Azure OpenAI](#azure-openai-realtime) credential. A key with neither answers `400 model_provider_not_bound`.
+
+### Azure OpenAI Realtime
+
+The same route relays to a realtime deployment on your Azure OpenAI resource. Name the model `azure/<deployment>`:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+> {"type":"session.update","session":{"type":"realtime","audio":{"input":{"transcription":{"model":"gpt-4o-transcribe"}}}}}
+```
+
+The gateway opens `wss://<resource>.openai.azure.com/openai/v1/realtime` with the resource's key. The frames are OpenAI's, so a client changes only the model name. `POST /v1/realtime/client_secrets` and `POST /v1/realtime/calls` take an `azure/` model as well. OpenAI Live is served by OpenAI only.
+
+- **Deployments.** Deploy the voice model and the transcription model on the same resource, give each deployment the name of its model, and add both names under **Custom Models** on the provider row.
+- **Deployment names and price.** A session is priced under the model the provider row maps the deployment to, or the priced model the deployment's name matches. A name that matches none, such as `voice-prod`, counts as zero cost in gateway budgets.
+- **Transcription.** `session.audio.input.transcription.model` is the name of the transcription deployment, for example `gpt-4o-transcribe` or `gpt-live-transcribe`. Every other session field, `truncation` included, reaches Azure unchanged.
+- **Region.** Audio is processed where the deployment runs. For processing inside the EU, use a Data Zone Standard deployment on a resource in Sweden Central or France Central.
+- **Price.** Sessions are priced at Azure's Data Zone price for the model, which is higher than its Global price. A voice model without an Azure price in LangWatch is priced as OpenAI's. See [Azure OpenAI](/ai-gateway/providers/azure-openai#realtime-voice).
+- **Two providers on one key.** A model named without a provider goes to OpenAI when the key has an OpenAI credential. Write `azure/` to send the session to Azure.
+
+| What went wrong | What the client sees |
+| --------------- | -------------------- |
+| No deployment with that name on the resource | `404` before the upgrade, with Azure's error body when it is JSON |
+| The deployment is at its rate limit when the socket opens | `429` with Azure's error body when it is JSON, and `Retry-After` when Azure sends it |
+| No deployment for the transcription model, or a rate limit during the call | Azure's `error` event on the socket. The socket stays open. |
+| Azure drops the connection | Close `1011 provider_connection_lost`. The responses already reported stay billed. |
+| The key's budget is spent | A `budget_exceeded` error frame and close `1008` |
 
 ### OpenAI Live
 
@@ -8896,8 +8925,8 @@ Duration is reported from OpenAI's cumulative seconds and delegated responses un
 
 | Frames | What the gateway does |
 | ------ | --------------------- |
-| Client to vendor | Passed on with the same type and the same bytes. Not parsed. The one exception is the `session.start` frame of a Live socket. |
-| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. |
+| Client to vendor | Passed on with the same type and the same bytes. Not parsed. Two exceptions: the `session.start` frame of a Live socket, and on Azure a `session.update` that names a transcription model, when its deployment has another name. |
+| Vendor to client | Passed on with the same type and the same bytes. Text frames are read for the event type, and usage events (`response.done`, input transcription completed, `session.usage.updated`, `session.closed`, a delegated `response.completed`) for their ids and usage numbers. `session.created` and `session.updated` are read for the transcription model. |
 
 Audio and transcripts are not logged or stored. A message can be up to 16 MiB.
 
@@ -8950,7 +8979,7 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_not_allowed`             | 400    | The session model, or the model a Live session delegates responses to, is outside the key's allowed models.                  |
 | `voice_broker_unavailable`      | 503    | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`.                               |
 
-Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
+Each mint route serves one vendor: `/v1/realtime/client_secrets` needs an OpenAI or Azure OpenAI credential, and `/v1/convai/conversation/get-signed-url` and `/v1/single-use-token/{token_type}` need an ElevenLabs one. A mint never falls back to a second credential, because a session credential is bound to one account and a fallback would sign for an agent that does not exist there.
 
 **Also check:** [ElevenLabs](/ai-gateway/api/elevenlabs), [Budgets](/ai-gateway/budgets), [Errors](/ai-gateway/api/errors).
 
@@ -13675,7 +13704,7 @@ The gateway then gives you, on every request it authenticates:
 | Transcription                | `POST /v1/audio/transcriptions`                                 | OpenAI      |
 | Image generation             | `POST /v1/images/generations`                                   | OpenAI      |
 | Image editing                | `POST /v1/images/edits`                                         | OpenAI      |
-| Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI      |
+| Realtime session credentials | `POST /v1/realtime/client_secrets`                              | OpenAI, Azure OpenAI |
 | Model list                   | `GET /v1/models`                                                | OpenAI      |
 | Gemini native                | `/v1beta/*`                                                     | Google      |
 | ElevenLabs native            | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | ElevenLabs  |
@@ -14171,6 +14200,21 @@ curl https://gateway.langwatch.ai/v1/decisions \
 
 When the key also holds an OpenAI provider, write `azure/gpt-6-luna` to pin the call to Azure.
 
+## Realtime voice
+
+The [Realtime voice](/ai-gateway/api/realtime#azure-openai-realtime) routes run on Azure deployments of the realtime models. Deploy the voice model and a transcription model on the resource, add both deployment names under **Custom Models**, and open the socket on the gateway:
+
+```bash
+wscat -c "wss://gateway.langwatch.ai/v1/realtime?model=azure/gpt-realtime-2.1" \
+  -H "Authorization: Bearer $LANGWATCH_VIRTUAL_KEY"
+```
+
+Gateway budgets count the `gpt-realtime` models, the `gpt-4o` transcription models, `gpt-transcribe` and `gpt-live-transcribe` at Azure's Data Zone prices, which are 10% or more above its Global prices. Other voice models count at OpenAI's price.
+
+LangWatch prices a deployment as the model the provider row maps it to, or as the priced model its name matches, so give each deployment its model's name. A name that matches none counts as zero cost in gateway budgets.
+
+Azure counts each response against the deployment's tokens per minute with the whole conversation so far, cached tokens included. Set the limit for the number of calls you run at the same time, not only for new audio.
+
 ## Microsoft decision models
 
 `POST /v1/systemone` relays a [System One](/ai-gateway/api/systemone#with-a-virtual-key) call to a Microsoft decision model such as Microsoft-Decision-1.1. Deploy the model on an Azure AI Foundry resource, add the deployment name under **Custom Models**, and name it with the `azure/` prefix:
@@ -14202,6 +14246,7 @@ Gateway budgets count Microsoft-Decision-1.1 at 0.05 USD per 1M input tokens, wi
 | `POST /v1/embeddings`                                  | Yes                                                                                                               |
 | `POST /v1/decisions`                                   | Yes, `gpt-6-luna` deployments                                                                                     |
 | `POST /v1/systemone`                                   | Yes, Microsoft decision model deployments                                                                         |
+| `GET /v1/realtime`, `POST /v1/realtime/client_secrets`, `POST /v1/realtime/calls` | Yes, realtime voice deployments                                                                               |
 | `POST /v1/images/generations`, `POST /v1/images/edits` | No. The gateway answers `400 provider_config_invalid` even when the deployment is on the row's Custom Models list |
 | `GET /v1/models`                                       | Yes, the names under Custom Models                                                                                |
 
@@ -15003,7 +15048,7 @@ Model names are `provider/model`. The provider segment is the id in the first co
 | -------------------------------------------------------------------------- | -------------- | --------------------------------------------- | -------------------------------------------------------------------------------------- |
 | [OpenAI](/ai-gateway/providers/openai)                                     | `openai`       | API key, optional base URL                    | Chat, Responses, Messages, embeddings, images, speech, transcription, realtime, models |
 | [Anthropic](/ai-gateway/providers/anthropic)                               | `anthropic`    | API key, optional base URL                    | Messages, Chat, Responses, models                                                      |
-| [Azure OpenAI](/ai-gateway/providers/azure-openai)                         | `azure`        | API key, endpoint, API version                | Chat, Responses, Messages, embeddings, models                                          |
+| [Azure OpenAI](/ai-gateway/providers/azure-openai)                         | `azure`        | API key, endpoint, API version                | Chat, Responses, Messages, embeddings, realtime, models                                |
 | [AWS Bedrock](/ai-gateway/providers/bedrock)                               | `bedrock`      | Access key id, secret access key, region      | Chat, Responses, Messages, embeddings, models                                          |
 | [Google Vertex AI](/ai-gateway/providers/vertex)                           | `vertex`       | Service account JSON, project, location       | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
 | [Google Gemini](/ai-gateway/providers/gemini)                              | `gemini`       | API key, optional project and location        | Chat, Responses, Messages, embeddings, images, Gemini native, models                   |
@@ -15030,7 +15075,7 @@ The provider ids `azure_openai`, `aws_bedrock`, `vertex_ai`, `google_vertex` and
 | Embeddings            | `POST /v1/embeddings`                                           | OpenAI wire format.                                                                                                                                        |
 | Speech, transcription | `POST /v1/audio/speech`, `POST /v1/audio/transcriptions`        | OpenAI and ElevenLabs.                                                                                                                                     |
 | Images                | `POST /v1/images/generations`, `POST /v1/images/edits`          | A direct OpenAI, Google Gemini or Google Vertex AI credential. Both are non-streaming. See [Images](/ai-gateway/api/images).                               |
-| Realtime              | `POST /v1/realtime/client_secrets`                              | OpenAI only.                                                                                                                                               |
+| Realtime              | `POST /v1/realtime/client_secrets`                              | OpenAI and Azure OpenAI.                                                                                                                                   |
 | Gemini native         | `/v1beta/*`                                                     | The Google GenAI SDKs. Gemini and Vertex AI.                                                                                                               |
 | ElevenLabs native     | `POST /v1/text-to-speech/{voice_id}`, `POST /v1/speech-to-text` | The ElevenLabs SDKs.                                                                                                                                       |
 | Models                | `GET /v1/models`                                                | Lists the models the key can call, as bare names without a provider prefix. Azure OpenAI, Bedrock and Vertex AI list the models you configured on the row. |
@@ -39011,9 +39056,9 @@ The evaluators are grouped in the same five categories the platform shows:
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
 
-`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. From then on the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
+`lingua/language_detection` is no longer an evaluator of its own. Saved ones become that question at the upgrade. In a self-hosted project with no model that can answer, a saved check keeps its settings and is moved later, once there is one. After the move, the language lives in the prompt, and an `expected_language` sent with a call to the saved check no longer changes it. A call that still names `lingua/language_detection` runs the same question:
 
-- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or LangWatch Instant when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
+- **Model:** the [decision model the project runs Instant Evals on](/features/instant-evals/own-model). Without one, [LangWatch Instant](/features/instant-evals/overview) on LangWatch Cloud. On a self-hosted install without one, the project's first own decision model, or the project's default evaluator model as an LLM judge when there is none. With no model that can answer, the result is an error that says what to set up, and a guardrail call returns `passed: false`.
 - **Text sent:** the input and the output are sent to the model that answers. A check that reads only the output sends only the output.
 - **Expected language:** `expected_language` is named in the question. With `check_for` set to `output_matches_language` only the output is read, which needs an `expected_language`. Otherwise the input and the output both have to be in it.
 - **No expected language:** the output is compared with the language of the input, whatever `check_for` says. Without an input the result is `skipped`, and a guardrail call returns `passed: false`.

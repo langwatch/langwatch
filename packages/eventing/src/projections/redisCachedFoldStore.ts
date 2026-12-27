@@ -331,8 +331,8 @@ export class RedisCachedFoldStore<State> implements FoldProjectionStore<State> {
 
   /**
    * A refused cache write is counted. It fails the job when the older entry is still there, since
-   * the next batch would continue from it; else the next read falls through to the durable row,
-   * and the failure is logged only.
+   * the next batch would continue from it. Else the next read falls through to the durable row, and
+   * a state its store writes no row for is lost (ADR-066, "Refused cache writes").
    */
   private async cache(
     state: State,

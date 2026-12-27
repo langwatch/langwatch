@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   asksPiiPriceOnSave,
+  latestPastLabelOf,
   versionRunsPiiOf,
   type EditOrigin,
   type SavedMonitor,
@@ -167,5 +168,25 @@ describe("versionRunsPiiOf", () => {
     expect(versionRunsPiiOf({ ...read, replacesLatest: false })).toBe(true);
     expect(versionRunsPiiOf({ ...read, replacesLatest: true })).toBeUndefined();
     expect(versionRunsPiiOf({ ...read, versions: [], replacesLatest: false })).toBeUndefined();
+  });
+});
+
+describe("latestPastLabelOf", () => {
+  const versions = [{ version: 1 }, { version: 3 }, { version: 2 }];
+  const labels = [{ label: "production", version: 1 }];
+
+  /** @scenario "A save on a label writes the examples the editor shows" */
+  it("answers the latest version while the editor opened an older one", () => {
+    const at = { label: "production", versions, labels };
+    expect(latestPastLabelOf({ ...at, opened: 1 })).toEqual({ version: 3 });
+    expect(latestPastLabelOf({ ...at, opened: undefined })).toEqual({ version: 3 });
+    expect(latestPastLabelOf({ ...at, opened: 3 })).toBeUndefined();
+  });
+
+  it("answers none without a label or without versions", () => {
+    expect(latestPastLabelOf({ label: undefined, opened: 1, versions, labels })).toBeUndefined();
+    expect(
+      latestPastLabelOf({ label: "production", opened: 1, versions: [], labels }),
+    ).toBeUndefined();
   });
 });

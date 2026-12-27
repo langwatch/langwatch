@@ -26,11 +26,13 @@ import {
   readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import { instantEvalUsageFromSizeOf } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import type {
   InstantEvalDecisionModelAnswer,
   InstantEvalDecisionModelChannel,
   InstantEvalDecisionModelRequest,
 } from "../instant-eval-decision-model.channel.ts";
+import { abortableSleep } from "../instant-eval-late-answer.channel.ts";
 
 const defaultLogger: Logger = createLogger("langwatch:instant-evals:decision-model");
 
@@ -89,6 +91,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
 
     let lastReason: InstantEvalSkipReason = "classifier_provider_unavailable";
     let isUnreachable = false;
+    let retryAfterMs = 0;
     // The AI gateway applies its key's limits and fallback itself; a retry here only spends them.
     const maxAttempts = decisionModel.meteredBy === "gateway" ? 1 : this.settings.maxAttempts;
     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -121,12 +124,14 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       }
       isUnreachable = sent.kind === "unreachable";
       lastReason = sent.kind === "failed" ? sent.failure.reason : "classifier_provider_unavailable";
+      retryAfterMs = instantEvalRetryAfterMsOf({ header: sent.retryAfter });
       if (attempt < maxAttempts)
         await this.sleep(waitMs({ attempt, retryAfter: sent.retryAfter }), signal);
     }
     const skipped = this.skip({ reason: lastReason, model: decisionModel.model });
     if (!isBilledToLangWatch) return skipped;
-    return { ...skipped, ...(isUnreachable ? { isUsageUnread: true } : { isRetryable: true }) };
+    if (isUnreachable) return { ...skipped, isUsageUnread: true };
+    return { ...skipped, isRetryable: true, ...(retryAfterMs ? { retryAfterMs } : {}) };
   }
 
   /** The verdicts of a 200, or a skip where it holds none; its tokens are billed either way. */
@@ -335,30 +340,8 @@ function ownKeyUsageOf({
 }
 
 function waitMs({ attempt, retryAfter }: { attempt: number; retryAfter: string | null }): number {
-  const seconds = retryAfter === null ? Number.NaN : Number.parseFloat(retryAfter);
-  const fallback = 1_000 * 2 ** (attempt - 1);
-  return Math.min(
-    Number.isFinite(seconds) && seconds >= 0 ? seconds * 1000 : fallback,
-    MAX_WAIT_MS,
-  );
-}
-
-function abortableSleep(ms: number, signal?: AbortSignal): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(signal.reason);
-      return;
-    }
-    const onAbort = () => {
-      clearTimeout(timer);
-      reject(signal?.reason);
-    };
-    const timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  const otherwiseMs = 1_000 * 2 ** (attempt - 1);
+  return Math.min(instantEvalRetryAfterMsOf({ header: retryAfter, otherwiseMs }), MAX_WAIT_MS);
 }
 
 function requestSignal(signal?: AbortSignal): AbortSignal {

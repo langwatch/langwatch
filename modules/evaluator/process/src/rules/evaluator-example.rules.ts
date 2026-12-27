@@ -1,37 +1,90 @@
+/**
+ * A judge's examples as a change leaves them (ADR-283).
+ * @see modules/evaluator/specs/evaluator-judge-examples.feature
+ */
 import {
-  JUDGE_EXAMPLE_NOTE_MAX,
-  JUDGE_EXAMPLE_TEXT_MAX,
+  EvaluatorExamplesFullError,
+  EvaluatorExamplesUnavailableError,
+  isJudgeAnswer,
+  isJudgeEngine,
+  JUDGE_EXAMPLES_MAX,
+  judgeExamplesOf,
+  judgeSettingsOfConfig,
+  keptExampleOf,
+  keptJudgeExamplesOf,
+  readEvaluatorEngine,
+  type EvaluatorEngine,
+  type EvaluatorJudgeResultType,
   type JudgeExample,
+  type JudgeExamplesChange,
 } from "@langwatch/evaluator-contract";
+import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
-const CUT_MARK = " [...] ";
-
-/** A text cut in its middle, so what opens and what closes it are both kept. */
-function cutKeepingEnds({ text, max }: { text: string; max: number }): string {
-  if (text.length <= max) return text;
-  if (max <= CUT_MARK.length) return text.slice(0, max);
-  const room = max - CUT_MARK.length;
-  const head = Math.ceil(room / 2);
-  return `${text.slice(0, head)}${CUT_MARK}${text.slice(text.length - (room - head))}`;
-}
+import { saysTheSame } from "./evaluator-version.rules.ts";
 
 /**
- * The example as a judge keeps it: its variables share the text one example keeps, the shortest
- * first, so a long input never pushes out a short output; blank ones are left out.
+ * The examples after a change, newest last: one it no longer answers goes, an added one replaces
+ * the one made from the same correction. Refused past the limit, or for an answer it cannot give.
  */
-export function keptExampleOf(example: JudgeExample): JudgeExample {
-  const filled = Object.entries(example.variables).filter(([, text]) => text.trim() !== "");
-  const bySize = filled.toSorted(([, a], [, b]) => a.length - b.length);
-  const kept = new Map<string, string>();
-  let left = JUDGE_EXAMPLE_TEXT_MAX;
-  for (const [position, [name, text]] of bySize.entries()) {
-    const cut = cutKeepingEnds({ text, max: Math.floor(left / (bySize.length - position)) });
-    kept.set(name, cut);
-    left -= cut.length;
+export function changedExamplesOf({
+  evaluatorId,
+  held,
+  resultType,
+  config,
+  change: { add, remove },
+}: {
+  evaluatorId: string;
+  held: readonly JudgeExample[];
+  resultType: EvaluatorJudgeResultType;
+  config: unknown;
+  change: JudgeExamplesChange;
+}): JudgeExample[] {
+  const settings = judgeSettingsOfConfig({ resultType, config });
+  if (!add.every(({ expected }) => isJudgeAnswer({ expected, resultType, settings }))) {
+    throw new EvaluatorExamplesUnavailableError(evaluatorId);
   }
-  return {
-    ...example,
-    variables: Object.fromEntries(filled.map(([name]) => [name, kept.get(name) ?? ""])),
-    note: cutKeepingEnds({ text: example.note.trim(), max: JUDGE_EXAMPLE_NOTE_MAX }),
-  };
+  // A judge holds a correction once: named twice in one save, the last answer counts.
+  const named = new Map(add.map((example) => [example.annotationId, keptExampleOf(example)]));
+  // One it already holds as it is stays in its place, so no version is written for it.
+  const added = [...named.values()].filter(
+    (example) => !held.some((it) => saysTheSame({ a: it, b: example })),
+  );
+  const gone = new Set([...remove, ...added.map(({ annotationId }) => annotationId)]);
+  const { examples: kept = [] } = keptJudgeExamplesOf({ examples: held, resultType, settings });
+  const others = kept.filter(({ annotationId }) => !gone.has(annotationId));
+  if (added.length > 0 && others.length + added.length > JUDGE_EXAMPLES_MAX) {
+    throw new EvaluatorExamplesFullError({ evaluatorId, max: JUDGE_EXAMPLES_MAX });
+  }
+  return [...others, ...added];
+}
+
+/** The stored engine a save starts from, with the save's change to its examples made. */
+export function withChangedExamples({
+  evaluatorId,
+  stored,
+  type,
+  config,
+  change,
+}: {
+  evaluatorId: string;
+  stored: EvaluatorEngine | null;
+  type: string;
+  config: unknown;
+  change: JudgeExamplesChange;
+}): { stored: EvaluatorEngine | null } {
+  const read = readEvaluatorEngine({
+    type,
+    config,
+    engine: stored,
+    isDecisionModel: isDecisionModelId,
+  });
+  if (read.kind !== "engine" || !isJudgeEngine(read.engine)) {
+    if (change.add.length > 0) throw new EvaluatorExamplesUnavailableError(evaluatorId);
+    return { stored };
+  }
+  const { resultType } = read.engine;
+  const held = judgeExamplesOf(stored);
+  const examples = changedExamplesOf({ evaluatorId, held, resultType, config, change });
+  const judge = stored && isJudgeEngine(stored) ? stored : read.engine;
+  return { stored: { ...judge, examples } };
 }

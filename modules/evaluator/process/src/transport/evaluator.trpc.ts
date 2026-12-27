@@ -74,7 +74,8 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("create")
   .spends()
   .runsCode()
-  .withPermission("evaluations:create")
+  .withPermission("evaluations:create", { via: "projectId" })
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().create({
       caller: evaluatorCallerOf({ actor }),
@@ -86,6 +87,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       ...(input.workflowId !== void 0 && { workflowId: input.workflowId }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
       ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
+      ...(input.examples !== void 0 && { examples: input.examples }),
       ...(input.template !== void 0 && { template: input.template }),
     }),
   )
@@ -93,7 +95,9 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
   .procedure("update")
   .spends()
   .runsCode()
-  .withPermission("evaluations:update")
+  .withPermission("evaluations:update", { via: "projectId" })
+  // A save reads each added correction again and answers with it.
+  .withPermissionWhenPresent({ permission: "annotations:view", field: "examples.add" })
   .handle(async ({ app, input, actor }) =>
     app.evaluators().update({
       id: input.id,
@@ -102,6 +106,7 @@ export const evaluatorTrpcTransport: TrpcRouterDeclaration<
       ...(input.commitMessage !== void 0 && { commitMessage: input.commitMessage }),
       ...(input.failOn !== void 0 && { failOn: input.failOn }),
       ...(input.decisionAsks !== void 0 && { decisionAsks: input.decisionAsks }),
+      ...(input.examples !== void 0 && { examples: input.examples }),
       data: {
         ...(input.name !== void 0 && { name: input.name }),
         ...(input.type !== void 0 && { type: input.type }),
