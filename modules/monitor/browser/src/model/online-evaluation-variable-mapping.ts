@@ -9,17 +9,16 @@ import type {
   FieldMapping,
   NestedField,
 } from "@langwatch/design-system/variable-mapping";
-
 import {
-  freeVariableName,
-  printSpanOutput,
-  quoteLiteral,
-  readSpanOutput,
-  variableSourcesFor,
   type EditorLevel,
+  freeVariableName,
+  parseSpanOutput,
+  printSpanOutput,
   type QueryParts,
   type QueryVariable,
-} from "./online-evaluation-query-words.ts";
+  quoteLiteral,
+  variableSourcesFor,
+} from "@langwatch/monitor-contract/draft";
 
 /** The one source the picker offers: what a trace, or a conversation, can be read as. */
 export const VARIABLE_SOURCE_ID = "trace";
@@ -127,7 +126,7 @@ function pathOfExpression({
   if (level !== "trace") return undefined;
   const metadataKey = METADATA_EXPRESSION.exec(normalised)?.[1];
   if (metadataKey !== undefined) return ["metadata", metadataKey];
-  const span = readSpanOutput(trimmed);
+  const span = parseSpanOutput(trimmed);
   return span?.path === "$" ? ["spans", span.spanName, "output"] : undefined;
 }
 

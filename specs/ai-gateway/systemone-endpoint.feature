@@ -8,6 +8,7 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
   # questions, answered with probabilities. The gateway relays it as a plain
   # passthrough: it reads only the model, swaps the virtual key for the
   # provider key and reads usage off the answer. It judges nothing itself.
+  # Microsoft's decision models on Azure answer the same wire (last scenarios).
   # Non-streaming only. ADR-223 v19 is the first caller (the sign-up judge).
 
   Background:
@@ -63,10 +64,10 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     And no usage is recorded as confirmed spend
 
   @unit
-  Scenario: A System One call on a key without a TypeSafe provider is refused
+  Scenario: A System One call on a key without a TypeSafe or Azure provider is refused
     Given the virtual key holds only an OpenAI provider
     When the client POSTs /v1/systemone
-    Then the request is refused with an error naming "typesafe" as the provider the route needs
+    Then the request is refused with an error naming "typesafe" and "azure" as the providers the route needs
     And no provider is called
 
   @unit
@@ -167,4 +168,65 @@ Feature: Gateway System One endpoint, TypeSafe Jev through a virtual key
     Given a confirmed System One call of 1,000,000 input tokens on "jev-1.14.0"
     When the spend is rated against the model registry
     Then it costs 0.042 USD
+    And no "spend rated at zero" fault is raised
+
+  # Microsoft's decision models on an Azure AI resource. The route takes no
+  # api-version; the deployment name goes in the body's model field and the
+  # resource key in the api-key header. Every rule above holds here too.
+
+  @unit
+  Scenario: A System One call on an Azure credential goes to the resource's Microsoft models route
+    Given the virtual key holds an Azure provider with a decision model deployed as "decision-1.1"
+    When the client POSTs /v1/systemone with model "azure/decision-1.1", a state and a question
+    Then the resource receives the body at /providers/microsoft/v1/systemone with the model "decision-1.1"
+    And it receives the resource key in the api-key header, never the virtual key, and no api-version
+    And the response is 200 with the resource's answer bytes unchanged
+    And the spend record carries the usage input_tokens and output_tokens the resource reported
+
+  @unit
+  Scenario: An Azure deployment named apart from the decision model is what the resource is asked for
+    Given the Azure provider maps "Microsoft-Decision-1.1" to the deployment "decider-eu"
+    When the client POSTs /v1/systemone with model "azure/Microsoft-Decision-1.1"
+    Then the resource receives the body with the model "decider-eu"
+    And the spend record names "Microsoft-Decision-1.1"
+
+  @unit
+  Scenario: Any host of an Azure resource reaches the one that serves Microsoft's models
+    Given an Azure endpoint on openai.azure.com, cognitiveservices.azure.com or services.ai.azure.com, with or without a copied path
+    When the client POSTs /v1/systemone
+    Then the call goes to that resource on services.ai.azure.com
+    But an endpoint on any other host keeps its own host, path and query, with the route added to its path
+
+  @unit
+  Scenario: A System One call never reaches an Azure hostname bound to a private endpoint
+    Given an Azure endpoint on openai.azure.com, and the same resource's services.ai.azure.com hostname bound to a private endpoint
+    When the client POSTs /v1/systemone
+    Then the request is refused as a bad request naming the bound hostname
+    And the hostname is never resolved and no provider is called
+
+  @unit
+  Scenario: An Azure error on a System One call keeps its status
+    Given the resource answers with 401, 404 or 429
+    When the client POSTs /v1/systemone
+    Then the response is that status with Azure's own error
+    And no usage is recorded as confirmed spend
+
+  @unit
+  Scenario: An Azure credential missing its key or endpoint is refused before a call
+    Given the Azure provider has no key, or no endpoint
+    When the client POSTs /v1/systemone
+    Then the response is 400 with error type "provider_config_invalid"
+    And no provider is called
+
+  @unit
+  Scenario: A provider prefix pins a System One call when the key holds both TypeSafe and Azure
+    Given the virtual key holds a TypeSafe provider and an Azure provider
+    When the client POSTs /v1/systemone naming "azure/decision-1.1" or "typesafe/jev-1.14.0"
+    Then only the named provider is called
+
+  @unit
+  Scenario: Microsoft's decision model on Azure is priced, so a budget counts its calls
+    Given a confirmed System One call of 1,000,000 input tokens on "decision-1.1" or "Microsoft-Decision-1.1"
+    When the spend is rated against the model registry
+    Then it costs 0.05 USD, and output tokens cost nothing
     And no "spend rated at zero" fault is raised

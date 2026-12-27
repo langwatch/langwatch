@@ -16,41 +16,37 @@ import {
   type MonitorQueryDescription,
   type MonitorQueryLevel,
 } from "@langwatch/monitor-contract";
-import { useRef, useState } from "react";
-
 import {
-  batchItemOf,
-  batchScheduleOf,
-  newBatchMinuteOf,
-  batchBoundingOf,
   type BatchBounding,
-  viewerTimeZone,
-  withSlot,
-  viewItemOf,
-  withWindowDays,
+  batchBoundingOf,
+  batchItemOf,
   type BatchSchedule,
+  batchScheduleOf,
   type BatchSlot,
-} from "../model/online-evaluation-batch.ts";
-import {
   DEFAULT_END_RULE,
+  defaultPartsFor,
+  detectViewItem,
+  type EditorLevel,
+  type EndRuleDraft,
   endRuleDraftOf,
   endRuleIssueOf,
+  type EndRuleIssues,
   endRuleIssuesOf,
   endRuleOf,
-  type EndRuleDraft,
-  type EndRuleIssues,
-} from "../model/online-evaluation-end-rule.ts";
-import {
-  defaultPartsFor,
+  type LevelChoice,
+  newBatchMinuteOf,
   partsAcrossLevels,
   partsFromPlan,
-  printStatement,
   printsBack,
-  unreadPartsFor,
-  type EditorLevel,
-  type LevelChoice,
+  printStatement,
   type QueryParts,
-} from "../model/online-evaluation-query-words.ts";
+  unreadPartsFor,
+  viewerTimeZone,
+  withSlot,
+  withWindowDays,
+} from "@langwatch/monitor-contract/draft";
+import { useRef, useState } from "react";
+
 import { monitorApi } from "./monitor-api.ts";
 import { useDebouncedValue } from "./use-debounced-value.ts";
 
@@ -198,7 +194,7 @@ function useMonitorDescribe({
   return {
     data: translateDescribeAnswer({
       answer: describe.data,
-      level: viewItemOf(query) ?? item,
+      level: detectViewItem(query) ?? item,
       shownAt: bounding.shownAt,
     }),
     isFetching: describe.isFetching,
@@ -363,7 +359,7 @@ export function useWhatToEvaluate({
   const statement = useLwqlStatementParse<MonitorParse>({
     initialStatement,
     initial: initialFor({ level, isBatch }),
-    undrawn: undrawnFor(viewItemOf(initialStatement ?? "") ?? level),
+    undrawn: undrawnFor(detectViewItem(initialStatement ?? "") ?? level),
     useDescribe,
     printsBack: ({ statement: text, parsed }) =>
       printsBack({ statement: sentOf(text), parts: parsed.parts, level, isBatch }),
