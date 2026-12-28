@@ -6,6 +6,7 @@ import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands } from "@langwatch/eventing";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
@@ -86,7 +87,10 @@ async function setup() {
     channels: await HttpWorkflowChannels.create({
       config,
       secrets,
-      bound: { spend: createApiFixture<GatewayApi>() },
+      bound: {
+        spend: createApiFixture<GatewayApi>(),
+        evaluators: createApiFixture<EvaluatorApi>(),
+      },
     }),
     repositories,
   });
