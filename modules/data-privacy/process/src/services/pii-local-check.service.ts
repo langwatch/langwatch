@@ -13,6 +13,7 @@ import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 import { asksForNames, locallyMaskedText, NAME_SLICE } from "../rules/pii-local-check.rules.ts";
 import { locallyEvaluated } from "../rules/pii-local-evaluation.rules.ts";
 import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
+import { PiiFirstUseService } from "./pii-first-use.service.ts";
 
 /**
  * One result per text: its masked form, or null where it stays as it was. `mayHoldNames` when the
@@ -28,6 +29,7 @@ export class PiiLocalCheckService {
 
   /** Splits Chinese, which has no spaces, into words. */
   private readonly segmenter = new Intl.Segmenter("zh", { granularity: "word" });
+  private readonly firstUse = PiiFirstUseService.create();
 
   private constructor() {}
 
@@ -58,6 +60,7 @@ export class PiiLocalCheckService {
     };
     const hasNativeFloor = options.effectivePiiLevel !== undefined;
     const mayHoldNames = options.levelUnresolved === true && !asksForNames(scope);
+    if (asksForNames(scope)) await this.firstUse.forLocalCheck({ segmenter: this.segmenter });
     const texts: (string | null)[] = [];
     let readSinceTurn = 0;
     for (const item of items) {
@@ -83,6 +86,7 @@ export class PiiLocalCheckService {
     if (batchCharactersOf([text]) > PII_MODEL_MAX_TEXT_CHARACTERS) {
       throw new PiiTextTooLongError({ maxCharacters: PII_MODEL_MAX_TEXT_CHARACTERS });
     }
+    await this.firstUse.forLocalCheck({ segmenter: this.segmenter });
     return locallyEvaluated({ text, entities, segmenter: this.segmenter });
   }
 }

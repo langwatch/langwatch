@@ -17,6 +17,7 @@ import {
 import { piiRedactionCostNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
 import { placeInText, type StretchText, stretchTextsOf } from "../rules/pii-stretch-text.rules.ts";
 import type { PiiDailySpendService } from "./pii-daily-spend.service.ts";
+import { PiiFirstUseService } from "./pii-first-use.service.ts";
 import type {
   PiiWindowAnswersService,
   WindowAnswers,
@@ -107,6 +108,8 @@ export class PiiReadAroundService {
     return new PiiReadAroundService(deps);
   }
 
+  readonly #firstUse = PiiFirstUseService.create();
+
   private constructor(private readonly deps: ReadAroundDependencies) {}
 
   /** Never throws and never leaves a text unread: a refused or failed call masks locally. */
@@ -119,6 +122,7 @@ export class PiiReadAroundService {
     patterns,
     onLateAnswer,
   }: ReadAroundInput): Promise<ReadAroundResult> {
+    await this.#firstUse.forPatterns({ patterns });
     const matchers = reachingMatchersOf({ patterns, compile: this.deps.compile });
     const around = texts.map((text): TextStretches => {
       const clock = this.deps.clock && { clock: this.deps.clock };
