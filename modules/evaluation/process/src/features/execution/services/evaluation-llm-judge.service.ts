@@ -36,7 +36,7 @@ import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budge
 import {
   callEngineReadingOf,
   callResultOf,
-  namesExpectedOutput,
+  namesFieldOnlySentHere,
   sentFieldsOf,
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
@@ -227,15 +227,16 @@ export class EvaluationLlmJudgeService {
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
     if (engine?.kind !== "llm_judge") return ELSEWHERE;
-    const isHere = namesExpectedOutput(savedSettings) || (await this.isOn({ projectId }));
+    const isHere = namesFieldOnlySentHere(savedSettings) || (await this.isOn({ projectId }));
     if (!isHere) return ELSEWHERE;
     // A call that names no model runs, and is checked, on the catalogue's, as in langevals.
     const settings =
       monitor || savedSettings?.model
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
+    await this.assertModelEnabled({ projectId, settings });
     if (!monitor) {
-      const check = await this.refusals.checkCall({ projectId, settings, data });
+      const check = this.refusals.checkCall({ settings, data });
       if (check.kind === "skip") return { kind: "judged", result: check.result };
     }
     const stable = judgeStableContextOf({

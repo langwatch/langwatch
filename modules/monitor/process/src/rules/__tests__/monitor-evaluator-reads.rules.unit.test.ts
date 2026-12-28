@@ -161,6 +161,19 @@ describe("monitorEvaluatorReadsOf() on a judge", () => {
     });
   });
 
+  /** @scenario "A judge written as messages reads the names its messages hold" */
+  it("reads the names in the messages, not only in the system prompt", () => {
+    const messages = [
+      { role: "system", content: "Compare the answers." },
+      { role: "user", content: "{{output}} or {{expected}}?" },
+    ];
+
+    expect(judge({ settings: { prompt: "Compare the answers.", messages } })).toMatchObject({
+      variables: ["output", "expected"],
+      needsAll: true,
+    });
+  });
+
   /** @scenario "A variable a condition can do without is not missing" */
   it("does not need the names a condition can do without", () => {
     const optional = "{% if expected %}{{expected}}{% endif %}";

@@ -55,6 +55,12 @@ Feature: Setting up an online evaluation's query without the editor
     Then it reads input, output or contexts, one being enough
 
   @unit
+  Scenario: A judge written as messages reads the names its messages hold
+    Given an LLM judge whose user message names a variable its system prompt does not
+    When what it reads from the query is asked for
+    Then it reads that variable
+
+  @unit
   Scenario: A judge's nested settings replace its older top-level ones
     Given a judge with both nested settings and older top-level fields
     When what it reads from the query is asked for

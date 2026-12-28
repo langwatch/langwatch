@@ -77,7 +77,8 @@ describe("parseDispatchSettings", () => {
         skip_dont_know: true,
       };
 
-      expect(parseDispatchSettings({ schema: judgeSchema, settings })).toEqual(settings);
+      const checkType = "langevals/llm_boolean";
+      expect(parseDispatchSettings({ checkType, schema: judgeSchema, settings })).toEqual(settings);
     });
   });
 

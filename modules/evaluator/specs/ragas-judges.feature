@@ -114,6 +114,20 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     When a run's fields hold 2000 tokens and the prompt takes the total over the limit
     Then the model is asked and nothing is cut
 
+  @unit
+  Scenario: A large stable variable is sent whole when the whole request fits
+    Given a judge that skips content over 100000 tokens, and one that names no skip
+    When a run holds a short output and a stable variable of about 80000 tokens
+    Then the first is asked with that variable whole
+    And the second is asked with it cut to its share, as before
+
+  @unit
+  Scenario: What is sent without being named counts toward the limit
+    Given a judge that skips content over 100 tokens and whose prompt names only the output
+    When a run also holds a larger input or stable variable
+    Then the run is skipped as too large
+    But a judge that is sent only the fields it names is asked
+
   # RAGAS counted with a tokenizer. The estimate is close for English and higher for a script whose
   # characters take several bytes, so content near the limit may be skipped where it was not, or the
   # other way round.

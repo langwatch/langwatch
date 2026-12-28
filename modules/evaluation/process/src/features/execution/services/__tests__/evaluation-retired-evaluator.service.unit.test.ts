@@ -349,14 +349,18 @@ describe("a run that names a retired evaluator", () => {
     const RESOLUTION_JUDGE = moved.judgeOn({ model: PROJECT_MODEL, kind: "llm_judge" });
 
     /** @scenario "A conversation alone is enough for a check that reads one" */
-    it.each([RESOLUTION, RESOLUTION_JUDGE])(
-      "asks the project's normal model about a conversation as $evaluatorType",
-      async (check) => {
+    it.each(
+      [RESOLUTION, RESOLUTION_JUDGE].flatMap((check) =>
+        [true, false].map((isEditorOn) => ({ ...check, isEditorOn })),
+      ),
+    )(
+      "asks the project's normal model about a conversation as $evaluatorType with the editor flag $isEditorOn",
+      async ({ isEditorOn, ...check }) => {
         const { run, sent } = setup({
           isSaas: false,
           judge: notSetUp,
           projectModel: PROJECT_MODEL,
-          isEditorOn: true,
+          isEditorOn,
         });
 
         const judged = await run({ ...check, data: { conversation: CONVERSATION } });

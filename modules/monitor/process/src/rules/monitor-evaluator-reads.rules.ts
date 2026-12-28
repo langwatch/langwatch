@@ -7,6 +7,7 @@ import { onlineEvaluationEstimateAsksOf } from "@langwatch/evaluation-contract";
 import {
   evaluatorTypeAliasOfVersion,
   type EvaluatorWithFields,
+  judgeTextOf,
   optionalPromptVariablesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
@@ -71,7 +72,10 @@ export function monitorEvaluatorReadsOf(
     case "llm_judge":
     case "decision": {
       const judge = judgeOf(evaluator.config);
-      const prompt = judge.prompt ?? "";
+      const prompt =
+        engine.kind === "llm_judge"
+          ? judgeTextOf(judgeSettingsOf(evaluator.config))
+          : (judge.prompt ?? "");
       const named = promptVariablesOf(prompt);
       const optional = optionalPromptVariablesOf(prompt);
       const required = named.filter((name) => !optional.includes(name));

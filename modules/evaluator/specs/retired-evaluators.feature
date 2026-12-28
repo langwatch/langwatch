@@ -129,7 +129,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
   @unit
   Scenario: A conversation alone is enough for a check that reads one
     Given a self-hosted install whose project has a normal model and no decision model
-    When a conversation is evaluated as "langevals/query_resolution" or by the judge the upgrade wrote for it
+    When a conversation is evaluated as "langevals/query_resolution" or by the judge the upgrade wrote for it, with the editor flag on or off
     Then the normal model is sent the conversation
     And a call with an empty conversation is skipped
 

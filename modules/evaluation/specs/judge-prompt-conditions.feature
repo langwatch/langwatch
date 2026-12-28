@@ -163,6 +163,12 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     And a condition that is sent as text, such as one inside a raw block, stays as it was written
 
   @unit
+  Scenario: A word Liquid keeps for itself is not carried into the prompt
+    Given a prompt with {% if output %}
+    When output is renamed empty in What to evaluate
+    Then the prompt still names output, since {% if empty %} asks for no variable
+
+  @unit
   Scenario: A condition is coloured in the prompt box
     Given a prompt with a condition and a loop
     When the prompt box shows it

@@ -50,6 +50,15 @@ describe("online evaluation variable rename", () => {
     expect(detectVariableRename({ before, after })).toBeUndefined();
   });
 
+  /** @scenario "A word Liquid keeps for itself is not carried into the prompt" */
+  it.each(["empty", "blank", "nil", "null", "true", "false"])(
+    "does not carry a rename to %s, which no condition can ask for",
+    (name) => {
+      const after = [INPUT, { ...OUTPUT, name }];
+      expect(detectVariableRename({ before: [INPUT, OUTPUT], after })).toBeUndefined();
+    },
+  );
+
   /** @scenario "A variable replaced by one that reads something else is not a rename" */
   it("does not read a variable that reads something else as a rename", () => {
     const model = { name: "model", expression: "Models" };

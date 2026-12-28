@@ -81,19 +81,26 @@ export function llmJudgeSentDataOf({
   return Object.fromEntries(Object.entries(data).filter(([name]) => named.has(name)));
 }
 
+/** Whether a judge is sent its content whole or not at all, so a run that does not fit skips. */
+export function isLlmJudgeReadWhole({
+  skipOverMaxTokens,
+  scoreFromList,
+}: Pick<LlmJudgeSkipSettings, "skipOverMaxTokens"> &
+  Readonly<{ scoreFromList?: string | undefined }>): boolean {
+  // An average precision needs every context at its own rank, so none may be left out.
+  return skipOverMaxTokens === true || scoreFromList === "average_precision";
+}
+
 /** The skip of a judge that reads its content whole, when this run's does not fit the model. */
 export function llmJudgeWholeSkipOf({
-  settings: { skipOverMaxTokens, scoreFromList },
+  isReadWhole,
   budget,
   isCut,
 }: {
-  settings: Pick<LlmJudgeSkipSettings, "skipOverMaxTokens"> &
-    Readonly<{ scoreFromList?: string | undefined }>;
+  isReadWhole: boolean;
   budget: number;
   isCut: boolean;
 }): LlmJudgeSettingsSkip {
-  // An average precision needs every context at its own rank, so none may be left out.
-  const isReadWhole = skipOverMaxTokens === true || scoreFromList === "average_precision";
   if (!isCut || !isReadWhole) return { kind: "judged" };
   return {
     kind: "skip",
@@ -102,14 +109,23 @@ export function llmJudgeWholeSkipOf({
   };
 }
 
+/** The content a judge is sent as sections of its own when its prompt does not name it. */
+const UNNAMED_CONTENT = ["input", "output", "contexts"];
+
 export function llmJudgeSettingsSkipOf({
   settings: { skipOverMaxTokens, skipWhenMissing = [], maxTokens },
   prompt,
   data,
+  sent,
+  stableVariables,
 }: {
   settings: LlmJudgeSkipSettings & Readonly<{ maxTokens: number | undefined }>;
   prompt: string;
   data: Record<string, unknown>;
+  /** Those of the fields the judge may be sent. */
+  sent: Record<string, unknown>;
+  /** The variables sent in the stable context, whether or not the prompt names them. */
+  stableVariables: readonly string[];
 }): LlmJudgeSettingsSkip {
   const missing = missingFieldsOf({ groups: skipWhenMissing, data });
   if (missing.length > 0) {
@@ -120,8 +136,9 @@ export function llmJudgeSettingsSkipOf({
     };
   }
   if (!skipOverMaxTokens || maxTokens === undefined) return { kind: "judged" };
-  const tokens = promptVariablesOf(prompt)
-    .flatMap((name) => textsOf({ name, data }))
+  const names = new Set([...promptVariablesOf(prompt), ...UNNAMED_CONTENT, ...stableVariables]);
+  const tokens = [...names]
+    .flatMap((name) => textsOf({ name, data: sent }))
     .reduce((sum, text) => sum + estimateTokensFromBytes(text), 0);
   if (tokens <= maxTokens) return { kind: "judged" };
   return {

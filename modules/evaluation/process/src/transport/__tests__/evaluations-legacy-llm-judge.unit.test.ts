@@ -296,6 +296,27 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(JSON.stringify(judged[0]?.messages)).toContain("Compare  with  and {{policy}}");
     });
 
+    /** @scenario "A judge that names the expected output or the conversation is not sent to langevals" */
+    it.each([
+      { prompt: "Read {{conversation}}" },
+      { prompt: "Be fair.", messages: [{ role: "user", content: "Read {{conversation}}" }] },
+      { prompt: "Match {{expected_output}}", expected_output: "Read Where is it?" },
+    ])("runs a judge asking %j here with the flag off", async ({ expected_output, ...asks }) => {
+      const { call, judged, evaluate } = projectWith({ flag: OFF });
+      const fields = expected_output
+        ? { ...data, expected_output }
+        : { conversation: [{ input: "Where is it?", output: "On its way." }] };
+
+      const { body } = await call(BOOLEAN.type, {
+        data: fields,
+        settings: { model: MODEL, ...asks },
+      });
+
+      expect(evaluate).not.toHaveBeenCalled();
+      expect(JSON.stringify(judged[0]?.messages)).toContain("Where is it?");
+      expect(body).toMatchObject({ status: "processed" });
+    });
+
     /** @scenario "A caller's variable over the token budget is cut and the output is judged" */
     it("judges the whole output by the variable's two ends, as a guardrail and as an evaluation", async () => {
       const settings = { model: MODEL, prompt: "Check {{policy}}", max_tokens: 1_000 };
