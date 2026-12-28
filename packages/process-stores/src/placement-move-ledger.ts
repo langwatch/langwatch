@@ -96,6 +96,18 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     return { ...row, direction: null, copiedSince: null, recordedLabel, switchedAt };
   }
 
+  /** Says that the placement's tables have the shape of the shared server's: sign-ups may start. */
+  async recordPrepared(): Promise<void> {
+    const { organizationId } = this.options;
+    await this.options.prisma.$executeRaw(Prisma.sql`
+      INSERT INTO "ClickHouseServerMove"
+        ("organizationId", "label", "number", "phase", "preparedAt", "createdAt", "updatedAt")
+      VALUES (${organizationId}, ${organizationId}, 0, 'open', ${DATABASE_NOW}, ${DATABASE_NOW},
+              ${DATABASE_NOW})
+      ON CONFLICT ("organizationId") DO UPDATE SET "preparedAt" = EXCLUDED."preparedAt"
+    `);
+  }
+
   private async readRow(): Promise<z.output<typeof rowSchema>> {
     const rows = await this.options.prisma.$queryRaw<unknown[]>(Prisma.sql`
       SELECT "number", "phase", "writeDatabase", "writeRole", "direction", "copiedSince", "note",

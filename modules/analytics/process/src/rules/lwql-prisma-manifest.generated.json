@@ -4145,6 +4145,15 @@
           "documentation": "Of a placement: the organizations of the group that moves now, or that moved last."
         },
         {
+          "name": "preparedAt",
+          "columnName": "preparedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": true,
+          "documentation": "Of a placement: when its tables last had the shape of the shared server's. Null, and no\nsign-up starts there."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",

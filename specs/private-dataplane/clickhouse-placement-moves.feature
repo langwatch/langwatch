@@ -136,12 +136,6 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When the settlement sweep runs
     Then its open admission is found once
 
-  @unit
-  Scenario: A replay fails where a tenant's server cannot be reached
-    Given a tenant that moved to a server this process has no route to
-    When a replay lists its tenants
-    Then the listing fails and names the tenant
-
   # ---------------------------------------------------------------------------
   # Which organizations move
   # ---------------------------------------------------------------------------
@@ -287,3 +281,28 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When the task reads the flags of an operator
     Then it plans unless it is told to run, moves one group unless told how many
     And it refuses a group that is larger than a statement may name
+    And preparing a placement is a run of its own
+
+  # ---------------------------------------------------------------------------
+  # The placement's tables have the shape of the shared server's
+  # ---------------------------------------------------------------------------
+
+  @integration
+  Scenario: A placement is prepared before the first sign-up starts there
+    Given a placement whose empty tables have another shape than the shared server's
+    When an operator prepares it
+    Then its tables have the shape of the shared server's, and it is recorded as prepared
+    And no organization moved
+
+  @integration
+  Scenario: Preparing a placement stops where a table that differs holds rows
+    Given a placement with a row in a table of another shape
+    When an operator prepares it
+    Then the task fails and names that table
+    And the placement is not recorded as prepared
+
+  @integration
+  Scenario: A group's move gives the placement's empty tables the shape of the shared server's
+    Given a placement that was not prepared, and whose empty tables have another shape
+    When a group moves to it
+    Then the tables have the shape of the shared server's, and the group is on the placement

@@ -11,7 +11,7 @@ import {
 
 const USAGE =
   "clickhouse-move-group --placement <placement id> [--to placement|shared] [--orgs <id,id>] " +
-  "[--group-size <n>] [--groups <n>] [--most-failures <n>] [--dry-run=false | --undo] " +
+  "[--group-size <n>] [--groups <n>] [--most-failures <n>] [--dry-run=false | --prepare | --undo] " +
   "[--gone-after-minutes <n>] [--max-threads <n>] [--max-read-mib-per-second <n>] " +
   "[--max-memory-mib <n>] [--max-server-memory-percent <n>] [--min-free-disk-percent <n>]";
 
@@ -23,8 +23,11 @@ const DEFAULT_MOST_FAILURES = 5;
 export interface MoveGroupArguments extends ReadLimits {
   readonly placementId: string;
   readonly direction: MoveDirection;
-  /** `plan` writes nothing: it names the next group and how long its writes would wait. */
-  readonly action: "plan" | "run" | "undo";
+  /**
+   * `plan` writes nothing: it names the next group and how long its writes would wait. `prepare`
+   * gives the placement's empty tables the shared server's shape, and moves nobody.
+   */
+  readonly action: "plan" | "prepare" | "run" | "undo";
   /** The one group to move; empty, and each group is read from Postgres. */
   readonly organizationIds: readonly string[];
   readonly groupSize: number;
@@ -49,13 +52,13 @@ function countOf({
   return count;
 }
 
-function actionOf(values: { undo: boolean; "dry-run"?: string | undefined }) {
-  const { undo, "dry-run": dryRun } = values;
-  if (undo) {
-    if (dryRun !== undefined) {
-      throw new Error(`--undo has no dry run: leave --dry-run out. Usage: ${USAGE}`);
-    }
-    return "undo" as const;
+function actionOf(values: { prepare: boolean; undo: boolean; "dry-run"?: string | undefined }) {
+  const { prepare, undo, "dry-run": dryRun } = values;
+  if (prepare && undo) throw new Error(`--prepare and --undo are two runs. Usage: ${USAGE}`);
+  if (prepare || undo) {
+    const action = prepare ? ("prepare" as const) : ("undo" as const);
+    if (dryRun === undefined) return action;
+    throw new Error(`--${action} has no dry run: leave --dry-run out. Usage: ${USAGE}`);
   }
   if (dryRun === "false") return "run" as const;
   if (dryRun === undefined || dryRun === "true") return "plan" as const;
@@ -74,6 +77,7 @@ export function parseMoveGroupArguments(args: readonly string[]): MoveGroupArgum
       groups: { type: "string" },
       "most-failures": { type: "string" },
       "dry-run": { type: "string" },
+      prepare: { type: "boolean", default: false },
       undo: { type: "boolean", default: false },
       "gone-after-minutes": { type: "string" },
       ...READ_LIMIT_FLAGS,

@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryOrganizationMembershipRepository } from "../../repositories/memory/memory.organization-membership.repository.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
+import { MemoryPlacementPreparationRepository } from "../../repositories/memory/memory.placement-preparation.repository.ts";
 import { MemoryPlacementRepository } from "../../repositories/memory/memory.placement.repository.ts";
 import { PlacementRepository } from "../../repositories/placement.repository.ts";
 import { OrganizationPlacementService } from "../organization-placement.service.ts";
@@ -26,9 +27,12 @@ class UnreadablePlacements extends PlacementRepository {
 /** Provisioning on a deployment with these placements, where the switch answers `readSwitch`. */
 function deployment({
   placements = MemoryPlacementRepository.create(),
+  prepared = ["placement_free1"],
   readSwitch,
 }: {
   placements?: PlacementRepository;
+  /** The placements the move task has prepared. */
+  prepared?: readonly string[];
   readSwitch: () => Promise<boolean>;
 }) {
   const memory = MemoryOrganizationDatabase.create();
@@ -41,6 +45,7 @@ function deployment({
     memberNotices: { memberRemoved: async () => undefined },
     placement: OrganizationPlacementService.create({
       placements,
+      preparations: MemoryPlacementPreparationRepository.create({ placementIds: prepared }),
       flags: createApiFixture<FeatureFlagApi>({
         isEnabled: (key, target) => {
           asked.push({ key, target });
@@ -104,6 +109,32 @@ describe("given a deployment with one placement", () => {
         organizationId,
         placement: "shared",
         reason: "switched_off",
+      });
+    });
+  });
+
+  describe("when the placement was never prepared and the switch is on", () => {
+    /** @scenario "A sign-up starts on the shared server until the placement is prepared" */
+    it("records each organization on no placement, and warns once with what to run", async () => {
+      const { found, lines, warnings } = deployment({
+        placements: onePlacement(),
+        prepared: [],
+        readSwitch: on,
+      });
+
+      expect((await found()).label).toBeNull();
+      expect((await found({ userId: "user_ben" })).label).toBeNull();
+
+      expect(warnings()).toEqual([
+        expect.objectContaining({
+          placementIds: ["placement_free1"],
+          reason: "not_prepared",
+          msg: expect.stringContaining("clickhouse-move-group with --prepare"),
+        }),
+      ]);
+      expect(lines.findLine("info", "a sign-up's organization started")).toMatchObject({
+        placement: "shared",
+        reason: "not_prepared",
       });
     });
   });

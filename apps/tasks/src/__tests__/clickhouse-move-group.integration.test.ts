@@ -108,6 +108,46 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       where: { organizationId: PLACEMENT },
     });
 
+  const prepare = () =>
+    clickhouseMoveGroup({ input: input(), args: ["--placement", PLACEMENT, "--prepare"] });
+
+  /** The column whose week cuts a server's evaluations. */
+  const cutOf = async (server: ClickHouseClient): Promise<string> => {
+    const found = await server.query({
+      query: `SELECT partition_key AS cut, create_table_query AS statement FROM system.tables
+        WHERE database = currentDatabase() AND name = 'evaluation_runs'`,
+      format: "JSONEachRow",
+    });
+    const [table] = await found.json<{ cut: string }>();
+    return table?.cut ?? "";
+  };
+
+  /** Makes a server's evaluations again, empty and cut by the week of `column`. */
+  const cutBy = async ({ server, column }: { server: ClickHouseClient; column: string }) => {
+    const found = await server.query({
+      query: `SELECT create_table_query AS statement FROM system.tables
+        WHERE database = currentDatabase() AND name = 'evaluation_runs'`,
+      format: "JSONEachRow",
+    });
+    const [{ statement } = { statement: "" }] = await found.json<{ statement: string }>();
+    const definition = statement
+      .slice(statement.indexOf("("))
+      .replace(/PARTITION BY toYearWeek\(\w+\)/, `PARTITION BY toYearWeek(${column})`);
+    for (const query of [
+      `CREATE TABLE cut_again ${definition}`,
+      "EXCHANGE TABLES evaluation_runs AND cut_again",
+      "DROP TABLE cut_again SYNC",
+    ]) {
+      await server.command({ query });
+    }
+  };
+
+  /** What production has: its older table is cut otherwise than the migrations cut a new one. */
+  const cutDifferently = async () => {
+    await cutBy({ server: shared, column: "UpdatedAt" });
+    await cutBy({ server: placement, column: "ScheduledAt" });
+  };
+
   /** A step that fails for every group with one of these organizations. */
   const failingFor =
     (letters: string) =>
@@ -203,6 +243,58 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
         writeDatabase: null,
         writeRole: null,
       });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "A placement is prepared before the first sign-up starts there" */
+  it(
+    "gives the placement's empty tables the shared server's shape, and moves nobody",
+    async () => {
+      await addOrganizations("a");
+      await cutDifferently();
+
+      await prepare();
+
+      expect(await cutOf(placement)).toBe("toYearWeek(UpdatedAt)");
+      expect(await recordOf()).toMatchObject({ phase: "open", preparedAt: expect.any(Date) });
+      expect(await postgres.labels()).toEqual({ [org("a")]: null });
+      expect(said.join("")).toContain("The placement is prepared");
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "Preparing a placement stops where a table that differs holds rows" */
+  it(
+    "names the table that holds a row, and does not record the placement as prepared",
+    async () => {
+      await cutDifferently();
+      await placement.command({
+        query: `INSERT INTO evaluation_runs (TenantId, EvaluationId, EvaluatorId, ScheduledAt, UpdatedAt)
+          SELECT 'project_signed_up', 'e1', 'e', now64(3), now64(3)`,
+      });
+
+      await expect(prepare()).rejects.toThrow("evaluation_runs is not empty on every replica");
+
+      expect(await cutOf(placement)).toBe("toYearWeek(ScheduledAt)");
+      const prepared = { organizationId: PLACEMENT, preparedAt: { not: null } };
+      expect(await postgres.client.clickHouseServerMove.count({ where: prepared })).toBe(0);
+      await placement.command({ query: "TRUNCATE TABLE evaluation_runs SYNC" });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "A group's move gives the placement's empty tables the shape of the shared server's" */
+  it(
+    "moves a group to a placement whose empty tables have another shape",
+    async () => {
+      await addOrganizations("a");
+      await cutDifferently();
+
+      await move();
+
+      expect(await cutOf(placement)).toBe("toYearWeek(UpdatedAt)");
+      expect(await postgres.labels()).toEqual({ [org("a")]: PLACEMENT });
     },
     TIMEOUT_MS,
   );

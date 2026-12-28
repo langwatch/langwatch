@@ -10,6 +10,7 @@ import {
   parseStagedRoutingTable,
 } from "@langwatch/clickhouse-client";
 import {
+  alignShapes,
   CopyBeginning,
   describeEstimate,
   fenceLabelOf,
@@ -101,6 +102,7 @@ export async function clickhouseMoveGroup({
   const task = { input, parsed, timing, afterStep };
   // A plan writes nothing, so it runs beside a deploy.
   if (parsed.action === "plan") await planGroup(task);
+  else if (parsed.action === "prepare") await hold(() => preparePlacement(task));
   else if (parsed.action === "undo") await hold(() => undoGroup(task));
   else await runGroups(task);
 }
@@ -146,6 +148,27 @@ async function withGroup({
     hasOthers: true,
     use: (open) => use({ members, endpoints, ledger, open }),
   });
+}
+
+/**
+ * What a placement needs before the first sign-up starts there: a table that holds a row can no
+ * longer be given the shared server's shape, and then no organization could move.
+ */
+async function preparePlacement(task: GroupTask): Promise<void> {
+  await withGroup({
+    task,
+    members: [],
+    use: async (group) => {
+      await alignTables(group);
+      say("The placement is prepared: its tables are as on the shared server, sign-ups may start");
+    },
+  });
+}
+
+async function alignTables({ ledger, open }: Group): Promise<void> {
+  const [source, target] = [(await open.shared()).server, (await open.staged()).server];
+  await alignShapes({ source, target, say });
+  await ledger.recordPrepared();
 }
 
 /** Opens the placement and the shared server for every write, and drops what a move made there. */
@@ -503,6 +526,7 @@ async function driverOf({
   const { members, endpoints, ledger, open } = group;
   const sides = { shared: await open.shared(), staged: await open.staged() };
   if (!isPlan && direction === "out") {
+    await alignTables(group);
     const { client, database } = sides.staged.server;
     // An earlier group's copy says nothing of this one's rows.
     await new CopyBeginning({ client, database, organizationId: placementId }).drop();

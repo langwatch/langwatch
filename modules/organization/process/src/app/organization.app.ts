@@ -503,6 +503,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       },
       placement: OrganizationPlacementService.create({
         placements: setup.repositories.placements,
+        preparations: setup.repositories.placementPreparations,
         flags: setup.channels.flags,
         logger,
       }),

@@ -397,6 +397,7 @@ export interface LwqlPrismaRows {
     readonly note: "String?";
     readonly copiedSince: "DateTime?";
     readonly members: "String[]";
+    readonly preparedAt: "DateTime?";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };

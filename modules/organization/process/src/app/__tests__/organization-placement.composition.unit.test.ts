@@ -9,6 +9,7 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryReleaseFlagsChannel } from "../../channels/memory/memory.release-flags.channel.ts";
 import { MemoryOrganizationDatabase } from "../../repositories/memory/memory.organization.database.ts";
+import { MemoryPlacementPreparationRepository } from "../../repositories/memory/memory.placement-preparation.repository.ts";
 import { MemoryPlacementRepository } from "../../repositories/memory/memory.placement.repository.ts";
 import type { OrganizationLifecycleSenders } from "../../services/organization-lifecycle-notice.service.ts";
 import { TestAuthzApi } from "../../transport/__tests__/support/test-authz-api.ts";
@@ -38,6 +39,9 @@ async function application() {
     repositories: {
       ...base.repositories,
       placements: MemoryPlacementRepository.create({
+        placementIds: ["placement_free1"],
+      }),
+      placementPreparations: MemoryPlacementPreparationRepository.create({
         placementIds: ["placement_free1"],
       }),
     },

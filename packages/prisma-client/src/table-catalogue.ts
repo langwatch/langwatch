@@ -729,6 +729,7 @@ export const prismaModelFieldCatalogue = {
     "note",
     "copiedSince",
     "members",
+    "preparedAt",
     "createdAt",
     "updatedAt"
   ],

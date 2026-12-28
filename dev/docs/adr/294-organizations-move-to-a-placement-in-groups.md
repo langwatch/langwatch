@@ -26,6 +26,8 @@
 9. **A process that cannot read the record holds writes after 5 minutes.** It cannot know which organizations were added to a group since. This holds for organizations without a server of their own, on processes with a route to a placement. A write to the wrong server would be worse than one that waits. A write that names a role of a managed server, as those of the others do while a group moves back, still goes through: the server itself refuses it once the role is taken away. The process logs one error that says why writes wait, and a line when they go on. A queued job goes back to the queue for as long as it takes, without using an attempt.
 10. **A read over every server runs between two moves.** Such a read asks each server on its own, so a switch between two of them could lose the rows of a group or keep old ones. It compares the records before and after, and runs again when they changed. It waits while a move is prepared, and says that it is not complete after 5 minutes.
 
+11. **A placement is prepared before anyone starts there.** An older installation can have a table in another shape than the migrations make it now, with other partitions for example. A move finds rows by partition, so both servers need the same shape. Only an empty table can be made again. `clickhouse-move-group --prepare` does that for every table that differs and records it in `ClickHouseServerMove.preparedAt`. Without that record no sign-up starts on the placement, also with the switch on, and a warning names the task. A group's move checks the shapes again. A table that differs and holds rows stops both, and the message names it.
+
 ## Alternatives
 
 - **Only a list of those that stay.** An organization that signed up after the list was made, or that was left out of it by mistake, would move without anyone having decided it.
@@ -35,6 +37,8 @@
 
 ## Consequences
 
+- The order is: every process on this release, the upgrade, `--prepare`, and then the switch for sign-ups or the first group. After a placement's database was made again, `--prepare` runs again.
+- Before the first group of a real installation moves, one rehearsal of all of it has to pass: the undo of a move that was killed, the upgrade with organizations on the placement, and the way back.
 - Every process must run this release, with the placement's variables, before the first group moves. The driver sees one that does not follow and switches nothing.
 - With Postgres away for more than 5 minutes, a process with a route to a placement holds the writes of every organization without a server of its own. An API request then waits 18 seconds and answers 503. A worker's job stays in the queue and runs by itself once Postgres answers. An outage of less than 5 minutes changes nothing, and neither does a longer one for a process without such a route.
 - An organization that stays after its rows were copied leaves that copy on the placement. No read counts it, because each asks which server serves the organization. The next move of that organization builds on it, and the placement's retention deletes it with the other rows. Purging it is a separate step.

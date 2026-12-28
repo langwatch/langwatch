@@ -16,7 +16,7 @@ Feature: New organizations start on a placement while a switch is on
 
     @unit
     Scenario: A sign-up starts on the placement while the switch is on
-      Given the deployment has one placement and the switch is on
+      Given the deployment has one prepared placement and the switch is on
       When a person founds an organization
       Then the organization is recorded on that placement
 
@@ -39,6 +39,19 @@ Feature: New organizations start on a placement while a switch is on
       When two people each found an organization
       Then both organizations are recorded on no placement
       And one warning names the placements
+
+    @unit
+    Scenario: A sign-up starts on the shared server until the placement is prepared
+      Given the deployment has one placement, which was never prepared, and the switch is on
+      When two people each found an organization
+      Then both organizations are recorded on no placement
+      And one warning names the task that prepares it
+
+    @integration
+    Scenario: Only the move task's record makes a placement prepared
+      Given a placement with no record, then with the record of a move, then recorded as prepared
+      When each time it is asked whether the placement is prepared
+      Then only the last answer is yes
 
     @unit
     Scenario: A sign-up never fails because its placement cannot be chosen

@@ -15,7 +15,10 @@ import type { OrganizationUserDirectoryRepository } from "./organization-user-di
 import type { OrganizationRepository } from "./organization.repository.ts";
 import type { OverseerAccessRequestRepository } from "./overseer-access-request.repository.ts";
 import type { PendingSeatRoleChangeRepository } from "./pending-seat-role-change.repository.ts";
-import type { PlacementRepository } from "./placement.repository.ts";
+import type {
+  PlacementPreparationRepository,
+  PlacementRepository,
+} from "./placement.repository.ts";
 import type { PlusAddressDecisionClaimRepository } from "./plus-address-decision-claim.repository.ts";
 import type { PlusAddressDomainRepository } from "./plus-address-domain.repository.ts";
 import type { PrivateClickHouseRoutesRepository } from "./private-clickhouse-routes.repository.ts";
@@ -76,6 +79,7 @@ export interface OrganizationRepositories {
   readonly privateS3Accounts: PrivateS3AccountsRepository;
   /** The ClickHouse databases many organizations share, one of which a sign-up may start on. */
   readonly placements: PlacementRepository;
+  readonly placementPreparations: PlacementPreparationRepository;
   /** Full seats still counted after a removal, until 30 days after they were taken. */
   readonly seatHolds: SeatHoldRepository;
   /** Seat requests, one row per organization and address. */
