@@ -2,12 +2,20 @@ package providers
 
 // Server-side web searches are billed per query on top of the tokens, so
 // every lane that reads usage has to count them.
+// Spec: specs/ai-gateway/spend-rating.feature
 
 import (
+	"context"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"testing"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/tidwall/gjson"
 
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
@@ -72,4 +80,234 @@ func TestMergePassthroughUsage_KeepsTheWebSearchCount(t *testing.T) {
 	it.mergePassthroughUsage(domain.Usage{CompletionTokens: 7})
 
 	assert.Equal(t, 2, it.Usage().WebSearchRequests, "a later chunk without searches must not clear the count")
+}
+
+// anthropicSearchUsage is an Anthropic usage block that ran the given searches.
+func anthropicSearchUsage(searches int) string {
+	return `{"input_tokens":30,"output_tokens":12,"server_tool_use":{"web_search_requests":` + strconv.Itoa(searches) + `}}`
+}
+
+// fakeAnthropic answers /v1/messages in Anthropic's own shape, streamed or not,
+// with the same usage either way.
+func fakeAnthropic(t *testing.T, usage string) domain.Credential {
+	t.Helper()
+	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sent, _ := io.ReadAll(r.Body)
+		if gjson.GetBytes(sent, "stream").Bool() {
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = io.WriteString(w, "event: message_start\ndata: "+
+				`{"type":"message_start","message":{"id":"msg_1","type":"message","role":"assistant","content":[],"usage":{"input_tokens":30,"output_tokens":1}}}`+"\n\n"+
+				"event: message_delta\ndata: "+
+				`{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":`+usage+"}\n\n"+
+				"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n")
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"msg_1","type":"message","role":"assistant","model":"m",`+
+			`"content":[{"type":"text","text":"ok"}],"stop_reason":"end_turn","usage":`+usage+`}`)
+	}))
+	t.Cleanup(provider.Close)
+	return domain.Credential{ID: "a", ProviderID: domain.ProviderAnthropic, APIKey: "k", Extra: map[string]string{"base_url": provider.URL}}
+}
+
+// messagesUsage sends one /v1/messages call and returns the usage it recorded.
+func messagesUsage(t *testing.T, router *BifrostRouter, cred domain.Credential, model, fields string, stream bool) domain.Usage {
+	t.Helper()
+	req := &domain.Request{
+		Type: domain.RequestTypeMessages, Model: model,
+		Body: []byte(`{"model":"` + model + `","stream":` + strconv.FormatBool(stream) + `,"max_tokens":3000,` +
+			`"messages":[{"role":"user","content":"news?"}],"tools":[{"type":"web_search_20250305","name":"web_search"}]` + fields + `}`),
+		Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderAnthropic, ModelID: model},
+	}
+	if !stream {
+		resp, err := router.Dispatch(context.Background(), req, cred)
+		require.NoError(t, err, model)
+		return resp.Usage
+	}
+	it, err := router.DispatchStream(context.Background(), req, cred)
+	require.NoError(t, err, model)
+	for it.Next(context.Background()) {
+		_ = it.Chunk()
+	}
+	require.NoError(t, it.Err(), model)
+	return it.Usage()
+}
+
+// @scenario "A Messages answer without streaming counts the web searches the provider reports"
+func TestMessages_WebSearchesCountTheSameStreamedOrNot(t *testing.T) {
+	cred := fakeAnthropic(t, anthropicSearchUsage(3))
+	router := newLocalRouter(t)
+	for _, model := range []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-4-5", "claude-haiku-5-5"} {
+		for _, effort := range []string{"", `,"thinking":{"type":"adaptive"},"output_config":{"effort":"high"}`} {
+			name := model + " effort=" + strconv.FormatBool(effort != "")
+			whole := messagesUsage(t, router, cred, model, effort, false)
+			streamed := messagesUsage(t, router, cred, model, effort, true)
+
+			assert.Equal(t, 3, whole.WebSearchRequests, "%s not streamed", name)
+			assert.Equal(t, 3, streamed.WebSearchRequests, "%s streamed", name)
+			assert.Equal(t, streamed.PromptTokens, whole.PromptTokens, name)
+			assert.Equal(t, streamed.CompletionTokens, whole.CompletionTokens, name)
+		}
+	}
+}
+
+// @scenario "A Messages answer that ran no web search records none"
+func TestMessages_NoWebSearchRecordsZero(t *testing.T) {
+	cred := fakeAnthropic(t, `{"input_tokens":30,"output_tokens":12}`)
+	router := newLocalRouter(t)
+	for _, stream := range []bool{false, true} {
+		u := messagesUsage(t, router, cred, "claude-sonnet-5-5", "", stream)
+		assert.Equal(t, 0, u.WebSearchRequests, "stream=%v", stream)
+		assert.Equal(t, 12, u.CompletionTokens, "stream=%v", stream)
+	}
+}
+
+// @scenario "A chat completion counts the web searches the provider reports"
+func TestChat_WebSearchesCountTheSameStreamedOrNot(t *testing.T) {
+	cred := fakeAnthropic(t, anthropicSearchUsage(2))
+	router := newLocalRouter(t)
+	for _, stream := range []bool{false, true} {
+		req := &domain.Request{
+			Type: domain.RequestTypeChat, Model: "claude-sonnet-5-5",
+			Body: []byte(`{"model":"claude-sonnet-5-5","stream":` + strconv.FormatBool(stream) +
+				`,"max_tokens":300,"messages":[{"role":"user","content":"news?"}]}`),
+			Resolved: &domain.ResolvedModel{ProviderID: domain.ProviderAnthropic, ModelID: "claude-sonnet-5-5"},
+		}
+		var u domain.Usage
+		if stream {
+			it, err := router.DispatchStream(context.Background(), req, cred)
+			require.NoError(t, err)
+			for it.Next(context.Background()) {
+				_ = it.Chunk()
+			}
+			require.NoError(t, it.Err())
+			u = it.Usage()
+		} else {
+			resp, err := router.Dispatch(context.Background(), req, cred)
+			require.NoError(t, err)
+			u = resp.Usage
+		}
+		assert.Equal(t, 2, u.WebSearchRequests, "stream=%v", stream)
+		assert.Equal(t, 12, u.CompletionTokens, "stream=%v", stream)
+	}
+}
+
+// @scenario "A Responses answer counts each search once"
+func TestExtractResponsesUsage_StatedCountWinsOverItems(t *testing.T) {
+	search := bfschemas.ResponsesMessageTypeWebSearchCall
+	billed := 1
+	resp := &bfschemas.BifrostResponsesResponse{
+		// Two searches ran, one ended in an error and was not billed.
+		Output: []bfschemas.ResponsesMessage{{Type: &search}, {Type: &search}},
+		Usage: &bfschemas.ResponsesResponseUsage{
+			InputTokens: 50, OutputTokens: 20,
+			OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: &billed},
+		},
+	}
+
+	assert.Equal(t, 1, extractResponsesUsage(resp).WebSearchRequests)
+}
+
+const geminiGrounded = `{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP",` +
+	`"groundingMetadata":{"webSearchQueries":["a","b","c"],"groundingChunks":[{"web":{"uri":"https://example.com"}}]}}],` +
+	`"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12,"totalTokenCount":42}}`
+
+const geminiGroundedNoQuery = `{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP",` +
+	`"groundingMetadata":{"groundingChunks":[]}}],` +
+	`"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12,"totalTokenCount":42}}`
+
+// @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
+	assert.Equal(t, 3, webSearchRequestsFromRawJSON([]byte(geminiGrounded)))
+	assert.Equal(t, 0, webSearchRequestsFromRawJSON([]byte(geminiGroundedNoQuery)))
+
+	u, ok := parseGeminiPassthroughUsage([]byte("data: " + geminiGrounded + "\n\n"))
+	require.True(t, ok)
+	assert.Equal(t, 3, u.WebSearchRequests, "native /v1beta lane")
+
+	chat := &bfschemas.BifrostChatResponse{Usage: &bfschemas.BifrostLLMUsage{PromptTokens: 30, CompletionTokens: 12}}
+	chat.ExtraFields.RawResponse = geminiGrounded
+	assert.Equal(t, 3, extractUsage(chat).WebSearchRequests, "chat lane, not streamed")
+
+	search := bfschemas.ResponsesMessageTypeWebSearchCall
+	responses := &bfschemas.BifrostResponsesResponse{
+		Output: []bfschemas.ResponsesMessage{{Type: &search}},
+		Usage:  &bfschemas.ResponsesResponseUsage{InputTokens: 30, OutputTokens: 12},
+	}
+	responses.ExtraFields.RawResponse = geminiGrounded
+	assert.Equal(t, 3, extractResponsesUsage(responses).WebSearchRequests, "Responses lane, not streamed")
+	responses.ExtraFields.RawResponse = geminiGroundedNoQuery
+	assert.Equal(t, 0, extractResponsesUsage(responses).WebSearchRequests, "grounded with no query")
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_StreamedChatKeepsTheGroundingCount(t *testing.T) {
+	ch := make(chan *bfschemas.BifrostStreamChunk, 3)
+	first := &bfschemas.BifrostChatResponse{}
+	first.ExtraFields.RawResponse = `{"candidates":[{"content":{"parts":[{"text":"o"}]}}]}`
+	last := &bfschemas.BifrostChatResponse{Usage: &bfschemas.BifrostLLMUsage{PromptTokens: 30, CompletionTokens: 12, TotalTokens: 42}}
+	last.ExtraFields.RawResponse = geminiGrounded
+	ch <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: first}
+	ch <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: last}
+	close(ch)
+	it := &bifrostStreamIterator{ch: ch}
+	for it.Next(context.Background()) {
+		_ = it.Chunk()
+	}
+
+	assert.Equal(t, 3, it.Usage().WebSearchRequests)
+	assert.Equal(t, 12, it.Usage().CompletionTokens)
+}
+
+// @scenario "A translated streamed Messages answer keeps its web search count"
+func TestTranslatedStream_KeepsTheWebSearchCount(t *testing.T) {
+	billed := 2
+	iter := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m")}
+	iter.consume(&bfschemas.BifrostResponsesStreamResponse{Response: &bfschemas.BifrostResponsesResponse{
+		Usage: &bfschemas.ResponsesResponseUsage{
+			InputTokens: 30, OutputTokens: 12,
+			OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: &billed},
+		},
+	}})
+
+	assert.Equal(t, 2, iter.Usage().WebSearchRequests)
+}
+
+// @scenario "A Codex answer counts its web search calls"
+func TestCodex_CountsWebSearchCalls(t *testing.T) {
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = io.WriteString(w,
+			`data: {"type":"response.output_item.done","item":{"type":"web_search_call","id":"ws_1","status":"completed"}}`+"\n\n"+
+				`data: {"type":"response.output_item.done","item":{"type":"web_search_call","id":"ws_2","status":"completed"}}`+"\n\n"+
+				`data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"hi"}]}}`+"\n\n"+
+				`data: {"type":"response.completed","response":{"id":"resp-1","output":[],"usage":{"input_tokens":3,"output_tokens":2}}}`+"\n\n")
+	}))
+	defer backend.Close()
+	router := codexTestRouter(backend.URL, nil)
+
+	resp, err := router.dispatchCodex(context.Background(), codexRequest(`{"input":[]}`), "openai_codex/gpt-5.6-terra", codexCredential())
+	require.NoError(t, err)
+	assert.Equal(t, 2, resp.Usage.WebSearchRequests, "not streamed")
+
+	it, err := router.dispatchCodexStream(context.Background(), codexRequest(`{"input":[]}`), "openai_codex/gpt-5.6-terra", codexCredential())
+	require.NoError(t, err)
+	for it.Next(context.Background()) {
+		_ = it.Chunk()
+	}
+	assert.Equal(t, 2, it.Usage().WebSearchRequests, "streamed")
+}
+
+// @scenario "An Anthropic body the engine could not decode keeps its cache counts"
+func TestUsageFromRawJSON_AnthropicBodyKeepsItsCacheCounts(t *testing.T) {
+	body := `{"type":"message","usage":{"input_tokens":40,"cache_read_input_tokens":1000,
+		"cache_creation_input_tokens":200,"output_tokens":7,"server_tool_use":{"web_search_requests":2}}}`
+
+	u := usageFromRawJSON([]byte(body), domain.RequestTypeMessages)
+
+	assert.Equal(t, 1000, u.CacheReadTokens)
+	assert.Equal(t, 200, u.CacheCreationTokens)
+	assert.Equal(t, 1240, u.PromptTokens)
+	assert.Equal(t, 2, u.WebSearchRequests)
+	assert.Equal(t, 1247, u.TotalTokens)
 }

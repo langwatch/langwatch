@@ -1470,6 +1470,11 @@ func usageFromRawJSON(body []byte, reqType domain.RequestType) domain.Usage {
 		}
 		return domain.Usage{WebSearchRequests: webSearchRequestsFromRawJSON(body)}
 	}
+	if reqType == domain.RequestTypeMessages && gjson.GetBytes(body, "type").String() == "message" {
+		u := anthropicStreamedUsage(usage)
+		u.TotalTokens = u.PromptTokens + u.CompletionTokens
+		return u
+	}
 	u := openAIUsage(usage)
 	u.WebSearchRequests = webSearchRequestsFromRawJSON(body)
 	split := domain.ImageTokenSplit{
@@ -1505,14 +1510,54 @@ func imageCountFromRawJSON(body []byte) int {
 }
 
 // webSearchRequestsFromRawJSON counts the server-side web searches a raw
-// provider body reports: Anthropic states the count in
-// usage.server_tool_use.web_search_requests, an OpenAI Responses answer
-// carries one web_search_call item per search in its output.
+// provider body reports: the count the provider states, else one per
+// web_search_call item of an OpenAI Responses answer.
 func webSearchRequestsFromRawJSON(body []byte) int {
-	if n := gjson.GetBytes(body, "usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
-		return max(int(n.Int()), 0)
+	if n, ok := statedWebSearches(body); ok {
+		return n
 	}
 	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
+}
+
+// statedWebSearches is the search count a provider body states itself:
+// Anthropic's usage.server_tool_use.web_search_requests, or the queries Gemini
+// lists in each candidate's groundingMetadata. ok is false when it states none.
+func statedWebSearches(body []byte) (int, bool) {
+	if n := gjson.GetBytes(body, "usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
+		return max(int(n.Int()), 0), true
+	}
+	if candidates := gjson.GetBytes(body, "candidates"); candidates.IsArray() {
+		queries := 0
+		for _, candidate := range candidates.Array() {
+			queries += len(candidate.Get("groundingMetadata.webSearchQueries").Array())
+		}
+		return queries, true
+	}
+	return 0, false
+}
+
+// searchTally keeps the largest search count the chunks of one stream state.
+// Providers repeat a running total, so the counts are never added.
+type searchTally struct {
+	count  int
+	stated bool
+}
+
+func (s *searchTally) read(raw []byte, held bool) {
+	if !held {
+		return
+	}
+	if n, ok := statedWebSearches(raw); ok {
+		s.count, s.stated = max(s.count, n), true
+	}
+}
+
+// settle puts the stated count on the usage; without one the engine's stands.
+func (s *searchTally) settle(u domain.Usage) domain.Usage {
+	if s.stated {
+		u.WebSearchRequests = s.count
+	}
+	return u
 }
 
 // openAIUsage reads an OpenAI usage object under the names of either dialect:
@@ -2489,10 +2534,15 @@ func extractUsage(resp *bfschemas.BifrostChatResponse) domain.Usage {
 	}
 	if d := resp.Usage.CompletionTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
+		if d.NumSearchQueries != nil {
+			u.WebSearchRequests = *d.NumSearchQueries
+		}
 		split.OutputAudio = d.AudioTokens
 		split.OutputText = d.TextTokens
 	}
-	return u.SplitAudioTokens(split)
+	var searches searchTally
+	searches.read(rawResponseBytes(resp))
+	return searches.settle(u).SplitAudioTokens(split)
 }
 
 // extractResponsesUsage maps the Responses-API usage block onto the
@@ -2503,8 +2553,10 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 	if resp == nil {
 		return domain.Usage{}
 	}
+	var searches searchTally
+	searches.read(rawResponseBytesResp(resp))
 	if resp.Usage == nil {
-		return domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)}
+		return searches.settle(domain.Usage{WebSearchRequests: countWebSearchCalls(resp.Output)})
 	}
 	u := domain.Usage{
 		PromptTokens:      resp.Usage.InputTokens,
@@ -2524,10 +2576,15 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 	}
 	if d := resp.Usage.OutputTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
+		if d.NumSearchQueries != nil {
+			// The stated count wins over the items: an errored search is an item
+			// the provider does not bill.
+			u.WebSearchRequests = *d.NumSearchQueries
+		}
 		split.OutputAudio = d.AudioTokens
 		split.OutputText = d.TextTokens
 	}
-	return u.ReconcileCacheWrites().SplitAudioTokens(split)
+	return searches.settle(u).ReconcileCacheWrites().SplitAudioTokens(split)
 }
 
 // countWebSearchCalls is how many web searches a Responses answer ran: one
@@ -2606,6 +2663,8 @@ type bifrostStreamIterator struct {
 	// judgeRaw has a passthrough stream judged on its final event too. Off for
 	// the Gemini-native passthrough, which forwards Google's stream unjudged.
 	judgeRaw bool
+	// searches is the search count the provider states on the chunks' raw events.
+	searches searchTally
 }
 
 func (it *bifrostStreamIterator) Next(ctx context.Context) bool {
@@ -2699,6 +2758,8 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 			data = injectParamsDropped(data, it.paramsDropped)
 		}
 		it.current = data
+		it.searches.read(rawResponseBytes(chunk.BifrostChatResponse))
+		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostResponsesStreamResponse != nil {
 		// Responses API stream frames (response.created /
 		// response.output_text.delta / response.completed / ...).
@@ -2711,6 +2772,8 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 		if resp := chunk.BifrostResponsesStreamResponse.Response; resp != nil && resp.Usage != nil {
 			it.usage = extractResponsesUsage(resp)
 		}
+		it.searches.read(extractRawResponseBytes(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse))
+		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostPassthroughResponse != nil {
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
 		it.takePassthrough(chunk.BifrostPassthroughResponse.Body)
@@ -2852,13 +2915,15 @@ func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 	// Gemini folds cachedContentTokenCount into promptTokenCount, so it rides
 	// inside PromptTokens; surfacing it as CacheReadTokens lets the span report
 	// the fresh input separately. Gemini bills no distinct cache-write tokens.
+	searches, _ := statedWebSearches(scan)
 	return domain.Usage{
 		PromptTokens:     prompt,
 		CompletionTokens: completion,
 		TotalTokens:      total,
 		CacheReadTokens:  int(usage.Get("cachedContentTokenCount").Int()),
 		// The reported subset of the completion total, never priced on its own.
-		ReasoningTokens: thoughts,
+		ReasoningTokens:   thoughts,
+		WebSearchRequests: searches,
 	}, true
 }
 

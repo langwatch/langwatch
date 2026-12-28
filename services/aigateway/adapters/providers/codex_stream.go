@@ -29,6 +29,9 @@ type codexStreamIterator struct {
 	done    bool
 	// finished marks that the answer's final event arrived (stream_end.go).
 	finished bool
+	// searches counts finished web_search_call items; listed is how many the
+	// completed response lists, the same items when it lists any.
+	searches, listed int
 }
 
 func (it *codexStreamIterator) Next(ctx context.Context) bool {
@@ -77,6 +80,23 @@ func (it *codexStreamIterator) emit(frame []byte) {
 	if usage, ok := parseCodexUsage(frame); ok {
 		it.usage = usage
 	}
+	if payload, ok := codexFrameData(frame); ok {
+		if isWebSearchDone(payload) {
+			it.searches++
+		}
+		if response := gjson.GetBytes(payload, "response"); response.Exists() {
+			it.listed = webSearchRequestsFromRawJSON([]byte(response.Raw))
+		}
+	}
+	it.usage.WebSearchRequests = max(it.searches, it.listed)
+}
+
+// isWebSearchDone is a finished web_search_call item, one billed search. The
+// backend's completed frame carries an empty output, so the items are counted
+// as they finish.
+func isWebSearchDone(payload []byte) bool {
+	return gjson.GetBytes(payload, "type").String() == "response.output_item.done" &&
+		gjson.GetBytes(payload, "item.type").String() == "web_search_call"
 }
 
 func (it *codexStreamIterator) close() {

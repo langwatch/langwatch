@@ -39,6 +39,8 @@ type anthropicTranslatedStreamIterator struct {
 	// gemini marks a Gemini stream and wantsUsage ordinary Bedrock, whose cut
 	// end bifrost makes up; see madeUpFinal.
 	gemini, wantsUsage bool
+	// searches is the search count the provider states on the raw events.
+	searches searchTally
 }
 
 func (it *anthropicTranslatedStreamIterator) RawFraming() bool { return true }
@@ -198,6 +200,9 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		if u.CacheCreation1hTokens > 0 {
 			it.usage.CacheCreation1hTokens = u.CacheCreation1hTokens
 		}
+		if u.WebSearchRequests > 0 {
+			it.usage.WebSearchRequests = u.WebSearchRequests
+		}
 		if u.TotalTokens > 0 {
 			it.usage.TotalTokens = u.TotalTokens
 		} else {
@@ -205,6 +210,8 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		}
 		it.framer.setUsage(bfanthropic.ConvertBifrostUsageToAnthropicUsage(resp.Response.Usage))
 	}
+	it.searches.read(extractRawResponseBytes(resp.ExtraFields.RawResponse))
+	it.usage = it.searches.settle(it.usage)
 
 	if madeUpFinal(resp, finalCheck{wantsUsage: it.wantsUsage, stopless: it.gemini, gemini: it.gemini, wrote: it.framer.nextDense > 0}) {
 		it.endEarly(anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage))
