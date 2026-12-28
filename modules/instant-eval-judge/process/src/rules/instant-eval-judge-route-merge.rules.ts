@@ -15,6 +15,7 @@ import {
   type InstantEvalSkipReason,
 } from "@langwatch/instant-eval-judge-contract";
 
+import { instantEvalTextFittingFieldOf } from "./instant-eval-classifier-text.rules.ts";
 import type { InstantEvalJudgeRoutePlan } from "./instant-eval-judge-route.rules.ts";
 
 /** The questions of one kind, in the order asked. */
@@ -130,6 +131,7 @@ export function instantEvalMergedJudgementOf({
     inputTokens: parts.reduce((sum, part) => sum + part.judgement.inputTokens, 0),
     outputTokens: parts.reduce((sum, part) => sum + (part.judgement.outputTokens ?? 0), 0),
     isTextTruncated: parts.some((part) => part.judgement.isTextTruncated),
+    ...instantEvalTextFittingFieldOf(parts.map((part) => part.judgement.textFitting)),
     limiterWaitMs: Math.max(0, ...parts.map((part) => part.judgement.limiterWaitMs ?? 0)),
     costNanoUsd: parts.reduce((sum, part) => sum + (part.judgement.costNanoUsd ?? 0), 0),
     ...routingOf(parts),

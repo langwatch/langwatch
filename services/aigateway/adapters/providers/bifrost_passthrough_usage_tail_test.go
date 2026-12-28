@@ -124,9 +124,19 @@ func TestStreamIterator_DropsAPathologicalTailPastTheCap(t *testing.T) {
 	assert.Zero(t, iter.Usage().PromptTokens)
 }
 
-func TestPassthroughUsageTail_KeepsOnlyTheUnterminatedRemainder(t *testing.T) {
-	assert.Equal(t, []byte("data: {par"), passthroughUsageTail([]byte("event: a\ndata: {}\n\ndata: {par")))
-	assert.Nil(t, passthroughUsageTail([]byte("event: a\ndata: {}\n\n")))
-	assert.Equal(t, []byte("data: {par"), passthroughUsageTail([]byte("event: a\r\ndata: {}\r\n\r\ndata: {par")))
-	assert.Equal(t, []byte("no terminator yet"), passthroughUsageTail([]byte("no terminator yet")))
+func TestPassthroughFramesEnd_FindsTheLastTerminator(t *testing.T) {
+	assert.Equal(t, 19, passthroughFramesEnd([]byte("event: a\ndata: {}\n\ndata: {par"), 0))
+	assert.Equal(t, 19, passthroughFramesEnd([]byte("event: a\ndata: {}\n\n"), 0))
+	assert.Equal(t, 22, passthroughFramesEnd([]byte("event: a\r\ndata: {}\r\n\r\ndata: {par"), 0))
+	assert.Equal(t, -1, passthroughFramesEnd([]byte("no terminator yet"), 0))
+	assert.Equal(t, -1, passthroughFramesEnd([]byte("data: {}\n\ndata: {par"), 12), "only from the given offset on")
+}
+
+func TestStreamIterator_KeepsTheUnterminatedRemainder(t *testing.T) {
+	it := &bifrostStreamIterator{parseUsage: parseAnthropicPassthroughUsage}
+	it.takePassthrough([]byte("event: a\ndata: {}\n\ndata: {par"))
+	assert.Equal(t, []byte("data: {par"), it.usageTail)
+	it.takePassthrough([]byte("t\r"))
+	it.takePassthrough([]byte("\n\r\n"))
+	assert.Nil(t, it.usageTail, "a CRLF terminator split across reads still ends the frame")
 }

@@ -1,4 +1,7 @@
-import { INSTANT_EVAL_CLASSIFIER_LIMITS } from "@langwatch/instant-eval-judge-contract";
+import {
+  estimateJudgedTextTokens,
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
+} from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -99,6 +102,25 @@ describe("buildInstantEvalJudgeRequest", () => {
       const room = instantEvalJudgeTextRoomBytes({ questions: [question] });
       expect(new TextEncoder().encode(text).length).toBeLessThanOrEqual(room);
       expect(text.endsWith(`# Output\n${output}`)).toBe(true);
+    });
+  });
+
+  describe("given a mapped text cut to fit the room", () => {
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("names the text's size before and after the cut, in the judge's estimated tokens", () => {
+      const input = "x".repeat(500_000);
+      const { text, fitting } = askOf(boolean({ input, output: "the short answer" }));
+      expect(fitting).toEqual({
+        originalTokens: estimateJudgedTextTokens({
+          text: `# Input\n${input}\n\n# Output\nthe short answer`,
+        }),
+        fittedTokens: estimateJudgedTextTokens({ text }),
+      });
+    });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("names no cut when every section fits whole", () => {
+      expect(askOf(boolean({ input: "hello", output: "hi" }))).not.toHaveProperty("fitting");
     });
   });
 
