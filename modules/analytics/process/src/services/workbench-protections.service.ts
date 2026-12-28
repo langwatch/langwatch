@@ -18,6 +18,7 @@ import {
 import type { AuthzApi, AuthzScopeRef } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
+  compileAttributePattern,
   isContentVisible,
   isContentVisibleToKey,
   isContentVisibleToPublic,
@@ -33,6 +34,7 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
+import { attributePatternsCovered } from "@langwatch/trace-contract";
 
 import { LWQL_CATALOG } from "../rules/lwql-view-catalog.rules.ts";
 import {
@@ -65,7 +67,10 @@ function hiddenAttributesOf({
   canSee: (restriction: EffectiveRestriction) => boolean;
 }): Pick<LangWatchQLProtections, "hiddenAttributes"> {
   const hidden = restrictedAttributeRules(policy).filter((rule) => !canSee(rule));
-  return hidden.length === 0 ? {} : { hiddenAttributes: hidden.map((rule) => rule.pattern) };
+  const patterns = hidden.flatMap(({ pattern }) =>
+    attributePatternsCovered({ pattern, compile: compileAttributePattern }),
+  );
+  return hidden.length === 0 ? {} : { hiddenAttributes: [...new Set(patterns)] };
 }
 
 const logger: Pick<Logger, "error"> = createLogger("langwatch:analytics:workbench-protections");

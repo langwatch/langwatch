@@ -142,6 +142,11 @@ import {
 } from "../rules/analytics-filter-catalogue.rules.ts";
 import { readLegacyTimeseriesBody } from "../rules/analytics-legacy-body.rules.ts";
 import { savedWorkbenchChartPlatformUrl as savedWorkbenchChartPlatformUrl_ } from "../rules/analytics-platform-url.rules.ts";
+import {
+  isPickerHidden,
+  readsAttributes,
+  visibleOptions,
+} from "../rules/filter-option-attributes.rules.ts";
 import type { LwqlAccessModelOwner } from "../rules/langwatch-ql-config-store.rules.ts";
 import { langWatchQLJudgementCalls } from "../rules/langwatch-ql-judgement-questions.rules.ts";
 import {
@@ -161,7 +166,6 @@ import {
   type LwqlCredentials,
   resolveLwqlCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
-import { isAttributeHidden } from "../rules/lwql-hidden-attributes.rules.ts";
 import {
   keyMapModeOf,
   LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
@@ -1091,7 +1095,10 @@ export class AnalyticsModule
     if (filterFieldRequiresSubkey(request.field) && !request.subkey) {
       throw new ValidationError(`Field ${request.field} requires a subkey to be defined`);
     }
-    if (await this.#isMetadataKeyHidden({ request, authorization })) return [];
+    const hiddenAttributes = readsAttributes(request)
+      ? await this.#hiddenAttributesFor({ projectId: request.projectId, authorization })
+      : [];
+    if (isPickerHidden({ request, hiddenAttributes })) return [];
     const scopeFilters = Object.fromEntries(
       Object.entries(request.filters ?? {}).filter(([name]) => name !== request.field),
     );
@@ -1106,7 +1113,7 @@ export class AnalyticsModule
       ...floorField,
     });
 
-    return this.#dependencies.filterOptions.getFilterOptions({
+    const options = await this.#dependencies.filterOptions.getFilterOptions({
       projectId: request.projectId,
       field: request.field,
       ...(request.query === undefined ? {} : { query: request.query }),
@@ -1118,24 +1125,23 @@ export class AnalyticsModule
       authorization,
       ...floorField,
     });
+    return visibleOptions({ request, options, hiddenAttributes });
   }
 
-  /** Whether the picker asks for the values of an attribute a rule restricts from this reader. */
-  async #isMetadataKeyHidden({
-    request: { field, key, projectId },
+  /** The attributes the data-privacy rules restrict from this reader. */
+  async #hiddenAttributesFor({
+    projectId,
     authorization,
   }: {
-    request: AnalyticsFilterOptionsRequest;
+    projectId: string;
     authorization: Authorization;
-  }): Promise<boolean> {
-    if (field !== "metadata.value" || !key) return false;
+  }): Promise<readonly string[]> {
     const { principal } = authorization;
     const { hiddenAttributes = [] } =
       principal.type === "user"
         ? await this.resolveProtections({ userId: principal.id, projectId, authorization })
         : await this.resolveProjectProtections({ projectId });
-    // The picker sends a key's dots as middle dots.
-    return isAttributeHidden({ key: key.replaceAll("·", "."), hiddenAttributes });
+    return hiddenAttributes;
   }
 
   /**

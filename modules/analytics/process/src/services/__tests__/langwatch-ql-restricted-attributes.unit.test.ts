@@ -93,5 +93,22 @@ describe("given a caller an attribute is restricted from", () => {
       expect(refusalOf(flow, hiding("metadata.team"))).toEqual([]);
       expect(refusalOf(flow, hiding("metadata.*"))).not.toEqual([]);
     });
+
+    /** @scenario "A column copied from a restricted attribute is refused" */
+    it.each([
+      ["SELECT UserId FROM trace_metrics", "langwatch.user.id"],
+      ["SELECT CustomerId FROM trace_metrics", "langwatch.customer.id"],
+      ["SELECT ConversationId FROM conversations", "langwatch.thread_id"],
+      ["SELECT ThreadId FROM judgments", "session.id"],
+      ["SELECT Labels FROM trace_metrics", "tag.tags"],
+      ["SELECT ServiceName FROM spans", "service.name"],
+      ["SELECT EndUserId FROM gateway_request_spend", "user.id"],
+      ["SELECT Models FROM traces", "gen_ai.request.model"],
+    ])("refuses %s under a rule on %s, a name the copy is filled from", (sql, attribute) => {
+      expect(findLangWatchQLMissingGates(refusalOf(sql, hiding(attribute)))).toEqual([
+        "attributes",
+      ]);
+      expect(refusalOf(sql, hiding("acme.*"))).toEqual([]);
+    });
   });
 });

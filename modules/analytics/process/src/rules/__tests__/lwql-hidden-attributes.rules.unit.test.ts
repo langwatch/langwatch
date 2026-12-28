@@ -12,8 +12,41 @@ import { describe, expect, it } from "vitest";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { scopeLangWatchQL } from "../langwatch-ql-query-scope.rules.ts";
 import { floorLangWatchQLDedup } from "../lwql-dedup-floor.rules.ts";
-import { isAttributeColumnWithheld, isAttributeHidden } from "../lwql-hidden-attributes.rules.ts";
+import {
+  isAttributeColumnWithheld,
+  isAttributeHidden,
+  isNestedValueHidden,
+} from "../lwql-hidden-attributes.rules.ts";
 import { LWQL_VIEW_CATALOG } from "../lwql-view-catalog.rules.ts";
+
+/** The text columns that hold a platform id, a status, a measure's name or captured content. */
+const NOT_FROM_AN_ATTRIBUTE: ReadonlySet<string> = new Set(
+  `
+    TenantId TraceId TraceName TopicId SubTopicId SourceType CapturedInput CapturedOutput
+    SpanId ParentSpanId SpanName ScopeName EvaluationId EvaluatorId EvaluatorType
+    EvaluatorName Status Label Details Engine JudgedOn Reason ScenarioRunId ScenarioId
+    BatchRunId ScenarioSetId Name Verdict MetCriteria UnmetCriteria InconclusiveCriteria
+    TraceIds MessageContents MessageRoles Reasoning SessionKeySource Agent GitBranch
+    GitBranches GitWorktree Title TitleSource FilesTouched SlashCommands RefusalCategories
+    PermissionMode LanguagesEdited RecordId EventKind RateLimitCarrier Branch OutputText RunId
+    QuestionId Kind Probabilities OrganizationId EventId EventType DeduplicationKey Id
+    ExperimentId StepIndex WorkflowVersionId OptimizerName OptimizerParameters Predictors
+    Examples LlmCalls ProjectionId TargetId ResultType DatasetEntry Predicted TargetError
+    TargetDomainError EvaluationStatus EvaluationDetails EvaluationInputs Version Targets
+    LastProcessedEventId BudgetId Scope ScopeId Window VirtualKeyId ProviderCredentialId
+    GatewayRequestId ProviderSlot ProviderKey PrincipalUserId RequestType ErrorClass
+    SettleReason RateVersion PodId RestatementKey CostSource IngestionSourceId Provider
+    AgentId CurrencyCode RawActorId ExactOrEstimate PulledItemsJson AppliedEventIds SourceId
+    OcsfSchemaVersion AnomalyAlertId MessageId Role Parts EventVersion AggregateId TurnId
+    Outcome IdempotencyKey AggregateType ProcessingTraceparent SeverityText Body ScopeVersion
+    MetricName MetricUnit MetricType ProviderKind ResourceSchemaUrl ScopeSchemaUrl WireTraceId
+    WireSpanId CorrelationSource BodyType BodyJson BodyText PiiRedactionLevel PointId SeriesId
+    MetricDescription MetricKind AggregationTemporality ValueType SummaryQuantilesJson id
+    purpose owner_kind owner_id media_type sha256 storage_uri SuiteRunId SuiteId
+  `
+    .trim()
+    .split(/\s+/),
+);
 
 const HIDDEN = ["acme.payroll.*"];
 const scope = (sql: string, hiddenAttributes: readonly string[] = HIDDEN) =>
@@ -64,6 +97,18 @@ describe("given the shipped catalogue", () => {
         new Set(maps.filter((type) => !/^Map\(String, (UInt|Float)\d+\)$/.test(type))),
       ).toEqual(new Set(["Map(String, String)"]));
     });
+
+    /** @scenario "Every catalogue column copied from an attribute is covered" */
+    it("lists each text column of the captured data as a copy, or as not from an attribute", () => {
+      const unlisted = LWQL_VIEW_CATALOG.filter(({ postgres }) => postgres === undefined)
+        .flatMap(({ columns }) => columns)
+        .filter(({ type }) => type.includes("String") && !type.startsWith("Map("))
+        .filter((column) => !isAttributeColumnWithheld({ column, hiddenAttributes: ["*"] }))
+        .map(({ name }) => name);
+
+      expect([...new Set(unlisted)].filter((name) => !NOT_FROM_AN_ATTRIBUTE.has(name))).toEqual([]);
+      expect([...NOT_FROM_AN_ATTRIBUTE].filter((name) => !unlisted.includes(name))).toEqual([]);
+    });
   });
 });
 
@@ -75,6 +120,27 @@ describe("isAttributeHidden", () => {
     expect(isAttributeHidden({ key: "profile.age", hiddenAttributes })).toBe(true);
     expect(isAttributeHidden({ key: "acme.plan", hiddenAttributes })).toBe(false);
     expect(isAttributeHidden({ key: "profiles", hiddenAttributes })).toBe(false);
+  });
+});
+
+describe("isNestedValueHidden", () => {
+  const isHidden = (value: string, ...hiddenAttributes: string[]) =>
+    isNestedValueHidden({ key: "profile", value, hiddenAttributes });
+
+  it("compares whole keys, wherever in the object they are", () => {
+    expect(isHidden('{"age":42}', "profile.age")).toBe(true);
+    expect(isHidden('{"owner":{"age" : 42}}', "profile.owner.age")).toBe(true);
+    expect(isHidden('{"message":"age","language":"en"}', "profile.age")).toBe(false);
+    expect(isHidden('{"note":"\\"age\\":1"}', "profile.age")).toBe(false);
+    expect(isHidden('{"age":42}', "account.age")).toBe(false);
+    expect(isHidden("age: 42", "profile.age")).toBe(false);
+  });
+
+  it("follows a wildcard, and counts a key written with an escape as a match", () => {
+    expect(isHidden('{"home_address":"x"}', "profile.*_address")).toBe(true);
+    expect(isHidden('{"address_line":"x"}', "profile.*_address")).toBe(false);
+    expect(isHidden('{"city":"Utrecht"}', "profile.*")).toBe(true);
+    expect(isHidden('{"\\u0061ge":42}', "profile.age")).toBe(true);
   });
 });
 

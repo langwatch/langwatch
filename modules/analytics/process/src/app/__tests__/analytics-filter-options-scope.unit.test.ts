@@ -1,3 +1,5 @@
+import type { FilterField } from "@langwatch/analytics-contract";
+import type { Authorization } from "@langwatch/authorization";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import {
   EMPTY_AUDIENCE,
@@ -26,7 +28,21 @@ import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fi
 import { AnalyticsModule } from "../analytics.app.ts";
 import { analyticsTestSecrets } from "./analytics-secrets.fixture.ts";
 
-async function appOver({ policy }: { policy?: ResolvedDataPrivacy } = {}) {
+const restricting = (pattern: string): ResolvedDataPrivacy => ({
+  ...PLATFORM_DEFAULT_DATA_PRIVACY,
+  customAttributes: [
+    {
+      pattern,
+      disposition: "restrict",
+      audience: { ...EMPTY_AUDIENCE, groupIds: ["group-people"] },
+    },
+  ],
+});
+
+async function appOver({
+  policy = PLATFORM_DEFAULT_DATA_PRIVACY,
+  rows = [],
+}: { policy?: ResolvedDataPrivacy; rows?: Record<string, unknown>[] } = {}) {
   const translateLegacyFilters = vi.fn<TraceApi["translateLegacyFilters"]>(() => ({
     conditions: ["ts.ContainsErrorStatus = true"],
     params: { f0_values: ["otlp2"] },
@@ -36,21 +52,17 @@ async function appOver({ policy }: { policy?: ResolvedDataPrivacy } = {}) {
   const clickhouse = createApiFixture<ClickHouseQueryClient>({
     query: async (request) => {
       statements.push({ sql: request.sql, params: request.params });
-      return { rows: [] };
+      return { rows: rows as never[] };
     },
   });
   const app = await AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>(),
       authz: authzGranting({ grants: () => true }).authz,
-      dataPrivacy: createApiFixture<DataPrivacyApi>(
-        policy
-          ? {
-              getResolvedForProject: async () => policy,
-              getResolvedForProjects: async () => policy,
-            }
-          : {},
-      ),
+      dataPrivacy: createApiFixture<DataPrivacyApi>({
+        getResolvedForProject: async () => policy,
+        getResolvedForProjects: async () => policy,
+      }),
       projects: createApiFixture<ProjectApi>(),
       plans: createApiFixture<EntitlementApi>(),
       traces: createApiFixture<TraceApi>({ translateLegacyFilters }),
@@ -85,31 +97,75 @@ async function appOver({ policy }: { policy?: ResolvedDataPrivacy } = {}) {
 
 describe("AnalyticsModule.filterOptions", () => {
   describe("given a metadata key restricted to a group the member is not in", () => {
-    /** @scenario "The metadata value picker is empty for a restricted key" */
-    it("offers none of its values, and reads another key's as before", async () => {
-      const { app, statements } = await appOver({
-        policy: {
-          ...PLATFORM_DEFAULT_DATA_PRIVACY,
-          customAttributes: [
-            {
-              pattern: "acme.salary_band",
-              disposition: "restrict",
-              audience: { ...EMPTY_AUDIENCE, groupIds: ["group-people"] },
-            },
-          ],
-        },
-      });
-      const valuesOf = (key: string) =>
+    const MEMBER = analyticsProof({ projectId: "project-1", userId: "user-1" });
+    const picker = async ({
+      pattern = "acme.salary_band",
+      authorization = MEMBER,
+      rows,
+    }: {
+      pattern?: string;
+      authorization?: Authorization;
+      rows?: Record<string, unknown>[];
+    } = {}) => {
+      const { app, statements } = await appOver({ policy: restricting(pattern), rows });
+      const ask = (field: FilterField, key?: string) =>
         app.filterOptions(
-          { projectId: "project-1", field: "metadata.value", key, startDate: 1, endDate: 2 },
-          { authorization: analyticsProof({ projectId: "project-1" }) },
+          { projectId: "project-1", field, key, startDate: 1, endDate: 2 },
+          { authorization },
         );
+      return { ask, statements };
+    };
 
-      expect(await valuesOf("acme·salary_band")).toEqual([]);
+    /** @scenario "The metadata value picker is empty for a restricted key" */
+    it("offers a member none of its values, and reads another key's as before", async () => {
+      const { ask, statements } = await picker();
+
+      expect(await ask("metadata.value", "acme·salary_band")).toEqual([]);
       expect(statements).toEqual([]);
 
-      await valuesOf("channel");
+      await ask("metadata.value", "channel");
       expect(statements).toHaveLength(1);
+    });
+
+    /** @scenario "A read the platform makes for itself is offered no restricted value" */
+    it("offers a platform read none of its values either", async () => {
+      const { ask, statements } = await picker({
+        authorization: analyticsProof({ projectId: "project-1" }),
+      });
+
+      expect(await ask("metadata.value", "acme·salary_band")).toEqual([]);
+      expect(statements).toEqual([]);
+    });
+
+    /** @scenario "The user, thread, customer and label pickers are empty when their attribute is restricted" */
+    it.each([
+      ["metadata.user_id", "langwatch.user.id"],
+      ["metadata.thread_id", "metadata.thread_id"],
+      ["metadata.customer_id", "langwatch.customer_id"],
+      ["metadata.labels", "langwatch.labels"],
+    ] as const)("offers nothing for %s under a rule on %s", async (field, pattern) => {
+      const restricted = await picker({ pattern });
+      const other = await picker();
+
+      expect(await restricted.ask(field)).toEqual([]);
+      expect(restricted.statements).toEqual([]);
+
+      await other.ask(field);
+      expect(other.statements).toHaveLength(1);
+    });
+
+    /** @scenario "The metadata pickers leave out restricted keys" */
+    it("leaves out restricted names, and the JSON values that hold one", async () => {
+      const option = (field: string) => ({ field, label: field, count: 1 });
+      const names = await picker({ rows: [option("acme·salary_band"), option("channel")] });
+      const values = await picker({
+        pattern: "profile.age",
+        rows: [option('{"age":42}'), option('{"message":"hi"}')],
+      });
+      const fields = (options: { field: string }[]) => options.map(({ field }) => field);
+
+      expect(fields(await names.ask("metadata.key"))).toEqual(["channel"]);
+      expect(fields(await values.ask("metadata.value", "profile"))).toEqual(['{"message":"hi"}']);
     });
   });
 

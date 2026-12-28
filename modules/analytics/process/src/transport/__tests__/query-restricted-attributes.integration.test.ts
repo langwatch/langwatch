@@ -40,20 +40,27 @@ import { mountQueryDoor } from "./query-door.harness.ts";
 const ATTRIBUTES = {
   "metadata.salary_band": "restricted-band",
   "acme.payroll.amount": "restricted-amount",
+  "langwatch.metadata.salary_band": "restricted-spelling",
   profile: '{"age":"restricted-age","city":"Utrecht"}',
+  review: '{"\\u0061ge":"restricted-escape"}',
+  notes: '{"message":"open","language":"en"}',
   "metadata.channel": "web",
 };
-const OPEN_ATTRIBUTES = { "metadata.channel": "web" };
+const OPEN_ATTRIBUTES = { notes: ATTRIBUTES.notes, "metadata.channel": "web" };
+/** The gateway stores a request's metadata without the record's name. */
+const BARE_METADATA = { salary_band: "restricted-bare" };
 const PEOPLE = { ...EMPTY_AUDIENCE, groupIds: ["group-people"] };
 /** A key is named beside the admins, never alone (ADR-208). */
 const PEOPLE_KEY = { ...EMPTY_AUDIENCE, admins: true, apiKeyIds: ["key-people"] };
 const restrictedTo = (audience: ResolvedAudience): ResolvedDataPrivacy => ({
   ...PLATFORM_DEFAULT_DATA_PRIVACY,
-  customAttributes: ["metadata.salary_band", "acme.payroll.*", "profile.age"].map((pattern) => ({
-    pattern,
-    disposition: "restrict" as const,
-    audience,
-  })),
+  customAttributes: [
+    "metadata.salary_band",
+    "acme.payroll.*",
+    "profile.age",
+    "review.age",
+    "notes.age",
+  ].map((pattern) => ({ pattern, disposition: "restrict" as const, audience })),
 });
 
 const TENANT = TENANT_A.tenantId;
@@ -120,7 +127,7 @@ async function seedAttributes({
     if (name === (view.tenantColumn ?? "TenantId")) return TENANT;
     if (name === "_retention_days") return 0;
     // The gateway's map is computed from this text.
-    if (name === "Metadata") return JSON.stringify(ATTRIBUTES);
+    if (name === "Metadata") return JSON.stringify({ ...ATTRIBUTES, ...BARE_METADATA });
     if (name === view.dedup.signColumn) return 1;
     if (/^Map\(.*String\)?, String\)$/.test(type)) return ATTRIBUTES;
     if (type.startsWith("DateTime")) return now;
@@ -199,7 +206,9 @@ describe("given attributes a rule restricts to one group and one key", () => {
       const sql = `SELECT ${column} AS attributes FROM ${view}`;
 
       expect(await read(outsider, sql)).toEqual([{ attributes: OPEN_ATTRIBUTES }]);
-      expect(await read(insider, sql)).toEqual([{ attributes: ATTRIBUTES }]);
+      expect(await read(insider, sql)).toEqual([
+        { attributes: column === "MetadataMap" ? { ...ATTRIBUTES, ...BARE_METADATA } : ATTRIBUTES },
+      ]);
     });
 
     /** @scenario "A member outside the audience reads the attributes without the restricted ones" */
@@ -260,11 +269,16 @@ describe("given attributes a rule restricts to one group and one key", () => {
     });
 
     /** @scenario "A rule on a key nested in an attribute's JSON withholds that attribute" */
-    it("withholds an attribute whose JSON holds a restricted key", async () => {
-      const sql = "SELECT Attributes['profile'] AS v FROM traces";
+    /** @scenario "A nested key is compared as a whole key" */
+    it.each([
+      ["the key as written", "profile", ""],
+      ["the key written with an escape", "review", ""],
+      ["other keys that contain its name", "notes", ATTRIBUTES.notes],
+    ] as const)("reads an attribute whose JSON holds %s", async (_case, attribute, open) => {
+      const sql = `SELECT Attributes['${attribute}'] AS v FROM traces`;
 
-      expect(await read(outsider, sql)).toEqual([{ v: "" }]);
-      expect(await read(insider, sql)).toEqual([{ v: ATTRIBUTES.profile }]);
+      expect(await read(outsider, sql)).toEqual([{ v: open }]);
+      expect(await read(insider, sql)).toEqual([{ v: ATTRIBUTES[attribute] }]);
     });
   });
 

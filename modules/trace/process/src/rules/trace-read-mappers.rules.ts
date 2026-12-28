@@ -742,6 +742,37 @@ function redactHiddenAttributes<T extends RedactableV2Dto>({
   );
 }
 
+/** The fields copied out of one attribute, and what each reads as when a rule hides it. */
+const COPIED_FIELDS = [
+  { field: "conversationId", attribute: "gen_ai.conversation.id", hidden: null },
+  { field: "userId", attribute: "langwatch.user_id", hidden: null },
+  { field: "serviceName", attribute: "service.name", hidden: "" },
+  { field: "models", attribute: "metadata.model", hidden: [] },
+  { field: "model", attribute: "metadata.model", hidden: null },
+] as const;
+
+/**
+ * A copied field is left out rather than replaced, as the app links by its value. A session row,
+ * which has no trace id, keeps the conversation it is grouped by.
+ */
+function hideCopiedFields({
+  redacted,
+  protections,
+}: {
+  redacted: Record<string, unknown>;
+  protections: V2Protections;
+}): void {
+  const matchers = compileAttributePatterns(
+    (protections.hiddenAttributes ?? []).map((rule) => rule.pattern),
+  );
+  if (matchers.length === 0) return;
+  for (const { field, attribute, hidden } of COPIED_FIELDS) {
+    if (field === "conversationId" && redacted.traceId === undefined) continue;
+    const isHidden = matchesAnyAttributePattern(attribute, matchers);
+    if (isHidden && redacted[field] !== undefined) redacted[field] = hidden;
+  }
+}
+
 /**
  * The raw chat-array attributes still carry the hidden system/tool turns (they are
  * input/output-category keys, untouched by the attribute rules), so an expanded attribute could
@@ -867,6 +898,7 @@ function redactV2Dto<T extends RedactableV2Dto>({
   };
 
   dropRedactedMediaRefs(redacted, { inputRedacted, outputRedacted });
+  hideCopiedFields({ redacted, protections });
   redactHiddenAttributes({ redacted, dto, protections, contentPrivacy, isProtectedSpan });
   stripHiddenTurnsFromCarriers({ redacted, roles, stripToolCalls, contentPrivacy });
   const carriers = redacted as T & V2RedactionFlags & ContentCarriers;

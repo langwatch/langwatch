@@ -3,6 +3,7 @@ import type { Authorization, PrincipalRef } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import {
   askViewerRolePermissions,
+  compileAttributePattern,
   describeAudience,
   EMPTY_AUDIENCE,
   isContentVisible,
@@ -24,7 +25,7 @@ import {
 import type { PlanProvider } from "@langwatch/entitlement-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
-import type { Protections } from "@langwatch/trace-contract";
+import { attributePatternsCovered, type Protections } from "@langwatch/trace-contract";
 
 import { policyProjectIdsOf } from "../rules/policy-project-ids.rules.ts";
 import {
@@ -387,11 +388,14 @@ function protectionsFrom({
   ) as Protections["contentCategories"];
   // Hidden rules first: where two rules match one attribute, it is hidden if either hides it.
   const attributes = restrictedAttributeRules(policy)
-    .map((rule) => ({
-      pattern: rule.pattern,
-      visibleTo: describeAudience(rule.audience, { groups: {} }),
-      canSee: canSeeAttribute(rule),
-    }))
+    .flatMap((rule) => {
+      const visibleTo = describeAudience(rule.audience, { groups: {} });
+      const canSeeRule = canSeeAttribute(rule);
+      return attributePatternsCovered({
+        pattern: rule.pattern,
+        compile: compileAttributePattern,
+      }).map((pattern) => ({ pattern, visibleTo, canSee: canSeeRule }));
+    })
     .toSorted((left, right) => Number(left.canSee) - Number(right.canSee));
   return {
     canSeeCosts,

@@ -5,6 +5,7 @@
  * @see specs/lwql/restricted-attributes.feature
  */
 import { compileAttributePattern } from "@langwatch/data-privacy-contract";
+import { traceAttributeSources } from "@langwatch/trace-contract";
 
 import type {
   LangWatchQLViewColumn,
@@ -29,6 +30,11 @@ const ATTRIBUTE_RECORD_COLUMNS: ReadonlySet<string> = new Set([
   "ResourceAttributesFlatJson",
   "ScopeAttributesJson",
   "PointAttributesJson",
+  // The names of a record's attributes: a key can say as much as its value.
+  "AttributeKeys",
+  "ResourceAttributeKeys",
+  "ScopeAttributeKeys",
+  "PointAttributeKeys",
   // A whole log record, a stored event, a queued message, a correction to a trace, and an
   // evaluator's inputs.
   "CanonicalPayload",
@@ -41,8 +47,78 @@ const ATTRIBUTE_RECORD_COLUMNS: ReadonlySet<string> = new Set([
   "CapturedInputs",
 ]);
 
-/** Columns copied out of one attribute at write time, and the keys each is copied from. */
-const COPIED_ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
+/** Whose conversation or session a row is. */
+const CONVERSATION = ["gen_ai.conversation.id", "session.id"];
+const USER = ["langwatch.user_id", "user.id", "enduser.id"];
+const MODEL = ["metadata.model", "model"];
+const PROMPT = ["langwatch.prompt.id", "langwatch.prompt.selected.id"];
+const TOOL = ["tool.name", "tool_name", "gen_ai.tool.name"];
+const REPOSITORY = ["project.repo"];
+
+/**
+ * Columns copied out of an attribute at write time, and the attribute each is copied from. The
+ * names an attribute is itself filled from are the trace contract's: `traceAttributeSources`.
+ */
+const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
+  UserId: [...USER, "user.account_uuid", "user.account_id"],
+  EndUserId: USER,
+  ActorUserId: [...USER, "user.email"],
+  ActorEmail: ["user.email"],
+  ActorEnduserId: ["enduser.id"],
+  CustomerId: ["langwatch.customer_id"],
+  ConversationId: CONVERSATION,
+  ThreadId: CONVERSATION,
+  SessionId: CONVERSATION,
+  ProviderConversationId: CONVERSATION,
+  ParentSessionId: ["parent_session_id"],
+  Labels: ["langwatch.labels", "metadata.labels"],
+  ServiceName: ["service.name"],
+  Origin: ["langwatch.origin"],
+  Source: ["langwatch.origin"],
+  TraceSource: ["langwatch.origin"],
+  Model: MODEL,
+  Models: MODEL,
+  UnpricedModels: MODEL,
+  TargetName: MODEL,
+  SpanType: ["langwatch.span.type"],
+  ErrorType: ["error.type", "exception.type", "error_type"],
+  SelectedPromptId: PROMPT,
+  LastUsedPromptId: PROMPT,
+  LastUsedPromptVersionId: PROMPT,
+  PromptId: ["prompt.id"],
+  ProviderPromptId: ["prompt.id"],
+  EventName: ["event.name"],
+  ProviderEventKind: ["event.name"],
+  ActionName: TOOL,
+  ToolName: TOOL,
+  ToolUseId: ["tool_use_id", "gen_ai.tool.call.id"],
+  McpServers: ["mcp_server.name"],
+  McpTools: ["mcp_tool.name"],
+  Skills: ["skill.name"],
+  AgentVersion: ["app.version", "service.version"],
+  TerminalType: ["terminal.type"],
+  Entrypoint: ["app.entrypoint"],
+  QuerySource: ["query_source"],
+  RequestId: ["request_id"],
+  FinalRequestId: ["request_id"],
+  StopReason: ["stop_reason"],
+  Decision: ["decision"],
+  DecisionSource: ["decision_source"],
+  AgentType: ["agent_type", "subagent_type", "query_source"],
+  SubAgentTypes: ["agent_type", "subagent_type", "query_source"],
+  CompactionTrigger: ["trigger"],
+  PrecomputeReuse: ["precompute_reuse"],
+  Speed: ["speed"],
+  StatusCode: ["status_code"],
+  Success: ["success"],
+  ProviderEventSequence: ["event.sequence"],
+  AccountId: ["langwatch.account.id"],
+  AccountName: ["langwatch.account.name"],
+  AccountSource: ["langwatch.account.source"],
+  AccountUsageWindow: ["langwatch.account.usage.window"],
+  RepositoryHost: REPOSITORY,
+  RepositoryOwner: REPOSITORY,
+  RepositoryName: REPOSITORY,
   MetadataOutputAction: ["metadata.output_action"],
   MetadataOutcome: ["metadata.outcome"],
   MetadataSentToReview: ["metadata.sent_to_review"],
@@ -58,6 +134,9 @@ const COPIED_ATTRIBUTE_KEYS: Readonly<Record<string, readonly string[]>> = {
   AppVersion: ["service.version", "metadata.version", "metadata.app_version"],
   DeploymentEnvironment: ["deployment.environment", "deployment.environment.name"],
 };
+
+/** The string maps whose keys are written without the record that holds them. */
+const BARE_KEY_MAPS: Readonly<Record<string, string>> = { MetadataMap: "metadata." };
 
 /** Whether a pattern hides `key`: it matches the key, or a record the key is nested in. */
 export function isAttributeHidden({
@@ -84,8 +163,23 @@ export function isAttributeColumnWithheld({
 }): boolean {
   if (hiddenAttributes.length === 0) return false;
   if (ATTRIBUTE_RECORD_COLUMNS.has(column.name)) return true;
-  const keys = COPIED_ATTRIBUTE_KEYS[column.name] ?? [];
-  return keys.some((key) => isAttributeHidden({ key, hiddenAttributes }));
+  return isAttributeOrSourceHidden({
+    attributes: COPIED_ATTRIBUTES[column.name] ?? [],
+    hiddenAttributes,
+  });
+}
+
+/** Whether a pattern hides one of the attributes, or an attribute one of them is filled from. */
+export function isAttributeOrSourceHidden({
+  attributes,
+  hiddenAttributes,
+}: {
+  attributes: readonly string[];
+  hiddenAttributes: readonly string[];
+}): boolean {
+  return attributes
+    .flatMap((attribute) => [attribute, ...traceAttributeSources({ attribute })])
+    .some((key) => isAttributeHidden({ key, hiddenAttributes }));
 }
 
 /** The keys the patterns match, and every key nested under one, as one RE2 pattern. */
@@ -96,26 +190,63 @@ function hiddenKeyPattern(hiddenAttributes: readonly string[]): string {
   return `^(?:${sources.join("|")})(?:\\.|$)`;
 }
 
-/** Text a JSON object writes unescaped, so its presence can be looked for in the raw value. */
-const PLAIN_JSON_TEXT = /^[\w -]+$/;
+/** One string of a JSON text, with the colon that makes it a key. */
+const JSON_STRING = String.raw`"(?:[^"\\]|\\.)*"(?:\s*:)?`;
+
+/** What one pattern looks for inside the JSON object an attribute holds. */
+type NestedRule = Readonly<{ isWildcard: boolean; head: string; keyPattern: string }>;
 
 /**
- * Whether `pattern` can match a key inside the JSON object an attribute `k` holds, as SQL: the
- * trace view reads such an object as nested attributes, so its keys are hidden the same way.
+ * The trace view reads a JSON object an attribute holds as nested attributes, so a pattern reaches
+ * its keys too. Depth is not followed: a key of the pattern's last name anywhere in the object
+ * counts, and so does a key written with an escape. The value is then withheld whole.
  */
-function nestedMatchSql(pattern: string): string[] {
-  const [head = "", ...rest] = pattern.split("*");
-  const isWildcard = rest.length > 0;
-  if (!isWildcard && !pattern.includes(".")) return [];
-  const path = "concat(k, '.')";
-  const under = `startsWith(${clickHouseLiteral(head)}, ${path})`;
-  const reaches = isWildcard
-    ? `(${under} OR startsWith(${path}, ${clickHouseLiteral(head)}))`
-    : under;
-  const lastLiteral = [head, ...rest].findLast((part) => part !== "") ?? "";
-  const lastKey = lastLiteral.split(".").at(-1) ?? "";
-  if (!PLAIN_JSON_TEXT.test(lastKey)) return [reaches];
-  return [`(${reaches} AND position(v, ${clickHouseLiteral(lastKey)}) > 0)`];
+function nestedRules(hiddenAttributes: readonly string[]): NestedRule[] {
+  return hiddenAttributes.flatMap((pattern) => {
+    const parts = pattern.split("*");
+    const isWildcard = parts.length > 1;
+    if (!isWildcard && !pattern.includes(".")) return [];
+    const literal = parts.findLast((part) => part !== "") ?? "";
+    const lastKey = literal.split(".").at(-1) ?? "";
+    const isWholeStart = literal.includes(".") || !isWildcard;
+    const before = isWholeStart && lastKey !== "" ? String.raw`(?:[^"]*\.)?` : `[^"]*`;
+    const after = pattern.endsWith("*") ? `[^"]*` : String.raw`(?:\.[^"]*)?`;
+    const plain = `${before}${regexLiteral(lastKey)}${after}`;
+    return [
+      {
+        isWildcard,
+        head: parts[0] ?? "",
+        keyPattern: String.raw`^"(?:[^"\\]*\\.*|${plain}")\s*:$`,
+      },
+    ];
+  });
+}
+
+/** Whether a rule can match below `key`, as SQL over the key expression. */
+function reachesSql({ rule, key }: { rule: NestedRule; key: string }): string {
+  const head = clickHouseLiteral(rule.head);
+  const under = `startsWith(${head}, concat(${key}, '.'))`;
+  return rule.isWildcard ? `(${under} OR startsWith(concat(${key}, '.'), ${head}))` : under;
+}
+
+/** Whether `value`, held under `key`, is a JSON object a pattern reaches a key of. */
+export function isNestedValueHidden({
+  key,
+  value,
+  hiddenAttributes,
+}: {
+  key: string;
+  value: string;
+  hiddenAttributes: readonly string[];
+}): boolean {
+  if (!value.trimStart().startsWith("{")) return false;
+  const path = `${key}.`;
+  const strings = value.match(new RegExp(JSON_STRING, "g")) ?? [];
+  return nestedRules(hiddenAttributes)
+    .filter(
+      ({ head, isWildcard }) => head.startsWith(path) || (isWildcard && path.startsWith(head)),
+    )
+    .some(({ keyPattern }) => strings.some((text) => new RegExp(keyPattern).test(text)));
 }
 
 /** A map column without the entries the patterns hide, as ClickHouse SQL. */
@@ -126,13 +257,23 @@ function filteredMapSql({
   column: string;
   hiddenAttributes: readonly string[];
 }): string {
-  const nested = hiddenAttributes.flatMap(nestedMatchSql);
-  const kept = [
-    `NOT match(k, ${clickHouseLiteral(hiddenKeyPattern(hiddenAttributes))})`,
-    ...(nested.length === 0
-      ? []
-      : [`NOT (startsWith(trimLeft(v), '{') AND (${nested.join(" OR ")}))`]),
-  ];
+  const record = BARE_KEY_MAPS[column];
+  const keys = record === undefined ? ["k"] : ["k", `concat(${clickHouseLiteral(record)}, k)`];
+  const hidden = clickHouseLiteral(hiddenKeyPattern(hiddenAttributes));
+  const kept = keys.map((key) => `NOT match(${key}, ${hidden})`);
+  const nested = nestedRules(hiddenAttributes).map((rule) => ({
+    reaches: `(${keys.map((key) => reachesSql({ rule, key })).join(" OR ")})`,
+    keyPattern: clickHouseLiteral(rule.keyPattern),
+  }));
+  if (nested.length > 0) {
+    // Only an object a rule can reach into is read for its keys.
+    const isRead = `startsWith(trimLeft(v), '{') AND (${nested.map(({ reaches }) => reaches).join(" OR ")})`;
+    const strings = `extractAll(if(${isRead}, v, ''), ${clickHouseLiteral(JSON_STRING)})`;
+    const matches = nested.map(
+      ({ reaches, keyPattern }) => `(${reaches} AND match(s, ${keyPattern}))`,
+    );
+    kept.push(`NOT arrayExists(s -> ${matches.join(" OR ")}, ${strings})`);
+  }
   return `mapFilter((k, v) -> ${kept.join(" AND ")}, ${column})`;
 }
 

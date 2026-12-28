@@ -34,7 +34,7 @@ export function traceProtectionsOf({
       ? {
           hiddenAttributes: protections.hiddenAttributes.map((pattern) => ({
             pattern,
-            visibleTo: "members of this project",
+            visibleTo: "those a data privacy rule names",
           })),
         }
       : {}),

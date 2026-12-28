@@ -39,6 +39,20 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       Then the attribute is not in the answer, as the trace view hides that key
 
     @integration
+    Scenario: A nested key is compared as a whole key
+      Given attributes whose JSON values hold a key that contains the restricted name, and one written with an escape
+      When a member outside the rule's audience reads the attribute map
+      Then the first attribute is in the answer
+      And the second is not, since an escaped key is not told apart
+
+    @unit
+    Scenario: A rule on one spelling of an attribute covers the others
+      Given a metadata key, a user, a conversation, a customer and labels, each stored under several names
+      When a rule names one of those names
+      Then it also covers the others
+      And a rule on an attribute covers the attribute copied from it
+
+    @integration
     Scenario: A query key reads a restricted attribute only when the rule names it
       When a project's key, an API key, and an API key the rule names each read the attribute map over REST
       Then only the key the rule names is answered the restricted attributes
@@ -66,7 +80,11 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
 
     @unit
     Scenario: Every catalogue column that holds attributes is covered
-      Then each string map, and each column named for attributes or a stored payload, is left without the restricted keys or withheld
+      Then each string map, each column of attribute names, and each column named for attributes or a stored payload, is left without the restricted keys or withheld
+
+    @unit
+    Scenario: Every catalogue column copied from an attribute is covered
+      Then each text column of the captured data is listed with the attribute it is copied from, or as holding none
 
   Rule: The caller's rules are resolved as their captured content is
 
@@ -106,3 +124,19 @@ Feature: LangWatchQL reads a restricted custom attribute only for who may see it
       When a member of no such group asks for the values of a restricted metadata key
       Then no value is offered and nothing is read
       And the values of another key are offered as before
+
+    @unit
+    Scenario: A read the platform makes for itself is offered no restricted value
+      When the platform asks for the values of a restricted metadata key for no one member
+      Then no value is offered and nothing is read
+
+    @unit
+    Scenario: The user, thread, customer and label pickers are empty when their attribute is restricted
+      When a member outside the rule's audience opens the picker of a field filled from a restricted attribute
+      Then no value is offered and nothing is read
+
+    @unit
+    Scenario: The metadata pickers leave out restricted keys
+      When a member outside the rule's audience opens the metadata key picker, or the values of a key that holds JSON
+      Then the names of restricted keys are not offered
+      And neither are the JSON values that hold a restricted key

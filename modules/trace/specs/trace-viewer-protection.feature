@@ -1087,6 +1087,13 @@ Scenario: A custom attribute restricted to a group is hidden from a member outsi
     Then that metadata field is redacted
 
   @unit
+  Scenario: A trace leaves out a field copied from a restricted attribute
+    Given a trace whose user, conversation, service and models come from its attributes
+    And a rule that restricts one of those attributes to an audience the viewer is not in
+    When the viewer opens the trace or sees it in the list
+    Then the field copied from that attribute is empty and the others are shown
+
+  @unit
   Scenario: Trace text for an unknown reader hides the thread a restricted session names
     Given a trace whose thread was filled from the session its coding agent or framework sent
     And a project that restricts that session attribute by its stored name
