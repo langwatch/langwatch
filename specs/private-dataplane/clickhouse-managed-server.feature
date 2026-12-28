@@ -559,6 +559,13 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When LangWatchQL is provisioned on the managed server
     Then the login the server holds is not changed and no table is written
 
+  # Without the variable the upgrade does not know the login's name, and still tells the two apart.
+  @integration
+  Scenario: A held PostgreSQL login that is no direct member of its server's role is refused
+    Given a managed server that holds a login with its role through another role only
+    When LangWatchQL is provisioned there without a PostgreSQL login
+    Then that server is refused, and it is accepted again once the login is a direct member
+
   # A login reads no row, and no error, unless it is a direct member of lwql_org_<md5 of the
   # organization id>, or for a placement of lwql_placement_<md5 of the placement's whole id>.
   @unit @integration

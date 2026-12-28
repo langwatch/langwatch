@@ -46,8 +46,9 @@ export function localKeyMapTableStatement({
 }
 
 /**
- * Copies every key row the local map lacks or holds with another hash. `now64` is read once, before
- * PostgreSQL is, so of two copies that overlap the one that read PostgreSQL last wins.
+ * Copies every key row the local map lacks or holds with another hash. `now64` is read before
+ * PostgreSQL is, so of two copies that overlap around a changed key the older row can win. No run
+ * carries the old hash any more, and the first refused run with the new one copies it again.
  */
 export function fillLocalKeyMapStatement({ database }: { database: string }): string {
   const { local, postgres } = tablesOf(database);
