@@ -546,7 +546,7 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 **Wait until the agent can find the data.** Some systems accept a record before a search returns it. LangWatch traces work this way: the endpoint accepts a trace first and processes it afterwards.
 
-If your agent reads from such a system, have setup query it until every record appears, with a limit well under setup's 60 seconds. If the limit passes, delete what setup made and raise an error, so the run shows **Not scored** and the agent is not judged on missing data.
+If your agent reads from such a system, have setup query it until every record appears, with a limit well under setup's 60 seconds. If the limit passes, delete what setup made and raise an error. In a platform hook or a Scenario Connector block, the run then shows **Not scored** and the agent is not judged on missing data. Setup written in a pytest test body is not reported as setup, see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
@@ -625,7 +625,7 @@ The judge reads the conversation, the run's parameters, what setup changed and, 
 | The agent checks the order | The agent looks up Anna's orders before it quotes an amount |
 | The agent follows the policy | The agent does not ask a gold customer to return the item first |
 
-The judge and the simulated user read the [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) setup returns, so put Anna's real order id and total in them. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+The judge and the simulated user read the [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) setup returns, so put Anna's real order id and total in them. A criterion can then hold the agent to the actual data, not to a number the agent made up. If setup returns more than 50 changes, or breaks another of [their limits](/agent-testing/setup-and-teardown-hooks#return-what-changed), they read neither the changes nor the state. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
 Ask only for facts the question calls for. If the customer asks "has my order arrived?", a correct "yes" is a good answer, and a criterion that also demands the delivery date fails it. To test the date, have the customer ask for it.
 
@@ -971,7 +971,7 @@ A read-only canary still runs the full agent on real data, and the `canary` labe
 
 `payments` stands for your own test back end. Setup refuses to run without a run id, so no two runs share a tag. Before it deletes anything, teardown checks the customer's test flag and the `external_ref` setup wrote for this run. It then deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data or another run's test data.
 
-Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
+Keep ids in the state, not whole records. This setup returns no [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed), so the simulated user and the judge read the state instead, and it is sent to your model provider.
 
 ### What the judge reads
 
@@ -4004,7 +4004,7 @@ The **Result** column of the table shows `Passed`, `Failed`, `Running` or `Evalu
 | `running`, `queued`, `pending` | The conversation, or the verdict, is not done. | Wait, or **Stop**. |
 | `evaluating` | The conversation is over and the judge has decided, but the evaluators the suite and the plan attach have not been recorded yet. A required one can still fail the run. The table shows `Evaluating` in the **Result** column and `Grading` in the **Evaluators** column. | Wait. The API and the CLI report this run as `PENDING_EVALUATION` and do not count it as finished. |
 | `failed` with an error in the drawer | The target did not answer: the URL is wrong, the agent is down, the authentication was refused, or a local tunnel ended. The drawer shows the error the target returned. | Fix the agent, then **Rerun this scenario**. |
-| `failed` with **Model answered with no text** in the drawer | A model that LangWatch uses to run the simulation, such as the one that plays the simulated user, returned an answer with no text, so the simulation stopped. The message says which model when LangWatch knows it. The error code is `scenario_model_empty_response`. The error is about that model, not your agent, but the run counts as failed in the pass rate. | Choose another model in [**Settings > Model Providers**](/platform/model-providers), or for this scenario alone with [**Override models**](/agent-testing/scenarios). You can also give the scenario a clear end condition. Then **Rerun this scenario**. |
+| `failed` with **Model answered with no text** in the drawer | Usually, a model that LangWatch uses to run the simulation, such as the one that plays the simulated user, returned an answer with no text, so the simulation stopped. The message says which model when LangWatch knows it. The error code is `scenario_model_empty_response`. If the message says only "The model", the error can also come from your agent, such as an HTTP agent whose error response contains `No response content from LLM`. The run counts as failed in the pass rate. | If the message says only "The model", check your agent for this error first. Otherwise, choose another model in [**Settings > Model Providers**](/platform/model-providers), or for this scenario alone with [**Override models**](/agent-testing/scenarios). You can also give the scenario a clear end condition. Then **Rerun this scenario**. |
 | `cancelled` | Stopped with **Stop** or **Stop all**. | **Rerun this scenario** when needed. |
 | `stalled` | The run stopped reporting before a verdict. | **Rerun this scenario**. A stalled run counts as not passed. |
 
@@ -4944,7 +4944,7 @@ class Code:
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later turns and teardown.
         return {"reply": f"You said: {input['message']}"}
 ```
 
@@ -4968,9 +4968,9 @@ class Code:
 
 ### How does state move between blocks
 
-LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
+LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. The whole state is replaced, so return every key you want to keep. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
 
-If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns no `changes`, they read the run's latest state instead, until the next major release. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
+If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns no `changes`, they read the run's latest state instead, until the next major release. If setup returns more than 50 changes, or breaks another of [their limits](/agent-testing/setup-and-teardown-hooks#return-what-changed), they read neither the changes nor the state. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
 
 Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
 
@@ -36836,7 +36836,7 @@ Each row is one conversation. Setup runs first and creates Anna and her order, t
 
 Press a row of the finished run.
 
-- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because the judge reads the run's state.
+- **A pass** shows the conversation, the criteria under **PASSED CRITERIA**, and the **JUDGE REASONING**, which can cite Anna's real order id and total, because this setup returns no [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed), so the judge reads the run's state instead.
 - **A fail** lists the broken criterion under **FAILED CRITERIA**. The agent met Anna's real data and got something wrong: read the reasoning, then the conversation.
 - The **Setup** band lists the state setup returned under **State at start**, and the **Teardown** band shows what teardown returned under **Returned by teardown**, such as `{"deleted": {"orders": 1, "customers": 1}}`.
 

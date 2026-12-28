@@ -43,7 +43,7 @@ The judge reads the conversation, the run's parameters, what setup changed and, 
 | The agent checks the order | The agent looks up Anna's orders before it quotes an amount |
 | The agent follows the policy | The agent does not ask a gold customer to return the item first |
 
-The judge and the simulated user read the [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) setup returns, so put Anna's real order id and total in them. A criterion can then hold the agent to the actual data, not to a number the agent made up. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
+The judge and the simulated user read the [`changes`](/agent-testing/setup-and-teardown-hooks#return-what-changed) setup returns, so put Anna's real order id and total in them. A criterion can then hold the agent to the actual data, not to a number the agent made up. If setup returns more than 50 changes, or breaks another of [their limits](/agent-testing/setup-and-teardown-hooks#return-what-changed), they read neither the changes nor the state. Include at least one "must not" criterion for the failure you fear most, such as quoting another customer's order.
 
 Ask only for facts the question calls for. If the customer asks "has my order arrived?", a correct "yes" is a good answer, and a criterion that also demands the delivery date fails it. To test the date, have the customer ask for it.
 

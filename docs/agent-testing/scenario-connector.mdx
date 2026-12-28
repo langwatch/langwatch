@@ -62,7 +62,7 @@ class Code:
         # input["threadId"]: the scenario's conversation id, the same for every block of the run
         # input["idempotencyKey"]: send it so a retried turn is not applied twice
         # A secret this agent names reads as secrets.NAME
-        # Also return "state" to replace the run's state for later turns, teardown and the judge.
+        # Also return "state" to replace the run's state for later turns and teardown.
         return {"reply": f"You said: {input['message']}"}
 ```
 
@@ -86,9 +86,9 @@ class Code:
 
 ### How does state move between blocks
 
-LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
+LangWatch passes the state setup returns to every call and to teardown. If a call block returns a `state`, that state replaces the run's state for later calls and teardown. The whole state is replaced, so return every key you want to keep. A call block that returns only a `reply` leaves the state unchanged. When there is no setup block, or setup returns no state, the call and teardown blocks receive `{}`.
 
-If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns no `changes`, they read the run's latest state instead, until the next major release. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
+If setup returns `changes`, the simulated user and the judge read those on every turn, and not the state. If it returns no `changes`, they read the run's latest state instead, until the next major release. If setup returns more than 50 changes, or breaks another of [their limits](/agent-testing/setup-and-teardown-hooks#return-what-changed), they read neither the changes nor the state. See [what the agent, the simulated user and the judge see](/agent-testing/setup-and-teardown-hooks#what-do-the-agent-the-simulated-user-and-the-judge-see).
 
 Setup can also return run-scoped `secrets`, which the call and teardown blocks can read.
 
