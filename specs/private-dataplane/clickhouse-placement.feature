@@ -34,6 +34,19 @@ Feature: Many organizations share one placement on a managed ClickHouse server
       When the target of a statement of each is asked for
       Then both answer placement_free1, so one bound covers the server
 
+    @integration
+    Scenario: Organizations on a placement share the bound of its server
+      Given a placement on a managed server of three nodes that each run 100 statements at once
+      And 25 processes, and an organization whose own route names the same server
+      When a process sends more statements for both than its share
+      Then it sends eight at once, and reads the limit once
+
+    @integration
+    Scenario: An organization that arrives on a placement takes the bound of its server
+      Given a process that serves an organization from the shared server
+      When the organization moves to the placement while the process runs
+      Then its statements and those of the placement's other organizations are eight at once together
+
     @unit
     Scenario: A process without a placement reads the label of a named organization
       Given a deployment with no placement route
