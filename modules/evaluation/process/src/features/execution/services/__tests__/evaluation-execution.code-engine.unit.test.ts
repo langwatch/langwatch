@@ -52,6 +52,7 @@ function buildService({ flag = async () => true }: { flag?: () => Promise<boolea
     },
   });
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({

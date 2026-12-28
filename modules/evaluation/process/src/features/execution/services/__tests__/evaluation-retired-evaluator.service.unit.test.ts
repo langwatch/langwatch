@@ -128,6 +128,7 @@ function setup({
   });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas,
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),

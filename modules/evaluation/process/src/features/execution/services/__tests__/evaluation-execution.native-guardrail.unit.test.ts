@@ -91,6 +91,7 @@ function buildService(
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    comparisons: createApiFixture(),
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
   };
@@ -202,7 +203,7 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
     /** @scenario "A queued online evaluation says that nobody waits for it" */
     it.each([
       [true, true],
-      [undefined, undefined],
+      [undefined, false],
     ])("starts a check queued %s as background: %s", async (queued, isBackground) => {
       const { service, executeNative } = buildService(
         vi.fn<LangevalsEvaluatorService["evaluate"]>(),

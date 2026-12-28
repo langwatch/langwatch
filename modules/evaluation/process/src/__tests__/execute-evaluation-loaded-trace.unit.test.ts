@@ -43,6 +43,7 @@ function setup() {
     .fn<LangevalsEvaluatorService["evaluate"]>()
     .mockResolvedValue({ status: "processed", score: 0.9, passed: true });
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     traces: { readTracesWithSpans, readThreadsTraces: async () => [] },
     runs: createApiFixture<EvaluationExecutionDeps["runs"]>({}, "runs"),

@@ -8,11 +8,11 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
   # "Comparison" card, one config form, and one result column.
   #
   # Supersedes the earlier split into "Pairwise Compare" and "N-way Compare"
-  # cards. Backed by langevals/select_best_compare, which handles N=2.
+  # cards. Runs by the id langevals/select_best_compare, which handles N=2,
+  # on the project's own model (ADR-291).
   #
   # The legacy langevals/pairwise_compare evaluator type is never offered when
-  # creating something new, and its own langevals endpoint is never called by
-  # the app again. Execution for a row whose saved evaluator config still
+  # creating something new. Execution for a row whose saved evaluator config still
   # carries the legacy type is transparently rerouted to select_best_compare,
   # with its two-slot config translated into the N-way shape first — so
   # existing experiments and monitors keep working, and the app only ever
@@ -102,10 +102,12 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     And I select only one variant
     Then the evaluator cannot be saved until a second variant is selected
 
-  Scenario: Run produces one verdict per row from a single judge call
-    Given a Comparison evaluator is configured with three variants and default settings
+  @unit
+  Scenario: Run produces one verdict per row from one judge call, or two that agree
+    Given a Comparison evaluator is configured with three variants
     When I run the evaluator
-    Then for each row a row-level verdict result is produced from exactly one judge call
+    Then each row is judged twice, the second time with the candidate order reversed
+    And with the second check switched off each row is judged once
     And each result has a label equal to the winning candidate's identifier or "tie"
     And each result has a reasoning string
 
@@ -136,6 +138,7 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     Then "variant_2"'s source column is highlighted and marked as having won
     And clicking the winner's name again clears the highlight
 
+  @unit
   Scenario: Candidate order is shuffled deterministically per row
     Given a Comparison evaluator is configured with five variants
     When the same row is evaluated twice
@@ -217,12 +220,14 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     Then the comparison expects a golden answer
     And the judge compares each candidate against that golden answer
 
+  @unit
   Scenario: Comparison judges candidates on their own merits without a golden answer
     Given the comparison is set to judge on merits, with no golden answer
     And the prompt has not been customized by the user
     When a row is evaluated
     Then the judge picks a winning candidate on quality alone, with no reference answer involved
 
+  @unit
   Scenario: Comparison uses the golden answer when one is set
     Given the comparison compares against a golden answer
     And the prompt has not been customized by the user
@@ -245,6 +250,7 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
   # task context is judged without it, so the judge is never handed an empty
   # instruction. This is decided per row at run time, independently of the
   # golden-answer choice above.
+  @unit
   Scenario: Comparison evaluates rows with or without task context
     Given a Comparison evaluator whose prompt the user has not customized
     When a row provides task context
@@ -313,79 +319,81 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
   # reroute and the payload translation at ONE interception point — the
   # legacy evaluations route. Type and payload move together at a single
   # site, so they cannot drift apart again.
+  @unit
   Scenario: Existing pairwise monitors keep running
     Given a monitor configured with the legacy "langevals/pairwise_compare" evaluator
     When the monitor runs
     Then it is dispatched to select_best_compare with the config translated to the N-way shape
     And it evaluates successfully
     And the result carries the winning candidate's identifier, not a slot letter
+    And a cost or a duration nobody mapped does not stop it
+
+  # A pairwise evaluator used a reference answer unless told not to, checked
+  # twice unless "swap_and_confirm" was off, and scored 0 for the first
+  # candidate and 1 for the second. Its settings and charts depend on that.
+  @unit
+  Scenario: A pairwise evaluator keeps its own defaults and its own score
+    Given a saved "langevals/pairwise_compare" evaluator
+    When it judges a row
+    Then the reference answer is shown unless the evaluator switched it off
+    And one check is made where "swap_and_confirm" is off, and two otherwise
+    And it scores 0 for the first candidate, 1 for the second and 0.5 for a tie
+    And two checks that disagree are a tie
+    And the first candidate is shown first, unless "randomize_order" is on
+
+  @unit
+  Scenario: A pairwise call to the evaluate API reads the pairwise defaults
+    Given a call to the evaluate API for "langevals/pairwise_compare"
+    When the call names no reference setting
+    Then the reference answer is shown to the judge
+    And "swap_and_confirm" decides whether there is a second check
+    And a prompt written for two slots is kept, with each candidate in its own place
+
+  @unit
+  Scenario: A prompt written for a pairwise evaluator still judges
+    Given a pairwise evaluator whose prompt somebody changed
+    When it judges a row
+    Then the judge reads that prompt with both candidates in their places
+    And a prompt that names no place for them is followed by the two candidates
+    And the prompt nobody changed is replaced by the default one for a comparison
+
+  @unit
+  Scenario: A comparison is judged in the app under both of its ids
+    Given a row for "langevals/select_best_compare" or "langevals/pairwise_compare"
+    When the row is judged
+    Then the evaluation module asks the project's own model
+    And the langevals service is never asked
+
+  @unit
+  Scenario: A row's cost and duration can arrive as text
+    Given a row whose cost and duration come from text columns
+    When the comparison shows them to the judge
+    Then a number written as text is read as that number
+    And an empty text is no amount, and the row is still judged
+
+  @unit
+  Scenario: The model settings saved with a comparison reach its judge
+    Given a comparison saved with a temperature, which can be 0, and a reasoning effort
+    When it judges a row
+    Then every judge call asks for both
+    And the model provider sends the effort only to an OpenAI model that always reasons
 
   Scenario: A legacy pairwise experiment's structured-output field selection survives translation
     Given a saved pairwise experiment where "variantA" is narrowed to output field "answer"
     When a row is re-run
     Then the judge sees only the "answer" field for that variant, not its whole structured output
 
-  # The judge is shown anonymized slot labels so a candidate's name cannot
-  # sway it, which leaves it arguing about "A", "B" and "C". A verdict reading
-  # "Winner: variant_2" above a paragraph about "Candidate C" puts the most
-  # useful half of a comparison in a code the reader has no key for, so the
-  # reasoning is translated with the same mapping the winner is.
-  #
-  # Two things make that work, and the first one carries most of the weight.
-  # The judge is asked to write "Candidate A" rather than a bare "A", because
-  # a bare "A" is also the English article and nothing downstream can tell the
-  # two apart with certainty. What arrives with the noun in front is
-  # translated unconditionally; a bare letter is translated only where the
-  # surrounding words rule the article out, so some bare letters survive into
-  # the text a customer reads. That is the deliberate trade: prose a
-  # substitution would corrupt is worse than a letter left standing.
+  # The judge is shown neutral labels so a candidate's name cannot sway it. The
+  # labels are "Candidate_1", "Candidate_2" and "Candidate_3", so each one
+  # in the judge's explanation can be replaced by the candidate it stands for.
   @unit
-  Scenario: The judge is asked to name candidates rather than write bare letters
-    Given a Comparison evaluator judges a row
-    When the judge is briefed
-    Then it is told to write each slot as "Candidate A" and never as a bare letter
-    And the instruction holds even when the judge prompt has been customized
-    And the winning slot it records is still the bare label
-    # Asking twice, once more on the field the judge fills, raised compliance
-    # slightly and made the judge enumerate every candidate: a third more
-    # words for no reliable drop in bare letters. Reasoning a customer reads
-    # is worth more brief than exhaustive, so it is asked once.
-    And the reasoning it writes stays as brief as it was before the instruction
-
-  @unit
-  Scenario: The verdict reasoning names candidates, not slot letters
-    Given a Comparison evaluator has judged a row with three variants
-    When the judge explains its pick as "Candidate C", or as "candidate c"
-    Then the reasoning I read names that variant in place of the letter
-
-  # The reasoning is customer-facing prose, so a substitution that corrupts a
-  # sentence is worse than a slot letter left standing. Three collisions
-  # matter: the English article, a quoted letter, which is usually a
-  # multiple-choice answer the candidate gave, and a letter that is part of a
-  # longer name, which is what "C++" is to a reader.
-  @unit
-  Scenario: Reasoning prose survives the slot translation
-    Given the judge's explanation opens with "A concise answer is better"
-    When I read the reasoning
-    Then that sentence is untouched
-    And a letter that was never one of this row's slots is untouched
-    And an explanation that mentions no slot at all is untouched
-    And a letter in quotes, or in backticks, is untouched
-    And a letter glued into a longer name such as "C++" is untouched
-
-  @unit
-  Scenario: A bare slot letter is translated only where it cannot be an article
-    Given the judge's explanation says "C is more complete than A"
-    When I read the reasoning
-    Then both letters name their variants
-    And letters written as a list item or in parentheses name their variants too
-    And a letter introduced by a comparison word such as "compared with" names its variant
-    And a capitalized article in title case, such as "compared with A Concise Answer", is untouched
-    # The honest limit of the fallback, and why the judge is asked not to
-    # produce this shape: the verb after a bare "A" comes from an open
-    # vocabulary, so no list of words can decide between a slot and an
-    # article. The letter stays rather than risk rewriting real prose.
-    And a bare "A" in front of an everyday verb, as in "A strikes the best balance", is left standing
+  Scenario: The judge sees neutral labels and the reader sees candidates
+    Given a Comparison evaluator judges a row with three variants
+    When the judge explains its pick as "Candidate_3 is more complete than Candidate_1"
+    Then the judge was told to name candidates by their label, whatever the prompt says
+    And it was never shown a candidate's own name
+    And the reasoning I read names both variants in place of their labels
+    And a label that is none of this row's is left as it is
 
   # An inconclusive row is the most expensive kind there is: both judge passes
   # were made and both were billed before they were found to disagree. The row
@@ -458,7 +466,7 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     When I read the judge's account of that row
     Then it opens by saying the row establishes no winner
     And each pass's pick and reasoning stand as their own block
-    And the caveat about what can be blamed for the disagreement comes last
+    And the caveat that order or chance can change a close verdict comes last
 
   # Asking the judge for a winner is a request, not a guarantee: two of roughly
   # 200 live calls came back with nothing usable in them. Erroring the row
@@ -473,3 +481,12 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     And no candidate is recorded as having won it
     And it still reports the cost of the calls that were made
     And an answer that names a winner but gives no reason still counts as a verdict
+
+  # A provider that refuses the key, the model or the request did not judge
+  # anything, so the row says what failed instead of reporting no verdict.
+  @unit
+  Scenario: A judge call the provider refuses fails the row with its cause
+    Given the judge's provider refuses the call
+    When the row is evaluated
+    Then the row reports an error that says what to do
+    And a check that waits in a queue hands a passing failure back to be tried again

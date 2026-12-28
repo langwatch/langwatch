@@ -30,6 +30,7 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },

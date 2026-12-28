@@ -107,6 +107,7 @@ function buildService({
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => searchCall);
 
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },

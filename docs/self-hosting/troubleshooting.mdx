@@ -309,12 +309,14 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without NLP?
 
-Yes. Without it, workflows, code evaluators and the playground don't run. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes, if you don't use what needs it. Workflows, the playground and topic clustering don't run without it. LLM judges, comparisons, code evaluators, regex rules, and format and context checks answer with an error that says what is missing, and a guardrail that runs one of them blocks. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
   enabled: false
 ```
+
+If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it.
 
 ### How do I disable telemetry?
 

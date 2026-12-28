@@ -119,6 +119,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: {

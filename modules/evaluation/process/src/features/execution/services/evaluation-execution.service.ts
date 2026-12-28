@@ -30,6 +30,7 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
+import { isComparisonEvaluator } from "../../../rules/evaluation-comparison.rules.ts";
 import {
   executionResultOf,
   skippedForEmptyField,
@@ -51,6 +52,7 @@ import type { EvaluationJudgeRouting } from "../../../services/evaluation-judge-
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
+import type { EvaluationComparisonService } from "./evaluation-comparison.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
 import { EvaluationExactCheckService } from "./evaluation-exact-check.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
@@ -110,6 +112,8 @@ export interface EvaluationExecutionDeps {
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
   llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  /** Picks the best of several candidate answers (ADR-291). */
+  comparisons: Pick<EvaluationComparisonService, "run">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
   plans?: EvaluationPlanReader;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
@@ -461,9 +465,7 @@ export class EvaluationExecutionService {
 
     const builtInType = evaluatorType as EvaluatorTypes;
     const evaluator = AVAILABLE_EVALUATORS[builtInType];
-    if (!evaluator) {
-      throw new EvaluatorNotFoundError(evaluatorType);
-    }
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
 
     const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
@@ -475,6 +477,7 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const isQueued = params.monitor?.queued === true;
     const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
       return this.nativeRun.run({ ...check, builtInType });
@@ -482,10 +485,12 @@ export class EvaluationExecutionService {
 
     const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
     const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
+    if (isComparisonEvaluator(builtInType)) {
+      return this.deps.comparisons.run({ ...run, evaluatorType: builtInType, isQueued });
+    }
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (isExactCheckType(builtInType)) {
-      const isQueued = params.monitor?.queued;
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
