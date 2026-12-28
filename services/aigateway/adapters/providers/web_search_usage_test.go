@@ -258,7 +258,7 @@ func groundedGemini(model string, queries ...string) string {
 	return `{"modelVersion":"` + model + `","candidates":[` + strings.Join(candidates, ",") + `]}`
 }
 
-// @scenario "A Gemini answer is counted the way Google bills its model"
+// @scenario "A Gemini answer counts the queries it lists the way Google bills its model"
 func TestGemini_CountsAsGoogleBillsTheModel(t *testing.T) {
 	const four = `"a","b","c","d"`
 	for _, tc := range []struct {
@@ -279,7 +279,7 @@ func TestGemini_CountsAsGoogleBillsTheModel(t *testing.T) {
 	}
 }
 
-// @scenario "A Gemini answer is counted the way Google bills its model"
+// @scenario "A Gemini answer counts the queries it lists the way Google bills its model"
 func TestGemini_StreamedQueriesInPartsCountOnce(t *testing.T) {
 	first := groundedGemini("gemini-3-flash", `"a","b"`)
 	second := groundedGemini("gemini-3-flash", `"b","c","d"`)
@@ -313,11 +313,30 @@ func TestGemini_LargeGroundedFrameAcrossReadsStillCounts(t *testing.T) {
 	text := strings.Repeat("x", 200*1024)
 	frame := []byte(`data: {"modelVersion":"gemini-3-flash","candidates":[{"content":{"parts":[{"text":"` + text +
 		`"}]},"groundingMetadata":{"webSearchQueries":["a","b","c"]}}]}` + "\n\n")
-	it := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	parses := 0
+	it := &bifrostStreamIterator{parseUsage: func(b []byte) (domain.Usage, bool) {
+		parses++
+		return parseGeminiPassthroughUsage(b)
+	}}
 	for len(frame) > 0 {
-		n := min(len(frame), 16*1024)
+		n := min(len(frame), 4096)
 		it.takePassthrough(frame[:n])
 		frame = frame[n:]
+	}
+	assert.Equal(t, 3, it.Usage().WebSearchRequests)
+	assert.Equal(t, 1, parses, "a frame is parsed once, when a read completes it")
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_LastFrameWithoutBlankLineCountsAtTheEnd(t *testing.T) {
+	ch := make(chan *bfschemas.BifrostStreamChunk, 2)
+	for _, body := range []string{"data: " + groundedGemini("gemini-3-flash", `"a"`) + "\n\n", "data: " + groundedGemini("gemini-3-flash", `"b","c"`)} {
+		ch <- &bfschemas.BifrostStreamChunk{BifrostPassthroughResponse: &bfschemas.BifrostPassthroughResponse{Body: []byte(body)}}
+	}
+	close(ch)
+	it := &bifrostStreamIterator{ch: ch, parseUsage: parseGeminiPassthroughUsage}
+	for it.Next(context.Background()) {
+		_ = it.Chunk()
 	}
 	assert.Equal(t, 3, it.Usage().WebSearchRequests)
 }

@@ -2666,9 +2666,12 @@ func (it *bifrostStreamIterator) closed(ctx context.Context) bool {
 		return true
 	}
 	it.done = true
-	it.err = endedEarly(ctx, it.finished)
 	held := it.usageTail
 	it.usageTail = nil
+	if len(held) > 0 {
+		it.readPassthroughFrames(held)
+	}
+	it.err = endedEarly(ctx, it.finished)
 	if it.err != nil || !it.judgeRaw || len(held) == 0 {
 		return false
 	}
@@ -2745,29 +2748,58 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 
 // takePassthrough forwards a passthrough chunk's raw upstream bytes verbatim
 // (the writer does not re-wrap them when rawFraming is set) and reads usage
-// off them. A chunk boundary is a socket read, not an SSE frame, so the
-// unterminated remainder of the previous chunk is prepended before parsing.
+// off them. A chunk boundary is a socket read, not an SSE frame, so a frame is
+// parsed once, when a read completes it; closed parses a last unended one.
 func (it *bifrostStreamIterator) takePassthrough(body []byte) {
+	from := max(len(it.usageTail)-3, 0)
+	it.usageTail = append(it.usageTail, body...)
+	scan := it.usageTail
+	end := passthroughFramesEnd(scan, from)
+	it.current = body
+	it.finished = it.finished || !it.judgeRaw
+	if end < 0 {
+		if len(scan) > maxUsageTailBytes {
+			// Past the cap the cut frame is given up: forwarded, never parsed.
+			it.usageTail = nil
+			if it.judgeRaw {
+				it.current = scan
+				it.finished = it.finished || sseEnds(scan)
+			}
+		} else if it.judgeRaw {
+			it.current = nil
+		}
+		return
+	}
+	whole := scan[:end]
+	it.usageTail = nil
+	if end < len(scan) && len(scan)-end <= maxUsageTailBytes {
+		it.usageTail = append([]byte(nil), scan[end:]...)
+	}
+	if it.judgeRaw {
+		// A judged stream forwards whole events only and holds the rest back.
+		it.current = whole
+		if it.usageTail == nil {
+			it.current = scan
+		}
+	}
+	it.readPassthroughFrames(whole)
+}
+
+// readPassthroughFrames reads usage, searches and the stream's end off whole
+// frames.
+func (it *bifrostStreamIterator) readPassthroughFrames(whole []byte) {
 	parser := it.parseUsage
 	if parser == nil {
 		parser = parseGeminiPassthroughUsage
 	}
-	scan := body
-	if len(it.usageTail) > 0 {
-		scan = append(it.usageTail, scan...)
+	if it.judgeRaw && !it.finished {
+		it.finished = sseEnds(whole)
 	}
-	it.usageTail = passthroughUsageTail(scan)
-	it.current = body
-	if it.judgeRaw {
-		// A judged stream forwards whole events only and holds the rest back.
-		it.current = scan[:len(scan)-len(it.usageTail)]
-	}
-	it.finished = it.finished || !it.judgeRaw || sseEnds(scan)
-	if u, ok := parser(scan); ok {
+	if u, ok := parser(whole); ok {
 		it.mergePassthroughUsage(u)
 	}
 	// Searches are counted over the whole events of the stream, never a part.
-	for frame := range sseDataFrames(scan[:len(scan)-len(it.usageTail)]) {
+	for frame := range sseDataFrames(whole) {
 		it.searches.read(frame, true)
 	}
 	it.usage = it.searches.settle(it.usage)
@@ -2821,24 +2853,18 @@ func keepNonZero(dst *int, v int) {
 // bound: past the cap the tail is dropped, losing at worst that frame's usage.
 const maxUsageTailBytes = 1024 * 1024
 
-// passthroughUsageTail returns the bytes after the last complete SSE
-// frame in scan: everything past the final blank-line terminator
-// ("\n\n", or "\r\n\r\n" on CRLF wires). Frames before that point were
-// already handed to the usage parser, so only the unterminated
-// remainder carries over to the next chunk.
-func passthroughUsageTail(scan []byte) []byte {
-	start := 0
-	if i := bytes.LastIndex(scan, []byte("\n\n")); i >= 0 {
-		start = i + 2
+// passthroughFramesEnd returns where the last complete SSE frame in scan ends:
+// past its blank-line terminator ("\n\n", or "\r\n\r\n" on CRLF wires),
+// looking only at scan[from:], or -1 when no frame ends there.
+func passthroughFramesEnd(scan []byte, from int) int {
+	end := -1
+	if i := bytes.LastIndex(scan[from:], []byte("\n\n")); i >= 0 {
+		end = from + i + 2
 	}
-	if i := bytes.LastIndex(scan, []byte("\r\n\r\n")); i >= 0 && i+4 > start {
-		start = i + 4
+	if i := bytes.LastIndex(scan[from:], []byte("\r\n\r\n")); i >= 0 && from+i+4 > end {
+		end = from + i + 4
 	}
-	tail := scan[start:]
-	if len(tail) == 0 || len(tail) > maxUsageTailBytes {
-		return nil
-	}
-	return append([]byte(nil), tail...)
+	return end
 }
 
 // parseGeminiPassthroughUsage reads Gemini's usageMetadata off a whole

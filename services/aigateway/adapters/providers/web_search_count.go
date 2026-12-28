@@ -66,8 +66,9 @@ func (s *searchTally) take(get func(path string) gjson.Result) {
 	})
 }
 
-// stated is the count the events stated: Gemini bills each unique non-empty
-// query, or one per grounded prompt on the older models.
+// stated is the count the events stated. For Gemini it is the unique non-empty
+// queries the answer lists, or one per grounded prompt on the older models;
+// Google's bill can be higher, as it also bills queries the answer leaves out.
 func (s *searchTally) stated() (int, bool) {
 	switch {
 	case s.counted:

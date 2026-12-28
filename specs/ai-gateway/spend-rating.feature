@@ -77,12 +77,13 @@ Feature: The spend wire rates every billed quantity and marks what it cannot pri
       And a stream whose frames arrive in one read keeps the count
 
     @unit
-    Scenario: A Gemini answer is counted the way Google bills its model
+    Scenario: A Gemini answer counts the queries it lists the way Google bills its model
       Given a grounded Gemini answer that lists four search queries
       When it comes from Gemini 3 or a model name the gateway cannot place
       Then each unique non-empty query counts once over the whole answer, streamed or not
       When it comes from Gemini 2.5 or older
       Then it counts as one grounded prompt, however many queries or candidates
+      And Google's bill can be higher, since it also bills queries the answer leaves out
 
     @unit
     Scenario: A translated streamed Messages answer keeps its web search count
