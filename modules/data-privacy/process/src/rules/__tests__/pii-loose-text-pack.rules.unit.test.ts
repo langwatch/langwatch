@@ -197,6 +197,59 @@ describe("pieceAnswersOf", () => {
     });
   });
 
+  describe("when a repeated name is a joined word", () => {
+    /** @scenario "A joined surname keeps its mask in a packed text" */
+    it.each(["Tarn-Veldt", "O'Veldt"])("keeps %s whole, though another text names it", (name) => {
+      const texts = [`Ilse ${name} called`, `${name} waits`];
+
+      expect(
+        maskedFrom({
+          texts,
+          found: [
+            { value: `Ilse ${name}`, source: "model" },
+            { value: name, at: texts[0]!.length, source: "name_rule" },
+          ],
+        }),
+      ).toEqual(["<PERSON> called", "<PERSON> waits"]);
+    });
+
+    it.each(["Tarn-Veldt", "Veldt-Tarn", "Tarn\u2019Veldt"])(
+      "keeps the mask of one half of %s",
+      (joined) => {
+        const texts = ["Ilse Tarn called", `${joined} waits`];
+        const second = texts[0]!.length;
+
+        expect(
+          maskedFrom({
+            texts,
+            found: [
+              { value: "Ilse Tarn", source: "model" },
+              { value: "Tarn", at: second, source: "name_rule" },
+              { value: "Veldt", at: second, source: "model" },
+            ],
+          })[1],
+        ).toBe(`${joined.replace(/\p{L}+/gu, "<PERSON>")} waits`);
+      },
+    );
+  });
+
+  describe("when a repeated name is written without letter case", () => {
+    /** @scenario "A name written without letter case keeps its mask in a packed text" */
+    it("keeps the mask, which may stand in place of a shorter name found there", () => {
+      const name = "\u738b\u5c0f\u660e";
+
+      expect(
+        maskedFrom({
+          texts: [`${name}\u6765\u4e86`, `${name}\u8d70\u4e86`],
+          found: [
+            { value: name, source: "model" },
+            { value: name, at: 5, source: "name_rule" },
+          ],
+        }),
+      ).toEqual(["<PERSON>\u6765\u4e86", "<PERSON>\u8d70\u4e86"]);
+    });
+  });
+
   describe("when a name stands after an escaped line break", () => {
     it("masks its repeats in the same text", () => {
       const text = String.raw`from:\nGrace asked, then Grace left`;

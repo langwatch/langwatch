@@ -371,8 +371,9 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
       ("Grace period" beside "Grace Hopper"). Its answer names the rule behind each finding
       (`recognition_metadata.source`): a `name_rule` finding is left
       out of a text only when another rule found that name in another text and not in this one.
-      "Last, First" always stays: the rule answers it in place of the first name it found. A
-      finding across two texts masks both.
+      "Last, First", a word joined by a hyphen or apostrophe ("Smith-Jones") and a name without
+      letter case always stay: the rule can answer them in place of a shorter name found there.
+      A finding across two texts masks both.
     - **Kept as other lines are.** A line of 40 characters or more in a packed text is kept for a
       day (decision 16) as cut to its own text, so without names of its neighbours. What the model
       misses beside them has decision 16's trade-off: a kept line is not read again in a new text.
@@ -382,19 +383,19 @@ ModelCallRules>` (the time a batch has, and the slots), so a context without its
     - **Tested** on 1,070 synthetic public texts (337 names, 75 places, 91 other identifiers) with
       the model's published image, each text alone against packed:
 
-      | sent as                      | names found | places | other | clean texts masked (of 517) | CPU, about |
-      | ---------------------------- | ----------- | ------ | ----- | --------------------------- | ---------- |
-      | each alone                   | 337         | 28     | 89    | 110                         | 100%       |
-      | 1,000 characters, `---`      | 337         | 33     | 89    | 63                          | 45%        |
-      | 1,000 characters, blank line | 336         | 31     | 89    | 63                          | 40%        |
-      | 1,000 characters, line break | 335         | 31     | 89    | 61                          | 43%        |
-      | 4,000 characters, blank line | 336         | 26     | 89    | 40                          | 48%        |
-      | 4,000 characters, line break | 336         | 26     | 89    | 40                          | 51%        |
+      | sent as                      | names found | places | other | clean texts masked (of 517) |
+      | ---------------------------- | ----------- | ------ | ----- | --------------------------- |
+      | each alone                   | 337         | 28     | 89    | 110                         |
+      | 1,000 characters, `---`      | 337         | 33     | 89    | 64                          |
+      | 1,000 characters, blank line | 336         | 31     | 89    | 63                          |
+      | 1,000 characters, line break | 335         | 31     | 89    | 61                          |
+      | 4,000 characters, blank line | 336         | 26     | 89    | 40                          |
+      | 4,000 characters, line break | 336         | 26     | 89    | 40                          |
 
       With dashes one text lost a finding (a town the model had taken for a person) and five
-      gained one. Texts change which false alarms they get: 47 fewer clean texts are masked, and 42
-      get a mask they did not have. A rerun of every fourth batch, alone and packed in turn, used
-      324 CPU seconds against 720, and all 22 packed answers rebuilt the model's masked text.
+      gained one. Texts change which false alarms they get: 46 fewer clean texts are masked, and 42
+      get a mask they did not have. In a rerun of every fourth batch, all 22 packed answers
+      rebuilt the model's masked text.
 
     - Rejected: 4,000 characters (loses places and an address), and a line break or blank line
       alone (the model reads neighbours as one sentence and loses a surname).

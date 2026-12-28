@@ -43,6 +43,19 @@ Feature: Short texts with no field rule share one PII model text
     Then both texts are masked
 
   @unit
+  Scenario: A joined surname keeps its mask in a packed text
+    Given a packed text with "Tarn-Veldt" beside another that names "Ilse Tarn-Veldt"
+    When the model's name rule answers "Tarn-Veldt" in place of the "Veldt" it found
+    Then the whole "Tarn-Veldt" is masked in both texts
+    And a repeated "Tarn" inside "Tarn-Veldt" keeps its mask too
+
+  @unit
+  Scenario: A name written without letter case keeps its mask in a packed text
+    Given two packed texts that hold the same Chinese name
+    When the model's name rule repeats the name in the second text
+    Then both texts are masked
+
+  @unit
   Scenario: A finding of the model across two packed texts masks both
     Given two texts packed one after the other
     When a finding that is not a repeated name starts in the first and ends in the second

@@ -12,7 +12,7 @@ import {
   presidioFindingsSchema,
 } from "./pii-analysis.rules.ts";
 import { trimmedRange } from "./pii-line-layout.rules.ts";
-import { searchedNamesOf } from "./pii-name-rule.rules.ts";
+import { isUncasedName, searchedNamesOf } from "./pii-name-rule.rules.ts";
 import {
   type PieceAnswer,
   PII_REDACTION_MODEL_PIECE_CHARACTERS,
@@ -32,6 +32,10 @@ export const PII_LOOSE_PACK_CHARACTERS = 1_000;
 /** What stands between two values, so the model does not read unrelated ones as one sentence. */
 const LISTED_SEPARATOR = "\n";
 const LOOSE_SEPARATOR = "\n---\n";
+
+/** A letter joined by a hyphen or apostrophe to the word that starts, or ends, here. */
+const JOINED_BEFORE = /\p{L}[-'\u2010\u2011\u2019]$/u;
+const JOINED_AFTER = /^[-'\u2010\u2011\u2019]\p{L}/u;
 
 /** One value in a packed text: its piece, what the model reads of it, and where that starts. */
 type PackedPart = Readonly<{ piece: SplitPiece; content: string; offset: number }>;
@@ -214,10 +218,31 @@ function copiedNamesOf(findings: unknown): boolean[] {
 }
 
 /**
- * A finding in one packed value, the names searched for it there, and whether it is a repeat of
- * one found elsewhere. "Moreau, Lucie" is none: the rule puts it in place of the found "Lucie".
+ * A finding in one packed value, the names searched for it there, and whether it may be only a
+ * repeat of one found elsewhere. "Moreau, Lucie" may not: it stands in place of the found "Lucie".
  */
 type FoundInPart = Readonly<{ finding: PresidioFinding; names: string[]; isRepeat: boolean }>;
+
+/**
+ * Whether a copied name can hide no smaller name the model found in its place: one cased word,
+ * neither joined ("Jones" in "Smith-Jones") nor written in a script without letter case.
+ */
+function isPlainWord({
+  view,
+  finding: { start, end },
+  found,
+}: {
+  view: string;
+  finding: PresidioFinding;
+  found: string;
+}): boolean {
+  return (
+    !/\p{P}/u.test(found) &&
+    !JOINED_BEFORE.test(view.slice(Math.max(0, start - 3), start)) &&
+    !JOINED_AFTER.test(view.slice(end, end + 3)) &&
+    !isUncasedName(found)
+  );
+}
 
 /** Per value of a pack, the findings that touch it. */
 function namesByPart({
@@ -238,7 +263,7 @@ function namesByPart({
     return findings
       .map((finding, at) => {
         const found = view.slice(Math.max(finding.start, offset), Math.min(finding.end, end));
-        const isRepeat = copied[at] === true && !found.includes(",");
+        const isRepeat = copied[at] === true && isPlainWord({ view, finding, found });
         return { finding, names: searchedNamesOf(found), isRepeat };
       })
       .filter(({ finding }) => finding.start < end && finding.end > offset);
