@@ -170,6 +170,8 @@ Reusable framework decisions live with their packages:
 | [286](./286-language-detection-asks-a-decision-model.md)                              | Language detection becomes a judge                                                                                         | Accepted                  |
 | [287](./287-exact-checks-run-on-the-code-engine.md)                                   | Exact checks run on the code engine                                                                                        | Proposed                  |
 | [290](./290-langy-fills-in-the-online-evaluation-editor.md)                           | Langy fills in the online evaluation editor, never saves, and tests after a yes to the price                               | Proposed                  |
+| [293](./293-many-organizations-share-one-placement-on-a-managed-server.md)            | Many organizations share one database on a managed ClickHouse server, and new ones can start there                         | Proposed                  |
+| [294](./294-organizations-move-to-a-placement-in-groups.md)                           | Organizations move between the shared server and a placement in groups, while they write                                   | Proposed                  |
 
 Package-local decisions are indexed beside their owners. The framework
 records are the [Eventing ADR index](../../../packages/eventing/adrs/README.md)

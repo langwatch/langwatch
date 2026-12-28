@@ -1,9 +1,13 @@
-import type { ClickHouseQueryClient, QueryRequest } from "@langwatch/clickhouse-client";
+import type {
+  ClickHouseQueryClient,
+  ClickHouseServingServer,
+  QueryRequest,
+} from "@langwatch/clickhouse-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import type { Encryption, RateLimiter } from "@langwatch/process-stores";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { redisDouble } from "@langwatch/test-harness/client-doubles/redis";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { LiveGatewayRepositories } from "../live.gateway.repositories.ts";
 
@@ -28,15 +32,29 @@ function ledgerRow({ organizationId, batches }: { organizationId: string; batche
 function ledgerOver({
   routes,
   rowsOn,
+  servingServerOf = (organizationId) => {
+    const url = routes.get(organizationId);
+    return url === undefined ? { kind: "shared" } : { kind: "private", url };
+  },
 }: {
   routes: ReadonlyMap<string, string>;
   rowsOn: (server: string) => ReturnType<typeof ledgerRow>[];
+  servingServerOf?: (
+    organizationId: string,
+  ) => ClickHouseServingServer | Promise<ClickHouseServingServer>;
 }) {
   const clickhouse = createApiFixture<ClickHouseQueryClient>({
+    moveMark: () => "",
     privateRoutes: () => routes,
     query: vi.fn().mockImplementation(async ({ organizationId }: QueryRequest) => ({
       rows: rowsOn((organizationId && routes.get(organizationId)) || "shared"),
     })),
+    servingServersOf: async ({ organizationIds }) =>
+      new Map(
+        await Promise.all(
+          [...organizationIds].map(async (id) => [id, await servingServerOf(id)] as const),
+        ),
+      ),
   });
   return LiveGatewayRepositories.create({
     prisma: createApiFixture<PrismaClient>(),
@@ -98,6 +116,66 @@ describe("the PII redaction ledger over every ClickHouse server", () => {
       });
 
       expect(await batchesByOrganization(ledger)).toEqual({ batches: {}, unreadServers: 1 });
+    });
+  });
+
+  describe("given an organization of a placement with a copy left on the shared server", () => {
+    const PLACEMENT = "placement_free1";
+    const PLACEMENT_URL = "http://managed.test/free1";
+    const routes = new Map([[PLACEMENT, PLACEMENT_URL]]);
+    const rowsOn = (server: string) => [
+      ledgerRow({ organizationId: "org-moves", batches: server === "shared" ? 449 : 543 }),
+    ];
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** @scenario "An organization that moves during a read over every server counts once" */
+    it.each([
+      { after: { kind: "private", url: PLACEMENT_URL } as const, batches: 543 },
+      { after: { kind: "shared" } as const, batches: 449 },
+    ])("counts it on the $after.kind server that serves it after the reads", async (times) => {
+      const reads: string[] = [];
+      const ledger = ledgerOver({
+        routes,
+        rowsOn: (server) => {
+          reads.push(server);
+          return rowsOn(server);
+        },
+        servingServerOf: () => (reads.length === 2 ? times.after : { kind: "unavailable" }),
+      });
+
+      expect(await batchesByOrganization(ledger)).toEqual({
+        batches: { "org-moves": times.batches },
+        unreadServers: 0,
+      });
+    });
+
+    it("counts one unread server where this process cannot reach the server that serves it", async () => {
+      const ledger = ledgerOver({
+        routes,
+        rowsOn,
+        servingServerOf: () => ({ kind: "unavailable" }),
+      });
+
+      expect(await batchesByOrganization(ledger)).toEqual({ batches: {}, unreadServers: 1 });
+    });
+
+    /** @scenario "A lookup of the serving servers that hangs does not hold a read for ever" */
+    it("ends once the lookup had its time, and says no server's rows were counted", async () => {
+      const passed = new AbortController();
+      vi.spyOn(AbortSignal, "timeout").mockReturnValue(passed.signal);
+      const ledger = ledgerOver({
+        routes,
+        rowsOn,
+        servingServerOf: () => {
+          queueMicrotask(() => passed.abort(new Error("the lookup had its time")));
+          return new Promise<never>(() => undefined);
+        },
+      });
+
+      expect(await batchesByOrganization(ledger)).toEqual({ batches: {}, unreadServers: 2 });
     });
   });
 

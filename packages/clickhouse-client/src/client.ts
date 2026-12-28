@@ -73,7 +73,15 @@ import { byStatementRoute, type StatementRouteKey } from "./routingDriver.ts";
 import type { StatementOperation, StatementReporter } from "./statementReporting.ts";
 import { ID_BOUND_PARAM_PREFIX, StatementScopeError } from "./statementScopeError.ts";
 import { extractQueryType, extractTableName } from "./statementShape.ts";
-import type { ClickHouseTenantPlacement, PrivateRouteVariable, TenantRoute } from "./tenancy.ts";
+import {
+  type ClickHouseServingServer,
+  type ClickHouseTenantPlacement,
+  isServedBy,
+  placementIdsOf,
+  type PrivateRouteVariable,
+  type TenantRoute,
+  UnknownTenantError,
+} from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer, StatementPlace } from "./tracing.ts";
 import { TrackedMutations } from "./trackedMutations.ts";
@@ -114,6 +122,10 @@ export interface ClickHouseQueryClientOptions {
   serverAddresses?: ReadonlyMap<string, string> | undefined;
   /** The organisation a tenant belongs to, from the router's cache; needed once a route exists. */
   organizationOf?: ((tenantId: string) => Promise<string>) | undefined;
+  /** The target an organisation's statements land on: its own route's or shared where absent. */
+  targetOfOrganization?: ((organizationId: string) => Promise<string>) | undefined;
+  /** The server that serves an organisation now; its target's route where absent. */
+  servingServerOf?: ((organizationId: string) => Promise<ClickHouseServingServer>) | undefined;
   /** Where a declared tenant set is answered, refusing as the connection does; shared if absent. */
   routeTenantSet?: TenantSetRouting | undefined;
   /** The router's recorded placement and resolved server per tenant; none without a connection. */
@@ -139,6 +151,11 @@ export interface ClickHouseQueryClientOptions {
   onClusterUnknown?: ((input: { cluster: string; replicas: number }) => void) | undefined;
   /** How long one {@link ClickHouseQueryClient.mutate} waits before it reports one running. */
   mutationWaitMs?: number | undefined;
+  /**
+   * How long the waits of one write may take together: for a move, a slot, another try and a
+   * mutation. For a process that answers callers; absent, each wait has only its own bound.
+   */
+  writeWaitsWithinMs?: number | undefined;
 }
 
 /** Routes a declared tenant set to one server, or refuses it; never falls back to shared. */
@@ -202,6 +219,7 @@ interface StatementSlots {
 interface PlacedInsert {
   readonly request: InsertRequest;
   readonly rows: InsertRequest["rows"];
+  readonly waitsUntil: number | undefined;
   readonly target: string;
 }
 
@@ -268,6 +286,8 @@ export class ClickHouseQueryClient {
   private readonly routeVariables: readonly PrivateRouteVariable[];
   private readonly serverAddresses: ReadonlyMap<string, string>;
   private readonly organizationOf: ((tenantId: string) => Promise<string>) | undefined;
+  private readonly targetOfOrganization: (organizationId: string) => Promise<string>;
+  private readonly servingServerOf: (organizationId: string) => Promise<ClickHouseServingServer>;
   private readonly routeTenantSet: TenantSetRouting | undefined;
   private readonly placement:
     | ((tenantId: string) => Promise<ClickHouseTenantPlacement>)
@@ -282,6 +302,7 @@ export class ClickHouseQueryClient {
   private readonly insertCoalesceMaxRows: number;
   private readonly moves: OrganizationMoves | undefined;
   private readonly mutations: TrackedMutations;
+  private readonly writeWaitsWithinMs: number | undefined;
 
   constructor({
     driver,
@@ -301,6 +322,8 @@ export class ClickHouseQueryClient {
     shadowSampler,
     serverAddresses,
     organizationOf,
+    targetOfOrganization,
+    servingServerOf,
     routeTenantSet,
     placementOf,
     insertCoalesceMaxRows,
@@ -308,6 +331,7 @@ export class ClickHouseQueryClient {
     clusterOf,
     onClusterUnknown,
     mutationWaitMs,
+    writeWaitsWithinMs,
   }: ClickHouseQueryClientOptions) {
     if (driver === undefined && readerDriver === undefined) {
       throw new Error("A ClickHouse client needs a driver for the system or the reader identity.");
@@ -329,9 +353,20 @@ export class ClickHouseQueryClient {
     this.shadow = shadowSampler;
     this.serverAddresses = serverAddresses ?? new Map();
     this.organizationOf = organizationOf;
+    this.targetOfOrganization =
+      targetOfOrganization ??
+      (async (organizationId) =>
+        this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET);
+    this.servingServerOf =
+      servingServerOf ??
+      (async (organizationId) => {
+        const url = this.routes.get(await this.organizationTarget(organizationId));
+        return url === undefined ? { kind: "shared" } : { kind: "private", url };
+      });
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
     this.moves = moves;
+    this.writeWaitsWithinMs = writeWaitsWithinMs;
     this.mutations = TrackedMutations.create({
       server: {
         query: (request) => this.query(request),
@@ -351,7 +386,8 @@ export class ClickHouseQueryClient {
     return new InsertCoalescer<PlacedInsert>(
       {
         admitsNow: () => limiter.admitsNow("insert"),
-        admit: (task, callers) => limiter.run({ operation: "insert", task, callers }),
+        admit: (task, callers, waitsUntil) =>
+          limiter.run({ operation: "insert", task, callers, waitsUntil }),
         send: (inserts) => this.sendInsert(coalescedInsert(inserts)),
       },
       this.insertCoalesceMaxRows,
@@ -411,20 +447,13 @@ export class ClickHouseQueryClient {
       // Only the bound is chosen here, from the system's routes: the identity that sends the
       // statement refuses a route it lacks by its own table, so another's gap refuses nothing.
       tenantSet: ({ tenantIds, organizationId }) => {
-        if (organizationId !== undefined) {
-          return Promise.resolve(
-            this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
-          );
-        }
+        if (organizationId !== undefined) return this.organizationTarget(organizationId);
         const [first] = tenantIds;
         return first === undefined
           ? Promise.resolve(SHARED_CLICKHOUSE_TARGET)
           : this.targetOf({ tenantId: first });
       },
-      organization: (organizationId) =>
-        Promise.resolve(
-          this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET,
-        ),
+      organization: (organizationId) => this.organizationTarget(organizationId),
       shared: () => Promise.resolve(SHARED_CLICKHOUSE_TARGET),
       tenant: (tenantId) => this.targetOf({ tenantId }),
     });
@@ -452,8 +481,13 @@ export class ClickHouseQueryClient {
     if (this.organizationOf === undefined) {
       throw new Error("A client with private routes cannot name a tenant's target without them.");
     }
-    const organizationId = await this.organizationOf(tenantId);
-    return this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET;
+    return this.targetOfOrganization(await this.organizationOf(tenantId));
+  }
+
+  /** With no private route there is nothing to look up. */
+  private async organizationTarget(organizationId: string): Promise<string> {
+    if (this.routes.size === 0) return SHARED_CLICKHOUSE_TARGET;
+    return this.targetOfOrganization(organizationId);
   }
 
   /** The router's whole decision for a tenant, for a gate that refuses where its parts disagree. */
@@ -553,11 +587,80 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * The organizations this client routes to a private endpoint, parsed once at boot. A
+   * The organizations and placements this client routes to a private endpoint. A
    * deployment fact a peer reads (cohort exclusion) without declaring the env family again.
    */
   privateRoutes(): ReadonlyMap<string, string> {
     return this.routes;
+  }
+
+  /** What a read over several servers compares before and after it (`OrganizationMoves.mark`). */
+  moveMark(): string | null {
+    return this.moves === undefined ? "" : this.moves.mark();
+  }
+
+  /** The placements this client can reach: databases that many organizations share (ADR-293). */
+  placements(): readonly string[] {
+    return placementIdsOf({ routes: this.routes });
+  }
+
+  /**
+   * The server that serves each of these organizations now: the one answer to "whose data is on
+   * this server" for a read that spans organizations. Rows left elsewhere by moving do not count.
+   */
+  async servingServersOf({
+    organizationIds,
+  }: {
+    organizationIds: Iterable<string>;
+  }): Promise<Map<string, ClickHouseServingServer>> {
+    const serving = [...new Set(organizationIds)].map(
+      async (id) => [id, await this.servingServerOf(id)] as const,
+    );
+    return new Map(await Promise.all(serving));
+  }
+
+  /** The same for tenants; one that names no project or organization any more is left out. */
+  async servingServersOfTenants({
+    tenantIds,
+  }: {
+    tenantIds: Iterable<string>;
+  }): Promise<Map<string, ClickHouseServingServer>> {
+    const { organizationOf } = this;
+    if (organizationOf === undefined) {
+      throw new Error("A client without a tenant directory cannot name the server of a tenant.");
+    }
+    const found = await Promise.all(
+      [...new Set(tenantIds)].map(async (tenantId) => {
+        try {
+          return [{ tenantId, organizationId: await organizationOf(tenantId) }];
+        } catch (error) {
+          if (error instanceof UnknownTenantError) return [];
+          throw error;
+        }
+      }),
+    );
+    const owners = found.flat();
+    const servers = await this.servingServersOf({
+      organizationIds: owners.map(({ organizationId }) => organizationId),
+    });
+    return new Map(
+      owners.flatMap(({ tenantId, organizationId }) => {
+        const server = servers.get(organizationId);
+        return server === undefined ? [] : [[tenantId, server] as const];
+      }),
+    );
+  }
+
+  /** Which of these organizations the server at `url`, or the shared one, does not serve now. */
+  async organizationsElsewhere({
+    organizationIds,
+    url,
+  }: {
+    organizationIds: readonly string[];
+    url: string | undefined;
+  }): Promise<string[]> {
+    const servers = await this.servingServersOf({ organizationIds });
+    return organizationIds.filter((id) => !isServedBy({ server: servers.get(id), url }));
   }
 
   /** Each private route variable by name and label, and whether it parsed; never its value. */
@@ -605,6 +708,7 @@ export class ClickHouseQueryClient {
     request: SentRequest;
     origin: StatementOrigin;
   }): Promise<QueryResult<Row>> {
+    await this.assertServerKnown(request);
     const bound = hasIdBound(request)
       ? idBoundOf({
           sql: request.sql,
@@ -645,7 +749,21 @@ export class ClickHouseQueryClient {
       yield (await this.query<Row>(request)).rows;
       return;
     }
+    await this.assertServerKnown(request);
     yield* sending.driver.stream<Row>(sending.request);
+  }
+
+  /** Refuses a read while this process cannot know which server serves its organization. */
+  private async assertServerKnown(request: SentRequest): Promise<void> {
+    const { moves, organizationOf } = this;
+    if (moves === undefined || organizationOf === undefined) return;
+    try {
+      await moves.assertReadable({ request, organizationOf });
+    } catch (error) {
+      const refuses = error instanceof OrganizationMoveUnknownError;
+      if (!refuses || this.unavailable === undefined) throw error;
+      throw this.unavailable.create({ cause: error });
+    }
   }
 
   /** The request a built statement leaves as, refused first when its proof has expired. */
@@ -779,6 +897,7 @@ export class ClickHouseQueryClient {
         operation: "query",
         task: withReport,
         signal: request.signal,
+        waitsUntil: request.waitsUntil,
       });
     };
 
@@ -834,22 +953,27 @@ export class ClickHouseQueryClient {
    * and `ClickHouseMutationRunningError` says when to ask again while one still runs.
    */
   mutate(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
-    return this.mutations.run(input);
+    return this.mutations.run({ ...input, waitsUntil: this.waitsUntil() });
   }
 
   /** {@link mutate}, sent once per request: a row it stores again afterwards stays. */
   mutateOnce(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
-    return this.mutations.runOnce(input);
+    return this.mutations.runOnce({ ...input, waitsUntil: this.waitsUntil() });
   }
 
   /** Sends the mutations of rows the caller has just stored, and does not wait for them. */
   sendMutations(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
-    return this.mutations.sendAll(input);
+    return this.mutations.sendAll({ ...input, waitsUntil: this.waitsUntil() });
   }
 
   /** Sends nothing, and throws as {@link mutate} while what {@link mutateOnce} sent still runs. */
   settleMutations(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
-    return this.mutations.settle(input);
+    return this.mutations.settle({ ...input, waitsUntil: this.waitsUntil() });
+  }
+
+  /** When the waits of a write that begins now end; undefined where each has its own bound. */
+  private waitsUntil(): number | undefined {
+    return this.writeWaitsWithinMs === undefined ? undefined : now() + this.writeWaitsWithinMs;
   }
 
   /** {@link command} with no retry in place, for a statement that must not run twice. */
@@ -877,6 +1001,7 @@ export class ClickHouseQueryClient {
         operation: "command",
         task: withRetries,
         signal: request.signal,
+        waitsUntil: request.waitsUntil,
       });
     };
     if (this.tracer === undefined) return withSlot();
@@ -930,8 +1055,8 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * Runs a write where its organization's writes go now. One that is held waits here, before it
-   * takes a slot, and in a caller's request ends as the overload refusal, which says to try again.
+   * Runs a write under the one limit of its waits. One that no server took, held by a move or
+   * refused by a full server, ends in a caller's request as the overload refusal: try again.
    */
   private async whereWritten<Request extends InsertRequest | QueryRequest>({
     request,
@@ -940,15 +1065,33 @@ export class ClickHouseQueryClient {
     request: Request;
     run: (request: Request) => Promise<void>;
   }): Promise<void> {
-    const { moves, organizationOf } = this;
-    if (moves === undefined || organizationOf === undefined) return run(request);
+    const waitsUntil = request.waitsUntil ?? this.waitsUntil();
+    const limited = waitsUntil === undefined ? request : { ...request, waitsUntil };
     try {
-      await moves.write({ request, organizationOf, run });
+      await this.whereServed({ request: limited, run });
     } catch (error) {
-      const refusesCaller = error instanceof ClickHouseWritesHeldError && moves.waitsForCallers();
-      if (!refusesCaller || this.overloaded === undefined) throw error;
+      if (this.overloaded === undefined || !this.refusesCaller(error)) throw error;
       throw this.overloaded.create({ cause: error });
     }
+  }
+
+  /** Whether a failed write was not stored and its caller, who waits for it, may send it again. */
+  private refusesCaller(error: unknown): boolean {
+    if (error instanceof ClickHouseWritesHeldError) return this.moves?.waitsForCallers() === true;
+    return this.writeWaitsWithinMs !== undefined && isServerOverload(error);
+  }
+
+  /** Runs a write where its organization's writes go now; one held waits before it takes a slot. */
+  private async whereServed<Request extends InsertRequest | QueryRequest>({
+    request,
+    run,
+  }: {
+    request: Request;
+    run: (request: Request) => Promise<void>;
+  }): Promise<void> {
+    const { moves, organizationOf, targetOfOrganization: targetOf } = this;
+    if (moves === undefined || organizationOf === undefined) return run(request);
+    await moves.write({ request, organizationOf, targetOf, run });
   }
 
   private async insertNow(request: InsertRequest): Promise<void> {
@@ -984,7 +1127,8 @@ export class ClickHouseQueryClient {
       operation: "insert",
       params: { table: request.table },
     });
-    const insert = { request, rows: request.rows, target: place.target };
+    const { rows, waitsUntil } = request;
+    const insert = { request, rows, waitsUntil, target: place.target };
     const coalesced = slots?.coalescer.submit(insert, coalesceKeyOf(request));
     if (coalesced !== undefined && coalesced !== null) return coalesced;
     return this.insertAlone(insert, slots?.limiter);
@@ -1000,6 +1144,7 @@ export class ClickHouseQueryClient {
       operation: "insert",
       task: () => this.sendInsert(insert),
       signal: insert.request.signal,
+      waitsUntil: insert.waitsUntil,
     });
   }
 
@@ -1025,6 +1170,7 @@ export class ClickHouseQueryClient {
             sql: `INSERT INTO ${request.table}`,
             table: request.table,
             kind: "write",
+            waitsUntil: request.waitsUntil,
           },
         });
       } catch (error) {

@@ -7,13 +7,17 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import type { MoveStep } from "../organization-move.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 describe.skipIf(!HAS_CLICKHOUSE)("given inserts that are answered early", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     await harness.add({ into: harness.shared, trace: "t1" });
   }, 180_000);
 

@@ -14,7 +14,11 @@ import { OrganizationMoveContents } from "../organization-move.contents.ts";
 import { laterInsertsOf, partsSeenBy } from "../organization-move.touched.ts";
 import type { MoveStep } from "../organization-move.ts";
 import { MOST_KEYS } from "../organization-move.updated.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 type Client = MoveHarness["own"];
 
@@ -26,7 +30,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given spans of an organization on two servers"
   const now = nowInstant();
 
   beforeAll(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
   }, 180_000);
   afterAll(() => harness.close(), 60_000);
   afterEach(async () => {
@@ -278,7 +282,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move while the organization changes ol
   const HOURS = 24 * 21;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     for (const trace of ["t1", "t2", "t3"]) {
       await harness.add({ into: harness.shared, trace, hoursAgo: HOURS });
     }

@@ -26,6 +26,7 @@ export class OrganizationMoveWatch {
   private timer: ReturnType<typeof setTimeout> | undefined;
   private isStopped = false;
   private isFailing = false;
+  private isHoldingUnread = false;
   private readonly reported = new Map<string, string>();
   private readonly first: Promise<void>;
 
@@ -66,6 +67,7 @@ export class OrganizationMoveWatch {
     try {
       const states = await records.read({ organizationIds: moves.organizationIds() });
       moves.follow({ states });
+      this.sayReadAgain();
       isMoving = states.some(
         (state) => state.phase !== "open" || (state.writeDatabase ?? state.writeRole) !== null,
       );
@@ -77,6 +79,7 @@ export class OrganizationMoveWatch {
         logger.warn({ error }, "The record of moving organizations was not read; keeping the last");
       }
       this.isFailing = true;
+      this.sayWhyWritesWait(error);
     }
     if (this.isStopped) return;
     this.timer = setTimeout(
@@ -84,6 +87,24 @@ export class OrganizationMoveWatch {
       isMoving ? READ_EVERY_WHILE_MOVING_MS : READ_EVERY_MS,
     );
     this.timer.unref();
+  }
+
+  /** Once per outage, when this process begins to hold writes because Postgres does not answer. */
+  private sayWhyWritesWait(error: unknown): void {
+    const records = this.options.moves.unreadRecords();
+    if (this.isHoldingUnread || records.length === 0) return;
+    this.isHoldingUnread = true;
+    logger.error(
+      { error, records },
+      "ClickHouse writes wait: Postgres did not say in time which organizations move between " +
+        "servers. They go on by themselves once Postgres answers",
+    );
+  }
+
+  private sayReadAgain(): void {
+    if (!this.isHoldingUnread) return;
+    this.isHoldingUnread = false;
+    logger.info("The record of moving organizations was read again: ClickHouse writes go on");
   }
 
   /** Writes a report only when it says something new; a move that never began is not reported. */

@@ -31,6 +31,14 @@
       "types": "./dist/organization-move-ledger.d.ts",
       "default": "./src/organization-move-ledger.ts"
     },
+    "./placement-move-ledger": {
+      "types": "./dist/placement-move-ledger.d.ts",
+      "default": "./src/placement-move-ledger.ts"
+    },
+    "./placement-group": {
+      "types": "./dist/placement-group.d.ts",
+      "default": "./src/placement-group.ts"
+    },
     "./clickhouse-password-file": {
       "types": "./dist/clickhouse-password-file.d.ts",
       "default": "./src/clickhouse-password-file.ts"

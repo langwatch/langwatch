@@ -19,6 +19,7 @@ const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}
 const TEMPLATE = `test_template_${RUN}`;
 const FIRST = `test_template_${RUN}_first`;
 const SECOND = `test_template_${RUN}_second`;
+const FEW = `test_template_${RUN}_few`;
 const VERSIONS = `test_template_${RUN}_v_`;
 const THIRD = `test_template_${RUN}_third`;
 
@@ -63,7 +64,15 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  for (const database of [TEMPLATE, FIRST, SECOND, THIRD, `${VERSIONS}old`, `${VERSIONS}new`]) {
+  for (const database of [
+    TEMPLATE,
+    FIRST,
+    SECOND,
+    THIRD,
+    FEW,
+    `${VERSIONS}old`,
+    `${VERSIONS}new`,
+  ]) {
     await admin.command({ query: `DROP DATABASE IF EXISTS ${database} SYNC` });
   }
   await admin.close();
@@ -116,6 +125,36 @@ describe("cloneClickHouseTemplate", () => {
     });
   });
 
+  describe("given a file that needs only some of the template's tables", () => {
+    const cloneFew = (tables: string[]) =>
+      cloneClickHouseTemplate({
+        client: admin,
+        template: TEMPLATE,
+        target: FEW,
+        tables,
+        build: buildSchema,
+        lock: ClickHouseSchemaLock.create({ lockPath }),
+      });
+
+    /** @scenario "A file can ask for only some of the template's tables" */
+    it("copies those with their rows, and no view that names one it left out", async () => {
+      await cloneFew(["events", "versions"]);
+
+      expect(await objectNames(FEW)).toEqual(["events", "recent", "versions"]);
+      expect(await rows(`SELECT toUInt32(version) AS version FROM ${FEW}.versions`)).toEqual([
+        { version: 1 },
+        { version: 2 },
+      ]);
+    });
+
+    /** @scenario "A file can ask for only some of the template's tables" */
+    it("refuses a table the template does not have, by its name", async () => {
+      await expect(cloneFew(["events", "renamed"])).rejects.toThrow(
+        "The template has no table renamed",
+      );
+    });
+  });
+
   describe("given an older version of a template on the server", () => {
     /** @scenario "Building a template drops its older versions" */
     it("drops the older version and leaves other databases alone", async () => {
@@ -141,7 +180,7 @@ describe("cloneClickHouseTemplate", () => {
         `SELECT name FROM system.databases WHERE startsWith(name, 'test_template_${RUN}') ORDER BY name`,
       );
       expect(left.map(({ name }) => name)).toEqual(
-        [FIRST, SECOND, THIRD, TEMPLATE, `${VERSIONS}new`].toSorted(),
+        [FIRST, SECOND, THIRD, FEW, TEMPLATE, `${VERSIONS}new`].toSorted(),
       );
     });
   });

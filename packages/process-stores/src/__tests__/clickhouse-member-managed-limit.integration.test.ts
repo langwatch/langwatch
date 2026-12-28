@@ -2,15 +2,17 @@
  * @vitest-environment node
  * A local HTTP server stands in for a managed ClickHouse: it states how many statements it runs
  * at once and refuses the next one. The test states the addresses its name resolves to.
- * Spec: specs/private-dataplane/clickhouse-managed-server.feature
+ * Specs: specs/private-dataplane/clickhouse-managed-server.feature, clickhouse-placement.feature
  */
 import { createServer, type Server } from "node:http";
 
+import type { OrganizationMoveState } from "@langwatch/clickhouse-client";
 import type * as Observability from "@langwatch/observability";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { buildClickHouse } from "../clickhouse-member.ts";
 import type { ClickHouseConfig } from "../config.ts";
+import { cachedTenantDirectory } from "../tenant-directory.ts";
 
 const log = vi.hoisted(() => ({
   warn: vi.fn((_fields: Record<string, unknown>, _message: string) => undefined),
@@ -33,7 +35,9 @@ vi.mock("@langwatch/observability", async (importOriginal) => {
 
 const ORGANIZATION = "org_1";
 const OTHER_ORGANIZATION = "org_2";
+const PLACEMENT = "placement_free1";
 const HOLD_MS = 40;
+type Client = ReturnType<typeof buildClickHouse>["value"];
 const SHARED_URL = "http://shared.invalid:8123/langwatch";
 
 describe("given an organisation's own server that runs 20 statements at once", () => {
@@ -43,6 +47,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
   let peak: number;
   let refused: number;
   let limitReads: number;
+  let userLimit: number;
   let answersLimit: boolean;
   /** The database whose login may not read the limit. */
   let refusedDatabase: string | undefined;
@@ -54,6 +59,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
     peak = 0;
     refused = 0;
     limitReads = 0;
+    userLimit = 20;
     answersLimit = true;
     refusedDatabase = undefined;
     serverLimits = {};
@@ -72,7 +78,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
           response.statusCode = isAnswered ? 200 : 500;
           response.end(
             isAnswered
-              ? '{"name":"max_concurrent_queries_for_all_users","max":"20"}\n'
+              ? `{"name":"max_concurrent_queries_for_all_users","max":"${userLimit}"}\n`
               : "Code: 497. (ACCESS_DENIED)",
           );
           return;
@@ -301,6 +307,121 @@ describe("given an organisation's own server that runs 20 statements at once", (
 
       expect(peak).toBe(10);
     });
+  });
+
+  describe("when it holds a placement and answers for three nodes to 25 processes", () => {
+    let recorded: OrganizationMoveState;
+    /** The labels Postgres has of organizations that are on the placement. */
+    let labels: Map<string, string>;
+    let reported: number[];
+
+    /** Projects 1 and 2 are of organizations 1 and 2; organization 3 has a route of its own. */
+    const openMember = () => {
+      const member = buildClickHouse({
+        config: {
+          url: `${url}/shared`,
+          privateRoutes: [
+            { organizationId: PLACEMENT, label: "free1", url: `${url}/free1`, isManaged: true },
+            { organizationId: "org_3", url: `${url}/own`, isManaged: true },
+          ],
+          poolSizing: { replicas: 25 },
+        },
+        directory: cachedTenantDirectory({
+          organizationForTenant: (tenantId) =>
+            Promise.resolve(tenantId.replace("project-", "org_")),
+          recordedPrivateDataplaneOf: (organizationId) =>
+            Promise.resolve({
+              clickhouseLabel: labels.get(organizationId) ?? null,
+              s3Label: null,
+            }),
+        }),
+        role: "api",
+        moveRecords: {
+          read: () => Promise.resolve([recorded]),
+          report: ({ report }) => Promise.resolve(void reported.push(report.number)),
+        },
+      });
+      members.push(member);
+      return member;
+    };
+
+    const read = ({ client, project }: { client: Client; project: string }) =>
+      client.query({
+        tenantId: project,
+        sql: "SELECT 1",
+        // A bound probe that reads no tenant table.
+        SKIP_TENANT_CHECK: true,
+      });
+    const insert = ({ client, project }: { client: Client; project: string }) =>
+      client.insert({ tenantId: project, table: "event_log", rows: [{ TenantId: project }] });
+    const send = (count: number, statement: () => Promise<unknown>) =>
+      Promise.all(Array.from({ length: count }, statement));
+
+    /** Records the next phase of the move, and waits until the process follows it. */
+    const follow = async (changes: Partial<OrganizationMoveState>) => {
+      recorded = { ...recorded, number: recorded.number + 1, ...changes };
+      await vi.waitFor(() => expect(reported).toContain(recorded.number), { timeout: 5_000 });
+    };
+
+    beforeEach(() => {
+      userLimit = 100;
+      dns.addresses = ["10.0.0.1", "10.0.0.2", "10.0.0.3"];
+      labels = new Map([["org_2", PLACEMENT]]);
+      reported = [];
+      recorded = {
+        organizationId: PLACEMENT,
+        members: ["org_1"],
+        number: 1,
+        phase: "open",
+        writeDatabase: null,
+        writeRole: null,
+        returnRole: null,
+        recordedLabel: null,
+      };
+    });
+
+    /** @scenario "Organizations on a placement share the bound of its server" */
+    it("sends eight at once, for its organizations and one with a route of its own", async () => {
+      const { value: client } = openMember();
+      await Promise.all(["project-2", "project-3"].map((project) => read({ client, project })));
+      await vi.waitFor(() => expect(limitReads).toBe(1));
+      peak = 0;
+
+      await Promise.all(
+        ["project-2", "project-3"].flatMap((project) => [
+          send(12, () => read({ client, project })),
+          send(12, () => insert({ client, project })),
+        ]),
+      );
+
+      expect(peak).toBe(8);
+      expect(limitReads).toBe(1);
+    });
+
+    /** @scenario "An organization that arrives on a placement takes the bound of its server" */
+    it("counts one that arrives while the process runs under the same eight", async () => {
+      const member = openMember();
+      const { value: client } = member;
+      await member.answer?.();
+      await read({ client, project: "project-1" });
+      expect(limitReads).toBe(0);
+
+      await follow({ phase: "held" });
+      labels.set("org_1", PLACEMENT);
+      await follow({ phase: "open" });
+      await Promise.all(["project-1", "project-2"].map((project) => read({ client, project })));
+      await vi.waitFor(() => expect(limitReads).toBe(1));
+      peak = 0;
+      await Promise.all(
+        ["project-1", "project-2"].flatMap((project) => [
+          send(12, () => read({ client, project })),
+          send(12, () => insert({ client, project })),
+        ]),
+      );
+
+      expect(peak).toBe(8);
+      expect(limitReads).toBe(1);
+    }, 20_000);
   });
 
   describe("when it is self-run", () => {

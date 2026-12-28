@@ -138,6 +138,7 @@ function servedRows({ request, rows }: { request: QueryRequest; rows: OpenAdmiss
 function routedClickHouse(answer: (request: QueryRequest) => Promise<OpenAdmission[]>) {
   const reads: QueryRequest[] = [];
   const clickhouse = createApiFixture<ClickHouseQueryClient>({
+    moveMark: () => "",
     privateRoutes: () =>
       new Map([
         ["org-a", PRIVATE_SERVER],

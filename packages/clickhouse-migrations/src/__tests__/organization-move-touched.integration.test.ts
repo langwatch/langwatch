@@ -11,7 +11,11 @@ import { type Compared, chooseRows } from "../organization-move.choice.ts";
 import { OrganizationMoveContents } from "../organization-move.contents.ts";
 import { type PartitionsByTable, partsSeenBy, together } from "../organization-move.touched.ts";
 import type { MoveStep } from "../organization-move.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const TABLE = "trace_summaries";
 /** Three weeks ago, in hours. */
@@ -22,7 +26,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given two servers that were compared", () => {
   let harness: MoveHarness;
 
   beforeAll(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: [...A_TABLE_OF_EACH_KIND, "gateway_spend"] });
   }, 180_000);
   afterAll(() => harness.close(), 60_000);
 
@@ -290,7 +294,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that is about to hold the writes"
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     for (const trace of ["t1", "t2"]) {
       await harness.add({ into: harness.shared, trace, hoursAgo: OLD });
     }

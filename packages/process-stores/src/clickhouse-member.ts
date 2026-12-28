@@ -23,6 +23,8 @@ import {
   MANAGED_SERVER_QUERY_SETTINGS,
   MANAGED_SERVER_STARTING_STATEMENTS,
   OrganizationMoves,
+  isPlacementId,
+  placementIdsOf,
   QueryTracer,
   RetryPolicy,
   routingDriver,
@@ -38,7 +40,9 @@ import {
   type VendorLogSink,
   type WindowedReadMetrics,
   type ClickHouseClientCreationInput,
+  type ClickHouseConnection,
   type ClickHouseLaneStats,
+  type ClickHouseQueryClientOptions,
   type ClickHouseStatementOperation,
   type IdentityOperation,
   type MovingOrganizations,
@@ -619,9 +623,18 @@ interface MovingMember {
 }
 
 /**
- * Follows the staged routes of a process that holds the system identity alone. One that also
- * holds a reader or a writer has no staged credential for it, so it follows none and reports
- * nothing: the driver of a move then stops and names it.
+ * Whether an organization can move while a process with this configuration runs: from the server
+ * of a staged route, or to a placement and back. Any other process reads no record of moves.
+ */
+export function canFollowMoves({ stagedRoutes = [], privateRoutes = [] }: ClickHouseConfig) {
+  if (stagedRoutes.length > 0) return true;
+  return privateRoutes.some(({ organizationId }) => isPlacementId(organizationId));
+}
+
+/**
+ * Follows the staged routes, and the placements' records, of a process that holds the system
+ * identity alone. One that also holds a reader or a writer has no staged credential for it, so it
+ * follows none and reports nothing: the driver of a move then stops and names it.
  */
 function movingMemberOf({
   config,
@@ -642,11 +655,11 @@ function movingMemberOf({
     label: label ?? "",
     url,
   }));
-  if (moveRecords === undefined || staged.length === 0 || !isAlone || !config.url?.trim()) {
-    return undefined;
-  }
+  if (moveRecords === undefined || !isAlone || !config.url?.trim()) return undefined;
   const moves = OrganizationMoves.create({
     staged,
+    placements: placementIdsOf({ routes }),
+    forgetRecorded: () => directory.forgetRecorded?.(),
     routes,
     whileHeld: role === "worker" ? "refuse" : "wait",
   });
@@ -673,6 +686,37 @@ function movingMemberOf({
     },
   };
 }
+
+/** Where an organization is, for a caller that asks: never the server a move may have left. */
+function serversKnownBy({
+  moves,
+  connection,
+}: {
+  moves: OrganizationMoves | undefined;
+  connection: Pick<
+    ClickHouseConnection<ClickHouseClient>,
+    "organizationOf" | "placementOf" | "servingServerOf"
+  >;
+}): Required<Pick<ClickHouseQueryClientOptions, "placementOf" | "servingServerOf">> {
+  return {
+    servingServerOf: async (organizationId) => {
+      if (moves?.isUnread({ organizationId }) === true) return { kind: "unavailable" };
+      return connection.servingServerOf(organizationId);
+    },
+    placementOf: async (tenantId) => {
+      const organizationOf = (id: string) => connection.organizationOf(id);
+      await moves?.assertReadable({ request: { tenantId }, organizationOf });
+      return connection.placementOf(tenantId);
+    },
+  };
+}
+
+/**
+ * Our API's shortest client waits 20 s. An insert already sent runs on; sent again it counts
+ * twice in `gateway_budget_scope_totals`, adds a row (new id) to `instant_eval_runs` and
+ * `eval_results`, an equal one to `lwql_api_key_tenant_map`, and none to an API's other tables.
+ */
+const API_WRITE_WAITS_MS = 18_000;
 
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
@@ -804,11 +848,13 @@ export function buildClickHouse(options: {
         }),
     privateRoutes: servedRoutes,
     moves: moving?.moves,
+    writeWaitsWithinMs: options.role === "api" ? API_WRITE_WAITS_MS : undefined,
     privateRouteVariables: routeVariablesOf({ routes, malformedRoutes }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
+    targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
+    ...serversKnownBy({ moves: moving?.moves, connection }),
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
-    placementOf: (tenantId) => connection.placementOf(tenantId),
     clusterOf: (target) => clusterNameOf({ config, instance: target }),
     onClusterUnknown: warnClusterUnknown,
   });

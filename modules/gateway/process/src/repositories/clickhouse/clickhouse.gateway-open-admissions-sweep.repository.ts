@@ -1,6 +1,10 @@
+import { readBetweenMoves } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
-import type { ServedOrganizations } from "../../rules/gateway-served-organizations.rules.ts";
+import {
+  servedAmong,
+  type ServedOrganizations,
+} from "../../rules/gateway-served-organizations.rules.ts";
 import { MAX_OPEN_ADMISSIONS_PER_SWEEP } from "../../rules/gateway-spend-settlement.rules.ts";
 import {
   GatewayOpenAdmissionsRepository,
@@ -15,8 +19,16 @@ const logger = createLogger("langwatch:gateway-spend:settlement");
 /** One entry per configured ClickHouse instance: the shared one and every private org. */
 export interface GatewayClickHouseInstance {
   target: string;
+  /** A private server's; the shared one has none. */
+  url?: string | undefined;
   client: GatewayClickHouseClient;
+  /** What the routes alone say of the organizations this server serves. */
   served: ServedOrganizations;
+  /**
+   * Which of these organizations another server serves. Present only where the process reaches a
+   * placement: the route of one names none of the organizations on it.
+   */
+  elsewhere?: ((organizationIds: readonly string[]) => Promise<readonly string[]>) | undefined;
 }
 
 export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseInstance[]>;
@@ -29,26 +41,54 @@ export type GatewayClickHouseInstanceResolver = () => Promise<GatewayClickHouseI
 export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenAdmissionsRepository {
   static create(
     resolveInstances: GatewayClickHouseInstanceResolver,
+    /** The same before and after a read that no switch fell into; see `readBetweenMoves`. */
+    moveMark: () => string | null = () => "",
   ): ClickHouseGatewayOpenAdmissionsSweepRepository {
-    return new ClickHouseGatewayOpenAdmissionsSweepRepository(resolveInstances);
+    return new ClickHouseGatewayOpenAdmissionsSweepRepository(resolveInstances, moveMark);
   }
 
-  private constructor(private readonly resolveInstances: GatewayClickHouseInstanceResolver) {
+  private constructor(
+    private readonly resolveInstances: GatewayClickHouseInstanceResolver,
+    private readonly moveMark: () => string | null,
+  ) {
     super();
   }
 
   async findOpenAdmissions(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
+    const read = await readBetweenMoves({
+      client: { moveMark: this.moveMark },
+      read: () => this.readEveryServer(params),
+    });
+    if (read !== undefined) return read.answer;
+    logger.warn(
+      "organizations moved between ClickHouse servers for as long as the settlement sweep waited; open admissions wait for the next sweep",
+    );
+    return [];
+  }
+
+  private async readEveryServer(params: OpenAdmissionQuery): Promise<OpenAdmission[]> {
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(({ client, served }) =>
-        ClickHouseGatewayOpenAdmissionsRepository.create(client, served).findOpenAdmissions(params),
-      ),
+      instances.map(async (instance) => {
+        const all = ClickHouseGatewayOpenAdmissionsRepository.create(instance.client);
+        const served = await servedAmong({
+          ...instance,
+          organizationIds: () => all.findAdmittingOrganizations(params),
+        });
+        return ClickHouseGatewayOpenAdmissionsRepository.create(
+          instance.client,
+          served,
+        ).findOpenAdmissions(params);
+      }),
     );
 
-    const open: OpenAdmission[] = [];
+    // By request: an organization that moves during the sweep can be read on both servers.
+    const found = new Map<string, OpenAdmission>();
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        open.push(...result.value);
+        for (const admission of result.value) {
+          found.set(`${admission.tenantId} ${admission.gatewayRequestId}`, admission);
+        }
         return;
       }
       logger.warn(
@@ -65,7 +105,7 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
     // true to the documented bound. Sorting oldest-first before the cap sheds
     // the newest rows rather than whichever instance answered last, draining
     // the longest-waiting backlog first.
-    open.sort((a, b) => a.admittedAtMs - b.admittedAtMs);
+    const open = [...found.values()].toSorted((a, b) => a.admittedAtMs - b.admittedAtMs);
     return open.slice(0, MAX_OPEN_ADMISSIONS_PER_SWEEP);
   }
 }

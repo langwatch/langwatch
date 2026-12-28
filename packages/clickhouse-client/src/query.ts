@@ -59,6 +59,11 @@ export interface QueryRequest {
   writeDatabase?: string | undefined;
   /** The role of a move the statement runs with, set by the client and never by a caller. */
   writeRole?: string | undefined;
+  /**
+   * No wait of this write starts that would end after this time of the clock that never steps. A
+   * statement already sent runs on. Set by the client and never by a caller.
+   */
+  waitsUntil?: number | undefined;
 }
 
 /**
@@ -101,6 +106,11 @@ export interface InsertRequest {
   writeDatabase?: string | undefined;
   /** The role of a move the rows are written with, set by the client and never by a caller. */
   writeRole?: string | undefined;
+  /**
+   * No wait of this write starts that would end after this time of the clock that never steps. A
+   * statement already sent runs on. Set by the client and never by a caller.
+   */
+  waitsUntil?: number | undefined;
   /** Cooperative cancellation. Policies should stop retrying when aborted. */
   signal?: AbortSignalLike | undefined;
 }

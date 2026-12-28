@@ -2,6 +2,7 @@ import type { ClickHouseConfiguration } from "./config.ts";
 import { SHARED_CLICKHOUSE_TARGET } from "./idIndexFlags.ts";
 import type { OrganizationMoves, StagedServer } from "./organizationMoves.ts";
 import {
+  type ClickHouseServingServer,
   createTenantRouter,
   type PrivateRouteRefusalFactory,
   type TenantDirectory,
@@ -154,10 +155,10 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   /** The router's recorded placement and resolved server for a tenant; refuses nothing itself. */
   async placementOf(tenantId: string): Promise<ClickHouseTenantPlacement> {
     this.assertOpen();
-    const { organizationId, recordedPrivate, route } = await this.router.placementOf(tenantId);
+    const { recordedPrivate, route } = await this.router.placementOf(tenantId);
     const url = route.kind === "private" ? route.url : this.configuration.shared?.url;
     return {
-      target: route.kind === "private" ? organizationId : SHARED_CLICKHOUSE_TARGET,
+      target: route.kind === "private" ? route.organizationId : SHARED_CLICKHOUSE_TARGET,
       recordedPrivate,
       origin: url === undefined ? null : new URL(url).origin,
     };
@@ -202,6 +203,38 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   }): Promise<Client> {
     const route = await this.routeTenantSet(input);
     return route.kind === "shared" ? this.shared() : this.resolveOrganization(route.organizationId);
+  }
+
+  /**
+   * The server of an organisation a statement names. Without a route of its own its recorded label
+   * is read, also where this process knows no placement, so one it cannot reach is refused.
+   */
+  async resolveNamedOrganization(organizationId: string): Promise<Client> {
+    if (this.routes.has(organizationId)) return this.resolveOrganization(organizationId);
+    const route = await this.router.routeOrganization(organizationId);
+    this.assertOpen();
+    return this.resolveOrganization(
+      route.kind === "shared" ? organizationId : route.organizationId,
+    );
+  }
+
+  /**
+   * The target an organisation's statements are counted and bound under. It refuses nothing: the
+   * identity that sends a statement refuses a route it lacks.
+   */
+  async targetOfOrganization(organizationId: string): Promise<string> {
+    if (this.routes.has(organizationId)) return organizationId;
+    const { route } = await this.router.placementOfOrganization(organizationId);
+    return route.kind === "shared" ? SHARED_CLICKHOUSE_TARGET : route.organizationId;
+  }
+
+  /** The server that serves an organisation now, unavailable where this process cannot reach it. */
+  async servingServerOf(organizationId: string): Promise<ClickHouseServingServer> {
+    const own = this.routes.get(organizationId);
+    if (own !== undefined) return { kind: "private", url: own };
+    const { recordedPrivate, route } = await this.router.placementOfOrganization(organizationId);
+    if (route.kind === "private") return { kind: "private", url: route.url };
+    return { kind: recordedPrivate ? "unavailable" : "shared" };
   }
 
   /**

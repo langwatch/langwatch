@@ -2,7 +2,11 @@
  * Postgres's record of the organizations that move between ClickHouse servers, as a serving
  * process reads it and reports to it. Spec: specs/private-dataplane/clickhouse-live-switch.feature
  */
-import type { OrganizationMoveReport, OrganizationMoveState } from "@langwatch/clickhouse-client";
+import {
+  type OrganizationMoveReport,
+  type OrganizationMoveState,
+  PLACEMENT_ID_PREFIX,
+} from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
@@ -31,7 +35,9 @@ const moveRowSchema = z.object({
   phase: z.enum(["open", "held"]),
   writeDatabase: z.string().nullable(),
   writeRole: z.string().nullable(),
+  returnRole: z.string().nullable(),
   recordedLabel: z.string().nullable(),
+  members: z.array(z.string()),
   isExpired: z.boolean(),
 });
 type MoveRow = z.infer<typeof moveRowSchema>;
@@ -46,16 +52,20 @@ async function readMoves({
   organizationIds: readonly string[];
 }): Promise<MoveRow[]> {
   const rows = await prisma.$queryRaw<unknown[]>(Prisma.sql`
-    SELECT o."id" AS "organizationId",
+    SELECT asked."id" AS "organizationId",
            COALESCE(m."number", 0) AS "number",
            COALESCE(m."phase", 'open') AS "phase",
            m."writeDatabase" AS "writeDatabase", m."writeRole" AS "writeRole",
+           m."returnRole" AS "returnRole",
            o."privateClickHouseLabel" AS "recordedLabel",
+           COALESCE(m."members", '{}') AS "members",
            COALESCE(m."phase" = 'held' AND m."heldUntil" < ${DATABASE_NOW}, FALSE) AS "isExpired"
-    FROM "Organization" o
+    FROM unnest(ARRAY[${Prisma.join([...organizationIds])}]::text[]) AS asked("id")
+    LEFT JOIN "Organization" o ON o."id" = asked."id"
     LEFT JOIN "ClickHouseServerMove" m
-      ON m."organizationId" = o."id" AND m."organizationId" IN (${Prisma.join([...organizationIds])})
-    WHERE o."id" IN (${Prisma.join([...organizationIds])})
+      ON m."organizationId" = asked."id"
+        AND m."organizationId" IN (${Prisma.join([...organizationIds])})
+    WHERE o."id" IS NOT NULL OR starts_with(asked."id", ${PLACEMENT_ID_PREFIX})
   `);
   return z.array(moveRowSchema).parse(rows);
 }

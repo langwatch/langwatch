@@ -7,7 +7,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { rowsOf } from "../organization-copy.replicas.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const FOUR_WEEKS_AGO = 24 * 28;
 
@@ -28,7 +32,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that moved to its own se
   const fullCopies = () => harness.said.filter((line) => line.startsWith("Full copy ended"));
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     const { shared: into } = harness;
     for (const trace of ["t1", "t2", "t3"]) await harness.add({ into, trace });
     await harness.add({ into, trace: "old", hoursAgo: FOUR_WEEKS_AGO });

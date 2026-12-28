@@ -349,18 +349,28 @@ export class ClickHouseStatementAdmission {
     signal,
     task,
     callers,
+    waitsUntil = Infinity,
   }: {
     operation: ClickHouseStatementOperation;
     signal?: AbortSignalLike | undefined;
     task: () => Promise<T>;
     callers?: (() => number) | undefined;
+    /** By `performance.now()`: the wait for a slot ends then, if not at its own bound before. */
+    waitsUntil?: number | undefined;
   }): Promise<T> {
     const { instance, telemetry } = this.options;
     const lane = this.laneFor(operation);
     const startedAt = performance.now();
     let admitted = false;
-    const wait = new StatementWait({ signal, timeoutMs: this.timeoutMs });
+    let isLate = false;
+    const timeoutMs = Math.max(0, Math.min(this.timeoutMs, waitsUntil - startedAt));
+    const wait = new StatementWait({ signal, timeoutMs });
     const onDriver = async (): Promise<T> => {
+      // The timer of a busy process fires late, so a slot can come first. A write that had no
+      // time left at its call still runs, but only where neither limiter made it queue.
+      const mayRunLate = startedAt > waitsUntil && !wait.hadToQueue();
+      isLate = !mayRunLate && performance.now() > waitsUntil;
+      if (isLate) throw new Error("The time a ClickHouse statement may wait is over");
       admitted = true;
       lane.running += 1;
       wait.dispose();
@@ -381,7 +391,8 @@ export class ClickHouseStatementAdmission {
       if (admitted) throw error;
       throw this.refusal({
         error,
-        timedOut: wait.hasTimedOut(),
+        timedOut: isLate || wait.hasTimedOut(),
+        timeoutMs,
         operation,
         startedAt,
         callers: callers?.() ?? 1,
@@ -439,12 +450,14 @@ export class ClickHouseStatementAdmission {
   private refusal({
     error,
     timedOut,
+    timeoutMs,
     operation,
     startedAt,
     callers,
   }: {
     error: unknown;
     timedOut: boolean;
+    timeoutMs: number;
     operation: ClickHouseStatementOperation;
     startedAt: number;
     callers: number;
@@ -454,7 +467,7 @@ export class ClickHouseStatementAdmission {
       error,
       timedOut,
       startedAt,
-      timeoutMs: this.timeoutMs,
+      timeoutMs: Math.round(timeoutMs),
       subject: "a ClickHouse statement",
       logFields: { instance, operation },
       logger,
