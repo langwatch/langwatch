@@ -94,6 +94,7 @@ import {
   nlpLambdaFleetSecret,
   s3KeySaltSecret,
   type WorkflowChannels,
+  type WorkflowEvaluators,
 } from "../channels/workflow.channels.ts";
 import {
   buildWorkflowAgentArchiveCascadePipeline,
@@ -337,6 +338,7 @@ interface WorkflowInfrastructure {
   permissions: WorkflowPermissionProbe;
   lineage: WorkflowLineageReads;
   publications: WorkflowPublicationReads;
+  evaluators: WorkflowEvaluators;
   commitMessages: WorkflowCommitMessageWriter;
   codeCompletions: WorkflowCodeCompletions;
   studioRuns: WorkflowStudioRuns;
@@ -630,6 +632,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
         }),
       }),
       publications: publicationsOf(setup.repositories.lineage),
+      evaluators: setup.channels.evaluators,
       signals: WorkflowSignalsService.create(),
       studioSync,
       fixedPrograms: WorkflowFixedProgramService.create({
@@ -671,6 +674,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     });
     this.#publication = WorkflowPublicationService.create({
       publications: infrastructure.publications,
+      workflows: infrastructure.workflows,
+      evaluators: infrastructure.evaluators,
     });
     this.#copyLineage = WorkflowCopyLineageService.create({
       lineage: infrastructure.lineage,
@@ -1040,12 +1045,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
   /** Publishes one version, attributed to the caller who asked for it. */
   publish(input: Omit<PublishWorkflowCommand, "actorId">, by: WorkflowCaller): Promise<Workflow> {
-    return this.#infrastructure.workflows.publish({ ...input, actorId: by.id });
+    return this.#publication.publish({ ...input, actorId: by.id });
   }
 
   /** Withdraws the published version. */
   unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
-    return this.#infrastructure.workflows.unpublish(input);
+    return this.#publication.unpublish(input);
   }
 
   /** Archives one workflow, or restores it when `unarchive` is set. */

@@ -50,6 +50,15 @@ Feature: Many organizations share one placement on a managed ClickHouse server
       And the shared ClickHouse is not used
 
     @unit
+    Scenario: A short Postgres outage stops no organization a process knows
+      Given a process that has read where an organization on the shared server and one on a placement are
+      When Postgres stops answering
+      Then the first is served for as long as the process runs
+      And the second is served for 5 minutes after Postgres last confirmed its placement
+      And an organization the process never read is refused, for its data may be on a placement
+      And each is read again once Postgres answers
+
+    @unit
     Scenario: An organization looked up before its row exists is looked up again
       Given a process asked for the record of an organization that is not stored yet
       When the organization is created on a placement
