@@ -24,6 +24,7 @@ import {
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
   OrganizationMoves,
+  isPlacementId,
   placementIdsOf,
   QUERY_LIMIT_QUERY,
   queryLimitOf,
@@ -700,6 +701,15 @@ interface MovingMember {
 }
 
 /**
+ * Whether an organization can move while a process with this configuration runs: from the server
+ * of a staged route, or to a placement and back. Any other process reads no record of moves.
+ */
+export function canFollowMoves({ stagedRoutes = [], privateRoutes = [] }: ClickHouseConfig) {
+  if (stagedRoutes.length > 0) return true;
+  return privateRoutes.some(({ organizationId }) => isPlacementId(organizationId));
+}
+
+/**
  * Follows the staged routes, and the placements' records, of a process that holds the system
  * identity alone. One that also holds a reader or a writer has no staged credential for it, so it
  * follows none and reports nothing: the driver of a move then stops and names it.
@@ -723,14 +733,10 @@ function movingMemberOf({
     label: label ?? "",
     url,
   }));
-  const placements = placementIdsOf({ routes });
-  const canMove = staged.length > 0 || placements.length > 0;
-  if (moveRecords === undefined || !canMove || !isAlone || !config.url?.trim()) {
-    return undefined;
-  }
+  if (moveRecords === undefined || !isAlone || !config.url?.trim()) return undefined;
   const moves = OrganizationMoves.create({
     staged,
-    placements,
+    placements: placementIdsOf({ routes }),
     forgetRecorded: () => directory.forgetRecorded?.(),
     routes,
     whileHeld: role === "worker" ? "refuse" : "wait",

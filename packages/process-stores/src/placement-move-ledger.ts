@@ -122,14 +122,10 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     const copied = new Set(members);
     const isCopied = row.copiedSince !== null && this.options.members.every((id) => copied.has(id));
     const recordedLabel = await this.oneLabel();
-    if (isCopied) return { ...row, recordedLabel, switchedAt: null };
-    return {
-      ...row,
-      direction: null,
-      copiedSince: null,
-      recordedLabel,
-      ...(await this.switches()),
-    };
+    // Also beside a copy: one of a way back that stopped takes nothing from the switch before it.
+    const switches = await this.switches();
+    if (isCopied) return { ...row, recordedLabel, ...switches };
+    return { ...row, direction: null, copiedSince: null, recordedLabel, ...switches };
   }
 
   /** Says that the placement's tables have the shape of the shared server's: sign-ups may start. */

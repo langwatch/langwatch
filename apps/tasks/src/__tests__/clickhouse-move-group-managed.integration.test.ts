@@ -107,6 +107,14 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
       [SILENT_FOR_S],
     );
 
+  /** Puts the last word of that process further back, so that it must have died by then. */
+  const silentSince = ({ seconds }: { seconds: number }) =>
+    postgres.pool.query(
+      `UPDATE ${roster} SET "heartbeat_at" = (now() - $1 * interval '1 second') AT TIME ZONE 'UTC'
+       WHERE "process_id" = 'pod-silent'`,
+      [seconds],
+    );
+
   beforeAll(async () => {
     vi.spyOn(process.stdout, "write").mockImplementation((line) => said.push(String(line)) > 0);
     const [from, to] = await startMigratedTestClickHouses({
@@ -170,8 +178,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
 
       const goingBack = move({
         args: ["--dry-run=false", "--min-free-disk-percent=1", "--to=shared"],
-        // It must have died 25 s after the task has begun, and not at once.
-        goneAfterMs: (SILENT_FOR_S + 25) * 1_000,
+        goneAfterMs: 60 * 60_000,
       });
       await Promise.race([
         vi.waitFor(() => expect(said.join("")).toContain("have died: pod-silent"), {
@@ -181,6 +188,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
       ]);
       const saidBefore = said.join("");
       await write({ server: app, tenantId: moved, trace: "of-the-silent" });
+      await silentSince({ seconds: 2 * 60 * 60 });
       await goingBack;
 
       expect(saidBefore).toContain("until silent processes have died: pod-silent");

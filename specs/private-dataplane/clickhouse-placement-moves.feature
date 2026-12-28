@@ -86,6 +86,28 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And the statements after that go by what Postgres answered
 
   @unit
+  Scenario: A process whose only movable route is a placement reads the record of moves
+    Given a process with the shared server and the route of a placement
+    And another process with the shared server and the route of one customer's own server
+    When both start
+    Then the first one reads the record of moves of that placement
+    And the second one reads none
+
+  @integration
+  Scenario: The api and the worker follow a group with the variables of the placement alone
+    Given an api and a worker started from CLICKHOUSE_URL and the variables of one placement
+    When a group moves to the placement
+    Then both report that they follow the move, and the switch is made
+    And each of them stores its next row on the placement
+
+  @integration
+  Scenario: A way back that stopped after its copy leaves the move before it as it was
+    Given a group that moved to a placement
+    And a way back of it that stopped once its copy was recorded
+    When the move to the placement is checked for rows that were left behind
+    Then the time of its switch is still known
+
+  @unit
   Scenario: An organization that was not used for 5 minutes waits for its label
     Given a process knew that "org_1" is on the shared server, and sent nothing for it since
     When it sends a statement of "org_1" after more than 5 minutes

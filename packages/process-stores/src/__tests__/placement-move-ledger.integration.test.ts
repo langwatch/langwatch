@@ -198,6 +198,22 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
     });
   });
 
+  /** @scenario "A way back that stopped after its copy leaves the move before it as it was" */
+  it("still tells when the group moved out once a way back recorded its copy", async () => {
+    const members = [await add(), await add()];
+    await switchOf({ members, direction: "out" });
+    const { switchedAt } = await ledgerOf(members).read();
+    const since = await ledgerOf(members).now();
+    await ledgerOf(members).recordCopied({ direction: "back", since });
+
+    const stopped = await ledgerOf(members).read();
+
+    expect(switchedAt).not.toBeNull();
+    expect(stopped).toMatchObject({ direction: "back", recordedLabel: PLACEMENT });
+    expect(stopped.switchedAt).toEqual(switchedAt);
+    expect(stopped.copiedSince?.epochMilliseconds).toBe(since.epochMilliseconds);
+  });
+
   /** @scenario "A way back opens the placement for the others at the switch" */
   it("leaves the others the role they write with until the placement is open again", async () => {
     const [leaves, stays] = [await add(), await add()];

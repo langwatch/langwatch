@@ -1,284 +1,284 @@
 // Generated from prisma/schema.prisma by scripts/generate-table-catalogue.mjs.
 export const prismaTableCatalogue = {
-  Account: "Account",
-  AccountCredential: "AccountCredential",
-  Session: "Session",
-  UserErasure: "UserErasure",
-  User: "User",
-  VerificationToken: "VerificationToken",
-  Identifier: "Identifier",
-  IdentitySignInSwitch: "IdentitySignInSwitch",
-  IdentifierReservation: "IdentifierReservation",
-  IdentityProjectionCursor: "IdentityProjectionCursor",
-  TwoFactor: "TwoFactor",
-  SignInAttemptLock: "SignInAttemptLock",
-  Passkey: "Passkey",
-  MfaEnrollment: "MfaEnrollment",
-  SsoConnection: "SsoConnection",
-  SsoConnectionRegistrationSlot: "SsoConnectionRegistrationSlot",
-  SsoConnectionReproofCursor: "SsoConnectionReproofCursor",
-  SsoCredential: "SsoCredential",
-  SsoVerifiedDomain: "SsoVerifiedDomain",
-  SsoVerifiedDomainHolder: "SsoVerifiedDomainHolder",
-  SsoAuthenticationActivity: "SsoAuthenticationActivity",
-  SsoProvider: "SsoProvider",
-  SsoBreakGlassBinding: "SsoBreakGlassBinding",
-  SsoActivationRecoveryReservation: "SsoActivationRecoveryReservation",
-  JoinRequest: "JoinRequest",
-  TeamUser: "TeamUser",
-  OrganizationUser: "OrganizationUser",
-  SeatHold: "SeatHold",
-  SeatRequest: "SeatRequest",
-  OverseerAccessRequest: "OverseerAccessRequest",
-  OrganizationSeatLease: "OrganizationSeatLease",
-  ClickHouseServerMove: "ClickHouseServerMove",
-  ClickHousePlacementDecision: "ClickHousePlacementDecision",
-  ClickHouseServerMoveReport: "ClickHouseServerMoveReport",
-  OrganizationAccessNotice: "OrganizationAccessNotice",
-  Team: "Team",
-  Organization: "Organization",
-  IssuedLicense: "IssuedLicense",
-  OrganizationLicense: "OrganizationLicense",
-  ActivationCode: "ActivationCode",
-  ConnectedBillingAccount: "ConnectedBillingAccount",
-  ConnectedCreditGrant: "ConnectedCreditGrant",
-  ConnectedInvoice: "ConnectedInvoice",
-  ScimRequestLog: "ScimRequestLog",
-  ScimToken: "ScimToken",
-  ScimExternalId: "ScimExternalId",
-  ScimUserResource: "ScimUserResource",
-  ScimDirectoryUser: "ScimDirectoryUser",
-  ScimSyncState: "ScimSyncState",
-  ScimSsoConnectionView: "ScimSsoConnectionView",
-  OrganizationSeatPeak: "OrganizationSeatPeak",
-  OrganizationSeatPeakHolder: "OrganizationSeatPeakHolder",
-  OrganizationSeatPeakMonth: "OrganizationSeatPeakMonth",
-  Project: "Project",
-  Department: "Department",
-  DepartmentMembershipHistory: "DepartmentMembershipHistory",
-  PlatformToolPolicy: "PlatformToolPolicy",
-  OrganizationInvite: "OrganizationInvite",
-  Monitor: "Monitor",
-  OnlineEvaluationBatchWindow: "OnlineEvaluationBatchWindow",
-  EvaluationReviewBatch: "EvaluationReviewBatch",
-  EvaluationReviewCheck: "EvaluationReviewCheck",
-  EvaluationAuditResult: "EvaluationAuditResult",
-  EvaluationAuditSwitch: "EvaluationAuditSwitch",
-  OnlineEvaluationBackfill: "OnlineEvaluationBackfill",
-  Cost: "Cost",
-  Topic: "Topic",
-  EvaluationTopic: "EvaluationTopic",
-  TopicDefaultEvaluation: "TopicDefaultEvaluation",
-  Dataset: "Dataset",
-  DatasetRecord: "DatasetRecord",
-  DatasetVersion: "DatasetVersion",
-  DatasetVersionRun: "DatasetVersionRun",
-  Dashboard: "Dashboard",
-  DashboardFavourite: "DashboardFavourite",
-  DashboardSidebarOrder: "DashboardSidebarOrder",
-  DashboardSidebarPlacement: "DashboardSidebarPlacement",
-  DashboardsV2: "DashboardsV2",
-  DashboardWidget: "DashboardWidget",
-  InsightProjection: "InsightProjection",
-  InsightReaderProjection: "InsightReaderProjection",
-  InsightDailyScheduleProjection: "InsightDailyScheduleProjection",
-  InsightRunInFlightProjection: "InsightRunInFlightProjection",
-  SavedView: "SavedView",
-  CustomGraph: "CustomGraph",
-  BatchEvaluation: "BatchEvaluation",
-  Trigger: "Trigger",
-  SlackIntegration: "SlackIntegration",
-  SlackConnectionClaim: "slack_connection_claim",
-  WebhookEndpoint: "WebhookEndpoint",
-  WebhookEndpointDelivery: "WebhookEndpointDelivery",
-  Experiment: "Experiment",
-  ExperimentResultFeedback: "ExperimentResultFeedback",
-  ExperimentVersion: "ExperimentVersion",
-  Annotation: "Annotation",
-  ModelProvider: "ModelProvider",
-  ModelProviderScope: "ModelProviderScope",
-  ModelDefaultConfig: "ModelDefaultConfig",
-  ModelDefaultConfigScope: "ModelDefaultConfigScope",
-  GithubInstallation: "GithubInstallation",
-  GithubPullRequest: "GithubPullRequest",
-  GithubBranchPullRequestCheck: "GithubBranchPullRequestCheck",
-  LangyConversationProjection: "LangyConversationProjection",
-  LangyTurnRequest: "LangyTurnRequest",
-  LangyActiveTurn: "LangyActiveTurn",
-  LangyConversationTurnProjection: "LangyConversationTurnProjection",
-  LangyPullRequest: "LangyPullRequest",
-  LangyMessageProjection: "LangyMessageProjection",
-  ProjectSecret: "ProjectSecret",
-  TriggerSent: "TriggerSent",
-  TriggerLatestEvaluation: "TriggerLatestEvaluation",
-  EmailSuppression: "EmailSuppression",
-  AnnotationScore: "AnnotationScore",
-  AnnotationQueue: "AnnotationQueue",
-  AnnotationQueueMembers: "AnnotationQueueMembers",
-  AnnotationQueueScores: "AnnotationQueueScores",
-  AnnotationQueueItem: "AnnotationQueueItem",
-  ShareLink: "ShareLink",
-  PinnedTrace: "PinnedTrace",
-  TraceEditOverlay: "TraceEditOverlay",
-  TraceErasureRequest: "TraceErasureRequest",
-  TraceIngestSourceBilling: "TraceIngestSourceBilling",
-  TracePlanLimitRefusal: "TracePlanLimitRefusal",
-  RetentionPolicy: "RetentionPolicy",
-  RetentionApplyStatus: "RetentionApplyStatus",
-  DataPrivacyPolicy: "DataPrivacyPolicy",
-  InstantEvalJudgeProject: "InstantEvalJudgeProject",
-  InstantEvalJudgeUsageBilling: "InstantEvalJudgeUsageBilling",
-  InstantEvalJudgeSpend: "InstantEvalJudgeSpend",
-  CustomLLMModelCost: "CustomLLMModelCost",
-  PrivateModelEndpoint: "PrivateModelEndpoint",
-  PrivateModelEndpointBinding: "PrivateModelEndpointBinding",
-  Workflow: "Workflow",
-  WorkflowVersion: "WorkflowVersion",
-  AuditLog: "AuditLog",
-  LlmPromptConfig: "LlmPromptConfig",
-  LlmPromptConfigVersion: "LlmPromptConfigVersion",
-  PromptTagAssignment: "PromptTagAssignment",
-  PromptTag: "PromptTag",
-  Analytics: "Analytics",
-  CustomRole: "CustomRole",
-  Notification: "Notification",
-  Agent: "Agent",
-  AgentVersion: "AgentVersion",
-  AgentVersionLabel: "AgentVersionLabel",
-  Evaluator: "Evaluator",
-  EvaluatorVersion: "EvaluatorVersion",
-  EvaluatorVersionLabel: "EvaluatorVersionLabel",
-  Scenario: "Scenario",
-  ScenarioVersion: "ScenarioVersion",
-  SimulationSuite: "SimulationSuite",
-  Subscription: "Subscription",
-  Invoice: "Invoice",
-  InvoiceItem: "InvoiceItem",
-  Group: "Group",
-  GroupMembership: "GroupMembership",
-  AuthzUserStanding: "AuthzUserStanding",
-  AuthzEngineSwitch: "AuthzEngineSwitch",
-  AuthzOrganizationPolicy: "AuthzOrganizationPolicy",
-  AuthzBraidWrite: "AuthzBraidWrite",
-  RoleBinding: "RoleBinding",
-  Grant: "Grant",
-  GrantUsage: "GrantUsage",
-  Role: "Role",
-  ApiKey: "ApiKey",
-  SigningKey: "SigningKey",
-  ProjectActiveDay: "ProjectActiveDay",
-  NurturingProject: "NurturingProject",
-  NurturingUncopiedProject: "NurturingUncopiedProject",
-  NurturingOrganizationMember: "NurturingOrganizationMember",
-  NurturingOrganizationCreated: "NurturingOrganizationCreated",
-  NurturingOrganizationPlan: "NurturingOrganizationPlan",
-  NurturingVirtualKey: "NurturingVirtualKey",
-  NurturingErasedUser: "NurturingErasedUser",
-  NurturingOrganization: "NurturingOrganization",
-  NurturingProjectUsageView: "NurturingProjectUsageView",
-  NurturingProjectTraceDay: "NurturingProjectTraceDay",
-  NurturingProjectTraceDayCount: "NurturingProjectTraceDayCount",
-  NurturingProjectEvaluationDay: "NurturingProjectEvaluationDay",
-  NurturingPersonalProject: "NurturingPersonalProject",
-  NurturingTracedProject: "NurturingTracedProject",
-  BillingMeterCheckpoint: "BillingMeterCheckpoint",
-  VirtualKey: "VirtualKey",
-  VirtualKeyScope: "VirtualKeyScope",
-  RoutingPolicy: "RoutingPolicy",
-  RoutingPolicyScope: "RoutingPolicyScope",
-  GatewayGuardrail: "GatewayGuardrail",
-  IngestionSource: "IngestionSource",
-  AnomalyRule: "AnomalyRule",
-  AnomalyAlert: "AnomalyAlert",
-  AiToolEntry: "AiToolEntry",
-  AiToolEntryTeam: "AiToolEntryTeam",
-  AiToolEntryDepartment: "AiToolEntryDepartment",
-  IngestionTemplate: "IngestionTemplate",
-  GatewayA2ATarget: "GatewayA2ATarget",
-  GatewayConnectUpstream: "GatewayConnectUpstream",
-  GatewayTraceExportKey: "GatewayTraceExportKey",
-  GatewayBudget: "GatewayBudget",
-  GatewayBudgetBucketBoundary: "GatewayBudgetBucketBoundary",
-  GatewayBudgetLedger: "GatewayBudgetLedger",
-  GatewayChangeEvent: "GatewayChangeEvent",
-  GatewayCacheRule: "GatewayCacheRule",
-  FeatureFlag: "FeatureFlag",
-  FeatureFlagExperimentSetting: "FeatureFlagExperimentSetting",
-  ProcessManagerInstance: "ProcessManagerInstance",
-  ProcessManagerInbox: "ProcessManagerInbox",
-  ProcessManagerOutbox: "ProcessManagerOutbox",
-  ProcessManagerOutboxAttempt: "ProcessManagerOutboxAttempt",
-  TopicClusteringRunProjection: "TopicClusteringRunProjection",
-  TopicModelProjection: "TopicModelProjection",
-  TopicClusteringRunHistoryProjection: "TopicClusteringRunHistoryProjection",
-  IngestionPullRunProjection: "IngestionPullRunProjection",
-  ScheduledJob: "ScheduledJob",
-  BugReport: "BugReport",
-  IdempotencyReceipt: "IdempotencyReceipt",
-  GatewayRealtimeSession: "GatewayRealtimeSession",
-  GatewayRealtimeSessionReport: "GatewayRealtimeSessionReport",
-  SystemMigrationTenantState: "SystemMigrationTenantState",
-  SystemMigrationEnrollment: "SystemMigrationEnrollment",
-  StoredObject: "StoredObject",
-  StoredObjectOwner: "StoredObjectOwner",
-  DiscoveredPerson: "DiscoveredPerson",
-  DiscoveredAgent: "DiscoveredAgent",
-  DiscoveredAgentListing: "DiscoveredAgentListing",
-  AgentRegistryEntry: "AgentRegistryEntry",
-  AgentRegistryEvent: "AgentRegistryEvent",
-  AgentRegistryBaseline: "AgentRegistryBaseline",
-  AgentRegistrySettings: "AgentRegistrySettings",
-  AgentStopPlanTarget: "AgentStopPlanTarget",
-  AgentStopPlan: "AgentStopPlan",
-  GovernanceAwsConnection: "GovernanceAwsConnection",
-  AgentStop: "AgentStop",
-  AgentStopClaim: "AgentStopClaim",
-  AgentStopTargetPriorState: "AgentStopTargetPriorState",
-  IdentityMatch: "IdentityMatch",
-  GovernanceTenantHistory: "GovernanceTenantHistory",
-  ErasedIdentifierSuppression: "ErasedIdentifierSuppression",
-  IdentityMatchSuggestion: "IdentityMatchSuggestion",
-  ConnectedSeatChange: "ConnectedSeatChange",
-  ConnectedStatement: "ConnectedStatement",
-  LicenseRenewalClaim: "LicenseRenewalClaim",
-  BlockedSeatChange: "BlockedSeatChange",
-  CreditPurchase: "CreditPurchase",
-  CreditPurchaseDispute: "CreditPurchaseDispute",
-  CreditAutoTopUpAgreement: "CreditAutoTopUpAgreement",
-  CreditAutoTopUpAttempt: "CreditAutoTopUpAttempt",
-  CreditPaymentFailureNotice: "CreditPaymentFailureNotice",
-  InstanceIdentity: "InstanceIdentity",
-  SelfHostedInstance: "SelfHostedInstance",
-  SelfHostedInstanceDiagnostic: "SelfHostedInstanceDiagnostic",
-  SelfHostedNotice: "SelfHostedNotice",
-  SelfHostedInstanceReport: "SelfHostedInstanceReport",
-  WebPushSubscription: "WebPushSubscription",
-  WebPushVapidKey: "WebPushVapidKey",
-  SignInProviderMount: "SignInProviderMount",
-  StaffAccessRequester: "StaffAccessRequester",
-  StaffAccessChallenge: "StaffAccessChallenge",
-  StaffAccessRequest: "StaffAccessRequest",
-  StaffAccessEvent: "StaffAccessEvent",
-  DigestCohortOrganization: "DigestCohortOrganization",
-  DigestSubscription: "DigestSubscription",
-  DigestProjectWeek: "DigestProjectWeek",
-  DigestUserWeek: "DigestUserWeek",
-  DigestSend: "DigestSend",
-  DigestSettings: "DigestSettings",
-  StaffAccessCopyLedger: "StaffAccessCopyLedger",
-  AccountSuspension: "AccountSuspension",
-  BannedEmailDomain: "BannedEmailDomain",
-  SignUpAttempt: "SignUpAttempt",
-  SignUpReview: "SignUpReview",
-  SignUpCard: "SignUpCard",
-  PlusAddressDomain: "PlusAddressDomain",
-  PiiRedactionDailyOutcome: "PiiRedactionDailyOutcome",
-  PiiRedactionDailyUsage: "PiiRedactionDailyUsage",
-  PiiModelFinancing: "PiiModelFinancing",
+  "Account": "Account",
+  "AccountCredential": "AccountCredential",
+  "Session": "Session",
+  "UserErasure": "UserErasure",
+  "User": "User",
+  "VerificationToken": "VerificationToken",
+  "Identifier": "Identifier",
+  "IdentitySignInSwitch": "IdentitySignInSwitch",
+  "IdentifierReservation": "IdentifierReservation",
+  "IdentityProjectionCursor": "IdentityProjectionCursor",
+  "TwoFactor": "TwoFactor",
+  "SignInAttemptLock": "SignInAttemptLock",
+  "Passkey": "Passkey",
+  "MfaEnrollment": "MfaEnrollment",
+  "SsoConnection": "SsoConnection",
+  "SsoConnectionRegistrationSlot": "SsoConnectionRegistrationSlot",
+  "SsoConnectionReproofCursor": "SsoConnectionReproofCursor",
+  "SsoCredential": "SsoCredential",
+  "SsoVerifiedDomain": "SsoVerifiedDomain",
+  "SsoVerifiedDomainHolder": "SsoVerifiedDomainHolder",
+  "SsoAuthenticationActivity": "SsoAuthenticationActivity",
+  "SsoProvider": "SsoProvider",
+  "SsoBreakGlassBinding": "SsoBreakGlassBinding",
+  "SsoActivationRecoveryReservation": "SsoActivationRecoveryReservation",
+  "JoinRequest": "JoinRequest",
+  "TeamUser": "TeamUser",
+  "OrganizationUser": "OrganizationUser",
+  "SeatHold": "SeatHold",
+  "SeatRequest": "SeatRequest",
+  "OverseerAccessRequest": "OverseerAccessRequest",
+  "OrganizationSeatLease": "OrganizationSeatLease",
+  "ClickHouseServerMove": "ClickHouseServerMove",
+  "ClickHousePlacementDecision": "ClickHousePlacementDecision",
+  "ClickHouseServerMoveReport": "ClickHouseServerMoveReport",
+  "OrganizationAccessNotice": "OrganizationAccessNotice",
+  "Team": "Team",
+  "Organization": "Organization",
+  "IssuedLicense": "IssuedLicense",
+  "OrganizationLicense": "OrganizationLicense",
+  "ActivationCode": "ActivationCode",
+  "ConnectedBillingAccount": "ConnectedBillingAccount",
+  "ConnectedCreditGrant": "ConnectedCreditGrant",
+  "ConnectedInvoice": "ConnectedInvoice",
+  "ScimRequestLog": "ScimRequestLog",
+  "ScimToken": "ScimToken",
+  "ScimExternalId": "ScimExternalId",
+  "ScimUserResource": "ScimUserResource",
+  "ScimDirectoryUser": "ScimDirectoryUser",
+  "ScimSyncState": "ScimSyncState",
+  "ScimSsoConnectionView": "ScimSsoConnectionView",
+  "OrganizationSeatPeak": "OrganizationSeatPeak",
+  "OrganizationSeatPeakHolder": "OrganizationSeatPeakHolder",
+  "OrganizationSeatPeakMonth": "OrganizationSeatPeakMonth",
+  "Project": "Project",
+  "Department": "Department",
+  "DepartmentMembershipHistory": "DepartmentMembershipHistory",
+  "PlatformToolPolicy": "PlatformToolPolicy",
+  "OrganizationInvite": "OrganizationInvite",
+  "Monitor": "Monitor",
+  "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
+  "EvaluationReviewBatch": "EvaluationReviewBatch",
+  "EvaluationReviewCheck": "EvaluationReviewCheck",
+  "EvaluationAuditResult": "EvaluationAuditResult",
+  "EvaluationAuditSwitch": "EvaluationAuditSwitch",
+  "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
+  "Cost": "Cost",
+  "Topic": "Topic",
+  "EvaluationTopic": "EvaluationTopic",
+  "TopicDefaultEvaluation": "TopicDefaultEvaluation",
+  "Dataset": "Dataset",
+  "DatasetRecord": "DatasetRecord",
+  "DatasetVersion": "DatasetVersion",
+  "DatasetVersionRun": "DatasetVersionRun",
+  "Dashboard": "Dashboard",
+  "DashboardFavourite": "DashboardFavourite",
+  "DashboardSidebarOrder": "DashboardSidebarOrder",
+  "DashboardSidebarPlacement": "DashboardSidebarPlacement",
+  "DashboardsV2": "DashboardsV2",
+  "DashboardWidget": "DashboardWidget",
+  "InsightProjection": "InsightProjection",
+  "InsightReaderProjection": "InsightReaderProjection",
+  "InsightDailyScheduleProjection": "InsightDailyScheduleProjection",
+  "InsightRunInFlightProjection": "InsightRunInFlightProjection",
+  "SavedView": "SavedView",
+  "CustomGraph": "CustomGraph",
+  "BatchEvaluation": "BatchEvaluation",
+  "Trigger": "Trigger",
+  "SlackIntegration": "SlackIntegration",
+  "SlackConnectionClaim": "slack_connection_claim",
+  "WebhookEndpoint": "WebhookEndpoint",
+  "WebhookEndpointDelivery": "WebhookEndpointDelivery",
+  "Experiment": "Experiment",
+  "ExperimentResultFeedback": "ExperimentResultFeedback",
+  "ExperimentVersion": "ExperimentVersion",
+  "Annotation": "Annotation",
+  "ModelProvider": "ModelProvider",
+  "ModelProviderScope": "ModelProviderScope",
+  "ModelDefaultConfig": "ModelDefaultConfig",
+  "ModelDefaultConfigScope": "ModelDefaultConfigScope",
+  "GithubInstallation": "GithubInstallation",
+  "GithubPullRequest": "GithubPullRequest",
+  "GithubBranchPullRequestCheck": "GithubBranchPullRequestCheck",
+  "LangyConversationProjection": "LangyConversationProjection",
+  "LangyTurnRequest": "LangyTurnRequest",
+  "LangyActiveTurn": "LangyActiveTurn",
+  "LangyConversationTurnProjection": "LangyConversationTurnProjection",
+  "LangyPullRequest": "LangyPullRequest",
+  "LangyMessageProjection": "LangyMessageProjection",
+  "ProjectSecret": "ProjectSecret",
+  "TriggerSent": "TriggerSent",
+  "TriggerLatestEvaluation": "TriggerLatestEvaluation",
+  "EmailSuppression": "EmailSuppression",
+  "AnnotationScore": "AnnotationScore",
+  "AnnotationQueue": "AnnotationQueue",
+  "AnnotationQueueMembers": "AnnotationQueueMembers",
+  "AnnotationQueueScores": "AnnotationQueueScores",
+  "AnnotationQueueItem": "AnnotationQueueItem",
+  "ShareLink": "ShareLink",
+  "PinnedTrace": "PinnedTrace",
+  "TraceEditOverlay": "TraceEditOverlay",
+  "TraceErasureRequest": "TraceErasureRequest",
+  "TraceIngestSourceBilling": "TraceIngestSourceBilling",
+  "TracePlanLimitRefusal": "TracePlanLimitRefusal",
+  "RetentionPolicy": "RetentionPolicy",
+  "RetentionApplyStatus": "RetentionApplyStatus",
+  "DataPrivacyPolicy": "DataPrivacyPolicy",
+  "InstantEvalJudgeProject": "InstantEvalJudgeProject",
+  "InstantEvalJudgeUsageBilling": "InstantEvalJudgeUsageBilling",
+  "InstantEvalJudgeSpend": "InstantEvalJudgeSpend",
+  "CustomLLMModelCost": "CustomLLMModelCost",
+  "PrivateModelEndpoint": "PrivateModelEndpoint",
+  "PrivateModelEndpointBinding": "PrivateModelEndpointBinding",
+  "Workflow": "Workflow",
+  "WorkflowVersion": "WorkflowVersion",
+  "AuditLog": "AuditLog",
+  "LlmPromptConfig": "LlmPromptConfig",
+  "LlmPromptConfigVersion": "LlmPromptConfigVersion",
+  "PromptTagAssignment": "PromptTagAssignment",
+  "PromptTag": "PromptTag",
+  "Analytics": "Analytics",
+  "CustomRole": "CustomRole",
+  "Notification": "Notification",
+  "Agent": "Agent",
+  "AgentVersion": "AgentVersion",
+  "AgentVersionLabel": "AgentVersionLabel",
+  "Evaluator": "Evaluator",
+  "EvaluatorVersion": "EvaluatorVersion",
+  "EvaluatorVersionLabel": "EvaluatorVersionLabel",
+  "Scenario": "Scenario",
+  "ScenarioVersion": "ScenarioVersion",
+  "SimulationSuite": "SimulationSuite",
+  "Subscription": "Subscription",
+  "Invoice": "Invoice",
+  "InvoiceItem": "InvoiceItem",
+  "Group": "Group",
+  "GroupMembership": "GroupMembership",
+  "AuthzUserStanding": "AuthzUserStanding",
+  "AuthzEngineSwitch": "AuthzEngineSwitch",
+  "AuthzOrganizationPolicy": "AuthzOrganizationPolicy",
+  "AuthzBraidWrite": "AuthzBraidWrite",
+  "RoleBinding": "RoleBinding",
+  "Grant": "Grant",
+  "GrantUsage": "GrantUsage",
+  "Role": "Role",
+  "ApiKey": "ApiKey",
+  "SigningKey": "SigningKey",
+  "ProjectActiveDay": "ProjectActiveDay",
+  "NurturingProject": "NurturingProject",
+  "NurturingUncopiedProject": "NurturingUncopiedProject",
+  "NurturingOrganizationMember": "NurturingOrganizationMember",
+  "NurturingOrganizationCreated": "NurturingOrganizationCreated",
+  "NurturingOrganizationPlan": "NurturingOrganizationPlan",
+  "NurturingVirtualKey": "NurturingVirtualKey",
+  "NurturingErasedUser": "NurturingErasedUser",
+  "NurturingOrganization": "NurturingOrganization",
+  "NurturingProjectUsageView": "NurturingProjectUsageView",
+  "NurturingProjectTraceDay": "NurturingProjectTraceDay",
+  "NurturingProjectTraceDayCount": "NurturingProjectTraceDayCount",
+  "NurturingProjectEvaluationDay": "NurturingProjectEvaluationDay",
+  "NurturingPersonalProject": "NurturingPersonalProject",
+  "NurturingTracedProject": "NurturingTracedProject",
+  "BillingMeterCheckpoint": "BillingMeterCheckpoint",
+  "VirtualKey": "VirtualKey",
+  "VirtualKeyScope": "VirtualKeyScope",
+  "RoutingPolicy": "RoutingPolicy",
+  "RoutingPolicyScope": "RoutingPolicyScope",
+  "GatewayGuardrail": "GatewayGuardrail",
+  "IngestionSource": "IngestionSource",
+  "AnomalyRule": "AnomalyRule",
+  "AnomalyAlert": "AnomalyAlert",
+  "AiToolEntry": "AiToolEntry",
+  "AiToolEntryTeam": "AiToolEntryTeam",
+  "AiToolEntryDepartment": "AiToolEntryDepartment",
+  "IngestionTemplate": "IngestionTemplate",
+  "GatewayA2ATarget": "GatewayA2ATarget",
+  "GatewayConnectUpstream": "GatewayConnectUpstream",
+  "GatewayTraceExportKey": "GatewayTraceExportKey",
+  "GatewayBudget": "GatewayBudget",
+  "GatewayBudgetBucketBoundary": "GatewayBudgetBucketBoundary",
+  "GatewayBudgetLedger": "GatewayBudgetLedger",
+  "GatewayChangeEvent": "GatewayChangeEvent",
+  "GatewayCacheRule": "GatewayCacheRule",
+  "FeatureFlag": "FeatureFlag",
+  "FeatureFlagExperimentSetting": "FeatureFlagExperimentSetting",
+  "ProcessManagerInstance": "ProcessManagerInstance",
+  "ProcessManagerInbox": "ProcessManagerInbox",
+  "ProcessManagerOutbox": "ProcessManagerOutbox",
+  "ProcessManagerOutboxAttempt": "ProcessManagerOutboxAttempt",
+  "TopicClusteringRunProjection": "TopicClusteringRunProjection",
+  "TopicModelProjection": "TopicModelProjection",
+  "TopicClusteringRunHistoryProjection": "TopicClusteringRunHistoryProjection",
+  "IngestionPullRunProjection": "IngestionPullRunProjection",
+  "ScheduledJob": "ScheduledJob",
+  "BugReport": "BugReport",
+  "IdempotencyReceipt": "IdempotencyReceipt",
+  "GatewayRealtimeSession": "GatewayRealtimeSession",
+  "GatewayRealtimeSessionReport": "GatewayRealtimeSessionReport",
+  "SystemMigrationTenantState": "SystemMigrationTenantState",
+  "SystemMigrationEnrollment": "SystemMigrationEnrollment",
+  "StoredObject": "StoredObject",
+  "StoredObjectOwner": "StoredObjectOwner",
+  "DiscoveredPerson": "DiscoveredPerson",
+  "DiscoveredAgent": "DiscoveredAgent",
+  "DiscoveredAgentListing": "DiscoveredAgentListing",
+  "AgentRegistryEntry": "AgentRegistryEntry",
+  "AgentRegistryEvent": "AgentRegistryEvent",
+  "AgentRegistryBaseline": "AgentRegistryBaseline",
+  "AgentRegistrySettings": "AgentRegistrySettings",
+  "AgentStopPlanTarget": "AgentStopPlanTarget",
+  "AgentStopPlan": "AgentStopPlan",
+  "GovernanceAwsConnection": "GovernanceAwsConnection",
+  "AgentStop": "AgentStop",
+  "AgentStopClaim": "AgentStopClaim",
+  "AgentStopTargetPriorState": "AgentStopTargetPriorState",
+  "IdentityMatch": "IdentityMatch",
+  "GovernanceTenantHistory": "GovernanceTenantHistory",
+  "ErasedIdentifierSuppression": "ErasedIdentifierSuppression",
+  "IdentityMatchSuggestion": "IdentityMatchSuggestion",
+  "ConnectedSeatChange": "ConnectedSeatChange",
+  "ConnectedStatement": "ConnectedStatement",
+  "LicenseRenewalClaim": "LicenseRenewalClaim",
+  "BlockedSeatChange": "BlockedSeatChange",
+  "CreditPurchase": "CreditPurchase",
+  "CreditPurchaseDispute": "CreditPurchaseDispute",
+  "CreditAutoTopUpAgreement": "CreditAutoTopUpAgreement",
+  "CreditAutoTopUpAttempt": "CreditAutoTopUpAttempt",
+  "CreditPaymentFailureNotice": "CreditPaymentFailureNotice",
+  "InstanceIdentity": "InstanceIdentity",
+  "SelfHostedInstance": "SelfHostedInstance",
+  "SelfHostedInstanceDiagnostic": "SelfHostedInstanceDiagnostic",
+  "SelfHostedNotice": "SelfHostedNotice",
+  "SelfHostedInstanceReport": "SelfHostedInstanceReport",
+  "WebPushSubscription": "WebPushSubscription",
+  "WebPushVapidKey": "WebPushVapidKey",
+  "SignInProviderMount": "SignInProviderMount",
+  "StaffAccessRequester": "StaffAccessRequester",
+  "StaffAccessChallenge": "StaffAccessChallenge",
+  "StaffAccessRequest": "StaffAccessRequest",
+  "StaffAccessEvent": "StaffAccessEvent",
+  "DigestCohortOrganization": "DigestCohortOrganization",
+  "DigestSubscription": "DigestSubscription",
+  "DigestProjectWeek": "DigestProjectWeek",
+  "DigestUserWeek": "DigestUserWeek",
+  "DigestSend": "DigestSend",
+  "DigestSettings": "DigestSettings",
+  "StaffAccessCopyLedger": "StaffAccessCopyLedger",
+  "AccountSuspension": "AccountSuspension",
+  "BannedEmailDomain": "BannedEmailDomain",
+  "SignUpAttempt": "SignUpAttempt",
+  "SignUpReview": "SignUpReview",
+  "SignUpCard": "SignUpCard",
+  "PlusAddressDomain": "PlusAddressDomain",
+  "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome",
+  "PiiRedactionDailyUsage": "PiiRedactionDailyUsage",
+  "PiiModelFinancing": "PiiModelFinancing"
 } as const;
 
 export const prismaModelFieldCatalogue = {
-  Account: [
+  "Account": [
     "id",
     "userId",
     "type",
@@ -296,9 +296,9 @@ export const prismaModelFieldCatalogue = {
     "password",
     "user",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  AccountCredential: [
+  "AccountCredential": [
     "id",
     "userId",
     "user",
@@ -311,9 +311,9 @@ export const prismaModelFieldCatalogue = {
     "refreshTokenExpiresAt",
     "scope",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Session: [
+  "Session": [
     "id",
     "sessionToken",
     "userId",
@@ -331,10 +331,14 @@ export const prismaModelFieldCatalogue = {
     "impersonationExpiresAt",
     "lastSeenAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  UserErasure: ["id", "accountCreatedAt", "erasedAt"],
-  User: [
+  "UserErasure": [
+    "id",
+    "accountCreatedAt",
+    "erasedAt"
+  ],
+  "User": [
     "id",
     "name",
     "email",
@@ -400,10 +404,17 @@ export const prismaModelFieldCatalogue = {
     "anomalyRulesCreated",
     "pinnedTraces",
     "traceEditOverlaysCreated",
-    "traceEditOverlaysUpdated",
+    "traceEditOverlaysUpdated"
   ],
-  VerificationToken: ["id", "identifier", "token", "expires", "createdAt", "updatedAt"],
-  Identifier: [
+  "VerificationToken": [
+    "id",
+    "identifier",
+    "token",
+    "expires",
+    "createdAt",
+    "updatedAt"
+  ],
+  "Identifier": [
     "id",
     "userId",
     "provider",
@@ -421,27 +432,33 @@ export const prismaModelFieldCatalogue = {
     "detachedAt",
     "lastUsedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  IdentitySignInSwitch: [
+  "IdentitySignInSwitch": [
     "userId",
     "onIdentifiers",
     "pinned",
     "switchedAt",
     "lastAppliedEventId",
-    "updatedAt",
+    "updatedAt"
   ],
-  IdentifierReservation: ["normalizedValue", "userId", "identifierId", "commandId", "createdAt"],
-  IdentityProjectionCursor: [
+  "IdentifierReservation": [
+    "normalizedValue",
+    "userId",
+    "identifierId",
+    "commandId",
+    "createdAt"
+  ],
+  "IdentityProjectionCursor": [
     "userId",
     "lastEventId",
     "acceptedAt",
     "occurredAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  TwoFactor: [
+  "TwoFactor": [
     "id",
     "userId",
     "user",
@@ -451,9 +468,9 @@ export const prismaModelFieldCatalogue = {
     "failedVerificationCount",
     "lockedUntil",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SignInAttemptLock: [
+  "SignInAttemptLock": [
     "id",
     "identifierHash",
     "failedCount",
@@ -462,9 +479,9 @@ export const prismaModelFieldCatalogue = {
     "heldForReview",
     "userId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Passkey: [
+  "Passkey": [
     "id",
     "name",
     "publicKey",
@@ -477,9 +494,9 @@ export const prismaModelFieldCatalogue = {
     "transports",
     "aaguid",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  MfaEnrollment: [
+  "MfaEnrollment": [
     "userId",
     "enrollmentId",
     "method",
@@ -497,9 +514,9 @@ export const prismaModelFieldCatalogue = {
     "acceptedAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SsoConnection: [
+  "SsoConnection": [
     "id",
     "organizationId",
     "type",
@@ -532,38 +549,51 @@ export const prismaModelFieldCatalogue = {
     "projectionVersion",
     "createdAt",
     "updatedAt",
-    "reproofCursor",
+    "reproofCursor"
   ],
-  SsoConnectionRegistrationSlot: [
+  "SsoConnectionRegistrationSlot": [
     "organizationId",
     "kind",
     "connectionId",
     "replacesConnectionId",
     "commandId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SsoConnectionReproofCursor: ["connectionId", "lastReproofAt", "connection"],
-  SsoCredential: [
+  "SsoConnectionReproofCursor": [
+    "connectionId",
+    "lastReproofAt",
+    "connection"
+  ],
+  "SsoCredential": [
     "id",
     "organizationId",
     "connectionId",
     "kind",
     "ciphertext",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SsoVerifiedDomain: ["domain", "organizationId", "holders"],
-  SsoVerifiedDomainHolder: ["domain", "connectionId", "organizationId", "ownership"],
-  SsoAuthenticationActivity: [
+  "SsoVerifiedDomain": [
+    "domain",
+    "organizationId",
+    "holders"
+  ],
+  "SsoVerifiedDomainHolder": [
+    "domain",
+    "connectionId",
+    "organizationId",
+    "ownership"
+  ],
+  "SsoAuthenticationActivity": [
     "id",
     "organizationId",
     "connectionId",
     "userId",
     "authenticatedAt",
-    "providerAccountId",
+    "providerAccountId"
   ],
-  SsoProvider: [
+  "SsoProvider": [
     "id",
     "issuer",
     "oidcConfig",
@@ -571,9 +601,9 @@ export const prismaModelFieldCatalogue = {
     "userId",
     "providerId",
     "organizationId",
-    "domain",
+    "domain"
   ],
-  SsoBreakGlassBinding: [
+  "SsoBreakGlassBinding": [
     "id",
     "organizationId",
     "userId",
@@ -583,10 +613,15 @@ export const prismaModelFieldCatalogue = {
     "supersededAt",
     "renewedFromId",
     "warnedDays",
-    "createdAt",
+    "createdAt"
   ],
-  SsoActivationRecoveryReservation: ["commandId", "organizationId", "connectionId", "createdAt"],
-  JoinRequest: [
+  "SsoActivationRecoveryReservation": [
+    "commandId",
+    "organizationId",
+    "connectionId",
+    "createdAt"
+  ],
+  "JoinRequest": [
     "id",
     "userId",
     "organizationId",
@@ -605,9 +640,9 @@ export const prismaModelFieldCatalogue = {
     "acceptedAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  TeamUser: [
+  "TeamUser": [
     "userId",
     "teamId",
     "role",
@@ -616,9 +651,9 @@ export const prismaModelFieldCatalogue = {
     "user",
     "team",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  OrganizationUser: [
+  "OrganizationUser": [
     "userId",
     "organizationId",
     "role",
@@ -635,9 +670,9 @@ export const prismaModelFieldCatalogue = {
     "membershipStamp",
     "fullSeatSince",
     "seatPendingSince",
-    "seatPendingLite",
+    "seatPendingLite"
   ],
-  SeatHold: [
+  "SeatHold": [
     "id",
     "organizationId",
     "userId",
@@ -646,9 +681,9 @@ export const prismaModelFieldCatalogue = {
     "seatTakenAt",
     "heldUntil",
     "reason",
-    "createdAt",
+    "createdAt"
   ],
-  SeatRequest: [
+  "SeatRequest": [
     "id",
     "organizationId",
     "email",
@@ -665,17 +700,22 @@ export const prismaModelFieldCatalogue = {
     "resolvedByUserId",
     "seatPendingSince",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  OverseerAccessRequest: [
+  "OverseerAccessRequest": [
     "organizationId",
     "requestedByUserId",
     "reason",
     "requestedAt",
-    "staffNotifiedAt",
+    "staffNotifiedAt"
   ],
-  OrganizationSeatLease: ["organizationId", "holder", "expiresAt", "createdAt"],
-  ClickHouseServerMove: [
+  "OrganizationSeatLease": [
+    "organizationId",
+    "holder",
+    "expiresAt",
+    "createdAt"
+  ],
+  "ClickHouseServerMove": [
     "organizationId",
     "label",
     "number",
@@ -692,17 +732,22 @@ export const prismaModelFieldCatalogue = {
     "preparedAt",
     "switchedInRun",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ClickHousePlacementDecision: ["organizationId", "decision", "reason", "createdAt"],
-  ClickHouseServerMoveReport: [
+  "ClickHousePlacementDecision": [
+    "organizationId",
+    "decision",
+    "reason",
+    "createdAt"
+  ],
+  "ClickHouseServerMoveReport": [
     "organizationId",
     "processId",
     "number",
     "earlierWrites",
-    "reportedAt",
+    "reportedAt"
   ],
-  OrganizationAccessNotice: [
+  "OrganizationAccessNotice": [
     "id",
     "organizationId",
     "kind",
@@ -715,9 +760,9 @@ export const prismaModelFieldCatalogue = {
     "mailedAt",
     "deliveredAt",
     "projectSlug",
-    "mailedToUserIds",
+    "mailedToUserIds"
   ],
-  Team: [
+  "Team": [
     "id",
     "name",
     "slug",
@@ -733,9 +778,9 @@ export const prismaModelFieldCatalogue = {
     "ownerUser",
     "ingestionSources",
     "aiToolEntryTeams",
-    "departmentId",
+    "departmentId"
   ],
-  Organization: [
+  "Organization": [
     "id",
     "name",
     "kind",
@@ -818,9 +863,9 @@ export const prismaModelFieldCatalogue = {
     "ingestionTemplates",
     "githubInstallations",
     "githubPullRequests",
-    "githubBranchPrChecks",
+    "githubBranchPrChecks"
   ],
-  IssuedLicense: [
+  "IssuedLicense": [
     "id",
     "licenseId",
     "tokenHash",
@@ -858,10 +903,16 @@ export const prismaModelFieldCatalogue = {
     "virtualKeyId",
     "seatsRaisedFrom",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  OrganizationLicense: ["organizationId", "licenseKey", "expiresAt", "validatedAt", "updatedAt"],
-  ActivationCode: [
+  "OrganizationLicense": [
+    "organizationId",
+    "licenseKey",
+    "expiresAt",
+    "validatedAt",
+    "updatedAt"
+  ],
+  "ActivationCode": [
     "id",
     "codeHash",
     "codeHint",
@@ -885,9 +936,9 @@ export const prismaModelFieldCatalogue = {
     "revokedById",
     "createdById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ConnectedBillingAccount: [
+  "ConnectedBillingAccount": [
     "id",
     "organizationId",
     "organization",
@@ -906,9 +957,9 @@ export const prismaModelFieldCatalogue = {
     "pendingRenewal",
     "createdById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ConnectedCreditGrant: [
+  "ConnectedCreditGrant": [
     "id",
     "accountId",
     "stripeCreditGrantId",
@@ -916,9 +967,9 @@ export const prismaModelFieldCatalogue = {
     "kind",
     "termEndsAt",
     "expiresAt",
-    "createdAt",
+    "createdAt"
   ],
-  ConnectedInvoice: [
+  "ConnectedInvoice": [
     "id",
     "accountId",
     "stripeInvoiceId",
@@ -929,9 +980,9 @@ export const prismaModelFieldCatalogue = {
     "paidOutOfBandAt",
     "termStartsAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ScimRequestLog: [
+  "ScimRequestLog": [
     "id",
     "organizationId",
     "organization",
@@ -941,9 +992,9 @@ export const prismaModelFieldCatalogue = {
     "status",
     "reason",
     "detail",
-    "occurredAt",
+    "occurredAt"
   ],
-  ScimToken: [
+  "ScimToken": [
     "id",
     "organizationId",
     "organization",
@@ -953,9 +1004,9 @@ export const prismaModelFieldCatalogue = {
     "description",
     "mintedByApiKeyId",
     "createdAt",
-    "lastUsedAt",
+    "lastUsedAt"
   ],
-  ScimExternalId: [
+  "ScimExternalId": [
     "organizationId",
     "id",
     "connectionId",
@@ -963,9 +1014,9 @@ export const prismaModelFieldCatalogue = {
     "userId",
     "user",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ScimUserResource: [
+  "ScimUserResource": [
     "organizationId",
     "userId",
     "user",
@@ -974,10 +1025,14 @@ export const prismaModelFieldCatalogue = {
     "active",
     "deletedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ScimDirectoryUser: ["organizationId", "connectionId", "userId"],
-  ScimSyncState: [
+  "ScimDirectoryUser": [
+    "organizationId",
+    "connectionId",
+    "userId"
+  ],
+  "ScimSyncState": [
     "id",
     "connectionId",
     "organizationId",
@@ -991,27 +1046,27 @@ export const prismaModelFieldCatalogue = {
     "acceptedAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ScimSsoConnectionView: [
+  "ScimSsoConnectionView": [
     "id",
     "organizationId",
     "folded",
     "appliedEventIds",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  OrganizationSeatPeak: [
+  "OrganizationSeatPeak": [
     "organizationId",
     "openedAt",
     "fullSeats",
     "liteSeats",
     "developerSeats",
     "latestChangeAt",
-    "mismatches",
+    "mismatches"
   ],
-  OrganizationSeatPeakHolder: [
+  "OrganizationSeatPeakHolder": [
     "organizationId",
     "holderKind",
     "holderId",
@@ -1021,9 +1076,9 @@ export const prismaModelFieldCatalogue = {
     "expiresAt",
     "expiredByFold",
     "suppressedBy",
-    "restoredByFold",
+    "restoredByFold"
   ],
-  OrganizationSeatPeakMonth: [
+  "OrganizationSeatPeakMonth": [
     "organizationId",
     "month",
     "fullPeak",
@@ -1031,9 +1086,9 @@ export const prismaModelFieldCatalogue = {
     "litePeak",
     "litePeakAt",
     "fullAtEnd",
-    "liteAtEnd",
+    "liteAtEnd"
   ],
-  Project: [
+  "Project": [
     "id",
     "name",
     "slug",
@@ -1099,28 +1154,35 @@ export const prismaModelFieldCatalogue = {
     "departmentId",
     "langyEgressAllowlist",
     "lastCodingAgentSessionAt",
-    "lastCodingAgentPullRequestAt",
+    "lastCodingAgentPullRequestAt"
   ],
-  Department: ["id", "organizationId", "name", "createdAt", "updatedAt", "archivedAt"],
-  DepartmentMembershipHistory: [
+  "Department": [
+    "id",
+    "organizationId",
+    "name",
+    "createdAt",
+    "updatedAt",
+    "archivedAt"
+  ],
+  "DepartmentMembershipHistory": [
     "id",
     "organizationId",
     "userId",
     "departmentId",
     "validFrom",
     "validTo",
-    "createdAt",
+    "createdAt"
   ],
-  PlatformToolPolicy: [
+  "PlatformToolPolicy": [
     "id",
     "organizationId",
     "toolSlug",
     "allowVk",
     "allowOtelDirect",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  OrganizationInvite: [
+  "OrganizationInvite": [
     "id",
     "email",
     "inviteCode",
@@ -1138,9 +1200,9 @@ export const prismaModelFieldCatalogue = {
     "acceptedViaIdentifierId",
     "billingOnly",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Monitor: [
+  "Monitor": [
     "id",
     "projectId",
     "project",
@@ -1178,9 +1240,9 @@ export const prismaModelFieldCatalogue = {
     "evaluatorSince",
     "piiEnabledAt",
     "piiPriceConfirmedAt",
-    "preconditionsAfterQuery",
+    "preconditionsAfterQuery"
   ],
-  OnlineEvaluationBatchWindow: [
+  "OnlineEvaluationBatchWindow": [
     "id",
     "projectId",
     "monitorId",
@@ -1197,9 +1259,9 @@ export const prismaModelFieldCatalogue = {
     "lateItems",
     "lateAfterTraceId",
     "lateSinceAt",
-    "byConversation",
+    "byConversation"
   ],
-  EvaluationReviewBatch: [
+  "EvaluationReviewBatch": [
     "id",
     "projectId",
     "monitorId",
@@ -1209,9 +1271,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "createdAt",
     "closedAt",
-    "openMonitorId",
+    "openMonitorId"
   ],
-  EvaluationReviewCheck: [
+  "EvaluationReviewCheck": [
     "id",
     "projectId",
     "monitorId",
@@ -1221,9 +1283,9 @@ export const prismaModelFieldCatalogue = {
     "compared",
     "agreed",
     "note",
-    "createdAt",
+    "createdAt"
   ],
-  EvaluationAuditResult: [
+  "EvaluationAuditResult": [
     "id",
     "projectId",
     "monitorId",
@@ -1237,10 +1299,15 @@ export const prismaModelFieldCatalogue = {
     "label",
     "error",
     "costUsd",
-    "createdAt",
+    "createdAt"
   ],
-  EvaluationAuditSwitch: ["monitorId", "projectId", "enabledById", "enabledAt"],
-  OnlineEvaluationBackfill: [
+  "EvaluationAuditSwitch": [
+    "monitorId",
+    "projectId",
+    "enabledById",
+    "enabledAt"
+  ],
+  "OnlineEvaluationBackfill": [
     "id",
     "projectId",
     "monitorId",
@@ -1269,9 +1336,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "createdAt",
     "progressedAt",
-    "finishedAt",
+    "finishedAt"
   ],
-  Cost: [
+  "Cost": [
     "id",
     "projectId",
     "project",
@@ -1283,9 +1350,9 @@ export const prismaModelFieldCatalogue = {
     "currency",
     "createdAt",
     "updatedAt",
-    "extraInfo",
+    "extraInfo"
   ],
-  Topic: [
+  "Topic": [
     "id",
     "projectId",
     "project",
@@ -1299,9 +1366,9 @@ export const prismaModelFieldCatalogue = {
     "automaticallyGenerated",
     "lastEventId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  EvaluationTopic: [
+  "EvaluationTopic": [
     "id",
     "projectId",
     "monitorId",
@@ -1309,9 +1376,9 @@ export const prismaModelFieldCatalogue = {
     "centroid",
     "p95Distance",
     "embeddingsModel",
-    "createdAt",
+    "createdAt"
   ],
-  TopicDefaultEvaluation: [
+  "TopicDefaultEvaluation": [
     "projectId",
     "evaluatorId",
     "monitorId",
@@ -1320,9 +1387,9 @@ export const prismaModelFieldCatalogue = {
     "movedAt",
     "version",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Dataset: [
+  "Dataset": [
     "id",
     "projectId",
     "project",
@@ -1346,9 +1413,9 @@ export const prismaModelFieldCatalogue = {
     "rowCount",
     "sizeBytes",
     "chunkCount",
-    "chunkOffsets",
+    "chunkOffsets"
   ],
-  DatasetRecord: [
+  "DatasetRecord": [
     "id",
     "datasetId",
     "dataset",
@@ -1356,9 +1423,9 @@ export const prismaModelFieldCatalogue = {
     "project",
     "entry",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DatasetVersion: [
+  "DatasetVersion": [
     "id",
     "projectId",
     "datasetId",
@@ -1374,18 +1441,18 @@ export const prismaModelFieldCatalogue = {
     "authorId",
     "authorKind",
     "pinnedAt",
-    "createdAt",
+    "createdAt"
   ],
-  DatasetVersionRun: [
+  "DatasetVersionRun": [
     "id",
     "projectId",
     "datasetId",
     "versionId",
     "runId",
     "experimentId",
-    "createdAt",
+    "createdAt"
   ],
-  Dashboard: [
+  "Dashboard": [
     "id",
     "projectId",
     "project",
@@ -1397,27 +1464,27 @@ export const prismaModelFieldCatalogue = {
     "organizationId",
     "createdAt",
     "updatedAt",
-    "graphs",
+    "graphs"
   ],
-  DashboardFavourite: [
+  "DashboardFavourite": [
     "id",
     "userId",
     "dashboardId",
     "templateId",
     "projectId",
     "position",
-    "createdAt",
+    "createdAt"
   ],
-  DashboardSidebarOrder: [
+  "DashboardSidebarOrder": [
     "id",
     "userId",
     "organizationId",
     "homeProduct",
     "dashboardIds",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DashboardSidebarPlacement: [
+  "DashboardSidebarPlacement": [
     "id",
     "userId",
     "organizationId",
@@ -1425,9 +1492,9 @@ export const prismaModelFieldCatalogue = {
     "dashboardId",
     "placement",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DashboardsV2: [
+  "DashboardsV2": [
     "id",
     "projectId",
     "name",
@@ -1440,9 +1507,9 @@ export const prismaModelFieldCatalogue = {
     "excludedOrigins",
     "dataFrom",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DashboardWidget: [
+  "DashboardWidget": [
     "id",
     "projectId",
     "dashboardId",
@@ -1453,9 +1520,9 @@ export const prismaModelFieldCatalogue = {
     "colSpan",
     "rowSpan",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  InsightProjection: [
+  "InsightProjection": [
     "id",
     "projectId",
     "title",
@@ -1490,9 +1557,9 @@ export const prismaModelFieldCatalogue = {
     "draft",
     "audience",
     "turnSource",
-    "turnSourceKey",
+    "turnSourceKey"
   ],
-  InsightReaderProjection: [
+  "InsightReaderProjection": [
     "id",
     "projectId",
     "insightId",
@@ -1510,9 +1577,9 @@ export const prismaModelFieldCatalogue = {
     "occurredAt",
     "acceptedAt",
     "lastEventId",
-    "projectionVersion",
+    "projectionVersion"
   ],
-  InsightDailyScheduleProjection: [
+  "InsightDailyScheduleProjection": [
     "id",
     "projectId",
     "userId",
@@ -1540,9 +1607,9 @@ export const prismaModelFieldCatalogue = {
     "occurredAt",
     "acceptedAt",
     "lastEventId",
-    "projectionVersion",
+    "projectionVersion"
   ],
-  InsightRunInFlightProjection: [
+  "InsightRunInFlightProjection": [
     "id",
     "projectId",
     "runId",
@@ -1568,9 +1635,9 @@ export const prismaModelFieldCatalogue = {
     "occurredAt",
     "acceptedAt",
     "lastEventId",
-    "projectionVersion",
+    "projectionVersion"
   ],
-  SavedView: [
+  "SavedView": [
     "id",
     "projectId",
     "project",
@@ -1583,9 +1650,9 @@ export const prismaModelFieldCatalogue = {
     "order",
     "kind",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  CustomGraph: [
+  "CustomGraph": [
     "id",
     "projectId",
     "project",
@@ -1602,9 +1669,9 @@ export const prismaModelFieldCatalogue = {
     "colSpan",
     "rowSpan",
     "trigger",
-    "TriggerSent",
+    "TriggerSent"
   ],
-  BatchEvaluation: [
+  "BatchEvaluation": [
     "id",
     "experimentId",
     "experiment",
@@ -1622,9 +1689,9 @@ export const prismaModelFieldCatalogue = {
     "dataset",
     "evaluation",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Trigger: [
+  "Trigger": [
     "id",
     "name",
     "projectId",
@@ -1659,9 +1726,9 @@ export const prismaModelFieldCatalogue = {
     "webhookDeliveries",
     "latestEvaluation",
     "customGraphId",
-    "customGraph",
+    "customGraph"
   ],
-  SlackIntegration: [
+  "SlackIntegration": [
     "id",
     "name",
     "kind",
@@ -1677,18 +1744,18 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "updatedById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SlackConnectionClaim: [
+  "SlackConnectionClaim": [
     "connectionId",
     "claimantId",
     "claimantLabel",
     "organizationId",
     "projectId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  WebhookEndpoint: [
+  "WebhookEndpoint": [
     "id",
     "organizationId",
     "organization",
@@ -1718,9 +1785,9 @@ export const prismaModelFieldCatalogue = {
     "archivedAt",
     "createdAt",
     "updatedAt",
-    "deliveries",
+    "deliveries"
   ],
-  WebhookEndpointDelivery: [
+  "WebhookEndpointDelivery": [
     "id",
     "channel",
     "organizationId",
@@ -1739,9 +1806,9 @@ export const prismaModelFieldCatalogue = {
     "response",
     "outcome",
     "firedAt",
-    "createdAt",
+    "createdAt"
   ],
-  Experiment: [
+  "Experiment": [
     "id",
     "name",
     "type",
@@ -1756,9 +1823,9 @@ export const prismaModelFieldCatalogue = {
     "batchEvaluations",
     "workbenchState",
     "monitor",
-    "workbenchVersion",
+    "workbenchVersion"
   ],
-  ExperimentResultFeedback: [
+  "ExperimentResultFeedback": [
     "id",
     "projectId",
     "experimentId",
@@ -1772,9 +1839,9 @@ export const prismaModelFieldCatalogue = {
     "comment",
     "category",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ExperimentVersion: [
+  "ExperimentVersion": [
     "id",
     "experimentId",
     "projectId",
@@ -1788,9 +1855,9 @@ export const prismaModelFieldCatalogue = {
     "state",
     "schemaVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Annotation: [
+  "Annotation": [
     "id",
     "projectId",
     "project",
@@ -1807,9 +1874,9 @@ export const prismaModelFieldCatalogue = {
     "anchorKind",
     "anchorId",
     "anchorPath",
-    "correction",
+    "correction"
   ],
-  ModelProvider: [
+  "ModelProvider": [
     "id",
     "name",
     "provider",
@@ -1837,27 +1904,34 @@ export const prismaModelFieldCatalogue = {
     "scopes",
     "lineageUserId",
     "lineageApiKeyId",
-    "organizationId",
+    "organizationId"
   ],
-  ModelProviderScope: [
+  "ModelProviderScope": [
     "id",
     "modelProviderId",
     "modelProvider",
     "scopeType",
     "scopeId",
-    "createdAt",
+    "createdAt"
   ],
-  ModelDefaultConfig: [
+  "ModelDefaultConfig": [
     "id",
     "config",
     "authorId",
     "createdAt",
     "updatedAt",
     "scopes",
-    "organizationId",
+    "organizationId"
   ],
-  ModelDefaultConfigScope: ["id", "configId", "config", "scopeType", "scopeId", "createdAt"],
-  GithubInstallation: [
+  "ModelDefaultConfigScope": [
+    "id",
+    "configId",
+    "config",
+    "scopeType",
+    "scopeId",
+    "createdAt"
+  ],
+  "GithubInstallation": [
     "id",
     "installationId",
     "organizationId",
@@ -1869,9 +1943,9 @@ export const prismaModelFieldCatalogue = {
     "repositories",
     "suspendedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  GithubPullRequest: [
+  "GithubPullRequest": [
     "id",
     "organizationId",
     "organization",
@@ -1891,9 +1965,9 @@ export const prismaModelFieldCatalogue = {
     "mappedAt",
     "lastCheckedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  GithubBranchPullRequestCheck: [
+  "GithubBranchPullRequestCheck": [
     "id",
     "organizationId",
     "organization",
@@ -1907,9 +1981,9 @@ export const prismaModelFieldCatalogue = {
     "attempts",
     "lastRequestedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  LangyConversationProjection: [
+  "LangyConversationProjection": [
     "id",
     "projectId",
     "ConversationId",
@@ -1938,9 +2012,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "LastEventId",
-    "ProjectionVersion",
+    "ProjectionVersion"
   ],
-  LangyTurnRequest: [
+  "LangyTurnRequest": [
     "id",
     "projectId",
     "userId",
@@ -1951,9 +2025,9 @@ export const prismaModelFieldCatalogue = {
     "leaseOwner",
     "leaseExpiresAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  LangyActiveTurn: [
+  "LangyActiveTurn": [
     "id",
     "projectId",
     "conversationId",
@@ -1964,9 +2038,9 @@ export const prismaModelFieldCatalogue = {
     "leaseOwner",
     "leaseExpiresAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  LangyConversationTurnProjection: [
+  "LangyConversationTurnProjection": [
     "id",
     "projectId",
     "ConversationId",
@@ -1984,9 +2058,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "LastEventId",
-    "ProjectionVersion",
+    "ProjectionVersion"
   ],
-  LangyPullRequest: [
+  "LangyPullRequest": [
     "id",
     "projectId",
     "RepositoryFullName",
@@ -1994,9 +2068,9 @@ export const prismaModelFieldCatalogue = {
     "ConversationId",
     "UserId",
     "OpenedAt",
-    "SourceEventId",
+    "SourceEventId"
   ],
-  LangyMessageProjection: [
+  "LangyMessageProjection": [
     "id",
     "projectId",
     "ConversationId",
@@ -2008,9 +2082,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "CreatedAt",
-    "UpdatedAt",
+    "UpdatedAt"
   ],
-  ProjectSecret: [
+  "ProjectSecret": [
     "id",
     "projectId",
     "project",
@@ -2021,9 +2095,9 @@ export const prismaModelFieldCatalogue = {
     "updatedById",
     "updatedBy",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  TriggerSent: [
+  "TriggerSent": [
     "id",
     "triggerId",
     "traceId",
@@ -2037,9 +2111,9 @@ export const prismaModelFieldCatalogue = {
     "groupKey",
     "sendPendingAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  TriggerLatestEvaluation: [
+  "TriggerLatestEvaluation": [
     "triggerId",
     "trigger",
     "projectId",
@@ -2050,10 +2124,18 @@ export const prismaModelFieldCatalogue = {
     "operator",
     "timePeriodMinutes",
     "skipCode",
-    "updatedAt",
+    "updatedAt"
   ],
-  EmailSuppression: ["id", "projectId", "project", "email", "triggerId", "reason", "createdAt"],
-  AnnotationScore: [
+  "EmailSuppression": [
+    "id",
+    "projectId",
+    "project",
+    "email",
+    "triggerId",
+    "reason",
+    "createdAt"
+  ],
+  "AnnotationScore": [
     "id",
     "name",
     "projectId",
@@ -2067,9 +2149,9 @@ export const prismaModelFieldCatalogue = {
     "options",
     "defaultValue",
     "global",
-    "AnnotationQueueScores",
+    "AnnotationQueueScores"
   ],
-  AnnotationQueue: [
+  "AnnotationQueue": [
     "id",
     "name",
     "slug",
@@ -2080,16 +2162,21 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "AnnotationQueueScores",
-    "AnnotationQueueItems",
+    "AnnotationQueueItems"
   ],
-  AnnotationQueueMembers: ["annotationQueueId", "userId", "user", "annotationQueue"],
-  AnnotationQueueScores: [
+  "AnnotationQueueMembers": [
+    "annotationQueueId",
+    "userId",
+    "user",
+    "annotationQueue"
+  ],
+  "AnnotationQueueScores": [
     "annotationQueueId",
     "annotationScoreId",
     "annotationScore",
-    "annotationQueue",
+    "annotationQueue"
   ],
-  AnnotationQueueItem: [
+  "AnnotationQueueItem": [
     "id",
     "annotationQueueId",
     "annotationQueue",
@@ -2103,9 +2190,9 @@ export const prismaModelFieldCatalogue = {
     "projectId",
     "doneAt",
     "markedForDatasetAt",
-    "project",
+    "project"
   ],
-  ShareLink: [
+  "ShareLink": [
     "id",
     "token",
     "resourceType",
@@ -2120,9 +2207,9 @@ export const prismaModelFieldCatalogue = {
     "maxViews",
     "viewCount",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  PinnedTrace: [
+  "PinnedTrace": [
     "id",
     "projectId",
     "project",
@@ -2131,9 +2218,9 @@ export const prismaModelFieldCatalogue = {
     "user",
     "source",
     "reason",
-    "createdAt",
+    "createdAt"
   ],
-  TraceEditOverlay: [
+  "TraceEditOverlay": [
     "id",
     "projectId",
     "project",
@@ -2144,9 +2231,9 @@ export const prismaModelFieldCatalogue = {
     "updatedById",
     "updatedBy",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  TraceErasureRequest: [
+  "TraceErasureRequest": [
     "id",
     "organizationId",
     "requestedByUserId",
@@ -2168,11 +2255,22 @@ export const prismaModelFieldCatalogue = {
     "lastOccurredAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  TraceIngestSourceBilling: ["organizationId", "sourceType", "billed", "recordedAt", "updatedAt"],
-  TracePlanLimitRefusal: ["projectId", "day", "refusals", "updatedAt"],
-  RetentionPolicy: [
+  "TraceIngestSourceBilling": [
+    "organizationId",
+    "sourceType",
+    "billed",
+    "recordedAt",
+    "updatedAt"
+  ],
+  "TracePlanLimitRefusal": [
+    "projectId",
+    "day",
+    "refusals",
+    "updatedAt"
+  ],
+  "RetentionPolicy": [
     "id",
     "organizationId",
     "scopeType",
@@ -2180,9 +2278,9 @@ export const prismaModelFieldCatalogue = {
     "category",
     "retentionDays",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  RetentionApplyStatus: [
+  "RetentionApplyStatus": [
     "id",
     "organizationId",
     "scopeType",
@@ -2197,9 +2295,9 @@ export const prismaModelFieldCatalogue = {
     "occurredAt",
     "acceptedAt",
     "lastEventId",
-    "projectionVersion",
+    "projectionVersion"
   ],
-  DataPrivacyPolicy: [
+  "DataPrivacyPolicy": [
     "id",
     "organizationId",
     "scopeType",
@@ -2207,12 +2305,26 @@ export const prismaModelFieldCatalogue = {
     "personalOnly",
     "config",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  InstantEvalJudgeProject: ["projectId", "organizationId", "createdAt"],
-  InstantEvalJudgeUsageBilling: ["organizationId", "usageBilled", "occurredAt", "fromCatchUp"],
-  InstantEvalJudgeSpend: ["organizationId", "requestId", "spendNanoUsd", "occurredAt"],
-  CustomLLMModelCost: [
+  "InstantEvalJudgeProject": [
+    "projectId",
+    "organizationId",
+    "createdAt"
+  ],
+  "InstantEvalJudgeUsageBilling": [
+    "organizationId",
+    "usageBilled",
+    "occurredAt",
+    "fromCatchUp"
+  ],
+  "InstantEvalJudgeSpend": [
+    "organizationId",
+    "requestId",
+    "spendNanoUsd",
+    "occurredAt"
+  ],
+  "CustomLLMModelCost": [
     "id",
     "organizationId",
     "scopeType",
@@ -2226,9 +2338,9 @@ export const prismaModelFieldCatalogue = {
     "cacheCreationCostPerToken",
     "cacheCreation1hCostPerToken",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  PrivateModelEndpoint: [
+  "PrivateModelEndpoint": [
     "id",
     "organizationId",
     "name",
@@ -2237,18 +2349,18 @@ export const prismaModelFieldCatalogue = {
     "port",
     "createdById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  PrivateModelEndpointBinding: [
+  "PrivateModelEndpointBinding": [
     "id",
     "organizationId",
     "endpointId",
     "hostname",
     "createdById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Workflow: [
+  "Workflow": [
     "id",
     "projectId",
     "project",
@@ -2273,9 +2385,9 @@ export const prismaModelFieldCatalogue = {
     "copiedFrom",
     "copiedWorkflows",
     "agents",
-    "evaluators",
+    "evaluators"
   ],
-  WorkflowVersion: [
+  "WorkflowVersion": [
     "id",
     "version",
     "commitMessage",
@@ -2293,9 +2405,9 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "dsl",
     "WorkflowAsLatestVersion",
-    "WorkflowAsCurrentVersion",
+    "WorkflowAsCurrentVersion"
   ],
-  AuditLog: [
+  "AuditLog": [
     "id",
     "createdAt",
     "userId",
@@ -2312,9 +2424,9 @@ export const prismaModelFieldCatalogue = {
     "targetId",
     "before",
     "after",
-    "idempotencyKey",
+    "idempotencyKey"
   ],
-  LlmPromptConfig: [
+  "LlmPromptConfig": [
     "id",
     "handle",
     "name",
@@ -2329,9 +2441,9 @@ export const prismaModelFieldCatalogue = {
     "copiedFrom",
     "copiedPrompts",
     "versions",
-    "versionTags",
+    "versionTags"
   ],
-  LlmPromptConfigVersion: [
+  "LlmPromptConfigVersion": [
     "id",
     "version",
     "commitMessage",
@@ -2344,9 +2456,9 @@ export const prismaModelFieldCatalogue = {
     "runtimeParameters",
     "createdAt",
     "projectId",
-    "versionTags",
+    "versionTags"
   ],
-  PromptTagAssignment: [
+  "PromptTagAssignment": [
     "id",
     "configId",
     "config",
@@ -2360,9 +2472,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "createdBy",
     "updatedById",
-    "updatedBy",
+    "updatedBy"
   ],
-  PromptTag: [
+  "PromptTag": [
     "id",
     "organizationId",
     "organization",
@@ -2373,9 +2485,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "createdBy",
     "updatedById",
-    "updatedBy",
+    "updatedBy"
   ],
-  Analytics: [
+  "Analytics": [
     "id",
     "projectId",
     "project",
@@ -2384,9 +2496,9 @@ export const prismaModelFieldCatalogue = {
     "numericValue",
     "stringValue",
     "boolValue",
-    "createdAt",
+    "createdAt"
   ],
-  CustomRole: [
+  "CustomRole": [
     "id",
     "organizationId",
     "organization",
@@ -2397,9 +2509,9 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "assignedUsers",
-    "roleBindings",
+    "roleBindings"
   ],
-  Notification: [
+  "Notification": [
     "id",
     "organizationId",
     "organization",
@@ -2408,9 +2520,9 @@ export const prismaModelFieldCatalogue = {
     "metadata",
     "createdAt",
     "updatedAt",
-    "sentAt",
+    "sentAt"
   ],
-  Agent: [
+  "Agent": [
     "id",
     "projectId",
     "project",
@@ -2431,9 +2543,9 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "createdById",
-    "updatedById",
+    "updatedById"
   ],
-  AgentVersion: [
+  "AgentVersion": [
     "id",
     "projectId",
     "agentId",
@@ -2445,9 +2557,9 @@ export const prismaModelFieldCatalogue = {
     "commitMessage",
     "authorId",
     "authorKind",
-    "createdAt",
+    "createdAt"
   ],
-  AgentVersionLabel: [
+  "AgentVersionLabel": [
     "id",
     "projectId",
     "agentId",
@@ -2456,9 +2568,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "updatedById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Evaluator: [
+  "Evaluator": [
     "id",
     "projectId",
     "project",
@@ -2481,9 +2593,9 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "createdById",
-    "updatedById",
+    "updatedById"
   ],
-  EvaluatorVersion: [
+  "EvaluatorVersion": [
     "id",
     "projectId",
     "evaluatorId",
@@ -2497,9 +2609,9 @@ export const prismaModelFieldCatalogue = {
     "commitMessage",
     "authorId",
     "authorKind",
-    "createdAt",
+    "createdAt"
   ],
-  EvaluatorVersionLabel: [
+  "EvaluatorVersionLabel": [
     "id",
     "projectId",
     "evaluatorId",
@@ -2508,9 +2620,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "updatedById",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Scenario: [
+  "Scenario": [
     "id",
     "projectId",
     "project",
@@ -2538,9 +2650,9 @@ export const prismaModelFieldCatalogue = {
     "lastUpdatedBy",
     "archivedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ScenarioVersion: [
+  "ScenarioVersion": [
     "id",
     "scenarioId",
     "scenario",
@@ -2551,9 +2663,9 @@ export const prismaModelFieldCatalogue = {
     "changeDescription",
     "snapshot",
     "schemaVersion",
-    "createdAt",
+    "createdAt"
   ],
-  SimulationSuite: [
+  "SimulationSuite": [
     "id",
     "projectId",
     "project",
@@ -2578,9 +2690,9 @@ export const prismaModelFieldCatalogue = {
     "templateVersion",
     "archivedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Subscription: [
+  "Subscription": [
     "id",
     "organizationId",
     "plan",
@@ -2631,9 +2743,9 @@ export const prismaModelFieldCatalogue = {
     "overPlanSince",
     "overPlanEndedAt",
     "organization",
-    "invoices",
+    "invoices"
   ],
-  Invoice: [
+  "Invoice": [
     "id",
     "subscriptionId",
     "totalAmount",
@@ -2643,10 +2755,18 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "subscription",
-    "lineItems",
+    "lineItems"
   ],
-  InvoiceItem: ["id", "invoiceId", "description", "amount", "createdAt", "updatedAt", "invoice"],
-  Group: [
+  "InvoiceItem": [
+    "id",
+    "invoiceId",
+    "description",
+    "amount",
+    "createdAt",
+    "updatedAt",
+    "invoice"
+  ],
+  "Group": [
     "id",
     "organizationId",
     "organization",
@@ -2658,26 +2778,37 @@ export const prismaModelFieldCatalogue = {
     "members",
     "roleBindings",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  GroupMembership: ["userId", "groupId", "user", "group", "createdAt"],
-  AuthzUserStanding: ["userId", "deactivatedAt", "erasedAt", "standingChangedAt"],
-  AuthzEngineSwitch: [
+  "GroupMembership": [
+    "userId",
+    "groupId",
+    "user",
+    "group",
+    "createdAt"
+  ],
+  "AuthzUserStanding": [
+    "userId",
+    "deactivatedAt",
+    "erasedAt",
+    "standingChangedAt"
+  ],
+  "AuthzEngineSwitch": [
     "organizationId",
     "onEngine",
     "pinned",
     "switchedAt",
     "lastAppliedEventId",
-    "updatedAt",
+    "updatedAt"
   ],
-  AuthzOrganizationPolicy: [
+  "AuthzOrganizationPolicy": [
     "organizationId",
     "braidsOrganizationAdminsOnly",
     "braidsEnabled",
     "updatedByUserId",
-    "updatedAt",
+    "updatedAt"
   ],
-  AuthzBraidWrite: [
+  "AuthzBraidWrite": [
     "organizationId",
     "commandId",
     "grantId",
@@ -2688,9 +2819,9 @@ export const prismaModelFieldCatalogue = {
     "expiresAt",
     "replacesGrantId",
     "createdByUserId",
-    "createdAt",
+    "createdAt"
   ],
-  RoleBinding: [
+  "RoleBinding": [
     "id",
     "organizationId",
     "organization",
@@ -2706,9 +2837,9 @@ export const prismaModelFieldCatalogue = {
     "scopeType",
     "scopeId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Grant: [
+  "Grant": [
     "id",
     "organizationId",
     "principalType",
@@ -2731,18 +2862,18 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "revokedAt",
-    "revokedReason",
+    "revokedReason"
   ],
-  GrantUsage: [
+  "GrantUsage": [
     "grantId",
     "organizationId",
     "projectId",
     "viewCount",
     "lastViewedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  Role: [
+  "Role": [
     "id",
     "organizationId",
     "name",
@@ -2752,9 +2883,9 @@ export const prismaModelFieldCatalogue = {
     "occurredAt",
     "createdAt",
     "updatedAt",
-    "deletedAt",
+    "deletedAt"
   ],
-  ApiKey: [
+  "ApiKey": [
     "id",
     "name",
     "description",
@@ -2780,9 +2911,9 @@ export const prismaModelFieldCatalogue = {
     "lineageUserId",
     "lineageApiKeyId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SigningKey: [
+  "SigningKey": [
     "id",
     "organizationId",
     "projectId",
@@ -2794,22 +2925,42 @@ export const prismaModelFieldCatalogue = {
     "rotatedAt",
     "verifiesUntil",
     "revokedAt",
-    "lastUsedAt",
+    "lastUsedAt"
   ],
-  ProjectActiveDay: ["id", "projectId", "day", "createdAt"],
-  NurturingProject: ["projectId", "organizationId"],
-  NurturingUncopiedProject: ["projectId", "firstSeenAt"],
-  NurturingOrganizationMember: ["organizationId", "userId", "joinedAt", "leftAt", "returnedAt"],
-  NurturingOrganizationCreated: ["organizationId", "createdAt"],
-  NurturingOrganizationPlan: [
+  "ProjectActiveDay": [
+    "id",
+    "projectId",
+    "day",
+    "createdAt"
+  ],
+  "NurturingProject": [
+    "projectId",
+    "organizationId"
+  ],
+  "NurturingUncopiedProject": [
+    "projectId",
+    "firstSeenAt"
+  ],
+  "NurturingOrganizationMember": [
+    "organizationId",
+    "userId",
+    "joinedAt",
+    "leftAt",
+    "returnedAt"
+  ],
+  "NurturingOrganizationCreated": [
+    "organizationId",
+    "createdAt"
+  ],
+  "NurturingOrganizationPlan": [
     "organizationId",
     "plan",
     "occurredAt",
     "fromCatchUp",
     "appliedEventIds",
-    "winnerEventId",
+    "winnerEventId"
   ],
-  NurturingVirtualKey: [
+  "NurturingVirtualKey": [
     "virtualKeyId",
     "organizationId",
     "name",
@@ -2822,10 +2973,13 @@ export const prismaModelFieldCatalogue = {
     "purposeAt",
     "disabledAt",
     "enabledAt",
-    "revokedAt",
+    "revokedAt"
   ],
-  NurturingErasedUser: ["userIdHash", "erasedAt"],
-  NurturingOrganization: [
+  "NurturingErasedUser": [
+    "userIdHash",
+    "erasedAt"
+  ],
+  "NurturingOrganization": [
     "organizationId",
     "adminUserId",
     "seeded",
@@ -2840,25 +2994,25 @@ export const prismaModelFieldCatalogue = {
     "codingFirstDays",
     "lastTraceAt",
     "adminAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  NurturingProjectUsageView: [
+  "NurturingProjectUsageView": [
     "projectId",
     "owner",
     "folded",
     "appliedEventIds",
     "projectionVersion",
-    "updatedAt",
+    "updatedAt"
   ],
-  NurturingProjectTraceDay: [
+  "NurturingProjectTraceDay": [
     "projectId",
     "day",
     "traceCount",
     "errorCount",
     "lastTraceAt",
-    "lastFailedTraceAt",
+    "lastFailedTraceAt"
   ],
-  NurturingProjectTraceDayCount: [
+  "NurturingProjectTraceDayCount": [
     "projectId",
     "day",
     "source",
@@ -2867,12 +3021,22 @@ export const prismaModelFieldCatalogue = {
     "lastTraceAt",
     "lastFailedTraceAt",
     "appliedEventIds",
-    "projectionVersion",
+    "projectionVersion"
   ],
-  NurturingProjectEvaluationDay: ["projectId", "day"],
-  NurturingPersonalProject: ["projectId", "organizationId", "ownerUserId"],
-  NurturingTracedProject: ["projectId", "organizationId"],
-  BillingMeterCheckpoint: [
+  "NurturingProjectEvaluationDay": [
+    "projectId",
+    "day"
+  ],
+  "NurturingPersonalProject": [
+    "projectId",
+    "organizationId",
+    "ownerUserId"
+  ],
+  "NurturingTracedProject": [
+    "projectId",
+    "organizationId"
+  ],
+  "BillingMeterCheckpoint": [
     "id",
     "organizationId",
     "billingMonth",
@@ -2882,9 +3046,9 @@ export const prismaModelFieldCatalogue = {
     "pendingSince",
     "consecutiveFailures",
     "lastCountedEventId",
-    "updatedAt",
+    "updatedAt"
   ],
-  VirtualKey: [
+  "VirtualKey": [
     "id",
     "organizationId",
     "name",
@@ -2923,10 +3087,17 @@ export const prismaModelFieldCatalogue = {
     "licenseId",
     "lineageUserId",
     "lineageApiKeyId",
-    "providerCredential",
+    "providerCredential"
   ],
-  VirtualKeyScope: ["id", "virtualKeyId", "virtualKey", "scopeType", "scopeId", "createdAt"],
-  RoutingPolicy: [
+  "VirtualKeyScope": [
+    "id",
+    "virtualKeyId",
+    "virtualKey",
+    "scopeType",
+    "scopeId",
+    "createdAt"
+  ],
+  "RoutingPolicy": [
     "id",
     "organizationId",
     "organization",
@@ -2944,17 +3115,17 @@ export const prismaModelFieldCatalogue = {
     "updatedById",
     "updatedBy",
     "virtualKeys",
-    "scopes",
+    "scopes"
   ],
-  RoutingPolicyScope: [
+  "RoutingPolicyScope": [
     "id",
     "routingPolicyId",
     "routingPolicy",
     "scopeType",
     "scopeId",
-    "createdAt",
+    "createdAt"
   ],
-  GatewayGuardrail: [
+  "GatewayGuardrail": [
     "id",
     "projectId",
     "project",
@@ -2973,9 +3144,9 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "createdBy",
     "updatedById",
-    "updatedBy",
+    "updatedBy"
   ],
-  IngestionSource: [
+  "IngestionSource": [
     "id",
     "organizationId",
     "organization",
@@ -3002,9 +3173,9 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "createdById",
-    "createdBy",
+    "createdBy"
   ],
-  AnomalyRule: [
+  "AnomalyRule": [
     "id",
     "organizationId",
     "organization",
@@ -3022,9 +3193,9 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "createdById",
     "createdBy",
-    "alerts",
+    "alerts"
   ],
-  AnomalyAlert: [
+  "AnomalyAlert": [
     "id",
     "organizationId",
     "organization",
@@ -3042,9 +3213,9 @@ export const prismaModelFieldCatalogue = {
     "destinationStatus",
     "detectedAt",
     "acknowledgedAt",
-    "resolvedAt",
+    "resolvedAt"
   ],
-  AiToolEntry: [
+  "AiToolEntry": [
     "id",
     "organizationId",
     "organization",
@@ -3064,11 +3235,22 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "updatedById",
     "teams",
-    "departments",
+    "departments"
   ],
-  AiToolEntryTeam: ["id", "entryId", "teamId", "entry", "team"],
-  AiToolEntryDepartment: ["id", "entryId", "departmentId", "entry"],
-  IngestionTemplate: [
+  "AiToolEntryTeam": [
+    "id",
+    "entryId",
+    "teamId",
+    "entry",
+    "team"
+  ],
+  "AiToolEntryDepartment": [
+    "id",
+    "entryId",
+    "departmentId",
+    "entry"
+  ],
+  "IngestionTemplate": [
     "id",
     "organizationId",
     "organization",
@@ -3085,9 +3267,9 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt",
     "createdById",
-    "updatedById",
+    "updatedById"
   ],
-  GatewayA2ATarget: [
+  "GatewayA2ATarget": [
     "id",
     "organizationId",
     "projectId",
@@ -3103,17 +3285,22 @@ export const prismaModelFieldCatalogue = {
     "createdById",
     "createdAt",
     "updatedAt",
-    "archivedAt",
+    "archivedAt"
   ],
-  GatewayConnectUpstream: [
+  "GatewayConnectUpstream": [
     "organizationId",
     "baseUrl",
     "encryptedToken",
     "instanceId",
-    "updatedAt",
+    "updatedAt"
   ],
-  GatewayTraceExportKey: ["projectId", "apiKeyId", "encryptedToken", "createdAt"],
-  GatewayBudget: [
+  "GatewayTraceExportKey": [
+    "projectId",
+    "apiKeyId",
+    "encryptedToken",
+    "createdAt"
+  ],
+  "GatewayBudget": [
     "id",
     "organizationId",
     "scopeType",
@@ -3139,9 +3326,9 @@ export const prismaModelFieldCatalogue = {
     "createdBy",
     "ledgerEntries",
     "bucketBoundaries",
-    "managedByVirtualKeyId",
+    "managedByVirtualKeyId"
   ],
-  GatewayBudgetBucketBoundary: [
+  "GatewayBudgetBucketBoundary": [
     "id",
     "organizationId",
     "budgetId",
@@ -3149,9 +3336,9 @@ export const prismaModelFieldCatalogue = {
     "bucketScopeId",
     "periodStartedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  GatewayBudgetLedger: [
+  "GatewayBudgetLedger": [
     "id",
     "budgetId",
     "budget",
@@ -3168,9 +3355,9 @@ export const prismaModelFieldCatalogue = {
     "model",
     "durationMs",
     "status",
-    "occurredAt",
+    "occurredAt"
   ],
-  GatewayChangeEvent: [
+  "GatewayChangeEvent": [
     "revision",
     "organizationId",
     "organization",
@@ -3181,9 +3368,9 @@ export const prismaModelFieldCatalogue = {
     "projectId",
     "project",
     "payload",
-    "createdAt",
+    "createdAt"
   ],
-  GatewayCacheRule: [
+  "GatewayCacheRule": [
     "id",
     "organizationId",
     "name",
@@ -3196,19 +3383,26 @@ export const prismaModelFieldCatalogue = {
     "archivedAt",
     "createdAt",
     "updatedAt",
-    "createdById",
+    "createdById"
   ],
-  FeatureFlag: ["key", "enabled", "rules", "lastEditedBy", "createdAt", "updatedAt"],
-  FeatureFlagExperimentSetting: [
+  "FeatureFlag": [
+    "key",
+    "enabled",
+    "rules",
+    "lastEditedBy",
+    "createdAt",
+    "updatedAt"
+  ],
+  "FeatureFlagExperimentSetting": [
     "flagKey",
     "subjectType",
     "subjectId",
     "enabled",
     "changedByUserId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ProcessManagerInstance: [
+  "ProcessManagerInstance": [
     "id",
     "processName",
     "projectId",
@@ -3218,9 +3412,9 @@ export const prismaModelFieldCatalogue = {
     "state",
     "revision",
     "nextWakeAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ProcessManagerInbox: [
+  "ProcessManagerInbox": [
     "id",
     "processName",
     "projectId",
@@ -3228,9 +3422,9 @@ export const prismaModelFieldCatalogue = {
     "tenantId",
     "sourceEventId",
     "sourceEventKey",
-    "consumedAt",
+    "consumedAt"
   ],
-  ProcessManagerOutbox: [
+  "ProcessManagerOutbox": [
     "id",
     "processName",
     "projectId",
@@ -3250,9 +3444,9 @@ export const prismaModelFieldCatalogue = {
     "dispatchedAt",
     "createdAt",
     "updatedAt",
-    "attemptLog",
+    "attemptLog"
   ],
-  ProcessManagerOutboxAttempt: [
+  "ProcessManagerOutboxAttempt": [
     "id",
     "outboxId",
     "projectId",
@@ -3262,9 +3456,9 @@ export const prismaModelFieldCatalogue = {
     "errorType",
     "errorMessage",
     "retryAfterMs",
-    "outbox",
+    "outbox"
   ],
-  TopicClusteringRunProjection: [
+  "TopicClusteringRunProjection": [
     "id",
     "projectId",
     "LastRequestedAt",
@@ -3289,9 +3483,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "LastEventId",
-    "ProjectionVersion",
+    "ProjectionVersion"
   ],
-  TopicModelProjection: [
+  "TopicModelProjection": [
     "id",
     "projectId",
     "CreatedAt",
@@ -3299,9 +3493,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "LastEventId",
-    "ProjectionVersion",
+    "ProjectionVersion"
   ],
-  TopicClusteringRunHistoryProjection: [
+  "TopicClusteringRunHistoryProjection": [
     "id",
     "projectId",
     "Runs",
@@ -3310,9 +3504,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "LastEventId",
-    "ProjectionVersion",
+    "ProjectionVersion"
   ],
-  IngestionPullRunProjection: [
+  "IngestionPullRunProjection": [
     "id",
     "sourceId",
     "projectId",
@@ -3345,9 +3539,9 @@ export const prismaModelFieldCatalogue = {
     "OccurredAt",
     "AcceptedAt",
     "LastEventId",
-    "ProjectionVersion",
+    "ProjectionVersion"
   ],
-  ScheduledJob: [
+  "ScheduledJob": [
     "id",
     "projectId",
     "targetType",
@@ -3361,9 +3555,9 @@ export const prismaModelFieldCatalogue = {
     "lastError",
     "active",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  BugReport: [
+  "BugReport": [
     "id",
     "createdAt",
     "source",
@@ -3380,9 +3574,9 @@ export const prismaModelFieldCatalogue = {
     "screeningVerdict",
     "screeningReasons",
     "callerBucket",
-    "titleFingerprint",
+    "titleFingerprint"
   ],
-  IdempotencyReceipt: [
+  "IdempotencyReceipt": [
     "id",
     "scopeId",
     "key",
@@ -3392,9 +3586,9 @@ export const prismaModelFieldCatalogue = {
     "responseBody",
     "createdAt",
     "heartbeatAt",
-    "expiresAt",
+    "expiresAt"
   ],
-  GatewayRealtimeSession: [
+  "GatewayRealtimeSession": [
     "id",
     "projectId",
     "organizationId",
@@ -3421,9 +3615,9 @@ export const prismaModelFieldCatalogue = {
     "reportCount",
     "erasurePending",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  GatewayRealtimeSessionReport: [
+  "GatewayRealtimeSessionReport": [
     "id",
     "sessionId",
     "reportKey",
@@ -3431,19 +3625,24 @@ export const prismaModelFieldCatalogue = {
     "model",
     "usage",
     "costNanoUsd",
-    "createdAt",
+    "createdAt"
   ],
-  SystemMigrationTenantState: [
+  "SystemMigrationTenantState": [
     "migrationName",
     "tenantId",
     "status",
     "report",
     "occurredAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SystemMigrationEnrollment: ["organizationId", "migrationName", "enrolledByUserId", "createdAt"],
-  StoredObject: [
+  "SystemMigrationEnrollment": [
+    "organizationId",
+    "migrationName",
+    "enrolledByUserId",
+    "createdAt"
+  ],
+  "StoredObject": [
     "tenantId",
     "id",
     "status",
@@ -3466,18 +3665,18 @@ export const prismaModelFieldCatalogue = {
     "source",
     "legacyFingerprint",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  StoredObjectOwner: [
+  "StoredObjectOwner": [
     "tenantId",
     "objectId",
     "ownerKind",
     "ownerId",
     "retainUntil",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DiscoveredPerson: [
+  "DiscoveredPerson": [
     "id",
     "organizationId",
     "provider",
@@ -3493,9 +3692,9 @@ export const prismaModelFieldCatalogue = {
     "suspendedAt",
     "suspendedReason",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DiscoveredAgent: [
+  "DiscoveredAgent": [
     "id",
     "organizationId",
     "provider",
@@ -3505,9 +3704,9 @@ export const prismaModelFieldCatalogue = {
     "firstSeenAt",
     "lastSeenAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DiscoveredAgentListing: [
+  "DiscoveredAgentListing": [
     "id",
     "organizationId",
     "ingestionSourceId",
@@ -3515,9 +3714,9 @@ export const prismaModelFieldCatalogue = {
     "lastListedAt",
     "goneAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  AgentRegistryEntry: [
+  "AgentRegistryEntry": [
     "id",
     "organizationId",
     "sourceKey",
@@ -3530,9 +3729,9 @@ export const prismaModelFieldCatalogue = {
     "lastSeenAt",
     "removedAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  AgentRegistryEvent: [
+  "AgentRegistryEvent": [
     "id",
     "organizationId",
     "sequence",
@@ -3542,11 +3741,18 @@ export const prismaModelFieldCatalogue = {
     "toVersion",
     "payload",
     "occurredAt",
-    "deliveryRecordedAt",
+    "deliveryRecordedAt"
   ],
-  AgentRegistryBaseline: ["organizationId", "baselinedAt"],
-  AgentRegistrySettings: ["organizationId", "dormantAfterDays", "updatedAt"],
-  AgentStopPlanTarget: [
+  "AgentRegistryBaseline": [
+    "organizationId",
+    "baselinedAt"
+  ],
+  "AgentRegistrySettings": [
+    "organizationId",
+    "dormantAfterDays",
+    "updatedAt"
+  ],
+  "AgentStopPlanTarget": [
     "id",
     "organizationId",
     "agentId",
@@ -3554,10 +3760,15 @@ export const prismaModelFieldCatalogue = {
     "label",
     "target",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  AgentStopPlan: ["organizationId", "agentId", "version", "updatedAt"],
-  GovernanceAwsConnection: [
+  "AgentStopPlan": [
+    "organizationId",
+    "agentId",
+    "version",
+    "updatedAt"
+  ],
+  "GovernanceAwsConnection": [
     "id",
     "organizationId",
     "name",
@@ -3566,9 +3777,9 @@ export const prismaModelFieldCatalogue = {
     "roleArn",
     "encryptedExternalId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  AgentStop: [
+  "AgentStop": [
     "id",
     "organizationId",
     "agentId",
@@ -3595,19 +3806,25 @@ export const prismaModelFieldCatalogue = {
     "lastOccurredAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  AgentStopClaim: [
+  "AgentStopClaim": [
     "organizationId",
     "agentId",
     "stopId",
     "claimedAt",
     "sentAt",
     "decision",
-    "decisionTakenAt",
+    "decisionTakenAt"
   ],
-  AgentStopTargetPriorState: ["organizationId", "stopId", "targetId", "wasStopped", "recordedAt"],
-  IdentityMatch: [
+  "AgentStopTargetPriorState": [
+    "organizationId",
+    "stopId",
+    "targetId",
+    "wasStopped",
+    "recordedAt"
+  ],
+  "IdentityMatch": [
     "id",
     "organizationId",
     "discoveredPersonId",
@@ -3615,19 +3832,31 @@ export const prismaModelFieldCatalogue = {
     "evidenceKind",
     "validFrom",
     "validTo",
-    "createdAt",
+    "createdAt"
   ],
-  GovernanceTenantHistory: ["id", "organizationId", "tenantId", "firstUsedAt", "lastUsedAt"],
-  ErasedIdentifierSuppression: ["id", "organizationId", "provider", "identifierHash", "erasedAt"],
-  IdentityMatchSuggestion: [
+  "GovernanceTenantHistory": [
+    "id",
+    "organizationId",
+    "tenantId",
+    "firstUsedAt",
+    "lastUsedAt"
+  ],
+  "ErasedIdentifierSuppression": [
+    "id",
+    "organizationId",
+    "provider",
+    "identifierHash",
+    "erasedAt"
+  ],
+  "IdentityMatchSuggestion": [
     "id",
     "organizationId",
     "discoveredPersonId",
     "userId",
     "score",
-    "computedAt",
+    "computedAt"
   ],
-  ConnectedSeatChange: [
+  "ConnectedSeatChange": [
     "id",
     "licenseId",
     "accountId",
@@ -3640,28 +3869,33 @@ export const prismaModelFieldCatalogue = {
     "stripeInvoiceId",
     "state",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  ConnectedStatement: ["id", "accountId", "month", "sentAt"],
-  LicenseRenewalClaim: [
+  "ConnectedStatement": [
+    "id",
+    "accountId",
+    "month",
+    "sentAt"
+  ],
+  "LicenseRenewalClaim": [
     "stripeInvoiceId",
     "stripeSubscriptionId",
     "claimToken",
     "claimedAt",
     "issuedLicense",
     "deliveredAt",
-    "licenseId",
+    "licenseId"
   ],
-  BlockedSeatChange: [
+  "BlockedSeatChange": [
     "id",
     "organizationId",
     "userId",
     "attempt",
     "seats",
     "createdAt",
-    "notifiedAt",
+    "notifiedAt"
   ],
-  CreditPurchase: [
+  "CreditPurchase": [
     "id",
     "organizationId",
     "amountUsdCents",
@@ -3679,9 +3913,9 @@ export const prismaModelFieldCatalogue = {
     "refundedAt",
     "depletionNoticeSentAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  CreditPurchaseDispute: [
+  "CreditPurchaseDispute": [
     "id",
     "organizationId",
     "creditPurchaseId",
@@ -3690,9 +3924,9 @@ export const prismaModelFieldCatalogue = {
     "disputedAt",
     "keptAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  CreditAutoTopUpAgreement: [
+  "CreditAutoTopUpAgreement": [
     "id",
     "organizationId",
     "status",
@@ -3718,9 +3952,9 @@ export const prismaModelFieldCatalogue = {
     "endReason",
     "endedByUserId",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  CreditAutoTopUpAttempt: [
+  "CreditAutoTopUpAttempt": [
     "id",
     "agreementId",
     "organizationId",
@@ -3734,16 +3968,16 @@ export const prismaModelFieldCatalogue = {
     "startedAt",
     "settledAt",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  CreditPaymentFailureNotice: [
+  "CreditPaymentFailureNotice": [
     "id",
     "organizationId",
     "stripeCheckoutSessionId",
     "claimedAt",
-    "createdAt",
+    "createdAt"
   ],
-  InstanceIdentity: [
+  "InstanceIdentity": [
     "id",
     "instanceId",
     "createdAt",
@@ -3751,9 +3985,9 @@ export const prismaModelFieldCatalogue = {
     "lastReportError",
     "optionalMetricsOptOut",
     "hostnameOptOut",
-    "upgradeDiagnosticsOptOut",
+    "upgradeDiagnosticsOptOut"
   ],
-  SelfHostedInstance: [
+  "SelfHostedInstance": [
     "id",
     "instanceId",
     "firstSeenAt",
@@ -3776,9 +4010,9 @@ export const prismaModelFieldCatalogue = {
     "lastUnknownFields",
     "raisedSignals",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SelfHostedInstanceDiagnostic: [
+  "SelfHostedInstanceDiagnostic": [
     "id",
     "instanceId",
     "stepId",
@@ -3790,9 +4024,9 @@ export const prismaModelFieldCatalogue = {
     "objectKey",
     "receivedAt",
     "expiresAt",
-    "slackAnnouncedAt",
+    "slackAnnouncedAt"
   ],
-  SelfHostedNotice: [
+  "SelfHostedNotice": [
     "id",
     "severity",
     "title",
@@ -3804,18 +4038,18 @@ export const prismaModelFieldCatalogue = {
     "publishedAt",
     "publishedBy",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  SelfHostedInstanceReport: [
+  "SelfHostedInstanceReport": [
     "id",
     "instanceId",
     "receivedAt",
     "version",
     "reportSchemaVersion",
     "unknownFields",
-    "payload",
+    "payload"
   ],
-  WebPushSubscription: [
+  "WebPushSubscription": [
     "id",
     "userId",
     "endpoint",
@@ -3823,11 +4057,22 @@ export const prismaModelFieldCatalogue = {
     "auth",
     "userAgent",
     "createdAt",
-    "lastSuccessAt",
+    "lastSuccessAt"
   ],
-  WebPushVapidKey: ["id", "publicKey", "privateKeyEncrypted", "createdAt"],
-  SignInProviderMount: ["id", "provider", "mounted", "lastAppliedEventId", "updatedAt"],
-  StaffAccessRequester: [
+  "WebPushVapidKey": [
+    "id",
+    "publicKey",
+    "privateKeyEncrypted",
+    "createdAt"
+  ],
+  "SignInProviderMount": [
+    "id",
+    "provider",
+    "mounted",
+    "lastAppliedEventId",
+    "updatedAt"
+  ],
+  "StaffAccessRequester": [
     "id",
     "ownerUserId",
     "name",
@@ -3836,18 +4081,18 @@ export const prismaModelFieldCatalogue = {
     "expiresAt",
     "revokedAt",
     "lastUsedAt",
-    "createdAt",
+    "createdAt"
   ],
-  StaffAccessChallenge: [
+  "StaffAccessChallenge": [
     "id",
     "userId",
     "purpose",
     "challenge",
     "expiresAt",
     "usedAt",
-    "createdAt",
+    "createdAt"
   ],
-  StaffAccessRequest: [
+  "StaffAccessRequest": [
     "id",
     "requesterId",
     "ownerUserId",
@@ -3887,9 +4132,9 @@ export const prismaModelFieldCatalogue = {
     "revokedByUserId",
     "revokeCause",
     "endAuditedAt",
-    "createdAt",
+    "createdAt"
   ],
-  StaffAccessEvent: [
+  "StaffAccessEvent": [
     "id",
     "requestId",
     "at",
@@ -3906,11 +4151,20 @@ export const prismaModelFieldCatalogue = {
     "errorCode",
     "durationMs",
     "ipAddress",
-    "userAgent",
+    "userAgent"
   ],
-  DigestCohortOrganization: ["organizationId", "enrolledBy", "enrolledAt"],
-  DigestSubscription: ["userId", "unsubscribedAt", "unsubscribedFromSendId", "updatedAt"],
-  DigestProjectWeek: [
+  "DigestCohortOrganization": [
+    "organizationId",
+    "enrolledBy",
+    "enrolledAt"
+  ],
+  "DigestSubscription": [
+    "userId",
+    "unsubscribedAt",
+    "unsubscribedFromSendId",
+    "updatedAt"
+  ],
+  "DigestProjectWeek": [
     "id",
     "projectId",
     "organizationId",
@@ -3921,9 +4175,9 @@ export const prismaModelFieldCatalogue = {
     "acceptedAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DigestUserWeek: [
+  "DigestUserWeek": [
     "id",
     "userId",
     "organizationId",
@@ -3934,11 +4188,24 @@ export const prismaModelFieldCatalogue = {
     "acceptedAt",
     "projectionVersion",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  DigestSend: ["id", "userId", "organizationId", "isoWeek", "templateId", "sentAt", "createdAt"],
-  DigestSettings: ["id", "armed", "lastPlannedWeek", "updatedAt"],
-  StaffAccessCopyLedger: [
+  "DigestSend": [
+    "id",
+    "userId",
+    "organizationId",
+    "isoWeek",
+    "templateId",
+    "sentAt",
+    "createdAt"
+  ],
+  "DigestSettings": [
+    "id",
+    "armed",
+    "lastPlannedWeek",
+    "updatedAt"
+  ],
+  "StaffAccessCopyLedger": [
     "id",
     "requestId",
     "sourceOrganizationId",
@@ -3949,9 +4216,9 @@ export const prismaModelFieldCatalogue = {
     "sourceProjectId",
     "targetProjectId",
     "incomplete",
-    "createdAt",
+    "createdAt"
   ],
-  AccountSuspension: [
+  "AccountSuspension": [
     "id",
     "userId",
     "status",
@@ -3970,18 +4237,18 @@ export const prismaModelFieldCatalogue = {
     "liftedAt",
     "liftedByUserId",
     "liftReason",
-    "liftAttemptId",
+    "liftAttemptId"
   ],
-  BannedEmailDomain: [
+  "BannedEmailDomain": [
     "id",
     "domain",
     "reason",
     "bannedById",
     "via",
     "staffAccessRequestId",
-    "createdAt",
+    "createdAt"
   ],
-  SignUpAttempt: [
+  "SignUpAttempt": [
     "screeningId",
     "email",
     "name",
@@ -3997,10 +4264,17 @@ export const prismaModelFieldCatalogue = {
     "companySeriesKey",
     "companyFoldedName",
     "runnerDecision",
-    "createdAt",
+    "createdAt"
   ],
-  SignUpReview: ["userId", "screeningId", "decision", "underReview", "settledAt", "createdAt"],
-  SignUpCard: [
+  "SignUpReview": [
+    "userId",
+    "screeningId",
+    "decision",
+    "underReview",
+    "settledAt",
+    "createdAt"
+  ],
+  "SignUpCard": [
     "cardKey",
     "inbox",
     "email",
@@ -4020,19 +4294,25 @@ export const prismaModelFieldCatalogue = {
     "unsent",
     "erasedPost",
     "createdAt",
-    "updatedAt",
+    "updatedAt"
   ],
-  PlusAddressDomain: [
+  "PlusAddressDomain": [
     "id",
     "domain",
     "reason",
     "allowedById",
     "via",
     "staffAccessRequestId",
-    "createdAt",
+    "createdAt"
   ],
-  PiiRedactionDailyOutcome: ["day", "organizationId", "outcome", "batches", "updatedAt"],
-  PiiRedactionDailyUsage: [
+  "PiiRedactionDailyOutcome": [
+    "day",
+    "organizationId",
+    "outcome",
+    "batches",
+    "updatedAt"
+  ],
+  "PiiRedactionDailyUsage": [
     "day",
     "organizationId",
     "use",
@@ -4046,9 +4326,9 @@ export const prismaModelFieldCatalogue = {
     "oversizedBatches",
     "freeCharacters",
     "freeCostNanoUsd",
-    "updatedAt",
+    "updatedAt"
   ],
-  PiiModelFinancing: [
+  "PiiModelFinancing": [
     "organizationId",
     "endedAt",
     "endedByUserId",
@@ -4059,700 +4339,700 @@ export const prismaModelFieldCatalogue = {
     "checksNoticedMonth",
     "checksNoticedMaximumNanoUsd",
     "checksNoticedCharged",
-    "updatedAt",
-  ],
+    "updatedAt"
+  ]
 } as const;
 
 export const prismaRelationCatalogue = {
-  Account: {
-    user: "User",
-  },
-  AccountCredential: {
-    user: "User",
-  },
-  Session: {
-    user: "User",
-  },
-  UserErasure: {},
-  User: {
-    accounts: "Account",
-    accountCredentials: "AccountCredential",
-    sessions: "Session",
-    twoFactors: "TwoFactor",
-    passkeys: "Passkey",
-    teamMemberships: "TeamUser",
-    orgMemberships: "OrganizationUser",
-    scimUserResources: "ScimUserResource",
-    Annotation: "Annotation",
-    shareLinks: "ShareLink",
-    Workflow: "Workflow",
-    WorkflowVersion: "WorkflowVersion",
-    annotationQueues: "AnnotationQueueMembers",
-    assignedQueueItems: "AnnotationQueueItem",
-    createdQueueItems: "AnnotationQueueItem",
-    llmPromptConfigVersions: "LlmPromptConfigVersion",
-    scenarios: "Scenario",
-    inviteRequests: "OrganizationInvite",
-    secretsCreated: "ProjectSecret",
-    secretsUpdated: "ProjectSecret",
-    savedViews: "SavedView",
-    versionTagsCreated: "PromptTagAssignment",
-    versionTagsUpdated: "PromptTagAssignment",
-    promptTagsCreated: "PromptTag",
-    promptTagsUpdated: "PromptTag",
-    groupMemberships: "GroupMembership",
-    roleBindings: "RoleBinding",
-    scimExternalIds: "ScimExternalId",
-    apiKeys: "ApiKey",
-    gatewayBudgetsCreated: "GatewayBudget",
-    principalVirtualKeys: "VirtualKey",
-    personalTeams: "Team",
-    personalProjects: "Project",
-    routingPoliciesCreated: "RoutingPolicy",
-    routingPoliciesUpdated: "RoutingPolicy",
-    gatewayGuardrailsCreated: "GatewayGuardrail",
-    gatewayGuardrailsUpdated: "GatewayGuardrail",
-    ingestionSourcesCreated: "IngestionSource",
-    anomalyRulesCreated: "AnomalyRule",
-    pinnedTraces: "PinnedTrace",
-    traceEditOverlaysCreated: "TraceEditOverlay",
-    traceEditOverlaysUpdated: "TraceEditOverlay",
-  },
-  VerificationToken: {},
-  Identifier: {},
-  IdentitySignInSwitch: {},
-  IdentifierReservation: {},
-  IdentityProjectionCursor: {},
-  TwoFactor: {
-    user: "User",
-  },
-  SignInAttemptLock: {},
-  Passkey: {
-    user: "User",
-  },
-  MfaEnrollment: {},
-  SsoConnection: {
-    reproofCursor: "SsoConnectionReproofCursor",
-  },
-  SsoConnectionRegistrationSlot: {},
-  SsoConnectionReproofCursor: {
-    connection: "SsoConnection",
-  },
-  SsoCredential: {},
-  SsoVerifiedDomain: {
-    holders: "SsoVerifiedDomainHolder",
-  },
-  SsoVerifiedDomainHolder: {
-    ownership: "SsoVerifiedDomain",
-  },
-  SsoAuthenticationActivity: {},
-  SsoProvider: {},
-  SsoBreakGlassBinding: {},
-  SsoActivationRecoveryReservation: {},
-  JoinRequest: {},
-  TeamUser: {
-    assignedRole: "CustomRole",
-    user: "User",
-    team: "Team",
-  },
-  OrganizationUser: {
-    user: "User",
-    organization: "Organization",
-  },
-  SeatHold: {},
-  SeatRequest: {},
-  OverseerAccessRequest: {},
-  OrganizationSeatLease: {},
-  ClickHouseServerMove: {},
-  ClickHousePlacementDecision: {},
-  ClickHouseServerMoveReport: {},
-  OrganizationAccessNotice: {},
-  Team: {
-    members: "TeamUser",
-    organization: "Organization",
-    projects: "Project",
-    ownerUser: "User",
-    ingestionSources: "IngestionSource",
-    aiToolEntryTeams: "AiToolEntryTeam",
-  },
-  Organization: {
-    members: "OrganizationUser",
-    teams: "Team",
-    webhookEndpoints: "WebhookEndpoint",
-    OrganizationInvite: "OrganizationInvite",
-    CustomRoles: "CustomRole",
-    notifications: "Notification",
-    subscriptions: "Subscription",
-    scimTokens: "ScimToken",
-    scimRequestLog: "ScimRequestLog",
-    promptTags: "PromptTag",
-    groups: "Group",
-    roleBindings: "RoleBinding",
-    apiKeys: "ApiKey",
-    issuedLicenses: "IssuedLicense",
-    connectedBilling: "ConnectedBillingAccount",
-    gatewayChangeEvents: "GatewayChangeEvent",
-    routingPolicies: "RoutingPolicy",
-    ingestionSources: "IngestionSource",
-    anomalyRules: "AnomalyRule",
-    anomalyAlerts: "AnomalyAlert",
-    aiToolEntries: "AiToolEntry",
-    ingestionTemplates: "IngestionTemplate",
-    githubInstallations: "GithubInstallation",
-    githubPullRequests: "GithubPullRequest",
-    githubBranchPrChecks: "GithubBranchPullRequestCheck",
-  },
-  IssuedLicense: {
-    organization: "Organization",
-  },
-  OrganizationLicense: {},
-  ActivationCode: {},
-  ConnectedBillingAccount: {
-    organization: "Organization",
-  },
-  ConnectedCreditGrant: {},
-  ConnectedInvoice: {},
-  ScimRequestLog: {
-    organization: "Organization",
-  },
-  ScimToken: {
-    organization: "Organization",
-  },
-  ScimExternalId: {
-    user: "User",
-  },
-  ScimUserResource: {
-    user: "User",
-  },
-  ScimDirectoryUser: {},
-  ScimSyncState: {},
-  ScimSsoConnectionView: {},
-  OrganizationSeatPeak: {},
-  OrganizationSeatPeakHolder: {},
-  OrganizationSeatPeakMonth: {},
-  Project: {
-    team: "Team",
-    checks: "Monitor",
-    costs: "Cost",
-    topics: "Topic",
-    datasets: "Dataset",
-    datasetRecords: "DatasetRecord",
-    customGraphs: "CustomGraph",
-    dashboards: "Dashboard",
-    batchEvaluations: "BatchEvaluation",
-    triggers: "Trigger",
-    experiments: "Experiment",
-    annotations: "Annotation",
-    projectSecrets: "ProjectSecret",
-    TriggerSent: "TriggerSent",
-    webhookDeliveries: "WebhookEndpointDelivery",
-    annotationScores: "AnnotationScore",
-    shareLinks: "ShareLink",
-    workflows: "Workflow",
-    WorkflowVersion: "WorkflowVersion",
-    AnnotationQueue: "AnnotationQueue",
-    AnnotationQueueItem: "AnnotationQueueItem",
-    llmPromptConfigs: "LlmPromptConfig",
-    analytics: "Analytics",
-    notifications: "Notification",
-    agents: "Agent",
-    evaluators: "Evaluator",
-    scenarios: "Scenario",
-    suiteConfigurations: "SimulationSuite",
-    savedViews: "SavedView",
-    gatewayGuardrails: "GatewayGuardrail",
-    gatewayChangeEvents: "GatewayChangeEvent",
-    pinnedTraces: "PinnedTrace",
-    traceEditOverlays: "TraceEditOverlay",
-    emailSuppressions: "EmailSuppression",
-    ownerUser: "User",
-  },
-  Department: {},
-  DepartmentMembershipHistory: {},
-  PlatformToolPolicy: {},
-  OrganizationInvite: {
-    organization: "Organization",
-    requestedByUser: "User",
-  },
-  Monitor: {
-    project: "Project",
-    experiment: "Experiment",
-    evaluator: "Evaluator",
-  },
-  OnlineEvaluationBatchWindow: {},
-  EvaluationReviewBatch: {},
-  EvaluationReviewCheck: {},
-  EvaluationAuditResult: {},
-  EvaluationAuditSwitch: {},
-  OnlineEvaluationBackfill: {},
-  Cost: {
-    project: "Project",
-  },
-  Topic: {
-    project: "Project",
-    parent: "Topic",
-    subtopics: "Topic",
-  },
-  EvaluationTopic: {},
-  TopicDefaultEvaluation: {},
-  Dataset: {
-    project: "Project",
-    datasetRecords: "DatasetRecord",
-    batchEvaluations: "BatchEvaluation",
-  },
-  DatasetRecord: {
-    dataset: "Dataset",
-    project: "Project",
-  },
-  DatasetVersion: {},
-  DatasetVersionRun: {},
-  Dashboard: {
-    project: "Project",
-    graphs: "CustomGraph",
-  },
-  DashboardFavourite: {},
-  DashboardSidebarOrder: {},
-  DashboardSidebarPlacement: {},
-  DashboardsV2: {},
-  DashboardWidget: {},
-  InsightProjection: {},
-  InsightReaderProjection: {},
-  InsightDailyScheduleProjection: {},
-  InsightRunInFlightProjection: {},
-  SavedView: {
-    project: "Project",
-    user: "User",
-  },
-  CustomGraph: {
-    project: "Project",
-    dashboard: "Dashboard",
-    trigger: "Trigger",
-    TriggerSent: "TriggerSent",
-  },
-  BatchEvaluation: {
-    experiment: "Experiment",
-    project: "Project",
-    dataset: "Dataset",
-  },
-  Trigger: {
-    project: "Project",
-    TriggerSent: "TriggerSent",
-    webhookDeliveries: "WebhookEndpointDelivery",
-    latestEvaluation: "TriggerLatestEvaluation",
-    customGraph: "CustomGraph",
-  },
-  SlackIntegration: {},
-  SlackConnectionClaim: {},
-  WebhookEndpoint: {
-    organization: "Organization",
-    deliveries: "WebhookEndpointDelivery",
-  },
-  WebhookEndpointDelivery: {
-    endpoint: "WebhookEndpoint",
-    project: "Project",
-    trigger: "Trigger",
-  },
-  Experiment: {
-    project: "Project",
-    workflow: "Workflow",
-    batchEvaluations: "BatchEvaluation",
-    monitor: "Monitor",
-  },
-  ExperimentResultFeedback: {},
-  ExperimentVersion: {},
-  Annotation: {
-    project: "Project",
-    user: "User",
-  },
-  ModelProvider: {
-    scopes: "ModelProviderScope",
-  },
-  ModelProviderScope: {
-    modelProvider: "ModelProvider",
-  },
-  ModelDefaultConfig: {
-    scopes: "ModelDefaultConfigScope",
-  },
-  ModelDefaultConfigScope: {
-    config: "ModelDefaultConfig",
-  },
-  GithubInstallation: {
-    organization: "Organization",
-  },
-  GithubPullRequest: {
-    organization: "Organization",
-  },
-  GithubBranchPullRequestCheck: {
-    organization: "Organization",
-  },
-  LangyConversationProjection: {},
-  LangyTurnRequest: {},
-  LangyActiveTurn: {},
-  LangyConversationTurnProjection: {},
-  LangyPullRequest: {},
-  LangyMessageProjection: {},
-  ProjectSecret: {
-    project: "Project",
-    createdBy: "User",
-    updatedBy: "User",
-  },
-  TriggerSent: {
-    customGraph: "CustomGraph",
-    project: "Project",
-    trigger: "Trigger",
-  },
-  TriggerLatestEvaluation: {
-    trigger: "Trigger",
-  },
-  EmailSuppression: {
-    project: "Project",
-  },
-  AnnotationScore: {
-    project: "Project",
-    AnnotationQueueScores: "AnnotationQueueScores",
-  },
-  AnnotationQueue: {
-    project: "Project",
-    members: "AnnotationQueueMembers",
-    AnnotationQueueScores: "AnnotationQueueScores",
-    AnnotationQueueItems: "AnnotationQueueItem",
-  },
-  AnnotationQueueMembers: {
-    user: "User",
-    annotationQueue: "AnnotationQueue",
-  },
-  AnnotationQueueScores: {
-    annotationScore: "AnnotationScore",
-    annotationQueue: "AnnotationQueue",
-  },
-  AnnotationQueueItem: {
-    annotationQueue: "AnnotationQueue",
-    user: "User",
-    createdByUser: "User",
-    project: "Project",
-  },
-  ShareLink: {
-    project: "Project",
-    user: "User",
-  },
-  PinnedTrace: {
-    project: "Project",
-    user: "User",
-  },
-  TraceEditOverlay: {
-    project: "Project",
-    createdBy: "User",
-    updatedBy: "User",
-  },
-  TraceErasureRequest: {},
-  TraceIngestSourceBilling: {},
-  TracePlanLimitRefusal: {},
-  RetentionPolicy: {},
-  RetentionApplyStatus: {},
-  DataPrivacyPolicy: {},
-  InstantEvalJudgeProject: {},
-  InstantEvalJudgeUsageBilling: {},
-  InstantEvalJudgeSpend: {},
-  CustomLLMModelCost: {},
-  PrivateModelEndpoint: {},
-  PrivateModelEndpointBinding: {},
-  Workflow: {
-    project: "Project",
-    latestVersion: "WorkflowVersion",
-    currentVersion: "WorkflowVersion",
-    versions: "WorkflowVersion",
-    publishedBy: "User",
-    experiments: "Experiment",
-    copiedFrom: "Workflow",
-    copiedWorkflows: "Workflow",
-    agents: "Agent",
-    evaluators: "Evaluator",
-  },
-  WorkflowVersion: {
-    author: "User",
-    project: "Project",
-    workflow: "Workflow",
-    parent: "WorkflowVersion",
-    children: "WorkflowVersion",
-    WorkflowAsLatestVersion: "Workflow",
-    WorkflowAsCurrentVersion: "Workflow",
-  },
-  AuditLog: {},
-  LlmPromptConfig: {
-    project: "Project",
-    copiedFrom: "LlmPromptConfig",
-    copiedPrompts: "LlmPromptConfig",
-    versions: "LlmPromptConfigVersion",
-    versionTags: "PromptTagAssignment",
-  },
-  LlmPromptConfigVersion: {
-    author: "User",
-    config: "LlmPromptConfig",
-    versionTags: "PromptTagAssignment",
-  },
-  PromptTagAssignment: {
-    config: "LlmPromptConfig",
-    version: "LlmPromptConfigVersion",
-    promptTag: "PromptTag",
-    createdBy: "User",
-    updatedBy: "User",
-  },
-  PromptTag: {
-    organization: "Organization",
-    assignments: "PromptTagAssignment",
-    createdBy: "User",
-    updatedBy: "User",
-  },
-  Analytics: {
-    project: "Project",
-  },
-  CustomRole: {
-    organization: "Organization",
-    assignedUsers: "TeamUser",
-    roleBindings: "RoleBinding",
-  },
-  Notification: {
-    organization: "Organization",
-    project: "Project",
-  },
-  Agent: {
-    project: "Project",
-    workflow: "Workflow",
-    copiedFrom: "Agent",
-    copiedAgents: "Agent",
-  },
-  AgentVersion: {},
-  AgentVersionLabel: {},
-  Evaluator: {
-    project: "Project",
-    workflow: "Workflow",
-    copiedFrom: "Evaluator",
-    copiedEvaluators: "Evaluator",
-    monitors: "Monitor",
-    gatewayGuardrails: "GatewayGuardrail",
-  },
-  EvaluatorVersion: {},
-  EvaluatorVersionLabel: {},
-  Scenario: {
-    project: "Project",
-    testSuite: "SimulationSuite",
-    versions: "ScenarioVersion",
-    lastUpdatedBy: "User",
-  },
-  ScenarioVersion: {
-    scenario: "Scenario",
-  },
-  SimulationSuite: {
-    project: "Project",
-    testSuiteScenarios: "Scenario",
-  },
-  Subscription: {
-    organization: "Organization",
-    invoices: "Invoice",
-  },
-  Invoice: {
-    subscription: "Subscription",
-    lineItems: "InvoiceItem",
-  },
-  InvoiceItem: {
-    invoice: "Invoice",
-  },
-  Group: {
-    organization: "Organization",
-    members: "GroupMembership",
-    roleBindings: "RoleBinding",
-  },
-  GroupMembership: {
-    user: "User",
-    group: "Group",
-  },
-  AuthzUserStanding: {},
-  AuthzEngineSwitch: {},
-  AuthzOrganizationPolicy: {},
-  AuthzBraidWrite: {},
-  RoleBinding: {
-    organization: "Organization",
-    user: "User",
-    group: "Group",
-    apiKey: "ApiKey",
-    customRole: "CustomRole",
-  },
-  Grant: {},
-  GrantUsage: {},
-  Role: {},
-  ApiKey: {
-    user: "User",
-    organization: "Organization",
-    roleBindings: "RoleBinding",
-  },
-  SigningKey: {},
-  ProjectActiveDay: {},
-  NurturingProject: {},
-  NurturingUncopiedProject: {},
-  NurturingOrganizationMember: {},
-  NurturingOrganizationCreated: {},
-  NurturingOrganizationPlan: {},
-  NurturingVirtualKey: {},
-  NurturingErasedUser: {},
-  NurturingOrganization: {},
-  NurturingProjectUsageView: {},
-  NurturingProjectTraceDay: {},
-  NurturingProjectTraceDayCount: {},
-  NurturingProjectEvaluationDay: {},
-  NurturingPersonalProject: {},
-  NurturingTracedProject: {},
-  BillingMeterCheckpoint: {},
-  VirtualKey: {
-    principalUser: "User",
-    scopes: "VirtualKeyScope",
-    ledgerEntries: "GatewayBudgetLedger",
-    routingPolicy: "RoutingPolicy",
-  },
-  VirtualKeyScope: {
-    virtualKey: "VirtualKey",
-  },
-  RoutingPolicy: {
-    organization: "Organization",
-    createdBy: "User",
-    updatedBy: "User",
-    virtualKeys: "VirtualKey",
-    scopes: "RoutingPolicyScope",
-  },
-  RoutingPolicyScope: {
-    routingPolicy: "RoutingPolicy",
-  },
-  GatewayGuardrail: {
-    project: "Project",
-    evaluator: "Evaluator",
-    createdBy: "User",
-    updatedBy: "User",
-  },
-  IngestionSource: {
-    organization: "Organization",
-    team: "Team",
-    createdBy: "User",
-  },
-  AnomalyRule: {
-    organization: "Organization",
-    createdBy: "User",
-    alerts: "AnomalyAlert",
-  },
-  AnomalyAlert: {
-    organization: "Organization",
-    rule: "AnomalyRule",
-  },
-  AiToolEntry: {
-    organization: "Organization",
-    teams: "AiToolEntryTeam",
-    departments: "AiToolEntryDepartment",
-  },
-  AiToolEntryTeam: {
-    entry: "AiToolEntry",
-    team: "Team",
-  },
-  AiToolEntryDepartment: {
-    entry: "AiToolEntry",
-  },
-  IngestionTemplate: {
-    organization: "Organization",
-  },
-  GatewayA2ATarget: {},
-  GatewayConnectUpstream: {},
-  GatewayTraceExportKey: {},
-  GatewayBudget: {
-    createdBy: "User",
-    ledgerEntries: "GatewayBudgetLedger",
-    bucketBoundaries: "GatewayBudgetBucketBoundary",
-  },
-  GatewayBudgetBucketBoundary: {
-    budget: "GatewayBudget",
-  },
-  GatewayBudgetLedger: {
-    budget: "GatewayBudget",
-    virtualKey: "VirtualKey",
-  },
-  GatewayChangeEvent: {
-    organization: "Organization",
-    project: "Project",
-  },
-  GatewayCacheRule: {},
-  FeatureFlag: {},
-  FeatureFlagExperimentSetting: {},
-  ProcessManagerInstance: {},
-  ProcessManagerInbox: {},
-  ProcessManagerOutbox: {
-    attemptLog: "ProcessManagerOutboxAttempt",
-  },
-  ProcessManagerOutboxAttempt: {
-    outbox: "ProcessManagerOutbox",
-  },
-  TopicClusteringRunProjection: {},
-  TopicModelProjection: {},
-  TopicClusteringRunHistoryProjection: {},
-  IngestionPullRunProjection: {},
-  ScheduledJob: {},
-  BugReport: {},
-  IdempotencyReceipt: {},
-  GatewayRealtimeSession: {},
-  GatewayRealtimeSessionReport: {},
-  SystemMigrationTenantState: {},
-  SystemMigrationEnrollment: {},
-  StoredObject: {},
-  StoredObjectOwner: {},
-  DiscoveredPerson: {},
-  DiscoveredAgent: {},
-  DiscoveredAgentListing: {},
-  AgentRegistryEntry: {},
-  AgentRegistryEvent: {},
-  AgentRegistryBaseline: {},
-  AgentRegistrySettings: {},
-  AgentStopPlanTarget: {},
-  AgentStopPlan: {},
-  GovernanceAwsConnection: {},
-  AgentStop: {},
-  AgentStopClaim: {},
-  AgentStopTargetPriorState: {},
-  IdentityMatch: {},
-  GovernanceTenantHistory: {},
-  ErasedIdentifierSuppression: {},
-  IdentityMatchSuggestion: {},
-  ConnectedSeatChange: {},
-  ConnectedStatement: {},
-  LicenseRenewalClaim: {},
-  BlockedSeatChange: {},
-  CreditPurchase: {},
-  CreditPurchaseDispute: {},
-  CreditAutoTopUpAgreement: {},
-  CreditAutoTopUpAttempt: {},
-  CreditPaymentFailureNotice: {},
-  InstanceIdentity: {},
-  SelfHostedInstance: {},
-  SelfHostedInstanceDiagnostic: {},
-  SelfHostedNotice: {},
-  SelfHostedInstanceReport: {},
-  WebPushSubscription: {},
-  WebPushVapidKey: {},
-  SignInProviderMount: {},
-  StaffAccessRequester: {},
-  StaffAccessChallenge: {},
-  StaffAccessRequest: {},
-  StaffAccessEvent: {},
-  DigestCohortOrganization: {},
-  DigestSubscription: {},
-  DigestProjectWeek: {},
-  DigestUserWeek: {},
-  DigestSend: {},
-  DigestSettings: {},
-  StaffAccessCopyLedger: {},
-  AccountSuspension: {},
-  BannedEmailDomain: {},
-  SignUpAttempt: {},
-  SignUpReview: {},
-  SignUpCard: {},
-  PlusAddressDomain: {},
-  PiiRedactionDailyOutcome: {},
-  PiiRedactionDailyUsage: {},
-  PiiModelFinancing: {},
+  "Account": {
+    "user": "User"
+  },
+  "AccountCredential": {
+    "user": "User"
+  },
+  "Session": {
+    "user": "User"
+  },
+  "UserErasure": {},
+  "User": {
+    "accounts": "Account",
+    "accountCredentials": "AccountCredential",
+    "sessions": "Session",
+    "twoFactors": "TwoFactor",
+    "passkeys": "Passkey",
+    "teamMemberships": "TeamUser",
+    "orgMemberships": "OrganizationUser",
+    "scimUserResources": "ScimUserResource",
+    "Annotation": "Annotation",
+    "shareLinks": "ShareLink",
+    "Workflow": "Workflow",
+    "WorkflowVersion": "WorkflowVersion",
+    "annotationQueues": "AnnotationQueueMembers",
+    "assignedQueueItems": "AnnotationQueueItem",
+    "createdQueueItems": "AnnotationQueueItem",
+    "llmPromptConfigVersions": "LlmPromptConfigVersion",
+    "scenarios": "Scenario",
+    "inviteRequests": "OrganizationInvite",
+    "secretsCreated": "ProjectSecret",
+    "secretsUpdated": "ProjectSecret",
+    "savedViews": "SavedView",
+    "versionTagsCreated": "PromptTagAssignment",
+    "versionTagsUpdated": "PromptTagAssignment",
+    "promptTagsCreated": "PromptTag",
+    "promptTagsUpdated": "PromptTag",
+    "groupMemberships": "GroupMembership",
+    "roleBindings": "RoleBinding",
+    "scimExternalIds": "ScimExternalId",
+    "apiKeys": "ApiKey",
+    "gatewayBudgetsCreated": "GatewayBudget",
+    "principalVirtualKeys": "VirtualKey",
+    "personalTeams": "Team",
+    "personalProjects": "Project",
+    "routingPoliciesCreated": "RoutingPolicy",
+    "routingPoliciesUpdated": "RoutingPolicy",
+    "gatewayGuardrailsCreated": "GatewayGuardrail",
+    "gatewayGuardrailsUpdated": "GatewayGuardrail",
+    "ingestionSourcesCreated": "IngestionSource",
+    "anomalyRulesCreated": "AnomalyRule",
+    "pinnedTraces": "PinnedTrace",
+    "traceEditOverlaysCreated": "TraceEditOverlay",
+    "traceEditOverlaysUpdated": "TraceEditOverlay"
+  },
+  "VerificationToken": {},
+  "Identifier": {},
+  "IdentitySignInSwitch": {},
+  "IdentifierReservation": {},
+  "IdentityProjectionCursor": {},
+  "TwoFactor": {
+    "user": "User"
+  },
+  "SignInAttemptLock": {},
+  "Passkey": {
+    "user": "User"
+  },
+  "MfaEnrollment": {},
+  "SsoConnection": {
+    "reproofCursor": "SsoConnectionReproofCursor"
+  },
+  "SsoConnectionRegistrationSlot": {},
+  "SsoConnectionReproofCursor": {
+    "connection": "SsoConnection"
+  },
+  "SsoCredential": {},
+  "SsoVerifiedDomain": {
+    "holders": "SsoVerifiedDomainHolder"
+  },
+  "SsoVerifiedDomainHolder": {
+    "ownership": "SsoVerifiedDomain"
+  },
+  "SsoAuthenticationActivity": {},
+  "SsoProvider": {},
+  "SsoBreakGlassBinding": {},
+  "SsoActivationRecoveryReservation": {},
+  "JoinRequest": {},
+  "TeamUser": {
+    "assignedRole": "CustomRole",
+    "user": "User",
+    "team": "Team"
+  },
+  "OrganizationUser": {
+    "user": "User",
+    "organization": "Organization"
+  },
+  "SeatHold": {},
+  "SeatRequest": {},
+  "OverseerAccessRequest": {},
+  "OrganizationSeatLease": {},
+  "ClickHouseServerMove": {},
+  "ClickHousePlacementDecision": {},
+  "ClickHouseServerMoveReport": {},
+  "OrganizationAccessNotice": {},
+  "Team": {
+    "members": "TeamUser",
+    "organization": "Organization",
+    "projects": "Project",
+    "ownerUser": "User",
+    "ingestionSources": "IngestionSource",
+    "aiToolEntryTeams": "AiToolEntryTeam"
+  },
+  "Organization": {
+    "members": "OrganizationUser",
+    "teams": "Team",
+    "webhookEndpoints": "WebhookEndpoint",
+    "OrganizationInvite": "OrganizationInvite",
+    "CustomRoles": "CustomRole",
+    "notifications": "Notification",
+    "subscriptions": "Subscription",
+    "scimTokens": "ScimToken",
+    "scimRequestLog": "ScimRequestLog",
+    "promptTags": "PromptTag",
+    "groups": "Group",
+    "roleBindings": "RoleBinding",
+    "apiKeys": "ApiKey",
+    "issuedLicenses": "IssuedLicense",
+    "connectedBilling": "ConnectedBillingAccount",
+    "gatewayChangeEvents": "GatewayChangeEvent",
+    "routingPolicies": "RoutingPolicy",
+    "ingestionSources": "IngestionSource",
+    "anomalyRules": "AnomalyRule",
+    "anomalyAlerts": "AnomalyAlert",
+    "aiToolEntries": "AiToolEntry",
+    "ingestionTemplates": "IngestionTemplate",
+    "githubInstallations": "GithubInstallation",
+    "githubPullRequests": "GithubPullRequest",
+    "githubBranchPrChecks": "GithubBranchPullRequestCheck"
+  },
+  "IssuedLicense": {
+    "organization": "Organization"
+  },
+  "OrganizationLicense": {},
+  "ActivationCode": {},
+  "ConnectedBillingAccount": {
+    "organization": "Organization"
+  },
+  "ConnectedCreditGrant": {},
+  "ConnectedInvoice": {},
+  "ScimRequestLog": {
+    "organization": "Organization"
+  },
+  "ScimToken": {
+    "organization": "Organization"
+  },
+  "ScimExternalId": {
+    "user": "User"
+  },
+  "ScimUserResource": {
+    "user": "User"
+  },
+  "ScimDirectoryUser": {},
+  "ScimSyncState": {},
+  "ScimSsoConnectionView": {},
+  "OrganizationSeatPeak": {},
+  "OrganizationSeatPeakHolder": {},
+  "OrganizationSeatPeakMonth": {},
+  "Project": {
+    "team": "Team",
+    "checks": "Monitor",
+    "costs": "Cost",
+    "topics": "Topic",
+    "datasets": "Dataset",
+    "datasetRecords": "DatasetRecord",
+    "customGraphs": "CustomGraph",
+    "dashboards": "Dashboard",
+    "batchEvaluations": "BatchEvaluation",
+    "triggers": "Trigger",
+    "experiments": "Experiment",
+    "annotations": "Annotation",
+    "projectSecrets": "ProjectSecret",
+    "TriggerSent": "TriggerSent",
+    "webhookDeliveries": "WebhookEndpointDelivery",
+    "annotationScores": "AnnotationScore",
+    "shareLinks": "ShareLink",
+    "workflows": "Workflow",
+    "WorkflowVersion": "WorkflowVersion",
+    "AnnotationQueue": "AnnotationQueue",
+    "AnnotationQueueItem": "AnnotationQueueItem",
+    "llmPromptConfigs": "LlmPromptConfig",
+    "analytics": "Analytics",
+    "notifications": "Notification",
+    "agents": "Agent",
+    "evaluators": "Evaluator",
+    "scenarios": "Scenario",
+    "suiteConfigurations": "SimulationSuite",
+    "savedViews": "SavedView",
+    "gatewayGuardrails": "GatewayGuardrail",
+    "gatewayChangeEvents": "GatewayChangeEvent",
+    "pinnedTraces": "PinnedTrace",
+    "traceEditOverlays": "TraceEditOverlay",
+    "emailSuppressions": "EmailSuppression",
+    "ownerUser": "User"
+  },
+  "Department": {},
+  "DepartmentMembershipHistory": {},
+  "PlatformToolPolicy": {},
+  "OrganizationInvite": {
+    "organization": "Organization",
+    "requestedByUser": "User"
+  },
+  "Monitor": {
+    "project": "Project",
+    "experiment": "Experiment",
+    "evaluator": "Evaluator"
+  },
+  "OnlineEvaluationBatchWindow": {},
+  "EvaluationReviewBatch": {},
+  "EvaluationReviewCheck": {},
+  "EvaluationAuditResult": {},
+  "EvaluationAuditSwitch": {},
+  "OnlineEvaluationBackfill": {},
+  "Cost": {
+    "project": "Project"
+  },
+  "Topic": {
+    "project": "Project",
+    "parent": "Topic",
+    "subtopics": "Topic"
+  },
+  "EvaluationTopic": {},
+  "TopicDefaultEvaluation": {},
+  "Dataset": {
+    "project": "Project",
+    "datasetRecords": "DatasetRecord",
+    "batchEvaluations": "BatchEvaluation"
+  },
+  "DatasetRecord": {
+    "dataset": "Dataset",
+    "project": "Project"
+  },
+  "DatasetVersion": {},
+  "DatasetVersionRun": {},
+  "Dashboard": {
+    "project": "Project",
+    "graphs": "CustomGraph"
+  },
+  "DashboardFavourite": {},
+  "DashboardSidebarOrder": {},
+  "DashboardSidebarPlacement": {},
+  "DashboardsV2": {},
+  "DashboardWidget": {},
+  "InsightProjection": {},
+  "InsightReaderProjection": {},
+  "InsightDailyScheduleProjection": {},
+  "InsightRunInFlightProjection": {},
+  "SavedView": {
+    "project": "Project",
+    "user": "User"
+  },
+  "CustomGraph": {
+    "project": "Project",
+    "dashboard": "Dashboard",
+    "trigger": "Trigger",
+    "TriggerSent": "TriggerSent"
+  },
+  "BatchEvaluation": {
+    "experiment": "Experiment",
+    "project": "Project",
+    "dataset": "Dataset"
+  },
+  "Trigger": {
+    "project": "Project",
+    "TriggerSent": "TriggerSent",
+    "webhookDeliveries": "WebhookEndpointDelivery",
+    "latestEvaluation": "TriggerLatestEvaluation",
+    "customGraph": "CustomGraph"
+  },
+  "SlackIntegration": {},
+  "SlackConnectionClaim": {},
+  "WebhookEndpoint": {
+    "organization": "Organization",
+    "deliveries": "WebhookEndpointDelivery"
+  },
+  "WebhookEndpointDelivery": {
+    "endpoint": "WebhookEndpoint",
+    "project": "Project",
+    "trigger": "Trigger"
+  },
+  "Experiment": {
+    "project": "Project",
+    "workflow": "Workflow",
+    "batchEvaluations": "BatchEvaluation",
+    "monitor": "Monitor"
+  },
+  "ExperimentResultFeedback": {},
+  "ExperimentVersion": {},
+  "Annotation": {
+    "project": "Project",
+    "user": "User"
+  },
+  "ModelProvider": {
+    "scopes": "ModelProviderScope"
+  },
+  "ModelProviderScope": {
+    "modelProvider": "ModelProvider"
+  },
+  "ModelDefaultConfig": {
+    "scopes": "ModelDefaultConfigScope"
+  },
+  "ModelDefaultConfigScope": {
+    "config": "ModelDefaultConfig"
+  },
+  "GithubInstallation": {
+    "organization": "Organization"
+  },
+  "GithubPullRequest": {
+    "organization": "Organization"
+  },
+  "GithubBranchPullRequestCheck": {
+    "organization": "Organization"
+  },
+  "LangyConversationProjection": {},
+  "LangyTurnRequest": {},
+  "LangyActiveTurn": {},
+  "LangyConversationTurnProjection": {},
+  "LangyPullRequest": {},
+  "LangyMessageProjection": {},
+  "ProjectSecret": {
+    "project": "Project",
+    "createdBy": "User",
+    "updatedBy": "User"
+  },
+  "TriggerSent": {
+    "customGraph": "CustomGraph",
+    "project": "Project",
+    "trigger": "Trigger"
+  },
+  "TriggerLatestEvaluation": {
+    "trigger": "Trigger"
+  },
+  "EmailSuppression": {
+    "project": "Project"
+  },
+  "AnnotationScore": {
+    "project": "Project",
+    "AnnotationQueueScores": "AnnotationQueueScores"
+  },
+  "AnnotationQueue": {
+    "project": "Project",
+    "members": "AnnotationQueueMembers",
+    "AnnotationQueueScores": "AnnotationQueueScores",
+    "AnnotationQueueItems": "AnnotationQueueItem"
+  },
+  "AnnotationQueueMembers": {
+    "user": "User",
+    "annotationQueue": "AnnotationQueue"
+  },
+  "AnnotationQueueScores": {
+    "annotationScore": "AnnotationScore",
+    "annotationQueue": "AnnotationQueue"
+  },
+  "AnnotationQueueItem": {
+    "annotationQueue": "AnnotationQueue",
+    "user": "User",
+    "createdByUser": "User",
+    "project": "Project"
+  },
+  "ShareLink": {
+    "project": "Project",
+    "user": "User"
+  },
+  "PinnedTrace": {
+    "project": "Project",
+    "user": "User"
+  },
+  "TraceEditOverlay": {
+    "project": "Project",
+    "createdBy": "User",
+    "updatedBy": "User"
+  },
+  "TraceErasureRequest": {},
+  "TraceIngestSourceBilling": {},
+  "TracePlanLimitRefusal": {},
+  "RetentionPolicy": {},
+  "RetentionApplyStatus": {},
+  "DataPrivacyPolicy": {},
+  "InstantEvalJudgeProject": {},
+  "InstantEvalJudgeUsageBilling": {},
+  "InstantEvalJudgeSpend": {},
+  "CustomLLMModelCost": {},
+  "PrivateModelEndpoint": {},
+  "PrivateModelEndpointBinding": {},
+  "Workflow": {
+    "project": "Project",
+    "latestVersion": "WorkflowVersion",
+    "currentVersion": "WorkflowVersion",
+    "versions": "WorkflowVersion",
+    "publishedBy": "User",
+    "experiments": "Experiment",
+    "copiedFrom": "Workflow",
+    "copiedWorkflows": "Workflow",
+    "agents": "Agent",
+    "evaluators": "Evaluator"
+  },
+  "WorkflowVersion": {
+    "author": "User",
+    "project": "Project",
+    "workflow": "Workflow",
+    "parent": "WorkflowVersion",
+    "children": "WorkflowVersion",
+    "WorkflowAsLatestVersion": "Workflow",
+    "WorkflowAsCurrentVersion": "Workflow"
+  },
+  "AuditLog": {},
+  "LlmPromptConfig": {
+    "project": "Project",
+    "copiedFrom": "LlmPromptConfig",
+    "copiedPrompts": "LlmPromptConfig",
+    "versions": "LlmPromptConfigVersion",
+    "versionTags": "PromptTagAssignment"
+  },
+  "LlmPromptConfigVersion": {
+    "author": "User",
+    "config": "LlmPromptConfig",
+    "versionTags": "PromptTagAssignment"
+  },
+  "PromptTagAssignment": {
+    "config": "LlmPromptConfig",
+    "version": "LlmPromptConfigVersion",
+    "promptTag": "PromptTag",
+    "createdBy": "User",
+    "updatedBy": "User"
+  },
+  "PromptTag": {
+    "organization": "Organization",
+    "assignments": "PromptTagAssignment",
+    "createdBy": "User",
+    "updatedBy": "User"
+  },
+  "Analytics": {
+    "project": "Project"
+  },
+  "CustomRole": {
+    "organization": "Organization",
+    "assignedUsers": "TeamUser",
+    "roleBindings": "RoleBinding"
+  },
+  "Notification": {
+    "organization": "Organization",
+    "project": "Project"
+  },
+  "Agent": {
+    "project": "Project",
+    "workflow": "Workflow",
+    "copiedFrom": "Agent",
+    "copiedAgents": "Agent"
+  },
+  "AgentVersion": {},
+  "AgentVersionLabel": {},
+  "Evaluator": {
+    "project": "Project",
+    "workflow": "Workflow",
+    "copiedFrom": "Evaluator",
+    "copiedEvaluators": "Evaluator",
+    "monitors": "Monitor",
+    "gatewayGuardrails": "GatewayGuardrail"
+  },
+  "EvaluatorVersion": {},
+  "EvaluatorVersionLabel": {},
+  "Scenario": {
+    "project": "Project",
+    "testSuite": "SimulationSuite",
+    "versions": "ScenarioVersion",
+    "lastUpdatedBy": "User"
+  },
+  "ScenarioVersion": {
+    "scenario": "Scenario"
+  },
+  "SimulationSuite": {
+    "project": "Project",
+    "testSuiteScenarios": "Scenario"
+  },
+  "Subscription": {
+    "organization": "Organization",
+    "invoices": "Invoice"
+  },
+  "Invoice": {
+    "subscription": "Subscription",
+    "lineItems": "InvoiceItem"
+  },
+  "InvoiceItem": {
+    "invoice": "Invoice"
+  },
+  "Group": {
+    "organization": "Organization",
+    "members": "GroupMembership",
+    "roleBindings": "RoleBinding"
+  },
+  "GroupMembership": {
+    "user": "User",
+    "group": "Group"
+  },
+  "AuthzUserStanding": {},
+  "AuthzEngineSwitch": {},
+  "AuthzOrganizationPolicy": {},
+  "AuthzBraidWrite": {},
+  "RoleBinding": {
+    "organization": "Organization",
+    "user": "User",
+    "group": "Group",
+    "apiKey": "ApiKey",
+    "customRole": "CustomRole"
+  },
+  "Grant": {},
+  "GrantUsage": {},
+  "Role": {},
+  "ApiKey": {
+    "user": "User",
+    "organization": "Organization",
+    "roleBindings": "RoleBinding"
+  },
+  "SigningKey": {},
+  "ProjectActiveDay": {},
+  "NurturingProject": {},
+  "NurturingUncopiedProject": {},
+  "NurturingOrganizationMember": {},
+  "NurturingOrganizationCreated": {},
+  "NurturingOrganizationPlan": {},
+  "NurturingVirtualKey": {},
+  "NurturingErasedUser": {},
+  "NurturingOrganization": {},
+  "NurturingProjectUsageView": {},
+  "NurturingProjectTraceDay": {},
+  "NurturingProjectTraceDayCount": {},
+  "NurturingProjectEvaluationDay": {},
+  "NurturingPersonalProject": {},
+  "NurturingTracedProject": {},
+  "BillingMeterCheckpoint": {},
+  "VirtualKey": {
+    "principalUser": "User",
+    "scopes": "VirtualKeyScope",
+    "ledgerEntries": "GatewayBudgetLedger",
+    "routingPolicy": "RoutingPolicy"
+  },
+  "VirtualKeyScope": {
+    "virtualKey": "VirtualKey"
+  },
+  "RoutingPolicy": {
+    "organization": "Organization",
+    "createdBy": "User",
+    "updatedBy": "User",
+    "virtualKeys": "VirtualKey",
+    "scopes": "RoutingPolicyScope"
+  },
+  "RoutingPolicyScope": {
+    "routingPolicy": "RoutingPolicy"
+  },
+  "GatewayGuardrail": {
+    "project": "Project",
+    "evaluator": "Evaluator",
+    "createdBy": "User",
+    "updatedBy": "User"
+  },
+  "IngestionSource": {
+    "organization": "Organization",
+    "team": "Team",
+    "createdBy": "User"
+  },
+  "AnomalyRule": {
+    "organization": "Organization",
+    "createdBy": "User",
+    "alerts": "AnomalyAlert"
+  },
+  "AnomalyAlert": {
+    "organization": "Organization",
+    "rule": "AnomalyRule"
+  },
+  "AiToolEntry": {
+    "organization": "Organization",
+    "teams": "AiToolEntryTeam",
+    "departments": "AiToolEntryDepartment"
+  },
+  "AiToolEntryTeam": {
+    "entry": "AiToolEntry",
+    "team": "Team"
+  },
+  "AiToolEntryDepartment": {
+    "entry": "AiToolEntry"
+  },
+  "IngestionTemplate": {
+    "organization": "Organization"
+  },
+  "GatewayA2ATarget": {},
+  "GatewayConnectUpstream": {},
+  "GatewayTraceExportKey": {},
+  "GatewayBudget": {
+    "createdBy": "User",
+    "ledgerEntries": "GatewayBudgetLedger",
+    "bucketBoundaries": "GatewayBudgetBucketBoundary"
+  },
+  "GatewayBudgetBucketBoundary": {
+    "budget": "GatewayBudget"
+  },
+  "GatewayBudgetLedger": {
+    "budget": "GatewayBudget",
+    "virtualKey": "VirtualKey"
+  },
+  "GatewayChangeEvent": {
+    "organization": "Organization",
+    "project": "Project"
+  },
+  "GatewayCacheRule": {},
+  "FeatureFlag": {},
+  "FeatureFlagExperimentSetting": {},
+  "ProcessManagerInstance": {},
+  "ProcessManagerInbox": {},
+  "ProcessManagerOutbox": {
+    "attemptLog": "ProcessManagerOutboxAttempt"
+  },
+  "ProcessManagerOutboxAttempt": {
+    "outbox": "ProcessManagerOutbox"
+  },
+  "TopicClusteringRunProjection": {},
+  "TopicModelProjection": {},
+  "TopicClusteringRunHistoryProjection": {},
+  "IngestionPullRunProjection": {},
+  "ScheduledJob": {},
+  "BugReport": {},
+  "IdempotencyReceipt": {},
+  "GatewayRealtimeSession": {},
+  "GatewayRealtimeSessionReport": {},
+  "SystemMigrationTenantState": {},
+  "SystemMigrationEnrollment": {},
+  "StoredObject": {},
+  "StoredObjectOwner": {},
+  "DiscoveredPerson": {},
+  "DiscoveredAgent": {},
+  "DiscoveredAgentListing": {},
+  "AgentRegistryEntry": {},
+  "AgentRegistryEvent": {},
+  "AgentRegistryBaseline": {},
+  "AgentRegistrySettings": {},
+  "AgentStopPlanTarget": {},
+  "AgentStopPlan": {},
+  "GovernanceAwsConnection": {},
+  "AgentStop": {},
+  "AgentStopClaim": {},
+  "AgentStopTargetPriorState": {},
+  "IdentityMatch": {},
+  "GovernanceTenantHistory": {},
+  "ErasedIdentifierSuppression": {},
+  "IdentityMatchSuggestion": {},
+  "ConnectedSeatChange": {},
+  "ConnectedStatement": {},
+  "LicenseRenewalClaim": {},
+  "BlockedSeatChange": {},
+  "CreditPurchase": {},
+  "CreditPurchaseDispute": {},
+  "CreditAutoTopUpAgreement": {},
+  "CreditAutoTopUpAttempt": {},
+  "CreditPaymentFailureNotice": {},
+  "InstanceIdentity": {},
+  "SelfHostedInstance": {},
+  "SelfHostedInstanceDiagnostic": {},
+  "SelfHostedNotice": {},
+  "SelfHostedInstanceReport": {},
+  "WebPushSubscription": {},
+  "WebPushVapidKey": {},
+  "SignInProviderMount": {},
+  "StaffAccessRequester": {},
+  "StaffAccessChallenge": {},
+  "StaffAccessRequest": {},
+  "StaffAccessEvent": {},
+  "DigestCohortOrganization": {},
+  "DigestSubscription": {},
+  "DigestProjectWeek": {},
+  "DigestUserWeek": {},
+  "DigestSend": {},
+  "DigestSettings": {},
+  "StaffAccessCopyLedger": {},
+  "AccountSuspension": {},
+  "BannedEmailDomain": {},
+  "SignUpAttempt": {},
+  "SignUpReview": {},
+  "SignUpCard": {},
+  "PlusAddressDomain": {},
+  "PiiRedactionDailyOutcome": {},
+  "PiiRedactionDailyUsage": {},
+  "PiiModelFinancing": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;
