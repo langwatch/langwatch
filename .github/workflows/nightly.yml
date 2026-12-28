@@ -18,6 +18,8 @@ name: nightly
 #   to head under traffic (tools/upgradelab).
 # - uncached-checks: the full typecheck and type-aware lint with no Nx cache, on
 #   the default branch, until 2026-12-28. Red means a cache key misses an input.
+# - published-lists: the docs check's published command and tool lists name the
+#   versions npm serves as latest (go run ./cmd/docscheck -npm).
 # - dashboard: after every job, rewrites the pinned issue labelled
 #   codebase-health-dashboard and raises a failed job as a nightly-regression
 #   issue. On any branch but the default one it writes the run summary only.
@@ -720,6 +722,25 @@ jobs:
         if: steps.window.outputs.open == 'true'
         run: FORCE_COLOR=0 NX_LOAD_DOT_ENV_FILES=false pnpm exec nx run-many -t lint:types --outputStyle=static
 
+  # The docs check holds pages against the command and tool lists of the release
+  # on npm (specs/ci/docs-commands-check.feature). Red when npm has moved on.
+  published-lists:
+    name: published command and tool lists match npm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.work
+          cache: false
+
+      - name: Compare each list's version with npm
+        run: go run ./cmd/docscheck -npm
+
   # ---------------------------------------------------------------------------
 
   dashboard:
@@ -734,6 +755,7 @@ jobs:
         flaky-report,
         upgrade-lab,
         uncached-checks,
+        published-lists,
       ]
     if: ${{ always() }}
     runs-on: ubuntu-latest

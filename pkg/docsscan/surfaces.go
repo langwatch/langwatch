@@ -87,8 +87,12 @@ var (
 	headingPattern     = regexp.MustCompile(`^#{2,6} `)
 	fencePattern       = regexp.MustCompile("^\\s*(`{3,}|~{3,})(.*)$")
 	codeSpanPattern    = regexp.MustCompile("`([^`]+)`")
-	commandPattern     = regexp.MustCompile(`(?s)^(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:npx\s+(?:-y\s+)?)?langwatch(?:@[\w.^~-]+)?\s+(\S.*)$`)
-	toolNamePattern    = regexp.MustCompile(`\b[a-z]+(?:_[a-z0-9]+)+\b`)
+	commandPattern     = regexp.MustCompile(`(?s)^(?:-\s+)?(?:run:\s+)?(?:\$\s+)?` +
+		`(?:(?:do|then|else|if|while|until|time|exec|!)\s+)*` + // shell keywords
+		`(?:[A-Za-z_]\w*=\S*\s+)*` + // NAME=value assignments
+		`(?:(?:npx|bunx)\s+(?:(?:-y|--yes)\s+)?|(?:pnpm|yarn)\s+dlx\s+)?` + // package runners
+		`langwatch(?:@[\w.^~-]+)?\s+(\S.*)$`)
+	toolNamePattern = regexp.MustCompile(`\b[a-z]+(?:_[a-z0-9]+)+\b`)
 )
 
 // pageReader walks one page line by line, keeping the fence state and the
@@ -191,7 +195,7 @@ func (r *pageReader) continued(at int) string {
 
 // addCommand records every `langwatch` call of a line: a chain may run several.
 func (r *pageReader) addCommand(at int, code string) {
-	for _, segment := range shellSegments(code) {
+	for _, segment := range commandsOf(code) {
 		if match := commandPattern.FindStringSubmatch(segment); match != nil {
 			r.commands = append(r.commands, r.mention(at, strings.TrimSpace(match[1])))
 		}

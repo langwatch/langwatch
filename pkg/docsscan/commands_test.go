@@ -222,3 +222,31 @@ func TestEveryLangwatchCallInAChainIsChecked(t *testing.T) {
 	only(t, page("```bash\nlangwatch trace search; npx langwatch made-up # comment\n```"), docsscan.UnknownCommand)
 	only(t, page("`langwatch trace search --since 1d | jq '.traces[]'`"))
 }
+
+func TestACommandBehindAPrefixIsChecked(t *testing.T) {
+	for _, text := range []string{
+		"`LANGWATCH_NO_DAEMON=1 langwatch made-up`",
+		"`A=1 B=two langwatch made-up`",
+		"`npx --yes langwatch made-up`",
+		"`pnpm dlx langwatch made-up`",
+		"`bunx langwatch made-up`",
+		"```bash\nfor id in a b; do langwatch made-up \"$id\"; done\n```",
+		"```bash\nif langwatch made-up; then echo ok; fi\n```",
+	} {
+		only(t, page(text), docsscan.UnknownCommand)
+	}
+	only(t, page("`LANGWATCH_NO_DAEMON=1 langwatch trace search`"))
+}
+
+func TestACommandInsideASubstitutionIsChecked(t *testing.T) {
+	only(t, page("`ID=$(langwatch made-up)`"), docsscan.UnknownCommand)
+	only(t, page("`echo \"$(langwatch made-up --json)\"`"), docsscan.UnknownCommand)
+	only(t, page("`ID=$(langwatch trace search --json)`"))
+	only(t, page("`langwatch query \"$(cat q.sql)\"`"))
+	only(t, page("`echo \"it's $(langwatch made-up)\"`"), docsscan.UnknownCommand)
+	only(t, page("`langwatch trace search # or $(langwatch made-up)`"))
+	only(t, page("`echo \\$(langwatch made-up)`"))
+	only(t, page("`echo '$(langwatch made-up)'`"))
+	only(t, page("`echo ok;# $(langwatch made-up)`"))
+	only(t, page("`echo ok &&# $(langwatch made-up)`"))
+}

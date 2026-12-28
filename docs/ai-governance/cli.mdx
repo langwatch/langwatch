@@ -51,19 +51,18 @@ langwatch governance ingestion-templates --help
 #   clone-from-platform Clone a platform template into the caller's org.
 ```
 
-The actual help-text strings + command tree land in `sdks/typescript/src/cli/commands/governance/` and `sdks/typescript/src/cli/index.ts` (Lane-B at `ed51b0ea1`).
+The actual help-text strings + command tree land in `sdks/typescript/src/cli/commands/governance/` and `sdks/typescript/src/cli/program.ts` (Lane-B at `ed51b0ea1`).
 
 ## Authentication
 
-The CLI uses the same `apiKey` resolution as `langwatch projects list`, once you've signed in via `langwatch login` your session lives at `~/.langwatch/sessions/<endpoint>.json`, and every governance command authenticates with that session's apiKey automatically.
+Governance commands use the device login: sign in once with `langwatch login --device` and the CLI keeps the credentials in `~/.langwatch/config.json` (or the file `LANGWATCH_CLI_CONFIG` names). Every governance command authenticates with them. Without a device login, a governance command exits with "Not logged in. Run `langwatch login --device` first." Plain `langwatch login` without a terminal, as in CI or a coding agent, is a project login and does not sign you in here.
 
 ```bash
-langwatch login
-# Browser opens, you sign in, session persisted at ~/.langwatch/sessions/<endpoint>.json
+langwatch login --device
+# Browser opens, you approve the device, credentials persisted at ~/.langwatch/config.json
 
 langwatch governance ingestion-templates admin-list
-# Authenticates with the session apiKey; per-record filter applied at the
-# service layer based on the apiKey's RBAC scopes.
+# Authenticates with the device login; the service layer checks its RBAC scopes.
 ```
 
 Every `ingestion-templates` verb needs `aiTools:manage`. Without it, `admin-list`, `get` and every write exit non-zero with a `FORBIDDEN` error message naming the missing permission.
@@ -75,7 +74,7 @@ langwatch governance ingestion-templates admin-list
 # Default: human-readable table
 
 langwatch governance ingestion-templates admin-list --json
-# One JSON object per record on stdout, suitable for piping through jq:
+# One JSON array of records on stdout, suitable for piping through jq:
 langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.source_type=="claude_code")'
 ```
 
@@ -90,7 +89,7 @@ The first preview ships with the governance resources below wired through Hono R
 | `status`              | `status` (top-level, no verb tree, prints setup-state OR-of-flags)                                         | `aiTools:view`                                    |
 | `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:manage` (reads and writes)               |
 
-Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
+Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/program.ts`.
 
 ## Audit emission
 
@@ -104,14 +103,14 @@ To find the changes made from the CLI, query the audit rows whose `metadata->>'s
 
 ## Setup-from-scratch via agent (v1 preview)
 
-The end state is that an agent can fully configure governance for a fresh org by chaining CLI commands. The v1 preview ships the IngestionTemplate authoring + ingestion-key mint slice; budgets, anomaly-rules, audit-log fold in as their CLI surfaces ship.
+The end state is that an agent can fully configure governance for a fresh org by chaining CLI commands. The v1 preview ships the IngestionTemplate authoring slice; ingestion keys, budgets, anomaly rules and the audit log fold in as their CLI surfaces ship.
 
 ```bash
 # 1. List existing platform templates (admin shape, includes ottl_rules)
 langwatch governance ingestion-templates admin-list --json
 
 # 2. Clone the claude_code template into the org for customisation
-#    (POST /api/v1/governance/ingestion-templates/clone, auto-derives org from the apiKey's project)
+#    (POST /api/v1/governance/ingestion-templates/clone, the organization comes from the device login)
 langwatch governance ingestion-templates clone-from-platform <platform-claude-code-id> --json
 
 # 3. Refine the cloned template's OTTL rules (admin only)
@@ -122,7 +121,7 @@ langwatch governance ingestion-templates update-ottl-rules <new-template-id> \
 langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.organization_id != null)'
 ```
 
-The same script runs against SaaS or self-hosted deployments, the CLI's `~/.langwatch/sessions/<endpoint>.json` per-endpoint session resolution handles both transparently.
+The same script runs against SaaS or self-hosted deployments: the device login records the address it signed in to, and every governance command calls that address.
 
 ## Cross-references
 

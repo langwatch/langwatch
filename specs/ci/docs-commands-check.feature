@@ -13,7 +13,8 @@ Feature: Documented commands and MCP tools match the published packages
   #   mcp/typescript/tools.published.json          the tools of the release on npm
   # After a release, the published list is the release tag's copy of the source list:
   #   git show typescript-sdk@v<version>:sdks/typescript/cli-commands.json, with its version.
-  # A list that is behind a release only asks for version lines that are still true.
+  # A list left behind a release could let a page name a command a newer version
+  # still lacks, so the nightly reports a list whose version is not the one on npm.
   Background:
     Given docscheck reads the docs pages, the skills sources and the four lists
 
@@ -100,3 +101,9 @@ Feature: Documented commands and MCP tools match the published packages
     Given a docs tree, a skill source, a compiled skill copy and the four lists
     When docscheck runs on it
     Then it reports an unreleased command on a page, passes it under a version line, and does not read the compiled copy
+
+  @integration
+  Scenario: A published list left behind a release is reported
+    Given npm has a newer `langwatch` or `@langwatch/mcp-server` than a published list says
+    When the nightly runs
+    Then its published-lists job fails and names the list and both versions

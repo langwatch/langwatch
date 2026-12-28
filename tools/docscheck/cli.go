@@ -33,8 +33,12 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		"the tools of the MCP server on npm, relative to root")
 	skillsDir := flags.String("skills", "skills", "skills sources, relative to root")
 	asJSON := flags.Bool("json", false, "write the findings to stdout as JSON and always exit 0")
+	npm := flags.Bool("npm", false, "only compare the published lists' versions with npm (online)")
 	if err := flags.Parse(args); err != nil {
 		return 2
+	}
+	if *npm {
+		return runNpm(func() ([]string, error) { return StalePublished(*root, surfaces, NpmLatest) }, stdout, stderr)
 	}
 
 	inputs, err := Load(*root, *docsDir, *chart)
@@ -94,4 +98,21 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "  fix: %s\n", finding.Fix)
 	}
 	return 1
+}
+
+// runNpm reports the published lists that npm has moved past.
+func runNpm(compare func() ([]string, error), stdout, stderr io.Writer) int {
+	stale, err := compare()
+	if err != nil {
+		fmt.Fprintln(stderr, err)
+		return 2
+	}
+	for _, line := range stale {
+		fmt.Fprintln(stdout, line)
+	}
+	if len(stale) > 0 {
+		return 1
+	}
+	fmt.Fprintln(stdout, "The published command and tool lists match the latest versions on npm.")
+	return 0
 }
