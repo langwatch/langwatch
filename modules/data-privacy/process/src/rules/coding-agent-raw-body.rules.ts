@@ -16,7 +16,7 @@ const TOOL_BLOCK = /(?:^|_)tool_(?:use|result)$/;
 const TOOL_RESULT_BLOCK = /(?:^|_)tool_result$/;
 
 /** What the agent itself puts inside a person's turn; the rest of the turn is theirs. */
-const SYSTEM_REMINDER = /<system-reminder>[\s\S]*?(?:<\/system-reminder>|$)/g;
+const SYSTEM_REMINDER = /<system-reminder(?:\s[^>]*)?>[\s\S]*?(?:<\/system-reminder>|$)/g;
 
 type ParsedBody = { kind: "read"; body: Record<string, unknown> } | { kind: "unreadable" };
 
@@ -51,16 +51,14 @@ function withoutToolCalls(message: unknown): unknown {
   return rest;
 }
 
-function withoutReminders(message: unknown): unknown {
-  if (!isUnknownRecord(message)) return message;
-  const cut = (text: unknown) =>
-    typeof text === "string" ? text.replace(SYSTEM_REMINDER, "") : text;
-  if (!Array.isArray(message.content)) return { ...message, content: cut(message.content) };
-  const content = message.content.map((block) =>
-    isUnknownRecord(block) && "text" in block ? { ...block, text: cut(block.text) } : block,
-  );
+/** A message or a block without reminders in its text, or in the blocks a tool result holds. */
+function withoutReminders(value: unknown): unknown {
+  if (typeof value === "string") return value.replace(SYSTEM_REMINDER, "");
+  if (Array.isArray(value)) return value.map(withoutReminders);
+  if (!isUnknownRecord(value)) return value;
+  const cut = ["content", "text"].filter((key) => key in value);
 
-  return { ...message, content };
+  return { ...value, ...Object.fromEntries(cut.map((key) => [key, withoutReminders(value[key])])) };
 }
 
 /** The turns of a request without what the policy drops; a tool's result is output too. */

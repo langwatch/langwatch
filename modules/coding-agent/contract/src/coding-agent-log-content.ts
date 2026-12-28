@@ -1,4 +1,3 @@
-import type { CodingAgentEvent } from "./telemetry/coding-agent-definition.ts";
 import { isCodingAgentRecord, normalizeEventName } from "./telemetry/coding-agent-normalization.ts";
 
 // Mapping of log attributes to content categories, shared between read-path
@@ -176,6 +175,11 @@ export function logContentKeys(eventName: string): readonly LogContentKey[] {
   return pickContentKeys(eventName) ?? UNKNOWN_EVENT_CONTENT_KEYS;
 }
 
+/** Whether the tables say which keys of an event hold content, so nothing has to be guessed. */
+export function hasKnownContentKeys(eventName: string): boolean {
+  return pickContentKeys(eventName) !== undefined;
+}
+
 /**
  * What read-path enrichment probes for an event's content payload: the FIRST
  * key present. An unrecognised event keeps the plain `body` fallback rather
@@ -185,14 +189,20 @@ export function contentAttrKeys(eventName: string): readonly string[] {
   return pickContentKeys(eventName)?.map((entry) => entry.key) ?? [BODY_ATTR];
 }
 
-/** Event names only a coding agent sends, so they identify one whatever the scope says. */
-const AGENT_ONLY_EVENTS: ReadonlySet<CodingAgentEvent> = new Set<CodingAgentEvent>([
+/**
+ * Event names only a coding agent sends, so they identify one whatever the scope says. Spelled as
+ * sent: another spelling of the same event, such as `slash_command`, can be an application's.
+ */
+const AGENT_ONLY_EVENTS: ReadonlySet<string> = new Set([
   "user_prompt",
   "assistant_response",
   "tool_result",
   "tool_decision",
   "subtask_invoked",
   "session_context",
+  "langwatch.session_context",
+  "api_request_body",
+  "api_response_body",
 ]);
 
 /**
@@ -206,9 +216,7 @@ export function isCodingAgentLog({
   scopeName: string;
   eventName: string;
 }): boolean {
-  if (isCodingAgentRecord({ scopeName, recordName: eventName })) return true;
-  const canonical = normalizeEventName(eventName);
-  if (canonical !== null && AGENT_ONLY_EVENTS.has(canonical)) return true;
-
-  return eventName === "api_request_body" || eventName === "api_response_body";
+  return (
+    isCodingAgentRecord({ scopeName, recordName: eventName }) || AGENT_ONLY_EVENTS.has(eventName)
+  );
 }

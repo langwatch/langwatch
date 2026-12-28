@@ -19,6 +19,8 @@ import {
 } from "../rules/log-content-keys.rules.ts";
 import {
   keepSeriesApart,
+  type MetricOwner,
+  ownerIdentity,
   pointIdentities,
   type SeriesNumbers,
 } from "../rules/metric-point-identity.rules.ts";
@@ -124,13 +126,20 @@ export class OtlpRecordContentDropService {
     const plan = await this.planFor(projectId);
     if (!plan) return;
     const { rules } = plan;
+    const numbers: SeriesNumbers = new Map();
     for (const resourceMetric of resourceMetrics.filter(isUnknownRecord)) {
-      stripAttributesOf({ owner: resourceMetric.resource, rules, tally: emptyTally() });
-      for (const scopeMetric of recordsOf(resourceMetric, "scopeMetrics")) {
-        stripAttributesOf({ owner: scopeMetric.scope, rules, tally: emptyTally() });
-        const numbers: SeriesNumbers = new Map();
+      const { resource } = resourceMetric;
+      const scopes = recordsOf(resourceMetric, "scopeMetrics").map((scopeMetric) => ({
+        scopeMetric,
+        original: ownerIdentity({ resource, scope: scopeMetric.scope }),
+      }));
+      stripAttributesOf({ owner: resource, rules, tally: emptyTally() });
+      for (const { scopeMetric, original } of scopes) {
+        const { scope } = scopeMetric;
+        stripAttributesOf({ owner: scope, rules, tally: emptyTally() });
+        const owner = { original, kept: ownerIdentity({ resource, scope }) };
         for (const metric of recordsOf(scopeMetric, "metrics")) {
-          this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan, numbers });
+          this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan, owner, numbers });
         }
       }
     }
@@ -161,7 +170,11 @@ export class OtlpRecordContentDropService {
     return {
       dropped: new Set(this.policies.droppedCategories(policy)),
       rules,
-      applicationRules: { ...rules, droppedKeys: new Set(namespacedKeys) },
+      applicationRules: {
+        ...rules,
+        droppedKeys: new Set(namespacedKeys),
+        isChatArrayKey: (key) => key.includes(".") && rules.isChatArrayKey(key),
+      },
     };
   }
 
@@ -242,11 +255,13 @@ export class OtlpRecordContentDropService {
     metric,
     scopeName,
     plan,
+    owner,
     numbers,
   }: {
     metric: Record<string, unknown>;
     scopeName: string;
     plan: DropPlan;
+    owner: MetricOwner;
     numbers: SeriesNumbers;
   }): void {
     const name = typeof metric.name === "string" ? metric.name : "";
@@ -266,7 +281,7 @@ export class OtlpRecordContentDropService {
           stripAttributesOf({ owner: exemplar, rules, tally, field: "filteredAttributes" });
         }
       }
-      keepSeriesApart({ metricName: name, points, identities, numbers });
+      keepSeriesApart({ owner, metricName: name, points, identities, numbers });
     }
   }
 

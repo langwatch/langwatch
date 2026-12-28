@@ -185,8 +185,9 @@ function keepsAfterStrip({
   root,
   rules,
   tally,
+  keepsRoles,
 }: StripContext & { attribute: UnknownRecord; path: string; root: string }): boolean {
-  const nested = { path, root, rules, tally };
+  const nested = { path, root, rules, tally, keepsRoles };
   if (!rules.stripRoles || !rules.isChatArrayKey(path) || !isUnknownRecord(attribute.value)) {
     stripNested({ ...nested, value: attribute.value });
 
@@ -228,6 +229,7 @@ export function stripKeyValues({
       .map(({ key, value }) => ({ key: pathOf({ path, key }), value })),
     roles: rules.roles,
     stripToolCalls: rules.stripToolCalls,
+    isChatArrayKey: rules.isChatArrayKey,
   });
 
   return attributes.filter((attribute) => {
@@ -242,7 +244,7 @@ export function stripKeyValues({
       return false;
     }
 
-    return keepsAfterStrip({ attribute, path: own, root: root ?? own, rules, tally });
+    return keepsAfterStrip({ attribute, path: own, root: root ?? own, rules, tally, keepsRoles });
   });
 }
 

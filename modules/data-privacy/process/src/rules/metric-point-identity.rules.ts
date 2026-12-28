@@ -8,6 +8,9 @@ type Point = Record<string, unknown>;
 /** The original attributes seen for each series that is left, with the number each one got. */
 export type SeriesNumbers = Map<string, Map<string, number>>;
 
+/** `ownerIdentity` of a metric's resource and scope as sent, and as they are kept. */
+export type MetricOwner = Readonly<{ original: string; kept: string }>;
+
 /** One text per value, whichever order a sender wrote the fields of an object in. */
 function canonicalTextOf(value: unknown): string {
   return JSON.stringify(value, (_key, inner: unknown) =>
@@ -23,6 +26,17 @@ function attributesTextOf(point: Point): string {
   return canonicalTextOf(attributes.map(canonicalTextOf).toSorted());
 }
 
+/** The resource and the scope of a series as one text, which are part of what tells it apart. */
+export function ownerIdentity({ resource, scope }: { resource: unknown; scope: unknown }): string {
+  const { name, version, ...rest } = isUnknownRecord(scope) ? scope : {};
+
+  return JSON.stringify([
+    attributesTextOf(isUnknownRecord(resource) ? resource : {}),
+    canonicalTextOf([name, version]),
+    attributesTextOf(rest),
+  ]);
+}
+
 /** What each point says before anything is removed; `keepSeriesApart` compares against it. */
 export function pointIdentities(points: readonly Point[]): string[] {
   return points.map(attributesTextOf);
@@ -31,24 +45,26 @@ export function pointIdentities(points: readonly Point[]): string[] {
 /**
  * Points with the same attributes are one series, so two series told apart only by dropped text
  * would become one and their counters would mix. The later ones get a number instead, the same
- * for every point of that series in the scope.
+ * for the whole request. `owner` is the resource and scope, which tell series apart as well.
  */
 export function keepSeriesApart({
+  owner,
   metricName,
   points,
   identities,
   numbers,
 }: {
+  owner: MetricOwner;
   metricName: string;
   points: readonly Point[];
   identities: readonly string[];
   numbers: SeriesNumbers;
 }): void {
   for (const [index, point] of points.entries()) {
-    const series = JSON.stringify([metricName, attributesTextOf(point)]);
+    const series = JSON.stringify([owner.kept, metricName, attributesTextOf(point)]);
     const originals = numbers.get(series) ?? new Map<string, number>();
     numbers.set(series, originals);
-    const identity = identities[index] ?? "";
+    const identity = JSON.stringify([owner.original, identities[index]]);
     const number = originals.get(identity) ?? originals.size + 1;
     originals.set(identity, number);
     if (number === 1) continue;

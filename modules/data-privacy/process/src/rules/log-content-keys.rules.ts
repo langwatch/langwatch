@@ -1,5 +1,6 @@
 import {
   AGENT_EVENT_FREE_TEXT_KEYS,
+  hasKnownContentKeys,
   isCodingAgentLog,
   LOG_CONTENT_GATES,
   logContentKeys,
@@ -125,9 +126,20 @@ function eventContentDrop({
   return isCodingAgentLog({ scopeName, eventName }) ? agentLogDrop(eventName, dropped) : NOTHING;
 }
 
+/** Whether an event's name says where its content is, rather than only that it may hold some. */
+function isKnownEvent(eventName: string): boolean {
+  return (
+    GEN_AI_EVENT_GATES.has(eventName) ||
+    RAW_BODY_EVENTS.has(stripAgentPrefix(eventName)) ||
+    SYSTEM_PROMPT_EVENT.test(eventName) ||
+    hasKnownContentKeys(eventName)
+  );
+}
+
 /**
  * What a log record loses under a policy. A record can name its event twice, in its own field and
- * in `event.name`; readers differ in which they trust, so what either name implies goes.
+ * in `event.name`; readers differ in which they trust, so what either name implies goes. A name no
+ * table knows, such as a place in the source code, adds nothing beside one that is known.
  */
 export function logContentDrop({
   scopeName,
@@ -138,9 +150,12 @@ export function logContentDrop({
   eventNames: readonly string[];
   dropped: DroppedCategories;
 }): LogContentDrop {
-  const drops = (eventNames.length > 0 ? eventNames : [""]).map((eventName) =>
-    eventContentDrop({ scopeName, eventName, dropped }),
-  );
+  const all = (eventNames.length > 0 ? eventNames : [""]).map((eventName) => ({
+    isKnown: isKnownEvent(eventName),
+    drop: eventContentDrop({ scopeName, eventName, dropped }),
+  }));
+  const known = all.filter(({ isKnown, drop }) => isKnown && drop.holdsAiContent);
+  const drops = (known.length > 0 ? known : all).map(({ drop }) => drop);
 
   return {
     holdsAiContent: drops.some((drop) => drop.holdsAiContent),

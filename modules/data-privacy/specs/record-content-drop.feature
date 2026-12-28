@@ -98,6 +98,13 @@ Feature: Dropping content from log records and metrics
     Then the raw answer is removed
 
   @unit
+  Scenario: A name that says nothing about content does not widen the drop
+    Given a project that drops only output
+    When Codex sends a prompt whose own field names a place in its source code
+    Then the prompt is kept, as its "event.name" says where the content is
+    And every content field is removed when neither name is known
+
+  @unit
   Scenario: Only the event's own name is kept as a body
     Given a project that drops every content category
     When a prompt event arrives whose body is a text that ends with the event's name
@@ -132,7 +139,7 @@ Feature: Dropping content from log records and metrics
   @unit
   Scenario: Points that only dropped text told apart stay separate
     Given a project whose rule drops an attribute
-    When a request carries two series that differ only by that attribute
+    When a request carries two series that differ only by that attribute, their resource's or scope's
     Then the later series carries one number on all its points
     And the same point sent twice still counts once
 

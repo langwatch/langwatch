@@ -31,8 +31,10 @@ import {
 
 const config = dropping(EVERY_CATEGORY);
 
-/** One metric's points after a rule that drops input and `app.internal.*`. */
-/** The points' attributes after the drop; `later` are sent as a second entry of the metric. */
+/**
+ * One metric's point attributes after a drop of input and `app.internal.*`; `later` are
+ * sent as a second entry of the metric.
+ */
 async function pointsAfterDrop(
   points: readonly Record<string, unknown>[],
   scopeName: string,
@@ -58,6 +60,8 @@ describe("given an application whose names resemble a coding agent's", () => {
     ["opentelemetry.instrumentation.anthropic", "application.error"],
     ["support-copilot", "order.paid"],
     ["checkout", "checkout.api_request_body"],
+    ["checkout", "slash_command"],
+    ["checkout", "tool_call"],
     ["checkout", "constructor"],
     ["checkout", "__proto__"],
   ])("keeps the text a logger named %s sends as '%s'", async (scopeName, eventName) => {
@@ -108,7 +112,58 @@ describe("given an application whose names resemble a coding agent's", () => {
   });
 });
 
+describe("given an application's plain fields that look like a conversation", () => {
+  /** @scenario "An application's own input and output fields are kept" */
+  it("keeps a cut-off JSON input, a list with roles and numbered fields", async () => {
+    const attributes = attributesOf({
+      input: '[{"role":"system","sku":"47',
+      messages: [{ role: "system", content: "restarted" }],
+      "input.0.role": "system",
+      "input.0.content": "restarted",
+    });
+    const [record] = await afterDrop({
+      config,
+      scopeName: "checkout",
+      records: [{ attributes: structuredClone(attributes) }],
+    });
+
+    expect(record?.attributes).toEqual(attributes);
+  });
+});
+
 describe("given a coding agent's record", () => {
+  /** @scenario "A name that says nothing about content does not widen the drop" */
+  it("keeps Codex's prompt when only output is dropped", async () => {
+    const [record] = await afterDrop({
+      config: dropping(["output"]),
+      scopeName: "codex_otel.log_only",
+      records: [
+        {
+          eventName: "event otel/src/events/session_telemetry.rs:236",
+          attributes: attributesOf({ "event.name": "codex.user_prompt", prompt: PROMPT }),
+        },
+      ],
+    });
+
+    expect(valueOf(record, "prompt")).toBe(PROMPT);
+  });
+
+  /** @scenario "A name that says nothing about content does not widen the drop" */
+  it("removes every content field when neither name is known", async () => {
+    const [record] = await afterDrop({
+      config: dropping(["output"]),
+      scopeName: "codex_otel.log_only",
+      records: [
+        {
+          eventName: "event otel/src/events/session_telemetry.rs:236",
+          attributes: attributesOf({ "event.name": "codex.made_up", prompt: PROMPT }),
+        },
+      ],
+    });
+
+    expect(valueOf(record, "prompt")).toBeUndefined();
+  });
+
   /** @scenario "An event named twice loses what either name implies" */
   it("removes a raw answer that its own field calls a prompt", async () => {
     const [record] = await afterDrop({
@@ -160,7 +215,14 @@ describe("given a coding agent's record", () => {
     const reminder = `<system-reminder>${SYSTEM}</system-reminder>\n${PROMPT}`;
     const messages = [
       { role: "user", content: reminder },
-      { role: "user", content: [{ type: "text", text: reminder }] },
+      { role: "user", content: [{ type: "text", text: reminder.replace(">", ' source="hook">') }] },
+      {
+        role: "user",
+        content: [
+          { type: "tool_result", content: reminder },
+          { type: "tool_result", content: [{ type: "text", text: reminder }] },
+        ],
+      },
     ];
     const [record] = await afterDrop({
       config: dropping(["system"]),
@@ -169,7 +231,7 @@ describe("given a coding agent's record", () => {
 
     const body = String(valueOf(record, "body"));
     expect(body).not.toContain(SYSTEM);
-    expect(body.split(PROMPT)).toHaveLength(3);
+    expect(body.split(PROMPT)).toHaveLength(5);
   });
 
   /** @scenario "A custom rule's removals are named on the record" */
@@ -230,6 +292,21 @@ describe("given a conversation in an unusual shape", () => {
     expect(record?.attributes[0]?.value).toEqual(otlp([{ content: ANSWER }]));
   });
 
+  /** @scenario "A role is read before a rule removes it" */
+  it("drops the system turn of a wrapped conversation whose roles a rule removes", async () => {
+    const value = [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: ANSWER },
+    ];
+    const [record] = await afterDrop({
+      config: dropping(["system"], ["gen_ai.input.messages.*.role"]),
+      scopeName: "made-up.scope",
+      records: [{ attributes: attributesOf({ "gen_ai.input.messages": { value } }) }],
+    });
+
+    expect(record?.attributes[0]?.value).toEqual(otlp({ value: [{ content: ANSWER }] }));
+  });
+
   /** @scenario "Numbered turns are dropped by their role" */
   it("removes a system turn numbered inside an object", async () => {
     const [record] = await afterDrop({
@@ -267,6 +344,8 @@ describe("given a conversation in an unusual shape", () => {
             "gen_ai.prompt.1.role": "user",
             "gen_ai.prompt.1.content": PROMPT,
             "gen_ai.completion.0.tool_calls.0.arguments": COMMAND,
+            "llm.input_messages.0.message.function_call_name": "made_up_tool",
+            "llm.input_messages.0.message.function_call_arguments_json": COMMAND,
           }),
         },
       ],
@@ -362,6 +441,37 @@ describe("given metric points that only a dropped attribute told apart", () => {
     );
 
     expect(points).toEqual([attributesOf({ model: "m" }), [reordered[1]]]);
+  });
+
+  /** @scenario "Points that only dropped text told apart stay separate" */
+  it("numbers a series whose resource or scope alone told it apart", async () => {
+    const app = await bootApp();
+    await setProjectRule(app, dropping([], ["host.name", "app.internal.*"]));
+    const model = attributesOf({ model: "m" });
+    const metric = () => ({
+      name: "failures",
+      sum: { dataPoints: [{ asInt: 1, attributes: model }] },
+    });
+    const from = (host: string, note: string) => ({
+      resource: { attributes: attributesOf({ "host.name": host }) },
+      scopeMetrics: [
+        {
+          scope: { name: "checkout", attributes: attributesOf({ "app.internal.note": note }) },
+          metrics: [metric()],
+        },
+      ],
+    });
+    const resourceMetrics = [from("a", "x"), from("b", "x"), from("a", "y"), from("a", "x")];
+    await app.dropMetricContent({ resourceMetrics, projectId });
+
+    const numbered = (number: string) => [
+      ...model,
+      ...attributesOf({ "langwatch.privacy.point": number }),
+    ];
+    const kept = resourceMetrics.map(
+      ({ scopeMetrics }) => scopeMetrics[0]?.metrics[0]?.sum.dataPoints[0]?.attributes,
+    );
+    expect(kept).toEqual([model, numbered("2"), numbered("3"), model]);
   });
 
   /** @scenario "A logger named after an AI library is not a coding agent" */
