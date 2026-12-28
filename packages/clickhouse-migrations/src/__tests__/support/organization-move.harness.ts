@@ -168,7 +168,9 @@ export class MoveHarness {
       memoryMib === undefined
         ? {}
         : { max_memory_usage: String(memoryMib * 1_048_576), max_threads: 2 };
-    const clientOf = (url: string) => createClient({ url, clickhouse_settings: settings });
+    // An insert that waits in the server's buffer keeps its connection until it is answered.
+    const clientOf = (url: string) =>
+      createClient({ url, clickhouse_settings: settings, max_open_connections: 1_000 });
     const clients = [clientOf(shared.url), clientOf(own.url)] as const;
     const databases = { shared: shared.database, own: own.database };
     return new MoveHarness(...clients, admin, databases, server.origin, access);

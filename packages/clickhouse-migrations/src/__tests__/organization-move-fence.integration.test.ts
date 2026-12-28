@@ -44,6 +44,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
       table: `${way.writeDatabase}.trace_summaries`,
       values: [{ TenantId: "project_a", TraceId: trace, OccurredAt: 1_700_000_000_000 }],
       format: "JSONEachRow",
+      query_id: `${way.writeDatabase}_${trace}`,
       clickhouse_settings: {
         async_insert: 1,
         wait_for_async_insert: 1,
@@ -56,24 +57,56 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
   /** Stores the buffer of the whole server, as every move on it does. */
   const flush = () => harness.shared.command({ query: "SYSTEM FLUSH ASYNC INSERT QUEUE" });
 
-  /** Closes the server over a buffered insert, and tells whether that was stored before. */
-  const closeOverBuffered = async ({ trace }: { trace: string }) => {
-    const refusal = isRefused(buffered({ trace }));
-    await pause(500);
+  /** The inserts that waited in the buffer and were refused there, by the server's own record. */
+  const refusedInTheBuffer = async () => {
+    await harness.shared.command({ query: "SYSTEM FLUSH LOGS asynchronous_insert_log" });
+    const found = await harness.shared.query({
+      query: `SELECT DISTINCT query_id AS id FROM system.asynchronous_insert_log
+        WHERE event_date >= yesterday() AND status = 'FlushError'
+          AND startsWith(query_id, {way:String}) ORDER BY id`,
+      query_params: { way: `${way.writeDatabase}_` },
+      format: "JSONEachRow",
+    });
+    const rows = await found.json<{ id: string }>();
+    return rows.map(({ id }) => id.slice(`${way.writeDatabase}_`.length));
+  };
+
+  /**
+   * Sends buffered inserts until the server is closed, and tells what became of each. They come so
+   * close to each other that some wait in the buffer at the close, whoever else empties it.
+   */
+  const closeUnderInserts = async ({ close }: { close: number }) => {
+    let closing = true;
+    const inserts: { trace: string; refused: Promise<boolean> }[] = [];
+    const send = async () => {
+      while (closing) {
+        const trace = `buffered_${close}_${String(inserts.length).padStart(5, "0")}`;
+        inserts.push({ trace, refused: isRefused(buffered({ trace })) });
+        await pause(2);
+      }
+    };
+    const sending = Promise.all([send(), send(), send(), send()]);
+    await pause(200);
     await fence.close({ way, timeoutMs: 10_000 });
-    const stored = (await harness.tracesOn(harness.shared)).includes(trace);
+    closing = false;
+    await sending;
     await flush();
-    return { trace, stored, refused: await refusal };
+    const refused = await Promise.all(inserts.map((insert) => insert.refused));
+    const tracesWhere = (wanted: boolean) =>
+      inserts.filter((_, index) => refused[index] === wanted).map(({ trace }) => trace);
+    const inBuffer = await refusedInTheBuffer();
+    return { accepted: tracesWhere(false), refused: tracesWhere(true), inBuffer };
   };
 
   /** @scenario "The fence closes the server for one organization" */
   it("refuses a buffered insert, a new one and a delete, and no other organization", async () => {
-    const closes = [await closeOverBuffered({ trace: "buffered_1" })];
-    // A move of another suite can store the buffer before the server closes: close it again then.
-    for (let number = 2; number <= 5 && !closes.at(-1)?.refused; number++) {
-      way = await fence.open({ number, timeoutMs: 30_000 });
-      closes.push(await closeOverBuffered({ trace: `buffered_${number}` }));
+    const closes = [await closeUnderInserts({ close: 1 })];
+    // Another suite's move can empty the buffer in the very moment of the close: close again then.
+    for (let close = 2; close <= 5 && closes.at(-1)?.inBuffer.length === 0; close++) {
+      way = await fence.open({ number: close, timeoutMs: 30_000 });
+      closes.push(await closeUnderInserts({ close }));
     }
+    const { refused: refusedLast = [], inBuffer = [] } = closes.at(-1) ?? {};
     const remove = `ALTER TABLE ${way.writeDatabase}.trace_summaries DELETE WHERE TenantId = 'project_a'`;
     const refused = [
       await isRefused(harness.shared.command({ query: insertOf({ rows: 1 }) })),
@@ -81,11 +114,11 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
     ];
     await harness.add({ into: harness.shared, trace: "g1", tenant: "project_globex" });
 
-    const stored = closes.filter((close) => close.stored).map(({ trace }) => trace);
-    expect(closes.map((close) => close.stored)).toEqual(closes.map((close) => !close.refused));
-    expect(closes.at(-1)?.refused).toBe(true);
+    const accepted = closes.flatMap((close) => close.accepted);
+    expect(inBuffer.length).toBeGreaterThan(0);
+    expect(refusedLast).toEqual(expect.arrayContaining(inBuffer));
     expect(refused).toEqual([true, true]);
-    expect(await harness.tracesOn(harness.shared)).toEqual([...stored, "g1"]);
+    expect(await harness.tracesOn(harness.shared)).toEqual([...accepted, "g1"]);
   }, 120_000);
 
   /** @scenario "Every insert that was not refused is stored once the server is closed" */
