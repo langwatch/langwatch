@@ -180,8 +180,10 @@ const CLOSE_MARGIN = 1.5;
 /** The way that is made only to time its close; no opening of a move has this number. */
 const TRIED_NUMBER = 0;
 const MOST_HOLDS = 3;
-/** Estimates before one hold: each delete that comes after one makes another. */
-const MOST_ESTIMATES = 4;
+/** Estimates that may lead to another comparison of both servers, which takes long. */
+const MOST_COMPARED_AGAIN = 4;
+/** Estimates before one hold: a delete in a table that the last one did not count makes another. */
+const MOST_ESTIMATES = 12;
 /** A row may bear a time from before the look at the parts that it came after. */
 const ON_ITS_WAY_MS = 10_000;
 const MUTATIONS_END_WITHIN_MS = 10 * 60_000;
@@ -784,7 +786,7 @@ export class OrganizationMove {
     for (let round = 1; ; round += 1) {
       const estimate = await this.rehearse(caughtUp);
       const isTooLong = estimate.expectedHoldMs > estimate.allowedHoldMs;
-      const isLast = round >= MOST_ESTIMATES;
+      const isLast = round >= MOST_COMPARED_AGAIN;
       if (estimate.differing.size > 0 && !isLast) {
         const names = describeNamed(estimate.differing);
         this.say(`Older rows still differ after the trial, copied again before the hold: ${names}`);
@@ -804,7 +806,7 @@ export class OrganizationMove {
       }
       const isOutdated = await this.isOutdated({ caughtUp, estimate });
       if (!isOutdated) return caughtUp;
-      if (isLast) {
+      if (round >= MOST_ESTIMATES) {
         throw new OrganizationMoveStoppedError(
           `deletes or updates came after each of ${MOST_ESTIMATES} estimates of the hold`,
         );
@@ -814,24 +816,24 @@ export class OrganizationMove {
   }
 
   /**
-   * Whether a delete or an update came after the estimate. One of the organization is repeated now
-   * and not while writes wait. One of any other changes the parts of the same partitions, which the
-   * hold would then compare as a whole.
+   * Whether a delete or an update came that the estimate does not count. It counts one of anybody
+   * by the partitions it changed, as the hold compares those as a whole. One of the organization is
+   * repeated now, not while writes wait, and what that takes has to fit into the hold as well.
    */
   private async isOutdated({
     caughtUp: { since, compared },
-    estimate: { broken: counted },
+    estimate: { broken: counted, expectedHoldMs, allowedHoldMs },
   }: {
     caughtUp: CaughtUp;
-    estimate: { readonly broken: PartitionsByTable };
+    estimate: MoveEstimate & { readonly broken: PartitionsByTable };
   }): Promise<boolean> {
     const { source, target, contents } = this.options;
-    const { repeated } = await this.repeatMutations({ since, withinMs: AGREE_WITHIN_MS });
+    const began = performance.now();
+    await this.repeatMutations({ since, withinMs: AGREE_WITHIN_MS });
     const look = () => deletesSince({ source, target, tables: contents.tables, compared });
     const deadline = performance.now() + MUTATIONS_END_WITHIN_MS;
     let { broken, running } = await look();
-    const isRunning = running.length > 0;
-    if (isRunning) this.say(`Waiting for deletes or updates of ${running.join(", ")}`);
+    if (running.length > 0) this.say(`Waiting for deletes or updates of ${running.join(", ")}`);
     while (running.length > 0 && performance.now() < deadline) {
       this.assertLeased();
       await pause(500);
@@ -840,7 +842,7 @@ export class OrganizationMove {
     const isCounted = [...broken].every(([table, partitions]) =>
       partitions.every((partition) => counted.get(table)?.includes(partition) === true),
     );
-    return repeated > 0 || isRunning || !isCounted;
+    return !isCounted || expectedHoldMs + (performance.now() - began) > allowedHoldMs;
   }
 
   /**

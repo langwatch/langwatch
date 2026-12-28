@@ -451,6 +451,27 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     When another organization deletes a row on the old server before writes stop
     Then the move waits until that delete has ended, and the hold is estimated again
 
+  # An organization with a delete every few seconds has one after each estimate.
+  @integration
+  Scenario: Deletes that never stop do not stop the move
+    Given an organization that deletes a row after each estimate of the hold
+    When it moves to the staged server, or back from it
+    Then the hold begins after the first estimate that counts the week of those rows in full
+    And both servers hold the same rows
+
+  @integration
+  Scenario: A delete that takes long makes another estimate, though its week is counted
+    Given an estimate that counts a week in full
+    When a delete in that week takes longer than the hold has left
+    Then the hold is estimated again before it begins
+
+  # A project that is deleted loses its rows table by table.
+  @integration
+  Scenario: Deletes in one table after the other are each counted
+    Given another organization whose rows go from one more table after each estimate
+    When that lasts for more estimates than may compare the servers again
+    Then the move goes on until an estimate counts them all
+
   # The operator decides by these numbers whether a table comes near the most keys the hold leaves out.
   @integration
   Scenario: A dry run says how many rows were written lately
