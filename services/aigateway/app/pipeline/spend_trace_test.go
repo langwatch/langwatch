@@ -125,6 +125,28 @@ func TestSpendAdmissionOfASessionMintNamesTheCustomerTrace(t *testing.T) {
 	assert.Empty(t, slices.Concat(rec.confirms, rec.fails), "the session is settled by its usage reports")
 }
 
+// @scenario "A spend record names the trace the request landed in"
+func TestSpendAdmissionNamesNoTraceTheRequestCannotLandIn(t *testing.T) {
+	for name, traceparent := range map[string]string{
+		"zero span id":  "00-" + callerTrace + "-0000000000000000-01",
+		"zero trace id": "00-00000000000000000000000000000000-00f067aa0ba902b7-01",
+		"not one":       "hello",
+	} {
+		t.Run(name, func(t *testing.T) {
+			rec, opened := &recordingEmitter{}, 0
+			spend, traces := spendThenTrace(rec, &opened)
+			ctx := customertracebridge.WithTraceParent(gatewayContext(), traceparent)
+
+			_, err := spend.Sync(traces.Sync(answer))(ctx, spendTestCall())
+			require.NoError(t, err)
+
+			require.Len(t, rec.admitted, 1)
+			assert.Empty(t, rec.admitted[0].TraceID)
+			assert.Equal(t, customerTrace, rec.confirms[0].Attribution.TraceID)
+		})
+	}
+}
+
 // @scenario "A caller's own trace is named from the admission on"
 func TestSpendAdmissionNamesTheCallersTrace(t *testing.T) {
 	rec := &recordingEmitter{}
