@@ -15,6 +15,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import { genAiEventTextKeys } from "../rules/gen-ai-message-events.rules.ts";
 import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
@@ -136,10 +137,10 @@ export class OtlpSpanContentDropService {
     const spanName = span.name;
     span.attributes = pass(span.attributes, codingAgentSpanContentKeys({ spanName }));
     for (const event of span.events) {
-      event.attributes = pass(
-        event.attributes,
-        codingAgentSpanEventContentKeys({ spanName, eventName: event.name }),
-      );
+      event.attributes = pass(event.attributes, {
+        ...codingAgentSpanEventContentKeys({ spanName, eventName: event.name }),
+        ...genAiEventTextKeys(event.name),
+      });
     }
 
     for (const link of span.links) {

@@ -8,7 +8,12 @@ import {
   stripAgentPrefix,
 } from "@langwatch/coding-agent-contract";
 import type { ContentCategory } from "@langwatch/data-privacy-contract";
-import { SPRING_AI_SCOPE_NAMES } from "@langwatch/span-normalisation";
+import {
+  GEN_AI_MESSAGE_TEXT_FIELDS,
+  SPRING_AI_CONTENT_LOGGERS,
+} from "@langwatch/span-normalisation";
+
+import { GEN_AI_EVENT_GATES } from "./gen-ai-message-events.rules.ts";
 
 type DroppedCategories = ReadonlySet<ContentCategory>;
 
@@ -37,15 +42,6 @@ const NOTHING: LogContentDrop = {
   dropsBodyToolCalls: false,
 };
 
-/** The OpenTelemetry GenAI message events, whose body is one message of the conversation. */
-const GEN_AI_EVENT_GATES: ReadonlyMap<string, readonly ContentCategory[]> = new Map([
-  ["gen_ai.system.message", ["system"]],
-  ["gen_ai.user.message", ["input"]],
-  ["gen_ai.assistant.message", ["input", "output"]],
-  ["gen_ai.tool.message", ["output", "tools"]],
-  ["gen_ai.choice", ["output"]],
-]);
-
 /** Where a GenAI message event holds the tool calls an assistant turn asked for. */
 export const GEN_AI_TOOL_CALL_PATHS: readonly string[] = ["tool_calls", "message.tool_calls"];
 
@@ -69,10 +65,6 @@ const SYSTEM_PROMPT_EVENT = /(?:^|\.)system_prompt$/;
 
 function isAnyDropped(gates: readonly ContentCategory[], dropped: DroppedCategories): boolean {
   return gates.some((gate) => dropped.has(gate));
-}
-
-function springAiGate(scopeName: string): ContentCategory {
-  return scopeName.endsWith("ChatModelCompletionObservationHandler") ? "output" : "input";
 }
 
 function agentLogDrop(eventName: string, dropped: DroppedCategories): LogContentDrop {
@@ -116,15 +108,18 @@ function eventContentDrop({
 }): LogContentDrop {
   const genAiGates = GEN_AI_EVENT_GATES.get(eventName);
   if (genAiGates) {
+    const dropsText = isAnyDropped(genAiGates, dropped);
     return {
       ...NOTHING,
       holdsAiContent: true,
-      dropsBody: isAnyDropped(genAiGates, dropped),
+      keys: new Set(dropsText ? GEN_AI_MESSAGE_TEXT_FIELDS : []),
+      dropsBody: dropsText,
       dropsBodyToolCalls: dropped.has("tools"),
     };
   }
-  if (SPRING_AI_SCOPE_NAMES.has(scopeName)) {
-    return { ...NOTHING, holdsAiContent: true, dropsBody: dropped.has(springAiGate(scopeName)) };
+  const springAiGates = SPRING_AI_CONTENT_LOGGERS.get(scopeName);
+  if (springAiGates) {
+    return { ...NOTHING, holdsAiContent: true, dropsBody: isAnyDropped(springAiGates, dropped) };
   }
 
   return isCodingAgentLog({ scopeName, eventName }) ? agentLogDrop(eventName, dropped) : NOTHING;
@@ -147,12 +142,22 @@ export function logContentPlaces(dropped: DroppedCategories): {
   bodyScopes: string[];
 } {
   const extras = Object.values(AGENT_EVENT_EXTRA_KEYS).flatMap((keys) => Object.keys(keys));
+  const bodyEvents = [...GEN_AI_EVENT_GATES]
+    .filter(([, gates]) => isAnyDropped(gates, dropped))
+    .map(([event]) => event);
   return {
-    fields: dropped.size > 0 ? [...logContentKeys("").map(({ key }) => key), ...extras] : [],
-    bodyEvents: [...GEN_AI_EVENT_GATES]
+    fields:
+      dropped.size > 0
+        ? [
+            ...logContentKeys("").map(({ key }) => key),
+            ...extras,
+            ...(bodyEvents.length > 0 ? GEN_AI_MESSAGE_TEXT_FIELDS : []),
+          ]
+        : [],
+    bodyEvents,
+    bodyScopes: [...SPRING_AI_CONTENT_LOGGERS]
       .filter(([, gates]) => isAnyDropped(gates, dropped))
-      .map(([event]) => event),
-    bodyScopes: [...SPRING_AI_SCOPE_NAMES].filter((scope) => dropped.has(springAiGate(scope))),
+      .map(([scope]) => scope),
   };
 }
 
