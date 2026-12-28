@@ -309,6 +309,20 @@ func TestGemini_StreamedQueriesInPartsCountOnce(t *testing.T) {
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_LargeGroundedFrameAcrossReadsStillCounts(t *testing.T) {
+	text := strings.Repeat("x", 200*1024)
+	frame := []byte(`data: {"modelVersion":"gemini-3-flash","candidates":[{"content":{"parts":[{"text":"` + text +
+		`"}]},"groundingMetadata":{"webSearchQueries":["a","b","c"]}}]}` + "\n\n")
+	it := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	for len(frame) > 0 {
+		n := min(len(frame), 16*1024)
+		it.takePassthrough(frame[:n])
+		frame = frame[n:]
+	}
+	assert.Equal(t, 3, it.Usage().WebSearchRequests)
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
 func TestGemini_PassthroughReadsEveryFrameOfOneRead(t *testing.T) {
 	early := `{"candidates":[{"content":{"parts":[{"text":"o"}]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":5}}`
 	read := []byte("data: " + early + "\r\n\r\ndata: " + geminiGrounded + "\r\n\r\n")

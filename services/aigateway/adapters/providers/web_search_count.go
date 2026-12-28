@@ -27,6 +27,8 @@ type searchTally struct {
 	perPrompt bool
 }
 
+// read takes rawResponseBytes' two results as they are: held is false when
+// the engine kept no provider bytes.
 func (s *searchTally) read(raw []byte, held bool) {
 	if held {
 		s.take(func(path string) gjson.Result { return gjson.GetBytes(raw, path) })

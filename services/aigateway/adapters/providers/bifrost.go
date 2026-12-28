@@ -2815,12 +2815,11 @@ func keepNonZero(dst *int, v int) {
 	}
 }
 
-// maxUsageTailBytes caps the carry-over buffer between passthrough
-// chunks. A well-formed SSE frame closes within a few socket reads; a
-// pathological stream that never closes one must not grow the tail
-// without bound, so past the cap the tail is dropped, losing at worst
-// that one frame's usage.
-const maxUsageTailBytes = 64 * 1024
+// maxUsageTailBytes caps the carry-over buffer between passthrough chunks.
+// It fits a grounded Gemini frame with a long answer, so its usage and searches
+// still count; a stream that never closes a frame cannot grow the tail without
+// bound: past the cap the tail is dropped, losing at worst that frame's usage.
+const maxUsageTailBytes = 1024 * 1024
 
 // passthroughUsageTail returns the bytes after the last complete SSE
 // frame in scan: everything past the final blank-line terminator
