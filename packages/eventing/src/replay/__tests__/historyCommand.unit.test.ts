@@ -52,7 +52,8 @@ class RecordScoresCommand implements CommandHandler<Command<Scores>, Scored> {
 function worker({
   coalesceMaxBatch,
   keyed = false,
-}: { coalesceMaxBatch?: number; keyed?: boolean } = {}) {
+  whileFolding,
+}: { coalesceMaxBatch?: number; keyed?: boolean; whileFolding?: () => void } = {}) {
   const eventing = MemoryEventing.createStepped();
   const totals = new Map<string, number>();
   const rows = new Map<string, number>();
@@ -98,9 +99,10 @@ function worker({
         eventTypes: [SCORED],
         ...(keyed && { key: () => "every game" }),
         init: () => ({ points: 0 }),
-        apply: (state: { points: number }, event) => ({
-          points: state.points + event.data.points,
-        }),
+        apply: (state: { points: number }, event) => {
+          whileFolding?.();
+          return { points: state.points + event.data.points };
+        },
         store: {
           get: async (game) => {
             const points = totals.get(game);
@@ -221,6 +223,33 @@ describe("given a command that brings in history", () => {
       expect(writes.toSorted()).toEqual(["rows", "sums", "total"]);
       expect(queue.stagedCount).toBe(0);
       expect(told).toEqual([]);
+    });
+  });
+
+  describe("when an aggregate takes long to fold", () => {
+    /** @scenario "A long fold leaves the process to other work in between" */
+    it.each(["a new", "a known"])("lets the process do other work during %s one", async (kind) => {
+      let turn = 0;
+      const foldedIn = new Set<number>();
+      const others = setInterval(() => turn++, 1);
+      const { recordScores, importScores, queue, held } = worker({
+        whileFolding: () => {
+          foldedIn.add(turn);
+          const from = performance.now();
+          while (performance.now() - from < 10);
+        },
+      });
+      if (kind === "a known") await recordScores.send(batchOf(score("chess", 100)));
+      await queue.drain({ rounds: 3 });
+      foldedIn.clear();
+
+      const scores = Array.from({ length: 12 }, (_, points) => score("chess", points));
+      await importScores.send({ ...batchOf(...scores), occurredAt: TWO_GAMES.occurredAt + 1 });
+      await queue.drain({ rounds: 3 });
+      clearInterval(others);
+
+      expect(held().totals).toEqual({ chess: kind === "a known" ? 166 : 66 });
+      expect(foldedIn.size).toBeGreaterThan(1);
     });
   });
 

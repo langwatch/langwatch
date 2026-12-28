@@ -84,6 +84,12 @@ Feature: A command brings in old aggregates whole
     Then the fold holds that event and those of the history command
 
   @unit
+  Scenario: A long fold leaves the process to other work in between
+    Given a history command whose events of one aggregate take long to fold
+    When its job folds them, for a new aggregate and for one another command wrote to
+    Then the process does other work before the last event is folded
+
+  @unit
   Scenario: A history command does not coalesce its appends
     Given a command registered with `history` and a coalescing bound
     When its pipeline is registered

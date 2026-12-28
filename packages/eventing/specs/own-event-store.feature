@@ -128,6 +128,12 @@ Feature: A pipeline's own event store
       When a command asks for that key and for one that is not there
       Then the key is answered with both occurred times of that aggregate alone
 
+    @integration
+    Scenario: A question of many idempotency keys is asked in parts
+      Given an event log that holds two keys
+      When a command asks for more keys than ClickHouse takes in one query parameter
+      Then both stored keys are answered
+
     @unit
     Scenario: A trace-scoped erase on ClickHouse deletes through the event-log trace erasure
       Given the event log is ClickHouse

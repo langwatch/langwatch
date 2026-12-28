@@ -7,6 +7,7 @@ import type { AggregateSpan } from "../projections/aggregateRefold.ts";
 import type { SealedFoldProjection, SealedMapProjection } from "../projections/sealedProjection.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
 import type { StoredEventKey } from "../stores/eventStore.types.ts";
+import { LoopTurns } from "../utils/loopTurns.ts";
 import type { ReplayEvent } from "./replayEventSource.ts";
 import {
   DEFAULT_WRITE_BATCH_SIZE,
@@ -178,7 +179,9 @@ export async function foldHistory<E extends Event>({
     added.set(insert, open);
     return open;
   };
+  const turns = LoopTurns.start();
   for (const event of events) {
+    await turns.whenDue();
     const replayed: ReplayEvent = {
       ...event,
       timestamp: event.createdAt,

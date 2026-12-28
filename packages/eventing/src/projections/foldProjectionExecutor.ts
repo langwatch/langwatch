@@ -18,6 +18,7 @@ import {
 } from "../stores/event-log-page-order.ts";
 import { eventEraseScope, isErasedBy } from "../stores/eventEraseScope.ts";
 import { compareOrdinal } from "../utils/compareOrdinal.ts";
+import { LoopTurns } from "../utils/loopTurns.ts";
 import type { AggregateSpan } from "./aggregateRefold.ts";
 import {
   type AppliedArrival,
@@ -328,7 +329,7 @@ function foldIntoRebuildPass<State, E extends Event>({
 }
 
 /** Accounts one page against the pass's fences and folds its unseen consumed events. */
-function foldRebuildPage<State, E extends Event>({
+async function foldRebuildPage<State, E extends Event>({
   projection,
   consumes,
   pass,
@@ -338,8 +339,10 @@ function foldRebuildPage<State, E extends Event>({
   consumes: (event: E) => boolean;
   pass: RebuildPass<State>;
   page: readonly Event[];
-}): void {
+}): Promise<void> {
+  const turns = LoopTurns.start();
   for (const event of page) {
+    await turns.whenDue();
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
     const token = appliedTokenOf(event);
@@ -350,7 +353,7 @@ function foldRebuildPage<State, E extends Event>({
 }
 
 /** Closes a paged rebuild pass: the missed events and fences, as `rebuildBatch` decides them. */
-function finishRebuildPass<State, E extends Event>({
+async function finishRebuildPass<State, E extends Event>({
   projection,
   consumes,
   pass,
@@ -364,12 +367,14 @@ function finishRebuildPass<State, E extends Event>({
   missed: readonly E[];
   vouching: readonly E[];
   stateFrontierOccurredAtMs: number;
-}): RebuildPass<State> & { hasGap: boolean } {
+}): Promise<RebuildPass<State> & { hasGap: boolean }> {
+  const turns = LoopTurns.start();
   for (const event of vouching) {
     for (const token of appliedTokensOf(event)) pass.unaccounted.delete(token);
     pass.maxOccurredAt = Math.max(pass.maxOccurredAt, event.occurredAt ?? 0);
   }
   for (const event of foldedCopies(projection, missed.toSorted(compareArrival))) {
+    await turns.whenDue();
     const alreadyRead = pass.seen.has(appliedTokenOf(event));
     if (!alreadyRead && consumes(event)) foldIntoRebuildPass({ projection, pass, event });
   }
@@ -1262,7 +1267,9 @@ export class FoldProjectionExecutor {
       compareFoldEvents(projection, a, b),
     );
     let state = rebuildBase({ projection, loaded });
+    const turns = LoopTurns.start();
     for (const event of combined) {
+      await turns.whenDue();
       state = projection.apply(state, event);
     }
     await projection.store.store(
@@ -1378,7 +1385,7 @@ export class FoldProjectionExecutor {
       upToEvent: logHead,
       reader: "streamRebuild",
     })) {
-      foldRebuildPage({ projection, consumes, pass, page });
+      await foldRebuildPage({ projection, consumes, pass, page });
     }
     return finishRebuildPass({
       projection,

@@ -119,6 +119,22 @@ describe("EventLogKeys.findOccurredAts", () => {
     });
   });
 
+  describe("when the keys are longer than ClickHouse takes in one query parameter", () => {
+    /** @scenario "A question of many idempotency keys is asked in parts" */
+    it("answers the stored keys, first and last asked", async () => {
+      const others = Array.from({ length: 4_000 }, (_, n) => `${"a".repeat(60)}:${n}`);
+      const found = await EventLogKeys.create({ client: clickhouse }).findOccurredAts({
+        tenantId,
+        aggregateType: "trace",
+        aggregateIds: ["t1"],
+        idempotencyKeys: ["span-1", ...others, "span-2"],
+      });
+
+      expect([...found.keys()].toSorted()).toEqual(["span-1", "span-2"]);
+      expect(found.get("span-2")).toEqual([firstMs]);
+    });
+  });
+
   describe("when no key is asked", () => {
     it("asks the store nothing", async () => {
       const found = await EventLogKeys.create({ client: clickhouse }).findOccurredAts({
