@@ -17,6 +17,8 @@ const WINDOWS_PATH = /\b[A-Za-z]:\\[^\s"]{0,64}$/;
 const IDENTIFIER_KEY =
   /["_. -](?:model|engine|provider|tool|function|method|type|kind|id|service|package|library|framework|class|format|version|deployment|status)(?:[_ -]?(?:name|id))?\\*"/;
 
+const NAME_KEY = /^\\*"name\\*"/;
+
 /** What stands before the "name" key of a tool: `"function":{` or `"type":"function",`. */
 const TOOL_BEFORE = /"(?:function|tool\w{0,10}|model)\\*" ?[:,] ?\{? ?$/;
 
@@ -52,7 +54,8 @@ export function isInIdentifier({
 
 /** Whether a JSON key says its value is an identifier; `before` is the text up to the key. */
 export function isIdentifierKey({ key, before }: { key: string; before: string }): boolean {
-  return IDENTIFIER_KEY.test(key) || TOOL_BEFORE.test(before.replace(/\s+/g, " "));
+  if (IDENTIFIER_KEY.test(key)) return true;
+  return NAME_KEY.test(key) && TOOL_BEFORE.test(before.replace(/\s+/g, " "));
 }
 
 /** Whether a word is all there is between two quotes. */

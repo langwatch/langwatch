@@ -102,10 +102,10 @@ export function widerPiiOf({
 }): DataPrivacyConfig["pii"] {
   if (scope.scopeType === "ORGANIZATION" && !scope.personalOnly) return undefined;
   const organization = snapshot.effectiveOrganization?.pii;
-  if (stored?.config.pii || scope.scopeType !== "PROJECT" || hidesNames(organization)) {
-    return organization;
-  }
-  return inheritedPii({ rule: scope, snapshot });
+  if (stored?.config.pii || scope.scopeType !== "PROJECT") return organization;
+  const inherited = inheritedPii({ rule: scope, snapshot });
+  const both = [inherited, organization];
+  return both.find((pii) => pii?.level === "strict") ?? both.find(hidesNames) ?? inherited;
 }
 
 function inheritedPii({ rule, snapshot }: { rule: RuleScope; snapshot: Baselines }) {

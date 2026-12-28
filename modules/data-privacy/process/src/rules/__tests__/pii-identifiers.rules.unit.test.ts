@@ -66,6 +66,16 @@ describe("given the identifiers a trace holds", () => {
   });
 
   /** @scenario "Identifiers are kept" */
+  it.each([undefined, 4])(
+    "finds a customer's name in the result of a tool, indent %s",
+    (indent) => {
+      const text = JSON.stringify({ tool_result: { customer_name: "julia" } }, null, indent);
+
+      expect(foundIn(text)).toEqual(["julia"]);
+    },
+  );
+
+  /** @scenario "Identifiers are kept" */
   it("still finds the name in the message beside a model id", () => {
     const text = `{"model":"claude-sonnet-4-5","max_tokens":1024,"messages":[{"role":"user","content":"Hi, I am Julia Brandt"}]}`;
 

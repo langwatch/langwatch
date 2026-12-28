@@ -4,18 +4,18 @@ import { describe, expect, it } from "vitest";
 
 import { widerPiiOf } from "../names-stop-hidden.ts";
 
-const withLevel = (level: "essential" | "strict") => ({
+type Level = "essential" | "strict" | "custom";
+
+const withLevel = (level: Level) => ({
   ...PLATFORM_DEFAULT_DATA_PRIVACY,
-  pii: { ...PLATFORM_DEFAULT_DATA_PRIVACY.pii, level },
+  pii: {
+    ...PLATFORM_DEFAULT_DATA_PRIVACY.pii,
+    level,
+    ...(level === "custom" && { entities: ["PERSON"] }),
+  },
 });
 
-const widerOfProject = ({
-  organization,
-  team,
-}: {
-  organization: "essential" | "strict";
-  team: "essential" | "strict";
-}) =>
+const widerOfProject = ({ organization, team }: { organization: Level; team: Level }) =>
   widerPiiOf({
     scope: { scopeType: "PROJECT", scopeId: "project-1" },
     stored: undefined,
@@ -30,10 +30,13 @@ const widerOfProject = ({
 
 describe("widerPiiOf", () => {
   /** @scenario "Under a rule that hides names already no price is asked" */
-  it.each([
-    { organization: "strict" as const, team: "essential" as const },
-    { organization: "essential" as const, team: "strict" as const },
-  ])("hides names for a project under $organization, its team on $team", (levels) => {
-    expect(widerOfProject(levels)?.level).toBe("strict");
+  it.each<{ organization: Level; team: Level; wider: Level }>([
+    { organization: "strict", team: "essential", wider: "strict" },
+    { organization: "essential", team: "strict", wider: "strict" },
+    { organization: "custom", team: "strict", wider: "strict" },
+    { organization: "strict", team: "custom", wider: "strict" },
+    { organization: "custom", team: "essential", wider: "custom" },
+  ])("is $wider for a project under $organization, its team on $team", ({ wider, ...levels }) => {
+    expect(widerOfProject(levels)?.level).toBe(wider);
   });
 });

@@ -76,7 +76,7 @@ Feature: Finding names and places inside the process
     Given counts, amounts, times, token counts, model ids, and trace, span, request, thread and user ids
     When they stand after their field name
     Then none is hidden
-    And the customer id of a trace's metadata, or sent as an attribute of its own, stays, since traces are grouped by it
+    And the name of a trace's customer id, in its metadata or as an attribute of its own, hides no value, since traces are grouped by it
 
   # The essential patterns read an IBAN only without spaces, and a citizen number only with dots.
   @unit
