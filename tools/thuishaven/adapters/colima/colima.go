@@ -88,7 +88,7 @@ type profileStatus struct {
 func (r *Runtime) Ensure(ctx context.Context) (dockerHost string, err error) {
 	if r.refuse != nil {
 		if err := r.refuse(); err != nil {
-			return "", &domain.NotInstalledError{Cause: err}
+			return "", err
 		}
 	}
 	if _, err := exec.LookPath("colima"); err != nil {

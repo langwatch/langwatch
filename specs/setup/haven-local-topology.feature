@@ -246,7 +246,15 @@ Feature: The local development topology
     Given a Redis on the configured port, still loading its data, and no brew
     When haven ensures the shared Redis
     Then it waits for that server and reuses it with its own memory ceiling
-    And when the wait runs out it says no Redis was ready
+    And when the wait runs out it says no Redis answered
+
+  # Bound by tools/thuishaven/adapters/redisbrew/server_test.go.
+  @unit
+  Scenario: haven refuses a Redis that answers but cannot be used
+    Given a server on the configured port keeps loading its data, wants a password or never replies
+    When haven ensures the shared Redis, with or without brew
+    Then it stops within its wait and says what the server answered
+    And it does not report Redis as not installed
 
   # Bound by tools/thuishaven/app/shared_servers_required_test.go. A URL in .env
   # can point at data other stacks use, so it is never a silent stand-in.
@@ -264,6 +272,7 @@ Feature: The local development topology
     When the developer runs "haven up"
     Then haven warns that it is not installed and leaves its URL to .env
     And a machine without Postgres is refused all the same
+    And so is one whose vm setting is off and has no native ClickHouse
 
   @unit
   Scenario: A shared server turned off in haven leaves its URL to .env

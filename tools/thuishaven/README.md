@@ -356,7 +356,8 @@ waits for it (15 to 60 seconds) and then refuses to start, rather than run the
 stack on the URL in `.env`, where other stacks may keep data.
 `LANGWATCH_HAVEN_PG=0`, `LANGWATCH_HAVEN_CH=0` and `LANGWATCH_HAVEN_REDIS=0` ask
 for that URL. A machine with no ClickHouse or Redis installed still uses it,
-with a warning.
+with a warning, unless its `vm` setting is off and haven has no native ClickHouse
+for it: then `up` stops.
 
 **Project viewer.** The fixed tabs are session, logs, jobs, errors, traces,
 metrics, profiles, stores, mail and idp. Use `1`–`9` and `0`, arrows, Tab or

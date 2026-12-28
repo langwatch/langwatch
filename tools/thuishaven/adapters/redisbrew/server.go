@@ -14,6 +14,7 @@
 package redisbrew
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -38,6 +39,9 @@ type Server struct {
 // defaultReadyWait covers a start and the loading of a normal local data set.
 const defaultReadyWait = 15 * time.Second
 
+// pingWait bounds one ping, so a server that never replies cannot hold haven.
+const pingWait = 2 * time.Second
+
 // New builds a Server for the given formula/port/cap as-is; defaulting to
 // domain.DefaultRedisPort / domain.DefaultRedisMaxMemoryMB happens at the
 // composition root (cmd/root.go), not here. An empty formula picks valkey or
@@ -54,7 +58,8 @@ func (s *Server) Ensure(ctx context.Context) (int, error) {
 		return s.adopt(ctx)
 	}
 	formula := s.formula
-	if !s.ping(ctx) {
+	// A server that answers at all is waited for; only silence starts one.
+	if s.probe(ctx) == (answer{}) {
 		var installed bool
 		if formula == "" {
 			formula, installed = chooseFormula(ctx)
@@ -74,12 +79,8 @@ func (s *Server) Ensure(ctx context.Context) (int, error) {
 			return 0, fmt.Errorf("brew services start %s: %w", formula, err)
 		}
 	}
-	if !s.waitReady(ctx) {
-		if formula == "" {
-			formula = domain.DefaultRedisFormula
-		}
-		return 0, fmt.Errorf("redis (%s) did not become ready on :%d within %s — check `brew services info %s`",
-			formula, s.port, s.readyWait, formula)
+	if err := s.waitReady(ctx, fmt.Sprintf("check `brew services info %s`", cmp.Or(formula, domain.DefaultRedisFormula))); err != nil {
+		return 0, err
 	}
 	if err := s.applyMemoryCap(ctx); err != nil {
 		return 0, err
@@ -94,8 +95,8 @@ func (s *Server) adopt(ctx context.Context) (int, error) {
 	if _, err := exec.LookPath(CLI()); err != nil {
 		return 0, &domain.NotInstalledError{Cause: errors.New("neither brew nor a Redis client is installed; haven manages Redis through `brew services` (install: https://brew.sh)")}
 	}
-	if !s.waitReady(ctx) {
-		return 0, fmt.Errorf("no Redis was ready on :%d within %s, and haven can only start one through brew, which is not installed", s.port, s.readyWait)
+	if err := s.waitReady(ctx, "haven can only start one through brew, which is not installed"); err != nil {
+		return 0, err
 	}
 	return s.port, nil
 }
@@ -166,23 +167,68 @@ func (s *Server) applyMemoryCap(ctx context.Context) error {
 	return fmt.Errorf("redis on :%d refused the %s memory ceiling (`config set maxmemory`): %s — set HAVEN_REDIS_MAXMEMORY_MB=0 to run without a cap", s.port, target, detail)
 }
 
-// waitReady polls until the server answers, or says it did not. A server still
-// loading its data refuses the ping, so it is waited for as well.
-func (s *Server) waitReady(ctx context.Context) bool {
-	deadline := time.Now().Add(s.readyWait)
-	for !s.ping(ctx) {
-		if ctx.Err() != nil || !time.Now().Before(deadline) {
-			return false
+// waitReady polls until the server is ready, or says why it is not. A server
+// still loading its data is waited for; one that wants a login is not, since
+// waiting does not change that. hint is what to know when no server is there.
+func (s *Server) waitReady(ctx context.Context, hint string) error {
+	waitCtx, cancel := context.WithTimeout(ctx, s.readyWait)
+	defer cancel()
+	last := s.probe(waitCtx)
+	for !last.isReady && !last.wantsLogin() {
+		select {
+		case <-waitCtx.Done():
+			return errors.Join(ctx.Err(), s.notReadyError(last, hint))
+		case <-time.After(200 * time.Millisecond):
 		}
-		time.Sleep(200 * time.Millisecond)
+		// A ping cut off by the end of the wait says less than the one before it.
+		if now := s.probe(waitCtx); waitCtx.Err() == nil || now.isReady {
+			last = now
+		}
 	}
-	return true
+	if last.wantsLogin() {
+		return fmt.Errorf("the Redis on :%d refuses haven: %s", s.port, last.problem)
+	}
+	return nil
 }
 
-func (s *Server) ping(ctx context.Context) bool {
-	out, err := s.command(ctx, "ping").Output()
-	return err == nil && len(out) >= 4 && string(out[:4]) == "PONG"
+func (s *Server) notReadyError(last answer, hint string) error {
+	if last.problem == "" {
+		return fmt.Errorf("no Redis answered on :%d within %s; %s", s.port, s.readyWait, hint)
+	}
+	return fmt.Errorf("the Redis on :%d was not ready within %s: %s", s.port, s.readyWait, last.problem)
 }
+
+// answer is what the configured port said to a ping. The zero answer means that
+// no server is there; problem is why one that is there cannot be used.
+type answer struct {
+	isReady bool
+	problem string
+}
+
+func (a answer) wantsLogin() bool {
+	return strings.HasPrefix(a.problem, "NOAUTH") || strings.HasPrefix(a.problem, "NOPERM")
+}
+
+// probe pings once. The client prints a server's refusal (LOADING, NOAUTH) on
+// stdout, and a connection that failed on stderr only.
+func (s *Server) probe(ctx context.Context) answer {
+	pingCtx, cancel := context.WithTimeout(ctx, pingWait)
+	defer cancel()
+	out, err := s.command(pingCtx, "ping").Output()
+	reply := strings.TrimSpace(string(out))
+	switch {
+	case err == nil && strings.HasPrefix(reply, "PONG"):
+		return answer{isReady: true}
+	case reply != "":
+		return answer{problem: reply}
+	case pingCtx.Err() != nil:
+		return answer{problem: "it did not reply to a ping"}
+	default:
+		return answer{}
+	}
+}
+
+func (s *Server) ping(ctx context.Context) bool { return s.probe(ctx).isReady }
 
 // FlushDB empties one logical database with FLUSHDB; other databases are untouched.
 func (s *Server) FlushDB(ctx context.Context, db int) error {
