@@ -11,11 +11,11 @@ import {
   LWQL_PROJECT_KEYS_VIEW,
   lwqlPrivateLoginRole,
 } from "../features/provisioning/rules/lwql-scoped-view.rules.ts";
+import type { LwqlPushedKeyMapTable } from "../features/provisioning/services/langwatch-ql-key-map-statements.service.ts";
 import { LwqlManagedPostgresLoginError } from "../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
-  type LwqlPushedKeyMapTable,
 } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type {
@@ -24,6 +24,7 @@ import type {
 } from "../repositories/langwatch-ql-provisioning.repository.ts";
 import { clickHouseErrorSummary } from "../rules/langwatch-ql-config-store.rules.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import { LWQL_LOCAL_KEY_MAP_TABLE } from "../rules/lwql-local-key-map.rules.ts";
 import { privateTenantSettingOf } from "../rules/lwql-managed-server.rules.ts";
 import {
   keyMapModeOf,
@@ -225,17 +226,28 @@ export function privateNamesOf({
   database,
   reader,
   tenantSetting,
+  keyMapMode = "postgres",
+  serverKind = "self-run",
 }: {
   database: string;
   reader: LwqlPrivateReaderName;
   tenantSetting: string;
+  keyMapMode?: LwqlKeyMapMode;
+  serverKind?: ClickHouseServerKind;
 }): LangWatchQLNames {
+  const isLocal = keyMapMode === "local";
+  // Only a managed server can change to `local`, and it is ready for that change in every mode.
+  const otherKeyMapTable = isLocal ? LWQL_PROJECT_KEYS_VIEW : LWQL_LOCAL_KEY_MAP_TABLE;
   return {
     database,
     restrictedUser: reader.username,
     settingsProfile: reader.settingsProfile,
-    // In postgres mode a PostgreSQL-engine table over the scoped project keys; pushed, a local one.
-    keyMapTable: LWQL_PROJECT_KEYS_VIEW,
+    // In postgres mode a PostgreSQL-engine table over the scoped project keys; pushed, one that
+    // LangWatch writes; local, a copy with a name of its own beside the PostgreSQL-engine table.
+    ...(isLocal
+      ? { keyMapTable: LWQL_LOCAL_KEY_MAP_TABLE, isKeyMapVersioned: true }
+      : { keyMapTable: LWQL_PROJECT_KEYS_VIEW }),
+    ...(serverKind === "managed" ? { otherKeyMapTable } : {}),
     tenantSetting,
   };
 }
@@ -290,6 +302,8 @@ export function privatePlanOf({
       database,
       reader,
       tenantSetting: privateTenantSettingOf({ shared: shared.names.tenantSetting, serverKind }),
+      keyMapMode,
+      serverKind,
     }),
     keyMapMode,
     serverKind,
@@ -322,7 +336,9 @@ async function tablesWithoutOwnPolicy({
   const database = sqlText.assertIdentifier(plan.sourceDatabase(), "database");
   const tables = [
     ...selfProvisioning.policedTables({ names: plan.names, sourceDatabase: database }),
-    `${database}.${plan.names.keyMapTable}`,
+    ...[plan.names.keyMapTable, plan.names.otherKeyMapTable]
+      .filter((table) => table !== undefined)
+      .map((table) => `${database}.${table}`),
   ];
   const isRendered = selfProvisioning.accessModelMode({ source: plan.settings }) === "rendered";
   const repository = plan.openRepository();
@@ -563,7 +579,7 @@ function warnReaderFallback({
   }
 }
 
-/** Variables that change nothing: no organisation named, or pushed with no route. Names only. */
+/** Variables that change nothing: no organisation named, or a mode with no route. Names only. */
 function warnIgnoredKeyMapVariables({
   endpoints,
   keyMapModes,
@@ -579,13 +595,13 @@ function warnIgnoredKeyMapVariables({
   }
   const routed = new Set(endpoints.map((endpoint) => endpoint.organizationId));
   for (const [organizationId, mode] of keyMapModes.modes) {
-    if (mode !== "pushed" || routed.has(organizationId)) continue;
+    if (mode === "postgres" || routed.has(organizationId)) continue;
     logger.warn(
       {
         organizationId,
         variable: `${LWQL_PRIVATE_KEY_MAP_ENV_PREFIX}<label>__${organizationId}`,
       },
-      "LangWatchQL ignored a pushed key map for an organisation with no private route; nothing changes",
+      "LangWatchQL ignored a pushed or local key map for an organisation with no private route; nothing changes",
     );
   }
 }
@@ -670,14 +686,22 @@ function usableKeyMap({
   if (keyMap.kind === "refused") {
     logger.warn(
       { organizationId, variables: keyMap.variables },
-      "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, is set twice, or is pushed for a placement of many organisations; nothing runs on its server and it stays refused",
+      "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed, postgres or local, is set twice, or is pushed for a placement of many organisations; nothing runs on its server and it stays refused",
+    );
+    return { refused: true };
+  }
+  const isManaged = endpoint.serverKind === "managed";
+  if (keyMap.mode === "local" && !isManaged) {
+    logger.warn(
+      { organizationId, variable: `${LWQL_PRIVATE_KEY_MAP_ENV_PREFIX}<label>__${organizationId}` },
+      "LangWatchQL private provisioning refused an organisation whose key map is local on a self-run ClickHouse, which reads it from PostgreSQL or gets it pushed; nothing runs on its server and it stays refused",
     );
     return { refused: true };
   }
   const postgres = usablePostgresLogin({
     organizationId,
     url: endpoint.url,
-    readsLogin: endpoint.serverKind === "managed" && keyMap.mode === "postgres",
+    readsLogin: isManaged && keyMap.mode !== "pushed",
     found: privatePostgresLoginOf({ organizationId, parsed: postgresLogins }),
   });
   return "refused" in postgres ? postgres : { mode: keyMap.mode, login: postgres.login };
