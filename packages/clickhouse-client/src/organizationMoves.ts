@@ -252,17 +252,16 @@ export class OrganizationMoves {
     request,
     organizationOf,
   }: {
-    request: StatementRouteKey & { signal?: AbortSignalLike | undefined };
+    request: StatementRouteKey & Pick<QueryRequest, "signal" | "waitsUntil">;
     organizationOf: (tenantId: string) => Promise<string>;
   }): Promise<void> {
     if (this.unreadRecords().length === 0) return;
     const organizationId = await routedOrganizationOf({ request, organizationOf });
     if (organizationId === undefined) return;
     const { signal } = request;
+    const withinMs = this.waitEndOf(request) - this.now();
     const first = this.entriesOf({ organizationId }).filter(({ state }) => state === undefined);
-    await Promise.all(
-      first.map(({ readers }) => woken({ by: readers, withinMs: this.limits.waitMs, signal })),
-    );
+    await Promise.all(first.map(({ readers }) => woken({ by: readers, withinMs, signal })));
     if (!this.isUnread({ organizationId })) return;
     if (this.whileHeld === "refuse") throw new ClickHouseWritesHeldError(organizationId);
     throw new OrganizationMoveUnknownError(organizationId);
@@ -298,7 +297,7 @@ export class OrganizationMoves {
     const entries = organizationId === undefined ? [] : this.entriesOf({ organizationId });
     if (organizationId === undefined || entries.length === 0) return run(request);
 
-    const deadline = this.now() + this.limits.waitMs;
+    const deadline = this.waitEndOf(request);
     const { signal } = request;
     for (;;) {
       const writer = await writerOf({ entries, organizationId, targetOf });
@@ -320,6 +319,11 @@ export class OrganizationMoves {
         admission.end();
       }
     }
+  }
+
+  /** When a statement that waits now stops waiting: its own limit, or this gate's if sooner. */
+  private waitEndOf({ waitsUntil = Infinity }: Pick<QueryRequest, "waitsUntil">): number {
+    return Math.min(this.now() + this.limits.waitMs, waitsUntil);
   }
 
   /**

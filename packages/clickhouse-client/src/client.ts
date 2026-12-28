@@ -149,6 +149,11 @@ export interface ClickHouseQueryClientOptions {
   onClusterUnknown?: ((input: { cluster: string; replicas: number }) => void) | undefined;
   /** How long one {@link ClickHouseQueryClient.mutate} waits before it reports one running. */
   mutationWaitMs?: number | undefined;
+  /**
+   * How long the waits of one write may take together: for a move, a slot, another try and a
+   * mutation. For a process that answers callers; absent, each wait has only its own bound.
+   */
+  writeWaitsWithinMs?: number | undefined;
 }
 
 /** Routes a declared tenant set to one server, or refuses it; never falls back to shared. */
@@ -212,6 +217,7 @@ interface StatementSlots {
 interface PlacedInsert {
   readonly request: InsertRequest;
   readonly rows: InsertRequest["rows"];
+  readonly waitsUntil: number | undefined;
   readonly target: string;
 }
 
@@ -294,6 +300,7 @@ export class ClickHouseQueryClient {
   private readonly insertCoalesceMaxRows: number;
   private readonly moves: OrganizationMoves | undefined;
   private readonly mutations: TrackedMutations;
+  private readonly writeWaitsWithinMs: number | undefined;
 
   constructor({
     driver,
@@ -322,6 +329,7 @@ export class ClickHouseQueryClient {
     clusterOf,
     onClusterUnknown,
     mutationWaitMs,
+    writeWaitsWithinMs,
   }: ClickHouseQueryClientOptions) {
     if (driver === undefined && readerDriver === undefined) {
       throw new Error("A ClickHouse client needs a driver for the system or the reader identity.");
@@ -356,6 +364,7 @@ export class ClickHouseQueryClient {
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
     this.moves = moves;
+    this.writeWaitsWithinMs = writeWaitsWithinMs;
     this.mutations = TrackedMutations.create({
       server: {
         query: (request) => this.query(request),
@@ -375,7 +384,8 @@ export class ClickHouseQueryClient {
     return new InsertCoalescer<PlacedInsert>(
       {
         admitsNow: () => limiter.admitsNow("insert"),
-        admit: (task, callers) => limiter.run({ operation: "insert", task, callers }),
+        admit: (task, callers, waitsUntil) =>
+          limiter.run({ operation: "insert", task, callers, waitsUntil }),
         send: (inserts) => this.sendInsert(coalescedInsert(inserts)),
       },
       this.insertCoalesceMaxRows,
@@ -847,6 +857,7 @@ export class ClickHouseQueryClient {
         operation: "query",
         task: withReport,
         signal: request.signal,
+        waitsUntil: request.waitsUntil,
       });
     };
 
@@ -902,22 +913,27 @@ export class ClickHouseQueryClient {
    * and `ClickHouseMutationRunningError` says when to ask again while one still runs.
    */
   mutate(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
-    return this.mutations.run(input);
+    return this.mutations.run({ ...input, waitsUntil: this.waitsUntil() });
   }
 
   /** {@link mutate}, sent once per request: a row it stores again afterwards stays. */
   mutateOnce(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
-    return this.mutations.runOnce(input);
+    return this.mutations.runOnce({ ...input, waitsUntil: this.waitsUntil() });
   }
 
   /** Sends the mutations of rows the caller has just stored, and does not wait for them. */
   sendMutations(input: { mutations: readonly TrackedMutation[] }): Promise<void> {
-    return this.mutations.sendAll(input);
+    return this.mutations.sendAll({ ...input, waitsUntil: this.waitsUntil() });
   }
 
   /** Sends nothing, and throws as {@link mutate} while what {@link mutateOnce} sent still runs. */
   settleMutations(input: { mutations: readonly RequestedMutation[] }): Promise<void> {
-    return this.mutations.settle(input);
+    return this.mutations.settle({ ...input, waitsUntil: this.waitsUntil() });
+  }
+
+  /** When the waits of a write that begins now end; undefined where each has its own bound. */
+  private waitsUntil(): number | undefined {
+    return this.writeWaitsWithinMs === undefined ? undefined : now() + this.writeWaitsWithinMs;
   }
 
   /** {@link command} with no retry in place, for a statement that must not run twice. */
@@ -945,6 +961,7 @@ export class ClickHouseQueryClient {
         operation: "command",
         task: withRetries,
         signal: request.signal,
+        waitsUntil: request.waitsUntil,
       });
     };
     if (this.tracer === undefined) return withSlot();
@@ -998,8 +1015,8 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * Runs a write where its organization's writes go now. One that is held waits here, before it
-   * takes a slot, and in a caller's request ends as the overload refusal, which says to try again.
+   * Runs a write under the one limit of its waits. One that no server took, held by a move or
+   * refused by a full server, ends in a caller's request as the overload refusal: try again.
    */
   private async whereWritten<Request extends InsertRequest | QueryRequest>({
     request,
@@ -1008,15 +1025,33 @@ export class ClickHouseQueryClient {
     request: Request;
     run: (request: Request) => Promise<void>;
   }): Promise<void> {
-    const { moves, organizationOf, targetOfOrganization: targetOf } = this;
-    if (moves === undefined || organizationOf === undefined) return run(request);
+    const waitsUntil = request.waitsUntil ?? this.waitsUntil();
+    const limited = waitsUntil === undefined ? request : { ...request, waitsUntil };
     try {
-      await moves.write({ request, organizationOf, targetOf, run });
+      await this.whereServed({ request: limited, run });
     } catch (error) {
-      const refusesCaller = error instanceof ClickHouseWritesHeldError && moves.waitsForCallers();
-      if (!refusesCaller || this.overloaded === undefined) throw error;
+      if (this.overloaded === undefined || !this.refusesCaller(error)) throw error;
       throw this.overloaded.create({ cause: error });
     }
+  }
+
+  /** Whether a failed write was not stored and its caller, who waits for it, may send it again. */
+  private refusesCaller(error: unknown): boolean {
+    if (error instanceof ClickHouseWritesHeldError) return this.moves?.waitsForCallers() === true;
+    return this.writeWaitsWithinMs !== undefined && isServerOverload(error);
+  }
+
+  /** Runs a write where its organization's writes go now; one held waits before it takes a slot. */
+  private async whereServed<Request extends InsertRequest | QueryRequest>({
+    request,
+    run,
+  }: {
+    request: Request;
+    run: (request: Request) => Promise<void>;
+  }): Promise<void> {
+    const { moves, organizationOf, targetOfOrganization: targetOf } = this;
+    if (moves === undefined || organizationOf === undefined) return run(request);
+    await moves.write({ request, organizationOf, targetOf, run });
   }
 
   private async insertNow(request: InsertRequest): Promise<void> {
@@ -1052,7 +1087,8 @@ export class ClickHouseQueryClient {
       operation: "insert",
       params: { table: request.table },
     });
-    const insert = { request, rows: request.rows, target: place.target };
+    const { rows, waitsUntil } = request;
+    const insert = { request, rows, waitsUntil, target: place.target };
     const coalesced = slots?.coalescer.submit(insert, coalesceKeyOf(request));
     if (coalesced !== undefined && coalesced !== null) return coalesced;
     return this.insertAlone(insert, slots?.limiter);
@@ -1068,6 +1104,7 @@ export class ClickHouseQueryClient {
       operation: "insert",
       task: () => this.sendInsert(insert),
       signal: insert.request.signal,
+      waitsUntil: insert.waitsUntil,
     });
   }
 
@@ -1093,6 +1130,7 @@ export class ClickHouseQueryClient {
             sql: `INSERT INTO ${request.table}`,
             table: request.table,
             kind: "write",
+            waitsUntil: request.waitsUntil,
           },
         });
       } catch (error) {

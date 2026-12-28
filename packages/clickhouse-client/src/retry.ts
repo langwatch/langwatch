@@ -75,6 +75,8 @@ export interface RunWithRetryOptions extends Omit<
   onRetry?: ((notice: RetryAttemptNotice) => void) | undefined;
   /** Stop retrying once this reports true. Nobody is waiting any more. */
   isAborted?: (() => boolean) | undefined;
+  /** By `performance.now()`: a wait that would end later is not begun, and the failure is final. */
+  waitsUntil?: number | undefined;
 }
 
 /**
@@ -93,6 +95,7 @@ export async function runWithRetry<T>(
     random,
     onRetry,
     isAborted,
+    waitsUntil = Infinity,
   }: RunWithRetryOptions = {},
 ): Promise<T> {
   // Without this, `maxAttempts: 0` never enters the loop and throws the
@@ -115,18 +118,19 @@ export async function runWithRetry<T>(
         error,
         transientMessageFragments,
       });
-      // An aborted caller is not waiting for the answer any more, so spending
-      // the rest of the budget only adds load.
-      if (!transient || isLastAttempt || isAborted?.() === true) {
-        throw error;
-      }
-
       const delayMs = jitteredBackoffMs({
         attempt,
         baseDelayMs,
         maxDelayMs,
         ...(random === undefined ? {} : { random }),
       });
+      const endsTooLate = globalThis.performance.now() + delayMs > waitsUntil;
+      // An aborted caller is not waiting for the answer any more, so spending
+      // the rest of the budget only adds load.
+      if (!transient || isLastAttempt || endsTooLate || isAborted?.() === true) {
+        throw error;
+      }
+
       // Guarded because `onRetry` is host code running inside the catch: an
       // exception from it would replace `error`, so the caller learns a
       // logging failure instead of the real one. Observability must not change what it observes.
@@ -207,6 +211,7 @@ export class RetryPolicy {
       return await runWithRetry(attempt, {
         ...this.options,
         isAborted: () => abortSignal?.aborted === true,
+        waitsUntil: request?.waitsUntil,
         ...(onRetry === undefined
           ? {}
           : {

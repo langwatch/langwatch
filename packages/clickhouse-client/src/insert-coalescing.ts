@@ -13,9 +13,13 @@ export interface CoalescedInsertRunner<Request> {
   admitsNow(): boolean;
   /**
    * Waits for an insert slot, then runs `task`; past the bound, refuses with the overload error
-   * and counts `callers()` shed, read once at the refusal.
+   * and counts `callers()` shed, read once at the refusal. No wait goes past `waitsUntil`.
    */
-  admit<T>(task: () => Promise<T>, callers: () => number): Promise<T>;
+  admit<T>(
+    task: () => Promise<T>,
+    callers: () => number,
+    waitsUntil: number | undefined,
+  ): Promise<T>;
   /** Sends every request's rows as one statement, under the slot already granted. */
   send(requests: readonly Request[]): Promise<void>;
 }
@@ -31,6 +35,8 @@ interface Batch<Request> {
   members: Member<Request>[];
   rows: number;
   open: boolean;
+  /** Its first member's, which no other member's comes before. */
+  waitsUntil: number | undefined;
 }
 
 /**
@@ -70,7 +76,9 @@ function isOff(value: unknown): boolean {
 }
 
 /** Joins async inserts into open batches per key, and settles every member with its own outcome. */
-export class InsertCoalescer<Request extends { rows: readonly unknown[] }> {
+export class InsertCoalescer<
+  Request extends { rows: readonly unknown[]; waitsUntil?: number | undefined },
+> {
   private readonly open = new Map<string, Batch<Request>>();
 
   constructor(
@@ -88,11 +96,16 @@ export class InsertCoalescer<Request extends { rows: readonly unknown[] }> {
     // Every member brings a row, so the row cap also bounds the callers one batch holds.
     if (rows === 0 || rows >= this.maxRows) return null;
     const joined = this.open.get(key);
-    const fits = joined !== undefined && joined.rows + rows <= this.maxRows;
+    const { waitsUntil } = request;
+    // A batch waits as long as its first member may, so none joins that may wait less.
+    const fits =
+      joined !== undefined &&
+      joined.rows + rows <= this.maxRows &&
+      (joined.waitsUntil ?? Infinity) <= (waitsUntil ?? Infinity);
     // A batch opens only for an insert that would wait: with a slot free it goes at once, alone.
     if (!fits && this.runner.admitsNow()) return null;
     const batch: Batch<Request> =
-      fits && joined !== undefined ? joined : { key, members: [], rows: 0, open: true };
+      fits && joined !== undefined ? joined : { key, members: [], rows: 0, open: true, waitsUntil };
     const settled = new Promise<void>((resolve, reject) => {
       batch.members.push({ request, resolve, reject });
       batch.rows += rows;
@@ -118,6 +131,7 @@ export class InsertCoalescer<Request extends { rows: readonly unknown[] }> {
           this.close(batch);
           return batch.members.length;
         },
+        batch.waitsUntil,
       );
       for (const member of batch.members) member.resolve();
     } catch (error) {

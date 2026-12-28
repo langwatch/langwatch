@@ -712,6 +712,13 @@ function serversKnownBy({
 }
 
 /**
+ * Our API's shortest client waits 20 s. An insert already sent runs on; sent again it counts
+ * twice in `gateway_budget_scope_totals`, adds a row (new id) to `instant_eval_runs` and
+ * `eval_results`, an equal one to `lwql_api_key_tenant_map`, and none to an API's other tables.
+ */
+const API_WRITE_WAITS_MS = 18_000;
+
+/**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
  * refused before it costs a route lookup, a slot or a socket.
@@ -841,6 +848,7 @@ export function buildClickHouse(options: {
         }),
     privateRoutes: servedRoutes,
     moves: moving?.moves,
+    writeWaitsWithinMs: options.role === "api" ? API_WRITE_WAITS_MS : undefined,
     privateRouteVariables: routeVariablesOf({ routes, malformedRoutes }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
