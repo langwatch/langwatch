@@ -301,6 +301,42 @@ organisation that descend from another member stay as they are. No index serves 
 lineage column, so each run of the `api_keys` step reads the whole key table once; a suspension
 is rare and operator-run, so that cost is accepted until it shows.
 
+## Amendment 2026-12-23: scheduled work stops with the organisation's standing
+
+A suspension ended credentials and triggers but touched no schedule, and no schedule asked whether
+anybody was left: a project whose only member was suspended kept its daily topic clustering. Now
+**every schedule that works for a project or an organisation asks its standing as it fires**
+(ADR-210) and does nothing when nobody in the organisation stands. Work that knows only its
+project asks `ProjectApi.mayRunScheduledWork`; work that holds its organisation asks
+`AuthzApi.getStanding`, once per organisation in a pass, so nothing is looked up twice. A shared
+organisation still has somebody standing, so its schedules run, as in decision 3.
+
+- **Asked in the intent, never in the process manager**, whose evolve stays pure. The wake still
+  fires and the schedule stays armed, so a lift resumes it at its next slot with nothing to
+  restore and no fence to add. A skipped pull records `run_skipped`, which frees the run for that
+  slot and shows in no history. After a lift, work catches up only as it would after an outage: a
+  pull reads on from its cursor, a batch evaluation judges at most 7 windows, the rest start afresh.
+  An organisation the registry never reconciled is found by its next daily walk, as any new one is.
+- **An unreadable standing never runs the work.** Topic clustering, pulls and the GitHub sweep are
+  retried by the outbox, 3 attempts in all; a pull and a clustering run then record a failed run,
+  so the slot is free, and the sweep waits for its next wake. A batch evaluation is retried by its command
+  queue. A micro-batch keeps its queue, and spend spike rules and the registry pass over that
+  organisation, each until the next tick.
+- **Asked by:** topic clustering, ingestion pulls, batch and micro-batch online evaluations, spend
+  spike rules, the agent registry's traffic pass and daily walk, the GitHub branch sweep.
+- **Already stopped:** Lens insights (their own run gate), weekly digests (retired people are
+  skipped), trigger reports, graph alerts and settlements (step 7; they stay off after a lift).
+- **Left running on purpose:** billing, metering, usage limits, retention, prunes, reconciles of
+  records and deadlines of runs already in flight. These close the books or finish work, and a
+  suspended organisation must not escape them. Automatic credit top-up is among them, and so is
+  the gateway's unbudgeted spend sweep, a fleet-wide read of the spend ledger.
+- **New schedules** that do a project's or an organisation's own work ask the same question.
+
+Rejected: a check in the eventing runtime (it would stop billing, retention and this module's own
+sweep too, cannot see inside a fleet-wide pass, and a framework package asks no feature); a step
+that disarms each schedule (a second record of standing, with a restore and a race per schedule);
+a suspended flag on the organisation (ADR-210 rejected it).
+
 ## Amendment: a time-boxed lease (ADR-219)
 
 The one-approval-one-suspension rule of decision 6 holds for `account:suspend`. A second scope,

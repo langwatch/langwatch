@@ -107,6 +107,7 @@ export function conversationDetail(over: Partial<ConversationDetail> = {}): Conv
     origin: "interactive",
     visibility: "private",
     access: "open",
+    ownerUserId: "owner-1",
     ...over,
   };
 }

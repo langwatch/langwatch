@@ -30,6 +30,7 @@ import {
   type UserTourPreference,
   type UserCodeAccessPreference,
   type UserAccountOnDomain,
+  type UserEmailVerificationPosition,
   type UserUsageCount,
   type InboxHolder,
 } from "@langwatch/user-contract";
@@ -45,6 +46,7 @@ import type {
   UserAddressRow,
   UserBackfillRow,
   UserDeactivationOutcome,
+  UserEmailVerificationRow,
   UserRepository,
   StoredProfileChange,
   FederatedProof,
@@ -53,6 +55,16 @@ import { type MemoryUserDatabase, type MemoryUserRow } from "./memory.user.datab
 
 /** better-auth's own provider name for an email-and-password sign-in method. */
 const CREDENTIAL_PROVIDER = "credential";
+
+/** Change time first, then id in code-unit order, as the keyset reads them. */
+function comparePositions(
+  a: UserEmailVerificationPosition,
+  b: UserEmailVerificationPosition,
+): number {
+  if (a.updatedAt !== b.updatedAt) return a.updatedAt - b.updatedAt;
+  if (a.userId === b.userId) return 0;
+  return a.userId < b.userId ? -1 : 1;
+}
 
 /**
  * The Prisma user repository's observable behaviour over a map: same
@@ -118,6 +130,42 @@ export class MemoryUserRepository implements UserRepository {
       .toSorted((a, b) => b.createdAt.epochMilliseconds - a.createdAt.epochMilliseconds)
       .slice(0, limit)
       .map((row) => userProfileSchema.parse(profileOf(row)));
+  }
+
+  /** Ordered as Postgres orders it: change time, then id. */
+  async findEmailVerifications({
+    after,
+    upTo,
+    limit,
+    userIds,
+  }: {
+    after?: UserEmailVerificationPosition;
+    upTo: number;
+    limit: number;
+    userIds?: readonly string[];
+  }): Promise<UserEmailVerificationRow[]> {
+    const wanted = userIds ? new Set(userIds) : undefined;
+    const positionOf = (row: MemoryUserRow) => ({
+      updatedAt: row.updatedAt.epochMilliseconds,
+      userId: row.id,
+    });
+    return this.#database
+      .rows()
+      .filter(
+        (row) =>
+          row.deactivatedAt === null &&
+          row.updatedAt.epochMilliseconds <= upTo &&
+          (!wanted || wanted.has(row.id)) &&
+          (!after || comparePositions(positionOf(row), after) > 0),
+      )
+      .toSorted((a, b) => comparePositions(positionOf(a), positionOf(b)))
+      .slice(0, limit)
+      .map((row) => ({
+        id: row.id,
+        updatedAt: row.updatedAt.epochMilliseconds,
+        emailVerified: row.emailVerified,
+        providers: this.#database.accountsOf(row.id).map(({ provider }) => provider),
+      }));
   }
 
   async findAccountsOnDomain({

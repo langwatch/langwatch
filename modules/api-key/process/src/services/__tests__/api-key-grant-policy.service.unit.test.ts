@@ -589,6 +589,24 @@ describe("ApiKeyGrantPolicyService", () => {
       });
     });
 
+    describe("given a permission on personal projects", () => {
+      /** @scenario PP28g A key is never saved with the right */
+      it.each(["personalProjects:view", "personalProjects:manage"])("refuses %s", (permission) => {
+        const { service } = policyWith({});
+        const savedWith = (permissions: string[]) =>
+          service.findValidatedPermissions({
+            bindings: [scope({ role: "CUSTOM" })],
+            permissionMode: "restricted",
+            permissions,
+          });
+
+        expect(() => savedWith(["traces:view", permission])).toThrow(
+          `${permission} cannot be put on an API key`,
+        );
+        expect(savedWith(["traces:view"])).toEqual(["traces:view"]);
+      });
+    });
+
     describe("given a permission that is not resource:action", () => {
       it("refuses it", () => {
         const { service } = policyWith({});

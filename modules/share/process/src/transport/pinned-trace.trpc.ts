@@ -12,18 +12,21 @@ export const pinnedTraceTrpcTransport: TrpcRouterDeclaration<ShareApi, typeof pi
     .procedure("pin")
     .withPermission("project:update")
     .handle(async ({ app, input, actor }) =>
-      app.pinTrace({
-        projectId: input.projectId,
-        traceId: input.traceId,
-        userId: actor.id,
-        reason: input.reason,
-      }),
+      app.pinTrace(
+        {
+          projectId: input.projectId,
+          traceId: input.traceId,
+          userId: actor.id,
+          reason: input.reason,
+        },
+        actor,
+      ),
     )
 
     .procedure("unpin")
     .withPermission("project:update")
-    .handle(async ({ app, input }) =>
-      app.unpinTrace({ projectId: input.projectId, traceId: input.traceId }),
+    .handle(async ({ app, input, actor }) =>
+      app.unpinTrace({ projectId: input.projectId, traceId: input.traceId }, actor),
     )
 
     .procedure("getPin")

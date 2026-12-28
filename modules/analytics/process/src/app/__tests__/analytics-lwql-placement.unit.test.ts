@@ -25,6 +25,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { AnalyticsSessionsRepository } from "../../repositories/analytics-sessions.repository.ts";
+import { LWQL_ACCESS_MODEL_ANSWER_TTL_MS } from "../../repositories/langwatch-ql-access-model-answer.repository.ts";
 import type { ClickHouseAdminStatements } from "../../repositories/langwatch-ql-provisioning.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
 import { MemoryLangWatchQLPlacementRepository } from "../../repositories/memory/memory.langwatch-ql-placement.repository.ts";
@@ -102,9 +103,12 @@ const ROUTED_ORIGIN = `http://${ROUTED}.memory.invalid:8123`;
 async function appOver({
   routedAnswer,
   routedPrivately = false,
+  readerOnly = false,
   environment = {},
 }: {
   routedAnswer?: "provisioned";
+  /** A process holding only the reader's URL: the admin target, no statements to send. */
+  readerOnly?: boolean;
   /** Sends `project-routed` to its own ClickHouse through the router, signing in as its reader. */
   routedPrivately?: boolean;
   environment?: Readonly<Record<string, string>>;
@@ -122,11 +126,16 @@ async function appOver({
     Promise.reject(new Error("a tenant's routed client was asked for")),
   );
   const memory = MemoryAnalyticsRepositories.create();
-  await memory.lwqlAccessModelAnswer.recordAnswer({ origin: TARGET_ORIGIN, answer: "provisioned" });
+  await memory.lwqlAccessModelAnswer.recordAnswer({
+    origin: TARGET_ORIGIN,
+    answer: "provisioned",
+    ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
+  });
   if (routedAnswer) {
     await memory.lwqlAccessModelAnswer.recordAnswer({
       origin: `private:${ROUTED_ORIGIN}:${ROUTED}:postgres`,
       answer: routedAnswer,
+      ttlMs: LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
     });
   }
   const app = await AnalyticsModule.create({
@@ -135,6 +144,7 @@ async function appOver({
       authz: createApiFixture<AuthzApi>({
         hasApiKeyPermission: () => Promise.resolve(true),
         can: () => Promise.resolve(true),
+        recordPersonalProjectLooks: () => Promise.resolve(),
         canBatchPermissionsByIds: ({ permissions, teams, projects }) =>
           Promise.resolve({
             organizationRole: null,
@@ -196,7 +206,7 @@ async function appOver({
         admin: {
           configured: true,
           target: { url: "http://clickhouse.test:8123/", database: "langwatch" },
-          statements: admin,
+          statements: readerOnly ? null : admin,
         },
       },
     },
@@ -241,11 +251,13 @@ const PROTECTIONS = { catalogue: EVERY_CATALOGUE_PERMISSION };
 async function everyDoorFor({
   projectId,
   routedAnswer,
+  readerOnly,
 }: {
   projectId: string;
   routedAnswer?: "provisioned";
+  readerOnly?: boolean;
 }) {
-  const { app } = await appOver({ routedAnswer });
+  const { app } = await appOver({ routedAnswer, readerOnly });
   const reach = keyFor(projectId);
   const project = { id: projectId, lwqlKey: `lwql-${projectId}` };
   const run = (caller: "workbench" | "saved_chart") =>
@@ -337,6 +349,36 @@ describe("AnalyticsModule LangWatchQL doors", () => {
       });
       expect(queryMock).toHaveBeenCalledTimes(5);
     });
+  });
+});
+
+describe("AnalyticsModule LangWatchQL in a reader-only process", () => {
+  /** @scenario "A reader-only process keeps LangWatchQL and never calls its absent admin" */
+  it("admits a shared project at every door on the worker's stored answer", async () => {
+    queryMock.mockReset();
+    queryMock.mockResolvedValue({
+      json: async () => ({
+        data: [{ one: 1 }],
+        meta: [{ name: "one", type: "UInt8" }],
+        statistics: { elapsed: 0, rows_read: 1, bytes_read: 1 },
+      }),
+    });
+
+    expect(await everyDoorFor({ projectId: SHARED, readerOnly: true })).toEqual({
+      api: "answered",
+      cli: "answered",
+      workbench: "answered",
+      savedChart: "answered",
+      pass: "answered",
+    });
+  });
+
+  /** @scenario "A reader-only process keeps LangWatchQL and never calls its absent admin" */
+  it("leaves the key-map row to the worker instead of calling the absent admin", async () => {
+    const { app, inserts } = await appOver({ readerOnly: true });
+
+    await expect(app.syncLwqlKeyMapRow({ projectId: SHARED })).resolves.toBeUndefined();
+    expect(inserts).toEqual([]);
   });
 });
 

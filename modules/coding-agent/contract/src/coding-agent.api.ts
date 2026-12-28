@@ -149,11 +149,11 @@ export interface CodingAgentApi {
       repositoryFullName: string;
       prNumber: number;
     },
-    by: { readonly id: string },
+    by: { readonly id: string; readonly impersonatorId?: string },
   ): Promise<CodingAgentPullRequestDetail>;
   getPersonalProjectPullRequestUsage(
     input: { projectId: string },
-    by: { readonly id: string },
+    by: { readonly id: string; readonly impersonatorId?: string },
   ): Promise<CodingAgentPersonalPullRequestUsage & { connection: CodingAgentGithubConnection }>;
   githubConnection(organizationId: string | undefined): Promise<CodingAgentGithubConnection>;
   /** The usage report's figures (ADR-156, section 10). */

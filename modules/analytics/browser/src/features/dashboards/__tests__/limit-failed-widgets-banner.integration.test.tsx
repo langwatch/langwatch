@@ -98,8 +98,7 @@ const LIMIT_WORDS =
  * Each card says these only when its failure's code reached it; a lost code reads as unknown.
  * The step after them depends on whether the reader may edit, so only the reason is matched.
  */
-const TIME_LIMIT_WORDS =
-  /^Nothing is broken\. This widget took longer than the 60 s LangWatch allows\. /;
+const TIME_LIMIT_WORDS = /^Nothing is broken\. This widget took longer than LangWatch allows\. /;
 const UNKNOWN_COLUMN_WORDS = "Check the column names against the dataset's columns.";
 
 /** The status the server answers each code with. */

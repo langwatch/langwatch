@@ -46,6 +46,21 @@ describe("given an insight in the owner's Inbox", () => {
       expect(later.inbox.map(({ id }) => id)).toEqual([insightId]);
     });
   });
+
+  describe("when another person who may view the project postpones it", () => {
+    it("is refused as an unknown insight and stays in the owner's Inbox", async () => {
+      installed = await installInsight();
+      const { app, fileByRun } = installed;
+      const insightId = await fileByRun({ ownerUserId: OWNER });
+
+      await expect(
+        app.postponeInsight({ projectId: PROJECT, insightId, userId: "user-overseer", days: 3 }),
+      ).rejects.toMatchObject({ code: "insight_not_found" });
+
+      const inbox = await ownerInbox({ app, now: nowInstant().epochMilliseconds });
+      expect(inbox.inbox.map(({ id }) => id)).toEqual([insightId]);
+    });
+  });
 });
 
 describe("given release_insight_actions is off for the project", () => {

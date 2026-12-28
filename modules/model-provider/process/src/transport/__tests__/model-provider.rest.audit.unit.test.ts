@@ -13,6 +13,7 @@ describe("the management REST audit declaration", () => {
     expect(audited.map((route) => [route.operation, route.audit])).toEqual(
       expect.arrayContaining([
         ["putApiModelProvidersByProvider", "management.model-provider.update"],
+        ["postApiModelProvidersOrganizationByProvider", "management.model-provider.create"],
       ]),
     );
   });

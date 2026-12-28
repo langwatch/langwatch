@@ -90,6 +90,8 @@ export interface BoardRepository {
     myDashboardOfUserId?: string | null;
     /** Stamped on an Organization board, as setting that scope stamps it. */
     organizationId?: string | null;
+    /** Where its widgets read; absent, Data from was never picked. */
+    dataFrom?: DashboardDataFrom;
   }): Promise<BoardRecord>;
   updateBoard(input: {
     projectId: string;

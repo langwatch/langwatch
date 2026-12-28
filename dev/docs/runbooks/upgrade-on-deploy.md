@@ -250,6 +250,31 @@ return to `FINAL`.
 keyed `evaluations__ids` twin and grants it (analytics ADR 006, amendment). Until it runs, an online
 evaluation page pass reads an evaluations subquery as written, at its old memory cost.
 
+**coding_session_events__unjoined twin.** The blocking step
+`analytics:reprovision-lwql-session-events-unjoined-twin` starts the upgrade so the reconciler
+creates `coding_session_events__unjoined` and grants it (analytics ADR 012). Until the twin exists
+and the reader may read it, a statement that reads no `Attributes` is answered with the join, at its
+old cost and after one refused try.
+
+**traces__window twin.** The blocking step
+`analytics:reprovision-lwql-traces-window-twin` starts the upgrade so the reconciler creates the
+`traces__window` twin (analytics ADR 006, amendment 2026-12-23). With `LWQL_ACCESS_MODEL_MODE=sql` the
+reconciler also grants it. In `rendered` mode, the default, the grant comes from the rendered
+ClickHouse access config, which must roll out to every serving replica; retrying the reconciler does
+not add it. Until the twin exists and is granted, a batch online evaluation and its cost estimate
+count and list traces as written: the results are the same, at their old memory cost.
+
+To check it is in use, read it as the restricted LangWatchQL user on each serving ClickHouse target;
+finding the view in `system.tables` as another user does not show the grant:
+
+```sql
+SELECT count() FROM traces__window(
+  lwql_window_from = '2026-01-01 00:00:00', lwql_window_to = '2026-01-02 00:00:00')
+```
+
+A count of 0 is a pass, since no tenant key is set. `ACCESS_DENIED` means the grant is missing, and
+`UNKNOWN_FUNCTION` that the view is.
+
 **conversations view.** The blocking step `analytics:reprovision-lwql-conversations-view` starts
 the upgrade so the reconciler creates `conversations` and `conversations__floor` and grants them
 (analytics ADR 011). Until it runs, a statement over `conversations` is refused as naming an
@@ -284,7 +309,8 @@ which this alert filter does not match.
 **Scoped readers (`lwql_scoped_reader`).** Members of this NOLOGIN group read copies of the
 approved views in the schema `lwql_scoped`, under the same names, each carrying the per-reader row
 scope; they never read the shared `lwql_*` views. No older version writes `lwql_scoped`, so a
-rollback's converge leaves the copies scoped and granted. Create the group only once every pod runs
+rollback's converge leaves the copies scoped and granted. A login that holds only the role of a
+placement needs one step before a rollback, described below. Create the group only once every pod runs
 this version; the next deploy, or within 5 minutes the check, creates the schema, the copies and the
 grants. Give each scoped login `search_path = lwql_scoped`, or have it qualify view names. In SQL
 mode there is no 5-minute PostgreSQL check, so after creating the group use Ops > Upgrades Retry.
@@ -313,6 +339,23 @@ GRANT lwql_scoped_reader TO <login>;
 GRANT lwql_org_<hash> TO <login>;                 -- once per organization it may read
 ALTER ROLE <login> SET search_path = lwql_scoped;
 ```
+
+**One role for a placement.** A placement is a ClickHouse server that several organizations share.
+Its organizations carry its whole id in `Organization.privateClickHouseLabel`, for example
+`placement_free1`, not `free1`. A direct member of `lwql_placement_<md5 of that label>` reads the
+rows of every organization that carries it. Create the role and grant it as above, with
+`md5('placement_free1')`. This release does not route an organization to a placement yet, so the
+role only prepares one. The login follows the label, not the route. The app records an
+organization's label when it first sees a private route and then keeps it. After a move that only
+changes variables, `CLICKHOUSE_RETIRED_URL__...` included, set the label by hand to the server the
+organization is on now, or to NULL on the shared one: until then the login of the server it left
+still reads its PostgreSQL rows. Give such a login a `CONNECTION LIMIT`, because every statement of that server
+opens PostgreSQL connections: 30 for a placement, 15 for a server of one organization.
+
+**Before a rollback to a release that does not know the placement role,** grant such a login the
+`lwql_org_<hash>` role of each organization on the placement. The older release writes its own row
+filter, which accepts only those roles. Without them the login reads no row and no project key, and
+every LangWatchQL query on that server answers empty, without an error. This release accepts both.
 
 During a rolling deploy that adds the PostgreSQL schema to the credential digest, old and new workers may
 rebuild each other's engine tables on each check until the last old worker stops; the old form reads `public`.

@@ -1,4 +1,9 @@
-import { type ExperimentApi, getStatePayloadSchema } from "@langwatch/experiment-contract";
+import {
+  type ExperimentApi,
+  getStatePayloadSchema,
+  runPayloadSchema,
+  scopeFromRunPayload,
+} from "@langwatch/experiment-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -45,16 +50,19 @@ export class LangyUiActionExperimentBackendService implements LangyUiActionBacke
     projectId,
     target,
     payload,
+    canReadDatasets,
   }: {
     projectId: string;
     target: string;
     payload: unknown;
+    canReadDatasets: boolean;
   }): Promise<{ version: number; projection: Record<string, unknown> }> {
     const { includeResults } = getStatePayloadSchema.parse(payload);
     const { version, ...projection } = await this.peers.experiments.projectSavedWorkbench({
       projectId,
       slug: target,
       includeResults,
+      includeDatasetRows: canReadDatasets,
     });
     return { version, projection };
   }
@@ -97,7 +105,7 @@ export class LangyUiActionExperimentBackendService implements LangyUiActionBacke
     }
   }
 
-  /** The run the open page would have started, over the saved document. */
+  /** The run the open page would have started, over the same rows and columns. */
   async startRun({
     projectId,
     target,
@@ -114,7 +122,8 @@ export class LangyUiActionExperimentBackendService implements LangyUiActionBacke
       projectId,
       projectSlug: project?.slug ?? projectId,
       slug: target,
-      body: JSON.stringify(payload ?? {}),
+      body: "",
+      scope: scopeFromRunPayload(runPayloadSchema.parse(payload ?? {})),
       acceptsEvents: false,
       credential: { kind: "apiKey", userId: actor.userId, isLangySessionKey: true },
     });

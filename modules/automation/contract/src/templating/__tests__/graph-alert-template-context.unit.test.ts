@@ -217,6 +217,22 @@ describe("buildGraphAlertTemplateContext", () => {
       });
     });
 
+    describe("when timePeriod is whole days", () => {
+      /** @scenario "A windowed alert offers 7 days and says how many results it needs" */
+      it.each([
+        [1440, "last 24 hours"],
+        [2880, "last 2 days"],
+        [10_080, "last 7 days"],
+        [2160, "last 36 hours"],
+      ])("labels %i minutes %s", (timePeriodMinutes, label) => {
+        const ctx = buildGraphAlertTemplateContext({
+          ...baseArgs,
+          condition: { ...baseArgs.condition, timePeriodMinutes },
+        });
+        expect(ctx.condition.timePeriodLabel).toBe(label);
+      });
+    });
+
     describe("when timePeriod is hours with leftover minutes", () => {
       it("falls back to the minute form", () => {
         const ctx = buildGraphAlertTemplateContext({

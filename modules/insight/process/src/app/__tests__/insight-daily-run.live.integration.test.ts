@@ -159,7 +159,7 @@ describe.skipIf(!isLive)(`given a stack that is up, with a member and a board${s
     });
 
     it("files what the run counted, for that member alone and pointing at the board", () => {
-      expect(filed).toHaveLength(row.lastRunFiled ?? 0);
+      expect(row.lastRunFiled).toBe(filed.length);
       expect(
         filed.filter(
           (insight) =>

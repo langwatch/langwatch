@@ -27,6 +27,7 @@ import { MemoryAuthzGrantProjectionRepository } from "../../repositories/memory/
 import { MemoryAuthzLedgerReadRepository } from "../../repositories/memory/memory.authz-ledger-read.repository.ts";
 import { MemoryAuthzLineageEpochRepository } from "../../repositories/memory/memory.authz-lineage-epoch.repository.ts";
 import { MemoryAuthzListingRepository } from "../../repositories/memory/memory.authz-listing.repository.ts";
+import { MemoryAuthzLookRecordRepository } from "../../repositories/memory/memory.authz-look-record.repository.ts";
 import { MemoryAuthzManagedGrantRepository } from "../../repositories/memory/memory.authz-managed-grant.repository.ts";
 import { MemoryAuthzMembershipStampRepository } from "../../repositories/memory/memory.authz-membership-stamp.repository.ts";
 import { MemoryAuthzMigrationRepository } from "../../repositories/memory/memory.authz-migration.repository.ts";
@@ -81,6 +82,7 @@ export function repositoriesOver(memory: AuthzMemoryStore): AuthzRepositories {
     billingGrants: MemoryAuthzBillingGrantRepository.create({ memory }),
     braidLocks: MemoryAuthzBraidLockRepository.create(),
     braidWrites: MemoryAuthzBraidWriteRepository.create(),
+    lookRecords: MemoryAuthzLookRecordRepository.create({ memory }),
     organizationPolicies: MemoryAuthzOrganizationPolicyRepository.create(),
   };
 }

@@ -11,6 +11,7 @@ export {
 } from "./analytics.precondition-matchers.ts";
 export {
   findPreconditionProblems,
+  findPreconditionRunProblems,
   matchesPreconditions,
   PRECONDITION_FIELD_RULES,
   PRECONDITION_OFFERED_FIELDS,

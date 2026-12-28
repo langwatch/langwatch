@@ -556,3 +556,21 @@ function namesNearTheirSubject(texts: readonly string[]): number[][] {
 function padded(vector: number[]): number[] {
   return [...vector, ...Array.from({ length: 1536 - vector.length }, () => 0)];
 }
+
+describe("TopicWindowClusteringService, for a test of an unsaved evaluation", () => {
+  /** @scenario "A test window finds topics from scratch and keeps none" */
+  it("finds a test's topics as a first window does, leaving the kept topics as they were", async () => {
+    const { models } = modelsOver({});
+    const { service, topics } = serviceOver(models);
+    await service.cluster(window([...textsOf("login", 20), ...textsOf("pricing", 20)]));
+    const kept = await topics.findForEvaluation(SCOPE);
+    const texts = [...textsOf("billing", 20), ...textsOf("shipping", 20)];
+
+    const result = await service.cluster({ ...window(texts), isTest: true });
+
+    expect(result).toMatchObject({ kind: "clustered", mode: "first" });
+    if (result.kind !== "clustered") return;
+    expect(result.topics.toSorted()).toEqual(["Billing", "Shipping"]);
+    expect(await topics.findForEvaluation(SCOPE)).toEqual(kept);
+  });
+});

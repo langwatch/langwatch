@@ -59,6 +59,7 @@ describe("HttpDatabricksServingEndpointChannel", () => {
   });
 
   describe("when the workspace refuses a start", () => {
+    /** @scenario "A refusal of another service is logged by its status" */
     it("throws with the HTTP status as the code", async () => {
       const { http } = workspace(403);
 
@@ -70,7 +71,11 @@ describe("HttpDatabricksServingEndpointChannel", () => {
         })
         .catch((thrown: unknown) => thrown);
 
-      expect(error).toMatchObject({ code: "http_403" });
+      expect(error).toMatchObject({
+        code: "http_403",
+        message:
+          "Databricks answered HTTP 403 to /api/2.0/serving-endpoints/support-bot-prod/config:start",
+      });
     });
   });
 });

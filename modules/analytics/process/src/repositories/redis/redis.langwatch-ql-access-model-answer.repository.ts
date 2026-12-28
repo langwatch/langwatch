@@ -1,7 +1,6 @@
 import type { StoreClients } from "@langwatch/process-stores/members";
 
 import {
-  LWQL_ACCESS_MODEL_ANSWER_TTL_MS,
   type LangWatchQLAccessModelAnswer,
   LangWatchQLAccessModelAnswerRepository,
 } from "../langwatch-ql-access-model-answer.repository.ts";
@@ -36,10 +35,12 @@ export class RedisLangWatchQLAccessModelAnswerRepository extends LangWatchQLAcce
   async recordAnswer({
     origin,
     answer,
+    ttlMs,
   }: {
     origin: string;
     answer: LangWatchQLAccessModelAnswer;
+    ttlMs: number;
   }): Promise<void> {
-    await this.redis.set(keyOf(origin), answer, "PX", LWQL_ACCESS_MODEL_ANSWER_TTL_MS);
+    await this.redis.set(keyOf(origin), answer, "PX", ttlMs);
   }
 }

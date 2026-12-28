@@ -4,6 +4,7 @@ import {
   type TriggerMatchPlan,
   type TriggerMatchRecordedEventData,
 } from "@langwatch/automation-contract";
+import { isUnreactedEvaluationOrigin } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { isTraceTooOldForEvaluationAlert } from "@langwatch/trace-contract";
@@ -181,8 +182,8 @@ export async function handleEvaluationAlertTriggerMatch(
   const now = nowInstant().epochMilliseconds;
   if (isStaleEvaluationEvent({ event, now })) return;
   const evaluation = context.state;
-  // A result written for history starts no automation, and adds or removes no label.
-  if (evaluation.row?.origin === "backfill") return;
+  // A backfill or audit result starts no automation, and adds or removes no label.
+  if (isUnreactedEvaluationOrigin(evaluation.row?.origin)) return;
   if (!isTerminalEvaluationStatus(evaluation.status)) return;
   if (!evaluation.traceId) return;
   const traceId = evaluation.traceId;

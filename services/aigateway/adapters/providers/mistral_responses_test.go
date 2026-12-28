@@ -202,6 +202,7 @@ func TestMistral_NamedToolChoiceKeepsOnlyTheForcedTool(t *testing.T) {
 		req:      mistralResponsesRequest(judgeResponsesBody),
 		provider: bfschemas.Mistral,
 		model:    "mistral-5-nano",
+		cred:     domain.Credential{ProviderID: domain.ProviderMistral},
 	})
 	require.NoError(t, err)
 

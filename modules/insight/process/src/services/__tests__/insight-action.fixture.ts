@@ -12,6 +12,9 @@ import {
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import {
   deriveInsightInbox,
+  INSIGHT_AGGREGATE_TYPE,
+  INSIGHT_EVENT_TYPES,
+  insightActedEventDataSchema,
   type InsightAction,
   type InsightClicker,
   type InsightFiledEventData,
@@ -19,13 +22,18 @@ import {
 import { generate, KSUID_RESOURCES } from "@langwatch/ksuid";
 import { nowInstant } from "@langwatch/time";
 
-import type { InsightLangyChannel } from "../../channels/insight.channels.ts";
+import type {
+  InsightLangyChannel,
+  InsightTurnSourceChannel,
+} from "../../channels/insight.channels.ts";
+import { MemoryInsightTurnSourceChannel } from "../../channels/memory/memory.insight-turn-source.channel.ts";
 import type { InsightDailyScheduleState } from "../../eventing/insight-daily-schedule.projection.ts";
 import { buildInsightPipeline } from "../../eventing/insight.pipeline.ts";
 import { MemoryInsightRepositories } from "../../repositories/memory/memory.insight.repositories.ts";
 import { dailyScheduleId } from "../../rules/insight-daily-run.rules.ts";
 import { InsightActionService } from "../insight-action.service.ts";
 import { InsightCommandsService } from "../insight-commands.service.ts";
+import { InsightReactionService } from "../insight-reaction.service.ts";
 import { InsightService } from "../insight.service.ts";
 
 export const PROJECT = "project-1";
@@ -36,6 +44,10 @@ export const ACTION_FRAMING = `I approved this action Langy proposed on the insi
 export const BOARD = { id: "dashboard-1", name: "Checkout", widget: null };
 export const SOURCE = { conversationId: "conversation-filed", messageId: "message-1" };
 export const SCHEDULE_CONVERSATION = "conversation-schedule";
+/** The team conversation a team Langy turn ran in, and so where its insight's posts go. */
+export const TEAM_CONVERSATION = "conversation-team";
+export const MEMBER_A = "user-member-a";
+export const MEMBER_B = "user-member-b";
 export const CLICKER: InsightClicker = {
   userId: OWNER,
   name: "Owner",
@@ -61,11 +73,24 @@ export async function closeWorlds(): Promise<void> {
   await Promise.all(opened.splice(0).map((eventing) => eventing.close()));
 }
 
-/** One project over the memory tier, with Langy answering through the given channel. */
-export function world({ langy }: { langy: InsightLangyChannel }) {
+/**
+ * One project over the memory tier, with Langy answering through the given channel, and a turn's
+ * source read through the given one (Langy's memory twin unless a test names the stub). Card
+ * actions are on unless a test answers `isActionsEnabled` itself.
+ */
+export function world({
+  langy,
+  turnSources = MemoryInsightTurnSourceChannel.create(),
+  isActionsEnabled = async () => true,
+}: {
+  langy: InsightLangyChannel;
+  turnSources?: InsightTurnSourceChannel;
+  isActionsEnabled?: () => Promise<boolean>;
+}) {
   const repositories = MemoryInsightRepositories.create();
+  const eventStore = EventStoreMemory.createForTesting();
   const eventing = new EventSourcing({
-    eventStore: EventStoreMemory.createForTesting(),
+    eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
   });
   opened.push(eventing);
@@ -78,7 +103,19 @@ export function world({ langy }: { langy: InsightLangyChannel }) {
       }),
     ).commands,
   );
-  const inbox = InsightService.create({ insights: repositories.insights, commands });
+  const inbox = InsightService.create({
+    insights: repositories.insights,
+    commands,
+    turnSources,
+    rollout: { isActionsEnabled },
+  });
+  const reactions = InsightReactionService.create({ insights: repositories.insights });
+  const eventsOf = (insightId: string) =>
+    eventStore.getEvents({
+      aggregateId: insightId,
+      aggregateType: INSIGHT_AGGREGATE_TYPE,
+      context: { tenantId: createTenantId(PROJECT) },
+    });
   const actions = InsightActionService.create({
     insights: repositories.insights,
     schedules: repositories.dailySchedules,
@@ -88,6 +125,44 @@ export function world({ langy }: { langy: InsightLangyChannel }) {
 
   return {
     actions,
+    inbox,
+    reactions,
+    /** Files a team insight from a team turn in the team conversation, with the same card. */
+    fileTeam: async (card: Partial<InsightFiledEventData> = {}): Promise<string> => {
+      const insightId = generate(KSUID_RESOURCES.INSIGHT).toString();
+      await commands.fileInsight({
+        tenantId: PROJECT,
+        occurredAt: nowInstant().epochMilliseconds,
+        insightId,
+        title: TITLE,
+        body: "Checkout errors doubled overnight.",
+        tone: "bad",
+        topic: null,
+        validDays: 7,
+        lwql: null,
+        replay: null,
+        source: { conversationId: TEAM_CONVERSATION, messageId: "turn-team-1" },
+        board: null,
+        filedVia: "chat",
+        audience: "team",
+        ownerUserId: null,
+        filedByUserId: null,
+        findingKey: null,
+        actions: [FIX_IT, NOT_NEEDED],
+        draft: null,
+        turnSource: null,
+        ...card,
+      });
+      return insightId;
+    },
+    /** The types of the events one insight's stream holds, oldest first. */
+    eventTypesOf: async (insightId: string) =>
+      (await eventsOf(insightId)).map((event) => event.type),
+    /** Every lw.insight.acted one insight's stream holds, oldest first, as a read dedupes them. */
+    actedOf: async (insightId: string) =>
+      (await eventsOf(insightId))
+        .filter((event) => event.type === INSIGHT_EVENT_TYPES.ACTED)
+        .map((event) => insightActedEventDataSchema.parse(event.data)),
     /** Files an insight as a run does, for the owner, holding "Fix it" and "Not needed". */
     file: async (card: Partial<InsightFiledEventData> = {}): Promise<string> => {
       const insightId = generate(KSUID_RESOURCES.INSIGHT).toString();
@@ -105,11 +180,13 @@ export function world({ langy }: { langy: InsightLangyChannel }) {
         source: SOURCE,
         board: BOARD,
         filedVia: "run",
+        audience: "person",
         ownerUserId: OWNER,
         filedByUserId: null,
         findingKey: null,
         actions: [FIX_IT, NOT_NEEDED],
         draft: null,
+        turnSource: null,
         ...card,
       });
       return insightId;

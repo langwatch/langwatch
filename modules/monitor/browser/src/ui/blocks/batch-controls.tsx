@@ -6,22 +6,22 @@
 import { HStack, NativeSelect, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import type { MonitorBatchPeriod } from "@langwatch/monitor-contract";
-
 import {
   BATCH_PERIOD_OPTIONS,
-  WEEKDAY_OPTIONS,
-  WINDOW_DAY_OPTIONS,
   batchHintOf,
   batchPeriodOf,
-  batchSlotOf,
-  hourOptionsOf,
-  isBatchPeriod,
-  viewerTimeZone,
-  windowDaysOf,
   type BatchSchedule,
   type BatchSlot,
-} from "../../model/online-evaluation-batch.ts";
-import type { EditorLevel } from "../../model/online-evaluation-query-words.ts";
+  type EditorLevel,
+  hourOptionsOf,
+  isBatchPeriod,
+  parseBatchSlot,
+  viewerTimeZone,
+  WEEKDAY_OPTIONS,
+  WINDOW_DAY_OPTIONS,
+  windowDaysOf,
+} from "@langwatch/monitor-contract/draft";
+
 import { SettingRow } from "../elements/setting-row.tsx";
 
 const ITEMS = [
@@ -138,7 +138,7 @@ export function BatchSlotPickers({
   onSlotChange: (slot: Partial<BatchSlot>) => void;
   onWindowDaysChange: (windowDays: number) => void;
 }) {
-  const slot = batchSlotOf(schedule.cron);
+  const slot = parseBatchSlot(schedule.cron);
   if (!slot || slot.period === "hourly") return null;
   return (
     <HStack gap={1.5} flexWrap="wrap" data-testid="batch-slot">
@@ -180,10 +180,14 @@ export function BatchSlotPickers({
   );
 }
 
+/** The schedule in words, only where the pickers miss some of it: no slot, or another timezone. */
 export function BatchHint({ schedule }: { schedule: BatchSchedule }) {
+  const viewerZone = viewerTimeZone();
+  const slot = parseBatchSlot(schedule.cron);
+  if (slot && slot.period !== "hourly" && schedule.timezone === viewerZone) return null;
   return (
     <Text textStyle="xs" color="fg.subtle" data-testid="batch-hint">
-      {batchHintOf({ schedule, viewerZone: viewerTimeZone() })}
+      {batchHintOf({ schedule, viewerZone })}
     </Text>
   );
 }
@@ -204,7 +208,7 @@ export function BatchControls({
   onWindowDaysChange: (windowDays: number) => void;
   onItemChange: (item: EditorLevel) => void;
 }) {
-  const slot = batchSlotOf(schedule.cron);
+  const slot = parseBatchSlot(schedule.cron);
   const hasSlot = slot !== undefined && slot.period !== "hourly";
   return (
     <VStack align="stretch" gap={2.5} data-testid="batch-controls">

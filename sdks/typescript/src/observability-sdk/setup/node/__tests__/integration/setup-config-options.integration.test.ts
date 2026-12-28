@@ -1,3 +1,6 @@
+import http from "node:http";
+import { type AddressInfo } from "node:net";
+
 import { trace } from "@opentelemetry/api";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-proto";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -43,7 +46,33 @@ function getInternalTracerConfig(provider: any): any {
   return config;
 }
 
+/** A server that accepts every export, and the paths it was sent. */
+async function startCollector() {
+  const paths: string[] = [];
+  const server = http.createServer((req, res) => {
+    paths.push(req.url ?? "");
+    req.resume();
+    req.on("end", () => res.writeHead(200).end());
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return {
+    endpoint: `http://127.0.0.1:${port}`,
+    paths,
+    close: () => {
+      server.closeAllConnections();
+      return new Promise<void>((resolve) => server.close(() => resolve()));
+    },
+  };
+}
+
 describe("setupObservability Integration - Configuration Options", () => {
+  let collector: Awaited<ReturnType<typeof startCollector>>;
+  beforeEach(async () => {
+    collector = await startCollector();
+  });
+  afterEach(() => collector.close());
+
   it("reflects apiKey and endpoint in the exporter", async () => {
     const logger = createMockLogger();
     const exportSpy = vi.fn((spans, resultCallback) => resultCallback({ code: 0 }));
@@ -178,7 +207,7 @@ describe("setupObservability Integration - Configuration Options", () => {
     }
     const spyProcessor = new SpyProcessor();
     const options: SetupObservabilityOptions = {
-      langwatch: { apiKey: "test-api-key" },
+      langwatch: { apiKey: "test-api-key", endpoint: collector.endpoint },
       spanProcessors: [spyProcessor as any],
       debug: { logger },
     };
@@ -188,18 +217,9 @@ describe("setupObservability Integration - Configuration Options", () => {
     span.end();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(onEndSpy).toHaveBeenCalled();
-    // Shutdown flushes the ended span through the default LangWatch exporter,
-    // which fails to reach the fake endpoint. Tolerate only that expected
-    // export/network failure — anything else (e.g. a broken spanProcessors
-    // teardown path) must still fail the test.
-    await handle.shutdown().catch((error: unknown) => {
-      const message = error instanceof Error ? error.message : String(error);
-      if (
-        !/export failed|otlp|enotfound|econnrefused|getaddrinfo|fetch failed|network/i.test(message)
-      ) {
-        throw error;
-      }
-    });
+    // Shutdown flushes the ended span through the LangWatch exporter as well.
+    await handle.shutdown();
+    expect(collector.paths).toContain("/api/otel/v1/traces");
   });
 
   // For options that cannot be directly inspected, keep logger or side-effect checks

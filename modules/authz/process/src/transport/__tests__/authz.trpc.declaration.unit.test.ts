@@ -38,6 +38,10 @@ describe("the authz grant procedures", () => {
     }
   });
 
+  it("tells whether personal projects are opened to whoever writes roles", () => {
+    expect(claims.arePersonalProjectsOpen).toBe("organization:manage");
+  });
+
   /** @scenario "Only an administrator can change Billing" */
   it("changes Billing at organization:manage and lists its holders at members:view", () => {
     expect(claims.setMemberBillingRole).toBe("organization:manage");

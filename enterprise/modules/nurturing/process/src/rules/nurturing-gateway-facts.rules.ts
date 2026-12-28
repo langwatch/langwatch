@@ -7,6 +7,8 @@
  * names its top keys by name and spend only, never their ids.
  * Spec: enterprise/modules/nurturing/specs/gateway-facts.feature
  */
+import { createHash } from "node:crypto";
+
 import type {
   CioBatchCall,
   NurturingSignal,
@@ -132,7 +134,7 @@ export function virtualKeyCreatedSignal({
   };
 }
 
-/** A crossing of a copied key's own budget as its recipient's signal, once per kind and period. */
+/** A crossing of a copied key's own budget as its recipient's signal, once per kind, period and limit. */
 export function keyBudgetThresholdSignal({
   data,
   key,
@@ -146,7 +148,8 @@ export function keyBudgetThresholdSignal({
 }>): KeyBudgetThresholdSignal {
   return {
     kind: "key_budget_threshold",
-    sourceEventId: `${data.budget_id}:${data.kind}:${data.period_started_at_ms}:${key.virtualKeyId}`,
+    // A reset by hand moves the period start; a new limit is named by its figure.
+    sourceEventId: `${data.budget_id}:${data.kind}:${data.period_started_at_ms}:${key.virtualKeyId}:${Number(data.limit_usd)}`,
     tenantId: data.tenantId,
     occurredAt: data.occurred_at,
     userId,
@@ -162,6 +165,19 @@ export function keyBudgetThresholdSignal({
     ...(periodEnd.outcome === "known" ? { periodEnd: periodEnd.periodEnd } : {}),
     ...keyTopModelOf(data),
   };
+}
+
+/**
+ * The crossing's id as v3.37.0 named it, without the limit; an id already in that form is kept.
+ * Its 7-day claim still counts as warned. Remove once every pre-release claim has expired, 7 days
+ * after the release.
+ */
+export function preReleaseKeyBudgetSourceEventIdOf(
+  signal: Pick<KeyBudgetThresholdSignal, "sourceEventId" | "limitUsd">,
+): string {
+  const limit = `:${signal.limitUsd}`;
+  if (!signal.sourceEventId.endsWith(limit)) return signal.sourceEventId;
+  return signal.sourceEventId.slice(0, -limit.length);
 }
 
 /**
@@ -242,7 +258,8 @@ export function fireVirtualKeyCreated(signal: VirtualKeyCreatedSignal): CioBatch
 
 /**
  * One event per crossing. `budget_period_end` is left out when gateway named no end, and the top
- * model's two properties when it named no model: never sent as null.
+ * model's two properties when it named no model: never sent as null. Its message id hashes the
+ * crossing and the holder, so nothing identifying reaches Customer.io and a resend is dropped.
  */
 export function fireKeyBudgetThreshold(signal: KeyBudgetThresholdSignal): CioBatchCall[] {
   return [
@@ -263,6 +280,9 @@ export function fireKeyBudgetThreshold(signal: KeyBudgetThresholdSignal): CioBat
           ? { key_top_model: signal.topModel, key_top_model_share: signal.topModelShare }
           : {}),
       },
+      messageId: createHash("sha256")
+        .update(`nurturing-key-budget-threshold:${signal.sourceEventId}:${signal.userId}`)
+        .digest("hex"),
     },
   ];
 }

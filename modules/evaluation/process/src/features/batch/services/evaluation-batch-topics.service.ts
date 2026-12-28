@@ -9,7 +9,11 @@ import { TOPIC_WINDOW_FAILED } from "../../../rules/evaluation-topic-clustering.
 import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
+import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
+
+const EMBEDDINGS_FEATURE_KEY = "analytics.topic_clustering_embeddings";
+const NAMING_FEATURE_KEY = "analytics.topic_clustering_llm";
 
 /** A topic clustering window's grouping failed; its window record reads the cause's reason. */
 export class TopicWindowFailedError extends Error {
@@ -29,6 +33,8 @@ type EvaluationBatchTopicsDeps = Readonly<{
   costs: Pick<EvaluationCostService, "recordCost">;
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   topics: EvaluationTopics;
+  /** The project's embeddings and naming models, whose providers' budgets are asked. */
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
   dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
 }>;
 
@@ -90,8 +96,7 @@ export class EvaluationBatchTopicsService {
     }
     const operationKey = `${projectId}:topics:${monitor.id}:${window.endMs}`;
     const first = items[0]!.item;
-    const budget = await this.deps.budgets.check({ data: first, monitor });
-    if (budget.kind === "stopped") return { kind: "capped" };
+    if (await this.isStopped({ data: first, monitor })) return { kind: "capped" };
     const { day } = spendDayOf(nowEpochMs());
     let clustered: TopicWindowClusteringResult;
     try {
@@ -123,6 +128,37 @@ export class EvaluationBatchTopicsService {
         costUsd,
       })),
     };
+  }
+
+  /** Whether a budget stops the window, asked with both models it may call. */
+  private async isStopped({
+    data,
+    monitor,
+  }: {
+    data: ExecuteEvaluationCommandData;
+    monitor: MonitorWithEvaluator;
+  }): Promise<boolean> {
+    const { embeddings, naming } = await this.modelsToCall({ projectId: monitor.projectId });
+    const answer = await this.deps.budgets.check({
+      data,
+      monitor,
+      ...(embeddings ? { model: embeddings } : {}),
+      ...(naming ? { otherModels: [naming] } : {}),
+    });
+    return answer.kind === "stopped";
+  }
+
+  /** The models the grouping would call; a lookup that fails is the grouping's failure. */
+  private async modelsToCall({ projectId }: { projectId: string }) {
+    try {
+      const [embeddings, naming] = await Promise.all([
+        this.deps.models.findModelToCall({ projectId, featureKey: EMBEDDINGS_FEATURE_KEY }),
+        this.deps.models.findModelToCall({ projectId, featureKey: NAMING_FEATURE_KEY }),
+      ]);
+      return { embeddings, naming };
+    } catch (error) {
+      throw new TopicWindowFailedError(error);
+    }
   }
 
   /** Writes the window's cost once; a window that spent nothing writes none. */

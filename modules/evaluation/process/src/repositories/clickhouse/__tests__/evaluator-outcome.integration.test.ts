@@ -35,9 +35,13 @@ let clickHouse: ClickHouseClient;
 let repository: ClickHouseMonitorPerformanceRepository;
 let service: EvaluatorOutcomeService;
 
-function routedQueryClient(client: ClickHouseClient): ClickHouseQueryClient {
+function routedQueryClient(
+  client: ClickHouseClient,
+  beforeQuery: (sql: string) => void = () => {},
+): ClickHouseQueryClient {
   const driver: QueryDriver = {
     async execute(request) {
+      beforeQuery(request.sql);
       const result = await client.query({
         query: request.sql,
         format: "JSONEachRow",
@@ -168,6 +172,27 @@ describe.skipIf(!clickHouseUrl)("evaluator outcome counts", () => {
     expect(counted).not.toContain("4111");
     expect(counted).not.toContain("the customer said");
     expect(JSON.stringify(counts)).not.toContain("Secret evaluator name");
+  });
+
+  /** @scenario "An error stored before its cause was reads as it did" */
+  it("counts errors by their text while the Reason column is not there yet", async () => {
+    const refused: string[] = [];
+    const routed = routedQueryClient(clickHouse, (sql) => {
+      if (!sql.includes("Reason")) return;
+      refused.push(sql);
+      throw new Error("Unknown expression identifier `Reason` in scope SELECT Reason");
+    });
+    const upgrading = EvaluatorOutcomeService.create({
+      repository: ClickHouseMonitorPerformanceRepository.create({
+        resolveClient: (tenant) => Promise.resolve(new ClickHouseEvaluationSession(routed, tenant)),
+      }),
+    });
+    const input = { projectIds: [projectId], since, until };
+
+    expect(await upgrading.countEvaluatorOutcomes(input)).toEqual(
+      await service.countEvaluatorOutcomes(input),
+    );
+    expect(refused).toHaveLength(1);
   });
 
   /** @scenario "Only the latest revision of a run is counted" */

@@ -44,6 +44,7 @@ function pricesAnything(rule: ModelCostRate): boolean {
     rule.cacheCreation1hCostPerToken,
     rule.inputAudioCostPerToken,
     rule.outputAudioCostPerToken,
+    rule.cacheReadAudioCostPerToken,
     rule.inputImageCostPerToken,
     rule.outputImageCostPerToken,
     rule.inputCostPerCharacter,
@@ -57,6 +58,9 @@ function pricesAnything(rule: ModelCostRate): boolean {
  * catalog fault, so the ledger can be filtered for spend nobody was charged for.
  */
 export const UNPRICED_RATE_VERSION_PREFIX = "unpriced:";
+
+/** The rate version of a row model-provider priced by the project's own cost rule (10986). */
+export const PROJECT_COST_RULE_RATE_VERSION = "project-cost-rule";
 
 export function isUnpricedRateVersion(rateVersion: string): boolean {
   return rateVersion.startsWith(UNPRICED_RATE_VERSION_PREFIX);
@@ -87,6 +91,7 @@ export function rateSpendNanoUsd({
         inputTokens: usage.input_tokens,
         outputTokens: usage.output_tokens,
         cacheReadTokens: usage.cache_read_input_tokens,
+        cacheReadAudioTokens: usage.cache_read_audio_tokens,
         cacheCreationTokens: usage.cache_creation_input_tokens,
         cacheCreation1hTokens: usage.cache_creation_1h_tokens,
         inputAudioTokens: usage.input_audio_tokens,

@@ -1,4 +1,5 @@
 import type { TriggerMatchPlan } from "@langwatch/automation-contract";
+import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -44,7 +45,7 @@ describe("describeTriggerCondition", () => {
   /** @scenario "A follow-up action on every fail reads as every fail, grouped by its cadence" */
   it("reads a fail statement with its digest", () => {
     const trigger = triggerOf({
-      query: printFailStatement("monitor_1"),
+      query: printFailStatement({ monitorId: "monitor_1" }),
       monitorId: "monitor_1",
       matchPlan: planOf({ subject: "evaluations" }),
       notificationCadence: "15min_digest",
@@ -55,7 +56,7 @@ describe("describeTriggerCondition", () => {
   /** @scenario "A dataset follow-up action reads as every fail" */
   it("reads the block's dataset statement as every fail", () => {
     const trigger = triggerOf({
-      query: printDatasetStatement("monitor_1"),
+      query: printDatasetStatement({ monitorId: "monitor_1" }),
       monitorId: "monitor_1",
       matchPlan: planOf({
         subject: "evaluations",
@@ -135,6 +136,30 @@ describe("describeTriggerCondition", () => {
     );
   });
 
+  /** @scenario "The live application condition reads in the evaluation editor's words" */
+  it("says the live application's traffic in words, apart from the other conditions", () => {
+    const wordsOf = (...texts: string[]) =>
+      describeTriggerCondition(
+        triggerOf({
+          query: `SELECT TraceId FROM traces WHERE ${texts.join(" AND ")}`,
+          matchPlan: planOf({
+            conditions: texts.map((text) => ({
+              kind: "comparison",
+              runsOn: "settled_trace",
+              filter: null,
+              text,
+              evaluationRow: null,
+              added: false,
+            })),
+          }),
+        }),
+      );
+    const live = applicationTrafficConditionOf("trace");
+    const words = "every matching trace from your live application, not tests or simulations";
+    expect(wordsOf(live, "TotalCost > 0.5")).toBe(`${words}, where TotalCost > 0.5`);
+    expect(wordsOf(live)).toBe(words);
+  });
+
   /** @scenario "A statement the words cannot say reads as a custom condition" */
   it("reads a grouped value statement as custom", () => {
     const trigger = triggerOf({
@@ -169,7 +194,10 @@ describe("classifyTriggerSubject", () => {
       query: "SELECT TraceId FROM traces WHERE TotalCost > 1",
       matchPlan: planOf({}),
     });
-    const followUp = triggerOf({ monitorId: "monitor_1", query: printFailStatement("monitor_1") });
+    const followUp = triggerOf({
+      monitorId: "monitor_1",
+      query: printFailStatement({ monitorId: "monitor_1" }),
+    });
     const custom = triggerOf({
       query: "SELECT TraceId FROM evaluations WHERE Passed = 0",
       matchPlan: planOf({ subject: "evaluations" }),

@@ -12,6 +12,7 @@ describe("instantEvalGuardrailSkipOf", () => {
         result: {
           status: "skipped",
           details: expect.stringContaining("stream_chunk"),
+          reason: "guardrail_stream_chunk",
         },
       });
     });

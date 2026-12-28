@@ -1,6 +1,7 @@
 package openaiformat
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,6 +69,32 @@ func TestToGenAIUsage_ExclusiveCachedSplit(t *testing.T) {
 
 			assert.Equal(t, tc.wantInput, usage.InputTokens)
 			assert.Equal(t, tc.wantCached, usage.CachedInputTokens)
+		})
+	}
+}
+
+// GPT-5.6 and later bill the tokens they write to the prompt cache apart, at
+// more than the input rate. Both APIs count them inside the prompt total.
+func TestToGenAIUsage_CacheWritesAreTheirOwnBucket(t *testing.T) {
+	var chat usagePayload
+	require.NoError(t, json.Unmarshal([]byte(
+		`{"prompt_tokens":12000,"prompt_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}`), &chat))
+	var responses responsesUsagePayload
+	require.NoError(t, json.Unmarshal([]byte(
+		`{"input_tokens":12000,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}`), &responses))
+	streamed := langwatch.GenAIUsage{}
+	mergeUsage(&streamed, &chat)
+	unknownEndpoint := decodeUsage([]byte(
+		`{"usage":{"input_tokens":12000,"input_tokens_details":{"cached_tokens":4000,"cache_write_tokens":7000}}}`))
+
+	for name, usage := range map[string]langwatch.GenAIUsage{
+		"chat": chat.toGenAIUsage(), "responses": responses.toGenAIUsage(), "streamed chat": streamed,
+		"unknown endpoint": unknownEndpoint.toGenAIUsage(),
+	} {
+		t.Run(name, func(t *testing.T) {
+			assert.Equal(t, langwatch.Int(1000), usage.InputTokens)
+			assert.Equal(t, langwatch.Int(4000), usage.CachedInputTokens)
+			assert.Equal(t, langwatch.Int(7000), usage.CacheCreationInputTokens)
 		})
 	}
 }

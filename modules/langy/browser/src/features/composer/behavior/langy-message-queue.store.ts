@@ -4,6 +4,7 @@
  * Spec: modules/langy/specs/langy-queue-while-busy.feature
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
+import type { LangyChoiceSelection } from "@langwatch/langy-contract";
 
 import { useLangyStore } from "../../../behavior/langy.store.ts";
 import type { LangyDraftImage } from "./langy-composer-images.store.ts";
@@ -14,6 +15,8 @@ export type LangyQueuedMessage = Readonly<{
   conversationId: string | null;
   text: string;
   images: readonly LangyDraftImage[];
+  /** The card this answers, for a click made while the turn ran; the person typed nothing. */
+  selection?: LangyChoiceSelection;
 }>;
 
 /** The key a conversation's hold is kept under: a conversation with no id yet is "". */

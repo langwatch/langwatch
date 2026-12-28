@@ -1,4 +1,5 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
@@ -29,6 +30,7 @@ export function platformHealthTestSetup({
       suites: createApiFixture<SuiteApi>(),
       langy: createApiFixture<LangyApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>(),
+      authorization: createApiFixture<AuthzApi>(),
     },
     config: { publicBaseUrl: undefined, probeModel: PLATFORM_HEALTH_DEFAULT_PROBE_MODEL },
     resources: { own: () => void 0, ownService: () => void 0 },

@@ -32,6 +32,7 @@
  * Spec: specs/ai-governance/ingestion-sources/claude-code-otlp.feature
  */
 
+import { markForeignText } from "@langwatch/observability";
 import { gatewayInternalSignatureHeaders } from "@langwatch/process/gateway-internal-signature";
 
 import {
@@ -44,6 +45,13 @@ import {
   type OttlValidationError,
   type OttlValidationResult,
 } from "../ottl-transform.channel.ts";
+
+/** The gateway's refusal, whose text can quote a customer's statement or payload. */
+async function refusalOf({ call, response }: { call: string; response: Response }): Promise<Error> {
+  const { status } = response;
+  const sentence = `OTTL ${call} failed: ${status} ${await response.text()}`;
+  return markForeignText(Object.assign(new Error(sentence), { status }));
+}
 
 interface RawValidateResponse {
   ok: boolean;
@@ -141,9 +149,7 @@ export class HttpOttlTransformChannel extends GovernanceOttlGateway {
     if (response.status === 404) {
       return { status: "deferred", reason: "endpoint_unavailable" };
     }
-    if (!response.ok) {
-      throw new Error(`OTTL validate failed: ${response.status} ${await response.text()}`);
-    }
+    if (!response.ok) throw await refusalOf({ call: "validate", response });
     const raw = (await response.json()) as RawValidateResponse;
     return raw.ok ? { status: "valid" } : { status: "invalid", errors: normaliseErrors(raw) };
   }
@@ -158,9 +164,7 @@ export class HttpOttlTransformChannel extends GovernanceOttlGateway {
       payload_proto_b64: parsed.payloadB64,
       statements: parsed.statements,
     });
-    if (!response.ok) {
-      throw new Error(`OTTL transform failed: ${response.status} ${await response.text()}`);
-    }
+    if (!response.ok) throw await refusalOf({ call: "transform", response });
     const raw = (await response.json()) as RawTransformResponse;
     if (raw.ok) {
       const payloadB64 = raw.payload_b64 ?? raw.payload_proto_b64;

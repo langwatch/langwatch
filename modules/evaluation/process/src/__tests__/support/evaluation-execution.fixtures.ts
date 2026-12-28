@@ -29,6 +29,7 @@ import type { EvaluationAzureSafetyCredentialsResolution } from "../../features/
 import type { EvaluationCostService } from "../../features/execution/services/evaluation-cost.service.ts";
 import type { ExecuteEvaluationCommandDeps } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import type { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
+import { EvaluationRetiredEvaluatorService } from "../../features/execution/services/evaluation-retired-evaluator.service.ts";
 import { EvaluationSettingsRecoverySwitchService } from "../../features/execution/services/evaluation-settings-recovery-switch.service.ts";
 import { ErasedTraces } from "./erased-traces.fixture.ts";
 
@@ -270,6 +271,8 @@ export interface EvaluationExecutionFixtureOptions {
   retryWindowMs?: number;
   /** The evaluator versions a micro-batch match may read back; none by default. */
   evaluatorVersions?: readonly Evaluator[];
+  /** A self-hosted project's normal evaluator model; the hosted product unless a test names one. */
+  selfHostedModel?: string;
 }
 
 /** Reads one of the given evaluator versions, refusing any other as the evaluator module does. */
@@ -323,6 +326,14 @@ export function buildExecutionDeps(
     },
     settingsRecovery: EvaluationSettingsRecoverySwitchService.create({
       isEnabled: async () => (options.settingsRecoveryDisabled ?? (async () => false))(),
+    }),
+    retiredJudges: EvaluationRetiredEvaluatorService.create({
+      projectModels: { findModelToCall: async () => options.selfHostedModel ?? null },
+      decisionModels: {
+        resolveDecisionModel: async () => ({ kind: "langwatch" }),
+        listDecisionModelsForProject: async () => [],
+      },
+      isSaas: options.selfHostedModel === undefined,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },
     inputsOffload: {

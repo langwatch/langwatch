@@ -30,13 +30,19 @@ import {
 } from "../../model/pii-redaction-level-offer.ts";
 import { PatternListField } from "../elements/pattern-list-field.tsx";
 import { PiiEntityToggleGroup } from "../elements/pii-entity-toggle-group.tsx";
+import { PiiReadAroundNote } from "../elements/pii-read-around-note.tsx";
 import { StrictRuleBasedNote } from "../elements/strict-rule-based-note.tsx";
 import { PiiModelScopeFields } from "./pii-model-scope-fields.tsx";
 import { PiiRedactionLevelDetail } from "./pii-redaction-level-detail.tsx";
 
 type PiiFields = Pick<
   RuleFormState,
-  "piiChoice" | "piiEntities" | "piiExceptPatterns" | "piiFields" | "piiSkipCategories"
+  | "piiChoice"
+  | "piiEntities"
+  | "piiExceptPatterns"
+  | "piiFields"
+  | "piiSkipCategories"
+  | "piiReadAround"
 >;
 
 const piiChoiceCollection = createListCollection<{
@@ -100,6 +106,7 @@ export function PiiRedactionFields({
     });
 
   const effectiveLevel = form.piiChoice === "inherit" ? inheritedLevel : form.piiChoice;
+  const readsAroundPatterns = form.piiChoice === "strict" && form.piiReadAround?.mode === "redact";
 
   return (
     <VStack gap={2} align="stretch">
@@ -148,7 +155,11 @@ export function PiiRedactionFields({
         </Text>
       )}
       {piiRedactionModelOffer?.kind === "model" && (
-        <PiiRedactionLevelDetail level={effectiveLevel} model={piiRedactionModelOffer} />
+        <PiiRedactionLevelDetail
+          level={effectiveLevel}
+          model={piiRedactionModelOffer}
+          readsAroundPatterns={form.piiChoice === "strict" ? readsAroundPatterns : undefined}
+        />
       )}
       {piiRedactionModelOffer?.kind === "rule-based" && effectiveLevel === "strict" && (
         <StrictRuleBasedNote offer={piiRedactionModelOffer} />
@@ -182,8 +193,12 @@ export function PiiRedactionFields({
         <PiiModelScopeFields
           form={form}
           level={form.piiChoice === "custom" ? "custom" : "strict"}
+          readsAroundPatterns={readsAroundPatterns}
           onChange={onChange}
         />
+      )}
+      {form.piiChoice === "strict" && form.piiReadAround && (
+        <PiiReadAroundNote readAround={form.piiReadAround} />
       )}
       {form.piiChoice !== "inherit" && form.piiChoice !== "disabled" && (
         <PiiExceptions

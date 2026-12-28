@@ -90,16 +90,19 @@ func (r *BifrostRouter) dispatchDecisions(
 }
 
 // decisionsUsage reads the token counts a Decisions answer reports:
-// input_tokens (cached ones included, stated apart under
+// input_tokens (cache reads and writes included, stated apart under
 // input_tokens_details), and output_tokens when the model produced any.
 func decisionsUsage(body []byte) domain.Usage {
 	in := int(gjson.GetBytes(body, "usage.input_tokens").Int())
 	out := int(gjson.GetBytes(body, "usage.output_tokens").Int())
 	cached := int(gjson.GetBytes(body, "usage.input_tokens_details.cached_tokens").Int())
+	written := int(gjson.GetBytes(body, "usage.input_tokens_details.cache_write_tokens").Int())
+	read := min(cached, in)
 	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  min(cached, in),
+		PromptTokens:        in,
+		CompletionTokens:    out,
+		TotalTokens:         in + out,
+		CacheReadTokens:     read,
+		CacheCreationTokens: min(written, in-read),
 	}
 }

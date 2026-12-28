@@ -4,6 +4,7 @@
  * the service too: with no scope to resolve, it cannot be declared.
  */
 import { defineTrpcRouter, type TrpcRouterDeclaration } from "@langwatch/api/trpc";
+import { givenInPerson } from "@langwatch/authz-contract";
 import { RoleApi, roleTrpc } from "@langwatch/role-contract";
 
 const ROLE_ORGANIZATION_IS_DATA =
@@ -40,7 +41,7 @@ export const roleTrpcTransport: TrpcRouterDeclaration<RoleApi, typeof roleTrpc> 
           permissions: input.permissions,
         },
       },
-      actor,
+      { ...actor, ...givenInPerson(actor) },
     ),
   )
 
@@ -59,7 +60,7 @@ export const roleTrpcTransport: TrpcRouterDeclaration<RoleApi, typeof roleTrpc> 
           permissions: input.permissions,
         },
       },
-      actor,
+      { ...actor, ...givenInPerson(actor) },
     ),
   )
 

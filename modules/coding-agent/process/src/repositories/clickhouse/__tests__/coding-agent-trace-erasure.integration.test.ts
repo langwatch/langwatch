@@ -188,11 +188,75 @@ describe.skipIf(!clickHouseUrl)("erasing coding agent's per-trace rows (real Cli
     });
     expect(await sessionRowsOf(session)).toEqual([1, 1]);
 
-    await sessions.deleteSession({ tenantId: project, sessionId: session });
-    await sessions.deleteSession({ tenantId: project, sessionId: session });
+    const deletion = { tenantId: project, sessionId: session, erasureId: "erasure-1" };
+    await sessions.deleteSession(deletion);
+    await sessions.deleteSession(deletion);
 
     expect(await sessionRowsOf(session)).toEqual([0, 0]);
     expect(await sessionRowsOf(keptSession)).toEqual([1, 1]);
+  });
+
+  /** @scenario "A session's row is deleted once per erasure and a rebuilt one stays" */
+  it("waits while a session's row is deleted, and keeps the row stored since", async () => {
+    const slow = vendorQueryClient({
+      vendor: clickHouse,
+      indexes: CODING_AGENT_ID_INDEXES,
+      mutationWaitMs: 100,
+    });
+    const sessions = CodingAgentSessionClickHouseRepository.create({
+      clickhouse: slow,
+      defaultTraceRetentionDays: 30,
+      metrics: NoopCodingAgentReadMetricsService.create(),
+      clock: new TestClock(),
+    });
+    const rows = CodingAgentTraceSessionClickHouseRepository.create({
+      clickhouse: slow,
+      defaultTraceRetentionDays: 30,
+    });
+    const sessionId = `${tag}-slow-session`;
+    const store = (outputTokens: number) =>
+      clickHouse.insert({
+        table: "coding_agent_sessions",
+        values: [
+          {
+            TenantId: project,
+            SessionId: sessionId,
+            StartedAt: now(),
+            UpdatedAt: now(),
+            OutputTokens: outputTokens,
+          },
+        ],
+        format: "JSONEachRow",
+      });
+    const deletion = { tenantId: project, sessionId, erasureId: "erasure-slow" };
+    const settle = () =>
+      rows.settleSessionDeletes({
+        tenantId: project,
+        sessionIds: [sessionId],
+        erasureId: "erasure-slow",
+      });
+    const waits = { waiting: true, retryAfterMs: expect.any(Number) };
+    await store(70);
+    await clickHouse.command({ query: "SYSTEM STOP MERGES coding_agent_sessions" });
+    try {
+      await expect(sessions.deleteSession(deletion)).rejects.toMatchObject(waits);
+      await expect(settle()).rejects.toMatchObject(waits);
+      await store(5);
+    } finally {
+      await clickHouse.command({ query: "SYSTEM START MERGES coding_agent_sessions" });
+    }
+
+    await expect.poll(() => settle().then(() => "done", String), { timeout: 30_000 }).toBe("done");
+    await sessions.deleteSession(deletion);
+
+    const left = await clickHouse.query({
+      query:
+        "SELECT toUInt32(OutputTokens) AS tokens FROM coding_agent_sessions " +
+        "WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}",
+      query_params: { tenantId: project, sessionId },
+      format: "JSONEachRow",
+    });
+    expect(await left.json()).toEqual([{ tokens: 5 }]);
   });
 
   it("treats a repeat as a no-op", async () => {

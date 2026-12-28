@@ -327,12 +327,28 @@ Feature: Team and private Langy conversations
 
   Rule: Several people talk with Langy in one team conversation
 
-    # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
-    @integration @unimplemented
+    # Each message carries its sender; a private conversation names nobody (langwatch/tasks#1420).
+    @integration
     Scenario: Every message shows who wrote it
       Given a team member asked Langy a question in a team conversation
       When the other team member opens the conversation
       Then they see the question with its author and Langy's answer
+
+    @integration
+    Scenario: A message whose sender has no name or no account
+      Given a team conversation holds a message whose sender no longer has an account
+      When a team member opens the conversation
+      Then the message shows "Unknown author" with a plain placeholder avatar
+      And a message from a former member who still has an account shows their name
+      And a message from a member whose account has no name shows "Team member", as the Team marker does
+
+    # Only a team conversation's starter could post before messages kept their sender (ADR-232 d9).
+    @integration
+    Scenario: An old message without its sender shows the conversation's starter
+      Given a team conversation holds a message stored before messages kept their sender
+      When a team member opens the conversation
+      Then the message shows the member who started the conversation as its author
+      And it shows "Unknown author" when that member's account was deleted
 
     # Unimplemented until phase 4: only a team chat's starter may post yet (ADR-232 d9, Assumed interim).
     @integration @unimplemented
@@ -542,6 +558,19 @@ Feature: Team and private Langy conversations
       Then the turn runs on a key that may read and write in the project
       And the key reaches no other project
       And no person owns the key
+
+    @integration
+    Scenario: A team turn's key is refused its project's traces and timeseries
+      Given the key minted for a team conversation, which no person owns
+      When its turn reads a trace, searches traces or asks for an analytics timeseries
+      Then each is refused as "permission_denied" and nothing is read
+      And a service key with the same permissions is answered
+
+    @unit
+    Scenario: A team conversation's key names the conversation its cards show in
+      When a team member sends messages in two team conversations of one project
+      Then each conversation has its own key, reused by later turns while at least an hour of it is left
+      And a card its key asks for shows in that conversation, on the turn running now
 
     @unit
     Scenario: A team turn never runs on a worker started with a person's key
@@ -841,11 +870,24 @@ Feature: Team and private Langy conversations
       Then no team conversation is listed
       And New chat offers no team conversation
 
-    @unit @unimplemented
+    @integration
     Scenario: A lite member cannot read or start team conversations
       Given a lite member of the project
-      When they ask for the messages of a team conversation, or to start one
-      Then both requests are refused
+      When they ask for the messages of a team conversation, to write in it, or to start one
+      Then every request is refused
+
+    @integration
+    Scenario: A wider custom role does not put a Lite member on the team
+      Given a custom role that lists every permission of the project's team
+      When a person on a Lite seat and a Member both hold it
+      Then the Member is on the team and reads its conversations
+      And the person on the Lite seat is refused them
+
+    @integration
+    Scenario: A person moved to a Lite seat no longer opens the team conversations they wrote in
+      Given a person on a Lite seat who wrote in a team conversation before
+      When they ask for their conversations or for its messages
+      Then both requests are refused, since a Lite seat has no Langy
 
   # Proposed in ADR-232, decision 14: waits for the product owner's sign-off. A folder sits on one
   # person's machine and a team conversation has no owner, so a folder connects to a private

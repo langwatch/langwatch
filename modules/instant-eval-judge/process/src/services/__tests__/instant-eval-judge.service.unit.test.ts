@@ -14,9 +14,11 @@ import {
   instantEvalJudgeSpendPricedEventDataSchema,
   type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
+import { NODE_LOG_SERIALIZERS } from "@langwatch/observability";
 import { createTestLogger } from "@langwatch/test-harness";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { MemoryInstantEvalClassifierChannel } from "../../__tests__/support/instant-eval-classifier.test-fakes.ts";
 import { ScriptedInstantEvalDecisionModelChannel } from "../../__tests__/support/instant-eval-decision-model.test-fakes.ts";
@@ -32,6 +34,7 @@ import type { InstantEvalClassifyRequest } from "../../channels/instant-eval-cla
 import type { InstantEvalDecisionModelAnswer } from "../../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalProviderSpend } from "../../channels/instant-eval-judge.channels.ts";
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import type { InstantEvalJudgeHoldRepository } from "../../repositories/instant-eval-judge-hold.repository.ts";
 import { MemoryInstantEvalJudgeHoldRepository } from "../../repositories/memory/memory.instant-eval-judge-hold.repository.ts";
@@ -48,6 +51,10 @@ import { instantEvalJudgeUnroutedWorstCaseNanoUsd } from "../../rules/instant-ev
 import { instantEvalJudgeSpendPricedOf } from "../../rules/instant-eval-judge-spend.rules.ts";
 import { InstantEvalJudgeFactsService } from "../instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeRouterService } from "../instant-eval-judge-router.service.ts";
+import {
+  InstantEvalJudgeSpendNotConnectedError,
+  type InstantEvalJudgeSpendOutbox,
+} from "../instant-eval-judge-spend-append.service.ts";
 import { InstantEvalJudgeService } from "../instant-eval-judge.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -205,6 +212,7 @@ function harness({
     limiter,
   });
   const service = InstantEvalJudgeService.create({
+    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels,
     ...(spend ? { spend } : {}),
     repositories,
@@ -223,6 +231,7 @@ function harness({
       unprojected.push(parsed);
       if (!isSpendRowLate) await landRows();
     },
+    spendOutbox: createApiFixture<InstantEvalJudgeSpendOutbox>(),
     mintRequestId: mint ?? (() => `minted-${++minted}`),
     mintHoldId: () => `hold-${++heldIds}`,
     now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
@@ -898,12 +907,15 @@ describe("given a judge call the classifier answers", () => {
       refusal = () => new Error("queue down"),
       stalls = false,
       refusals = [],
+      outbox = "refuses",
     }: {
       failures: number;
       refusal?: () => Error;
       stalls?: boolean;
       /** Each attempt's own refusal, by attempt number; overrides `refusal` where it names one. */
       refusals?: readonly (() => Error)[];
+      /** The outbox keeps the fact, rejects as a database does, hangs, or was never connected. */
+      outbox?: "keeps" | "refuses" | "stalls" | "disconnected";
     }) {
       const repositories = {
         ...MemoryInstantEvalJudgeRepositories.create(),
@@ -915,7 +927,9 @@ describe("given a judge call the classifier answers", () => {
       const classifier = { classify: async () => answered(500) };
       const limiter = MemoryInstantEvalRateLimiter.create();
       const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
+      const kept: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories,
         limiter,
@@ -927,12 +941,20 @@ describe("given a judge call the classifier answers", () => {
           if (stalls) return new Promise<void>(() => {});
           if (attempts.length <= failures) throw (refusals[attempts.length - 1] ?? refusal)();
         },
+        spendOutbox: {
+          keep: async ({ fact }) => {
+            if (outbox === "stalls") return new Promise<void>(() => {});
+            if (outbox === "refuses") throw new Error("timeout exceeded when trying to connect");
+            if (outbox === "disconnected") throw new InstantEvalJudgeSpendNotConnectedError("off");
+            kept.push(fact);
+          },
+        },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
         logger,
         sleep: async () => {},
       });
-      return { service, attempts, lines };
+      return { service, attempts, kept, lines };
     }
 
     /** @scenario "A judge call whose spend append fails once is recorded on retry, once" */
@@ -943,6 +965,40 @@ describe("given a judge call the classifier answers", () => {
 
       expect(answer.outcome).toBe("judged");
       expect(attempts.map((fact) => fact.requestId)).toEqual(["minted", "minted"]);
+    });
+
+    /** @scenario "A judge call's priced fact that cannot be appended lands once the queue is back" */
+    it("keeps the fact in the outbox after three refused attempts and answers the verdict", async () => {
+      const { service, attempts, kept, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "keeps",
+      });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      expect(kept).toEqual([attempts[0]]);
+      expect(lines.findLine("warn", "kept in the outbox")?.requestId).toBe("minted");
+      expect(lines.findLine("error", "")).toBeUndefined();
+    });
+
+    /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
+    it("keeps the verdict when the outbox gave no answer in time, as its row may still land", async () => {
+      vi.useFakeTimers();
+      onTestFinished(() => void vi.useRealTimers());
+      const { service, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "stalls",
+      });
+
+      const judging = service.judge(call);
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect((await judging).outcome).toBe("judged");
+      expect(lines.findLine("error", "may still land")?.requestId).toBe("minted");
     });
 
     /** @scenario "A judge call whose spend append may have landed keeps its verdict, charged once" */
@@ -988,10 +1044,11 @@ describe("given a judge call the classifier answers", () => {
     });
 
     /** @scenario "A judge call whose spend cannot be recorded fails, never reporting a cost" */
-    it("fails the call after three attempts the queue refused before storing them", async () => {
+    it("fails the call after three refused attempts and an outbox that was never sent it", async () => {
       const { service, attempts, lines } = failingAppend({
         failures: 3,
         refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "disconnected",
       });
 
       await expect(service.judge(call)).rejects.toMatchObject({
@@ -1001,7 +1058,25 @@ describe("given a judge call the classifier answers", () => {
       expect(attempts).toHaveLength(3);
       const line = lines.findLine("error", "could not be recorded");
       expect(line?.requestId).toBe("minted");
-      expect(line?.priceNanoUsd).toBe(attempts[0]?.priceNanoUsd);
+      expect(line?.fact).toEqual(attempts[0]);
+      expect(line?.outboxError).toMatchObject({ name: "InstantEvalJudgeSpendNotConnectedError" });
+    });
+
+    /** @scenario "A judge call whose outbox write is rejected keeps its verdict, since the row may be stored" */
+    it("answers the verdict when the outbox rejects a write it may already have stored", async () => {
+      const { service, attempts, lines } = failingAppend({
+        failures: 3,
+        refusal: () => new QueueStagingClosedError({ queueName: "judge-spend", operation: "send" }),
+        outbox: "refuses",
+      });
+
+      const answer = await service.judge(call);
+
+      expect(answer.outcome).toBe("judged");
+      expect(attempts).toHaveLength(3);
+      const line = lines.findLine("error", "may still land");
+      expect(line?.requestId).toBe("minted");
+      expect(line?.fact).toEqual(attempts[0]);
     });
   });
 });
@@ -1067,24 +1142,49 @@ describe("given an Instant Evals run's spend, for a project the judge has not le
     });
   });
 
-  describe("when the priced fact cannot be stored", () => {
-    it("throws, so the run's finish retries onto the same request id", async () => {
+  describe("when neither the queue nor the outbox takes the priced fact", () => {
+    /** @scenario "A run's or judged query's spend neither store takes is logged whole" */
+    it("logs the whole fact and both errors, then throws so the run's finish retries", async () => {
       const limiter = MemoryInstantEvalRateLimiter.create();
+      const { logger, lines } = createTestLogger();
+      const attempts: InstantEvalJudgeSpendPricedEventData[] = [];
       const service = InstantEvalJudgeService.create({
+        flags: MemoryInstantEvalHostedSwitchesChannel.create(),
         decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
         repositories: MemoryInstantEvalJudgeRepositories.create(),
         limiter,
         classifier: undefined,
         ...publicInstantEvalJudgeRouter({ classifier: undefined, limiter }),
         isCloud: true,
-        recordSpendPriced: async () => {
+        recordSpendPriced: async (fact) => {
+          attempts.push(fact);
           throw new Error("queue down");
+        },
+        spendOutbox: {
+          keep: async () => {
+            throw new Error("database down");
+          },
         },
         mintRequestId: () => "minted",
         now: () => Temporal.Instant.fromEpochMilliseconds(NOW),
+        // Production's serialisers, so the line holds what a real one would.
+        logger: logger.child(
+          {},
+          { serializers: { ...NODE_LOG_SERIALIZERS, outboxError: NODE_LOG_SERIALIZERS.error } },
+        ),
       });
 
       await expect(service.recordSpend(record)).rejects.toThrow(/queue down/);
+
+      expect(attempts).toHaveLength(1);
+      expect(lines.findLine("error", "neither appended nor kept")).toMatchObject({
+        organizationId: ORGANIZATION_ID,
+        projectId: PROJECT_ID,
+        requestId: "instanteval_run-1",
+        error: { message: "queue down" },
+        outboxError: { message: "database down" },
+        fact: attempts[0],
+      });
     });
   });
 });
@@ -1169,7 +1269,7 @@ describe("given a judge call on an own decision model", () => {
         const ledger = MemoryInstantEvalProviderSpendChannel.create();
         const { service } = harness({ decisionAnswer, spend: ledger });
 
-        const judgement = await service.classifyOnce({
+        const judgement = await service.classifyUnmetered({
           ...call,
           decisionModel: { ...decisionModel, meteredBy: "gateway" },
         });
@@ -1353,6 +1453,24 @@ describe("given a judge call that carries a route", () => {
     });
   });
 
+  /** @scenario "A caller's stop keeps the legs already paid billed" */
+  it("records nothing yet for a stop whose open send may still be charged, and says so", async () => {
+    const { service, router, recorded, seed } = harness();
+    await seed();
+    const stop = new InstantEvalJudgeStoppedError({
+      inputTokens: 0,
+      costNanoUsd: 0,
+      mayStillBeCharged: true,
+      cause: new DOMException("stopped", "AbortError"),
+    });
+    vi.spyOn(router, "classify").mockRejectedValue(stop);
+
+    const judging = service.judge({ ...call, route: { job: "llm_judge", tokens: 100 } });
+
+    await expect(judging).rejects.toMatchObject({ name: "AbortError", mayStillBeCharged: true });
+    expect(recorded).toHaveLength(0);
+  });
+
   /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
   it("records a stopped routed call's paid output tokens beside its input tokens, at the same price", async () => {
     const { service, router, recorded, seed } = harness();
@@ -1378,7 +1496,7 @@ describe("given a judge call that carries a route", () => {
   });
 
   /** @scenario "A caller's stop keeps the legs already paid billed" */
-  it("records a stop under its own request id, so the redelivery with the same key bills too", async () => {
+  it("bills a stop and the redelivery under the same key as two rows", async () => {
     const { service, router, recorded, repositories, seed } = harness();
     await seed();
     const requestKey = "project-1:evaluation-1:execution";
@@ -1393,10 +1511,7 @@ describe("given a judge call that carries a route", () => {
     await expect(service.judge(routed)).rejects.toBeInstanceOf(InstantEvalJudgeStoppedError);
     await service.judge(routed);
 
-    expect(recorded.map((fact) => fact.requestId)).toEqual([
-      "minted-1",
-      `instantevaljudge_${requestKey}`,
-    ]);
+    expect(recorded.map((fact) => fact.requestId)).toEqual(["minted-1", "minted-2"]);
     // Both rows are kept: the stopped legs and the full redelivered call were both paid.
     const { spendNanoUsd } = await repositories.spend.getTotal({ organizationId: ORGANIZATION_ID });
     expect(spendNanoUsd).toBe(
@@ -1552,7 +1667,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("asks the router, not the classifier, and records no spend", async () => {
       const { service, classifier, recorded } = harness();
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "llm_judge", tokens: 100 },
       });
@@ -1569,7 +1684,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
       const { service, classifier } = harness();
       const held: number[] = [];
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "search", tokens: 100 },
         costCeiling: {
@@ -1593,7 +1708,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("asks the router, which answers from the backends it can reach", async () => {
       const { service } = harness({ hasClassifier: false });
 
-      const judgement = await service.classifyOnce({
+      const judgement = await service.classifyUnmetered({
         ...call,
         route: { job: "llm_judge", tokens: 100 },
       });
@@ -1607,7 +1722,7 @@ describe("given the unmetered classify the Api and the judge call share", () => 
     it("is a skip, never a refusal", async () => {
       const { service } = harness({ hasClassifier: false });
 
-      const judgement = await service.classifyOnce(call);
+      const judgement = await service.classifyUnmetered(call);
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
     });

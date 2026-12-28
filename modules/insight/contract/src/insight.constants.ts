@@ -11,6 +11,7 @@ export const INSIGHT_EVENT_TYPES = {
   ARCHIVED: "lw.insight.archived",
   KEPT: "lw.insight.kept",
   POSTPONED: "lw.insight.postponed",
+  ACTED: "lw.insight.acted",
 } as const;
 
 /** Every event the pipeline carries; a read naming these is refetched when one commits. */
@@ -21,6 +22,7 @@ export const INSIGHT_PROCESSING_EVENT_TYPES = [
   INSIGHT_EVENT_TYPES.ARCHIVED,
   INSIGHT_EVENT_TYPES.KEPT,
   INSIGHT_EVENT_TYPES.POSTPONED,
+  INSIGHT_EVENT_TYPES.ACTED,
 ] as const;
 
 /** The events the reader projection folds: the owner's own acts. */
@@ -31,6 +33,13 @@ export const INSIGHT_READER_EVENT_TYPES = [
   INSIGHT_EVENT_TYPES.POSTPONED,
 ] as const;
 
+/** What changes a team's reactions read: a new team insight, a member's own act, or a press. */
+export const INSIGHT_REACTION_EVENT_TYPES = [
+  INSIGHT_EVENT_TYPES.FILED,
+  ...INSIGHT_READER_EVENT_TYPES,
+  INSIGHT_EVENT_TYPES.ACTED,
+] as const;
+
 export const INSIGHT_COMMAND_TYPES = {
   FILE: "lw.insight.file",
   RENEW: "lw.insight.renew",
@@ -38,6 +47,7 @@ export const INSIGHT_COMMAND_TYPES = {
   ARCHIVE: "lw.insight.archive",
   KEEP: "lw.insight.keep",
   POSTPONE: "lw.insight.postpone",
+  ACT: "lw.insight.act",
 } as const;
 
 /** Event schema versions, calendar versioned. */
@@ -48,6 +58,7 @@ export const INSIGHT_EVENT_VERSIONS = {
   ARCHIVED: "2026-10-09",
   KEPT: "2026-10-09",
   POSTPONED: "2026-12-18",
+  ACTED: "2026-12-19",
 } as const;
 
 /** Projection schema versions, calendar versioned. */

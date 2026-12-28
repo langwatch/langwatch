@@ -28,6 +28,7 @@ var corsExposedHeaders = strings.Join([]string{
 	"Location",
 	"Retry-After",
 	"X-LangWatch-Budget-Warning",
+	"X-LangWatch-Usage-Warning",
 	"X-LangWatch-Guardrails-Not-Applied",
 	"X-LangWatch-Fallback-Count",
 	"X-LangWatch-Cache-Mode",

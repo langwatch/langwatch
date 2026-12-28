@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 
 import {
   type GatewayA2aTargetWire,
+  type LangwatchModelList,
   type GatewayConnectUpstream,
   parseVirtualKeyConfig,
   type GatewayBudget,
@@ -40,6 +41,8 @@ type GuardrailWire = {
   evaluator_slug: string | null;
   direction: "pre" | "post" | "stream_chunk";
   failure_mode: "fail_open" | "fail_closed";
+  /** After the model call: whether the gateway sends the request with the reply. */
+  reads_request: boolean;
 };
 
 type GuardrailAttachmentWire = {
@@ -555,6 +558,7 @@ export function guardrailToWire(entry: GatewayGuardrailBundleEntry): GuardrailWi
     evaluator_slug: entry.evaluatorSlug,
     direction: entry.direction,
     failure_mode: entry.failureMode,
+    reads_request: entry.readsRequest,
   };
 }
 
@@ -676,6 +680,24 @@ export function langwatchModelsBundleWire({
         owned_by: "langwatch",
         pricing: hostedPricingWire(model),
       })),
+  };
+}
+
+/** The offered models as the gateway's `/v1/models` lists them, for a caller it cannot take. */
+export function langwatchModelListWire({
+  models,
+}: {
+  models: readonly LangWatchHostedModel[];
+}): LangwatchModelList {
+  return {
+    object: "list",
+    data: langwatchModelsBundleWire({ models }).hosted_models.map(({ id, owned_by, pricing }) => ({
+      id,
+      object: "model" as const,
+      created: 0 as const,
+      owned_by,
+      pricing,
+    })),
   };
 }
 

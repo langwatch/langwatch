@@ -8,7 +8,10 @@ import { createTenantId, type StateProjectionStore } from "@langwatch/eventing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GithubPullRequestChecksCompletedEventData } from "@langwatch/github-contract";
 import { HandledError } from "@langwatch/handled-error";
-import type { LangyConversationStateData } from "@langwatch/langy-contract";
+import {
+  LANGY_CONVERSATION_EVENT_TYPES,
+  type LangyConversationStateData,
+} from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -23,6 +26,7 @@ import {
 } from "../../../rules/langy-ci-follow-up.rules.ts";
 import { LangyAccessService } from "../../../services/langy-access.service.ts";
 import type { LangyActorUserReader } from "../../../services/langy-actor-session.service.ts";
+import type { LangyConversationEventsReader } from "../../conversation/services/langy-conversation.service.ts";
 import type { StartConversationTurnInput } from "../../turn/services/langy-turn-shared.service.ts";
 import type { LangyTurnsBoundsService } from "../../turn/services/langy-turns-bounds.service.ts";
 
@@ -41,6 +45,8 @@ type CiFollowUpTurnStart = StartConversationTurnInput & {
 type LangyCiFollowUpMembers = Readonly<{
   pullRequests: Pick<LangyPullRequestRepository, "findByPullRequest">;
   conversations: Pick<StateProjectionStore<LangyConversationStateData>, "get">;
+  /** The conversation's own events, which say what started its latest turn. */
+  events: LangyConversationEventsReader;
   projects: Pick<ProjectApi, "listIdsByOrganization">;
   users: LangyActorUserReader;
   featureFlags: FeatureFlagApi;
@@ -109,6 +115,7 @@ export class LangyCiFollowUpService {
       projectId: pullRequest.projectId,
       conversationId: pullRequest.conversationId,
     };
+    const starter = await this.latestStarterOf(conversationRef);
 
     try {
       await this.members.turns.startCiFollowUpTurn({
@@ -136,6 +143,7 @@ export class LangyCiFollowUpService {
         ],
         isRetry: false,
         turnContext: {},
+        ...starter,
         ciFollowUp: {
           ...key,
           headSha: checks.headSha,
@@ -157,6 +165,34 @@ export class LangyCiFollowUpService {
         "CI follow-up refused",
       );
     }
+  }
+
+  /**
+   * The API key behind the conversation's latest user message, so CI's turn names the same
+   * starter as the turn it follows; nothing when that message came from the app, or predates the
+   * field.
+   */
+  private async latestStarterOf({
+    projectId,
+    conversationId,
+  }: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<Pick<StartConversationTurnInput, "startedByApiKeyId">> {
+    const events = await this.members.events.getEventsOccurredSince({
+      aggregateId: conversationId,
+      context: { tenantId: createTenantId(projectId) },
+      aggregateType: "langy_conversation",
+      occurredAtFromMs: 0,
+    });
+    const latest = events
+      .flatMap((event) =>
+        event.type === LANGY_CONVERSATION_EVENT_TYPES.MESSAGE_RECORDED && event.data.role === "user"
+          ? [event.data]
+          : [],
+      )
+      .at(-1);
+    return latest?.startedByApiKeyId ? { startedByApiKeyId: latest.startedByApiKeyId } : {};
   }
 
   /** The conversation's owner as they are now, or none when they may no longer act. */

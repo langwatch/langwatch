@@ -5,8 +5,8 @@
 # Each part runs the script with vitest's `--shard=<index>/<parts>`, which splits the
 # script's test files by a hash of their path, so the parts together run every file once.
 # The script must end in `vitest run`, since pnpm appends the argument to its end. A part
-# runs through pnpm, uncached, and weighs the script's line in package-suites.weights
-# divided by the part count.
+# runs through pnpm, uncached, and weighs its own line in package-suites.weights, or the
+# script's line divided by the part count when it has none.
 #
 # Every shard reads this file from the checkout, like the weights. A line naming a package
 # or script the gate does not run fails the job.
@@ -14,3 +14,8 @@
 # 639s of the job's 13-minute shard 1 (run 48972333641); three parts of 32 files each
 # measure 130 to 225s of file time at three workers.
 @langwatch/analytics-process  test:integration  3
+
+# The api's 40 and the worker's 13 integration files run one at a time, each booting a
+# real process, for about 13 and 7.5 minutes in all.
+@langwatch/platform-api  test:integration  4
+@langwatch/worker  test:integration  3

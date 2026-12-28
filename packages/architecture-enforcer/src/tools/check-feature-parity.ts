@@ -266,7 +266,6 @@ const DEFAULT_GO_TEST_ROOTS: string[] = [
   "cmd/lambdaextension",
   // The wait for CI's background datastore containers (specs/ci/app-ci-datastores.feature).
   "tools/waitcontainers",
-  "tools/apipostgres",
   "tools/deployimpact",
   "tools/operatornotes",
   "tools/cachesweep",
@@ -524,7 +523,6 @@ const LEGACY_INERT: string[] = [
   "specs/features/suites/unified-sidebar-list-items.feature",
   "specs/features/tag-management.feature",
   "specs/features/trace-cli.feature",
-  "specs/features/trigger-cli.feature",
   "specs/features/workflow-cli.feature",
   "specs/home/onboarding-progress-ui.feature",
   // Wave 3's specs, every scenario @unimplemented on purpose: each deliverable's
@@ -746,7 +744,6 @@ const LEGACY_PARTIAL: string[] = [
   "specs/ai-gateway/custom-provider-base-url.feature",
   "specs/ai-gateway/gateway-service.feature",
   "specs/ai-gateway/governance/admin-routing-policies.feature",
-  "specs/ai-gateway/governance/admin-trace-access.feature",
   // Reason: W-11 tagged and bound the webhook_endpoint destination scenarios
   // and retired its LEGACY_INERT entry. The fifteen untagged scenarios
   // describe the existing rule surface and were not audited by that lane.

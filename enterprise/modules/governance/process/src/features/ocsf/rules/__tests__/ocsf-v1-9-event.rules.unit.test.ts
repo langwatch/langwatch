@@ -223,6 +223,7 @@ describe("auditEntryToOcsfEvent()", () => {
           userAgent: "curl/8",
           targetKind: "member",
           targetId: "user-9",
+          auditedProjectIds: [],
         },
         organizationId: ORG,
       });

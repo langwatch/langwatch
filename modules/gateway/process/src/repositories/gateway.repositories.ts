@@ -12,6 +12,7 @@ import type { GatewayInternalNonceRepository } from "./gateway-internal-nonce.re
 import type { GatewayInternalStoreRepository } from "./gateway-internal-store.repository.ts";
 import type { GatewayKeyBudgetRepository } from "./gateway-key-budget.repository.ts";
 import type { GatewayLangWatchModelsSpendRepository } from "./gateway-langwatch-models-spend.repository.ts";
+import type { GatewayModelsOrgLimitRepository } from "./gateway-models-org-limit.repository.ts";
 import type { GatewayOpenAdmissionsRepository } from "./gateway-open-admissions.repository.ts";
 import type { GatewayOrganizationDirectoryRepository } from "./gateway-organization-directory.repository.ts";
 import type { GatewayPiiRedactionLedgerRepository } from "./gateway-pii-redaction-ledger.repository.ts";
@@ -84,4 +85,6 @@ export interface GatewayRepositories {
   readonly budgetChangeDedupe: GatewayBudgetChangeDedupeRepository;
   /** The one-time values signed internal calls carry (ADR-224 decision 8). */
   readonly internalNonces: GatewayInternalNonceRepository;
+  /** Each organisation's window of LangWatch models runs the app makes itself (ADR-276 d8). */
+  readonly modelsOrgLimit: GatewayModelsOrgLimitRepository;
 }

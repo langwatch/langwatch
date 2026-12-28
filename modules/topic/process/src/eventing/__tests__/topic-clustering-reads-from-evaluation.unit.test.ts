@@ -46,6 +46,7 @@ function harness({ moved }: { moved: boolean }) {
     },
     classifyError: () => ({ code: "internal", isUserActionable: false }),
     metrics: { incrementPageTotal: () => undefined, observePageDuration: () => undefined },
+    mayRunScheduledWork: async () => true,
     readsFromEvaluation,
   });
   const manual = TopicClusteringManualRunService.create({ runner: runPort, readsFromEvaluation });

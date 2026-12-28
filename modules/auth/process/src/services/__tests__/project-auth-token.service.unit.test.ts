@@ -58,6 +58,21 @@ describe("ProjectAuthTokenService", () => {
     });
   });
 
+  /** ADR-272: the key may still send, and an SDK checks here that it may. */
+  describe("when the token is a personal project's legacy key", () => {
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    it("answers the slug alone", async () => {
+      const { service } = tokenCheck({
+        ...ACME,
+        project: { ...ACME.project, isPersonal: true, ownerUserId: "olive" },
+      });
+
+      await expect(
+        service.validateProjectAuthToken({ token: "tok", callerAddress: null }),
+      ).resolves.toEqual({ projectSlug: "acme" });
+    });
+  });
+
   describe("when the request carries no token", () => {
     it("refuses with the handled 401 before counting anything", async () => {
       const { service, counted } = tokenCheck(ACME);

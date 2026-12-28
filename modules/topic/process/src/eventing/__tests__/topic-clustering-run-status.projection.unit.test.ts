@@ -246,6 +246,43 @@ describe("TopicClusteringRunStatusFoldProjection", () => {
     });
   });
 
+  describe("when the organization is suspended between two pages of a walk", () => {
+    /** @scenario "A run suspended between pages reads as skipped and keeps what it found" */
+    it("records a skipped outcome although traces were sorted", () => {
+      let state = projection.apply(
+        initState(),
+        baseEvent({
+          type: "lw.obs.topic_clustering.run_completed",
+          occurredAt: 6_000,
+          data: completedData({
+            page: 1,
+            tracesProcessed: 2_000,
+            nextSearchAfter: [6_000, "trace-a"],
+          }),
+        }),
+      );
+      state = projection.apply(
+        state,
+        baseEvent({
+          type: "lw.obs.topic_clustering.run_completed",
+          occurredAt: 7_000,
+          data: completedData({
+            page: 2,
+            tracesProcessed: 0,
+            topicsCount: 0,
+            subtopicsCount: 0,
+            skippedReason: "organization_suspended",
+          }),
+        }),
+      );
+
+      expect(state.LastRunOutcome).toBe("skipped");
+      expect(state.LastRunSkippedReason).toBe("organization_suspended");
+      expect(state.LastRunTracesProcessed).toBe(2_000);
+      expect(state.InProgressRunId).toBeNull();
+    });
+  });
+
   describe("when a run is skipped by a gate without processing traces", () => {
     it("records a skipped outcome with the reason", () => {
       const state = projection.apply(

@@ -5,11 +5,13 @@
  * @see modules/evaluation/specs/evaluator-version-on-run.feature
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
-import { createRestRuntime } from "@langwatch/api/rest";
+import { AnnotationApi } from "@langwatch/annotation-contract";
+import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import { AuthzApi } from "@langwatch/authz-contract";
 import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { DatasetApi } from "@langwatch/dataset-contract";
+import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
@@ -23,9 +25,11 @@ import { bootInstalledProcess } from "@langwatch/process";
 import { memoryStores } from "@langwatch/process-stores";
 import { testPeer } from "@langwatch/process/testing";
 import { ProjectApi } from "@langwatch/project-contract";
+import { StoredObjectApi } from "@langwatch/stored-object-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { TraceApi } from "@langwatch/trace-contract";
+import { UserApi } from "@langwatch/user-contract";
 import { type StudioClientEvent, WorkflowApi } from "@langwatch/workflow-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -33,7 +37,7 @@ import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 const caller = { type: "user", id: "user_ada" } as const;
@@ -106,6 +110,9 @@ async function doorOverCodeVersions() {
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>() }),
       testPeer({ token: DataPrivacyApi, instance: createApiFixture<DataPrivacyApi>() }),
+      testPeer({ token: EntitlementApi, instance: createApiFixture<EntitlementApi>() }),
+      testPeer({ token: AnnotationApi, instance: createApiFixture<AnnotationApi>() }),
+      testPeer({ token: UserApi, instance: createApiFixture<UserApi>() }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>() }),
       testPeer({
         token: FeatureFlagApi,
@@ -117,6 +124,7 @@ async function doorOverCodeVersions() {
         instance: createApiFixture<MonitorApi>({ findBySlug: async () => [] }),
       }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
+      testPeer({ token: StoredObjectApi, instance: createApiFixture<StoredObjectApi>() }),
       testPeer({ token: InstantEvalJudgeApi, instance: createApiFixture<InstantEvalJudgeApi>() }),
       testPeer({ token: AnalyticsApi, instance: createApiFixture<AnalyticsApi>() }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>() }),
@@ -135,6 +143,7 @@ async function doorOverCodeVersions() {
   const rest = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -142,6 +151,9 @@ async function doorOverCodeVersions() {
     },
   });
   const app = rest.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () => evaluation,
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });

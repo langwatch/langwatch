@@ -15,21 +15,36 @@ import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { guardrailEvaluatorsWith } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import type { GatewayGuardrailRepository } from "../../repositories/gateway-guardrail.repository.ts";
 import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluation.service.ts";
 
 const PROJECT_ID = "proj-stream";
 
-function gatewayOverEvaluation() {
+function gatewayOverEvaluation({
+  failureMode = "FAIL_CLOSED",
+  isHostedOff = false,
+}: {
+  failureMode?: "FAIL_CLOSED" | "FAIL_OPEN";
+  isHostedOff?: boolean;
+} = {}) {
   const judge = vi.fn<InstantEvalJudgeApi["judge"]>(() => {
-    throw new Error("a stream chunk check never reaches the classifier");
+    throw new Error("these checks never reach the classifier");
   });
-  const evaluation = instantEvalGuardrailCheckOver({ judges: { judge } });
+  const evaluation = instantEvalGuardrailCheckOver({ judges: { judge }, isHostedOff });
   const outcomes: GuardrailCheckOutcome[] = [];
   const gateway = GatewayGuardrailEvaluationService.create({
     repository: createApiFixture<GatewayGuardrailRepository>({
       findRunnableForCheck: async () => [
-        { id: "gr-polite", name: "Polite", evaluatorId: "ev-polite", failureMode: "FAIL_CLOSED" },
+        {
+          id: "gr-polite",
+          name: "Polite",
+          evaluatorId: "ev-polite",
+          evaluatorLabel: null,
+          variables: null,
+          usesMonitor: true,
+          failureMode,
+        },
       ],
     }),
     monitors: createApiFixture<MonitorApi>({
@@ -42,6 +57,7 @@ function gatewayOverEvaluation() {
         },
       ],
     }),
+    guardrailEvaluators: guardrailEvaluatorsWith(),
     evaluations: createApiFixture<EvaluationApi>({
       checkGuardrail: async (input) => {
         const outcome = await evaluation.checkGuardrail(input);
@@ -74,12 +90,49 @@ describe("Gateway guardrail over a judge on Instant Evals", () => {
             result: {
               status: "skipped",
               details: expect.stringContaining("guardrail_stream_chunk"),
+              reason: "guardrail_stream_chunk",
             },
           },
         ]);
         expect(verdict).toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
         expect(judge).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe("given an organization with LangWatch's hosted models switched off", () => {
+    describe("when the gateway checks a request with a guardrail on a hosted model", () => {
+      /** @scenario "A guardrail that judged nothing answers an error, never a verdict" */
+      it.each([
+        { failureMode: "FAIL_CLOSED", decision: "block", failedOpen: 0 },
+        { failureMode: "FAIL_OPEN", decision: "allow", failedOpen: 1 },
+      ] as const)(
+        "answers an error with no verdict, and a $failureMode guardrail gives $decision",
+        async ({ failureMode, decision, failedOpen }) => {
+          const { gateway, judge, outcomes } = gatewayOverEvaluation({
+            failureMode,
+            isHostedOff: true,
+          });
+
+          const verdict = await gateway.check({
+            projectId: PROJECT_ID,
+            guardrailIds: ["gr-polite"],
+            direction: "request",
+            content: { messages: [{ role: "user", content: "hello" }] },
+          });
+
+          expect(outcomes).toMatchObject([
+            {
+              status: "evaluated",
+              result: { status: "error", error_type: "instant_eval_hosted_disabled" },
+            },
+          ]);
+          expect(outcomes[0]).not.toHaveProperty("result.passed");
+          expect(verdict).toMatchObject({ status: "evaluated", verdict: { decision } });
+          expect(verdict).toHaveProperty("verdict.failed_open.length", failedOpen);
+          expect(judge).not.toHaveBeenCalled();
+        },
+      );
     });
   });
 });

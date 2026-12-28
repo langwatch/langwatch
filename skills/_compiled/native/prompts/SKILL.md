@@ -67,9 +67,9 @@ Edit the generated `.prompt.yaml` file to match the original prompt content.
 **Model:** keep the generated `model` on a current model. Store the alias
 `openai/latest` rather than a version number: LangWatch resolves it to the
 current flagship at run time, so the prompt does not go a generation stale
-every release. Do not default a new prompt to a legacy model like
-`gpt-4o-mini`; pick one only when the user is trading quality for cost or
-latency on purpose.
+every release. Do not default a new prompt to a legacy model: providers shut
+them down. Pick one only when the user is trading quality for cost or latency
+on purpose.
 
 **Temperature:** the gpt-5 and gpt-6 families reject a custom `temperature`, so
 do not add `modelParameters.temperature` for those models. `create` omits it on purpose.
@@ -157,6 +157,6 @@ Run `langwatch prompt list` to confirm everything synced, or open the Prompts se
 - Do NOT add a hardcoded fallback string in a try/catch; that silently defeats versioning
 - Do NOT manually edit `prompts.json`. Use the CLI
 - Do NOT skip `langwatch prompt sync` after creating prompts
-- Prefer the flagship alias `openai/latest` (or `openai/latest-mini` for the fast tier). Pin a version only when a prompt is tuned to one, and pick an older model like `gpt-4o-mini` only when intentionally optimizing for cost or latency
+- Prefer the flagship alias `openai/latest` (or `openai/latest-mini` for the fast tier). Pin a version only when a prompt is tuned to one, and pick an older model only when intentionally optimizing for cost or latency
 - Do NOT set `modelParameters.temperature` on a gpt-5 or gpt-6 family model; both families reject it
 - Do NOT ask for JSON in the prompt text when output must be structured. Use a `response_format` block

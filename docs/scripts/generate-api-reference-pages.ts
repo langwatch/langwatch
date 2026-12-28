@@ -191,6 +191,7 @@ const SKIP_PATHS: Record<string, string> = {
   "/api/v1/langy/conversations/{conversationId}/messages": UNDOCUMENTED_LANGY_CONVERSATIONS,
   "/api/v1/insights": UNDOCUMENTED_INSIGHTS,
   "/api/v1/insights/{insightId}": UNDOCUMENTED_INSIGHTS,
+  "/api/v1/insights/{insightId}/reactions": UNDOCUMENTED_INSIGHTS,
   "/api/v1/stored-objects/{storedObjectId}": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads": UNDOCUMENTED_STORED_OBJECTS,
   "/api/v1/stored-objects/uploads/{storedObjectId}/confirmation": UNDOCUMENTED_STORED_OBJECTS,
@@ -642,6 +643,13 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
     pathPrefixes: ["/api/gateway/v1/budgets"],
     overviewDescription:
       "Manage spending budgets for the AI Gateway. Set cost limits per project, team, or virtual key with configurable time windows.",
+  },
+  {
+    name: "Gateway: LangWatch Models",
+    dirName: "gateway-langwatch-models",
+    pathPrefixes: ["/api/gateway/v1/langwatch-models"],
+    overviewDescription:
+      "List the models LangWatch hosts and their prices for a person signed in with an access token, in the gateway's /v1/models shape. Calling a model goes through the gateway with an API key.",
   },
   {
     name: "Gateway: Cache Rules",
@@ -1212,12 +1220,7 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "context-precision",
     "context-recall",
   ],
-  "Quality Aspects": [
-    "lingua-language-detection",
-    "valid-format-evaluator",
-    "off-topic-evaluator",
-    "query-resolution",
-  ],
+  "Quality Aspects": ["valid-format-evaluator", "off-topic-evaluator", "query-resolution"],
   Safety: [
     "azure-content-safety",
     "azure-jailbreak-detection",

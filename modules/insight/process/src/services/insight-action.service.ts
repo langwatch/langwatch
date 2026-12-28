@@ -1,11 +1,13 @@
 import {
   type CommentOnInsightInput,
+  type InsightActedKind,
   InsightActionNotFoundError,
   type InsightActionRun,
   type InsightClicker,
   type InsightCommentSent,
   InsightConversationMissingError,
   type InsightEntry,
+  InsightTeamTurnUnavailableError,
   type RunInsightActionInput,
 } from "@langwatch/insight-contract";
 import { nowInstant } from "@langwatch/time";
@@ -29,14 +31,14 @@ type Clicked = { userId: string; clicker: InsightClicker };
 type InsightActionMembers = Readonly<{
   insights: Pick<InsightRepository, "getForReader">;
   schedules: Pick<InsightDailyScheduleRepository, "findConversation">;
-  commands: Pick<InsightCommandsService, "archiveInsight">;
+  commands: Pick<InsightCommandsService, "archiveInsight" | "actOnInsight">;
   langy: InsightLangyChannel;
 }>;
 
 /**
- * A card's click and comment: ids and an edited draft in, prompt read from the stored insight.
- * A retried click id answers its first receipt, even once a renewal dropped the action; an
- * empty prompt only marks the insight done.
+ * A card's click and comment, prompt read from the stored insight. A retried click id answers its
+ * first receipt, even once a renewal dropped the action; an empty prompt only marks it done. A team
+ * card's post waits for the team's turn as the member's act (ADR-006, decisions 13 and 14).
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 export class InsightActionService {
@@ -57,8 +59,13 @@ export class InsightActionService {
   }: RunInsightActionInput & Clicked): Promise<InsightActionRun> {
     const entry = await this.members.insights.getForReader({ projectId, insightId, userId });
     const idempotencyKey = insightActionIdempotencyKey({ insightId, actionId, clickId });
+    const acted = { entry, projectId, userId, actionId, clickId, kind: "action" } as const;
     const accepted = await this.members.langy.findPosted({ projectId, idempotencyKey });
-    if (accepted) return { outcome: "sent", ...accepted };
+    if (accepted) {
+      // A retry after a lost write still records the act; the click keys it, so only once.
+      await this.recordActed(acted);
+      return { outcome: "sent", ...accepted };
+    }
     const action = entry.actions.find(({ id }) => id === actionId);
     if (!action) throw new InsightActionNotFoundError({ insightId, actionId });
     if (action.prompt === "") {
@@ -70,6 +77,7 @@ export class InsightActionService {
       });
       return { outcome: "dismissed" };
     }
+    await this.assertTeamTurnAvailable({ entry, projectId });
     const sent = await this.post({
       entry,
       projectId,
@@ -84,6 +92,7 @@ export class InsightActionService {
       idempotencyKey,
       provenance: { origin: "insight-action", proposedBy: "langy" },
     });
+    await this.recordActed(acted);
     return { outcome: "sent", ...sent };
   }
 
@@ -96,7 +105,8 @@ export class InsightActionService {
     clicker,
   }: CommentOnInsightInput & Clicked): Promise<InsightCommentSent> {
     const entry = await this.members.insights.getForReader({ projectId, insightId, userId });
-    return this.post({
+    await this.assertTeamTurnAvailable({ entry, projectId });
+    const sent = await this.post({
       entry,
       projectId,
       userId,
@@ -104,6 +114,52 @@ export class InsightActionService {
       text: insightCommentMessage({ title: entry.title, text }),
       idempotencyKey: insightCommentIdempotencyKey({ insightId, clickId }),
       provenance: { origin: "insight-comment", proposedBy: "person" },
+    });
+    await this.recordActed({ entry, projectId, userId, actionId: null, clickId, kind: "comment" });
+    return sent;
+  }
+
+  /**
+   * Any member reads a team card, so a post on one is refused while no team turn would answer
+   * it; a personal card posts as before.
+   */
+  private async assertTeamTurnAvailable({
+    entry,
+    projectId,
+  }: {
+    entry: InsightEntry;
+    projectId: string;
+  }): Promise<void> {
+    if (entry.audience !== "team") return;
+    const available = await this.members.langy.isTeamTurnAvailable({ projectId });
+    if (!available) throw new InsightTeamTurnUnavailableError();
+  }
+
+  /** A member's press or comment on a team card, for the team's reactions; a personal one isn't. */
+  private async recordActed({
+    entry,
+    projectId,
+    userId,
+    actionId,
+    clickId,
+    kind,
+  }: {
+    entry: InsightEntry;
+    projectId: string;
+    userId: string;
+    actionId: string | null;
+    clickId: string;
+    kind: InsightActedKind;
+  }): Promise<void> {
+    if (entry.audience !== "team") return;
+    await this.members.commands.actOnInsight({
+      tenantId: projectId,
+      occurredAt: nowInstant().epochMilliseconds,
+      insightId: entry.id,
+      userId,
+      actionId,
+      clickId,
+      kind,
     });
   }
 

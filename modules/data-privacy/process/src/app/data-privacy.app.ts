@@ -10,6 +10,7 @@ import {
   type DataPrivacyMetricAttributes,
   type DataPrivacyOptionalCallerInput,
   type DataPrivacyOrganizationScopeTarget,
+  type DataPrivacyPaidPiiInput,
   type DataPrivacyPiiRedactionLevel,
   type DataPrivacyPolicy,
   type DataPrivacyScope,
@@ -18,9 +19,14 @@ import {
   type DataPrivacySnapshot,
   isGoogleDlpDisabled,
   type PiiCallInput,
+  type PiiCheckTerms,
+  type PiiCheckTermsWrite,
   type PiiModelScope,
+  type PiiModelKeptFree,
+  type PiiModelKeptFreeWrite,
   type PiiModelScopeWrite,
   type PiiDetection,
+  type PiiReadAroundEstimate,
   type PiiRedaction,
   type PiiEvaluationOnModel,
   type PiiEvaluationAccess,
@@ -31,7 +37,7 @@ import {
 } from "@langwatch/data-privacy-contract";
 import { BillingApi } from "@langwatch/enterprise-billing-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
-import { createTenantId, type EventingCommands } from "@langwatch/eventing";
+import { createTenantId, type EventingCommands, type ProcessStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
@@ -47,6 +53,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type { DataPrivacyChannels } from "../channels/data-privacy.channels.ts";
 import { googleApplicationCredentials } from "../channels/google-dlp.channel.ts";
+import { OutboxPiiRedactionSpend } from "../eventing/pii-redaction-spend.intent.ts";
 import {
   buildPiiRedactionSpendPipeline,
   type PiiRedactionSpendPipeline,
@@ -63,12 +70,22 @@ import { DataPrivacyScopeAuthorizationService } from "../services/data-privacy-s
 import { DataPrivacySnapshotService } from "../services/data-privacy-snapshot.service.ts";
 import { DataPrivacyService } from "../services/data-privacy.service.ts";
 import { GoogleDlpRedactionService } from "../services/google-dlp-redaction.service.ts";
+import { OtlpRecordContentDropService } from "../services/otlp-record-content-drop.service.ts";
 import { OtlpSpanContentDropService } from "../services/otlp-span-content-drop.service.ts";
 import { OtlpSpanPiiRedactionService } from "../services/otlp-span-pii-redaction.service.ts";
 import { PiiAnalysisMetricsOtelService } from "../services/pii-analysis-metrics-otel.service.ts";
 import { PiiAnalysisService } from "../services/pii-analysis.service.ts";
+import { PiiCheckNoticesService } from "../services/pii-check-notices.service.ts";
+import { PiiCheckPayerService } from "../services/pii-check-payer.service.ts";
+import { PiiCheckTermsService } from "../services/pii-check-terms.service.ts";
+import { PiiDailySpendService } from "../services/pii-daily-spend.service.ts";
 import { PiiGatewayCallService } from "../services/pii-gateway-call.service.ts";
+import { PiiModelFinancingService } from "../services/pii-model-financing.service.ts";
+import { PiiPatternCacheService } from "../services/pii-pattern-cache.service.ts";
 import { PiiPieceAnswersService } from "../services/pii-piece-answers.service.ts";
+import { PiiReadAroundCountService } from "../services/pii-read-around-count.service.ts";
+import { PiiReadAroundRedactionService } from "../services/pii-read-around-redaction.service.ts";
+import { PiiReadAroundService } from "../services/pii-read-around.service.ts";
 import { PiiRedactionModelAcceptanceService } from "../services/pii-redaction-model-acceptance.service.ts";
 import { PiiRedactionModelService } from "../services/pii-redaction-model.service.ts";
 import { PiiRedactionOutcomeTallyService } from "../services/pii-redaction-outcome-tally.service.ts";
@@ -78,7 +95,14 @@ import {
   PiiRedactionSpendService,
   PiiRedactionSpendNotConnectedError,
 } from "../services/pii-redaction-spend.service.ts";
+import { PiiWindowAnswersService } from "../services/pii-window-answers.service.ts";
 import { PresidioRedactionService } from "../services/presidio-redaction.service.ts";
+
+/** The spend pipeline's halves: bound when eventing registers it, before any redaction. */
+type SpendBinding = {
+  commands: EventingCommands<PiiRedactionSpendPipeline> | undefined;
+  outbox: OutboxPiiRedactionSpend | undefined;
+};
 
 /** A project's place in the organization chain, plus the name it renders under. */
 export type DataPrivacyProjectLineage = Readonly<{
@@ -178,42 +202,54 @@ export class DataPrivacyModule implements DataPrivacyApi {
   #privacy: DataPrivacyService;
   #redaction: OtlpSpanPiiRedactionService;
   #snapshots: DataPrivacySnapshotService;
+  #financing: PiiModelFinancingService;
   #ruleWrites: DataPrivacyRuleWriteService;
   #contentDrop: ContentDropPolicyService;
   #spanContentDrop: OtlpSpanContentDropService;
-  #acceptance: PiiRedactionModelAcceptanceService;
+  #recordContentDrop: OtlpRecordContentDropService;
+  #checkTerms: PiiCheckTermsService;
   #gatewayCalls: PiiGatewayCallService;
   #piiModel: PiiRedactionModelService;
   #googleCredentials: GoogleCredentialsUse;
-  readonly #spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
+  readonly #spend: PiiRedactionSpendService;
+  readonly #spendBinding: SpendBinding;
   readonly #outcomes: PiiRedactionOutcomeTallyService;
+  readonly #readAroundCounts: PiiReadAroundCountService;
 
   private constructor(services: {
     privacy: DataPrivacyService;
     redaction: OtlpSpanPiiRedactionService;
     snapshots: DataPrivacySnapshotService;
+    financing: PiiModelFinancingService;
     ruleWrites: DataPrivacyRuleWriteService;
     contentDrop: ContentDropPolicyService;
     spanContentDrop: OtlpSpanContentDropService;
-    acceptance: PiiRedactionModelAcceptanceService;
+    recordContentDrop: OtlpRecordContentDropService;
+    checkTerms: PiiCheckTermsService;
     gatewayCalls: PiiGatewayCallService;
     piiModel: PiiRedactionModelService;
     googleCredentials: GoogleCredentialsUse;
-    spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined };
+    spend: PiiRedactionSpendService;
+    spendBinding: SpendBinding;
     outcomes: PiiRedactionOutcomeTallyService;
+    readAroundCounts: PiiReadAroundCountService;
   }) {
     this.#privacy = services.privacy;
     this.#redaction = services.redaction;
     this.#snapshots = services.snapshots;
+    this.#financing = services.financing;
     this.#ruleWrites = services.ruleWrites;
     this.#contentDrop = services.contentDrop;
     this.#spanContentDrop = services.spanContentDrop;
-    this.#acceptance = services.acceptance;
+    this.#recordContentDrop = services.recordContentDrop;
+    this.#checkTerms = services.checkTerms;
     this.#gatewayCalls = services.gatewayCalls;
     this.#piiModel = services.piiModel;
     this.#googleCredentials = services.googleCredentials;
-    this.#spendCommands = services.spendCommands;
+    this.#spend = services.spend;
+    this.#spendBinding = services.spendBinding;
     this.#outcomes = services.outcomes;
+    this.#readAroundCounts = services.readAroundCounts;
   }
 
   static async create({
@@ -241,21 +277,31 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const projectScopes = DataPrivacyProjectScopeService.create({
       repository: repositories.projectScopes,
     });
-    // Bound by the eventing connect, which runs after construction and before any redaction.
-    const spendCommands: { current: EventingCommands<PiiRedactionSpendPipeline> | undefined } = {
-      current: void 0,
-    };
+    const spendBinding: SpendBinding = { commands: void 0, outbox: void 0 };
     const requestIdKey = await getRequestIdKey({ secrets, config });
     const spend = PiiRedactionSpendService.create({
       requestIdKey: requestIdKey.kind === "keyed" ? requestIdKey.key : void 0,
       recordSpendPriced: async (fact) => {
-        if (!spendCommands.current) {
+        if (!spendBinding.commands) {
           throw new PiiRedactionSpendNotConnectedError(
             "the PII redaction spend pipeline is not connected",
           );
         }
-        await spendCommands.current.recordSpendPriced.send(fact);
+        // A charge already owed, one group per organization: the backlog bound never refuses it.
+        await spendBinding.commands.recordSpendPriced.send(fact, { exemptFromBacklogBound: true });
       },
+      outbox: {
+        keep: async (input) => {
+          if (!spendBinding.outbox) {
+            throw new PiiRedactionSpendNotConnectedError(
+              "the PII redaction spend outbox is not connected",
+            );
+          }
+          await spendBinding.outbox.keep(input);
+        },
+      },
+      // Self-hosted, every call is unpriced and none is LangWatch's to pay.
+      recordFreeCall: config.isSaas ? (call) => outcomes.recordFreeCall(call) : void 0,
     });
     // Its calls, durations and outcomes carry its own method and evaluator labels, so
     // Presidio's series stay Presidio's.
@@ -269,16 +315,71 @@ export class DataPrivacyModule implements DataPrivacyApi {
     const pieceAnswerKey = await intoKeyPepper(secrets, (pepper) =>
       pepper === void 0 ? void 0 : piiPieceAnswerKey(pepper),
     );
-    const pieceAnswers = PiiPieceAnswersService.create({
+    const keptAnswers = {
       repository: repositories.pieceAnswers,
       key: pieceAnswerKey,
       model: config.piiRedactionModelEndpoint ?? "",
       metrics,
-    });
+    };
+    const pieceAnswers = PiiPieceAnswersService.create(keptAnswers);
     // One payer read a minute per organization, shared by traces and the /v1/pii door.
     const payers = PiiRedactionPayerService.create({
       featureFlags: dependencies.featureFlags,
       billing: dependencies.billing,
+    });
+    const privacy = DataPrivacyService.create({
+      repository: repositories.policies,
+      scopes: projectScopes,
+      lineage: dependencies.permissions,
+      departments: repositories.directory,
+      apiKeys: channels.apiKeys,
+    });
+    const permissions = DataPrivacyPermissionsService.create({ authz: dependencies.permissions });
+    const acceptance = PiiRedactionModelAcceptanceService.create({
+      organizations: dependencies.organizations,
+    });
+    const checkTerms = PiiCheckTermsService.create({
+      organizations: dependencies.organizations,
+      repository: repositories.financing,
+      usage: repositories.outcomes,
+      scopes: projectScopes,
+      permissions,
+      entitlements: dependencies.entitlements,
+      billing: dependencies.billing,
+      notices: PiiCheckNoticesService.create({
+        repository: repositories.financing,
+        billing: dependencies.billing,
+        recordNoticed: async (fact) => {
+          if (!spendBinding.commands) {
+            throw new PiiRedactionSpendNotConnectedError(
+              "the PII redaction spend pipeline is not connected",
+            );
+          }
+          await spendBinding.commands.recordChecksMaximumNoticed.send(fact);
+        },
+      }),
+      selfHosted: !config.isSaas,
+    });
+    // One state read a minute per organization, shared by traces and the checks' payer.
+    const financing = PiiModelFinancingService.create({
+      repository: repositories.financing,
+      usage: repositories.outcomes,
+      featureFlags: dependencies.featureFlags,
+      billing: dependencies.billing,
+      acceptance,
+      checkTerms,
+      permissions,
+      rules: privacy,
+      entitlements: dependencies.entitlements,
+      selfHosted: !config.isSaas,
+    });
+    // One read a minute per organization, shared by evaluators, guardrails and /v1/pii.
+    const checkPayers = PiiCheckPayerService.create({
+      featureFlags: dependencies.featureFlags,
+      financing,
+      acceptance,
+      billing: dependencies.billing,
+      terms: checkTerms,
     });
     const piiModel = PiiRedactionModelService.create({
       model: piiModelCalls,
@@ -289,6 +390,8 @@ export class DataPrivacyModule implements DataPrivacyApi {
       selfHosted: !config.isSaas,
       entitlements: dependencies.entitlements,
       payers,
+      financing,
+      checkPayers,
       spend,
       metrics,
     });
@@ -302,18 +405,22 @@ export class DataPrivacyModule implements DataPrivacyApi {
         metrics,
       }),
     });
-    const privacy = DataPrivacyService.create({
-      repository: repositories.policies,
-      scopes: projectScopes,
-      lineage: dependencies.permissions,
-      departments: repositories.directory,
-      apiKeys: channels.apiKeys,
+    const { compile } = PiiPatternCacheService.create();
+    const readAroundCounts = PiiReadAroundCountService.create({
+      counts: repositories.readAroundCounts,
+      compile,
     });
-    const permissions = DataPrivacyPermissionsService.create({ authz: dependencies.permissions });
-    const acceptance = PiiRedactionModelAcceptanceService.create({
-      organizations: dependencies.organizations,
+    const readAround = PiiReadAroundRedactionService.create({
+      finder: PiiReadAroundService.create({
+        reader: piiModel.stretches,
+        answers: PiiWindowAnswersService.create(keptAnswers),
+        spend: PiiDailySpendService.create({ spend: repositories.dailySpend }),
+        compile,
+      }),
+      counts: readAroundCounts,
+      model: piiModel.stretches,
+      spend,
     });
-
     return new DataPrivacyModule({
       privacy,
       redaction: OtlpSpanPiiRedactionService.create({
@@ -324,6 +431,7 @@ export class DataPrivacyModule implements DataPrivacyApi {
         nativePolicyEnforced: config.enforcement !== "off",
         dataPrivacy: privacy,
         featureFlags: dependencies.featureFlags,
+        readAround,
       }),
       snapshots: DataPrivacySnapshotService.create({
         policies: privacy,
@@ -332,7 +440,9 @@ export class DataPrivacyModule implements DataPrivacyApi {
         permissions,
         apiKeys: channels.apiKeys,
         acceptance,
+        financing,
       }),
+      financing,
       ruleWrites: DataPrivacyRuleWriteService.create({
         rules: privacy,
         scopeAuthorization: DataPrivacyScopeAuthorizationService.create({
@@ -340,36 +450,61 @@ export class DataPrivacyModule implements DataPrivacyApi {
           permissions,
         }),
         permissions,
+        scopes: projectScopes,
+        financing,
+        isReadAroundStaffOnly: config.isSaas,
       }),
       contentDrop: ContentDropPolicyService.create(),
       spanContentDrop: OtlpSpanContentDropService.create({
         dataPrivacy: privacy,
         nativePolicyEnforced: config.enforcement !== "off",
       }),
-      acceptance,
+      recordContentDrop: OtlpRecordContentDropService.create({
+        dataPrivacy: privacy,
+        nativePolicyEnforced: config.enforcement !== "off",
+      }),
+      checkTerms,
       gatewayCalls: PiiGatewayCallService.create({
         model: piiModelCalls,
         acceptance,
         featureFlags: dependencies.featureFlags,
         selfHosted: !config.isSaas,
         payers,
+        checkPayers,
+        outcomes,
         spend,
         now: () => nowInstant().epochMilliseconds,
       }),
       piiModel,
       googleCredentials,
-      spendCommands,
+      spend,
+      spendBinding,
       outcomes,
+      readAroundCounts,
     });
   }
 
   spendPipeline(): PiiRedactionSpendPipeline {
-    return buildPiiRedactionSpendPipeline();
+    return buildPiiRedactionSpendPipeline({
+      spend: this.#spend,
+      pruneRecorded: async () => {
+        await this.#spendBinding.outbox?.pruneRecorded();
+      },
+    });
   }
 
   /** Binds the spend pipeline's own senders; every priced model call goes through them. */
   connectSpendCommands(commands: EventingCommands<PiiRedactionSpendPipeline>): void {
-    this.#spendCommands.current = commands;
+    this.#spendBinding.commands = commands;
+  }
+
+  /** Binds the outbox that keeps a priced fact the queue did not take (ADR-250 decision 10). */
+  connectSpendOutbox({
+    processStore,
+  }: {
+    processStore: Pick<ProcessStore, "appendIntents" | "deleteDispatchedBefore">;
+  }): void {
+    this.#spendBinding.outbox = OutboxPiiRedactionSpend.create(processStore);
   }
 
   intoGoogleApplicationCredentials<Out>(build: (credential: string | undefined) => Out): Out {
@@ -417,7 +552,14 @@ export class DataPrivacyModule implements DataPrivacyApi {
     projectId: string;
     level: DataPrivacyPiiRedactionLevel;
   }): Promise<void> {
-    return this.#privacy.setPiiRedactionLevel(input);
+    return this.#ruleWrites.setPiiRedactionLevel(input);
+  }
+
+  assertPiiRedactionLevelSettable(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void> {
+    return this.#ruleWrites.assertPiiRedactionLevelSettable(input);
   }
 
   getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope> {
@@ -428,17 +570,50 @@ export class DataPrivacyModule implements DataPrivacyApi {
     return this.#privacy.setPiiModelScope(input);
   }
 
+  async findPiiReadAroundEstimates(input: {
+    organizationId: string;
+    projectId: string;
+    days: number;
+  }): Promise<PiiReadAroundEstimate[]> {
+    const { organizationId, projectId, days } = input;
+    await this.#privacy.assertProjectIn({ organizationId, projectId });
+    return this.#readAroundCounts.findEstimates({ projectId, days });
+  }
+
+  setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree> {
+    return this.#financing.setKeptFree(input);
+  }
+
+  setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms> {
+    return this.#checkTerms.set(input);
+  }
+
+  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void> {
+    return this.#checkTerms.accept(input);
+  }
+
+  getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms> {
+    return this.#checkTerms.describe(input);
+  }
+
+  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean> {
+    return this.#checkTerms.isLeftOn(input);
+  }
+
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot> {
     return this.#snapshots.getSnapshot({ userId: input.userId, projectId: input.projectId });
   }
 
   setScopeRule(
-    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
+    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy> {
     return this.#ruleWrites.setScopeRule(input);
   }
 
-  removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void> {
+  removeScopeRule(
+    input: DataPrivacyScopeTarget & DataPrivacyCallerInput & DataPrivacyPaidPiiInput,
+  ): Promise<void> {
     return this.#ruleWrites.removeScopeRule(input);
   }
 
@@ -454,19 +629,27 @@ export class DataPrivacyModule implements DataPrivacyApi {
   setOrganizationScopeRule(
     input: DataPrivacyOrganizationScopeTarget & {
       config: DataPrivacyConfig;
-    } & DataPrivacyOptionalCallerInput,
+    } & DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy> {
     return this.#ruleWrites.setOrganizationScopeRule(input);
   }
 
-  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void> {
+  removeOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget &
+      DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
+  ): Promise<void> {
     return this.#ruleWrites.removeOrganizationScopeRule(input);
   }
 
   acceptPiiRedactionModel(
     input: { organizationId: string } & DataPrivacyCallerInput,
   ): Promise<void> {
-    return this.#acceptance.accept({ organizationId: input.organizationId, userId: input.userId });
+    return this.#financing.acceptPrice({
+      organizationId: input.organizationId,
+      userId: input.userId,
+    });
   }
 
   detectPii(input: PiiCallInput): Promise<PiiDetection> {
@@ -486,6 +669,17 @@ export class DataPrivacyModule implements DataPrivacyApi {
 
   findPiiRedactionUsage: DataPrivacyApi["findPiiRedactionUsage"] = (input) =>
     this.#outcomes.findUsage(input);
+
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void> {
+    return this.#recordContentDrop.dropLogContent(input);
+  }
+
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void> {
+    return this.#recordContentDrop.dropMetricContent(input);
+  }
 
   redactLog(
     input: DataPrivacyLogRecord,

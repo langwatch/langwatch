@@ -68,6 +68,7 @@ An OpenAI SDK call to `/v1/chat/completions` with an Anthropic model also works:
 | --------------------------- | ------------------------------------------------------------------------------ |
 | `POST /v1/messages`         | Yes, forwarded as is                                                           |
 | `POST /v1/chat/completions` | Yes, translated to Messages                                                    |
+| `POST /v1/responses`        | Yes, translated to Messages                                                    |
 | `POST /v1/embeddings`       | No. Anthropic has no embeddings API; the gateway returns Anthropic's rejection |
 | `GET /v1/models`            | Yes, from the Anthropic catalog                                                |
 

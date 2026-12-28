@@ -17,6 +17,7 @@ export * from "./telemetry/session-attributes.ts";
 // The pure derivations a peer imports directly, with no session store read:
 // content-key lookups, transcript building and span filtering.
 export * from "./coding-agent-log-content.ts";
+export * from "./coding-agent-span-content.ts";
 export {
   AUXILIARY_SESSION_FACT,
   codexAuxiliarySessionFacts,

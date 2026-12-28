@@ -42,9 +42,14 @@ describe.skipIf(!clickHouseUrl)("the error code in ClickHouse", () => {
 
   /** @scenario "The error code of a stored message is its cause" */
   it("reads each stored message as the same code as in memory", async () => {
-    const { sql, params } = evaluatorErrorCodeSql({ column: "Error" });
+    const { sql, params } = evaluatorErrorCodeSql({
+      column: "Error",
+      reasonColumn: "Reason",
+    });
     const result = await clickHouse.query({
-      query: `SELECT ${sql} AS Code FROM (SELECT arrayJoin({messages:Array(String)}) AS Error)`,
+      query: `SELECT ${sql} AS Code FROM (
+        SELECT arrayJoin({messages:Array(String)}) AS Error, CAST(NULL, 'Nullable(String)') AS Reason
+      )`,
       query_params: { ...params, messages: MESSAGES },
       format: "JSONEachRow",
     });
@@ -53,5 +58,26 @@ describe.skipIf(!clickHouseUrl)("the error code in ClickHouse", () => {
     expect(rows.map((row) => row.Code)).toEqual(
       MESSAGES.map((message) => evaluatorErrorCodeOf(message)),
     );
+  });
+
+  /** @scenario "An error stored before its cause was reads as it did" */
+  it.each([
+    ["Incorrect API key provided", null, "evaluator_credential_invalid"],
+    ["ValueError: order 401 has no items", "evaluator_error", "other"],
+    ["KeyError: 'quota'", "evaluator_error", "other"],
+    ["The code timed out and was stopped.", "evaluator_timeout", "evaluator_timeout"],
+    ["Incorrect API key provided", "refund_promised", "evaluator_credential_invalid"],
+  ])("reads %j stored with the cause %s as %s in both", async (error, reason, code) => {
+    const { sql, params } = evaluatorErrorCodeSql({ column: "Error", reasonColumn: "Reason" });
+    const result = await clickHouse.query({
+      query: `SELECT ${sql} AS Code FROM (
+        SELECT {error:String} AS Error, {reason:Nullable(String)} AS Reason
+      )`,
+      query_params: { ...params, error, reason },
+      format: "JSONEachRow",
+    });
+
+    expect(await result.json()).toEqual([{ Code: code }]);
+    expect(evaluatorErrorCodeOf(error, { reason })).toBe(code);
   });
 });

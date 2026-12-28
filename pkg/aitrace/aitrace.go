@@ -31,7 +31,7 @@ const (
 	// and is not in Bifrost's ModelProvider enum either. It takes the same
 	// vLLM (openai-compat) route as DeepSeek, defaulting to Doubleword's
 	// public endpoint. Its model ids carry the vendor's own slash
-	// ("deepseek-ai/DeepSeek-V4.1-Flash"), so only the first segment of
+	// ("deepseek-ai/DeepSeek-V4.1-Flash-1017"), so only the first segment of
 	// "doubleword/<model>" is the provider.
 	ProviderDoubleword ProviderID = "doubleword"
 	// ProviderVoyage is direct-API only. Bifrost has no Voyage ModelProvider
@@ -166,6 +166,10 @@ type Params struct {
 	// extraction. Either may be nil (e.g. streaming responses).
 	RequestBody  []byte
 	ResponseBody []byte
+
+	// UnreportedSessions is how many voice sessions the key's blocking budget
+	// has no usage report for, on a mint that warns about them.
+	UnreportedSessions int
 
 	// UpstreamStatusCode is the provider's terminal HTTP status when the
 	// request failed upstream (0 on success). Stamped on the customer span so

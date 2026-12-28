@@ -93,6 +93,7 @@ export class LangWatchQLValidationService {
         floorSites: floorSiteRecordsOf({ select: block.select, facts: floorFacts }),
         groupByColumns: [...block.groupByColumns],
         referencedColumns: [...block.referencedColumns],
+        writtenNames: [...block.writtenNames],
         columnSetQualifiers: [...block.columnSetQualifiers],
         projectedColumns: [...block.projectedColumns],
         hasGroupBy: block.hasGroupBy,

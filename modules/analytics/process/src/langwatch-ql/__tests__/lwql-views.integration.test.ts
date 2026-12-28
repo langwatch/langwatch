@@ -516,6 +516,22 @@ describe("given the LangWatchQL views provisioned over the shipped fact tables w
     }
   });
 
+  /** @scenario "The windowed twin returns only the calling tenant's rows" */
+  it("returns its own tenant's rows and none of the other tenant's, for the windowed twin", async () => {
+    await recordSeedControl({
+      harness,
+      table: "trace_summaries",
+      database: facts,
+      tenantColumn: "TenantId",
+    });
+    const rows = await selectRows<{ TenantId: string }>(
+      tenantA,
+      `SELECT DISTINCT TenantId FROM ${database}.traces__window(` +
+        `lwql_window_from = '1970-01-01 00:00:00', lwql_window_to = '2100-01-01 00:00:00')`,
+    );
+    expectOnlyTenantA({ rows, tenantColumn: "TenantId", harness, context: "traces__window twin" });
+  });
+
   /** @scenario "Garbage key context yields zero rows, never all rows" */
   it("returns zero rows through the views for a garbage key context", async () => {
     const control = await recordSeedControl({

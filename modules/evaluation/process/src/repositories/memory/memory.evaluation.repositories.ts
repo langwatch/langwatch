@@ -2,6 +2,7 @@ import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
 import { memoryObjectStorage } from "@langwatch/process-stores";
 
+import { isOnlineRun } from "../../rules/evaluation-online-origin.rules.ts";
 import { evaluatorErrorCodeOf } from "../../rules/evaluator-error-code.rules.ts";
 import { compareProjectEvaluators } from "../../rules/evaluator-project-usage.rules.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "../evaluation-analytics-fold-cache.repository.ts";
@@ -18,14 +19,20 @@ import {
   type EvaluatorTypeVersionRead,
   type EvaluatorTypeVersionRow,
   type MonitorPerformanceBucket,
+  type OnlineRunTallyQuery,
+  type OnlineRunTallyRow,
+  type ProjectLastRunRow,
 } from "../monitor-performance.repository.ts";
 import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
-import { MemoryEvaluationBatchTallyRepository } from "./memory.evaluation-batch-tally.repository.ts";
+import { MemoryEvaluationBackfillRepository } from "./memory.evaluation-backfill.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
 import { MemoryEvaluationCostRepository } from "./memory.evaluation-cost.repository.ts";
+import { MemoryEvaluationDailyCheckRepository } from "./memory.evaluation-daily-check.repository.ts";
 import { MemoryEvaluationInputRepository } from "./memory.evaluation-input.repository.ts";
+import { MemoryEvaluationLateCallRepository } from "./memory.evaluation-late-call.repository.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "./memory.evaluation-microbatch-queue.repository.ts";
+import { MemoryEvaluationReviewBatchRepository } from "./memory.evaluation-review-batch.repository.ts";
 import { MemoryEvaluationRunRepository } from "./memory.evaluation-run.repository.ts";
 import { MemoryEvaluationStoredErrorRepository } from "./memory.evaluation-stored-error.repository.ts";
 import { MemoryEvaluationStoredSizeRepository } from "./memory.evaluation-stored-size.repository.ts";
@@ -58,6 +65,19 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
     );
   }
 
+  async findLastRunRows(
+    input: Omit<EvaluatorOutcomeRowQuery, "limitPerTenant">,
+  ): Promise<ProjectLastRunRow[]> {
+    return [...new Set(input.tenantIds)].flatMap((tenantId) => {
+      let lastRunAt = Number.NEGATIVE_INFINITY;
+      for (const run of this.runs.findTenantRuns({ tenantId })) {
+        const at = run.scheduledAt ?? run.createdAt;
+        if (at >= input.since && at < input.until && at > lastRunAt) lastRunAt = at;
+      }
+      return Number.isFinite(lastRunAt) ? [{ tenantId, lastRunAt }] : [];
+    });
+  }
+
   private findTenantOutcomeRows(
     input: Omit<EvaluatorOutcomeRowQuery, "tenantIds"> & { tenantId: string },
   ): EvaluatorOutcomeRow[] {
@@ -66,7 +86,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       const scheduledAt = run.scheduledAt ?? run.createdAt;
       if (scheduledAt < input.since || scheduledAt >= input.until) continue;
       const isError = run.status === "error";
-      const errorCode = isError ? evaluatorErrorCodeOf(run.error) : "";
+      const errorCode = isError ? evaluatorErrorCodeOf(run.error, { reason: run.reason }) : "";
       const key = `${run.evaluatorId}\u0000${errorCode}`;
       const row = rows.get(key) ?? {
         tenantId: input.tenantId,
@@ -109,7 +129,7 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       if (run.status === "skipped") row.skipped += 1;
       if (run.status === "error") {
         row.errors += 1;
-        const code = evaluatorErrorCodeOf(run.error);
+        const code = evaluatorErrorCodeOf(run.error, { reason: run.reason });
         row.errorsByCode[code] = (row.errorsByCode[code] ?? 0) + 1;
       }
       rows.set(run.evaluatorType, row);
@@ -156,6 +176,30 @@ class MemoryMonitorPerformanceRepository extends MonitorPerformanceRepository {
       ),
       unreadServers: 0,
     };
+  }
+
+  async findOnlineRunTallies(input: OnlineRunTallyQuery): Promise<OnlineRunTallyRow[]> {
+    const evaluatorIds = new Set(input.evaluatorIds);
+    const rows = new Map<string, OnlineRunTallyRow>();
+    for (const run of this.runs.findTenantRuns({ tenantId: input.tenantId })) {
+      if (!isTalliedRun({ run, evaluatorIds })) continue;
+      if ((run.scheduledAt ?? run.createdAt) < input.since) continue;
+      if (run.status === "scheduled" || run.status === "in_progress") continue;
+      const engine = run.engine ?? null;
+      const key = `${engine}\u0000${run.evaluatorType}`;
+      const row = rows.get(key) ?? {
+        engine,
+        evaluatorType: run.evaluatorType,
+        runs: 0,
+        errors: 0,
+        skipped: 0,
+      };
+      if (run.status === "skipped") row.skipped += 1;
+      else row.runs += 1;
+      if (run.status === "error") row.errors += 1;
+      rows.set(key, row);
+    }
+    return [...rows.values()];
   }
 
   async findTypeProjectRows(
@@ -242,8 +286,11 @@ export class MemoryEvaluationRepositories {
       monitorErrorRates: MemoryMonitorErrorRateRepository.create(),
       microbatchQueue: MemoryEvaluationMicrobatchQueueRepository.create(),
       conversationMarks: MemoryEvaluationConversationMarkRepository.create(),
+      lateCalls: MemoryEvaluationLateCallRepository.create(),
       batchWindows: MemoryEvaluationBatchWindowRepository.create(),
-      batchTallies: MemoryEvaluationBatchTallyRepository.create(),
+      reviewBatches: MemoryEvaluationReviewBatchRepository.create(),
+      dailyChecks: MemoryEvaluationDailyCheckRepository.create(),
+      backfills: MemoryEvaluationBackfillRepository.create(),
       estimateCache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       onlineResults: MemoryOnlineEvaluationResultsRepository.create({ runs }),
       storedErrors: MemoryEvaluationStoredErrorRepository.create(),
@@ -255,4 +302,15 @@ export class MemoryEvaluationRepositories {
       }),
     };
   }
+}
+
+/** Recorded as online, or without an origin under an evaluation that still exists. */
+function isTalliedRun({
+  run,
+  evaluatorIds,
+}: {
+  run: EvaluationRunData;
+  evaluatorIds: ReadonlySet<string>;
+}): boolean {
+  return isOnlineRun(run) && (run.origin != null || evaluatorIds.has(run.evaluatorId));
 }

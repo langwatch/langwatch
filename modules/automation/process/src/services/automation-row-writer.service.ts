@@ -2,6 +2,7 @@
 import {
   DEFAULT_TRACE_DEBOUNCE_MS,
   type AutomationApiUpsertInput,
+  type AutomationAuthor,
   type Trigger,
 } from "@langwatch/automation-contract";
 import { generate as ksuid } from "@langwatch/ksuid";
@@ -30,12 +31,13 @@ export class AutomationRowWriterService {
   /** The create, the update, and the one re-use a soft-deleted graph alert needs. */
   async write(args: {
     input: AutomationApiUpsertInput;
+    author: AutomationAuthor;
     data: AutomationRowDraft;
     isGraphAlert: boolean;
     /** A value alert sends at once, as a graph alert does. */
     pinsImmediate?: boolean;
   }): Promise<Trigger> {
-    const { input, data, isGraphAlert } = args;
+    const { input, author, data, isGraphAlert } = args;
     const pinned = isGraphAlert || args.pinsImmediate === true;
 
     if (input.triggerId) {
@@ -45,6 +47,7 @@ export class AutomationRowWriterService {
         id: input.triggerId,
         projectId: input.projectId,
         ...data,
+        savedById: author.id,
         ...(cadence !== "unchanged" ? { notificationCadence: cadence.cadence } : {}),
         ...(input.traceDebounceMs !== undefined ? { traceDebounceMs: input.traceDebounceMs } : {}),
       });
@@ -67,6 +70,7 @@ export class AutomationRowWriterService {
         id: existingForGraph.id,
         projectId: input.projectId,
         ...data,
+        savedById: author.id,
         deleted: false,
         active: true,
         lastRunAt: toDate(nowInstant()),
@@ -86,6 +90,7 @@ export class AutomationRowWriterService {
       notificationCadence: resolveCadenceForCreate(input.action, input.notificationCadence, pinned),
       traceDebounceMs: input.traceDebounceMs ?? DEFAULT_TRACE_DEBOUNCE_MS,
       ...data,
+      actorId: author.id,
     });
   }
 }

@@ -35,6 +35,7 @@ import type { PresidioChannel } from "../../channels/presidio.channel.ts";
 import type { DataPrivacyProjectScopeRepository } from "../../repositories/data-privacy-project-scope.repository.ts";
 import { MemoryDataPrivacyProjectScopeRepository } from "../../repositories/memory/memory.data-privacy-project-scope.repository.ts";
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
+import { modelTextOf, modelTextsOf } from "../../rules/pii-field-pack.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import {
   MODEL_CALL_RULES,
@@ -56,8 +57,12 @@ import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.servic
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import { PiiRedactionPolicyService } from "../pii-redaction-policy.service.ts";
-import { PiiRedactionSpendService } from "../pii-redaction-spend.service.ts";
+import {
+  type PiiRedactionSpendOutbox,
+  PiiRedactionSpendService,
+} from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const PROJECT_ID = dataPrivacyTestGraph.projectId;
 const ORGANIZATION_ID = dataPrivacyTestGraph.organizationId;
@@ -209,6 +214,7 @@ function setup({
   planFails = false,
   creditsReleased = false,
   payer = "credits",
+  spendStalls = false,
 }: {
   modelConfigured?: boolean;
   allowlisted?: boolean;
@@ -232,6 +238,8 @@ function setup({
   creditsReleased?: boolean;
   /** Who billing says pays, when asked. */
   payer?: CreditPayer;
+  /** Neither the queue nor the outbox ever answers a spend write. */
+  spendStalls?: boolean;
 } = {}) {
   const presidio = MemoryPresidioChannel.create({ endpoint: "http://langevals:5562" });
   const memoryModel = MemoryPresidioChannel.create(
@@ -316,7 +324,11 @@ function setup({
     requestIdKey: piiRedactionRequestIdKey("test-key-pepper"),
     recordSpendPriced: async (fact) => {
       priced.push(fact);
+      if (spendStalls) await new Promise<never>(() => void 0);
     },
+    outbox: createApiFixture<PiiRedactionSpendOutbox>(
+      spendStalls ? { keep: () => new Promise<never>(() => void 0) } : {},
+    ),
   });
 
   const analysis = PiiAnalysisService.create({
@@ -344,6 +356,8 @@ function setup({
       selfHosted,
       entitlements,
       payers: PiiRedactionPayerService.create({ featureFlags, billing, now: () => Date.now() }),
+      financing: financingOverMemory({ featureFlags, selfHosted, now: () => Date.now() }).financing,
+      checkPayers: everyCheckPriced,
       spend,
       metrics: {
         modelFellBack: (reason, scope) => {
@@ -549,6 +563,49 @@ describe("PiiRedactionModelService", () => {
         [prompt, "ask Rui"],
       ]);
       expect(second?.[0]).not.toContain("Ana Silva");
+    });
+  });
+
+  describe("when one call holds 64 spans and neither the queue nor the outbox answers", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    /** @scenario "A call holding many spans waits for their spend writes together" */
+    it("returns the redaction within one fact's bound, each span's fact tried three times", async () => {
+      vi.useFakeTimers();
+      const { analysis, memoryModel, priced } = setup({ spendStalls: true });
+      const texts = Array.from({ length: 64 }, (_, span) => `call Ana Silva, order ${span}`);
+      const pieces = texts.map(({ length }, text) => ({
+        text,
+        start: 0,
+        end: length,
+        whole: true,
+      }));
+      const packed = modelTextsOf({ texts, pieces }).map((modelText) =>
+        modelTextOf({ texts, modelText }),
+      );
+      memoryModel.answerWith(maskedNames(packed));
+      let settled = false;
+
+      const clearing = analysis
+        .clearPresidio({
+          ...strictBatch(),
+          texts,
+          recordKeys: texts.map((_, span) => `trace-1:span-${span}`),
+        })
+        .finally(() => {
+          settled = true;
+        });
+      // Three writes of 500 ms, 300 ms of waits between them, then the outbox's 5 s.
+      await vi.advanceTimersByTimeAsync(6_799);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(settled).toBe(true);
+      expect(await clearing).toEqual(texts.map((_, span) => `call [PERSON], order ${span}`));
+      expect(priced).toHaveLength(3 * 64);
+      expect(new Set(priced.map(({ requestId }) => requestId)).size).toBe(64);
     });
   });
 
@@ -1014,14 +1071,13 @@ describe("PiiRedactionModelService", () => {
           {
             status: "processed",
             raw_response: {
-              anonymized: "call <PERSON> at <PHONE_NUMBER>",
+              anonymized: "call <PERSON> at <PHONE_NUMBER>\n---\nnothing here",
               results: [
                 { entity_type: "PERSON", start: 5, end: 8, score: 0.9 },
-                { entity_type: "PHONE_NUMBER", start: 12, end: 24, score: 0.9 },
+                { entity_type: "PHONE_NUMBER", start: 12, end: 23, score: 0.9 },
               ],
             },
           },
-          { status: "skipped" },
         ],
       });
 

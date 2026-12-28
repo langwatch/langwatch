@@ -6,6 +6,7 @@ import { nowInstant } from "@langwatch/time";
 
 import type {
   RecordAppPageOpenedCommandData,
+  RecordSessionRenewedCommandData,
   RecordSessionStartedCommandData,
   RecordSignedUpCommandData,
   RecordSignUpBlockedCommandData,
@@ -20,12 +21,13 @@ export type AuthLifecycleSenders = Readonly<{
   recordSignedUp: Sender<RecordSignedUpCommandData>;
   recordAppPageOpened: Sender<RecordAppPageOpenedCommandData>;
   recordSignUpBlocked: Sender<RecordSignUpBlockedCommandData>;
+  recordSessionRenewed: Sender<RecordSessionRenewedCommandData>;
 }>;
 
 /**
- * Where a sign-up, a session and a domain auto-join are recorded as auth's events, which the
- * worker hands to nurturing (§9). The senders arrive once the pipeline registers, and a record
- * that fails is reported, never thrown: a sign-in never fails because it was not announced.
+ * Records sign-ups, sessions minted or renewed and domain auto-joins as auth events the worker
+ * hands to nurturing (§9). Senders arrive once the pipeline registers; a failed record is
+ * reported, never thrown, so a sign-in never fails for want of an announcement.
  */
 export class AuthLifecycleNoticeService {
   static create(dependencies: {
@@ -53,6 +55,15 @@ export class AuthLifecycleNoticeService {
 
   sessionStarted(input: Readonly<{ userId: string }>): void {
     this.#send(this.#senders?.recordSessionStarted, {
+      tenantId: input.userId,
+      occurredAt: this.#now(),
+      userId: input.userId,
+    });
+  }
+
+  /** A member used a session Better Auth renewed: their use of the app, at most daily. */
+  sessionRenewed(input: Readonly<{ userId: string }>): void {
+    this.#send(this.#senders?.recordSessionRenewed, {
       tenantId: input.userId,
       occurredAt: this.#now(),
       userId: input.userId,

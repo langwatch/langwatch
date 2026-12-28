@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-results.feature
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
+ * @see modules/evaluation/specs/online-evaluation-late-traces.feature
  * The list and Results tab over the memory twin of the `evaluation_runs` read.
  */
 import {
@@ -21,7 +22,12 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
-import type { TraceApi, TraceHeadline, TraceHeadlinesInput } from "@langwatch/trace-contract";
+import type {
+  Protections,
+  TraceApi,
+  TraceHeadline,
+  TraceHeadlinesInput,
+} from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
@@ -41,6 +47,23 @@ const VIEWER = { id: "user-viewer" };
 const NOW = Temporal.Instant.from("2026-12-13T10:00:00Z");
 const NOW_MS = NOW.epochMilliseconds;
 const WEEK_START = Date.parse("2026-12-07T00:00:00Z");
+
+const visibility = (canSee: boolean) => ({ canSee, restrictVisibleTo: canSee ? null : "Admins" });
+const SEES_CONTENT: Protections = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+const CONTENT_HIDDEN: Protections = { canSeeCapturedInput: false, canSeeCapturedOutput: false };
+const TOOLS_HIDDEN: Protections = {
+  ...SEES_CONTENT,
+  contentCategories: {
+    input: visibility(true),
+    output: visibility(true),
+    system: visibility(true),
+    tools: visibility(false),
+  },
+};
+const HIDDEN_CASES: [string, Protections][] = [
+  ["captured content", CONTENT_HIDDEN],
+  ["tool calls", TOOLS_HIDDEN],
+];
 
 let sequence = 0;
 
@@ -91,9 +114,10 @@ async function serviceOver({
   monitors,
   editorOn = true,
   canSeeCosts = true,
+  content = SEES_CONTENT,
   countLateTraces = async ({ since }) => since.map(() => 0),
-  canSeeContent = true,
   headlines = [],
+  batchWindows = [],
 }: {
   runs: EvaluationRunData[];
   monitors: MonitorWithEvaluator[];
@@ -102,16 +126,29 @@ async function serviceOver({
   /** "unreadable": the flag lookup itself fails. */
   editorOn?: boolean | "unreadable";
   canSeeCosts?: boolean;
+  /** What captured content the viewer may read. */
+  content?: Protections;
   countLateTraces?: TraceApi["countLateTraces"];
-  canSeeContent?: boolean;
+  /** The recorded batch windows, each a day long. */
+  batchWindows?: { monitorId: string; periodEndMs: number; byConversation: boolean }[];
 }) {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of runs) await repositories.runs.upsert({ tenantId: PROJECT, data });
+  for (const window of batchWindows) {
+    const periodStartMs = window.periodEndMs - DAY_MS;
+    await repositories.batchWindows.claim({
+      ...window,
+      projectId: PROJECT,
+      periodStartMs,
+      nowMs: NOW_MS,
+    });
+  }
   const repository: OnlineEvaluationResultsRepository = repositories.onlineResults;
   const findBuckets = vi.spyOn(repository, "findBuckets");
   const headlineRequests: TraceHeadlinesInput[] = [];
   const service = OnlineEvaluationResultsService.create({
     repository,
+    windows: repositories.batchWindows,
     monitors: createApiFixture<MonitorApi>({
       list: async () => monitors,
       getById: async ({ id }) => {
@@ -120,12 +157,8 @@ async function serviceOver({
         return found;
       },
     }),
+    readers: { protectionsOf: async () => ({ ...content, canSeeCosts }) },
     traces: createApiFixture<TraceApi>({
-      resolveViewerProtections: async () => ({
-        canSeeCosts,
-        canSeeCapturedInput: canSeeContent,
-        canSeeCapturedOutput: canSeeContent,
-      }),
       findTraceHeadlines: async (request) => {
         headlineRequests.push(request);
         return headlines.filter((headline) => request.traceIds.includes(headline.traceId));
@@ -191,6 +224,27 @@ describe("OnlineEvaluationResultsService", () => {
       expect(summary?.runsPerDay).toBeCloseTo(1);
     });
 
+    /** @scenario "A backfilled week is not read as one day's cost" */
+    it("spreads a backfilled week over the days it judged", async () => {
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "judge", createdAt: new Date(NOW_MS - 60 * 60 * 1000) })],
+        runs: [
+          run({
+            evaluatorId: "judge",
+            passed: true,
+            costUsd: 0.6,
+            scheduledAt: NOW_MS - 5 * DAY_MS,
+          }),
+          run({ evaluatorId: "judge", passed: true, costUsd: 0.4, scheduledAt: NOW_MS - DAY_MS }),
+        ],
+      });
+
+      const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
+
+      expect(summary?.costPerDayUsd).toBeCloseTo(0.2);
+      expect(summary?.runsPerDay).toBeCloseTo(0.4);
+    });
+
     /** @scenario "The list says when each evaluation last ran" */
     it("reads the newest run of the week, and none for an evaluation that did not run", async () => {
       const yesterday = NOW_MS - DAY_MS;
@@ -198,13 +252,20 @@ describe("OnlineEvaluationResultsService", () => {
         monitors: [monitor({ id: "judge" }), monitor({ id: "idle" })],
         runs: [
           run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday - DAY_MS }),
+          // Judged an hour ago by a backfill, on a trace of three days ago.
+          run({
+            evaluatorId: "judge",
+            passed: true,
+            scheduledAt: NOW_MS - 3 * DAY_MS,
+            updatedAt: NOW_MS - HOUR_MS,
+          }),
           run({ evaluatorId: "judge", passed: true, scheduledAt: yesterday }),
         ],
       });
 
       const { evaluations } = await service.listSummaries({ projectId: PROJECT });
 
-      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([yesterday, null]);
+      expect(evaluations.map((summary) => summary.lastRunAt)).toEqual([NOW_MS - HOUR_MS, null]);
     });
 
     /** @scenario "The list reads why an evaluation skipped everything only when it judged nothing" */
@@ -226,17 +287,46 @@ describe("OnlineEvaluationResultsService", () => {
       expect(evaluations.map((summary) => summary.topSkipReason)).toEqual([nothing, null]);
     });
 
-    /** @scenario "A caller who may not read captured content reads no skip reason" */
-    it("keeps the skipped count and leaves the reason out for a caller whose content is hidden", async () => {
+    /** @scenario "The list reads the code a skip was stored with beside its text" */
+    it("carries the stored code of the most common skip, and none for a row without one", async () => {
+      const nothing = "Instant Evals skipped this evaluation: nothing_to_judge";
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "coded" }), monitor({ id: "older" })],
+        runs: [
+          run({
+            evaluatorId: "coded",
+            status: "skipped",
+            details: nothing,
+            reason: "nothing_to_judge",
+          }),
+          run({ evaluatorId: "older", status: "skipped", details: nothing }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+
+      expect(evaluations.map((summary) => summary.topSkipCode)).toEqual(["nothing_to_judge", null]);
+    });
+
+    /** @scenario "A caller who may not read captured content or tool calls reads no skip reason" */
+    it.each(HIDDEN_CASES)("counts skips without the reason, %s hidden", async (_, content) => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "skipping" })],
-        runs: [run({ evaluatorId: "skipping", status: "skipped", details: "No card in: my text" })],
-        canSeeContent: false,
+        runs: [
+          run({
+            evaluatorId: "skipping",
+            status: "skipped",
+            details: "No card in: my text",
+            reason: "evaluator_missing_field",
+          }),
+        ],
+        content,
       });
 
       const [summary] = (await service.listSummaries({ projectId: PROJECT })).evaluations;
 
       expect(summary?.topSkipReason).toBeNull();
+      expect(summary?.topSkipCode).toBeNull();
       expect(summary?.totals.skipped).toBe(1);
     });
 
@@ -595,6 +685,68 @@ describe("OnlineEvaluationResultsService", () => {
       expect(findBuckets).not.toHaveBeenCalled();
     });
 
+    /** @scenario "The results count each window in the unit it was judged in" */
+    it("counts a window's traces, then a later window's conversations, each item once", async () => {
+      const [tracesEnd, conversationsEnd] = [NOW_MS - 2 * DAY_MS, NOW_MS - DAY_MS];
+      const judged = ({ end, ...overrides }: Partial<EvaluationRunData> & { end: number }) =>
+        run({
+          evaluatorId: "batch",
+          scheduledAt: end - 1,
+          batchPeriodEnd: end,
+          conversationId: "conv-1",
+          ...overrides,
+        });
+      const refused = { end: tracesEnd, traceId: "trace-3", conversationId: null };
+      const skipped = {
+        ...refused,
+        status: "skipped" as const,
+        details: "The daily cap is spent.",
+      };
+      const { service } = await serviceOver({
+        monitors: [monitor({ id: "batch", level: "batch" })],
+        batchWindows: [
+          { monitorId: "batch", periodEndMs: tracesEnd, byConversation: false },
+          { monitorId: "batch", periodEndMs: conversationsEnd, byConversation: true },
+        ],
+        runs: [
+          judged({ end: tracesEnd, traceId: "trace-1", passed: true, costUsd: 0.01 }),
+          judged({ end: tracesEnd, traceId: "trace-2", passed: false, costUsd: 0.02 }),
+          judged({ ...skipped, updatedAt: NOW_MS - 2 }),
+          judged({ ...skipped, updatedAt: NOW_MS - 1 }),
+          judged({
+            end: conversationsEnd,
+            traceId: "trace-2",
+            passed: true,
+            costUsd: 0.08,
+            updatedAt: NOW_MS - 1,
+          }),
+          judged({
+            end: conversationsEnd,
+            traceId: "trace-1",
+            passed: false,
+            costUsd: 0.04,
+            updatedAt: NOW_MS - 2,
+          }),
+        ],
+      });
+
+      const { evaluations } = await service.listSummaries({ projectId: PROJECT });
+      const results = await service.getResults({
+        projectId: PROJECT,
+        monitorId: "batch",
+        start: NOW_MS - 3 * DAY_MS,
+        end: NOW_MS,
+      });
+
+      for (const totals of [evaluations[0]?.totals, results.totals]) {
+        expect(totals).toMatchObject({ runs: 3, passed: 2, passCount: 3, skipped: 1 });
+        expect(totals?.costUsd).toBeCloseTo(0.15);
+      }
+      expect(results.failureReasons).toEqual([
+        { status: "skipped", message: "The daily cap is spent.", count: 1 },
+      ]);
+    });
+
     /** @scenario "The Results tab reads the most frequent error and skip reasons with their counts" */
     it("reads the memory twin's error and skip reasons, most frequent first, cut at 200", async () => {
       const refused = "The judge model refused the request.";
@@ -651,12 +803,58 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results.failureReasons)).not.toContain(fakeKey);
     });
 
+    describe("given errors and skip details that quote a tool result", () => {
+      const runs = [
+        run({ evaluatorId: "judge", status: "error", error: "Bad tool result: acct 4471" }),
+        run({ evaluatorId: "judge", status: "skipped", details: "No order in acct 4471" }),
+        run({ evaluatorId: "judge", passed: true }),
+      ];
+      const resultsFor = async (content: Protections) => {
+        const { service } = await serviceOver({
+          monitors: [monitor({ id: "judge" })],
+          runs,
+          content,
+        });
+        return service.getResults({
+          projectId: PROJECT,
+          monitorId: "judge",
+          start: NOW_MS - DAY_MS,
+          end: NOW_MS,
+        });
+      };
+
+      describe.each([
+        ["tool calls", TOOLS_HIDDEN],
+        ["captured input", { ...SEES_CONTENT, canSeeCapturedInput: false }],
+        ["captured output", { ...SEES_CONTENT, canSeeCapturedOutput: false }],
+      ])("when a viewer who cannot see %s reads the tab", (_hidden, content) => {
+        /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
+        it("leaves the failure reasons out", async () => {
+          const results = await resultsFor(content);
+
+          expect(results).not.toHaveProperty("failureReasons");
+          expect(JSON.stringify(results)).not.toContain("acct 4471");
+        });
+
+        /** @scenario "Failure reasons are withheld from a viewer who cannot read evaluator text" */
+        it("answers everything else as it does a viewer who sees all content", async () => {
+          const full = await resultsFor(SEES_CONTENT);
+          const results = await resultsFor(content);
+
+          expect({ ...results, failureReasons: full.failureReasons }).toEqual({
+            ...full,
+            contentHidden: true,
+          });
+        });
+      });
+    });
+
     /** @scenario "A caller who may not read captured content reads no failure reasons" */
     it("leaves the reasons out, and keeps the counts, for a caller whose content is hidden", async () => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
         runs: [run({ evaluatorId: "judge", status: "error", error: "Could not parse: my card" })],
-        canSeeContent: false,
+        content: CONTENT_HIDDEN,
       });
 
       const results = await service.getResults({
@@ -804,8 +1002,8 @@ describe("OnlineEvaluationResultsService", () => {
       expect(JSON.stringify(results)).not.toContain(fakeKey);
     });
 
-    /** @scenario "A caller who may not read captured content reads no details" */
-    it("reads verdicts and trace names, but no text, for a caller whose content is hidden", async () => {
+    /** @scenario "A caller who may not read captured content or tool calls reads no details" */
+    it.each(HIDDEN_CASES)("reads verdicts, not text, with %s hidden", async (_, content) => {
       const { service } = await serviceOver({
         monitors: [monitor({ id: "judge" })],
         runs: [
@@ -824,7 +1022,7 @@ describe("OnlineEvaluationResultsService", () => {
           }),
         ],
         headlines: [{ traceId: "trace_named", name: "Reschedule", durationMs: 192_000 }],
-        canSeeContent: false,
+        content,
       });
 
       const { results } = await service.listLatestResults({

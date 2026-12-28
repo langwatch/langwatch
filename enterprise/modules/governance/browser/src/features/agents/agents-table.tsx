@@ -4,6 +4,7 @@ import { type GovernanceAgentRow } from "@langwatch/enterprise-governance-contra
 
 import {
   AGENT_NEVER_RUN,
+  AgentDetailsHidden,
   AgentEnvironment,
   AgentValue,
   agentCostMissingReason,
@@ -108,17 +109,7 @@ export function AgentsTable({
               </ListTable.Cell>
 
               <ListTable.Cell>
-                {agent.models.length === 0 ? (
-                  <AgentValue label="Models" value={null} />
-                ) : (
-                  <HStack gap={1} wrap="wrap">
-                    {agent.models.map((model) => (
-                      <Badge key={model} size="xs" variant="outline" colorPalette="gray">
-                        {model}
-                      </Badge>
-                    ))}
-                  </HStack>
-                )}
+                <AgentModels agent={agent} />
               </ListTable.Cell>
 
               <ListTable.Cell nowrap>
@@ -160,5 +151,19 @@ export function AgentsTable({
         })}
       </ListTable.Body>
     </ListTable>
+  );
+}
+
+function AgentModels({ agent }: { agent: GovernanceAgentRow }) {
+  if (agent.detailsHidden) return <AgentDetailsHidden />;
+  if (agent.models.length === 0) return <AgentValue label="Models" value={null} />;
+  return (
+    <HStack gap={1} wrap="wrap">
+      {agent.models.map((model) => (
+        <Badge key={model} size="xs" variant="outline" colorPalette="gray">
+          {model}
+        </Badge>
+      ))}
+    </HStack>
   );
 }

@@ -5,6 +5,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { frozenAt } from "@langwatch/test-harness";
 import type {
   DerivedTraceEvent,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
   TraceRecord,
   TraceSummaryData,
 } from "@langwatch/trace-contract";
@@ -31,9 +33,11 @@ import type { AutomationSettlementLedgerRepository } from "../../repositories/au
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
 import { AutomationSettlementDispatchService } from "../../features/settlement/services/trigger-settlement-dispatch.service.ts";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
+import { contentRestriction } from "./content-restriction.fixture.ts";
 import { sealWith } from "./trigger-secrets.fixture.ts";
 import type { Monitor } from "@langwatch/monitor-contract";
-import { monitorGateOver } from "../testing.ts";
+import type { AutomationHolds } from "../../services/automation-owner-hold.service.ts";
+import { monitorGateOver, NOTHING_HELD } from "../testing.ts";
 
 function unavailable(): never {
   throw new Error("unused test capability");
@@ -281,12 +285,14 @@ export const SETTLEMENT_PROJECT: Project = {
   lastCodingAgentPullRequestAt: null,
 };
 
-/** The two ProjectApi reads settlement makes, counting project reads. */
+/** The ProjectApi reads settlement makes, counting project reads. */
 export function createSettlementProjects(): SettlementProjects {
   const projects: SettlementProjects = Object.assign<ProjectApi, SettlementProjectReads>(
     createApiFixture<ProjectApi>(
       {
         getOrganizationId: () => Promise.resolve("organization-1"),
+        findPersonalWorkspaceOwner: async () => null,
+        findOrganizationId: () => Promise.resolve("organization-1"),
         findById: (id) => {
           projects.reads += 1;
           return Promise.resolve(id === SETTLEMENT_PROJECT.id ? SETTLEMENT_PROJECT : null);
@@ -308,6 +314,16 @@ class SettlementTraceService extends AutomationSettlementTraceRepository {
   readonly summaries = new Map<string, TraceSummaryData>();
   readonly records = new Map<string, TraceRecord>();
   readonly recordErrors = new Map<string, unknown>();
+  /** Whether the project restricts any part of its trace content. */
+  restricted = false;
+
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]> {
+    return contentRestriction({ restricted: this.restricted })(input);
+  }
 
   classifyQuery(): never {
     return unavailable();
@@ -456,7 +472,10 @@ class SettlementObservability extends AutomationSettlementObservability {
   }
 }
 
-export function createSettlementFixture(trigger: TriggerSummary): {
+export function createSettlementFixture(
+  trigger: TriggerSummary,
+  holds: Pick<AutomationHolds, "isHeld"> = NOTHING_HELD,
+): {
   service: AutomationSettlementDispatchService;
   automation: SettlementAutomationService;
   projects: SettlementProjects;
@@ -506,6 +525,7 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     confirmation,
     persistActions,
     notifyCaps,
+    holds,
     monitorGate: monitorGateOver(monitors, () => clock.now()),
     delivery,
     emailCaps: AutomationEmailCapService.create({

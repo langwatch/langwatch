@@ -3,30 +3,41 @@ import {
   EvaluatorIdTakenError,
   evaluatorSchema,
   EvaluatorVersionNotFoundError,
+  EvaluatorWorkflowAlreadyAssignedError,
   EvaluatorWorkflowChangedError,
   type Evaluator,
   type EvaluatorConfig,
   type EvaluatorCopy,
   type EvaluatorEngine,
+  type EvaluatorModelCount,
+  type EvaluatorModelUse,
+  type EvaluatorPromptConditions,
+  type EvaluatorPromptConditionsQuery,
   type EvaluatorWriteAuthor,
 } from "@langwatch/evaluator-contract";
 import { generate } from "@langwatch/ksuid";
 import { fromDate, nowInstant, toDate, type Instant } from "@langwatch/time";
 
 import { compareEvaluatorsForList } from "../../rules/evaluator-list-order.rules.ts";
+import {
+  countEvaluatorsByModel,
+  findEvaluatorModelUses,
+} from "../../rules/evaluator-model-count.rules.ts";
+import { findEvaluatorPromptConditions } from "../../rules/evaluator-prompt-conditions.rules.ts";
 import { generateEvaluatorSlug } from "../../rules/evaluator-slug.rules.ts";
 import { evaluatorVersionChanged, readDiffers } from "../../rules/evaluator-version.rules.ts";
-import type {
-  AppendEngineMoveInput,
-  EngineMoveWrite,
-  EvaluatorIdsInput,
-  EvaluatorLabelRecord,
-  EvaluatorRepository,
-  EvaluatorVersionLookup,
-  EvaluatorVersionRecord,
-  PersistEvaluatorInput,
-  UpdatePersistedEvaluatorInput,
-  WorkflowPinPage,
+import {
+  EvaluatorReadStaleError,
+  type AppendEngineMoveInput,
+  type EngineMoveWrite,
+  type EvaluatorIdsInput,
+  type EvaluatorLabelRecord,
+  type EvaluatorRepository,
+  type EvaluatorVersionLookup,
+  type EvaluatorVersionRecord,
+  type PersistEvaluatorInput,
+  type UpdatePersistedEvaluatorInput,
+  type WorkflowPinPage,
 } from "../evaluator.repository.ts";
 
 /**
@@ -35,6 +46,11 @@ import type {
  * twin answers the id and the same shape of path.
  */
 const memoryFullPath = (projectId: string): string => `memory / memory / ${projectId}`;
+
+type WriteTarget = Pick<
+  UpdatePersistedEvaluatorInput,
+  "id" | "projectId" | "onRead" | "onWorkflowId" | "isRestore"
+>;
 
 export class MemoryEvaluatorRepository implements EvaluatorRepository {
   #rows = new Map<string, Evaluator>();
@@ -108,6 +124,62 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
       .map((row) => this.#withCopyCount(row));
   }
 
+  async countByModel({ models }: { models: readonly string[] }): Promise<EvaluatorModelCount[]> {
+    const rows = this.#live().flatMap((row) => [
+      row,
+      ...this.#labelledVersionsOf(row.id).map(({ type, config }) => ({ ...row, type, config })),
+    ]);
+    return countEvaluatorsByModel({ rows, models });
+  }
+
+  async findModelUses({ models }: { models: readonly string[] }): Promise<EvaluatorModelUse[]> {
+    const rows = [...this.#rows.values()].flatMap((row) => [
+      { ...row, label: null },
+      ...this.#labels
+        .filter((label) => label.evaluatorId === row.id && !row.archivedAt)
+        .flatMap(({ label, versionId }) =>
+          this.#versions
+            .filter((version) => version.id === versionId)
+            .map(({ type, config }) => ({ ...row, type, config, label })),
+        ),
+    ]);
+    return findEvaluatorModelUses({ rows, models });
+  }
+
+  async findPromptConditions({
+    afterEvaluatorId = "",
+    limit,
+  }: EvaluatorPromptConditionsQuery): Promise<EvaluatorPromptConditions[]> {
+    const after = [...this.#rows.values()].filter(({ id }) => id > afterEvaluatorId);
+    const sorted = after.toSorted((a, b) => (a.id < b.id ? -1 : 1));
+    const rows = sorted.flatMap((row) => {
+      const { id, projectId } = row;
+      const saved = { id, projectId, isArchived: Boolean(row.archivedAt) };
+      const versions = this.#versions.filter((version) => version.evaluatorId === id);
+      const last = Math.max(...versions.map(({ version }) => version));
+      return [
+        { ...saved, isLatest: true, type: row.type, config: row.config, engine: row.engine },
+        ...versions
+          .filter(({ version }) => version < last)
+          .map(({ type, config, engine }) => ({ ...saved, isLatest: false, type, config, engine })),
+      ];
+    });
+    return findEvaluatorPromptConditions({ rows }).slice(0, limit);
+  }
+
+  async findPinnedWorkflowVersionIds(): Promise<string[]> {
+    const pins = this.#live()
+      .flatMap((row) => [row, ...this.#labelledVersionsOf(row.id)])
+      .flatMap(({ workflowVersionId }) => workflowVersionId ?? []);
+    return [...new Set(pins)];
+  }
+
+  #labelledVersionsOf(evaluatorId: string) {
+    return this.#labels
+      .filter((label) => label.evaluatorId === evaluatorId)
+      .flatMap(({ versionId }) => this.#versions.filter((version) => version.id === versionId));
+  }
+
   async findCopies(input: { evaluatorId: string }): Promise<EvaluatorCopy[]> {
     return this.#live()
       .filter((row) => row.copiedFromEvaluatorId === input.evaluatorId)
@@ -148,46 +220,79 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     return structuredClone(row);
   }
 
+  /** The row to write over, refused when it is not the one the caller read or named. */
+  #writable(input: WriteTarget): Evaluator {
+    const row = this.#require(input);
+    const { onRead, onWorkflowId } = input;
+    if (onWorkflowId !== void 0 && (row.type !== "workflow" || row.workflowId !== onWorkflowId)) {
+      throw new EvaluatorWorkflowChangedError({ evaluatorId: row.id, workflowId: onWorkflowId });
+    }
+    if (onRead && readDiffers({ row, read: onRead })) throw new EvaluatorReadStaleError(row.id);
+    return row;
+  }
+
+  /** Refuses to move an evaluator onto a workflow another one runs. */
+  #assertWorkflowFree({ before, after }: { before: Evaluator; after: Evaluator }): void {
+    const { id, projectId, workflowId } = after;
+    if (!workflowId || workflowId === before.workflowId) return;
+    const isTaken = this.#live().some(
+      (row) => row.projectId === projectId && row.workflowId === workflowId && row.id !== id,
+    );
+    if (isTaken) throw new EvaluatorWorkflowAlreadyAssignedError(workflowId);
+  }
+
+  /** Writes what `changedFrom` makes of the row, read again after version 1 was recorded. */
+  async #writeWithVersion({
+    target,
+    changedFrom,
+    author,
+    commitMessage,
+  }: {
+    target: WriteTarget;
+    changedFrom: (row: Evaluator) => Evaluator;
+    author: EvaluatorWriteAuthor | undefined;
+    commitMessage: string | undefined;
+  }): Promise<Evaluator> {
+    const first = this.#writable(target);
+    if (evaluatorVersionChanged({ before: first, after: changedFrom(first) })) {
+      const createdById = first.createdById ?? null;
+      await this.backfillFirstVersion({ evaluator: first, createdById });
+    }
+    // Another write may have landed while version 1 was recorded.
+    const before = this.#writable(target);
+    const after = changedFrom(before);
+    const isChanged = evaluatorVersionChanged({ before, after });
+    if (target.isRestore && !isChanged) return { ...structuredClone(before), version: null };
+    if (target.isRestore) this.#assertWorkflowFree({ before, after });
+    this.#rows.set(after.id, after);
+    const version = isChanged
+      ? this.#appendVersion({ evaluator: after, author, commitMessage })
+      : null;
+    return { ...structuredClone(after), version };
+  }
+
   async update(input: UpdatePersistedEvaluatorInput): Promise<Evaluator> {
-    const existing = this.#require(input);
-    if (
-      input.onWorkflowId !== void 0 &&
-      (existing.type !== "workflow" || existing.workflowId !== input.onWorkflowId)
-    ) {
-      throw new EvaluatorWorkflowChangedError({
-        evaluatorId: existing.id,
-        workflowId: input.onWorkflowId,
-      });
-    }
-    const updated = evaluatorSchema.parse({
-      ...existing,
-      ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
-      ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
-      ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
-      ...(input.workflowVersionId !== void 0 ? { workflowVersionId: input.workflowVersionId } : {}),
-      ...(input.data.config !== void 0
-        ? { config: evaluatorConfigSchema.parse(input.data.config) }
-        : {}),
-      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
-      updatedAt: toDate(nowInstant()),
-      ...(input.author ? { updatedById: input.author.authorId } : {}),
-    });
-    if (!evaluatorVersionChanged({ before: existing, after: updated })) {
-      this.#rows.set(updated.id, updated);
-      return { ...structuredClone(updated), version: null };
-    }
-    await this.backfillFirstVersion({
-      evaluator: existing,
-      createdById: existing.createdById ?? null,
-    });
-    this.#rows.set(updated.id, updated);
-    const version = this.#appendVersion({
-      evaluator: updated,
+    return this.#writeWithVersion({
+      target: input,
       author: input.author,
       commitMessage: input.commitMessage,
+      changedFrom: (row) =>
+        evaluatorSchema.parse({
+          ...row,
+          ...(input.data.name !== void 0 ? { name: input.data.name } : {}),
+          ...(input.data.type !== void 0 ? { type: input.data.type } : {}),
+          ...(input.data.workflowId !== void 0 ? { workflowId: input.data.workflowId } : {}),
+          ...(input.workflowVersionId !== void 0
+            ? { workflowVersionId: input.workflowVersionId }
+            : {}),
+          ...(input.data.config !== void 0
+            ? { config: evaluatorConfigSchema.parse(input.data.config) }
+            : {}),
+          ...(input.engine !== void 0 ? { engine: input.engine } : {}),
+          updatedAt: toDate(nowInstant()),
+          ...(input.author ? { updatedById: input.author.authorId } : {}),
+        }),
     });
-
-    return { ...structuredClone(updated), version };
   }
 
   async archive(input: { id: string; projectId: string }): Promise<Evaluator> {
@@ -207,29 +312,26 @@ export class MemoryEvaluatorRepository implements EvaluatorRepository {
     id: string;
     projectId: string;
     name: string;
+    type: string;
     config: EvaluatorConfig;
     engine?: EvaluatorEngine | null;
     commitMessage?: string;
+    onRead?: UpdatePersistedEvaluatorInput["onRead"];
   }): Promise<void> {
-    const existing = this.#require(input);
-    const updated = evaluatorSchema.parse({
-      ...existing,
-      name: input.name,
-      config: evaluatorConfigSchema.parse(input.config),
-      ...(input.engine !== void 0 ? { engine: input.engine } : {}),
-      updatedAt: toDate(nowInstant()),
+    await this.#writeWithVersion({
+      target: input,
+      author: void 0,
+      commitMessage: input.commitMessage,
+      changedFrom: (row) =>
+        evaluatorSchema.parse({
+          ...row,
+          name: input.name,
+          type: input.type,
+          config: evaluatorConfigSchema.parse(input.config),
+          ...(input.engine !== void 0 ? { engine: input.engine } : {}),
+          updatedAt: toDate(nowInstant()),
+        }),
     });
-    if (!evaluatorVersionChanged({ before: existing, after: updated })) {
-      this.#rows.set(updated.id, updated);
-      return;
-    }
-
-    await this.backfillFirstVersion({
-      evaluator: existing,
-      createdById: existing.createdById ?? null,
-    });
-    this.#rows.set(updated.id, updated);
-    this.#appendVersion({ evaluator: updated, author: void 0, commitMessage: input.commitMessage });
   }
 
   async findVersions(input: {

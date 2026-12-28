@@ -136,7 +136,7 @@ export class TopicWindowClusteringService {
 
   async cluster(input: WindowInput): Promise<TopicWindowClusteringResult> {
     const scope = { projectId: input.projectId, monitorId: input.monitorId };
-    const stored = await this.topics.findForEvaluation(scope);
+    const stored = input.isTest ? [] : await this.topics.findForEvaluation(scope);
     if (stored.length === 0 && input.texts.length < TOPIC_FIRST_WINDOW_MIN_TEXTS) {
       return tooFew(input.texts.length);
     }
@@ -246,7 +246,9 @@ export class TopicWindowClusteringService {
     // Topics found but none named would read as a window with no topics, so it fails instead.
     if (named.topics.length === 0 && named.namingError !== undefined) throw named.namingError;
     const scope = { projectId: input.projectId, monitorId: input.monitorId };
-    await this.topics.replaceForEvaluation({ ...scope, topics: rowsOf(named, model) });
+    if (!input.isTest) {
+      await this.topics.replaceForEvaluation({ ...scope, topics: rowsOf(named, model) });
+    }
     return {
       kind: "clustered",
       mode: "first",

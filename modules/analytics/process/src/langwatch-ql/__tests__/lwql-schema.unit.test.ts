@@ -27,6 +27,7 @@ const FULLY_PERMITTED: LangWatchQLProtections = {
   canSeeCapturedInput: true,
   canSeeCapturedOutput: true,
   canSeeCosts: true,
+  contentCategories: { tools: { canSee: true } },
 };
 
 const WITHOUT_CONTENT: LangWatchQLProtections = {
@@ -156,8 +157,8 @@ describe("given the LangWatchQL schema catalog when a column is withheld from th
     expect(byName.get("traces.CapturedInput")!.gates).toEqual(["input"]);
     expect(byName.get("traces.CapturedOutput")!.gates).toEqual(["output"]);
     expect(byName.get("traces.TotalCost")!.gates).toEqual(["costs", "cost:view"]);
-    // A column that needs two permissions says both.
-    expect(byName.get("simulations.MessageContents")!.gates).toEqual(["input", "output"]);
+    // A column that needs several permissions says them all.
+    expect(byName.get("simulations.MessageContents")!.gates).toEqual(["input", "output", "tools"]);
   });
 
   /** @scenario "The schema endpoint names which permission unlocks each gated column" */

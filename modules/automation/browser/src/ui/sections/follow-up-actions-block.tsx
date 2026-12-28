@@ -6,9 +6,17 @@
 import type { FollowUpActionDraft } from "@langwatch/automation-contract";
 import { Link } from "@langwatch/browser-host/link";
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { Alert, Button, HStack, Input, Skeleton, Text } from "@langwatch/design-system/primitives";
+import {
+  Alert,
+  Box,
+  Button,
+  HStack,
+  Input,
+  Skeleton,
+  Text,
+} from "@langwatch/design-system/primitives";
 import type { OnlineEvaluationFollowUpActionsProps } from "@langwatch/monitor-client";
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 
 import { api } from "../../behavior/automation-api.ts";
 import {
@@ -17,8 +25,10 @@ import {
   releaseFollowUpDraft,
   useFollowUpActions,
   useFollowUpDestinations,
+  useFollowUpParticipants,
   useSaveFollowUpActions,
 } from "../../behavior/use-follow-up-actions.ts";
+import { AddParticipants } from "../../features/authoring/ui/sections/add-participants.tsx";
 import { useAutomationHost } from "../../model/automation-host.ts";
 import {
   actionWords,
@@ -29,7 +39,9 @@ import {
   type SlackDestination,
 } from "../../model/delivery-draft.ts";
 import {
+  fitFailLine,
   fitFollowUpLevel,
+  hasActionOnFail,
   buildFollowUpActions,
   deriveFollowUpIssues,
   seenFollowUpIds,
@@ -37,32 +49,38 @@ import {
   parseFollowUpBlock,
   tickedAlertDelivery,
   withLiveFollowUps,
+  withoutScoreLine,
+  withShownEdit,
+  withStartingScoreLine,
   type FollowUpBlockState,
   type FollowUpIssues,
   type FollowUpUndrawn,
   type StoredFollowUp,
 } from "../../model/follow-up-block.ts";
+import { startingScoreLineOf } from "../../model/follow-up-statement.ts";
 import {
   describeTriggerCondition,
   followUpWhenWords,
 } from "../../model/trigger-condition-words.ts";
 import { DeliveryFields } from "../blocks/delivery-fields.tsx";
 import {
+  FailLineField,
   FollowUpActionChip,
   FollowUpIssueLine,
   FollowUpSettings,
   FollowUpWhenFields,
 } from "../blocks/follow-up-controls.tsx";
 
-type Kind = "alert" | "dataset" | "label";
+type Kind = "alert" | "dataset" | "label" | "annotation";
 
 const LABELS: Readonly<Record<Kind, string>> = {
   alert: "Send alert",
   dataset: "Add to dataset",
   label: "Add a label",
+  annotation: "Add to annotation queue",
 };
 
-const KINDS: readonly Kind[] = ["alert", "dataset", "label"];
+const KINDS: readonly Kind[] = ["alert", "dataset", "label", "annotation"];
 
 function issueIdOf(kind: Kind): string {
   return `follow-up-${kind}-issue`;
@@ -116,19 +134,26 @@ function AlertSettings({
   slackConnections,
   onTest,
   isSending,
-  hasIssue,
+  issue,
+  shownIssueId,
   onDone,
   canEmail,
+  scoreLine,
 }: {
   state: FollowUpBlockState;
   onChange: (state: FollowUpBlockState) => void;
+  scoreLine: number;
   slackConnections: readonly SlackDestination[];
   onTest: () => void;
   isSending: boolean;
-  hasIssue: boolean;
+  /** What the alert misses before it can send, or undefined when it is ready. */
+  issue: string | undefined;
+  /** The id of the block's own line for that issue, while it shows. */
+  shownIssueId: string | undefined;
   onDone: () => void;
   canEmail: boolean;
 }) {
+  const reasonId = useId();
   return (
     <FollowUpSettings label="Send alert" onDone={onDone}>
       <DeliveryFields
@@ -143,18 +168,25 @@ function AlertSettings({
       />
       <FollowUpWhenFields
         when={state.alert.when}
+        scoreLine={scoreLine}
         onChange={(when) => onChange({ ...state, alert: { ...state.alert, when } })}
       />
       <Button
         variant="plain"
         size="2xs"
         color="fg.info"
-        disabled={hasIssue}
+        disabled={issue !== undefined}
+        aria-describedby={issue === undefined ? undefined : (shownIssueId ?? reasonId)}
         loading={isSending}
         onClick={onTest}
       >
         Send a test
       </Button>
+      {issue !== undefined && shownIssueId === undefined && (
+        <Text id={reasonId} textStyle="xs" color="fg.muted" data-testid="send-test-reason">
+          {issue}
+        </Text>
+      )}
     </FollowUpSettings>
   );
 }
@@ -235,9 +267,66 @@ function LabelSettings({
   );
 }
 
+function AnnotationSettings({
+  state,
+  onChange,
+  onDone,
+}: {
+  state: FollowUpBlockState;
+  onChange: (state: FollowUpBlockState) => void;
+  onDone: () => void;
+}) {
+  return (
+    <FollowUpSettings label={LABELS.annotation} onDone={onDone}>
+      <Box width="320px">
+        <AddParticipants
+          annotators={[...state.annotation.annotators]}
+          setAnnotators={(annotators) =>
+            onChange({ ...state, annotation: { ...state.annotation, annotators } })
+          }
+        />
+      </Box>
+    </FollowUpSettings>
+  );
+}
+
+/** Whether an action needs one result, so is off here; one already stored can be taken off. */
+function isOffAtBatchLevel({
+  kind,
+  state,
+  isBatch,
+}: {
+  kind: Kind;
+  state: FollowUpBlockState;
+  isBatch: boolean;
+}): boolean {
+  return isBatch && kind !== "alert" && !state[kind].on;
+}
+
+/** The state once an action is ticked or unticked; an alert starts from a channel it can use. */
+function tickedStateOf({
+  kind,
+  on,
+  state,
+  slackConnections,
+  canEmail,
+}: {
+  kind: Kind;
+  on: boolean;
+  state: FollowUpBlockState;
+  slackConnections: readonly SlackDestination[];
+  canEmail: boolean;
+}): FollowUpBlockState {
+  if (kind !== "alert") return { ...state, [kind]: { ...state[kind], on } };
+  const current = state.alert.delivery;
+  const delivery = on ? tickedAlertDelivery({ current, slackConnections, canEmail }) : current;
+  return { ...state, alert: { ...state.alert, on, delivery } };
+}
+
 function FollowUpChips({
   projectId,
   state,
+  stateAsSet,
   setState,
   slackConnections,
   datasets,
@@ -248,9 +337,12 @@ function FollowUpChips({
   canEmail,
   canEdit,
   isBatch,
+  scoreLine,
 }: {
   projectId: string;
   state: FollowUpBlockState;
+  /** Before the row fitted it to the level and the score, so a tick stores no fitted part. */
+  stateAsSet: FollowUpBlockState;
   setState: (state: FollowUpBlockState) => void;
   slackConnections: readonly SlackDestination[];
   datasets: readonly NamedRef[];
@@ -262,9 +354,11 @@ function FollowUpChips({
   /** Without triggers:update and triggers:delete the row only shows what is stored. */
   canEdit: boolean;
   isBatch: boolean;
+  /** Where an average score alert starts. */
+  scoreLine: number;
 }) {
   const [open, setOpen] = useState<Kind | undefined>(undefined);
-  const kinds = isBatch ? KINDS.filter((kind) => kind === "alert" || state[kind].on) : KINDS;
+  const isOffAtBatch = (kind: Kind) => isOffAtBatchLevel({ kind, state, isBatch });
   const test = useTestSend({ projectId });
   const alertSummary = `${deliverySummary({ draft: state.alert.delivery, slackConnections, datasets })} · ${followUpWhenWords(state.alert.when)}`;
   const datasetSummary = deliverySummary({
@@ -277,41 +371,50 @@ function FollowUpChips({
     alert: alertSummary,
     dataset: datasetSummary,
     label: state.label.label.trim() || "no label yet",
+    annotation: state.annotation.annotators.map(({ name }) => name).join(", ") || "not picked yet",
   };
   // Shown only once Save was pressed, never while the member is still filling it in.
   const shownIssue = (kind: Kind) => (showIssues ? issues[kind] : undefined);
   const tick = (kind: Kind, on: boolean) => {
-    if (kind === "alert") {
-      const current = state.alert.delivery;
-      const delivery = on ? tickedAlertDelivery({ current, slackConnections, canEmail }) : current;
-      setState({ ...state, alert: { ...state.alert, on, delivery } });
-    } else {
-      setState({ ...state, [kind]: { ...state[kind], on } });
-    }
+    setState(tickedStateOf({ kind, on, state: stateAsSet, slackConnections, canEmail }));
     setOpen(on ? kind : undefined);
   };
   return (
     <>
-      {kinds.map((kind) => (
+      {KINDS.map((kind) => (
         <FollowUpActionChip
           key={kind}
           label={LABELS[kind]}
           checked={state[kind].on}
           summary={state[kind].on && open !== kind ? summaries[kind] : undefined}
           issueId={shownIssue(kind) ? issueIdOf(kind) : undefined}
-          disabled={!canEdit}
+          disabled={!canEdit || isOffAtBatch(kind)}
           onCheckedChange={(on) => tick(kind, on)}
           onOpen={canEdit ? () => setOpen(kind) : undefined}
         />
       ))}
+      {state.failLine && hasActionOnFail(state) && (
+        <FailLineField
+          line={state.failLine.line}
+          onChange={canEdit ? (line) => setState({ ...state, failLine: { line } }) : undefined}
+        />
+      )}
+      {isBatch && KINDS.some(isOffAtBatch) && (
+        <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-batch-reason">
+          The other actions act on one result at a time, so they work at trace and conversation
+          level.
+        </Text>
+      )}
       {open === "alert" && state.alert.on && (
         <AlertSettings
           state={state}
           onChange={setState}
           slackConnections={slackConnections}
           isSending={test.isSending}
-          hasIssue={!!issues.alert}
+          issue={issues.alert}
+          shownIssueId={shownIssue("alert") ? issueIdOf("alert") : undefined}
           canEmail={canEmail}
+          scoreLine={scoreLine}
           onTest={() =>
             test.send({
               draft: state.alert.delivery,
@@ -332,6 +435,9 @@ function FollowUpChips({
       )}
       {open === "label" && state.label.on && (
         <LabelSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
+      )}
+      {open === "annotation" && state.annotation.on && (
+        <AnnotationSettings state={state} onChange={setState} onDone={() => setOpen(undefined)} />
       )}
       {KINDS.map((kind) => {
         const message = shownIssue(kind);
@@ -449,13 +555,31 @@ function isUnchanged({
   return JSON.stringify(actions) === JSON.stringify(before);
 }
 
+/** Whether the member's row would write something other than what is stored. */
+function isChangedFrom({
+  state,
+  stored,
+  monitorId = "new",
+}: {
+  state: FollowUpBlockState | undefined;
+  stored: readonly StoredFollowUp[] | undefined;
+  monitorId: string | undefined;
+}): boolean {
+  if (!state) return false;
+  const actions = buildFollowUpActions({ state, monitorId, evaluationName: "" });
+  return !isUnchanged({ actions, stored, monitorId, name: "" });
+}
+
 export function FollowUpActionsBlock({
   projectId,
   monitorId,
   registerSave,
   showIssues,
   onBlockedChange,
+  onChangedChange,
   isBatch = false,
+  scoreRange,
+  answers,
 }: OnlineEvaluationFollowUpActionsProps) {
   const host = useAutomationHost();
   const stored = useFollowUpActions({ projectId, monitorId });
@@ -471,11 +595,33 @@ export function FollowUpActionsBlock({
   if (!stateAsSet && stored.data) {
     setState(parseFollowUpBlock({ triggers: stored.data, monitorId, email: undefined }));
   }
-  const canEmail = host.hasEmailProvider();
+  const participants = useFollowUpParticipants();
   const canEdit = host.hasPermission("triggers:update") && host.hasPermission("triggers:delete");
+  const [openedAnswers] = useState(answers);
+  const [readAnswers, setReadAnswers] = useState(answers);
+  if (answers !== readAnswers) {
+    setReadAnswers(answers);
+    if (answers === undefined && stateAsSet && canEdit) {
+      const saved = openedAnswers === undefined ? stored.data : undefined;
+      const before = saved && parseFollowUpBlock({ triggers: saved, monitorId, email: undefined });
+      setState(withoutScoreLine({ state: stateAsSet, stored: before }));
+    }
+  }
+  const canEmail = host.hasEmailProvider();
   // Without edit rights the row shows what is stored, never a level-fitted replacement.
+  const scoreLine = startingScoreLineOf(scoreRange);
   const state =
-    stateAsSet && (canEdit ? fitFollowUpLevel({ state: stateAsSet, isBatch }) : stateAsSet);
+    stateAsSet &&
+    (canEdit
+      ? withStartingScoreLine({
+          state: fitFailLine({
+            state: fitFollowUpLevel({ state: stateAsSet, isBatch }),
+            answers,
+            scoreLine,
+          }),
+          scoreLine,
+        })
+      : stateAsSet);
   const issues: FollowUpIssues =
     state && canEdit
       ? deriveFollowUpIssues({
@@ -484,6 +630,7 @@ export function FollowUpActionsBlock({
           canEmail,
           allowsInsecureLocalUrls: host.allowsInsecureLocalUrls(),
           datasets: datasetsLoaded ? datasets : undefined,
+          participants,
         })
       : {};
   const isBlocked = hasFollowUpIssues(issues);
@@ -494,6 +641,16 @@ export function FollowUpActionsBlock({
   }, [isBlocked, onBlockedChange]);
 
   const editable = canEdit ? state : undefined;
+  const isChanged = isChangedFrom({
+    // As the member set it: what the row fits to the level or the score is not their change.
+    state: canEdit ? stateAsSet : undefined,
+    stored: stored.data,
+    monitorId,
+  });
+  useEffect(() => {
+    onChangedChange?.(isChanged);
+    return () => onChangedChange?.(false);
+  }, [isChanged, onChangedChange]);
   useEffect(() => {
     registerSave(
       editable &&
@@ -527,7 +684,7 @@ export function FollowUpActionsBlock({
       </Alert.Root>
     );
   }
-  if (!state) {
+  if (!state || !stateAsSet) {
     return <Skeleton height="30px" width="420px" data-testid="follow-up-loading" />;
   }
   const slug = host.project()?.slug ?? "";
@@ -535,7 +692,8 @@ export function FollowUpActionsBlock({
     <FollowUpChips
       projectId={projectId}
       state={state}
-      setState={setState}
+      stateAsSet={stateAsSet}
+      setState={(next) => setState(withShownEdit({ asSet: stateAsSet, shown: state, next }))}
       slackConnections={slackConnections}
       datasets={datasets}
       datasetsLoaded={datasetsLoaded}
@@ -544,6 +702,7 @@ export function FollowUpActionsBlock({
       canEmail={canEmail}
       canEdit={canEdit}
       isBatch={isBatch}
+      scoreLine={scoreLine}
       automationsHref={(triggerId) =>
         `/${slug}/automations/automations?drawer.open=automationStatement&drawer.automationId=${triggerId}`
       }

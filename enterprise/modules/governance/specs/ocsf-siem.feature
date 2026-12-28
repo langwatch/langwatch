@@ -10,12 +10,13 @@ Feature: OCSF 1.9 SIEM export, push and ingest
 
   Three streams are exported, each with its own route and cursor: the governance events
   (governance-ingested traces, pulled provider events, admin workspace views and events pushed
-  in), the organisation's project traces, and its audit log. Every page answers a `next_cursor`
-  to resume from and `has_more` to say whether to read again at once.
+  in), the organisation's project traces, and its audit log. The project traces leave out personal
+  projects closed to the reader (personal-project-readers.feature, PP10). Every page answers a
+  `next_cursor` to resume from and `has_more` to say whether to read again at once.
   Docs: docs/ai-gateway/governance/ocsf-export.mdx
 
   Background:
-    Given an Enterprise organisation with an internal governance project and two projects
+    Given an Enterprise organisation with an internal governance project and two shared projects
 
   Rule: every exported event is an OCSF 1.9.0 API Activity event with the AI fields LangWatch knows
 

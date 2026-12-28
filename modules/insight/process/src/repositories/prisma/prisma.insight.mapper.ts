@@ -1,15 +1,21 @@
 import {
+  insightActedKindSchema,
   insightActionSchema,
+  insightAudienceSchema,
   type InsightBoard,
   insightDraftSchema,
   type InsightEntry,
   insightFiledViaSchema,
+  type InsightRecord,
   type InsightReplay,
   insightReplaySchema,
   insightToneSchema,
+  insightTurnSourceSchema,
 } from "@langwatch/insight-contract";
 import type { Prisma } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
+
+import type { InsightReaderState } from "../../eventing/insight-reader.projection.ts";
 
 export type InsightRow = Prisma.InsightProjectionGetPayload<object>;
 export type InsightReaderRow = Prisma.InsightReaderProjectionGetPayload<object>;
@@ -55,6 +61,14 @@ function cardFields(insight: InsightRow): Pick<InsightEntry, "actions" | "draft"
   };
 }
 
+/** NULL on a row folded before the column existed, or filed from a turn with no source. */
+function turnSourceField(insight: InsightRow): Pick<InsightEntry, "turnSource"> {
+  return {
+    turnSource:
+      insight.turnSource === null ? null : insightTurnSourceSchema.parse(insight.turnSource),
+  };
+}
+
 type BoardColumns = Pick<InsightRow, "boardId" | "boardName" | "widgetId" | "widgetName">;
 
 /** The pointer as the four columns that hold it. */
@@ -97,8 +111,8 @@ export function replayColumns(replay: InsightReplay | null): ReplayColumns {
 }
 
 /**
- * `tone` and `filedVia` are TEXT, so the read narrows them back; an unknown one refuses loudly.
- * A row with no owner column is owned by whoever filed it.
+ * `tone`, `filedVia` and `audience` are TEXT, so the read narrows them back; an unknown one
+ * refuses loudly. A team row is nobody's; a person row with no owner column is its filer's.
  */
 export function insightEntryFromRows({
   insight,
@@ -107,6 +121,7 @@ export function insightEntryFromRows({
   insight: InsightRow;
   reader: InsightReaderRow | undefined;
 }): InsightEntry {
+  const audience = insightAudienceSchema.parse(insight.audience);
   return {
     id: insight.id,
     title: insight.title,
@@ -120,9 +135,11 @@ export function insightEntryFromRows({
       insight.sourceConversationId !== null && insight.sourceMessageId !== null
         ? { conversationId: insight.sourceConversationId, messageId: insight.sourceMessageId }
         : null,
+    ...turnSourceField(insight),
     ...boardField(insight),
     filedVia: insightFiledViaSchema.parse(insight.filedVia),
-    ownerUserId: insight.ownerUserId ?? insight.filedByUserId,
+    audience,
+    ownerUserId: audience === "team" ? null : (insight.ownerUserId ?? insight.filedByUserId),
     filedByUserId: insight.filedByUserId,
     findingKey: insight.findingKey,
     ...cardFields(insight),
@@ -132,5 +149,31 @@ export function insightEntryFromRows({
     archivedAt: reader?.archivedAt ?? null,
     keptAt: reader?.keptAt ?? null,
     postponedUntil: reader?.postponedUntil ?? null,
+  };
+}
+
+/** The insight with nobody's state on it, for a read that stands for no person. */
+export function insightRecordFromRow(insight: InsightRow): InsightRecord {
+  const {
+    seenAt: _seenAt,
+    archivedAt: _archivedAt,
+    keptAt: _keptAt,
+    postponedUntil: _postponedUntil,
+    ...record
+  } = insightEntryFromRows({ insight, reader: undefined });
+  return record;
+}
+
+/** `actionKind` is TEXT, so the read narrows it back; NULL on a row of a reader who never acted. */
+export function insightReaderStateFromRow(row: InsightReaderRow): InsightReaderState {
+  return {
+    seenAt: row.seenAt,
+    archivedAt: row.archivedAt,
+    keptAt: row.keptAt,
+    postponedUntil: row.postponedUntil,
+    postponedAt: row.postponedAt,
+    actedAt: row.actedAt,
+    actionKind: row.actionKind === null ? null : insightActedKindSchema.parse(row.actionKind),
+    actionId: row.actionId,
   };
 }

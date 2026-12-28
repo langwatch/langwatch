@@ -36,8 +36,10 @@ const SCHEMA_VOCABULARY = new Set(
   `version defaultMode buckets name maxTokens arithmetic source inputViews default byCategory
   allowedKinds text tools full backends routes kinds score category sureness search llm_judge
   scenario_judge scenarioDecision kind model fallbacks reasoningEffort timeoutMs maxOutputTokens
-  instant balanced accurate primary escalateTo threshold gate pair decisions jev llm backend
-  usdPerMillionInputTokens usdPerMillionOutputTokens longContext`.split(/\s+/),
+  instant balanced accurate primary escalateTo threshold steps expectedShare gate pair decisions
+  jev systemone llm backend retries yesNoAsSearch
+  usdPerMillionInputTokens usdPerMillionOutputTokens longContext searchCeiling
+  usdPerMillionTokens usdPerMillionQuestions expectedOutputTokens`.split(/\s+/),
 );
 
 /** A word the operator chose, not one the schemas own. */

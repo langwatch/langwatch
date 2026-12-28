@@ -15,6 +15,7 @@ import {
 import {
   PII_REDACTION_MODEL_NAME,
   type PiiRedactionModelOffer,
+  stoppedUntilOf,
 } from "../../model/pii-redaction-level-offer.ts";
 
 /**
@@ -78,22 +79,24 @@ function selectedTeam({
 /** With the model offered, Essential and Strict also say what runs them. */
 function piiLevelLabel({
   pii,
-  piiRedactionModelOffered,
+  offer,
   strictAwaitsAcceptance,
 }: {
   pii: ResolvedDataPrivacy["pii"];
-  piiRedactionModelOffered: boolean;
+  offer: PiiRedactionModelOffer;
   strictAwaitsAcceptance: boolean;
 }): string {
   if (pii.level === "custom") {
     return `Custom (${pii.entities.length} ${pii.entities.length === 1 ? "type" : "types"})`;
   }
-  if (piiRedactionModelOffered && pii.level === "strict") {
+  if (offer?.kind === "model" && pii.level === "strict") {
+    const until = stoppedUntilOf(offer);
+    if (until) return `Strict · stopped until ${until}`;
     return strictAwaitsAcceptance
       ? "Strict · rule-based (Presidio)"
       : `Strict · ${PII_REDACTION_MODEL_NAME}`;
   }
-  if (piiRedactionModelOffered && pii.level === "essential") {
+  if (offer?.kind === "model" && pii.level === "essential") {
     return "Essential · standard detection";
   }
   return PII_LABELS[pii.level];
@@ -117,7 +120,7 @@ export function EffectiveSummary({
   const { effective, scopeLabel } = pickEffectiveForScope(snapshot, scopeFilter, currentTeamId);
   const piiValue = piiLevelLabel({
     pii: effective.pii,
-    piiRedactionModelOffered: piiRedactionModelOffer?.kind === "model",
+    offer: piiRedactionModelOffer,
     strictAwaitsAcceptance,
   });
   const secretsValue = `${effective.secrets.enabled ? "On" : "Off"}${

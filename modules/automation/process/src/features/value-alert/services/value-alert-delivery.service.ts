@@ -97,7 +97,7 @@ export class ValueAlertDeliveryService {
     } catch (error) {
       // Sent: the incident stays open, and a takeover after the lease finds the notifier's receipt.
       this.deps.logger.warn(
-        { ...request, error: String(error) },
+        { ...request, error },
         "value alert was sent but its claim could not be marked sent",
       );
     }
@@ -117,7 +117,7 @@ export class ValueAlertDeliveryService {
       return "not_breached";
     } catch (error) {
       this.deps.logger.warn(
-        { ...request, error: String(error) },
+        { ...request, error },
         "value alert sent nothing and its claim could not be freed",
       );
       return "not_delivered";
@@ -171,12 +171,12 @@ export class ValueAlertDeliveryService {
     } catch (releaseError) {
       // The claim stays pending, so a check or delivery after the send lease takes it over.
       this.deps.logger.warn(
-        { projectId, triggerId, error: String(releaseError) },
+        { projectId, triggerId, error: releaseError },
         "value alert claim could not be released; it is retried once its send lease ends",
       );
     }
     this.deps.logger.warn(
-      { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
+      { projectId, triggerId, error },
       "value alert notification failed; the next due check tries again",
     );
     return "not_delivered";

@@ -1,5 +1,6 @@
 import { createHash, createHmac } from "crypto";
 
+import { holdsForeignText } from "@langwatch/observability";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import { HttpOttlTransformChannel } from "../http/http.ottl-transform.channel.ts";
@@ -123,6 +124,30 @@ describe("HttpOttlTransformChannel", () => {
           payload_b64: "cGF5bG9hZA==",
           payload_proto_b64: "cGF5bG9hZA==",
           statements: ["set(foo, 1)"],
+        });
+      });
+
+      describe("when the gateway refuses the call", () => {
+        /** @scenario "An error that quotes another service's answer is logged without it" */
+        it("marks the refusal, so a log drops the statement it quotes", async () => {
+          request.mockImplementation(async () => new Response("near set(foo", { status: 500 }));
+          const transform = {
+            sourceId: "source-1",
+            kind: "log" as const,
+            encoding: "json" as const,
+            payloadB64: "cGF5bG9hZA==",
+            statements: ["set(foo, 1)"],
+          };
+
+          for (const call of [
+            channel().transform(transform),
+            channel().validate(["set(foo, 1)"]),
+          ]) {
+            const error = await call.catch((refusal: unknown) => refusal);
+            expect(error).toMatchObject({ status: 500 });
+            expect(String(error)).toContain("near set(foo");
+            expect(holdsForeignText(error)).toBe(true);
+          }
         });
       });
 

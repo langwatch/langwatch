@@ -20,8 +20,13 @@ export class EvaluationEditorFlagService {
   private constructor(private readonly deps: EvaluationEditorFlagDeps) {}
 
   /** On, off, or the lookup's own error: for reads that refuse while off, not runs. */
-  async isOnStrictly(projectId: string): Promise<boolean> {
-    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+  async isOnStrictly(
+    projectId: string,
+    organizationOf?: () => Promise<string | undefined>,
+  ): Promise<boolean> {
+    const organizationId = organizationOf
+      ? await organizationOf()
+      : await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return false;
     return this.deps.flags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
       kind: "project",
@@ -47,7 +52,7 @@ export class EvaluationEditorFlagService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project runs online evaluations on the editor's runtime; reading off",
       );
       return false;

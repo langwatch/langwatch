@@ -45,6 +45,12 @@ Feature: ClickHouse table descriptors in the table-ownership policy
     Then the policy reports that analytics reads trace_summaries, owned by trace
 
   @unit @architecture
+  Scenario: A builder full join on a foreign descriptor is a foreign read
+    Given trace writes trace_summaries
+    When analytics' repository full-joins an imported descriptor of trace_summaries
+    Then the policy reports that analytics reads trace_summaries, owned by trace
+
+  @unit @architecture
   Scenario: A read handed a descriptor's table name is a read
     Given trace writes trace_summaries
     When analytics hands a read the descriptor's $table.name as its table
@@ -96,7 +102,7 @@ Feature: ClickHouse table descriptors in the table-ownership policy
 
   @unit @architecture
   Scenario: Table-name aliases that import each other in a cycle resolve to nothing
-    Given two files each export a constant aliasing the other's $table.name
+    Given two barrels each re-export the same table-name constant from the other
     When analytics' repository reads from one of them in SQL
     Then the policy finishes and counts no read
 

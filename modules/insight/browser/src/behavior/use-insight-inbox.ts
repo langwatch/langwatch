@@ -1,7 +1,7 @@
 /**
  * The inbox read, shared by the page, the bell and the sidebar count: one query, one derivation
- * (`deriveInsightInbox`, told the actions flag), so the three never disagree. It refreshes on
- * read hints; one timer wakes it when the nearest postponement ends, so that card returns then.
+ * (`deriveInsightInbox`, told the actions flag), so the three never disagree. The page may read
+ * the Team feed instead. It refreshes on read hints; one timer wakes it when a postponement ends.
  */
 
 import {
@@ -13,6 +13,7 @@ import { nowInstant } from "@langwatch/time";
 import { useEffect, useMemo, useState } from "react";
 
 import { type InsightHostProject, useInsightHost } from "../model/insight-host.ts";
+import type { InsightFeed } from "../model/insight-team-feed.ts";
 import { insightApi } from "./insight-api.ts";
 import { useInsightsUnavailable } from "./use-insights-shown.ts";
 
@@ -44,16 +45,23 @@ export type InsightInboxReading = Readonly<{
   retry: () => void;
 }>;
 
-export function useInsightInbox(): InsightInboxReading {
+/** `feed` is the person's own unless the page asks for the project's Team feed. */
+export function useInsightInbox({
+  feed = "mine",
+}: { feed?: InsightFeed } = {}): InsightInboxReading {
   const host = useInsightHost();
   const project = host.project();
   const unavailable = useInsightsUnavailable();
   const available = unavailable === undefined;
   const actionsOn = host.isActionsEnabled() === true;
-  const query = insightApi.insights.getAll.useQuery(
-    { projectId: project?.id ?? "" },
-    { enabled: available },
-  );
+  const scope = { projectId: project?.id ?? "" };
+  const mine = insightApi.insights.getAll.useQuery(scope, {
+    enabled: available && feed === "mine",
+  });
+  const team = insightApi.insights.getTeam.useQuery(scope, {
+    enabled: available && feed === "team",
+  });
+  const query = feed === "team" ? team : mine;
   // The moment the timer woke for: a timer that fires a hair early still reads as that moment.
   const [wokeAt, setWokeAt] = useState(0);
   const derived = useMemo(() => {

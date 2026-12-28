@@ -67,6 +67,8 @@ export function judgedWordsOf(runs: number): string {
   return `${formatCount(runs)} judged`;
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
 /** The mark every decision model's id carries after its provider. */
 const DECISION_MODEL_MARK = "/decisions:";
 
@@ -88,17 +90,26 @@ export function modelNameOf(modelId: string): string {
 }
 
 /**
- * What a week without results reads: an evaluation that is on waits for traces, one that is not
- * says whether a person turned it off or it was paused.
+ * What a week without results reads: a new evaluation that is on waits for traces, an older one
+ * had none all week, and one that is not on says whether a person turned it off or it was paused.
  */
 export function idleWordsOf({
   enabled,
   autoPausedReason,
+  createdAt,
+  now,
 }: {
   enabled: boolean;
   autoPausedReason: string | null;
+  createdAt: number | null;
+  now: number;
 }): Pick<WeekResult, "text" | "headline" | "detail"> {
-  if (enabled) return resultWords({ headline: "Waiting for traces" });
+  if (enabled) {
+    const isNew = createdAt === null || now - createdAt < WEEK_MS;
+    return resultWords({
+      headline: isNew ? "Waiting for traces" : "No results in the last 7 days",
+    });
+  }
   return resultWords({
     headline: autoPausedReason ? "Paused" : "Off",
     detail: "no results in the last 7 days",
@@ -112,6 +123,7 @@ export function rowResultOf({
   matches,
   level,
   skipReason,
+  skipCode,
   isTopics,
 }: {
   metric: ResultMetric;
@@ -119,13 +131,15 @@ export function rowResultOf({
   matches?: MatchReading | undefined;
   level?: string | undefined;
   skipReason?: string | null | undefined;
+  /** The code that skip was stored with, when it has one. */
+  skipCode?: string | null | undefined;
   isTopics: boolean;
 }): WeekResult {
   if (metric === "label" && isTopics) {
     const topics = topicsResultOf(totals.labels);
     if (topics) return topics;
   }
-  const result = resultOf({ metric, totals, matches, level, skipReason });
+  const result = resultOf({ metric, totals, matches, level, skipReason, skipCode });
   if (metric === "label" && totals.labels.length > 0) {
     return { ...result, bar: labelStripOf(totals.labels) };
   }

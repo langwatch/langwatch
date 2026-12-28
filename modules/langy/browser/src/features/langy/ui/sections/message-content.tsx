@@ -72,7 +72,13 @@ import {
   type LangyTranscriptRun,
   langyTranscriptRuns,
 } from "../../../transcript/model/langy-transcript.ts";
+import {
+  type LangyTranscriptAuthors,
+  langyMessageAuthorFace,
+  type LangyMessageAuthorFace,
+} from "../../model/logic/langy-message-author.ts";
 import { LangyGitHubPrCard } from "../elements/github/langy-git-hub-pr-card.tsx";
+import { LangyMessageAuthor } from "../elements/langy-message-author.tsx";
 import { GuidedTourCard } from "./derived-cards/guided-tour-card.tsx";
 import { LangyDerivedCardView } from "./derived-cards/langy-derived-card-view.tsx";
 import { StreamingAnswerWithCards } from "./derived-cards/streaming-answer-with-cards.tsx";
@@ -162,6 +168,8 @@ type MessageContentProps = {
   hideGithubProgress?: boolean;
   /** The pull request a guided path opened (or the branch alone), drawn after the closing line. */
   guidedPullRequest?: GuidedPullRequest | null;
+  /** Who the transcript names, in a team conversation only. Absent or null: no names. */
+  authors?: LangyTranscriptAuthors | null;
 };
 
 function MessageContentImpl(props: MessageContentProps) {
@@ -169,7 +177,13 @@ function MessageContentImpl(props: MessageContentProps) {
   // A message from the developer, or a notice the platform wrote into the
   // transcript (ADR-129): plain text, so none of the assistant reading applies.
   if (message.role === "user" || message.role === "system")
-    return <PlainMessage message={message} organizationId={props.organizationId ?? null} />;
+    return (
+      <PlainMessage
+        message={message}
+        organizationId={props.organizationId ?? null}
+        author={langyMessageAuthorFace({ message, authors: props.authors ?? null })}
+      />
+    );
   return <AssistantMessage {...props} />;
 }
 
@@ -222,9 +236,12 @@ function messageText(message: UIMessage): string {
 function PlainMessage({
   message,
   organizationId,
+  author,
 }: {
   message: UIMessage;
   organizationId: string | null;
+  /** Who wrote it, named above the bubble in a team conversation. */
+  author: LangyMessageAuthorFace | null;
 }) {
   // The guided onboarding kickoff is a user message on the wire and the tour card on screen:
   // the brief it carries is for the model, never a bubble.
@@ -257,6 +274,7 @@ function PlainMessage({
       alignItems="flex-end"
       gap={1.5}
     >
+      {author ? <LangyMessageAuthor face={author} /> : null}
       {images.length > 0 ? (
         <Box display="flex" gap={2} flexWrap="wrap" justifyContent="flex-end">
           {images.map((image) => (

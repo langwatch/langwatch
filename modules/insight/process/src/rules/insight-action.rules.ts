@@ -1,5 +1,5 @@
 /**
- * An insight's actions and draft as a run files them, and the message a click sends Langy.
+ * An insight's actions and draft as a run or a team turn files them, and what a click sends Langy.
  * Pure: a repeated request of the same click writes the same key and the same bytes.
  * @see modules/insight/specs/insight-feed-card-actions.feature
  */
@@ -7,14 +7,17 @@
 import { createHash } from "node:crypto";
 
 import {
+  INSIGHT_ACTION_LABEL_MAX,
   type InsightAction,
   type InsightActionInput,
   insightActionInputSchema,
   type InsightDraft,
   insightDraftInputSchema,
+  type InsightTone,
   MAX_INSIGHT_ACTIONS,
   quotableInsightTitle,
 } from "@langwatch/insight-contract";
+import type { z } from "zod";
 
 /**
  * Minted from the words and the draft a click sends with them, not the position: a renewal that
@@ -52,6 +55,91 @@ export function mintInsightActions({
   return checked
     .filter((action, index) => checked.findIndex(({ id }) => id === action.id) === index)
     .slice(0, MAX_INSIGHT_ACTIONS);
+}
+
+/** Kept with ids minted in the order given, or refused with faults keyed as `fieldErrors`. */
+export type TeamInsightActionsCheck =
+  | Readonly<{ ok: true; actions: InsightAction[] }>
+  | Readonly<{ ok: false; faults: Record<string, string[]> }>;
+
+/**
+ * A team filing's actions, refused whole on any fault: the turn is live, so Langy can fix them and
+ * file again. Each fault names its action and the rule. "Watch proposes one only for a concrete
+ * change" is a judgement no code can check, so it stays the brief's to ask.
+ */
+export function checkTeamInsightActions({
+  actions,
+  tone,
+}: {
+  actions: readonly unknown[];
+  tone: InsightTone;
+}): TeamInsightActionsCheck {
+  const ids = actions.map((input) => mintInsightActions({ actions: [input], draft: null })[0]?.id);
+  const whole = [
+    ...(actions.length > MAX_INSIGHT_ACTIONS
+      ? [`more than ${MAX_INSIGHT_ACTIONS} actions: keep at most ${MAX_INSIGHT_ACTIONS}`]
+      : []),
+    ...(tone === "good" && actions.length > 0 ? ["an insight marked good proposes no action"] : []),
+  ];
+  const faults: [string, string[]][] = [
+    ...(whole.length > 0 ? [["actions", whole] satisfies [string, string[]]] : []),
+    ...actions.flatMap((input, index): [string, string[]][] => {
+      const problems = actionProblems({ input, index, ids });
+      if (problems.length === 0) return [];
+      const named = `actions[${index}] ${quotedLabel(input)}`;
+      return [[`actions.${index}`, problems.map((problem) => `${named}: ${problem}`)]];
+    }),
+  ];
+  if (faults.length > 0) return { ok: false, faults: Object.fromEntries(faults) };
+  return { ok: true, actions: mintInsightActions({ actions, draft: null }) };
+}
+
+/** The rules one proposed action breaks; `ids` are each proposal's id, undefined for a bad one. */
+function actionProblems({
+  input,
+  index,
+  ids,
+}: {
+  input: unknown;
+  index: number;
+  ids: readonly (string | undefined)[];
+}): string[] {
+  const parsed = insightActionInputSchema.safeParse(input);
+  if (!parsed.success) return parsed.error.issues.map((issue) => brokenRule({ input, issue }));
+  const first = ids.indexOf(ids[index]);
+  return first < index ? [`a duplicate of actions[${first}]`] : [];
+}
+
+function brokenRule({ input, issue }: { input: unknown; issue: z.core.$ZodIssue }): string {
+  const [field] = issue.path;
+  if (field === undefined) return "not an action with a label and a prompt";
+  const name = String(field);
+  switch (issue.code) {
+    case "invalid_type":
+      return fieldOf({ input, name }) === undefined ? `${name} missing` : `${name} is not text`;
+    case "too_small":
+      return `${name} empty`;
+    case "too_big":
+      return `${name} longer than ${String(issue.maximum)} characters`;
+    // The schema's one custom check on an action's words is the link check.
+    case "custom":
+      return `${name} holds a link`;
+    default:
+      return `${name}: ${issue.message}`;
+  }
+}
+
+/** The label as Langy wrote it, cut at the cap so a refusal does not echo an oversize one. */
+function quotedLabel(input: unknown): string {
+  const label = fieldOf({ input, name: "label" });
+  if (typeof label !== "string") return "(no label)";
+  if (label.length <= INSIGHT_ACTION_LABEL_MAX) return `"${label}"`;
+  return `"${label.slice(0, INSIGHT_ACTION_LABEL_MAX)}…"`;
+}
+
+function fieldOf({ input, name }: { input: unknown; name: string }): unknown {
+  if (typeof input !== "object" || input === null) return void 0;
+  return Object.entries(input).find(([key]) => key === name)?.[1];
 }
 
 /**

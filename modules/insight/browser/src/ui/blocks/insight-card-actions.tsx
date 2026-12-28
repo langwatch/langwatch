@@ -8,6 +8,8 @@ import type { InsightAction } from "@langwatch/insight-contract";
 import { useId } from "react";
 
 import type { InsightCardNotice } from "../../behavior/use-insight-card-actions.ts";
+import type { InsightCardHolds } from "../../model/insight-team-feed.ts";
+import { HeldReason } from "../elements/held-reason.tsx";
 import { type InsightAsk, InsightAskPreview } from "../elements/insight-ask-preview.tsx";
 
 const SENT_WORDS = {
@@ -21,35 +23,34 @@ const SENT_WORDS = {
   },
 } as const;
 
-/** Why a button is greyed. Disabled buttons show no tooltip, so the edit hold is a visible line. */
-const NO_LANGY_ACCESS = "You need access to Langy to do this";
+/** The edit hold is a visible line, read out with the button; every other hold is a tooltip. */
 const FINISH_EDIT_FIRST = "Save or cancel your edit first";
 
 function heldReason({
   action,
-  canAct,
+  holds,
   isEditingDraft,
 }: {
   action: InsightAction;
-  canAct: boolean;
+  holds: InsightCardHolds;
   isEditingDraft: boolean;
 }): string | undefined {
-  if (!canAct) return NO_LANGY_ACCESS;
-  if (isEditingDraft && action.prompt !== "") return FINISH_EDIT_FIRST;
-  return undefined;
+  if (action.prompt === "") return holds.dismiss;
+  if (holds.send !== undefined) return holds.send;
+  return isEditingDraft ? FINISH_EDIT_FIRST : undefined;
 }
 
 export function InsightCardActions({
   actions,
   runningActionId,
-  canAct,
+  holds,
   isEditingDraft,
   onRun,
 }: {
   actions: readonly InsightAction[];
   runningActionId: string | null;
-  /** False for a member who may read the insight but not talk to Langy. */
-  canAct: boolean;
+  /** Why a button is greyed for this reader on this card, if it is. */
+  holds: InsightCardHolds;
   /** An open draft editor holds the sending buttons, so a half-typed edit is never lost or sent. */
   isEditingDraft: boolean;
   onRun: (action: InsightAction) => void;
@@ -63,7 +64,7 @@ export function InsightCardActions({
       : [{ promptId: promptIdOf(action), label: action.label, prompt: action.prompt }],
   );
   const isHeldForEdit = actions.some(
-    (action) => heldReason({ action, canAct, isEditingDraft }) === FINISH_EDIT_FIRST,
+    (action) => heldReason({ action, holds, isEditingDraft }) === FINISH_EDIT_FIRST,
   );
 
   return (
@@ -83,7 +84,7 @@ export function InsightCardActions({
             key={action.id}
             action={action}
             primary={index === 0}
-            heldBy={heldReason({ action, canAct, isEditingDraft })}
+            heldBy={heldReason({ action, holds, isEditingDraft })}
             promptId={action.prompt === "" ? undefined : promptIdOf(action)}
             editHintId={editHintId}
             isRunning={runningActionId === action.id}
@@ -123,19 +124,20 @@ function ActionButton({
     Boolean,
   );
   return (
-    <Button
-      size="sm"
-      variant={primary ? "solid" : "outline"}
-      data-variant={primary ? "primary" : "secondary"}
-      colorPalette={primary ? "accent" : undefined}
-      disabled={heldBy !== undefined}
-      title={heldBy === NO_LANGY_ACCESS ? heldBy : undefined}
-      aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
-      loading={isRunning}
-      onClick={() => onRun(action)}
-    >
-      {action.label}
-    </Button>
+    <HeldReason reason={heldBy === FINISH_EDIT_FIRST ? undefined : heldBy}>
+      <Button
+        size="sm"
+        variant={primary ? "solid" : "outline"}
+        data-variant={primary ? "primary" : "secondary"}
+        colorPalette={primary ? "accent" : undefined}
+        disabled={heldBy === FINISH_EDIT_FIRST}
+        aria-describedby={describedBy.length > 0 ? describedBy.join(" ") : undefined}
+        loading={isRunning}
+        onClick={() => onRun(action)}
+      >
+        {action.label}
+      </Button>
+    </HeldReason>
   );
 }
 

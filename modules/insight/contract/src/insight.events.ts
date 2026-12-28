@@ -7,20 +7,25 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import {
+  INSIGHT_ACTION_ID_PATTERN,
+  INSIGHT_CLICK_ID_PATTERN,
+  insightActedKindSchema,
   insightActionSchema,
+  insightAudienceSchema,
   insightBoardSchema,
   insightDraftSchema,
   insightFiledViaSchema,
   insightReplaySchema,
   insightSourceSchema,
   insightToneSchema,
+  insightTurnSourceSchema,
   MAX_INSIGHT_ACTIONS,
 } from "./insight.ts";
 
 /**
- * An insight filed for one person, by that person saving a Langy answer or by Langy on a run.
- * Every field from `replay` on came later, with a default: an old event reads as no window, no
- * pointer, saved from a chat, its filer's, with no key, no action and no draft.
+ * An insight filed for one person, or with audience "team" for the project. Every field from
+ * `replay` on came later, with a default: an old event reads as no window, no pointer, saved from
+ * a chat, its filer's, with no key, no action, no draft, one person's and no turn source.
  */
 const insightFiledEventDataSchemaDefinition = z.object({
   insightId: z.string().min(1),
@@ -42,6 +47,10 @@ const insightFiledEventDataSchemaDefinition = z.object({
   findingKey: z.string().min(1).nullable().default(null),
   actions: z.array(insightActionSchema).max(MAX_INSIGHT_ACTIONS).default([]),
   draft: insightDraftSchema.nullable().default(null),
+  /** Taken from the filing turn, never from a tool's arguments (ADR-006, decision 12). */
+  audience: insightAudienceSchema.default("person"),
+  /** The filing turn's source, stamped by the server; null when the turn had none. */
+  turnSource: insightTurnSourceSchema.nullable().default(null),
 });
 export interface InsightFiledEventDataSchema extends Named<
   typeof insightFiledEventDataSchemaDefinition
@@ -98,3 +107,27 @@ export interface InsightPostponedEventDataSchema extends Named<
 export const insightPostponedEventDataSchema: InsightPostponedEventDataSchema =
   insightPostponedEventDataSchemaDefinition;
 export type InsightPostponedEventData = z.infer<typeof insightPostponedEventDataSchema>;
+
+/**
+ * A member pressed a card's action or sent a comment on it: one event per click, so a member may
+ * act more than once and a retried click records once. A press names its action; a comment none.
+ */
+const insightActedEventDataSchemaDefinition = z
+  .object({
+    insightId: z.string().min(1),
+    userId: z.string().min(1),
+    actionId: z.string().regex(INSIGHT_ACTION_ID_PATTERN).nullable(),
+    kind: insightActedKindSchema,
+    /** The click the press or comment was posted under, as Langy's receipt is keyed. */
+    clickId: z.string().regex(INSIGHT_CLICK_ID_PATTERN),
+  })
+  .refine(({ actionId, kind }) => (kind === "action") === (actionId !== null), {
+    path: ["actionId"],
+    error: "A press names its action, and a comment names none",
+  });
+export interface InsightActedEventDataSchema extends Named<
+  typeof insightActedEventDataSchemaDefinition
+> {}
+export const insightActedEventDataSchema: InsightActedEventDataSchema =
+  insightActedEventDataSchemaDefinition;
+export type InsightActedEventData = z.infer<typeof insightActedEventDataSchema>;

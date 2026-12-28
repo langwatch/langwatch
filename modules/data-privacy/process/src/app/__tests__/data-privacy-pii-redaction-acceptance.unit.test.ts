@@ -38,6 +38,11 @@ async function appFor({
   const reads: string[] = [];
   const recorded: { organizationId: string; userId: string }[] = [];
   const organizations = createApiFixture<OrganizationApi>({
+    getPiiPriceAcceptances: async () => ({
+      organizationAcceptedAt: null,
+      checksAcceptedAt: null,
+      checksSetByStaff: false,
+    }),
     isPiiRedactionModelAccepted: async (input) => {
       reads.push(input.organizationId);
       return accepted;
@@ -58,7 +63,7 @@ async function appFor({
     }),
     dependencies: {
       permissions,
-      featureFlags: createApiFixture<FeatureFlagApi>(),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       entitlements: createApiFixture<EntitlementApi>(),
       organizations,
     },

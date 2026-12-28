@@ -152,6 +152,7 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withDocs({ summary: "Create an authored agent; connected agents register through the SDK" })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor, key }, context) => {
+        await app.authorizeContentWrite({ projectId: scope.id, key });
         const created = await app.create({
           ...input,
           projectId: scope.id,
@@ -198,6 +199,7 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withDocs({ summary: "Update an authored agent" })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor, key }, context) => {
+        await app.authorizeContentWrite({ projectId: scope.id, key });
         await app.update({ ...input, projectId: scope.id, caller: agentCallerOf({ actor, key }) });
         const agent = await app.getById({
           id: input.id,
@@ -219,6 +221,7 @@ export function createAgentRest(relayMaxPayloadMb?: number): Readonly<{
       .withDocs({ summary: "Update an authored agent; PUT retains partial update semantics" })
       .withMiddlewareContext(projectRequestContext)
       .handle(async ({ app, input, scope, actor, key }, context) => {
+        await app.authorizeContentWrite({ projectId: scope.id, key });
         await app.update({ ...input, projectId: scope.id, caller: agentCallerOf({ actor, key }) });
         const agent = await app.getById({
           id: input.id,

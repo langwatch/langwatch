@@ -111,6 +111,7 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
   async findTraceEvaluations(input: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     return projectIdsReadBy(input.authorization)
       .flatMap((projectId) => this.#tenantRuns(projectId))
@@ -130,7 +131,8 @@ export class MemoryEvaluationRunRepository extends EvaluationRunRepository {
                 label: run.label,
                 details: run.details,
                 error: run.error,
-                inputs: run.inputs,
+                inputs: input.withoutInputs ? null : run.inputs,
+                evaluatorVersion: run.evaluatorVersion ?? null,
                 timestamps: {
                   scheduledAt: run.scheduledAt,
                   startedAt: run.startedAt,

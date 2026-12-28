@@ -7,6 +7,7 @@ import { MANAGED_PROMPT_VERSION_REPLAY_STEP_ID } from "../../rules/managed-promp
 import { SPAN_ANALYTICS_REPLAY_STEP_ID } from "../../rules/trace-widget-columns.rules.ts";
 import { ClickHouseTraceAttributeSpendRepository } from "../clickhouse/clickhouse.trace-attribute-spend.repository.ts";
 import { ClickHouseTraceAttributedRollupRepository } from "../clickhouse/clickhouse.trace-attributed-rollup.repository.ts";
+import { ClickHouseTraceCandidateRepository } from "../clickhouse/clickhouse.trace-candidate.repository.ts";
 import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse/clickhouse.trace-clustering-sample.repository.ts";
 import { ClickHouseTraceErasureStorageRepository } from "../clickhouse/clickhouse.trace-erasure-storage.repository.ts";
 import { ClickHouseTraceIndexMaterialisationRepository } from "../clickhouse/clickhouse.trace-index-materialisation.repository.ts";
@@ -108,6 +109,7 @@ export class PostgresTraceRepositories {
         resolveClient: traceClickHouse,
         clickhouse: members.clickhouse,
       }),
+      candidates: ClickHouseTraceCandidateRepository.create({ resolveClient: traceClickHouse }),
       derivationSpans: TraceDerivationSpanClickHouseRepository.create({
         resolveClient: traceClickHouse,
       }),

@@ -132,6 +132,20 @@ describe("findInstantEvalScenarioVerdictReading", () => {
     }
   });
 
+  /** @scenario "Criteria routed to an LLM primary escalate on how sure the shared call says it is" */
+  it("reads how sure it is of each criterion from an object or a JSON string of one", () => {
+    const { criteria } = finishTestInput({ criterion_0: "passed" });
+    const percentsOf = (probability: unknown) => {
+      const reading = findInstantEvalScenarioVerdictReading({ criteria, probability });
+      expect(reading?.criteria.get("criterion_0")).toBe("true");
+      return [...(reading?.statedPercents ?? [])];
+    };
+
+    expect(percentsOf({ criterion_0: 90 })).toEqual([["criterion_0", 90]]);
+    expect(percentsOf('{"criterion_0": 90}')).toEqual([["criterion_0", 90]]);
+    for (const unread of ["not json", "[90]", "90", "null"]) expect(percentsOf(unread)).toEqual([]);
+  });
+
   /** @scenario "Unsure criteria share one send of the judge's own verdict call" */
   it("reads nothing from arguments with no criteria object", () => {
     expect(findInstantEvalScenarioVerdictReading({ verdict: "success" })).toBeUndefined();

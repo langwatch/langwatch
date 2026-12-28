@@ -30,6 +30,7 @@ interface CreateLangyEffectRepositoryOptions {
     organizationId: string;
     conversation: { id: string; turnId: string };
     ceiling?: "unattended";
+    requestingApiKeyId?: string;
   }) => Promise<{ token: string; apiKeyId: string }>;
   revokeSessionKey: (args: { apiKeyId: string; projectId: string }) => Promise<void>;
   /** Whether the key is known to be revoked or expired; a key with no row yet is not. */
@@ -200,6 +201,10 @@ class LangyTurnDispatchEffect {
       // A read-only turn recovers under the unattended ceiling it ran under, never `full`.
       ...(handoff.credentials.langwatchKeyRole === LANGY_WORKER_KEY_ROLE.READ_ONLY
         ? { ceiling: "unattended" as const }
+        : {}),
+      // Absent for a turn started in the app, and in a handoff stashed before the field existed.
+      ...(handoff.credentials.startedByApiKeyId
+        ? { requestingApiKeyId: handoff.credentials.startedByApiKeyId }
         : {}),
     });
     const recovered = {

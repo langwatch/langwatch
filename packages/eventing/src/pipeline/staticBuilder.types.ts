@@ -12,8 +12,10 @@ import type {
   SealedMapProjection,
   SealedStateProjection,
 } from "../projections/sealedProjection.ts";
-import type { DeduplicationStrategy } from "../queues/queue.types.ts";
+import type { DeduplicationStrategy, LimitedSlots } from "../queues/queue.types.ts";
 import type { RetentionPolicyResolver } from "../runtime.types.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
+import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
 import type { SubscriberDispatchDefinition } from "../subscribers/subscriber.types.ts";
 import type { PipelineUpcasts } from "../upcast/eventUpcast.ts";
@@ -46,6 +48,12 @@ export interface CommandSerializationOptions<Payload> {
    * (the default) or dead-letter the job and drain on. Only where order is not load-bearing.
    */
   onExhausted?: ExhaustedOutcome;
+  /**
+   * `true` for a command that calls slow services, so the tenant's other work always finds a
+   * slot; see {@link LimitedSlots}. With `serializeByAggregate` the group is shared, so every
+   * such command of the aggregate is held to it.
+   */
+  limitedSlots?: LimitedSlots;
 }
 
 /**
@@ -115,6 +123,12 @@ export interface StaticPipelineDefinition<
    * original event.
    */
   prepareEventForProjection?: (event: EventType) => EventType;
+
+  /** Which of a command's events may be stored; absent, all of them. */
+  eventStoreGate?: EventStoreGate<EventType> | undefined;
+
+  /** Which events may still be stored and projected; absent, all of them. */
+  eventAdmission?: EventAdmission<EventType> | undefined;
 
   /**
    * Each tenant's retention, stamped on the rows this pipeline's projections write, declared from

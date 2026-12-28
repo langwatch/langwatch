@@ -13,8 +13,8 @@ const NOW = Temporal.Instant.from("2026-10-21T00:00:00Z");
 
 // Shapes lifted from the live admin models endpoint on 2026-10-08.
 const FLASH: DoublewordModel = {
-  model_name: "deepseek-ai/DeepSeek-V4.1-Flash",
-  display_name: "DeepSeek V4.1 Flash",
+  model_name: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+  display_name: "DeepSeek V4.1 Flash 1017",
   description: "Long description.",
   model_type: "CHAT",
   capabilities: ["reasoning"],
@@ -102,9 +102,9 @@ describe("mapDoublewordModel", () => {
   /** @scenario The catalog sync prices a Doubleword model from its realtime tariff */
   it("prices a chat model from its realtime tariff, not the batch one", () => {
     const entry = mapDoublewordModel({ model: FLASH, now: NOW })!;
-    expect(entry.id).toBe("doubleword/deepseek-ai/DeepSeek-V4.1-Flash");
+    expect(entry.id).toBe("doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017");
     expect(entry.provider).toBe("doubleword");
-    expect(entry.name).toBe("Doubleword: DeepSeek V4.1 Flash");
+    expect(entry.name).toBe("Doubleword: DeepSeek V4.1 Flash 1017");
     expect(entry.mode).toBe("chat");
     expect(entry.contextLength).toBe(1048576);
     expect(entry.description).toBe("DeepSeek's latest open-weight Flash model.");
@@ -191,7 +191,7 @@ describe("mapDoublewordModels", () => {
       excludeIds: new Set(["doubleword/Qwen/Qwen3-VL-235B-A22B-Instruct-FP8"]),
       now: NOW,
     });
-    expect(entries.map((e) => e.id)).toEqual(["doubleword/deepseek-ai/DeepSeek-V4.1-Flash"]);
+    expect(entries.map((e) => e.id)).toEqual(["doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
   });
 });
 
@@ -247,7 +247,7 @@ describe("resolveDoublewordEntries", () => {
         excludeIds: new Set(),
         now: NOW,
       });
-      expect(entries.map((e) => e.id)).toEqual(["doubleword/deepseek-ai/DeepSeek-V4.1-Flash"]);
+      expect(entries.map((e) => e.id)).toEqual(["doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017"]);
     });
   });
 
@@ -261,7 +261,7 @@ describe("resolveDoublewordEntries", () => {
         now: NOW,
       });
       expect(entries.map((e) => e.id)).toEqual([
-        "doubleword/deepseek-ai/DeepSeek-V4.1-Flash",
+        "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017",
         "doubleword/Qwen/Qwen3-VL-235B-A22B-Instruct-FP8",
       ]);
       expect(entries[1]!.pricing.inputCostPerToken).toBe(0.00000021);

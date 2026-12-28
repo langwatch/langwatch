@@ -7,7 +7,7 @@ import { isLangWatchQLAggregateFunction } from "../features/app-functions/rules/
 import type { LangWatchQLViewDefinition } from "../services/langwatch-ql-catalog-shapes.service.ts";
 import { clickHouseSqlParser, type SqlAstNode } from "./langwatch-ql-parser.rules.ts";
 import { qualifyTableName } from "./langwatch-ql-policy.rules.ts";
-import { collectNodes, flooredViewName, getSpan } from "./lwql-dedup-floor.rules.ts";
+import { collectNodes, getSpan } from "./lwql-dedup-floor.rules.ts";
 import { nodesOf } from "./lwql-lower-bound.rules.ts";
 
 /** The parameter a trace-ids twin takes the traces it reads in. */
@@ -31,23 +31,6 @@ export function isTraceIdsViewName(relation: string): boolean {
 /** The view a trace-ids twin is cut from, else `relation` itself. */
 export function traceIdsBaseViewName(relation: string): string {
   return isTraceIdsViewName(relation) ? relation.slice(0, -TRACE_IDS_SUFFIX.length) : relation;
-}
-
-/** The name a view statement creates: the view, its floored twin, or its trace-ids twin. */
-export function twinViewName({
-  view,
-  floor,
-  traceIds,
-}: {
-  view: string;
-  floor: string | undefined;
-  traceIds: string | undefined;
-}): string {
-  if (floor !== undefined && traceIds !== undefined) {
-    throw new Error(`LangWatchQL view ${view}: a twin is floored or cut by trace, not both`);
-  }
-  if (floor !== undefined) return flooredViewName(view);
-  return traceIds === undefined ? view : traceIdsViewName(view);
 }
 
 /**
@@ -318,10 +301,12 @@ function cutKeepsRows({
   read: TwinnableRead;
 }): boolean {
   const qualifier = qualifierOf(read);
-  const shadowed = collectNodes(
-    statements,
-    (node) => node !== read.table && node !== read.holder && node.alias === qualifier,
-  );
+  // A trace subquery's own FROM names nothing outside it, so its alias shadows nothing.
+  const subqueryReads = traceSubqueries({ select, qualifiers: [qualifier] })
+    .flatMap((query) => topSelects([query]))
+    .flatMap(tableReads);
+  const reads = new Set([read, ...subqueryReads].flatMap(({ table, holder }) => [table, holder]));
+  const shadowed = collectNodes(statements, (node) => !reads.has(node) && node.alias === qualifier);
   return (
     shadowed.length === 0 &&
     readsRowsOneToOne({ select, statements }) &&

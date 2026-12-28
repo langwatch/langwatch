@@ -38,12 +38,12 @@ const SUBSTITUTED_TABLE = new RegExp(
   "gi",
 );
 const NAMES_TABLE_BY_BINDING = new RegExp(
-  `\\b${VERB}\\s+${DATABASE_PREFIX}\\$\\{|\\btable\\s*:\\s*[A-Za-z_$]|\\$table\\.name|\\.(?:from|innerJoin|leftJoin)\\s*\\(`,
+  `\\b${VERB}\\s+${DATABASE_PREFIX}\\$\\{|\\btable\\s*:\\s*[A-Za-z_$]|\\$table\\.name|\\.(?:from|innerJoin|leftJoin|fullJoin)\\s*\\(`,
   "i",
 );
 const READING_VERBS = new Set(["from", "join"]);
 /** The builder methods that take a table descriptor as the table they read (ADR-272). */
-const DESCRIPTOR_READS = new Set(["from", "innerJoin", "leftJoin"]);
+const DESCRIPTOR_READS = new Set(["from", "innerJoin", "leftJoin", "fullJoin"]);
 const DESCRIPTOR_NAME = ".$table.name";
 /** The key a LangWatchQL view (or its catalogue table) names the ClickHouse table it reads by. */
 const LWQL_VIEW_SOURCE = "sourceTable";
@@ -789,9 +789,7 @@ function namedTable(reader: Reader, value: ts.Expression): string | undefined {
   const descriptor = descriptorNameOf(value);
   if (descriptor !== undefined) return descriptorAt({ reader, node: value, name: descriptor });
 
-  return ts.isPropertyAccessExpression(value)
-    ? reader.constant(value.getText(reader.source))
-    : void 0;
+  return void 0;
 }
 
 /** `name` in `name.$table.name`, when the expression is a descriptor's table name. */

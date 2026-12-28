@@ -64,7 +64,7 @@ def sync_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[Any | GetApiInsightsByIdResponse200]:
-    """Get one of the key owner's own insights by its ID
+    """Get one of the key owner's insights, or one of the project's team insights, by its ID
 
     Args:
         insight_id (str):
@@ -93,7 +93,7 @@ def sync(
     *,
     client: AuthenticatedClient,
 ) -> Any | GetApiInsightsByIdResponse200 | None:
-    """Get one of the key owner's own insights by its ID
+    """Get one of the key owner's insights, or one of the project's team insights, by its ID
 
     Args:
         insight_id (str):
@@ -117,7 +117,7 @@ async def asyncio_detailed(
     *,
     client: AuthenticatedClient,
 ) -> Response[Any | GetApiInsightsByIdResponse200]:
-    """Get one of the key owner's own insights by its ID
+    """Get one of the key owner's insights, or one of the project's team insights, by its ID
 
     Args:
         insight_id (str):
@@ -144,7 +144,7 @@ async def asyncio(
     *,
     client: AuthenticatedClient,
 ) -> Any | GetApiInsightsByIdResponse200 | None:
-    """Get one of the key owner's own insights by its ID
+    """Get one of the key owner's insights, or one of the project's team insights, by its ID
 
     Args:
         insight_id (str):

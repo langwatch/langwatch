@@ -81,6 +81,12 @@ Feature: Dashboards demo seed - realistic synthetic data for every dashboard wid
     And each turn carries its user, model calls with tokens and cost, and CLI tool calls
     And some turns fail, and reviewers thumb some turns
 
+  @integration @regression
+  Scenario: The queries Langy runs in its demo history run on the catalogue
+    Given the commands Langy's demo turns call
+    When each LangWatchQL query among them is run
+    Then none is refused
+
   @unit
   Scenario: Langy's own turns sit beside a normal project's traces
     When the seed has run

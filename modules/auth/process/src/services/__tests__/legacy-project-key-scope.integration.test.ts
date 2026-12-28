@@ -4,7 +4,6 @@
  * access, and outside its scopes answered and logged, or refused once its project is enforced.
  * @see modules/auth/specs/legacy-project-key-scope.feature
  */
-import { createErrorHandler } from "@langwatch/api";
 import {
   LEGACY_PROJECT_KEY_SCOPE_FLAGS,
   type ApiKeyTokenResolutionInput,
@@ -12,6 +11,7 @@ import {
 } from "@langwatch/api-key-contract";
 import { anyAuthenticated } from "@langwatch/api/access";
 import {
+  canonicalErrorResponse,
   createRestRuntime,
   defineRestRouter,
   OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH,
@@ -37,8 +37,11 @@ const PROJECT = {
   kind: "application",
 };
 
+const OTHER_PROJECT = { ...PROJECT, id: "project-2", slug: "other-project" };
+
 const tokens = new Map<string, ResolvedApiKeyCredential>([
   ["legacy-key", { type: "legacyProjectKey", project: PROJECT }],
+  ["other-legacy-key", { type: "legacyProjectKey", project: OTHER_PROJECT }],
   [
     "sk-lw-ownerless",
     {
@@ -64,11 +67,36 @@ const ANNOTATIONS_READ = "legacy_project_key_annotations_read";
 const CONNECTED_AGENTS = "legacy_project_key_connected_agents";
 const ENFORCED = "legacy_project_key_scope_enforced";
 
+const SHARED_REFUSAL =
+  "This legacy project key is limited to ingestion and the scopes enabled for its project. Create an API key with the permissions this call needs and send it instead.";
+const PERSONAL_REFUSAL =
+  "This is a personal project's own key, so it can only send traces, logs, metrics and tracked events. For anything else, create a personal key in Settings > API Keys and use that.";
+
+/** Every door a legacy key is refused at, with the permission the refusal names. */
+const REFUSING_DOORS = [
+  ["project", "traces", "traces:view"],
+  ["project", "agents", "project:view"],
+  ["project", "identified", null],
+  ["api_key", "prompts", "prompts:view"],
+  ["api_key", "identified", null],
+] as const;
+
 type Line = { level: "info" | "warn"; fields: Record<string, unknown>; message: string };
 
-/** The real door over fixtures; `enabled` names the flags whose rule lists the project. */
-function world({ enabled }: { enabled: readonly string[] }) {
+/** The real door over fixtures; `enabled` names the flags whose rule lists the project, and
+ *  `closed` says "project-1" is a personal one by authz's rule, closed to all but its owner. Its
+ *  identity row still says shared, as where only its team is personal. */
+function world({
+  enabled,
+  closed = false,
+  apiKeyHolds = true,
+}: {
+  enabled: readonly string[];
+  closed?: boolean;
+  apiKeyHolds?: boolean;
+}) {
   const lines: Line[] = [];
+  const closedAsks: (readonly string[])[] = [];
   const flagReads: FlagRead[] = [];
   const featureFlags = createApiFixture<FeatureFlagApi>({
     isEnabled: async (...read) => {
@@ -97,10 +125,14 @@ function world({ enabled }: { enabled: readonly string[] }) {
     featureFlags,
     cliProjects: { getCliAccessProject: refuseEverything },
     authz: {
-      hasApiKeyPermission: async () => true,
+      hasApiKeyPermission: async () => apiKeyHolds,
       hasProjectPermission: refuseEverything,
       getApiKeyProjectDecision: refuseEverything,
       listApiKeyBindings: refuseEverything,
+      findClosedPersonalProjects: async ({ projectIds }) => {
+        closedAsks.push(projectIds);
+        return new Set(closed ? projectIds.filter((id) => id === PROJECT.id) : []);
+      },
       getDecision: refuseEverything,
       getProjectAnyDecision: refuseEverything,
       checkScopeLineage: async () => ({ kind: "consistent" }),
@@ -140,7 +172,7 @@ function world({ enabled }: { enabled: readonly string[] }) {
     } as never,
   };
 
-  return { door: ApiDoorService.create(peers).door(), flagReads, lines };
+  return { door: ApiDoorService.create(peers).door(), flagReads, lines, closedAsks };
 }
 
 const OPERATIONS = [
@@ -303,16 +335,20 @@ const PATHS: Record<string, string> = {
 
 async function call({
   enabled,
+  closed,
   door: which = "project",
   path,
   token = "legacy-key",
+  apiKeyHolds,
 }: {
   enabled: readonly string[];
+  closed?: boolean;
+  apiKeyHolds?: boolean;
   door?: "project" | "api_key";
   path: string;
   token?: string;
 }) {
-  const { door, flagReads, lines } = world({ enabled });
+  const { door, flagReads, lines, closedAsks } = world({ enabled, closed, apiKeyHolds });
   const ran: string[] = [];
   const app = Object.fromEntries(
     OPERATIONS.map((operation) => [
@@ -330,16 +366,24 @@ async function call({
   })
     .mount(which === "project" ? projectRoutes : keyRoutes, {
       app: () => app,
-      onError: createErrorHandler(),
+      onError: canonicalErrorResponse,
     })
     .request(`/api/${namespace}/${VERSION}/${path}`, {
       method: "POST",
-      headers: { "content-type": "application/json", "x-auth-token": token },
+      headers: {
+        "content-type": "application/json",
+        "x-auth-token": token,
+      },
       body: "{}",
     });
   const body: unknown = response.status === 200 ? null : await response.json();
 
-  return { response, body, ran, flagReads, lines };
+  return { response, body, ran, flagReads, lines, closedAsks };
+}
+
+/** The refusal's meta; a body that carries none reads as empty. */
+function metaOf(body: unknown): Record<string, unknown> {
+  return z.object({ meta: z.record(z.string(), z.unknown()).default({}) }).parse(body).meta;
 }
 
 describe("a legacy project key on a project that is not enforced", () => {
@@ -627,7 +671,7 @@ describe("a legacy project key on an enforced project with scope flags", () => {
         createRestRuntime({
           authorization: { forRequest: () => door.authz },
           identity: door.identities.project,
-        }).mount(typo, { app: () => ({}) as ProbeApi, onError: createErrorHandler() }),
+        }).mount(typo, { app: () => ({}) as ProbeApi, onError: canonicalErrorResponse }),
       ).toThrow(/legacy_project_key_everything/);
     });
   });
@@ -659,6 +703,107 @@ describe("other credentials", () => {
 
       expect(response.status).toBe(200);
       expect(flagReads).toEqual([]);
+    });
+  });
+});
+
+describe("the legacy key of a personal project", () => {
+  const EVERY_FLAG = [...LEGACY_PROJECT_KEY_SCOPE_FLAGS, FULL_ACCESS];
+
+  // The key names nobody, so authz closes the project to it with overseer access on or off.
+  describe("when the project is closed to all but its owner", () => {
+    /** @scenario "PP13b With overseer access on, the legacy project key still only sends" */
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    it("still sends a trace", async () => {
+      const { response, ran } = await call({ enabled: [], closed: true, path: "ingest" });
+
+      expect(response.status).toBe(200);
+      expect(ran).toEqual(["ingest"]);
+    });
+
+    /** @scenario "PP13 A closed personal project's legacy project key only sends" */
+    it.each([
+      ["project", "traces"],
+      ["project", "agents"],
+      ["project", "identified"],
+      ["api_key", "identified"],
+      ["api_key", "prompts"],
+    ] as const)("refuses the %s door at /%s whatever flags list it", async (door, path) => {
+      const { response, body, ran } = await call({ enabled: EVERY_FLAG, closed: true, door, path });
+
+      expect(response.status).toBe(403);
+      expect(body).toMatchObject({ code: "legacy_project_key_ingestion_only" });
+      expect(ran).toEqual([]);
+    });
+
+    /** @scenario "Every door tells a personal project's own key what it still does and what to use" */
+    it.each(REFUSING_DOORS)(
+      "says at the %s door, /%s, that the project is personal, and asks the rule once",
+      async (door, path, permission) => {
+        const { response, body, lines, closedAsks } = await call({
+          enabled: EVERY_FLAG,
+          closed: true,
+          door,
+          path,
+        });
+
+        expect(response.status).toBe(403);
+        expect(body).toMatchObject({
+          code: "legacy_project_key_ingestion_only",
+          message: PERSONAL_REFUSAL,
+          tips: [
+            "On a personal project, only a personal key made by the project's owner works; a service key is refused there",
+          ],
+          docs_url: "https://docs.langwatch.ai/platform/api-keys",
+        });
+        expect(metaOf(body)).toEqual(permission ? { permission } : {});
+        expect(closedAsks).toEqual([[PROJECT.id]]);
+        expect(lines).toEqual([
+          expect.objectContaining({
+            message: "legacy project key outside its scopes",
+            fields: expect.objectContaining({ permission, enforced: true }),
+          }),
+        ]);
+      },
+    );
+  });
+
+  describe("when the project is a shared one on the enforced flag", () => {
+    /** @scenario "An enforced shared project's key is told of the scopes, not of a personal project" */
+    it.each(REFUSING_DOORS)(
+      "speaks of the enabled scopes at the %s door, /%s",
+      async (door, path, permission) => {
+        const { response, body } = await call({ enabled: [ENFORCED], door, path });
+
+        expect(response.status).toBe(403);
+        expect(body).toMatchObject({
+          code: "legacy_project_key_ingestion_only",
+          message: SHARED_REFUSAL,
+        });
+        expect(metaOf(body)).toEqual(permission ? { permission } : {});
+      },
+    );
+  });
+
+  describe("when another credential asks for something of that project", () => {
+    /** @scenario "Only the personal project's own key hears that the project is personal" */
+    it.each([
+      ["another project's own key", "other-legacy-key", 403, "legacy_project_key_ingestion_only"],
+      ["an API key without the permission", "sk-lw-ownerless", 403, "api_key_permission_denied"],
+      ["an unknown key", "no-such-key", 401, "invalid_credentials"],
+    ])("tells %s nothing of it", async (_whose, token, status, code) => {
+      const { response, body } = await call({
+        enabled: [ENFORCED],
+        closed: true,
+        apiKeyHolds: false,
+        path: "traces",
+        token,
+      });
+
+      expect(response.status).toBe(status);
+      expect(body).toMatchObject({ code });
+      expect((body as { message: string }).message).not.toMatch(/personal/i);
+      expect(JSON.stringify(body)).not.toContain(PROJECT.id);
     });
   });
 });

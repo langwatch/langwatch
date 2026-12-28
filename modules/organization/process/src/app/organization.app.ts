@@ -88,6 +88,7 @@ import {
   type EnsuredPersonalWorkspace,
   type FindPersonalWorkspaceInput,
   type PersonalFeatures,
+  type PersonalProjectLooks,
   type PersonalWorkspace,
   type PersonalWorkspaceInput,
   type PersonalWorkspaceFeaturesInput,
@@ -114,6 +115,7 @@ import {
   type OrganizationDirectoryCounts,
   type OrganizationInvitedMemberIds,
   type OrganizationFounding,
+  type SignUpMembership,
   type OrganizationMemberSeats,
   type OrganizationSeatOccupants,
   type OrganizationApiRemoveMemberInput,
@@ -155,6 +157,8 @@ import {
   type TeamAccessContacts,
   type TeamAccessRequestOutcome,
   type OpenSeatRequests,
+  type OverseerAccessStatus,
+  type RequestOverseerAccessInput,
   type CompleteSeatApprovalInput,
   type MyAccessRequest,
   type RequestSeatAccessInput,
@@ -165,6 +169,7 @@ import {
   type SeatRequestResolved,
   type SeatRequestScope,
   type SignUpCardDoor,
+  type PiiPriceAcceptances,
 } from "@langwatch/organization-contract";
 import type * as organizationContractModule from "@langwatch/organization-contract";
 import type { FeatureSetup } from "@langwatch/process";
@@ -256,6 +261,7 @@ import { LicenseLimitService } from "../services/license-limit.service.ts";
 import { MemberProvenanceService } from "../services/member-provenance.service.ts";
 import { MemberRoleSeatPurchaseService } from "../services/member-role-seat-purchase.service.ts";
 import { OrganizationAccessNoticeService } from "../services/organization-access-notice.service.ts";
+import { OrganizationAuditLogPrivacyService } from "../services/organization-audit-log-privacy.service.ts";
 import { OrganizationConfirmedMemberService } from "../services/organization-confirmed-member.service.ts";
 import { OrganizationDirectoryService } from "../services/organization-directory.service.ts";
 import type { OrganizationDirectory } from "../services/organization-directory.service.ts";
@@ -273,6 +279,7 @@ import {
 import type { OrganizationGrantCache } from "../services/organization-member-role.service.ts";
 import { OrganizationMembershipService } from "../services/organization-membership.service.ts";
 import { OrganizationOperatorDirectoryService } from "../services/organization-operator-directory.service.ts";
+import { OrganizationPiiPriceService } from "../services/organization-pii-price.service.ts";
 import { OrganizationScopeGraphService } from "../services/organization-scope-graph.service.ts";
 import { OrganizationSeatLeaseService } from "../services/organization-seat-lease.service.ts";
 import { OrganizationSeatLicenseService } from "../services/organization-seat-license.service.ts";
@@ -287,6 +294,8 @@ import type { OrganizationSignals } from "../services/organization-signals.servi
 import { OrganizationVisibilityService } from "../services/organization-visibility.service.ts";
 import type { OrganizationDemoProject } from "../services/organization-visibility.service.ts";
 import { OrganizationService as OrganizationEntityService } from "../services/organization.service.ts";
+import { OverseerAccessService } from "../services/overseer-access.service.ts";
+import { PersonalProjectLooksService } from "../services/personal-project-looks.service.ts";
 import { PlusAddressDomainService } from "../services/plus-address-domain.service.ts";
 import { PlusAddressPolicyService } from "../services/plus-address-policy.service.ts";
 import { PrivateDataplaneRecordService } from "../services/private-dataplane-record.service.ts";
@@ -295,9 +304,11 @@ import { SeatLimitNoticeService } from "../services/seat-limit-notice.service.ts
 import { SeatPeakCorrectionService } from "../services/seat-peak-correction.service.ts";
 import { SeatPeakService } from "../services/seat-peak.service.ts";
 import { SeatRequestService } from "../services/seat-request.service.ts";
+import { SignUpAwaitingReviewService } from "../services/sign-up-awaiting-review.service.ts";
 import { SignUpCardService } from "../services/sign-up-card.service.ts";
 import { SignUpDecisionModelService } from "../services/sign-up-decision-model.service.ts";
 import { SignUpDecisionPromptService } from "../services/sign-up-decision-prompt.service.ts";
+import { SignUpMembershipService } from "../services/sign-up-membership.service.ts";
 import { SignUpPolicyService } from "../services/sign-up-policy.service.ts";
 import { SignUpReviewHoldService } from "../services/sign-up-review-hold.service.ts";
 import { SignUpReviewService } from "../services/sign-up-review.service.ts";
@@ -330,11 +341,14 @@ interface OrganizationCaller {
   readonly email?: string | null;
   /** The key a management-API call arrived on; see the contract's OrganizationCaller. */
   readonly apiKeyId?: string | null;
+  /** The operator acting as this person; see the contract's OrganizationCaller. */
+  readonly impersonatorId?: string | null;
 }
 
 /** What the process composes this feature's application from. */
 interface ServerOrganizationAppDependencies {
   organizations: OrganizationEntityService;
+  piiPrice: OrganizationPiiPriceService;
   signInPolicies: OrganizationSignInPolicyService;
   membership: OrganizationMembershipService;
   groups: OrganizationGroupScopeService;
@@ -490,6 +504,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     const groups = OrganizationGroupScopeService.create({ organizations });
     const application = new OrganizationModule({
       organizations,
+      piiPrice: OrganizationPiiPriceService.create({
+        repository: setup.repositories.organization,
+      }),
       signInPolicies: OrganizationSignInPolicyService.create({
         repository: setup.repositories.organization,
       }),
@@ -499,6 +516,7 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     });
 
     application.#infrastructure = infrastructure;
+    application.#signUpMemberships = SignUpMembershipService.create(membershipRepository);
     application.#signUpCards = signUpCards;
     application.#signUpAccounts = setup.dependencies.users;
     application.#licenseLimits = LicenseLimitService.create({
@@ -681,12 +699,26 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       channel: setup.channels.signUpScreeningTraces,
       projectId: promptProject.kind === "project" ? promptProject.projectId : undefined,
     });
+    const signUpAwaiting = SignUpAwaitingReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      users: setup.dependencies.users,
+      now: nowInstant,
+    });
+    // Before the screening, which has it accept the unlinked attempt a newer verdict frees.
+    const signUpReviews = SignUpReviewService.create({
+      attempts: setup.repositories.signUpAttempts,
+      holds: setup.repositories.signUpReviews,
+      awaiting: signUpAwaiting,
+      now: nowInstant,
+    });
+    application.#signUpReviews = signUpReviews;
     const signUpScreening = SignUpScreeningService.create({
       mode: screeningMode,
       modelMode: screeningModelMode,
       facts: signUpPolicy,
       attempts: setup.repositories.signUpAttempts,
       reviews: setup.repositories.signUpReviews,
+      addressHolds: signUpReviews,
       users: setup.dependencies.users,
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
@@ -708,6 +740,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       memberships: membershipRepository,
       plans: setup.dependencies.entitlement,
       screening: signUpScreening,
+      awaiting: signUpAwaiting,
+      releases: signUpReviews,
+      users: setup.dependencies.users,
       signals: infrastructure.signals,
     });
 
@@ -716,11 +751,6 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       attempts: setup.repositories.signUpAttempts,
       companySeriesWindowHours: setup.config.signUp.companySeriesWindowHours,
       mode: screeningMode === "enforce" ? "enforce" : "watch",
-    });
-    application.#signUpReviews = SignUpReviewService.create({
-      attempts: setup.repositories.signUpAttempts,
-      holds: setup.repositories.signUpReviews,
-      now: nowInstant,
     });
 
     application.#bannedEmailDomains = BannedEmailDomainService.create({
@@ -743,6 +773,16 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       membership,
       organizations,
       seats: infrastructure.seats,
+    });
+    application.#overseerAccess = OverseerAccessService.create({
+      requests: setup.repositories.overseerAccessRequests,
+      permissions: setup.dependencies.permissions,
+      users: setup.dependencies.users,
+      organizationName: async (input) => (await organizations.getBillingProfile(input)).name,
+      staffSlack: setup.channels.signUpCards,
+      appUrl: setup.config.publicBaseUrl ?? DEFAULT_APP_URL,
+      now: () => nowInstant().epochMilliseconds,
+      logger,
     });
 
     return application;
@@ -958,7 +998,15 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
 
   private constructor(dependencies: ServerOrganizationAppDependencies) {
     this.#dependencies = dependencies;
+    this.#auditLogPrivacy = OrganizationAuditLogPrivacyService.create(dependencies.permissions);
+    this.#personalProjectLooks = PersonalProjectLooksService.create({
+      authz: dependencies.permissions,
+      auditTrail: dependencies.membership,
+    });
   }
+
+  readonly #auditLogPrivacy: OrganizationAuditLogPrivacyService;
+  readonly #personalProjectLooks: PersonalProjectLooksService;
 
   // Assigned once by `create`, immediately after the constructor: the door
   // services close over the application itself, which the constructor cannot
@@ -981,8 +1029,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   #operatorDirectory!: OrganizationOperatorDirectoryService;
   #inviteFacts!: OrganizationInviteFactsService;
   #seatRequests!: SeatRequestService;
+  #overseerAccess!: OverseerAccessService;
   #seatPeak!: SeatPeakService;
   #seatPeakCorrections!: SeatPeakCorrectionService;
+  #signUpMemberships!: SignUpMembershipService;
   /** Who may sign up and found an organization; absent only in a test's app, which is open. */
   #signUpPolicy: SignUpPolicyService | null = null;
   /** One screening per sign-up (ADR-223); absent only in a test's app, which screens nobody. */
@@ -1142,6 +1192,11 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean> {
     return (await this.#signUpReviewHold?.isUnderReview(input)) ?? false;
+  }
+
+  /** Which of these accounts wait on sign-up review now, read without screening anyone. */
+  async findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]> {
+    return (await this.#signUpReviewHold?.findHeld(input)) ?? [];
   }
 
   /** Whether the gated doors hold this organization's ownerless keys, as `isUnderReview` asks. */
@@ -1403,14 +1458,30 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean> {
-    return this.#dependencies.organizations.isPiiRedactionModelAccepted(input);
+    return this.#dependencies.piiPrice.isPiiRedactionModelAccepted(input);
   }
 
   recordPiiRedactionModelAcceptance(input: {
     organizationId: string;
     userId: string;
   }): Promise<void> {
-    return this.#dependencies.organizations.recordPiiRedactionModelAcceptance(input);
+    return this.#dependencies.piiPrice.recordPiiRedactionModelAcceptance(input);
+  }
+
+  getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances> {
+    return this.#dependencies.piiPrice.getPiiPriceAcceptances(input);
+  }
+
+  recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.recordPiiChecksPriceAcceptance(input);
+  }
+
+  recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.recordPiiChecksStaffCharge(input);
+  }
+
+  withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.piiPrice.withdrawPiiChecksStaffCharge(input);
   }
 
   readGuidedOnboardingState(input: { organizationId: string }): Promise<GuidedOnboardingRecord> {
@@ -1583,6 +1654,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.membership.findFoundedBetween(input);
   }
 
+  findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]> {
+    return this.#signUpMemberships.findSignUpMemberships(input);
+  }
+
   findRepresentatives(input: {
     organizationId: string;
   }): Promise<{ userId: string; organizationName: string }[]> {
@@ -1694,6 +1769,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       organizationId: input.organizationId,
       userId: by.id,
       projectSlug: input.projectSlug ?? null,
+    });
+  }
+
+  getOverseerAccess(input: Readonly<{ organizationId: string }>): Promise<OverseerAccessStatus> {
+    return this.#overseerAccess.status(input);
+  }
+
+  requestOverseerAccess(
+    input: RequestOverseerAccessInput,
+    by: OrganizationCaller,
+  ): Promise<OverseerAccessStatus> {
+    return this.#overseerAccess.request({
+      organizationId: input.organizationId,
+      userId: by.id,
+      reason: input.reason ?? null,
     });
   }
 
@@ -2848,9 +2938,9 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
   }
 
   /**
-   * The audit trail. `auditLog:view` was asked at the organization tier by the
-   * declaration; a project FILTER earns the same question at the project tier,
-   * so a project-scoped grant cannot widen a read to rows outside it.
+   * The audit trail. `auditLog:view` was asked at the organization tier by the declaration; a
+   * project FILTER earns the same question at the project tier, so a project-scoped grant cannot
+   * widen a read to rows outside it. Details of a closed personal project stay with its owner.
    */
   async readAuditLogs(
     input: Readonly<{
@@ -2876,7 +2966,21 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
       if (!permitted) throw new AuditTrailDeniedError();
     }
 
-    return this.getAuditLogs(input);
+    const page = await this.getAuditLogs(input);
+    const auditLogs = await this.#auditLogPrivacy.hideDetails({
+      organizationId: input.organizationId,
+      reader: by,
+      auditLogs: page.auditLogs,
+    });
+    return { ...page, auditLogs };
+  }
+
+  /** Who looked inside the caller's own personal project (ADR-272); refused to anyone else. */
+  getPersonalProjectLooks(
+    { organizationId, projectId }: Readonly<{ organizationId: string; projectId: string }>,
+    by: OrganizationCaller,
+  ): Promise<PersonalProjectLooks> {
+    return this.#personalProjectLooks.findForOwner({ organizationId, projectId, readerId: by.id });
   }
 
   /** The Directory's tab badges: each a count, so no tab's list is read to number it. */

@@ -30,6 +30,7 @@ import {
   type Dashboard,
   type Board,
   type BoardSummary,
+  type CreateBoardInput,
   type DashboardDataFrom,
   type DashboardDataFromSources,
   type DashboardHomeProduct,
@@ -246,6 +247,12 @@ export class DashboardModule implements DashboardApi {
     const { projects, authz } = setup.dependencies;
     const rollout = new AnalyticsDashboardsRollout(analytics);
     const access = DashboardAccessService.create({ repository: boards, projects, rollout, authz });
+    const dataFrom = DashboardDataFromService.create({
+      repository: boards,
+      access,
+      projects,
+      authz,
+    });
 
     const organizationBoards = OrganizationBoardService.create({
       repository: boards,
@@ -257,7 +264,7 @@ export class DashboardModule implements DashboardApi {
     return new DashboardModule({
       services: {
         dashboards: DashboardService.create({ repository, workbenchAccess }),
-        boards: BoardService.create({ repository: boards, access }),
+        boards: BoardService.create({ repository: boards, access, dataFrom }),
         organizationBoards,
         stars: DashboardStarService.create({ repository: boards, access }),
         sidebarOrders: DashboardSidebarOrderService.create({ repository: boards }),
@@ -266,13 +273,13 @@ export class DashboardModule implements DashboardApi {
           library: organizationBoards,
         }),
         scopes: DashboardScopeService.create({ repository: boards, access, projects, authz }),
-        dataFrom: DashboardDataFromService.create({ repository: boards, access, projects, authz }),
+        dataFrom,
         charts: SavedWorkbenchChartService.create({
           repository: setup.repositories.dashboards,
           policy: SavedWorkbenchChartPolicyService.create({ analytics }),
           analytics,
         }),
-        savedViews: SavedViewService.create({ repository: setup.repositories.savedViews }),
+        savedViews: SavedViewService.create({ repository: setup.repositories.savedViews, authz }),
         widgets: DashboardWidgetService.create({
           repository: setup.repositories.dashboardWidgets,
           analytics,
@@ -542,16 +549,8 @@ export class DashboardModule implements DashboardApi {
     return this.#boards.getBoard(input);
   }
 
-  /** A new board; a member's own My dashboard starts starred for them, at Only me. */
-  async createBoard(input: {
-    projectId: string;
-    name: string;
-    createdById?: string;
-    /** Made at this scope in the same write; the door asked what setting it later would. */
-    scope?: DashboardScope;
-    homeProduct?: DashboardHomeProduct;
-    starred?: boolean;
-  }): Promise<Board> {
+  /** A new board, in one write; a member's own My dashboard starts starred, at Only me. */
+  async createBoard(input: CreateBoardInput): Promise<Board> {
     await this.#requireDashboardsEnabled(input.projectId);
     return this.#boards.createBoard(input);
   }
@@ -1132,6 +1131,7 @@ export class DashboardModule implements DashboardApi {
 
     return this.#savedViews.createView({
       projectId: input.projectId,
+      actorId: input.actorId,
       input: {
         ...(input.id === undefined ? {} : { id: input.id }),
         name: input.name,

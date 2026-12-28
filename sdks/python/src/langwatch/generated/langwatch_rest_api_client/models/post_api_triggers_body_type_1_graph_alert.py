@@ -61,30 +61,16 @@ class PostApiTriggersBodyType1GraphAlert:
         def _parse_time_period(
             data: object,
         ) -> Literal[1440] | Literal[15] | Literal[1] | Literal[30] | Literal[5] | Literal[60]:
-            time_period_type_0 = cast(Literal[1], data)
-            if time_period_type_0 != 1:
-                raise ValueError(f"timePeriod_type_0 must match const 1, got '{time_period_type_0}'")
-            return time_period_type_0
-            time_period_type_1 = cast(Literal[5], data)
-            if time_period_type_1 != 5:
-                raise ValueError(f"timePeriod_type_1 must match const 5, got '{time_period_type_1}'")
-            return time_period_type_1
-            time_period_type_2 = cast(Literal[15], data)
-            if time_period_type_2 != 15:
-                raise ValueError(f"timePeriod_type_2 must match const 15, got '{time_period_type_2}'")
-            return time_period_type_2
-            time_period_type_3 = cast(Literal[30], data)
-            if time_period_type_3 != 30:
-                raise ValueError(f"timePeriod_type_3 must match const 30, got '{time_period_type_3}'")
-            return time_period_type_3
-            time_period_type_4 = cast(Literal[60], data)
-            if time_period_type_4 != 60:
-                raise ValueError(f"timePeriod_type_4 must match const 60, got '{time_period_type_4}'")
-            return time_period_type_4
-            time_period_type_5 = cast(Literal[1440], data)
-            if time_period_type_5 != 1440:
-                raise ValueError(f"timePeriod_type_5 must match const 1440, got '{time_period_type_5}'")
-            return time_period_type_5
+            if data in (
+                1,
+                5,
+                15,
+                30,
+                60,
+                1440,
+            ):
+                return cast(Literal[1440] | Literal[15] | Literal[1] | Literal[30] | Literal[5] | Literal[60], data)
+            raise ValueError(f"timePeriod must be one of 1, 5, 15, 30, 60, 1440, got '{data}'")
 
         time_period = _parse_time_period(d.pop("timePeriod"))
 

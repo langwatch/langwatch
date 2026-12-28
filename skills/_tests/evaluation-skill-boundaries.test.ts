@@ -58,6 +58,18 @@ describe("evaluation skill boundaries", () => {
     expect(source).not.toContain("langwatch.experiments.init");
   });
 
+  /** @scenario Copy a judge example that names a model that still answers */
+  it("names no model OpenAI shuts down by 14 January 2027 in a judge example", () => {
+    const page = path.resolve(skillsRoot, "../docs/evaluations/online-evaluation/cli-and-mcp.mdx");
+
+    for (const source of [readSkill("online-evaluations"), fs.readFileSync(page, "utf8")]) {
+      expect(source).toMatch(/"model":"[^"]+"/);
+      expect(source).not.toMatch(
+        /\b(?:gpt-5(?:-mini|-nano)?|o3|gpt-4o(?:-mini)?|gpt-4\.1(?:-mini|-nano)?)(?![\w.-])/,
+      );
+    }
+  });
+
   /** @scenario Route legacy evaluation skill requests without mixing workflows */
   it("keeps the legacy evaluations skill as a small router", () => {
     const source = readSkill("evaluations");

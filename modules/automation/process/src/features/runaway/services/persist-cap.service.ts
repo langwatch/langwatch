@@ -94,7 +94,7 @@ export class AutomationPersistCapService {
       logger.warn(
         {
           projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Could not resolve the plan for this project's automation ceiling, " +
           "using the paid-tier ceiling for this dispatch",

@@ -122,7 +122,7 @@ describe.skipIf(!stores)("given an Enterprise organization whose licence is repl
     const where = { organizationId };
     const [members, roles, groups, tokens] = await Promise.all([
       prisma.organizationUser.findMany({ where, select: { userId: true, role: true } }),
-      prisma.customRole.count({ where: { ...where, name: roleName } }),
+      prisma.role.count({ where: { ...where, name: roleName, deletedAt: null } }),
       prisma.group.count({ where }),
       prisma.scimToken.count({ where }),
     ]);
@@ -184,8 +184,14 @@ describe.skipIf(!stores)("given an Enterprise organization whose licence is repl
         },
       });
     }
-    await prisma.customRole.create({
-      data: { organizationId, name: roleName, permissions: ["project:view"] },
+    await prisma.role.create({
+      data: {
+        id: `role-downgrade-${ns}`,
+        organizationId,
+        name: roleName,
+        permissions: ["project:view"],
+        occurredAt: new Date(),
+      },
     });
     await prisma.group.create({
       data: { organizationId, name: `Reviewers ${ns}`, slug: `reviewers-${ns}` },
@@ -207,7 +213,7 @@ describe.skipIf(!stores)("given an Enterprise organization whose licence is repl
       const where = { organizationId };
       await prisma.scimToken.deleteMany({ where });
       await prisma.group.deleteMany({ where });
-      await prisma.customRole.deleteMany({ where });
+      await prisma.role.deleteMany({ where });
       await prisma.grant.deleteMany({ where });
       await prisma.systemMigrationTenantState.deleteMany({ where: { tenantId: organizationId } });
       await prisma.apiKey.deleteMany({ where });

@@ -37,6 +37,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
 import { describe, expect, it } from "vitest";
 
 import { staffAccessProcessModule } from "../../staff-access.module.ts";
@@ -90,6 +91,7 @@ async function boot(role: "api" | "worker") {
       testPeer({ token: TopicApi, instance: createApiFixture<TopicApi>() }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
       testPeer({ token: PromptApi, instance: createApiFixture<PromptApi>() }),
+      testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
       testPeer({ token: AutomationApi, instance: createApiFixture<AutomationApi>() }),
       testPeer({ token: DigestApi, instance: createApiFixture<DigestApi>() }),

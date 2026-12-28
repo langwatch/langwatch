@@ -111,6 +111,7 @@ import type {
   OrganizationApiUpdateTeamMemberRoleInput,
   OrganizationSeatCheckoutRedirect,
 } from "./organization.trpc-schemas.ts";
+import type { OverseerAccessStatus, RequestOverseerAccessInput } from "./organization.trpc.ts";
 import type {
   EnrichedAuditLog,
   GetOrganizationBillingProfileInput,
@@ -135,6 +136,7 @@ import type {
   PersonalWorkspaceInput,
   PersonalWorkspace,
   PersonalWorkspaceFeaturesInput,
+  PersonalProjectLooks,
 } from "./personal-workspace.ts";
 import type {
   PlusAddressChange,
@@ -164,7 +166,17 @@ export interface OrganizationCaller {
   readonly email?: string | null;
   /** The key a management-API call arrived on: its holdings bound what the call may grant. */
   readonly apiKeyId?: string | null;
+  /** The operator acting as this person, whom a recorded look names; null when nobody is. */
+  readonly impersonatorId?: string | null;
 }
+
+/** When the PII price was accepted, epoch ms: for traces and checks alike, or checks only. */
+export type PiiPriceAcceptances = Readonly<{
+  organizationAcceptedAt: number | null;
+  checksAcceptedAt: number | null;
+  /** LangWatch staff set the date for checks, and no admin of the organization accepted it. */
+  checksSetByStaff: boolean;
+}>;
 
 export type OrganizationRestMemberSummary = Readonly<{
   userId: string;
@@ -305,6 +317,15 @@ export interface OrganizationUsageCount {
   readonly secondMemberJoinedAt?: number;
 }
 
+/** One organization a person is an active member of, with the sign-up answers it stores. */
+export interface SignUpMembership {
+  organizationId: string;
+  organizationName: string;
+  role: OrganizationUserRole;
+  signUpData: unknown;
+  primaryIntent: OrganizationIntent | null;
+}
+
 /** An organization somebody made, who made it, and where they went next (D12). */
 export interface OrganizationFounding {
   organizationId: string;
@@ -379,12 +400,18 @@ export interface OrganizationApi {
   ): Promise<{ accepted: number }>;
   /**
    * Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with
-   * the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never
-   * throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+   * the runner gate on; never with a paid seat, whose release enforce accepts; an unscreened one is
+   * screened now. Never throws: a failed read is reported, `failClosed` holding in enforce only.
    */
   isUnderReview(
     input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>,
   ): Promise<boolean>;
+  /**
+   * Which of these accounts wait on sign-up review now (enforce only). Nobody is screened; a paid
+   * seat that frees a waiting review records its accept. A failed read, a paid seat's too, is
+   * reported and rejects, so the caller retries.
+   */
+  findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
   /**
    * Whether a key with no person behind it is held in this organization: while any member waits on
    * sign-up review (or, at a `runsCode` door, fails the runner gate), unscreened members screened
@@ -569,6 +596,17 @@ export interface OrganizationApi {
     organizationId: string;
     userId: string;
   }): Promise<void>;
+  /** When the PII price was accepted, epoch ms: for the whole organization, for checks only. */
+  getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
+  /**
+   * An admin's acceptance of the PII price for checks only; the first admin's is kept. Over a
+   * charge staff set it adds the admin and keeps the date.
+   */
+  recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Charges PII checks from now on LangWatch's word, naming no user; an earlier date is kept. */
+  recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
+  /** Takes a charge staff set away, with its date, unless an admin accepted either price. */
+  withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
   /** Replaces the record, leaving every other sign-up answer where it is. */
   writeGuidedOnboardingState(input: {
     organizationId: string;
@@ -621,6 +659,8 @@ export interface OrganizationApi {
     toMs: number;
     followUntilMs: number;
   }): Promise<OrganizationFounding[]>;
+  /** The person's active memberships, oldest organization first: nurturing's accept replay. */
+  findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]>;
   /**
    * The organization's longest-standing member, the person a customer's CRM traits are
    * written through, with its name; empty where it has no member.
@@ -706,6 +746,16 @@ export interface OrganizationApi {
     input: Readonly<{ organizationId: string; projectSlug?: string }>,
     by: OrganizationCaller,
   ): Promise<TeamAccessRequestOutcome>;
+  /** Whether the organization's admins have overseer access, or who asked for it and when. */
+  getOverseerAccess(input: Readonly<{ organizationId: string }>): Promise<OverseerAccessStatus>;
+  /**
+   * Stores the organization's one request for overseer access and tells LangWatch staff. It never
+   * turns access on; a repeat, or an ask while access is on, answers where things stand.
+   */
+  requestOverseerAccess(
+    input: RequestOverseerAccessInput,
+    by: OrganizationCaller,
+  ): Promise<OverseerAccessStatus>;
   isMember(input: Readonly<{ organizationId: string; userId: string }>): Promise<boolean>;
   memberOrganizationIds(
     input: Readonly<{ userId: string; organizationIds: string[] }>,
@@ -1133,6 +1183,12 @@ export interface OrganizationApi {
     }>,
     by: OrganizationCaller,
   ): Promise<{ auditLogs: EnrichedAuditLog[]; totalCount: number }>;
+
+  /** Who looked inside the caller's own personal project (ADR-272); refused to anyone else. */
+  getPersonalProjectLooks(
+    input: Readonly<{ organizationId: string; projectId: string }>,
+    by: OrganizationCaller,
+  ): Promise<PersonalProjectLooks>;
 
   listTeamsWithProjects(
     input: Readonly<{ organizationId: string }>,

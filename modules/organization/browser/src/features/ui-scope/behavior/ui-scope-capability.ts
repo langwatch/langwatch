@@ -208,7 +208,7 @@ function readActiveScope({
   return {
     status: "ready",
     organization: organization ? { id: organization.id, name: organization.name } : void 0,
-    team: team ? { id: team.id, name: team.name } : void 0,
+    team: team ? { id: team.id, name: team.name, isPersonal: team.isPersonal === true } : void 0,
     project: project
       ? {
           id: project.id,

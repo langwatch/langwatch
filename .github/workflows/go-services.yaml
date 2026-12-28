@@ -48,9 +48,9 @@ on:
       - "skills/**"
       - "feature-map.json"
       - "modules/trace/contract/src/trace-format.schemas.ts"
+      - "modules/evaluator/contract/src/evaluators.catalogue.ts"
       - "modules/evaluator/contract/src/evaluators.native.ts"
       - "modules/model-provider/contract/src/catalog/model-catalog.json"
-      - "services/langevals/ts-integration/evaluators.generated.ts"
   workflow_dispatch:
 
 permissions:
@@ -117,7 +117,7 @@ jobs:
               # The langyagent image bakes in the langwatch CLI, and that CLI is
               # generated AT IMAGE-BUILD TIME from inputs OUTSIDE the Go tree:
               # sdks/typescript/ + skills/ + feature-map.json + a handful of
-              # packages + apps/api + services/langevals source files (sdks/typescript/copy-types.sh +
+              # packages + modules + apps/api source files (sdks/typescript/copy-types.sh +
               # generate-skills-bundle.mjs). A change to any of those can break
               # `docker build -f infra/docker/Dockerfile.langyagent` with no Go source
               # touched — exactly the gap that shipped a broken build once
@@ -136,9 +136,9 @@ jobs:
               - 'skills/**'
               - 'feature-map.json'
               - 'modules/trace/contract/src/trace-format.schemas.ts'
+              - 'modules/evaluator/contract/src/evaluators.catalogue.ts'
               - 'modules/evaluator/contract/src/evaluators.native.ts'
               - 'modules/model-provider/contract/src/catalog/model-catalog.json'
-              - 'services/langevals/ts-integration/evaluators.generated.ts'
               - '.github/workflows/go-services.yaml'
 
   docker:

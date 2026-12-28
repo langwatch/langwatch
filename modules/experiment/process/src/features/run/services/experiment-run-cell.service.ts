@@ -277,7 +277,13 @@ export class ExperimentRunCellService {
         rowIndex: reason.rowIndex,
         targetId: reason.targetId,
         evaluatorId: reason.evaluatorId,
-        result: { status: "error", details: detail, error_type: errorType, traceback: [] },
+        result: {
+          status: "error",
+          details: detail,
+          error_type: errorType,
+          reason: "evaluator_error",
+          traceback: [],
+        },
       },
     });
 

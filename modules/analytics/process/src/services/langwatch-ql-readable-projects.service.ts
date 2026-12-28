@@ -19,7 +19,8 @@ export class LangWatchQLReadableProjectsService {
 
   private constructor(private readonly dependencies: Dependencies) {}
 
-  /** Archived and governance projects are left out, as are those without `analytics:view`. */
+  /** Archived and governance projects are left out, as are those without `analytics:view`, other
+   *  members' closed personal projects included (ADR-272). A list of names is no look. */
   async listFor({
     projectId,
     userId,
@@ -39,7 +40,7 @@ export class LangWatchQLReadableProjectsService {
       principal: { type: "user", id: userId },
       permission: "analytics:view",
       organizationId,
-      teams: [...new Set(identities.map(({ teamId }) => teamId))].map((teamId) => ({ teamId })),
+      teams: [],
       projects: identities.map(({ id, teamId }) => ({ projectId: id, teamId })),
     });
 

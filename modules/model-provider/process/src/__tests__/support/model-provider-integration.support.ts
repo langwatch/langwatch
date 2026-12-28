@@ -39,7 +39,7 @@ import { ModelProviderCatalog } from "../../services/registry-model-provider-cat
 export const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
 
 export function createTestAuthzApi(getDecision: AuthzApi["getDecision"]): AuthzApi {
-  return createApiFixture<AuthzApi>({ getDecision });
+  return createApiFixture<AuthzApi>({ getDecision, passesOwnerOnlyRule: async () => true });
 }
 
 /** A real Postgres-backed Prisma client, gated the same way as the rest of the suite. */

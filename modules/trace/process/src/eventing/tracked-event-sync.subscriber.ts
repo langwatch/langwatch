@@ -313,7 +313,7 @@ async function recordReconstructedEvent({
         tenantId,
         traceId,
         eventType: trackedEvent.event_type,
-        error: failure.message,
+        error: failure,
       },
       "Failed to record tracked event from span feedback",
     );
