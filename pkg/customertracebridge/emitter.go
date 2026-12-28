@@ -545,6 +545,16 @@ func formatTraceparent(sc trace.SpanContext) string {
 	return fmt.Sprintf("00-%s-%s-%s", sc.TraceID().String(), sc.SpanID().String(), flags)
 }
 
+// TraceIDOf returns the trace id a W3C traceparent names, or empty when it
+// names none: an all-zeros id must never pass as a join key.
+func TraceIDOf(traceparent string) string {
+	id, _ := parseTraceparent(traceparent)
+	if len(id) != 16 || trace.TraceID(id) == (trace.TraceID{}) {
+		return ""
+	}
+	return hex.EncodeToString(id)
+}
+
 // parseTraceparent extracts trace ID and parent span ID from a W3C traceparent
 // header: "00-<traceID>-<spanID>-<flags>"
 func parseTraceparent(tp string) (traceID []byte, spanID []byte) {
