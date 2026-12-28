@@ -3,6 +3,7 @@ import { createLogger } from "@langwatch/observability";
 import type Stripe from "stripe";
 
 import type { StripeSubscriptionsChannel } from "../channels/stripe-subscriptions.channel.ts";
+import type { LicensePurchaseOutcome } from "../features/license-purchase/services/license-purchase.service.ts";
 import type {
   LicenseRenewalOutcome,
   RenewalInvoice,
@@ -19,7 +20,7 @@ export interface LicensePurchaseHandler {
   handle(params: {
     checkoutSession: Stripe.Checkout.Session;
     stripeSubscriptions: Pick<StripeSubscriptionsChannel, "listCheckoutLineItems">;
-  }): Promise<void>;
+  }): Promise<LicensePurchaseOutcome>;
 }
 
 /** Mints the next term's licence for a renewed self-serve licence subscription. */
@@ -49,10 +50,12 @@ export class BillingLicenseWebhookService {
 
   /**
    * Handled when the session is a license purchase; otherwise the webhook falls through to the
-   * subscription flow.
+   * subscription flow. A delayed payment's success event takes the same path.
    */
   async routePurchase(
-    event: Stripe.Event & { type: "checkout.session.completed" },
+    event: Stripe.Event & {
+      type: "checkout.session.completed" | "checkout.session.async_payment_succeeded";
+    },
   ): Promise<LicenseRouting> {
     const checkoutSession = event.data.object as Stripe.Checkout.Session;
 
@@ -82,10 +85,20 @@ export class BillingLicenseWebhookService {
       };
     }
 
-    await licensePurchaseHandler.handle({
+    const outcome = await licensePurchaseHandler.handle({
       checkoutSession,
       stripeSubscriptions: this.options.stripeSubscriptions,
     });
+    if (outcome === "in_flight") {
+      logger.warn(
+        { eventId: event.id, eventType: event.type },
+        "[stripeWebhook] License purchase for this checkout is in flight; retrying",
+      );
+      return {
+        outcome: "handled",
+        result: { status: "error", httpStatus: 500, message: "License purchase in progress" },
+      };
+    }
 
     return { outcome: "handled", result: { status: "ok" } };
   }

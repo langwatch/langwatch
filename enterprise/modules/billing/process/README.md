@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport, creditsRest).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withEventing(creditAutoTopUpEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:50`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport, creditsRest).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withEventing(creditAutoTopUpEventing).withEventing(stripeWebhookEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:51`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -251,7 +251,7 @@ getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead
 
 Public: the provider signs every delivery and the signature is verified over the raw bytes by the route itself; no API credential opens this door. Declared at `src/transport/billing-stripe-webhook.rest.ts:37`.
 
-Answers at `/api/webhooks/stripe`, `/api/v1/webhooks/stripe`.
+Answers at `/api/webhooks/stripe`.
 
 ```typescript
 // Rawbody: "bytes" (inline, src/transport/billing-stripe-webhook.rest.ts:42)
@@ -680,6 +680,14 @@ Declared at `src/eventing/seat-line-repair.pipeline.ts:40`.
 | --------------- | ---------------- | ----------------------------------------------------------------------------------------- | ---------------------------------------------- |
 | process manager | `seatLineRepair` | every 15 min (`SEAT_LINE_REPAIR_INTERVAL_MS = 15 * 60 * 1000`); intents `repair` (outbox) | `src/eventing/seat-line-repair.pipeline.ts:46` |
 
+### Pipeline `billing_stripe_webhook` (aggregate `stripe_event`)
+
+Declared at `src/eventing/stripe-webhook.pipeline.ts:88`.
+
+| Kind    | Name | Handles | Declared at                                  |
+| ------- | ---- | ------- | -------------------------------------------- |
+| command | –    | –       | `src/eventing/stripe-webhook.pipeline.ts:93` |
+
 ### Tasks
 
 Run by the tasks process, before serve.
@@ -694,12 +702,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:361`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:362`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:363`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:364`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:365`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:366`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:365`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:366`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:367`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:368`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:369`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:370`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |

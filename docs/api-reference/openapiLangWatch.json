@@ -32075,7 +32075,7 @@
         ]
       }
     },
-    "/api/v1/webhooks/stripe": {
+    "/api/webhooks/stripe": {
       "post": {
         "operationId": "receiveStripeWebhook",
         "responses": {

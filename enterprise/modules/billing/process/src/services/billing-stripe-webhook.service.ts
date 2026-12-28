@@ -217,7 +217,10 @@ export class EEWebhookService implements WebhookService {
       const credits = await this.credits?.route(event);
       if (credits?.outcome === "handled") return credits.result;
 
-      if (event.type === "checkout.session.completed") {
+      if (
+        event.type === "checkout.session.completed" ||
+        event.type === "checkout.session.async_payment_succeeded"
+      ) {
         const purchase = await this.license.routePurchase(event);
         if (purchase.outcome === "handled") return purchase.result;
       }

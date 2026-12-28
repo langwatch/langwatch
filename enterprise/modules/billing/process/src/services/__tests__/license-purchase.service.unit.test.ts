@@ -1,3 +1,4 @@
+import { LicenseAlreadyRegisteredError } from "@langwatch/enterprise-licensing-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -9,14 +10,19 @@ import {
   type LicensePurchaseDelivery,
   type PurchasedCheckout,
 } from "../../features/license-purchase/services/license-purchase.service.ts";
+import { MemoryLicenseRenewalClaimRepository } from "../../repositories/memory/memory.license-renewal-claim.repository.ts";
 
 /**
  * Spec: enterprise/modules/billing/specs/stripe-webhook.feature
  */
 
-function checkoutSession(): PurchasedCheckout {
+function checkoutSession(
+  paymentStatus: PurchasedCheckout["payment_status"] = "paid",
+): PurchasedCheckout {
   return {
     id: "cs_1",
+    payment_status: paymentStatus,
+    subscription: "sub_1",
     customer_details: { email: "buyer@acme.example", name: "Acme Corp" },
     amount_total: 99_900,
     currency: "usd",
@@ -38,30 +44,52 @@ function composeService(licenseFeatures?: LicenseFeaturesResolver) {
     async () => undefined,
   );
   const notifyLicensePurchase = vi.fn(async () => undefined);
+  /** The registry refuses a key it already holds, as licensing's writer does. */
+  const registry = new Set<string>();
+  const recordLicense = vi.fn<(license: { licenseKey: string }) => Promise<undefined>>(
+    async ({ licenseKey }) => {
+      if (registry.has(licenseKey)) throw new LicenseAlreadyRegisteredError();
+      registry.add(licenseKey);
+      return undefined;
+    },
+  );
   const delivery: LicensePurchaseDelivery = {
-    recordLicense: vi.fn<(license: { licenseKey: string }) => Promise<undefined>>(
-      async () => undefined,
-    ),
+    recordLicense,
     sendLicenseEmail,
     notifyLicensePurchase,
   };
-  const generateLicense: LicenseGenerator = {
-    generate: async () => ({
-      licenseKey: "key_1",
+  let signed = 0;
+  const generate = vi.fn<LicenseGenerator["generate"]>(async () => {
+    signed += 1;
+    return {
+      licenseKey: `key_${signed}`,
       licenseData: {
-        licenseId: "lic_1",
+        licenseId: `lic_${signed}`,
         plan: { type: "ACCELERATE" },
         expiresAt: "2027-01-01T00:00:00.000Z",
         organizationName: "Acme Corp",
       },
-    }),
-  };
+    };
+  });
+  const generateLicense: LicenseGenerator = { generate };
+  const claims = MemoryLicenseRenewalClaimRepository.create();
+  const errorReporter = { capture: vi.fn() };
   const service = LicensePurchaseService.create({
     delivery,
     generateLicense,
+    claims,
+    errorReporter,
     ...(licenseFeatures ? { licenseFeatures } : {}),
   });
-  return { service, sendLicenseEmail };
+  return {
+    service,
+    sendLicenseEmail,
+    recordLicense,
+    generate,
+    claims,
+    registry,
+    errorReporter,
+  };
 }
 
 describe("LicensePurchaseService", () => {
@@ -126,6 +154,81 @@ describe("LicensePurchaseService", () => {
 
       const sent = sendLicenseEmail.mock.calls[0]?.[0];
       expect(sent?.unlockedFeatures).toBeUndefined();
+    });
+  });
+
+  describe("when the same paid checkout completes twice", () => {
+    /** @scenario "A licence checkout delivered twice mints and mails one licence" */
+    it("signs, records and mails one licence", async () => {
+      const { service, generate, recordLicense, sendLicenseEmail } = composeService();
+      const stripeSubscriptions = purchasedSeats();
+
+      await service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions });
+      await service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions });
+
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(recordLicense).toHaveBeenCalledTimes(1);
+      expect(sendLicenseEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the signed licence cannot be kept on the claim the first time", () => {
+    /** @scenario "A licence checkout whose claim write fails once still yields one licence" */
+    it("records and mails one licence on the retry", async () => {
+      const { service, claims, registry, sendLicenseEmail } = composeService();
+      vi.spyOn(claims, "recordIssued").mockRejectedValueOnce(new Error("connection reset"));
+      const stripeSubscriptions = purchasedSeats();
+
+      await expect(
+        service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions }),
+      ).rejects.toThrow("connection reset");
+      expect(registry.size).toBe(0);
+      expect(sendLicenseEmail).not.toHaveBeenCalled();
+
+      await service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions });
+
+      expect([...registry]).toEqual([sendLicenseEmail.mock.calls[0]?.[0].licenseKey]);
+      expect(sendLicenseEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("when the licence is recorded but its mail fails once", () => {
+    /** @scenario "A licence checkout whose mail fails after recording mails the same licence on retry" */
+    it("mails the same licence on the retry, held once by the registry", async () => {
+      const { service, generate, registry, sendLicenseEmail, errorReporter } = composeService();
+      sendLicenseEmail.mockRejectedValueOnce(new Error("mail provider unavailable"));
+      const stripeSubscriptions = purchasedSeats();
+
+      await expect(
+        service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions }),
+      ).rejects.toThrow("mail provider unavailable");
+      await service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions });
+
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect([...registry]).toEqual(["key_1"]);
+      expect(sendLicenseEmail.mock.calls.map(([sent]) => sent.licenseKey)).toEqual([
+        "key_1",
+        "key_1",
+      ]);
+      expect(errorReporter.capture).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the checkout completes with its payment still pending", () => {
+    /** @scenario "An unpaid licence checkout mints nothing until its payment succeeds" */
+    it("mints nothing until the session reads paid, then one licence", async () => {
+      const { service, generate, sendLicenseEmail } = composeService();
+      const stripeSubscriptions = purchasedSeats();
+
+      await service.handle({ checkoutSession: checkoutSession("unpaid"), stripeSubscriptions });
+
+      expect(generate).not.toHaveBeenCalled();
+      expect(sendLicenseEmail).not.toHaveBeenCalled();
+
+      await service.handle({ checkoutSession: checkoutSession("paid"), stripeSubscriptions });
+
+      expect(generate).toHaveBeenCalledTimes(1);
+      expect(sendLicenseEmail).toHaveBeenCalledTimes(1);
     });
   });
 });
