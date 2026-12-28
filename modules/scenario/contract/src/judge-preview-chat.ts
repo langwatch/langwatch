@@ -75,7 +75,7 @@ const judgePreviewChatCompletionSchemaDefinition = z.object({
     .object({ original_tokens: z.number().int(), fitted_tokens: z.number().int() })
     .optional()
     .describe(
-      "Present only when the call was too long for the judge and was shortened before it was read: its size before and after, in estimated tokens",
+      "Present only when the call was too long for the judge and was shortened before it was read: its size before and after, in LangWatch's estimated tokens. These are not the provider's count, so they are not comparable with usage.prompt_tokens",
     ),
 });
 export interface JudgePreviewChatCompletionSchema extends Named<

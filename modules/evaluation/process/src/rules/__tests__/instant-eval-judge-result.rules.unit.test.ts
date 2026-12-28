@@ -52,6 +52,36 @@ describe("instantEvalJudgeResult", () => {
       expect(cut.details).toContain("shortened from about 100000 to about 13500 tokens");
       expect(whole).not.toHaveProperty("raw_response");
     });
+
+    /** @scenario "An evaluator call whose mapped text is cut before it reaches the judge says so" */
+    it("reports the request's own cut, and both cuts as one when the judge cut again", () => {
+      const inputFitting = { originalTokens: 170_000, fittedTokens: 23_000 };
+      const builderOnly = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: answered({ probability: 0.82 }),
+        priceUsd: 0.0001,
+        inputFitting,
+      });
+      const both = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: {
+          ...answered({ probability: 0.82 }),
+          isTextTruncated: true,
+          textFitting: { originalTokens: 23_000, fittedTokens: 13_500 },
+        },
+        priceUsd: 0.0001,
+        inputFitting,
+      });
+
+      expect(builderOnly).toMatchObject({
+        passed: true,
+        raw_response: { input_fitted: { original_tokens: 170_000, fitted_tokens: 23_000 } },
+      });
+      expect(builderOnly.details).toContain("shortened from about 170000 to about 23000 tokens");
+      expect(both).toMatchObject({
+        raw_response: { input_fitted: { original_tokens: 170_000, fitted_tokens: 13_500 } },
+      });
+    });
   });
 
   describe("given a boolean judge", () => {

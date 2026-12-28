@@ -97,6 +97,15 @@ Feature: Instant Evals answers an LLM-as-a-judge evaluator as its model
       And its raw response carries the size before and after, as original_tokens and fitted_tokens
 
     @unit
+    Scenario: An evaluator call whose mapped text is cut before it reaches the judge says so
+      Given a boolean judge on LangWatch Evals (preview) whose mapped input is far longer than the judge can read
+      When the evaluation is run
+      Then the judge is sent the input cut to fit, keeping both ends
+      And the result's details say the input was shortened, from about so many tokens to so many
+      And its raw response carries the size before and after, as original_tokens and fitted_tokens
+      And a call whose mapped text fits whole carries no such notice
+
+    @unit
     Scenario Outline: A score judge returns on its own range
       Given a score judge with range <min> to <max>
       When the classifier answers at the top of the scale it was asked

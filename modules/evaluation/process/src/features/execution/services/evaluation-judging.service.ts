@@ -377,7 +377,12 @@ export class EvaluationJudgingService {
     }
     await this.keepMissed({ recall, answer });
     const { judgement, priceUsd } = answer;
-    const result = instantEvalJudgeResult({ judge, judgement, priceUsd });
+    const result = instantEvalJudgeResult({
+      judge,
+      judgement,
+      priceUsd,
+      ...(request.fitting ? { inputFitting: request.fitting } : {}),
+    });
     const noted = withUnreadNote({ result, note: view.note });
     return {
       result: decisionJudgeResultOf({ resolved, result: noted }),

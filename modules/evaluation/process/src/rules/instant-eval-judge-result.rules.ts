@@ -53,14 +53,18 @@ export function instantEvalJudgeResult({
   judge,
   judgement,
   priceUsd,
+  inputFitting,
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
   priceUsd: number;
+  /** The cut the request builder made before the judge saw the text, if any. */
+  inputFitting?: InstantEvalTextFitting;
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
   if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
-  const { routing, textFitting } = judgement;
+  const { routing } = judgement;
+  const textFitting = chainedFittingOf({ input: inputFitting, judge: judgement.textFitting });
   const routed = routing ? `. ${routedLine(routing)}` : "";
   if (!textFitting)
     return routing ? { ...result, details: `${result.details ?? ""}${routed}` } : result;
@@ -74,6 +78,25 @@ export function instantEvalJudgeResult({
         fitted_tokens: textFitting.fittedTokens,
       },
     },
+  };
+}
+
+/**
+ * The caller's loss over both cuts: the request builder's, then the judge's own on the text the
+ * builder left. Chained, the text went from the builder's original to the judge's fitted size; a
+ * single cut is reported as it is.
+ */
+function chainedFittingOf({
+  input,
+  judge,
+}: {
+  input: InstantEvalTextFitting | undefined;
+  judge: InstantEvalTextFitting | undefined;
+}): InstantEvalTextFitting | undefined {
+  if (!input || !judge) return input ?? judge;
+  return {
+    originalTokens: Math.max(input.originalTokens, judge.originalTokens),
+    fittedTokens: Math.min(input.fittedTokens, judge.fittedTokens),
   };
 }
 

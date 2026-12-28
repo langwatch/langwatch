@@ -160,7 +160,7 @@ describe("given several cuts one judgement made", () => {
     expect(instantEvalTextFittingFieldOf([undefined, undefined])).toEqual({});
   });
 
-  /** @scenario "A judgement reports the cut only of the legs whose verdicts it returns" */
+  /** @scenario "A judgement read from a cut text carries the size before and after the cut" */
   it("measures a prepared text's cut from the caller's text to the cut one", () => {
     const text = "sentence. ".repeat(1_000);
     const prepared = prepareInstantEvalText({ text, budgetTokens: 100 });
