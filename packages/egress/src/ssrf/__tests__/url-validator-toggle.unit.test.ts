@@ -168,15 +168,28 @@ describe("SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS half)", () => {
 
   describe("given ALLOWED_PROXY_HOSTS names a cloud internal domain", () => {
     /** @scenario A cloud internal domain cannot be allowlisted */
-    it.each(["s3.amazonaws.com", "ip-10-0-0-1.ec2.compute.internal", "vm.google.internal"])(
-      "refuses %s",
-      async (hostname) => {
-        const validate = createSsrfUrlValidator({ blockLocal: true, allowedHosts: [hostname] });
-        await expect(validate(`http://${hostname}/`)).rejects.toMatchObject({
-          reason: "cloud_internal_domain",
-        });
-      },
-    );
+    it.each([
+      "s3.amazonaws.com",
+      "ip-10-0-0-1.ec2.compute.internal",
+      "ip-10-0-0-1.ec2.internal",
+      "vm.google.internal",
+    ])("refuses %s", async (hostname) => {
+      const validate = createSsrfUrlValidator({ blockLocal: true, allowedHosts: [hostname] });
+      await expect(validate(`http://${hostname}/`)).rejects.toMatchObject({
+        reason: "cloud_internal_domain",
+      });
+    });
+
+    /** @scenario A host name longer than DNS allows cannot be allowlisted */
+    it("refuses a name of more than 253 characters", async () => {
+      const hostname = `x${".local".repeat(42)}`;
+      expect(hostname).toHaveLength(253);
+      const longer = `x${hostname}`;
+      const validate = createSsrfUrlValidator({ blockLocal: true, allowedHosts: [longer] });
+      await expect(validate(`http://${longer}/`)).rejects.toMatchObject({
+        reason: "cloud_internal_domain",
+      });
+    });
 
     /** @scenario A cloud internal domain with an on-premise suffix added cannot be allowlisted */
     it.each([

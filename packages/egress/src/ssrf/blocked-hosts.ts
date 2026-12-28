@@ -10,12 +10,13 @@
  */
 export const ON_PREMISE_SUFFIXES = [".internal", ".local", ".localhost"] as const;
 
-/** A cloud provider's own domains, never lifted, even though two of them end in `.internal`. */
+/** A cloud provider's own domains, never lifted, even though some of them end in `.internal`. */
 export const CLOUD_PROVIDER_DOMAINS = [
   // AWS internal domains
   ".amazonaws.com",
   ".aws.amazon.com",
   ".compute.internal", // AWS internal DNS for EC2 instances
+  ".ec2.internal", // The same in us-east-1
   // GCP: the metadata server's domain
   ".google.internal",
 ] as const;

@@ -190,6 +190,9 @@ function isCloudDomainJudged({
   return !(policy.allowAwsServiceHosts === true && isAwsServiceHost(hostname));
 }
 
+/** The longest name DNS resolves; a longer one is refused before its labels are walked. */
+const MAX_HOSTNAME_LENGTH = 253;
+
 const onPremiseLabels = new Set<string>(ON_PREMISE_SUFFIXES.map((suffix) => suffix.slice(1)));
 
 /**
@@ -198,6 +201,7 @@ const onPremiseLabels = new Set<string>(ON_PREMISE_SUFFIXES.map((suffix) => suff
  * `metadata.google.internal.local.localhost` is still read as `metadata.google.internal`.
  */
 function isOnPremiseDomain(hostname: string): boolean {
+  if (hostname.length > MAX_HOSTNAME_LENGTH) return false;
   const labels = hostname.split(".");
   if (labels.length < 2 || labels.includes("")) return false;
   if (!onPremiseLabels.has(labels.at(-1)!)) return false;

@@ -158,7 +158,7 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
     BLOCK_LOCAL_HTTP_CALLS says, but unlike cloud internal domains they name
     private infrastructure that hands out no ambient credentials, so an
     operator may name one exact host in the allowlist. Naming a cloud
-    provider's own domain (.amazonaws.com, .compute.internal, .google.internal)
+    provider's own domain (.amazonaws.com, .compute.internal, .ec2.internal, .google.internal)
     still fails. packages/egress and the Go scenario runner behave the
     same.
 
@@ -196,6 +196,12 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       And ALLOWED_PROXY_HOSTS is "s3.amazonaws.com"
       When the validator checks "http://s3.amazonaws.com/bucket"
       Then the validation fails with an SSRF block error
+
+    @unit
+    Scenario: A host name longer than DNS allows cannot be allowlisted
+      Given ALLOWED_PROXY_HOSTS names a .local host of 254 characters
+      When the validator checks a URL on that host
+      Then the validation fails with an SSRF block error without judging its labels one by one
 
     @unit
     Scenario: A cloud internal domain with an on-premise suffix added cannot be allowlisted

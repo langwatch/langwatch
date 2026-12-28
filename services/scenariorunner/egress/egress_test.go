@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -144,7 +145,17 @@ func TestValidatorRefusesAnInternalHostTheAllowlistDoesNotName(t *testing.T) {
 
 // @scenario "A cloud internal domain cannot be allowlisted"
 func TestValidatorRefusesAnAllowlistedCloudDomain(t *testing.T) {
-	assertAllowlistRefusesCloudDomains(t, "s3.amazonaws.com", "ip-10-0-0-1.ec2.compute.internal", "vm.google.internal")
+	assertAllowlistRefusesCloudDomains(t,
+		"s3.amazonaws.com",
+		"ip-10-0-0-1.ec2.compute.internal",
+		"ip-10-0-0-1.ec2.internal",
+		"vm.google.internal",
+	)
+}
+
+// @scenario "A host name longer than DNS allows cannot be allowlisted"
+func TestValidatorRefusesAnAllowlistedNameLongerThanDNSAllows(t *testing.T) {
+	assertAllowlistRefusesCloudDomains(t, "xx"+strings.Repeat(".local", 42))
 }
 
 // @scenario "A cloud internal domain with an on-premise suffix added cannot be allowlisted"

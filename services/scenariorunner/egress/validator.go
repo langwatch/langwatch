@@ -52,8 +52,12 @@ func RefusalReason(err error) string {
 // cloudProviderDomains are a cloud provider's own domains, refused by suffix
 // whatever the policy or the allowlist says (packages/egress blocked-hosts.ts).
 var cloudProviderDomains = []string{
-	".amazonaws.com", ".aws.amazon.com", ".compute.internal", ".google.internal",
+	".amazonaws.com", ".aws.amazon.com", ".compute.internal", ".ec2.internal", ".google.internal",
 }
+
+// maxHostnameLength is the longest name DNS resolves; a longer one is refused
+// before its labels are walked.
+const maxHostnameLength = 253
 
 // blockedCloudDomains are refused by suffix whatever the local policy says.
 var blockedCloudDomains = append(slices.Clone(cloudProviderDomains), ".internal", ".local", ".localhost")
@@ -390,6 +394,9 @@ func isBlockedCloudDomain(hostname string) bool {
 // so metadata.google.internal.local.localhost is still read as
 // metadata.google.internal.
 func isOnPremiseDomain(hostname string) bool {
+	if len(hostname) > maxHostnameLength {
+		return false
+	}
 	labels := strings.Split(hostname, ".")
 	if len(labels) < 2 || slices.Contains(labels, "") {
 		return false
