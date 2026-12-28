@@ -132,7 +132,7 @@ export class EvaluationRetiredEvaluatorService {
   }: {
     projectId: string;
     evaluatorType: string;
-    settings: Record<string, unknown> | null | undefined;
+    settings?: Record<string, unknown> | null | undefined;
   }): Promise<RetiredRunJudge[]> {
     const read = readRetiredEvaluator({ evaluatorType, settings });
     if (read.kind === "current") return [];

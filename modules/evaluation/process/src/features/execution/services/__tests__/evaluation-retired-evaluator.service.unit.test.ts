@@ -494,5 +494,21 @@ describe("a run that names a retired evaluator", () => {
       expect(asked).toContain("Read the person's message");
       expect(asked).not.toMatch(/\{%|agent's reply|documents the agent was given/);
     });
+
+    /** @scenario "A moved check needs only the texts it needed before" */
+    it.each([{ isSaas: true }, { isSaas: false, own: [OWN_MODEL] }])(
+      "does not judge a run with neither text, on %j",
+      async (install) => {
+        const { run, calls } = setup({ judge: answering(0.1), ...install });
+
+        const result = await run({
+          evaluatorType: "langevals/competitor_llm",
+          data: { input: "", output: " " },
+        });
+
+        expect(result.status).toBe("skipped");
+        expect(calls).toEqual([]);
+      },
+    );
   });
 });
