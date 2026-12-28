@@ -259,7 +259,7 @@ const (
 // LangwatchModelsNotEnabledMessage is what a caller reads when its LangWatch
 // key is valid but its organization does not have LangWatch models. It names
 // no organization, project or key.
-const LangwatchModelsNotEnabledMessage = "LangWatch models are not enabled for this organisation. Your API key is valid; contact LangWatch support to have LangWatch models turned on."
+const LangwatchModelsNotEnabledMessage = "LangWatch models are not enabled for this organisation. Your API key is valid; contact LangWatch support to have LangWatch models turned on." //nolint:misspell // Customer copy is in British English.
 
 // noFallbackError marks a dispatch error the engine has already declared
 // terminal for the whole credential chain, carrying that verdict to the
