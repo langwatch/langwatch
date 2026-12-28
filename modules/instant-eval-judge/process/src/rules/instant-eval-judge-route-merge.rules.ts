@@ -162,7 +162,7 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
       legMs[backend] = (legMs[backend] ?? 0) + ms;
     }
     for (const backend of routing.timedOut ?? []) timedOut.add(backend);
-    isLlmAnswered ||= routing.isLlmAnswered === true;
+    isLlmAnswered ||= routing.isLlmAnswered;
   }
   const { mode, slot, inputView } = first;
   return {
@@ -173,9 +173,7 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
       answeredBy,
       escalated,
       flags,
-      ...(parts.some((part) => part.judgement.routing?.isLlmAnswered !== undefined)
-        ? { isLlmAnswered }
-        : {}),
+      isLlmAnswered,
       ...(Object.keys(legMs).length > 0 ? { legMs } : {}),
       ...(timedOut.size > 0 ? { timedOut: [...timedOut] } : {}),
     },

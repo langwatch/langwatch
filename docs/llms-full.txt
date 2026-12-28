@@ -13171,7 +13171,13 @@ The answer holds a verdict for each question the model answered, and what the ca
 {
   "model": "langwatch/instant-preview",
   "verdicts": [{ "id": "resolved", "probability": 0.92 }],
-  "usage": { "input_tokens": 31, "output_tokens": 0, "cost_usd": 0.0000017 }
+  "usage": {
+    "input_tokens": 31,
+    "output_tokens": 0,
+    "cost_usd": 0.0000017,
+    "escalated": false,
+    "fallback": false
+  }
 }
 ```
 

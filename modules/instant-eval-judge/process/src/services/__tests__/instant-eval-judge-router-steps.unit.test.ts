@@ -202,7 +202,12 @@ describe("a route of three steps", () => {
 
       expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 0.05 }]);
       expect(judgement.costNanoUsd).toBe(COST.first + COST.second);
-      expect(judgement.routing).toMatchObject({ answeredBy: { "two-b": 1 }, escalated: 1 });
+      // A second decision model settled it: escalated once, but no LLM answered.
+      expect(judgement.routing).toMatchObject({
+        answeredBy: { "two-b": 1 },
+        escalated: 1,
+        isLlmAnswered: false,
+      });
       expect(asked()).toEqual(["model-one", "model-two"]);
     });
   });

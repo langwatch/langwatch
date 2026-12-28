@@ -233,6 +233,7 @@ describe("a call with questions of several kinds", () => {
       slot: "short",
       inputView: "full" as const,
       flags,
+      isLlmAnswered: true,
     });
     const merged = instantEvalMergedJudgementOf({
       questions: [POLITE, TOPIC],
