@@ -266,6 +266,28 @@ func TestGemini_PassthroughReadsEveryFrameOfOneRead(t *testing.T) {
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_GroundedFrameWithoutUsageStillCounts(t *testing.T) {
+	grounded := `{"candidates":[{"groundingMetadata":{"webSearchQueries":["a","b","c"]}}]}`
+	usageOnly := `{"candidates":[{"content":{"parts":[{"text":"ok"}]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12}}`
+
+	u, ok := parseGeminiPassthroughUsage([]byte("data: " + grounded + "\n\ndata: " + usageOnly + "\n\n"))
+	require.True(t, ok)
+	assert.Equal(t, 3, u.WebSearchRequests, "one read")
+	assert.Equal(t, 12, u.CompletionTokens, "one read")
+
+	it := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	it.takePassthrough([]byte("data: " + grounded + "\n\n"))
+	it.takePassthrough([]byte("data: " + usageOnly + "\n\n"))
+	assert.Equal(t, 3, it.Usage().WebSearchRequests, "two reads")
+	assert.Equal(t, 12, it.Usage().CompletionTokens, "two reads")
+
+	reversed := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	reversed.takePassthrough([]byte("data: " + usageOnly + "\n\ndata: " + grounded + "\n\n"))
+	assert.Equal(t, 3, reversed.Usage().WebSearchRequests, "usage before grounding")
+	assert.Equal(t, 12, reversed.Usage().CompletionTokens, "a search-only frame keeps the tokens")
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
 func TestGemini_WholeBodySayingDataIsNotReadAsFrames(t *testing.T) {
 	body := `{"candidates":[{"content":{"parts":[{"text":"Here is the data: 42 and metadata: none"}]},` +
 		`"groundingMetadata":{"webSearchQueries":["a"]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12}}`

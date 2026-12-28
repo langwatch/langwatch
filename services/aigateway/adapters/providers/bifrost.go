@@ -2894,8 +2894,8 @@ func passthroughUsageTail(scan []byte) []byte {
 // hold several frames: the last usage wins and the largest search count is
 // kept. ok is false when no frame carries usage, so the iterator keeps its own.
 func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
-	// A frame starts a line, and a JSON body holds no raw newline, so answer
-	// text that says "data:" never reads as a frame.
+	// A frame starts a line, and no line of a JSON body starts with "data:",
+	// so answer text that says "data:" never reads as a frame.
 	if !bytes.HasPrefix(bytes.TrimSpace(body), []byte("data:")) && !bytes.Contains(body, []byte("\ndata:")) {
 		return geminiFrameUsage(body)
 	}
@@ -2906,35 +2906,37 @@ func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 		if !isData {
 			continue
 		}
-		if u, ok := geminiFrameUsage(frame); ok {
-			u.WebSearchRequests = max(u.WebSearchRequests, usage.WebSearchRequests)
-			usage, matched = u, true
+		u, ok := geminiFrameUsage(frame)
+		if !ok {
+			continue
 		}
+		searches := max(u.WebSearchRequests, usage.WebSearchRequests)
+		if u.TotalTokens > 0 {
+			usage = u
+		}
+		usage.WebSearchRequests, matched = searches, true
 	}
 	return usage, matched
 }
 
-// geminiFrameUsage reads the usage of the one JSON object a Gemini frame
-// starts with; gjson parses a leading object regardless of what follows it.
+// geminiFrameUsage reads the usage and the search queries of the one JSON
+// object a Gemini frame starts with. A grounded frame may carry no usage, and a
+// usage-only frame no grounding; ok is false when it states neither.
 func geminiFrameUsage(frame []byte) (domain.Usage, bool) {
 	scan := frame
 	if i := bytes.IndexByte(scan, '{'); i > 0 {
 		scan = scan[i:]
 	}
+	searches, _ := statedWebSearches(scan)
 	usage := gjson.GetBytes(scan, "usageMetadata")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
 	prompt := int(usage.Get("promptTokenCount").Int())
-	// Gemini reports its thinking tokens OUTSIDE candidatesTokenCount
-	// (totalTokenCount = promptTokenCount + candidatesTokenCount +
-	// thoughtsTokenCount); Google bills them at the output rate, so the
-	// completion total carries them or every thinking call under-bills.
+	// Google bills thinking tokens at the output rate and reports them outside
+	// candidatesTokenCount, so the completion total carries them.
 	thoughts := int(usage.Get("thoughtsTokenCount").Int())
 	completion := int(usage.Get("candidatesTokenCount").Int()) + thoughts
 	total := int(usage.Get("totalTokenCount").Int())
 	if prompt == 0 && completion == 0 && total == 0 {
-		return domain.Usage{}, false
+		return domain.Usage{WebSearchRequests: searches}, searches > 0
 	}
 	if total == 0 {
 		total = prompt + completion
@@ -2942,7 +2944,6 @@ func geminiFrameUsage(frame []byte) (domain.Usage, bool) {
 	// Gemini folds cachedContentTokenCount into promptTokenCount, so it rides
 	// inside PromptTokens; surfacing it as CacheReadTokens lets the span report
 	// the fresh input separately. Gemini bills no distinct cache-write tokens.
-	searches, _ := statedWebSearches(scan)
 	return domain.Usage{
 		PromptTokens:     prompt,
 		CompletionTokens: completion,
