@@ -22,9 +22,9 @@ type messagesCall struct {
 
 // mistralChat is the call as the chat completion Mistral reads. The conversion
 // to chat leaves the stop sequences among the extra parameters, which only a
-// base URL gets.
+// base URL gets. A Cerebras call keeps them there, as Bifrost sends it.
 func (c messagesCall) mistralChat(chat *bfschemas.BifrostChatRequest) mistralChat {
-	if chat.Params != nil && credBaseURL(c.cred) == "" {
+	if chat.Params != nil && c.cred.ProviderID == domain.ProviderMistral && credBaseURL(c.cred) == "" {
 		if stop, ok := chat.Params.ExtraParams["stop"].([]string); ok {
 			chat.Params.Stop = stop
 		}
@@ -32,9 +32,9 @@ func (c messagesCall) mistralChat(chat *bfschemas.BifrostChatRequest) mistralCha
 	return mistralChat{bfCtx: c.bfCtx, bfReq: chat, cred: c.cred, asked: c.req.Body}
 }
 
-// dispatchMistralMessagesStream reads a Mistral stream for /v1/messages as chat
-// and /v1/responses do (#10985). The chat chunks become Responses events the
-// way /v1/responses makes them, then Anthropic's.
+// dispatchMistralMessagesStream reads a Mistral or Cerebras stream for
+// /v1/messages as chat and /v1/responses do (#10985, #11194). The chat chunks
+// become Responses events the way /v1/responses makes them, then Anthropic's.
 func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call messagesCall) (domain.StreamIterator, error) {
 	chat, err := chatFromResponses(ctx, call.bfReq)
 	if err != nil {
@@ -57,15 +57,18 @@ func (r *BifrostRouter) dispatchMistralMessagesStream(ctx context.Context, call 
 	}, nil
 }
 
-// openMistralMessagesChat opens the chat stream: through the Mistral lane, or
-// through Bifrost for a credential bound to a private endpoint, whose address
-// Bifrost pins.
+// openMistralMessagesChat opens the chat stream: through the Mistral or the
+// finish_reason lane, or through Bifrost for a credential bound to a private
+// endpoint, whose address Bifrost pins.
 func (r *BifrostRouter) openMistralMessagesChat(ctx context.Context, c mistralChat) (chan *bfschemas.BifrostStreamChunk, context.CancelFunc, error) {
 	if usesMistralStreamLane(c.cred, c.bfReq.Provider) {
 		return r.startMistralChat(ctx, mistralStreamCall{bfCtx: c.bfCtx, bfReq: c.bfReq, cred: c.cred, asked: c.asked})
 	}
 	if err := c.settleStream(ctx); err != nil {
 		return nil, nil, err
+	}
+	if usesFinishReasonStreamLane(c.bfCtx, c.cred, c.bfReq) {
+		return r.startFinishReasonStream(ctx, finishReasonCall{bfCtx: c.bfCtx, cred: c.cred, bfReq: c.bfReq})
 	}
 	ch, berr := r.bf.ChatCompletionStreamRequest(c.bfCtx, c.bfReq)
 	if berr != nil {

@@ -183,6 +183,23 @@ Feature: SSE streaming — exact byte preservation post-first-chunk
       When the gateway emits the stream
       Then the bytes are exactly what upstream sent, with nothing appended
 
+  Rule: A stream that sends no [DONE] is read to its end, so the usage after finish_reason counts
+
+    # Bifrost ends the chat stream of Gemma 4 on Bedrock and of Cerebras at
+    # finish_reason. An OpenAI-shaped server sends the usage in a later
+    # piece, which was never read, and the call was recorded as free (#11194).
+
+    @unit
+    Scenario: A streamed chat on a provider that sends no [DONE] counts the usage that follows finish_reason
+      Given a stream that ends without [DONE]: Gemma 4 on Bedrock on /v1/chat/completions, or Cerebras on /v1/chat/completions, /v1/responses or /v1/messages
+      And the usage comes in its own piece after the finish_reason piece, or inside it
+      When the caller streams it
+      Then the call is recorded with the input and output tokens the provider reported
+      And the caller's last usage piece carries the same tokens
+      And a stream that reports no usage at all is still recorded with none
+      And an error answer reaches the caller with the provider's status and name
+      And Gemma 4 on Bedrock on /v1/responses and /v1/messages, and Bedrock models Bifrost does not send to bedrock-mantle, keep their own routes
+
   Rule: Chat completion streams open with a role-carrying delta, matching OpenAI's contract
 
     # api.openai.com opens every streamed choice with

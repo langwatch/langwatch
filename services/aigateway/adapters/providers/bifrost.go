@@ -105,6 +105,8 @@ type BifrostRouter struct {
 	mistralBaseURL string
 	// mistralIdleTimeout ends that lane's stream after a silence this long.
 	mistralIdleTimeout time.Duration
+	// finishReasonUsageGrace overrides usageGraceAfterFinish in tests.
+	finishReasonUsageGrace time.Duration
 	// openAIBaseURL overrides OpenAI's host for the direct audio lanes
 	// (tests only), the same override the Bifrost account carries.
 	openAIBaseURL string
@@ -906,6 +908,9 @@ func (r *BifrostRouter) DispatchStream(ctx context.Context, req *domain.Request,
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
 	if usesMistralStreamLane(cred, bfReq.Provider) {
 		return r.dispatchMistralChatStream(ctx, mistralStreamCall{bfCtx: bfCtx, bfReq: bfReq, cred: cred, dropped: dropped, inbound: req.Body, asked: req.Body})
+	}
+	if usesFinishReasonStreamLane(bfCtx, cred, bfReq) {
+		return r.dispatchFinishReasonStream(ctx, finishReasonCall{bfCtx: bfCtx, cred: cred, bfReq: bfReq, dropped: dropped, asked: asked.chatStream()})
 	}
 	if err := (mistralChat{bfCtx: bfCtx, bfReq: bfReq, cred: cred, stream: true, inbound: req.Body, asked: req.Body}).settle(ctx); err != nil {
 		return nil, err
