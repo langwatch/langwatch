@@ -35,6 +35,25 @@ describe("apps/tasks entrypoint", () => {
     }, 60_000);
   });
 
+  describe("given an upgrade command asked for JSON", () => {
+    /** @scenario "An upgrade command asked for JSON writes only JSON to stdout" */
+    it("answers one JSON document on stdout and logs on stderr", async () => {
+      const { stdout, stderr } = await execFileAsync(
+        process.execPath,
+        ["--experimental-transform-types", "src/main.ts", "upgrade", "steps", "--json"],
+        {
+          cwd: new URL("../..", import.meta.url).pathname,
+          // Outside the test environment, where the logger prints from info up.
+          env: { PATH: environment.PATH, NODE_ENV: "production", LOG_LEVEL: "debug" },
+          maxBuffer: 16 * 1024 * 1024,
+        },
+      );
+
+      expect(JSON.parse(stdout)).toEqual(expect.arrayContaining([expect.anything()]));
+      expect(stderr).toContain('"service":"langwatch-tasks"');
+    }, 120_000);
+  });
+
   describe("given an invalid process environment", () => {
     /** @scenario "The task process validates its configuration before a migration runs" */
     /** @scenario Configuration is validated before any migration runs */
