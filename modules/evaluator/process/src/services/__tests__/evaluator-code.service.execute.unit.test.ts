@@ -119,6 +119,34 @@ describe("EvaluatorCodeService execute", () => {
     });
   });
 
+  describe("when the server runs no code", () => {
+    /** @scenario A server that runs no code says so in plain words */
+    it("says code evaluations are not available, without the sandbox's message", async () => {
+      const service = buildService({
+        execute: async () => ({
+          status: "error",
+          error: {
+            type: "code_runner_error",
+            message: "code blocks are disabled: process 12 holds SOME_VARIABLE",
+          },
+        }),
+      });
+
+      const result = await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "boom" },
+      });
+
+      expect(result).toMatchObject({
+        status: "error",
+        details:
+          "Code evaluations are not available on this LangWatch server. Ask your administrator.",
+        traceback: [],
+      });
+    });
+  });
+
   describe("when the caller waits a set time for the answer", () => {
     /** @scenario "A guardrail names its own time limit to the engine" */
     it.each([

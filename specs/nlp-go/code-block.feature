@@ -812,7 +812,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given the platform refuses PR_SET_DUMPABLE
       And the engine's binary is readable
       When a code block runs
-      Then the result carries an error saying the engine's process files are readable by user code
+      Then the code block is refused, and the engine keeps the reason for its log: the engine's process files are readable by user code
       And the other block types keep working
 
     @regression @integration
@@ -820,7 +820,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given the platform refuses PR_SET_DUMPABLE
       And the engine is execute-only but the interpreter is readable
       When a code block runs
-      Then the result carries an error saying the interpreter cannot hide a run
+      Then the code block is refused, and the engine keeps the reason for its log: the interpreter cannot hide a run
       And the runner on its own still fails its hide step
 
     @integration
@@ -837,14 +837,14 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given the platform accepts PR_SET_DUMPABLE
       And the process that started the engine holds a cloud credential in its environment
       When a code block runs
-      Then the result carries an error naming that process and the variable
+      Then the code block is refused, and the reason kept for the log names that process and the variable
       And the advice is to stop that process and start the engine from a process started without the variable, since unsetting it there leaves it in that process's /proc environment
 
     @regression @integration
     Scenario: a credential held in another PID namespace disables code blocks with advice that fits it
       Given a readable process in another PID namespace holds a cloud credential in its environment
       When a code block runs
-      Then the result carries an error naming that process and the variable
+      Then the code block is refused, and the reason kept for the log names that process and the variable
       And the advice is to stop it, or run the engine in a PID namespace of its own with its own /proc mounted
 
     # A workload identity (EKS IRSA, Azure workload identity, a Google service
@@ -857,7 +857,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       And the engine's environment names a cloud credential file, such as AWS_WEB_IDENTITY_TOKEN_FILE
       And the engine's user can read that file
       When a code block that reads that file runs
-      Then the result carries an error naming the variable and the file, and no part of the file
+      Then the code block is refused, and the reason kept for the log names the variable and the file, and no part of the file
       And the advice is to run code blocks on an NLP service without that workload identity
 
     @regression @integration
@@ -865,7 +865,7 @@ Feature: Code block — execute user Python with isolated subprocess and structu
       Given the platform accepts PR_SET_DUMPABLE
       And a file the engine's user can read sits where a platform mounts a workload identity token
       When a code block runs
-      Then the result carries an error naming the file
+      Then the code block is refused, and the reason kept for the log names the file
 
     @integration
     Scenario: a cloud credential file the engine's user cannot read leaves code blocks running
@@ -883,6 +883,14 @@ Feature: Code block — execute user Python with isolated subprocess and structu
     Scenario: the credential file check looks for every variable and path the shared list names
       Given the shared list of cloud credential file variables and usual paths
       Then the exposure check looks for exactly those variables and paths
+
+    @regression @integration
+    Scenario: a code block refused by the server tells its author nothing about the server
+      Given a server whose code blocks are disabled because of what user code could read there
+      When a code block runs
+      Then its error says this LangWatch server cannot run code and to ask the administrator
+      And the error names no process, variable or file of the server
+      And the engine's start-up record names what is exposed
 
     @integration
     Scenario: the engine reports its hide mode once at start-up

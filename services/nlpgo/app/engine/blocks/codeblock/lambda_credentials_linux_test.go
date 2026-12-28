@@ -487,8 +487,9 @@ func runLambdaProbe(t *testing.T, name string) {
 	require.NotNil(t, res)
 	if want := os.Getenv(wantExposureEnv); want != "" {
 		require.NotNil(t, res.Error, "code blocks must refuse to run here; they ran and user code found %v", res.Outputs["found"])
-		t.Logf("refused: %s", res.Error.Message)
-		assert.True(t, strings.HasPrefix(res.Error.Message, "code blocks are disabled: "+want), "refused for the wrong reason: %s", res.Error.Message)
+		t.Logf("refused: %s", res.Error.Exposure)
+		assert.True(t, strings.HasPrefix(res.Error.Exposure, want), "refused for the wrong reason: %s", res.Error.Exposure)
+		assert.Equal(t, codeblock.DisabledMessage, res.Error.Message)
 		return
 	}
 	require.Nil(t, res.Error, "code blocks must run here: %+v\nstderr: %s", res.Error, res.Stderr)

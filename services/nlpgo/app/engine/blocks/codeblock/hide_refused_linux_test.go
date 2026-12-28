@@ -172,6 +172,7 @@ func TestHideRefused_StrictWhenTheImageIsExecuteOnly(t *testing.T) {
 }
 
 // @scenario "a platform that refuses the hide step serves no code blocks when the engine's binary is readable"
+// @scenario "a code block refused by the server tells its author nothing about the server"
 // @scenario "the engine reports its hide mode once at start-up"
 func TestHideRefused_DisabledWhenTheEngineIsReadable(t *testing.T) {
 	runChild(t, "refused-readable")
@@ -324,16 +325,18 @@ func runExecutorCase(t *testing.T, name string) {
 		assert.EqualValues(t, 42, res.Outputs["answer"])
 	case engineReadable:
 		require.NotNil(t, res.Error)
-		assert.Contains(t, res.Error.Message, engineReadable)
-		assert.Contains(t, res.Error.Message, syscall.EPERM.Error())
+		assert.Equal(t, codeblock.DisabledMessage, res.Error.Message)
+		assert.Contains(t, res.Error.Exposure, engineReadable)
+		assert.Contains(t, res.Error.Exposure, syscall.EPERM.Error())
 		assertOtherBlocksRunThroughEngine(t, exe)
 	default:
 		require.NotNil(t, res.Error)
-		assert.Contains(t, res.Error.Message, want.refusal)
+		assert.Equal(t, codeblock.DisabledMessage, res.Error.Message)
+		assert.Contains(t, res.Error.Exposure, want.refusal)
 	}
 }
 
-const engineReadable = "code blocks are disabled: the engine's own process files are readable by user code"
+const engineReadable = "the engine's own process files are readable by user code"
 
 // executorCases is what each executor case expects: the mode it logs and the
 // start of the refusal, "" when a trivial block runs. A no-get-dumpable case
@@ -347,7 +350,7 @@ var executorCases = map[string]struct {
 	"refused-exec-only-no-get-dumpable": {"strict", ""},
 	"refused-readable":                  {"disabled", engineReadable},
 	"refused-readable-no-get-dumpable":  {"disabled", engineReadable},
-	"refused-readable-python":           {"disabled", "code blocks are disabled: the interpreter cannot hide a run from user code"},
+	"refused-readable-python":           {"disabled", "the interpreter cannot hide a run from user code"},
 }
 
 // assertOtherBlocksRunThroughEngine builds an engine around this disabled
@@ -397,7 +400,7 @@ func assertOtherBlocksRunThroughEngine(t *testing.T, exe *codeblock.Executor) {
 
 	codeState := run("code-1")
 	require.NotNil(t, codeState.Error, "node code-1 must carry the error")
-	assert.Contains(t, codeState.Error.Message, "code blocks are disabled", "node code-1 error")
+	assert.Equal(t, codeblock.DisabledMessage, codeState.Error.Message, "node code-1 error")
 }
 
 // assertHideModeLogged checks the one operator-facing record of the mode:
@@ -415,7 +418,7 @@ func assertHideModeLogged(t *testing.T, logs *observer.ObservedLogs, name string
 	assert.Equal(t, level, entries[0].Level)
 	assert.Equal(t, want.mode, entries[0].ContextMap()["mode"])
 	if want.mode == "disabled" {
-		assert.NotEmpty(t, entries[0].ContextMap()["exposure"], "a disabled mode names what is exposed")
+		assert.Contains(t, entries[0].ContextMap()["exposure"], want.refusal, "the log names what is exposed")
 	}
 	fields := entries[0].ContextMap()
 	wantPrctl := syscall.EPERM.Error()

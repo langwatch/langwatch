@@ -93,8 +93,9 @@ func requireRefusedWithoutToken(t *testing.T, res *codeblock.Result, want string
 	t.Helper()
 	require.NotNil(t, res.Error, "user code read the workload identity: %v", res.Outputs["answer"])
 	assert.Equal(t, codeblock.RunnerErrorType, res.Error.Type)
-	assert.Equal(t, "code blocks are disabled: "+want, res.Error.Message)
-	assert.NotContains(t, res.Error.Message, tokenCanary)
+	assert.Equal(t, codeblock.DisabledMessage, res.Error.Message)
+	assert.Equal(t, want, res.Error.Exposure)
+	assert.NotContains(t, res.Error.Exposure, tokenCanary)
 	assert.NotContains(t, res.Stderr, tokenCanary)
 }
 

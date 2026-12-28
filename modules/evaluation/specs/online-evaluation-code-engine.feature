@@ -116,6 +116,13 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     Then the run records an error of type CodeEngineFailed with the sandbox's message
 
   @unit
+  Scenario: A server that runs no code says so in plain words
+    Given a code evaluator run from Test it, an online evaluation, a guardrail or the evaluate API
+    When the sandbox answers that code blocks are disabled on this server
+    Then the evaluator's result is an error that says code evaluations are not available on this server
+    And it says to ask the administrator, and holds nothing of the sandbox's own message
+
+  @unit
   Scenario: Code that got no turn in the sandbox answers that it was busy
     Given a code evaluator run, with or without the code engine's checks
     When the sandbox answers that too many code runs are in progress
