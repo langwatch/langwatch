@@ -24,9 +24,9 @@ Feature: Many organizations share one placement on a managed ClickHouse server
     @unit
     Scenario: An organization on a placement this process cannot reach is refused
       Given acme is recorded on placement_free1 and the route is missing or malformed
-      When a statement is routed for one of its projects
+      When a statement names one of its projects or the organization itself
       Then it is refused, naming CLICKHOUSE_URL__free1__placement_free1
-      And the shared ClickHouse is not used
+      And the shared ClickHouse is not used, also where the process has no placement route at all
 
     @unit
     Scenario: Statements of a placement are counted under the placement
@@ -35,10 +35,19 @@ Feature: Many organizations share one placement on a managed ClickHouse server
       Then both answer placement_free1, so one bound covers the server
 
     @unit
-    Scenario: A process without a placement never looks one up
+    Scenario: A process without a placement reads the label of a named organization
       Given a deployment with no placement route
-      When a statement names its organization
-      Then it is routed without reading what the organization was recorded on
+      When a statement names an organization that has no route of its own
+      Then what the organization was recorded on is looked up, as for a statement of a project
+      And an organization recorded on nothing goes to the shared server
+      And an organization with a route of its own is served without the lookup
+
+    @unit
+    Scenario: A named organization is not served while its label cannot be read
+      Given the lookup of what organizations were recorded on fails
+      When a statement names an organization without a route of its own
+      Then it fails as a statement of one of its projects does
+      And the shared ClickHouse is not used
 
     @unit
     Scenario: An organization looked up before its row exists is looked up again
@@ -108,6 +117,6 @@ Feature: Many organizations share one placement on a managed ClickHouse server
     @unit
     Scenario: Every refused statement of an unreachable organization is counted
       Given a recorded organization whose route is missing
-      When many of its requests are refused
+      When many of its requests are refused, by project or by organization
       Then the metric private_dataplane_refused_total counts each one by kind and problem
       And it reports 0 before the first refusal, so an alert sees the first one

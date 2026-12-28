@@ -2589,11 +2589,11 @@ export interface OpsEventingIntrospection {
 }
 
 /**
- * Where one organization's data lives. The routing places an organization-rooted append on its own
- * instance.
+ * What the routing table says of one organization. Without a route of its own it is on the shared
+ * server or on a placement: only its recorded label tells which (ADR-293).
  */
 export type OrganizationDataplane =
-  | Readonly<{ kind: "shared" }>
+  | Readonly<{ kind: "no-own-route" }>
   | Readonly<{ kind: "private"; endpoint: string }>;
 
 export interface OrganizationDataplaneResolver {

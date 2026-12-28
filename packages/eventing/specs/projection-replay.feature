@@ -191,6 +191,12 @@ Feature: Projection replay
     Then the listing fails, so the replay is not recorded as complete
 
   @unit
+  Scenario: A replay fails where a tenant's server cannot be reached
+    Given a process with a private server, and a tenant on another one it has no route to
+    When a replay lists its tenants
+    Then the listing fails and names the tenant, so the replay is not recorded as complete
+
+  @unit
   Scenario: An install with only private servers lists its replay's tenants
     Given an install with no shared server and one private server
     When a replay lists its tenants

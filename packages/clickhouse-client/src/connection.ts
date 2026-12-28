@@ -4,7 +4,6 @@ import type { OrganizationMoves, StagedServer } from "./organizationMoves.ts";
 import {
   type ClickHouseServingServer,
   createTenantRouter,
-  isPlacementId,
   type PrivateRouteRefusalFactory,
   type TenantDirectory,
   type TenantRoute,
@@ -77,8 +76,6 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   private readonly moveUrls = new Set<string>();
   /** Private routes by organisation: the configured ones, or the moving ones in place of them. */
   private readonly routes: ReadonlyMap<string, string>;
-  /** Whether a variable names a placement, usable or not, that an organization can be on. */
-  private readonly hasPlacements: boolean;
   private state: "open" | "closing" | "closed" = "open";
 
   private readonly configuration: ClickHouseConfiguration;
@@ -104,11 +101,6 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
     this.routes =
       moving?.routes ??
       new Map([...configuration.privateRoutes].map(([id, { url }]) => [id, url] as const));
-    this.hasPlacements = [
-      ...this.routes.keys(),
-      ...(configuration.malformedPrivateRoutes?.keys() ?? []),
-      ...(configuration.missingPrivateRoutes?.keys() ?? []),
-    ].some(isPlacementId);
     const shared = configuration.shared;
     if (shared !== undefined) {
       this.endpointByUrl.set(shared.url, {
@@ -214,13 +206,11 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   }
 
   /**
-   * The server of an organisation a statement names. Its recorded placement is looked up only
-   * where this process has a placement: anywhere else it is resolved without I/O.
+   * The server of an organisation a statement names. Without a route of its own its recorded label
+   * is read, also where this process knows no placement, so one it cannot reach is refused.
    */
   async resolveNamedOrganization(organizationId: string): Promise<Client> {
-    if (!this.hasPlacements || this.routes.has(organizationId)) {
-      return this.resolveOrganization(organizationId);
-    }
+    if (this.routes.has(organizationId)) return this.resolveOrganization(organizationId);
     const route = await this.router.routeOrganization(organizationId);
     this.assertOpen();
     return this.resolveOrganization(
@@ -234,7 +224,6 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
    */
   async targetOfOrganization(organizationId: string): Promise<string> {
     if (this.routes.has(organizationId)) return organizationId;
-    if (!this.hasPlacements) return SHARED_CLICKHOUSE_TARGET;
     const { route } = await this.router.placementOfOrganization(organizationId);
     return route.kind === "shared" ? SHARED_CLICKHOUSE_TARGET : route.organizationId;
   }
@@ -243,7 +232,6 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   async servingServerOf(organizationId: string): Promise<ClickHouseServingServer> {
     const own = this.routes.get(organizationId);
     if (own !== undefined) return { kind: "private", url: own };
-    if (!this.hasPlacements) return { kind: "shared" };
     const { recordedPrivate, route } = await this.router.placementOfOrganization(organizationId);
     if (route.kind === "private") return { kind: "private", url: route.url };
     return { kind: recordedPrivate ? "unavailable" : "shared" };
