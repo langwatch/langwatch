@@ -16,7 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { PrivacyRuleDrawer } from "../privacy-rule-drawer.tsx";
 
 const NOTE =
-  "Removes the input and output of tool steps, and the tool calls and results in model messages from OpenAI, Anthropic, Bedrock, Gemini, LangChain, the Vercel AI SDK and OpenTelemetry. Other formats can still keep tool values.";
+  "Removes the input and output of tool steps and, from model messages, tool and function messages, tool_calls and function_call fields, and tool parts such as tool_use, tool_result, toolUse, functionCall and function_call items. Other shapes can still keep tool values.";
 
 const available: DataPrivacyScopeAvailable = {
   organization: { id: "org-1", name: "ACME" },

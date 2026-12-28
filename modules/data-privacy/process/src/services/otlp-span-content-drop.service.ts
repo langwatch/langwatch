@@ -237,7 +237,7 @@ export class OtlpSpanContentDropService {
       attributes,
       roles: rules.toolRoles,
       stripToolCalls: dropsTools,
-      isChatArrayKey: (key) => isNumberedMessageRoot({ key, step }),
+      isChatArrayKey: isNumberedMessageRoot,
     });
     const isToolEvent = (key: string) =>
       dropsTools && eventName !== undefined && isToolEventKey({ eventName, key, step });

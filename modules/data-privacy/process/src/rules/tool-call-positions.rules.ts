@@ -56,8 +56,10 @@ const MESSAGE_EVENTS: ReadonlySet<string> = new Set([
   TOOL_MESSAGE_EVENT,
   "gen_ai.choice",
 ]);
+/** A message event's text, whose JSON is a person's text unless it is a list of parts. */
+const MESSAGE_EVENT_TEXT_KEY = "content";
 const MESSAGE_EVENT_CONTENT_KEYS: ReadonlySet<string> = new Set([
-  "content",
+  MESSAGE_EVENT_TEXT_KEY,
   "message",
   "gen_ai.event.content",
 ]);
@@ -96,7 +98,7 @@ export function stepKindOf(span: OtlpSpan): StepKind {
       instrumentationScope: { name: "" },
       statusMessage: null,
       statusCode: null,
-      parentSpanId: null,
+      parentSpanId: span.parentSpanId ?? null,
     },
   });
   const type = attributes[SPAN_TYPE_KEY];
@@ -113,11 +115,11 @@ export function toolKeysOf(step: StepKind): ReadonlySet<string> {
 }
 
 /**
- * Whether a list spelled out one attribute at a time is a model's messages: a message attribute
- * by convention, or a model step's own input or output.
+ * Whether a list spelled out one attribute at a time is a conversation: a message attribute by
+ * convention, or any step's input or output, where a turn names its role in its own attribute.
  */
-export function isNumberedMessageRoot({ key, step }: { key: string; step: StepKind }): boolean {
-  return MESSAGE_ATTRIBUTES.has(key) || (step === "model" && STEP_CONTENT_KEYS.has(key));
+export function isNumberedMessageRoot(key: string): boolean {
+  return MESSAGE_ATTRIBUTES.has(key) || STEP_CONTENT_KEYS.has(key);
 }
 
 /**
@@ -155,7 +157,7 @@ export function isToolEventKey({
   return eventName === TOOL_MESSAGE_EVENT || step === "tool";
 }
 
-/** How an event attribute is read: a message event's content as one message, others by key. */
+/** How an event attribute is read: a message event's text by its parts, its message as one. */
 export function eventReadingOf({
   eventName,
   key,
@@ -165,7 +167,9 @@ export function eventReadingOf({
   key: string;
   step: StepKind;
 }): ToolCallReading | "unread" {
-  const isMessageContent = MESSAGE_EVENTS.has(eventName) && MESSAGE_EVENT_CONTENT_KEYS.has(key);
+  if (!MESSAGE_EVENTS.has(eventName) || !MESSAGE_EVENT_CONTENT_KEYS.has(key)) {
+    return toolCallReadingOf({ key, step });
+  }
 
-  return isMessageContent ? "message" : toolCallReadingOf({ key, step });
+  return key === MESSAGE_EVENT_TEXT_KEY ? "parts" : "message";
 }

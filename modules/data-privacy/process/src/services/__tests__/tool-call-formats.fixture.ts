@@ -577,6 +577,63 @@ export const OWN_DATA_SPANS: readonly ToolCallFormat[] = [
     },
     hasText: false,
   },
+  {
+    name: "Own structured answer on a model step (output.value)",
+    spanName: "chat gpt-5",
+    attributes: {
+      "gen_ai.request.model": "gpt-5",
+      "output.value": json({ type: "function", name: "calculateTax", body: OWN_DATA_MARKER }),
+    },
+    hasText: false,
+  },
+  {
+    name: "Own structured answer on a model step (gen_ai.completion)",
+    spanName: "chat gpt-5",
+    attributes: {
+      "gen_ai.request.model": "gpt-5",
+      "gen_ai.completion": json({ type: "tool", name: "hammer", price: OWN_DATA_MARKER }),
+    },
+    hasText: false,
+  },
+  {
+    name: "Own tool definitions on a model step (output.value)",
+    spanName: "chat gpt-5",
+    attributes: {
+      "gen_ai.request.model": "gpt-5",
+      "output.value": json([
+        { type: "function", function: { name: "f", description: OWN_DATA_MARKER } },
+      ]),
+    },
+    hasText: false,
+  },
+  {
+    name: "A person's JSON text in a message event (content)",
+    spanName: "chat gpt-5",
+    attributes: { "gen_ai.request.model": "gpt-5" },
+    events: [
+      {
+        name: "gen_ai.user.message",
+        attributes: { content: json({ type: "function", name: OWN_DATA_MARKER }) },
+      },
+      {
+        name: "gen_ai.user.message",
+        attributes: { content: json({ question: OWN_DATA_MARKER, tool_calls: [1] }) },
+      },
+    ],
+    hasText: false,
+  },
+  {
+    name: "A JSON answer in a choice event (message)",
+    spanName: "chat gpt-5",
+    attributes: { "gen_ai.request.model": "gpt-5" },
+    events: [
+      {
+        name: "gen_ai.choice",
+        attributes: { message: json({ question: OWN_DATA_MARKER, tool_calls: [1] }) },
+      },
+    ],
+    hasText: false,
+  },
 ];
 
 const ZERO = { low: 0, high: 0 };

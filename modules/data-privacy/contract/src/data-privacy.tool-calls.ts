@@ -7,10 +7,11 @@
 type UnknownRecord = Record<string, unknown>;
 
 /** The tool parts of each convention, by where they sit in a message or a model request. */
-export const TOOL_CALL_LOCATIONS = {
+const TOOL_CALL_LOCATIONS = {
   /** A message with one of these roles is a tool's result, so it goes whole. */
   toolRoles: new Set(["tool", "function"]),
-  /** LangChain names a message's role in its `type`. */
+  /** LangChain names a message's role in its `type`, read so only on an entry with these fields. */
+  langChainFields: ["content", "tool_call_id", "kwargs"],
   langChainRoles: new Map([
     ["human", "user"],
     ["ai", "assistant"],
@@ -62,10 +63,20 @@ export const TOOL_CALL_LOCATIONS = {
   ],
   /** The LangWatch wrapper type that declares its value a conversation. */
   declaredConversation: "chat_messages",
-  /** The roles of a chat message, for a list no convention names: every entry must have one. */
-  chatRoles: new Set(["user", "assistant", "system", "developer", "model", "tool", "function"]),
-  /** The fields that hold a chat message's content, one of which every entry must carry. */
-  chatContentFields: ["content", "parts", "tool_calls", "function_call"],
+  /** The roles of a chat message, for a list no convention names, LangChain's own included. */
+  chatRoles: new Set([
+    "user",
+    "assistant",
+    "system",
+    "developer",
+    "model",
+    "tool",
+    "function",
+    "human",
+    "ai",
+  ]),
+  /** The fields of a chat message, one of which every entry of a chat list carries. */
+  chatContentFields: ["content", "parts", "tool_calls", "function_call", "refusal", "tool_call_id"],
 } as const;
 
 const L = TOOL_CALL_LOCATIONS;
@@ -74,20 +85,23 @@ const L = TOOL_CALL_LOCATIONS;
 type Stripped = { next: unknown; removed: number };
 
 /**
- * How a value is read: a chat list only when declared or wholly made of chat messages, a model's
- * own payload, or one message of a message event (whose role may be left out).
+ * How a value is read: a chat list only when declared or made of chat messages, a model's own
+ * payload, one message of a message event, or the parts of a message event's text.
  */
-export type ToolCallReading = "declared" | "payload" | "message";
+export type ToolCallReading = "declared" | "payload" | "message" | "parts";
 
 function isRecord(value: unknown): value is UnknownRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** A message's role: its `role`, or the role LangChain spells as its `type`; "" for none. */
+/** A message's role: its `role`, or the role LangChain spells as a message's `type`; "" if none. */
 function roleOf(entry: UnknownRecord): string {
   if (typeof entry.role === "string") return entry.role;
+  const isLangChainMessage = L.langChainFields.some((field) => Object.hasOwn(entry, field));
 
-  return (typeof entry.type === "string" && L.langChainRoles.get(entry.type)) || "";
+  return (
+    (isLangChainMessage && typeof entry.type === "string" && L.langChainRoles.get(entry.type)) || ""
+  );
 }
 
 function isToolPartType(type: string): boolean {
@@ -118,13 +132,8 @@ function stripEach(items: readonly unknown[], strip: (item: unknown) => Stripped
   };
 }
 
-/**
- * A message without its tool calls and tool parts; `undefined` when its role says it is a tool's
- * result. Its text and every other field stay.
- */
-function stripToolPartsOfMessage(message: UnknownRecord): Stripped {
-  const role = roleOf(message);
-  if (L.toolRoles.has(role)) return { next: undefined, removed: 1 };
+/** A message without its tool calls and tool parts; its text and every other field stay. */
+function stripMessageFields(message: UnknownRecord): Stripped {
   let removed = 0;
   const kept: [string, unknown][] = [];
   for (const [field, value] of Object.entries(message)) {
@@ -140,6 +149,13 @@ function stripToolPartsOfMessage(message: UnknownRecord): Stripped {
 
   // Built from entries, so an own `__proto__` field stays a field.
   return removed === 0 ? { next: message, removed } : { next: Object.fromEntries(kept), removed };
+}
+
+/** A message inside a conversation: gone when its role says it is a tool's result. */
+function stripToolPartsOfMessage(message: UnknownRecord): Stripped {
+  return L.toolRoles.has(roleOf(message))
+    ? { next: undefined, removed: 1 }
+    : stripMessageFields(message);
 }
 
 /** A copy of an object with one field replaced, keeping every other own field, `__proto__` too. */
@@ -224,9 +240,12 @@ function stripOutput(output: unknown): Stripped {
   return isRecord(output) ? stripField(output, "message", asMessage) : { next: output, removed: 0 };
 }
 
-/** A model's request or answer object, at the places its convention keeps the conversation. */
+/**
+ * A model's request or answer object, at the places its convention keeps the conversation. The
+ * object itself always stays: a message at the root loses only its tool fields and parts.
+ */
 function stripModelObject(payload: UnknownRecord): Stripped {
-  if (roleOf(payload) !== "") return stripToolPartsOfMessage(payload);
+  if (roleOf(payload) !== "") return stripMessageFields(payload);
   const answers = L.answerMessages.map(
     ({ list, field }) =>
       (owner: UnknownRecord) =>
@@ -250,59 +269,122 @@ function stripModelObject(payload: UnknownRecord): Stripped {
   ]);
 }
 
-/** A model's payload: a conversation, a request or answer object, or a LangWatch wrapper of one. */
+/** A model's payload: a conversation, a request or answer object, or a `{ value }` wrapper. */
 function stripPayload(value: unknown, depth = 0): Stripped {
   if (Array.isArray(value)) return stripConversation(value);
   if (!isRecord(value)) return { next: value, removed: 0 };
-  const isWrapper = typeof value.type === "string" && "value" in value && depth === 0;
+  const wraps = typeof value.type === "string" ? "value" in value : Array.isArray(value.value);
+  const isWrapper = wraps && depth === 0;
 
   return isWrapper
     ? stripField(value, "value", (inner) => stripPayload(inner, depth + 1))
     : stripModelObject(value);
 }
 
-/** An entry with a chat role and a field that holds a message's content. */
-function isChatMessage(entry: unknown): boolean {
-  return (
-    isRecord(entry) &&
-    L.chatRoles.has(roleOf(entry)) &&
-    L.chatContentFields.some((field) => field in entry)
-  );
+/** An entry with a chat role and a message's field. */
+function isChatTurn(entry: unknown): boolean {
+  return isRecord(entry) && L.chatRoles.has(roleOf(entry)) && hasMessageFields(entry);
 }
 
-/** A list that is a chat conversation: declared so, or with every entry a chat message. */
+/** An entry that carries a message's fields, its role given or left out. */
+function isChatEntry(entry: unknown): boolean {
+  return isRecord(entry) && (roleOf(entry) === "" ? hasMessageFields(entry) : isChatTurn(entry));
+}
+
+/**
+ * A list that is a chat conversation: declared so, or made of chat entries of which at least one
+ * names its role, so a project's own list without roles stays.
+ */
 function isChatList(list: unknown, declared: boolean): list is unknown[] {
-  return Array.isArray(list) && list.length > 0 && (declared || list.every(isChatMessage));
+  if (!Array.isArray(list) || list.length === 0) return false;
+
+  return declared || (list.some(isChatTurn) && list.every(isChatEntry));
 }
 
-/** A chat list under an input or output no convention names, bare or in a `{ value }` wrapper. */
+/** A tool or function turn that carries a message's field: removed from any list, as on main. */
+function isToolTurn(entry: unknown): boolean {
+  return isRecord(entry) && L.toolRoles.has(roleOf(entry)) && hasMessageFields(entry);
+}
+
+/** A message's tool call fields only, as main removed them; its parts stay. */
+function stripCallFields(entry: UnknownRecord): Stripped {
+  const kept = Object.entries(entry).filter(
+    ([field, value]) => !(L.messageFields.includes(field as never) && value != null),
+  );
+  const removed = Object.keys(entry).length - kept.length;
+
+  return removed === 0 ? { next: entry, removed } : { next: Object.fromEntries(kept), removed };
+}
+
+/** Whether an entry names what it is, by a `role` or a `type`; one that names neither is a row. */
+function namesItself(entry: UnknownRecord): boolean {
+  return typeof entry.role === "string" || typeof entry.type === "string";
+}
+
+/**
+ * A list that is no chat list, read as main read it: its tool turns go, and so do the tool calls
+ * of entries that name a role or a type. An entry that names neither is a project's own row.
+ */
+function stripToolTurns(list: readonly unknown[]): Stripped {
+  return stripEach(list, (entry) => {
+    if (isToolTurn(entry)) return { next: undefined, removed: 1 };
+
+    return isRecord(entry) && namesItself(entry)
+      ? stripCallFields(entry)
+      : { next: entry, removed: 0 };
+  });
+}
+
+/**
+ * A list under an input or output no convention names, bare or in a `{ value }` wrapper: a chat
+ * list loses every tool part, any other list only its tool turns.
+ */
+function stripList(list: unknown, declared: boolean): Stripped {
+  if (!Array.isArray(list)) return { next: list, removed: 0 };
+
+  return isChatList(list, declared) ? stripConversation(list) : stripToolTurns(list);
+}
+
 function stripDeclared(value: unknown): Stripped {
-  if (isChatList(value, false)) return stripConversation(value);
-  if (!isRecord(value)) return { next: value, removed: 0 };
+  if (!isRecord(value)) return stripList(value, false);
   const declared = value.type === L.declaredConversation;
 
-  return isChatList(value.value, declared)
-    ? stripField(value, "value", asList(stripConversation))
-    : { next: value, removed: 0 };
+  return stripField(value, "value", (inner) => stripList(inner, declared));
 }
 
-/** One message of a message event: an object, its role left out, or the list of its parts. */
-function stripEventMessage(value: unknown): Stripped {
-  if (Array.isArray(value)) return stripEach(value, stripPart);
+/** A message event's text: only a list of parts loses its tool parts; any other JSON is text. */
+function stripEventParts(value: unknown): Stripped {
+  return Array.isArray(value) ? stripEach(value, stripPart) : { next: value, removed: 0 };
+}
 
-  return isRecord(value) ? stripToolPartsOfMessage(value) : { next: value, removed: 0 };
+/** Whether an object fits a message: a chat role, or tool calls that are objects. */
+function fitsMessage(value: UnknownRecord): boolean {
+  const calls = value.tool_calls;
+  const hasToolCalls = Array.isArray(calls) && calls.length > 0 && calls.every(isRecord);
+
+  return L.chatRoles.has(roleOf(value)) || hasToolCalls;
+}
+
+/** One message of a message event, which stays: its tool fields and parts go when it fits one. */
+function stripEventMessage(value: unknown): Stripped {
+  if (Array.isArray(value)) return stripEventParts(value);
+
+  return isRecord(value) && fitsMessage(value)
+    ? stripMessageFields(value)
+    : { next: value, removed: 0 };
 }
 
 const READINGS: Readonly<Record<ToolCallReading, (value: unknown) => Stripped>> = {
   declared: stripDeclared,
   payload: (value) => stripPayload(value),
   message: stripEventMessage,
+  parts: stripEventParts,
 };
 
 /**
- * Removes the tool calls and results of a JSON value at its convention's places: a chat list for
- * `declared`, a model's request or answer for `payload`, one event message for `message`. Text
- * stays; a value that is not JSON, or holds no tool part there, is `unchanged`.
+ * Removes the tool calls and results of a JSON value at its convention's places (see
+ * `ToolCallReading`). The root value always stays and text stays; a value that is not JSON, or
+ * holds no tool part there, is `unchanged`.
  */
 export function stripToolCallsFromConversationJson({
   json,

@@ -111,6 +111,8 @@ Feature: Dropping span content a project asked never to store
     Given a policy dropping tool calls
     When a step that is neither a tool nor a model step carries its own object shaped like a tool call
     Then the object is stored exactly as it arrived
+    And a model step's own structured answer or tool definitions are stored exactly as they arrived
+    And JSON a person typed in a message event's text is stored exactly as it arrived
 
   @unit
   Scenario: Entries without a role are read as tool items only in a model conversation
@@ -126,6 +128,24 @@ Feature: Dropping span content a project asked never to store
     Then no text main removed is stored, except the own lists main emptied by their shape alone
 
   @unit
+  Scenario: Generated conversations lose what main removed and keep their root and text
+    Given a policy dropping tool calls
+    And conversations generated from a fixed seed: roles (human, ai, unknown and none included),
+      types, parts, refusals, wrappers, numbered turns and entries that are no message, on model,
+      tool and other steps
+    When main's removal of tool and function turns and this one run over each
+    Then every turn main removes for its tool or function role is removed here too, except a
+      project's own row that carries no message field
+    And the root of a value is never removed or turned into another kind
+    And no text outside a tool part is lost
+
+  @unit
+  Scenario: A step is typed with its parent, as the stored trace types it
+    Given a Mastra model step
+    When it has a parent
+    Then the drop reads it as a model step, as the stored trace does
+
+  @unit
   Scenario: Captured tool calls leave every format as it arrived
     Given a policy capturing tool calls
     When a span carries tool arguments and results in any covered format
@@ -135,7 +155,7 @@ Feature: Dropping span content a project asked never to store
   Scenario: The privacy rule drawer says which tool call formats Dropped covers
     Given the privacy rule drawer
     When tool calls are set to Dropped
-    Then a line names the covered formats, says others can keep tool values, and links to the docs
+    Then a line names the covered shapes, says other shapes can keep tool values, and links to the docs
     And the line is not shown for any other choice
 
   @unit

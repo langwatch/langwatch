@@ -15,7 +15,14 @@ import { describe, expect, it } from "vitest";
 import { isIndexedDroppedKey } from "../../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../../rules/otlp-indexed-turns.rules.ts";
 import { OtlpSpanContentDropService } from "../otlp-span-content-drop.service.ts";
-import { OWN_DATA_SPANS, TOOL_CALL_FORMATS, spanOf } from "./tool-call-formats.fixture.ts";
+import {
+  OWN_DATA_SPANS,
+  RESULT_MARKER,
+  TEXT_MARKER,
+  TOOL_CALL_FORMATS,
+  spanOf,
+  type ToolCallFormat,
+} from "./tool-call-formats.fixture.ts";
 
 /** Spec: modules/data-privacy/specs/span-content-drop.feature */
 
@@ -27,6 +34,64 @@ const KEPT_ON_PURPOSE: ReadonlySet<string> = new Set([
 ]);
 
 const TOOL_ROLES = new Set(["tool", "function"]);
+
+const json = (value: unknown) => JSON.stringify(value);
+const toolTurn = { role: "tool", tool_call_id: "c1", content: RESULT_MARKER };
+
+/** Shapes main removes a tool turn from that no single format above spells. */
+const MAIN_SHAPES: readonly ToolCallFormat[] = [
+  {
+    name: "Chat list with a refusal turn on an agent step (input.value)",
+    spanName: "agent",
+    attributes: {
+      "langwatch.span.type": "agent",
+      "input.value": json([
+        { role: "user", content: `ask ${TEXT_MARKER}` },
+        { role: "assistant", refusal: "no" },
+        toolTurn,
+      ]),
+    },
+    hasText: true,
+  },
+  {
+    name: "Chat list with human and ai roles on an agent step (input.value)",
+    spanName: "agent",
+    attributes: {
+      "langwatch.span.type": "agent",
+      "input.value": json([
+        { role: "human", content: `ask ${TEXT_MARKER}` },
+        { role: "ai", content: "looking" },
+        toolTurn,
+      ]),
+    },
+    hasText: true,
+  },
+  {
+    name: "Numbered turns with role tool on a step that is not a model step",
+    spanName: "chain",
+    attributes: {
+      "langwatch.span.type": "chain",
+      "langwatch.input.0.role": "user",
+      "langwatch.input.0.content": `ask ${TEXT_MARKER}`,
+      "langwatch.input.1.role": "tool",
+      "langwatch.input.1.content": RESULT_MARKER,
+      "langwatch.input.2.role": "function",
+      "langwatch.input.2.content": RESULT_MARKER,
+    },
+    hasText: true,
+  },
+  {
+    name: "A value wrapper without a type (gen_ai.input.messages)",
+    spanName: "chat gpt-5",
+    attributes: {
+      "gen_ai.request.model": "gpt-5",
+      "gen_ai.input.messages": json({
+        value: [{ role: "user", content: `ask ${TEXT_MARKER}` }, toolTurn],
+      }),
+    },
+    hasText: true,
+  },
+];
 
 /**
  * Main's tool drop as it was before this change (origin/main f4c17b45679), rebuilt from the same
@@ -120,7 +185,7 @@ function survivorsOfMainDrop(span: OtlpSpan): string[] {
 describe("OtlpSpanContentDropService against main's tool drop", () => {
   describe("given tool calls set to Dropped", () => {
     describe.each(
-      [...TOOL_CALL_FORMATS, ...OWN_DATA_SPANS]
+      [...TOOL_CALL_FORMATS, ...MAIN_SHAPES, ...OWN_DATA_SPANS]
         .filter(({ name }) => !KEPT_ON_PURPOSE.has(name))
         .map((format) => [format.name, format] as const),
     )("when a span carries %s", (_name, format) => {
