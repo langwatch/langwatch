@@ -71,7 +71,8 @@ describe("the live nurturing channels", () => {
       vendor = await vendorAnswering(401);
       const { customerIo } = await liveChannels({ customerIoBaseUrl: `${vendor.url}/v1` });
 
-      const channel = customerIo!;
+      if (!customerIo) throw new Error("a keyed config builds a Customer.io channel");
+      const channel = customerIo;
       await Promise.all(
         Array.from({ length: 50 }, (_, index) =>
           channel.trackEvent({ userId: `u${index}`, event: "signed_up" }),

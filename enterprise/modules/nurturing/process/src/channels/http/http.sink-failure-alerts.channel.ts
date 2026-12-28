@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
 import { counter, type CounterHandle } from "@langwatch/observability/metrics";
 
+import type { CustomerIoChannelOptions } from "../customer-io.channel.ts";
+
 export const NURTURING_SINK_FAILURES_METRIC_NAME = "nurturing_sink_failures_total";
 
 export type NurturingSink = "customer_io" | "posthog";
 
-/** What a sink's channel tells of a call its vendor did not take. */
-export type SinkErrorReporter = {
-  capture(error: Error, context?: Record<string, unknown>): void;
-};
+/** What a sink's channel tells of a call its vendor did not take; one shape for both sinks. */
+export type SinkErrorReporter = NonNullable<CustomerIoChannelOptions["errorReporter"]>;
 
 /**
  * Tells our own alerts that Customer.io or PostHog refused a call: one count per failed call on
