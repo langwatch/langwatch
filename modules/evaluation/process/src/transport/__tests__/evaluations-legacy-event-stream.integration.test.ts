@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * The evaluate doors answering an event-stream caller, mounted on the evaluation module as a
- * process installs it. Only the outbound langevals call and the peers' stores are stood in.
+ * process installs it. Only the peers' stores are stood in.
  */
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { AnnotationApi } from "@langwatch/annotation-contract";
@@ -41,7 +41,6 @@ import {
   EVALUATION_TEST_CONFIG,
   installableEvaluation,
 } from "../../app/__tests__/evaluation.fixture.ts";
-import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
@@ -77,12 +76,10 @@ function requestSpanIds() {
   return { traceId: span.spanContext().traceId, spanId: span.spanContext().spanId };
 }
 
-/** The real module, booted on memory stores, with the one outbound channel handed to the test. */
+/** The real module, booted on memory stores. */
 async function bootEvaluation({
   monitor = createApiFixture<MonitorApi>({ findBySlug: async () => [] }),
 } = {}) {
-  const langevals = MemoryLangevalsChannel.create();
-  vi.spyOn(MemoryLangevalsChannel, "create").mockReturnValue(langevals);
   const runtime = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
@@ -116,7 +113,10 @@ async function bootEvaluation({
       testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
       testPeer({
         token: EvaluatorApi,
-        instance: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+        instance: createApiFixture<EvaluatorApi>({
+          executeNative: async () => ({ status: "processed", score: 1, passed: true }),
+          augmentResult: ({ result }) => result,
+        }),
       }),
       testPeer({ token: MonitorApi, instance: monitor }),
       testPeer({ token: DatasetApi, instance: createApiFixture<DatasetApi>() }),
@@ -163,12 +163,12 @@ async function bootEvaluation({
     onError: (error, context) => context.json({ error: String(error) }, 500),
   });
 
-  return { runtime, langevals, door };
+  return { runtime, door };
 }
 
 function evaluateStreamed(door: Awaited<ReturnType<typeof bootEvaluation>>["door"]) {
   return door.fetch(
-    new Request("http://api.test/api/evaluations/ragas/bleu_score/evaluate", {
+    new Request("http://api.test/api/evaluations/langevals/exact_match/evaluate", {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream" },
       body: JSON.stringify({ data: { output: "hello", expected_output: "hello" }, settings: {} }),
@@ -184,18 +184,16 @@ async function resultEvent(response: Response) {
 }
 
 describe("given the evaluation module installed and a caller that asks for an event stream", () => {
-  describe("when langevals answers", () => {
+  describe("when the evaluator answers", () => {
     /** @scenario "An evaluate caller behind a proxy can ask for the answer as an event stream" */
     it("streams the JSON answer and its status as one result event", async () => {
-      const { runtime, langevals, door } = await bootEvaluation();
-      langevals.answerWith(Response.json([{ status: "processed", score: 1, passed: true }]));
+      const { runtime, door } = await bootEvaluation();
 
       try {
         const response = await evaluateStreamed(door);
         const result = await resultEvent(response);
 
         expect(response.headers.get("content-type")).toBe("text/event-stream");
-        expect(langevals.posts).toHaveLength(1);
         expect(result.status).toBe(200);
         expect(result.body).toMatchObject({ status: "processed", passed: true });
       } finally {
