@@ -94,7 +94,7 @@ Feature: The control plane evaluates guardrails for the gateway
       Given the guardrail's failure mode is FAIL_CLOSED
       And the bound evaluator returns an error saying its provider rejected the API key
       When the gateway posts a request-direction check
-      Then the decision is "block"
+      Then the decision is "block" and says no guardrail had a verdict
       And the reason names the guardrail, the kind evaluator_credential_invalid and the model provider settings
       And the reason holds no part of the key or the provider's message
 

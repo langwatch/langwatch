@@ -45,6 +45,21 @@ Feature: A gateway guardrail runs an evaluator at a label
       And one created on an exact check, such as a competitor blocklist, is saved
 
     @unit
+    Scenario: Streamed chunks take only an exact check with the editor flag off too
+      Given the editor flag is off and an online evaluation that runs PII detection as a guardrail
+      When a guardrail on each streamed chunk is created on it, or a saved one is moved to it
+      Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "no_stream_chunks"
+      And one on an exact check is saved, and a saved one can still be renamed
+
+    @unit
+    Scenario: When an attached guardrail runs is changed only once no key runs it
+      Given a guardrail before the model call that two keys run
+      When it is moved to after the model call
+      Then the edit is refused with "gateway_guardrail_direction_in_use", naming both keys
+      And its other settings can be edited
+      And once no key runs it, the move is saved
+
+    @unit
     Scenario Outline: A fast engine is accepted
       Given the editor flag is on and <evaluator>
       When a guardrail is created on it
@@ -247,6 +262,13 @@ Feature: A gateway guardrail runs an evaluator at a label
   Rule: Running it
 
     @unit
+    Scenario: A guardrail with no verdict is told apart from one that blocks
+      Given a fail-closed guardrail whose evaluator fails, is refused or judges nothing
+      When the gateway checks a call
+      Then the answer refuses the call with the reason and says it has no verdict
+      And when another guardrail blocks the same call, even later, the answer is that block
+
+    @unit
     Scenario: The check runs the evaluator version at the label
       Given a guardrail on an evaluator at "production"
       When the gateway checks a request
@@ -257,20 +279,20 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given a guardrail on an evaluator whose label now points at an LLM judge
       When the gateway checks a request
       Then the evaluator does not run
-      And a fail-closed guardrail blocks and a fail-open one allows
+      And a fail-closed guardrail refuses the call with no verdict and a fail-open one allows
 
     @unit
     Scenario: A label moved to a version with other required variables stops the guardrail
       Given a guardrail whose label now points at a version that requires a variable it does not map
       When the gateway checks a request
       Then the evaluator does not run
-      And a fail-closed guardrail blocks and a fail-open one allows
+      And a fail-closed guardrail refuses the call with no verdict and a fail-open one allows
 
     @unit
     Scenario: An archived evaluator stops the guardrail by its failure mode
       Given a guardrail on an evaluator that was archived
       When the gateway checks a request
-      Then a fail-closed guardrail blocks and a fail-open one allows
+      Then a fail-closed guardrail refuses the call with no verdict and a fail-open one allows
 
     @unit
     Scenario: A code evaluator reads the variables the guardrail maps
@@ -307,7 +329,7 @@ Feature: A gateway guardrail runs an evaluator at a label
     Scenario: An evaluator that skips the call has not judged it
       Given a guardrail that names its evaluator, and the evaluator skips the call
       When the gateway checks a request
-      Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
+      Then a fail-closed guardrail refuses the call with no verdict and a fail-open one allows, naming the guardrail
       And a guardrail made on a monitor allows, as before
       And PII detection that is not paid for allows instead (specs/ai-gateway/guardrails.feature)
 
@@ -316,7 +338,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       Given a guardrail on an evaluator or on a monitor
       And its evaluator answers a label with no pass, fail or score
       When the gateway checks a request
-      Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
+      Then a fail-closed guardrail refuses the call with no verdict and a fail-open one allows, naming the guardrail
       And an evaluator that answers a score with no pass or fail allows, as before
 
     @unit

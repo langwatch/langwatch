@@ -98,6 +98,6 @@ Yes, it ships in the LangWatch Helm chart next to the app. See [Helm chart](/ai-
 
 ### How does the LangWatch AI Gateway calculate spend
 
-From the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected before the model call, and requests that failed at the provider, are not charged. An answer that a response guardrail refused is charged, because the provider generated it.
+From the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected before the model call, and requests that failed at the provider, are not charged. An answer that a response guardrail refused is charged by the tokens the provider reported, because the provider generated it.
 
 Next, follow the [Quickstart](/ai-gateway/quickstart) to send a first request and see its trace and its spend, or read [Budgets](/ai-gateway/budgets) for every scope and window.

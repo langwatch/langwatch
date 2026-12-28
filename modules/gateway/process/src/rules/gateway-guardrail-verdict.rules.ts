@@ -16,6 +16,8 @@ export type GuardrailCheckVerdict = {
   reason: string | null;
   modified_content: Record<string, unknown> | null;
   policies_triggered: string[];
+  /** On a block no guardrail decided: one that fails closed could not judge, so it is a 503. */
+  no_verdict?: true | undefined;
   /** Guardrails that let the call through without a verdict, each with why. */
   failed_open: { id: string; reason: string }[];
 };
@@ -38,8 +40,8 @@ export const GUARDRAIL_ALLOW: GuardrailCheckVerdict = {
 
 /**
  * An evaluator that cannot produce a verdict is not one that passed. FAIL_CLOSED, the default,
- * blocks. FAIL_OPEN lets the content through and keeps the reason, which only an allow with no
- * verdict carries.
+ * refuses the call, marked as no verdict. FAIL_OPEN lets the content through and keeps the
+ * reason, which only an allow with no verdict carries.
  */
 export function guardrailFailureVerdict({
   guardrail,
@@ -54,6 +56,7 @@ export function guardrailFailureVerdict({
 
   return {
     decision: "block",
+    no_verdict: true,
     reason,
     modified_content: null,
     failed_open: [],

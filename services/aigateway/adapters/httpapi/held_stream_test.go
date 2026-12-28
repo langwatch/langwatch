@@ -60,8 +60,10 @@ var (
 // streamedRoute is one streaming endpoint and the chunks its provider sends.
 type streamedRoute struct {
 	path, body string
-	chunks     []string
-	raw        bool
+	// contentType is the request's, when not JSON.
+	contentType string
+	chunks      []string
+	raw         bool
 	// sent is the whole answer as the caller gets it; beat is the keep-alive.
 	sent, beat string
 	// refused is how an error after the headers starts.
@@ -69,9 +71,10 @@ type streamedRoute struct {
 }
 
 const (
-	chatChunk      = `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"total_tokens":3}}`
-	anthropicChunk = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
-	geminiChunk    = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n"
+	chatChunk       = `{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"total_tokens":3}}`
+	anthropicChunk  = "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n"
+	transcriptChunk = "data: {\"type\":\"transcript.text.done\",\"text\":\"hi\"}\n\n"
+	geminiChunk     = "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"hi\"}]},\"finishReason\":\"STOP\"}]}\r\n\r\n"
 )
 
 var streamedRoutes = map[string]streamedRoute{
@@ -87,10 +90,24 @@ var streamedRoutes = map[string]streamedRoute{
 		path: "/v1/responses", body: `{"model":"gpt-4","input":"hi","stream":true}`, chunks: []string{"{\"type\":\"response.completed\"}"},
 		sent: "data: {\"type\":\"response.completed\"}\n\ndata: [DONE]\n\n", beat: ": keep-alive\n", refused: "event: error\ndata: ",
 	},
+	"transcriptions": {
+		path: "/v1/audio/transcriptions", contentType: "multipart/form-data; boundary=part",
+		body: "--part\r\nContent-Disposition: form-data; name=\"model\"\r\n\r\ngpt-4o-transcribe\r\n" +
+			"--part\r\nContent-Disposition: form-data; name=\"stream\"\r\n\r\ntrue\r\n" +
+			"--part\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.wav\"\r\n\r\nRIFF\r\n--part--\r\n",
+		chunks: []string{transcriptChunk}, raw: true, sent: transcriptChunk, beat: ": keep-alive\n", refused: "event: error\ndata: ",
+	},
 	"Gemini": {
 		path: "/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse", body: `{"contents":[]}`, chunks: []string{geminiChunk},
 		raw: true, sent: geminiChunk, beat: "\n", refused: "{\"error\":{\"code\":403,",
 	},
+}
+
+// eventStreamIter states the provider's own content type.
+type eventStreamIter struct{ chunkStreamIter }
+
+func (*eventStreamIter) StreamHeaders() map[string]string {
+	return map[string]string{"Content-Type": "text/event-stream"}
 }
 
 func (route streamedRoute) router(guardrail slowGuardrail, heartbeat time.Duration) http.Handler {
@@ -106,7 +123,7 @@ func (route streamedRoute) router(guardrail slowGuardrail, heartbeat time.Durati
 				for _, chunk := range route.chunks {
 					chunks = append(chunks, []byte(chunk))
 				}
-				return &chunkStreamIter{chunks: chunks, isRaw: route.raw, usage: domain.Usage{TotalTokens: 3}}, nil
+				return &eventStreamIter{chunkStreamIter{chunks: chunks, isRaw: route.raw, usage: domain.Usage{TotalTokens: 3}}}, nil
 			}}),
 			app.WithGuardrails(guardrail),
 			app.WithLogger(zap.NewNop()),
@@ -117,6 +134,9 @@ func (route streamedRoute) router(guardrail slowGuardrail, heartbeat time.Durati
 
 func (route streamedRoute) request() *http.Request {
 	req := httptest.NewRequest(http.MethodPost, route.path, bytes.NewReader([]byte(route.body)))
+	if route.contentType != "" {
+		req.Header.Set("Content-Type", route.contentType)
+	}
 	req.Header.Set("Authorization", "Bearer vk-lw-test")
 	req.Header.Set("x-goog-api-key", "vk-lw-test")
 	return req

@@ -7,6 +7,8 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   GatewayGuardrailChangedError,
+  GatewayGuardrailDirectionInUseError,
+  GatewayGuardrailEngineNotAllowedError,
   GatewayGuardrailEvaluatorInvalidError,
   GatewayGuardrailNotFoundError,
   GatewayGuardrailProjectNotFoundError,
@@ -15,6 +17,7 @@ import {
   type GatewayAttachedGuardrail,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
+  type GatewayGuardrailDirection,
   type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
   type GatewayStoppedGuardrail,
@@ -39,6 +42,7 @@ import type {
   GatewayTransactionRepository,
 } from "../repositories/gateway-transaction.repository.ts";
 import type { GatewayVirtualKeyRepository } from "../repositories/gateway-virtual-key.repository.ts";
+import { GUARDRAIL_ATTACHED_DIRECTION } from "../rules/gateway-guardrail-variables.rules.ts";
 import type { GatewayGuardrailEvaluatorService } from "./gateway-guardrail-evaluator.service.ts";
 import { GatewayGuardrailPiiPlanService } from "./gateway-guardrail-pii-plan.service.ts";
 
@@ -296,6 +300,9 @@ export class GatewayGuardrailService {
     const organizationId = await this.organizationIdFor(input.projectId);
     const { id, projectId, actorUserId } = input;
     return this.transactions.run(async (transaction) => {
+      if (input.direction !== undefined && input.direction !== existing.direction) {
+        await this.assertNoKeyRunsIt({ organizationId, guardrail: existing, transaction });
+      }
       const readAt = fromDate(existing.updatedAt);
       const row = await this.repository.update({ ...change, readAt }, transaction);
       await this.announceTo({ organizationId, projectId, id, transaction });
@@ -345,6 +352,30 @@ export class GatewayGuardrailService {
     });
   }
 
+  /** A key attaches a guardrail at one point of the call, so it would not run at another. */
+  private async assertNoKeyRunsIt({
+    organizationId,
+    guardrail,
+    transaction,
+  }: {
+    organizationId: string;
+    guardrail: GatewayGuardrailResource;
+    transaction: GatewayPersistenceTransaction;
+  }): Promise<void> {
+    const keys = await this.virtualKeys.findUnrevokedInOrganization(organizationId, transaction);
+    const runIt = keys.filter(({ traceProjectId, config }) => {
+      if (traceProjectId !== guardrail.projectId) return false;
+      return parseVirtualKeyConfig(config).guardrailAttachments.some(
+        ({ direction, guardrailIds }) =>
+          GUARDRAIL_ATTACHED_DIRECTION[direction] === guardrail.direction &&
+          guardrailIds.includes(guardrail.id),
+      );
+    });
+    if (runIt.length > 0) {
+      throw new GatewayGuardrailDirectionInUseError(runIt.map(({ name }) => name));
+    }
+  }
+
   /** Wakes the gateways holding a key that runs this guardrail, so they read its config again. */
   private async announceTo({
     organizationId,
@@ -383,7 +414,7 @@ export class GatewayGuardrailService {
       if (detectsPii) await this.piiPlan.assertIncluded(input);
       return { ...input, evaluatorLabel, variables, usesMonitor: false };
     }
-    await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+    await this.assertEvaluatorEligible(input);
     return { ...input, evaluatorLabel: null, variables: null, usesMonitor: true };
   }
 
@@ -396,8 +427,11 @@ export class GatewayGuardrailService {
     existing: GatewayGuardrailResource;
   }): Promise<UpdateGatewayGuardrailInput> {
     if (existing.usesMonitor) {
-      if (input.evaluatorId !== undefined && input.evaluatorId !== existing.evaluatorId) {
-        await this.assertEvaluatorEligible(input.evaluatorId, input.projectId);
+      const { projectId } = input;
+      const evaluatorId = input.evaluatorId ?? existing.evaluatorId;
+      const direction = input.direction ?? existing.direction;
+      if (evaluatorId !== existing.evaluatorId || direction !== existing.direction) {
+        await this.assertEvaluatorEligible({ projectId, evaluatorId, direction });
       }
       return { ...input, evaluatorLabel: undefined, variables: undefined };
     }
@@ -423,7 +457,15 @@ export class GatewayGuardrailService {
     return { ...input, variables: checked.variables };
   }
 
-  private async assertEvaluatorEligible(evaluatorId: string, projectId: string): Promise<void> {
+  private async assertEvaluatorEligible({
+    projectId,
+    evaluatorId,
+    direction,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    direction: GatewayGuardrailDirection;
+  }): Promise<void> {
     const evaluator = await this.evaluators.findById({ id: evaluatorId, projectId });
     if (!evaluator) {
       throw new GatewayGuardrailEvaluatorInvalidError();
@@ -433,8 +475,12 @@ export class GatewayGuardrailService {
       projectId,
       evaluatorIds: [evaluatorId],
     });
-    if (monitors.length === 0) {
+    const [monitor] = monitors;
+    if (!monitor) {
       throw new GatewayGuardrailEvaluatorInvalidError();
+    }
+    if (direction === "STREAM_CHUNK" && !isExactCheckType(monitor.checkType)) {
+      throw new GatewayGuardrailEngineNotAllowedError("no_stream_chunks");
     }
   }
 

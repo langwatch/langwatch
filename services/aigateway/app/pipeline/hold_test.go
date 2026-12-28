@@ -24,8 +24,10 @@ type scriptedStream struct {
 	err    error
 	raw    bool
 	usage  domain.Usage
-	read   int
-	closed int
+	// isUsageLast keeps usage back until the last chunk was read, as providers do.
+	isUsageLast bool
+	read        int
+	closed      int
 }
 
 func (s *scriptedStream) Next(ctx context.Context) bool {
@@ -35,11 +37,16 @@ func (s *scriptedStream) Next(ctx context.Context) bool {
 	s.read++
 	return true
 }
-func (s *scriptedStream) Chunk() []byte       { return []byte(s.chunks[s.read-1]) }
-func (s *scriptedStream) Usage() domain.Usage { return s.usage }
-func (s *scriptedStream) Err() error          { return s.err }
-func (s *scriptedStream) Close() error        { s.closed++; return nil }
-func (s *scriptedStream) RawFraming() bool    { return s.raw }
+func (s *scriptedStream) Chunk() []byte { return []byte(s.chunks[s.read-1]) }
+func (s *scriptedStream) Usage() domain.Usage {
+	if s.isUsageLast && s.read < len(s.chunks) {
+		return domain.Usage{}
+	}
+	return s.usage
+}
+func (s *scriptedStream) Err() error       { return s.err }
+func (s *scriptedStream) Close() error     { s.closed++; return nil }
+func (s *scriptedStream) RawFraming() bool { return s.raw }
 
 type holdLog struct {
 	outcomes []string
@@ -54,9 +61,9 @@ func (l *holdLog) RecordGuardrailHold(outcome string, seconds float64) {
 	l.seconds = append(l.seconds, seconds)
 }
 func (l *holdLog) RecordGuardrailHoldLimit(limit string) { l.limits = append(l.limits, limit) }
-func (l *holdLog) SetGuardrailHeldBytes(bytes int64) {
-	l.bytes = bytes
-	l.peak = max(l.peak, bytes)
+func (l *holdLog) AddGuardrailHeldBytes(delta int64) {
+	l.bytes += delta
+	l.peak = max(l.peak, l.bytes)
 }
 
 // holdCase is one streamed call through the guardrail interceptor.
@@ -212,9 +219,10 @@ func TestChunkBlockInsideAHold(t *testing.T) {
 		}
 		return allowed, nil
 	}
-	for _, chunks := range [][]string{{"good", "bad"}, {"bad"}} {
+	for _, chunks := range [][]string{{"good", "bad"}, {"bad", "more", "usage"}} {
+		stream := &scriptedStream{chunks: chunks, usage: domain.Usage{CompletionTokens: 9}, isUsageLast: true}
 		run := runHold(context.Background(), holdCase{
-			stream: &scriptedStream{chunks: chunks},
+			stream: stream,
 			guardrails: domain.GuardrailsConfig{
 				Post:        []domain.GuardrailEntry{{ID: "post"}},
 				StreamChunk: []domain.GuardrailEntry{{ID: "chunk"}},
@@ -224,6 +232,9 @@ func TestChunkBlockInsideAHold(t *testing.T) {
 		require.True(t, herr.IsCode(run.err, domain.ErrGuardrailBlocked))
 		assert.Contains(t, run.err.Error(), "a banned word")
 		assert.Empty(t, run.judged, "a refused answer is not sent for another check")
+		assert.Equal(t, 9, run.call.UnsentUsage.CompletionTokens, "the usage at the end is recorded")
+		assert.Zero(t, run.record.bytes)
+		assert.Positive(t, stream.closed)
 		require.Len(t, run.record.seconds, 1)
 		assert.Less(t, run.record.seconds[0], 5.0)
 	}
@@ -243,8 +254,12 @@ func TestHoldLimits(t *testing.T) {
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			refused := runHold(context.Background(), holdCase{
-				stream: &scriptedStream{chunks: []string{"1234", "5678", "9"}}, limits: test.limits,
+				stream: &scriptedStream{
+					chunks: []string{"1234", "5678", "9"}, usage: domain.Usage{CompletionTokens: 9}, isUsageLast: true,
+				},
+				limits: test.limits,
 			})
+			assert.Equal(t, 9, refused.call.UnsentUsage.CompletionTokens, "the usage at the end is recorded")
 			require.True(t, herr.IsCode(refused.err, domain.ErrGuardrailUpstreamUnavailable))
 			var refusal herr.E
 			require.ErrorAs(t, refused.err, &refusal)
@@ -271,6 +286,23 @@ func TestHoldLimits(t *testing.T) {
 			assert.Zero(t, open.record.bytes)
 		})
 	}
+}
+
+func TestKeptChunksAreFreedOnceSent(t *testing.T) {
+	held := &heldStream{
+		inner: &scriptedStream{chunks: []string{"live"}}, live: true,
+		hold: NewAnswerHold(HoldLimits{}, &holdLog{}, zap.NewNop()),
+	}
+	held.hold.answers.Add(1)
+	held.keep([]byte("kept"))
+	require.True(t, held.Next(context.Background()))
+	last := held.Chunk()
+	require.True(t, held.Next(context.Background()))
+	assert.Nil(t, held.body)
+	assert.Equal(t, "kept", string(last))
+	assert.Equal(t, "live", string(held.Chunk()))
+	held.live, held.isPassed = false, false
+	assert.Nil(t, held.Chunk(), "a freed chunk is not read again")
 }
 
 // @scenario "a caller that hangs up stops the check"

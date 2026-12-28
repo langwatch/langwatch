@@ -92,6 +92,17 @@ type GuardrailVerdict struct {
 	FailOpenReason string
 }
 
+// GuardrailUnjudgedError is a check whose fail-closed guardrail gave no
+// verdict: it ran and failed, or could not run at all.
+type GuardrailUnjudgedError struct {
+	// Reason is written for the caller of the gateway.
+	Reason string
+}
+
+func (e *GuardrailUnjudgedError) Error() string {
+	return "guardrail gave no verdict: " + e.Reason
+}
+
 // CacheDecision is the result of cache rule evaluation.
 type CacheDecision struct {
 	Action CacheAction

@@ -103,7 +103,7 @@ The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not c
 
 ## When a guardrail holds a stream
 
-A key with a [response guardrail](/ai-gateway/guardrails#directions) does not stream as the model writes. The gateway reads the whole answer, has it checked, and then sends every frame at once and unchanged, tool calls, finish reason and usage included. The caller waits for the full answer plus the check: up to 12 seconds, or 15 for PII Detection.
+A key with a [response guardrail](/ai-gateway/guardrails#directions), or a saved stream chunk guardrail that is not an exact check, does not stream as the model writes. The gateway reads the whole answer, has it checked, and then sends every frame at once and unchanged, tool calls, finish reason and usage included. This covers chat completions, Responses, Anthropic messages, Gemini and [streamed transcriptions](/ai-gateway/api/audio#streaming). The caller waits for the full answer plus the check: up to 12 seconds, or 15 for PII Detection.
 
 | Result of the check               | What the caller gets                                                               |
 | --------------------------------- | ---------------------------------------------------------------------------------- |
@@ -114,11 +114,11 @@ A key with a [response guardrail](/ai-gateway/guardrails#directions) does not st
 
 After 45 seconds without a result the gateway sends `200 OK`, the `text/event-stream` headers and a keep-alive every 15 seconds. The keep-alive is an SSE comment, or an empty line on the `/v1beta` routes, which the provider SDKs skip. A block after that point arrives as an `event: error` frame with `error.type` set to `guardrail_blocked`; on the `/v1beta` routes it is a JSON error line, which the Google SDKs raise as an error.
 
-The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
+The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. It counts the frames as the provider sends them, not only their text. A chat frame carries a few characters of text in 200 to 400 bytes of JSON, so 8 MiB is about 20,000 to 40,000 tokens. An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. A refused answer is read to its end first, so that its tokens are recorded. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
 
 ## When a guardrail stops a stream
 
-A stream chunk guardrail on an exact check runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
+On a key whose answers are not held, a stream chunk guardrail on an exact check runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
 
 Stream chunk guardrails always fail open. The gateway waits 50 milliseconds for the verdict; a timeout or an evaluator error lets the chunk through and records `langwatch.guardrail.stream_chunk_fail_open` with the cause on the span.
 

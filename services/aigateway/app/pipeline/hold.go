@@ -49,7 +49,9 @@ const (
 type HoldRecorder interface {
 	RecordGuardrailHold(outcome string, seconds float64)
 	RecordGuardrailHoldLimit(limit string)
-	SetGuardrailHeldBytes(bytes int64)
+	// AddGuardrailHeldBytes adds a change to the bytes held now. A total could
+	// arrive out of order from two answers that end together.
+	AddGuardrailHeldBytes(delta int64)
 }
 
 // AnswerHold keeps a streamed answer back until the key's response guardrails
@@ -93,15 +95,18 @@ func (g *guardrailChecks) judgeHeld(ctx context.Context, call *Call, inner domai
 			return held, err
 		}
 	}
+	if chunks, ok := inner.(*guardrailStreamWrapper); ok && chunks.blocked {
+		h.record(ctx, HoldBlocked, held)
+		held.settle()
+		call.UnsentUsage = usageAtEnd(ctx, inner)
+		return nil, herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": chunks.blockMessage})
+	}
 	call.UnsentUsage = inner.Usage()
-	switch chunks, ok := inner.(*guardrailStreamWrapper); {
+	switch {
 	case ctx.Err() != nil:
 		return nil, ctx.Err()
 	case inner.Err() != nil:
 		return nil, brokenStreamError(ctx, inner.Err())
-	case ok && chunks.blocked:
-		h.record(ctx, HoldBlocked, held)
-		return nil, herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": chunks.blockMessage})
 	case len(held.ends) == 0:
 		isSent = true
 		return held, nil
@@ -155,13 +160,27 @@ func (h *AnswerHold) overLimit(ctx context.Context, call *Call, held *heldStream
 		return nil
 	}
 	h.record(ctx, HoldTooLarge, held)
-	call.UnsentUsage = held.inner.Usage()
+	held.settle()
+	call.UnsentUsage = usageAtEnd(ctx, held.inner)
 	message := "the answer is too long for its guardrails to check"
 	if limit == HoldLimitGateway {
 		message = "the gateway is checking too many answers right now"
 	}
 	return herr.New(ctx, domain.ErrGuardrailUpstreamUnavailable, herr.M{"message": message}, cause).
 		WithRetryable(limit == HoldLimitGateway)
+}
+
+// usageAtEnd reads the rest of a refused answer without keeping it, and returns
+// what the provider counted. Most providers send that last, and bill for it.
+func usageAtEnd(ctx context.Context, iter domain.StreamIterator) domain.Usage {
+	if chunks, ok := iter.(*guardrailStreamWrapper); ok {
+		iter = chunks.inner
+	}
+	more := iter.Next(ctx)
+	for more {
+		more = iter.Next(ctx)
+	}
+	return iter.Usage()
 }
 
 // brokenStreamError is the provider's own error, or a provider error when the
@@ -233,7 +252,7 @@ func (s *heldStream) keep(chunk []byte) {
 	s.body = append(s.body, chunk...)
 	s.ends = append(s.ends, len(s.body))
 	total := s.hold.bytes.Add(int64(len(chunk)))
-	s.hold.recorder.SetGuardrailHeldBytes(total)
+	s.hold.recorder.AddGuardrailHeldBytes(int64(len(chunk)))
 	switch {
 	case int64(len(s.body)) > s.hold.limits.AnswerBytes:
 		s.limit = HoldLimitAnswer
@@ -242,11 +261,15 @@ func (s *heldStream) keep(chunk []byte) {
 	}
 }
 
-// settle gives the held bytes back to the process's budget, once.
+// settle frees the kept chunks and gives their bytes back to the process's
+// budget, once.
 func (s *heldStream) settle() {
 	s.settled.Do(func() {
+		freed := -int64(len(s.body))
+		s.body, s.ends = nil, nil
 		s.hold.answers.Add(-1)
-		s.hold.recorder.SetGuardrailHeldBytes(s.hold.bytes.Add(-int64(len(s.body))))
+		s.hold.bytes.Add(freed)
+		s.hold.recorder.AddGuardrailHeldBytes(freed)
 	})
 }
 
@@ -267,7 +290,7 @@ func (s *heldStream) Chunk() []byte {
 	if s.isPassed {
 		return s.inner.Chunk()
 	}
-	if s.sent == 0 {
+	if s.sent == 0 || s.sent > len(s.ends) {
 		return nil
 	}
 	start := 0

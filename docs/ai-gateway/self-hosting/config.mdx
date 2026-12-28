@@ -68,8 +68,10 @@ A streamed answer is [held in memory](/ai-gateway/streaming#when-a-guardrail-hol
 
 | Var                                           | Default             | Purpose                                                                                       |
 | --------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------- |
-| `LW_GATEWAY_GUARDRAIL_HOLD_MAX_ANSWER_BYTES`  | `8388608` (8 MiB)   | Largest answer that can be held                                                               |
-| `LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES`   | `67108864` (64 MiB) | Most bytes one process holds. No smaller than the first; leave this much room in the pod's memory |
+| `LW_GATEWAY_GUARDRAIL_HOLD_MAX_ANSWER_BYTES`  | `8388608` (8 MiB)   | Largest answer that can be held, counted in the stream's frames and not only their text. A chat token takes about 200 to 400 bytes |
+| `LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES`   | `67108864` (64 MiB) | Most bytes one process holds. No smaller than the first |
+
+Leave at least twice `LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES` free in the pod's memory: the limit counts the bytes of the answers, and the gateway needs more while an answer grows and while it is checked.
 
 An answer over a limit is refused with `503`, or sent on unchecked when the key fails open. `gateway_guardrail_hold_limit_total` counts them.
 

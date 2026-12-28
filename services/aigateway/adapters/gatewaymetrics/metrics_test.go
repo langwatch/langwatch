@@ -159,7 +159,8 @@ func TestRecorder_GuardrailHold(t *testing.T) {
 
 	r.RecordGuardrailHold("released", 2.5)
 	r.RecordGuardrailHoldLimit("gateway")
-	r.SetGuardrailHeldBytes(42)
+	r.AddGuardrailHeldBytes(50)
+	r.AddGuardrailHeldBytes(-8)
 
 	assert.Equal(t, 1, testutil.CollectAndCount(r.holdSeconds))
 	assert.Equal(t, 1.0, testutil.ToFloat64(r.holdLimits.WithLabelValues("gateway")))

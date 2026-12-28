@@ -7626,6 +7626,16 @@ const presentations = {
     describe: () =>
       "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
   },
+  gateway_guardrail_direction_in_use: {
+    title: "Virtual keys run this guardrail",
+    describe: (error) => {
+      const names = strList(error, "keys", 256);
+      const total = Array.isArray(error.meta.keys) ? error.meta.keys.length : 0;
+      const others = total > names.length ? ` and ${total - names.length} more` : "";
+      const where = names.length === 0 ? "at least one key" : `${names.join(", ")}${others}`;
+      return `A key attaches a guardrail before the model call, after it or on streamed chunks. This one is attached to: ${where}. Remove it from each key first, then change when it runs and attach it again. Or create another guardrail.`;
+    },
+  },
   gateway_guardrail_engine_not_allowed: {
     title: "That evaluator cannot run at this point of the call",
     describe: () =>

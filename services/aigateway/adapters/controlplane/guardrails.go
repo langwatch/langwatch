@@ -110,6 +110,8 @@ type guardrailCheckResponse struct {
 	Decision          string   `json:"decision"`
 	Reason            string   `json:"reason,omitempty"`
 	PoliciesTriggered []string `json:"policies_triggered,omitempty"`
+	// NoVerdict marks a block no guardrail decided: one that fails closed could not judge.
+	NoVerdict bool `json:"no_verdict,omitempty"`
 	// FailedOpen names the guardrails that let an allowed call through without a verdict.
 	FailedOpen []guardrailFailedOpen `json:"failed_open,omitempty"`
 }
@@ -239,6 +241,9 @@ func (e guardrailRefusedError) LogRefusal() logsafe.Refusal {
 func verdictFor(result guardrailCheckResponse) (domain.GuardrailVerdict, error) {
 	switch result.Decision {
 	case "block":
+		if result.NoVerdict {
+			return domain.GuardrailVerdict{Action: domain.GuardrailAllow}, &domain.GuardrailUnjudgedError{Reason: result.Reason}
+		}
 		return domain.GuardrailVerdict{Action: domain.GuardrailBlock, Message: result.Reason}, nil
 	case "modify":
 		return domain.GuardrailVerdict{Action: domain.GuardrailModify, Message: result.Reason}, nil

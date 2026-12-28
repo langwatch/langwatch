@@ -179,7 +179,7 @@ func (discardMetrics) RecordRealtimeSessionLimitBlock()                   {}
 func (discardMetrics) RecordRealtimeRegistryError(_ string)               {}
 func (discardMetrics) RecordGuardrailHold(_ string, _ float64)            {}
 func (discardMetrics) RecordGuardrailHoldLimit(_ string)                  {}
-func (discardMetrics) SetGuardrailHeldBytes(_ int64)                      {}
+func (discardMetrics) AddGuardrailHeldBytes(_ int64)                      {}
 func (discardMetrics) SetRequestLabels(_ context.Context, _, _ string)    {}
 func (discardMetrics) ModelLabel(_ domain.BundleConfig, model string) string {
 	return model

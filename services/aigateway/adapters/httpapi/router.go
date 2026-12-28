@@ -761,12 +761,9 @@ func transcriptionsHandler(deps RouterDeps) http.HandlerFunc {
 		}
 
 		if form.upload.Streams() {
-			stream, err := deps.App.HandleTranscriptionStream(r.Context(), bundle, form.upload, form.model)
-			if err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-			writeAudioStream(r.Context(), w, stream)
+			serveStream(w, r, streamRoute{deps: deps, bundle: bundle, format: transcriptStream, open: func() (*app.StreamResult, error) {
+				return deps.App.HandleTranscriptionStream(r.Context(), bundle, form.upload, form.model)
+			}})
 			return
 		}
 

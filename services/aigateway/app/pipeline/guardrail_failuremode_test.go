@@ -73,6 +73,26 @@ func TestGuardrailOutcome(t *testing.T) {
 		})
 	})
 
+	/** @scenario "an evaluator that could not judge is a 503 with its reason" */
+	t.Run("given an evaluator that could not judge, the caller reads why and need not retry", func(t *testing.T) {
+		unjudged := guardrailOutcomeInput{
+			direction: "request", logger: logger,
+			err: &domain.GuardrailUnjudgedError{Reason: "the judge's key was refused"},
+		}
+		err := guardrailOutcome(ctx, unjudged)
+		var refusal herr.E
+		if !errors.As(err, &refusal) || refusal.Code != domain.ErrGuardrailUpstreamUnavailable {
+			t.Fatalf("err = %v, want %v", err, domain.ErrGuardrailUpstreamUnavailable)
+		}
+		if refusal.Retryable || refusal.Meta["message"] != "the judge's key was refused" {
+			t.Fatalf("refusal = %+v, want the reason and no retry", refusal)
+		}
+		unjudged.failOpen = true
+		if err := guardrailOutcome(ctx, unjudged); err != nil {
+			t.Fatalf("a key that fails open was refused: %v", err)
+		}
+	})
+
 	t.Run("given a verdict was returned", func(t *testing.T) {
 		t.Run("when it blocks, the request stops with guardrail_blocked", func(t *testing.T) {
 			err := guardrailOutcome(ctx, guardrailOutcomeInput{

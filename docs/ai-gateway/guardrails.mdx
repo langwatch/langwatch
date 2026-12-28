@@ -28,9 +28,9 @@ The evaluator receives the text of the answer, then the name and the arguments o
 
 An answer with no text, tool call or other part to read, or one the gateway cannot read to its end, is checked as the whole body, reasoning included.
 
-On a streamed call the gateway holds the answer until the response guardrails have judged all of it. The caller then gets the whole stream in one go, unchanged, or the error below and no part of the answer. Keys without a response guardrail keep streaming as the model writes. See [Streaming](/ai-gateway/streaming#when-a-guardrail-holds-a-stream).
+On a streamed call the gateway holds the answer until the response guardrails have judged all of it. The caller then gets the whole stream in one go, unchanged, or the error below and no part of the answer. A key streams as the model writes when it has no response guardrail and no stream chunk guardrail that is held, as described below. Each event of an [A2A stream](/ai-gateway/a2a-proxy) is judged and sent on its own instead. See [Streaming](/ai-gateway/streaming#when-a-guardrail-holds-a-stream).
 
-**Stream chunk.** Runs an exact check on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
+**Stream chunk.** Runs an exact check on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller. On a key whose answers are held, no chunk was sent yet, so the caller gets the error below instead.
 
 A stream chunk guardrail on any other evaluator cannot answer in 50 milliseconds. Saved ones run as a response guardrail that always fails open: the answer is held and judged as a whole. Use the response direction for new ones.
 
@@ -56,14 +56,14 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. The answer is `503 guardrail_upstream_unavailable`; `403 guardrail_blocked` is only for a guardrail that judged the call and failed it. When an evaluator returns an error, skips the call or gives no pass, fail or score, the message names the guardrail and why. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the message is `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
-The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
+The `503` with `guardrail could not be evaluated` carries `"retryable": true`: the same request can pass when you send it again. One that names the guardrail does not, since the evaluator mostly gives the same error again. Many client SDKs retry every `503` on their own. After a check on the response, a retry calls the model again and is billed again.
 
 Stream chunk guardrails always fail open. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
 
-Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
+Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed. A block also wins over a guardrail that gave no verdict.
 
 ## What a blocked caller gets
 
@@ -117,7 +117,7 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
   <Step title="Verify">
     Send a request the evaluator rejects and check the response for `403` and `"code": "guardrail_blocked"`. Open the trace in Trace Explorer: the span records `error.type` as `guardrail_blocked`.
 
-    A stream chunk guardrail on an exact check has no error response to read. Send a streaming request whose output the evaluator rejects: the stream ends early at the rejected chunk, with the usual `data: [DONE]` frame and no error frame.
+    A stream chunk guardrail on an exact check has no error response to read. Send a streaming request whose output the evaluator rejects: the stream ends early at the rejected chunk, with the usual `data: [DONE]` frame and no error frame. When the key also has a response guardrail, the answer is held and you get the `403` instead.
 
   </Step>
 </Steps>
@@ -156,6 +156,8 @@ An evaluator that skips the call has not judged it, so the failure mode decides 
 PII Detection that is not paid for is the exception. When your plan does not include it, or LangWatch asks your organization to accept its price in Data privacy and no admin has yet, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
+
+A key attaches a guardrail at one point of the call. To change when an attached guardrail runs, remove it from its keys, change it and attach it again. Until then the change is refused with the names of those keys.
 
 Moving a label changes which version runs on the next request. You do not need to save the guardrail again. Guardrails created before this setup keep running the settings of their monitor.
 

@@ -1,8 +1,8 @@
 Feature: A streamed answer is held until its guardrails have judged it
   A guardrail that needs longer than 50 ms cannot judge a stream chunk by chunk. When a key has one
   on the answer, the gateway reads the whole streamed answer, has it judged, and only then sends it
-  (ADR-295). Applies to chat completions, Responses, Anthropic messages and Gemini. An A2A stream
-  is judged event by event instead (a2a-proxy.feature).
+  (ADR-295). Applies to chat completions, Responses, Anthropic messages, Gemini and
+  transcriptions. An A2A stream is judged event by event instead (a2a-proxy.feature).
 
   Rule: The answer is held only when a guardrail needs all of it
 
@@ -24,6 +24,7 @@ Feature: A streamed answer is held until its guardrails have judged it
       Given a key with a response guardrail and an exact check on streamed chunks
       When the exact check blocks a chunk
       Then the caller gets 403 "guardrail_blocked" and no part of the answer
+      And the rest of the provider's stream is read, not kept, for the usage at its end
 
   Rule: The verdict decides what the caller gets
 
@@ -44,6 +45,12 @@ Feature: A streamed answer is held until its guardrails have judged it
       When the guardrails of a held answer give no verdict
       Then a key that fails closed answers 503 "guardrail_upstream_unavailable"
       And a key that fails open sends the answer and records the fail open on the span
+
+    @unit
+    Scenario: an evaluator that could not judge is a 503 with its reason
+      When the control plane refuses the call and says no guardrail had a verdict
+      Then the caller gets 503 "guardrail_upstream_unavailable" with the reason, not to be retried
+      And a key that fails open lets the call through
 
     @unit
     Scenario: a provider that breaks off while held is reported as its error
@@ -70,6 +77,7 @@ Feature: A streamed answer is held until its guardrails have judged it
     Scenario: an answer over a hold limit is refused, or sent on unjudged when the key fails open
       Given one answer over 8 MiB, or answers over 64 MiB held by one gateway
       Then a key that fails closed answers 503 "guardrail_upstream_unavailable"
+      And the spend record states the usage the provider sent at the end of the answer
       And a key that fails open sends the answer as it streams and records which guardrails did not judge it
       And a warning is logged with the bytes and the number of answers held
 

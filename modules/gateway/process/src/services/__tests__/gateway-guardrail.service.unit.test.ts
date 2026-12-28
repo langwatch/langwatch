@@ -522,6 +522,79 @@ describe("GatewayGuardrailService", () => {
     });
   });
 
+  describe("when a guardrail that keys run is moved to another point of the call", () => {
+    /** @scenario "When an attached guardrail runs is changed only once no key runs it" */
+    it("names the keys that run it, and moves it once none does", async () => {
+      const { create, edit, repositories } = catalogueWith({
+        seeds: { judge: { versions: [decisionJudge] } },
+      });
+      const { id } = await create({ evaluatorId: "judge" });
+      const at = (direction: string) => ({
+        guardrailAttachments: [{ direction, guardrailIds: [id] }],
+      });
+      for (const [name, config, traceProjectId] of [
+        ["support", at("pre"), PROJECT_ID],
+        ["sales", at("pre"), PROJECT_ID],
+        ["another direction", at("post"), PROJECT_ID],
+        ["none", {}, PROJECT_ID],
+        ["elsewhere", at("pre"), "project-2"],
+      ] as const) {
+        const seed = memoryVirtualKeySeed({ id: `vk-${name}`, name, organizationId: "org-1" });
+        await repositories.virtualKeys.create({ ...seed, config, traceProjectId });
+      }
+
+      const refused = await edit({ id, direction: "POST" }).catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code: "gateway_guardrail_direction_in_use" });
+      const { keys } = (refused as { meta: { keys: string[] } }).meta;
+      expect(keys.toSorted()).toEqual(["sales", "support"]);
+      await expect(edit({ id, direction: "PRE", failureMode: "FAIL_OPEN" })).resolves.toMatchObject(
+        { failureMode: "FAIL_OPEN" },
+      );
+
+      vi.spyOn(repositories.virtualKeys, "findUnrevokedInOrganization").mockResolvedValue([]);
+      await expect(edit({ id, direction: "POST" })).resolves.toMatchObject({ direction: "POST" });
+    });
+  });
+
+  describe("when the editor flag is off and a guardrail is on streamed chunks", () => {
+    /** @scenario "Streamed chunks take only an exact check with the editor flag off too" */
+    it("refuses a slow check, new or moved, and renames a saved one", async () => {
+      const { create, edit, repositories } = catalogueWith({
+        seeds: {
+          pii: { versions: [builtIn("presidio/pii_detection")] },
+          "langevals/basic": { versions: [EXACT_CHECK] },
+        },
+        isEditorOn: false,
+        monitored: ["pii", "langevals/basic"],
+      });
+      const refused = {
+        code: "gateway_guardrail_engine_not_allowed",
+        meta: { reason: "no_stream_chunks" },
+      };
+      const onChunks = { direction: "STREAM_CHUNK" } as const;
+
+      await expect(create({ evaluatorId: "pii", ...onChunks })).rejects.toMatchObject(refused);
+      const slow = await create({ evaluatorId: "pii", direction: "POST" });
+      await expect(edit({ id: slow.id, ...onChunks })).rejects.toMatchObject(refused);
+      const exact = await create({ evaluatorId: "langevals/basic", ...onChunks });
+      await expect(edit({ id: exact.id, evaluatorId: "pii" })).rejects.toMatchObject(refused);
+
+      const saved = await repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        evaluatorId: "pii",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
+        ...onChunks,
+      });
+      await expect(edit({ id: saved.id, name: "Renamed", ...onChunks })).resolves.toMatchObject({
+        name: "Renamed",
+      });
+    });
+  });
+
   describe("when a guardrail detects personal data", () => {
     const pii = builtIn("presidio/pii_detection");
     const SEEDS: Record<string, SeededEvaluator> = {

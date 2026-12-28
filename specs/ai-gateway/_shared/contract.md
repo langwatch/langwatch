@@ -670,9 +670,12 @@ Response:
   "reason": "PII detected: email",
   "modified_content": { "messages": [...] | "output": "..." | "chunk": "..." },
   "policies_triggered": ["pii-email", "prompt-injection"],
+  "no_verdict": true,
   "failed_open": [{ "id": "guard_01HZ...", "reason": "guardrail evaluator timed out" }]
 }
 ```
+
+`no_verdict` is present only on a `block` that no guardrail decided: one that fails closed could not judge. The gateway answers `503 guardrail_upstream_unavailable` with the reason, not retryable, or lets the call through when the key fails open for that direction. A gateway that does not know the field answers `403`.
 
 `failed_open` names each guardrail that let the call through without a verdict, on an allow only. The gateway records them on the span. A gateway that does not know the field ignores it.
 

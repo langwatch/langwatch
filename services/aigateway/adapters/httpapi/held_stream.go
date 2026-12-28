@@ -29,6 +29,17 @@ type streamFormat struct {
 	failure func(err error) []byte
 	// end closes a stream that was refused.
 	end []byte
+	// relay sends the answer when the route has its own way, else nil.
+	relay func(ctx context.Context, w http.ResponseWriter, result *app.StreamResult)
+}
+
+func (f streamFormat) write(ctx context.Context, w http.ResponseWriter, result *app.StreamResult) {
+	if f.relay != nil {
+		f.relay(ctx, w, result)
+		return
+	}
+	setMetaHeaders(w, result.Meta)
+	f.writeSSE(ctx, w, result.Iterator)
 }
 
 // An SSE comment on its own line, with no blank line after it: some clients
@@ -36,8 +47,9 @@ type streamFormat struct {
 var sseKeepAlive = []byte(": keep-alive\n")
 
 var (
-	openAIStream    = streamFormat{beat: sseKeepAlive, failure: errorEvent, end: sseDone}
-	anthropicStream = streamFormat{beat: sseKeepAlive, failure: errorEvent}
+	openAIStream     = streamFormat{beat: sseKeepAlive, failure: errorEvent, end: sseDone}
+	anthropicStream  = streamFormat{beat: sseKeepAlive, failure: errorEvent}
+	transcriptStream = streamFormat{beat: sseKeepAlive, failure: errorEvent, relay: writeAudioStream}
 	// Google's clients refuse a line that is not data, and skip blank ones.
 	geminiStream = streamFormat{beat: []byte("\n"), failure: googleError}
 )
@@ -99,8 +111,7 @@ func serveStream(w http.ResponseWriter, r *http.Request, route streamRoute) {
 			writeError(deps.Logger, w, ctx, err)
 			return
 		}
-		setMetaHeaders(w, result.Meta)
-		route.format.writeSSE(ctx, w, result.Iterator)
+		route.format.write(ctx, w, result)
 		return
 	}
 
@@ -116,8 +127,7 @@ func serveStream(w http.ResponseWriter, r *http.Request, route streamRoute) {
 	})
 	switch {
 	case err == nil:
-		setMetaHeaders(hw, result.Meta)
-		route.format.writeSSE(ctx, hw, result.Iterator)
+		route.format.write(ctx, hw, result)
 	case !hw.started:
 		writeError(deps.Logger, hw, ctx, err)
 	default:

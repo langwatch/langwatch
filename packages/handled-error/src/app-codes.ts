@@ -415,6 +415,7 @@ export const APP_ERROR_CODES = [
   "gateway_cache_rule_not_found",
   "gateway_group_budget_unsupported",
   "gateway_guardrail_changed",
+  "gateway_guardrail_direction_in_use",
   "gateway_guardrail_engine_not_allowed",
   "gateway_guardrail_evaluator_invalid",
   "gateway_guardrail_not_found",

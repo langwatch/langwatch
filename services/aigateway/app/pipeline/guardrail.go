@@ -108,6 +108,7 @@ func (g *guardrailChecks) stream(ctx context.Context, call *Call, next StreamFun
 			bundle: call.Bundle,
 			req:    call.Request,
 			logger: g.logger,
+			isHeld: guardrails.HoldsStream(),
 		}
 	}
 	if guardrails.HoldsStream() {
@@ -196,9 +197,16 @@ func guardrailOutcome(ctx context.Context, in guardrailOutcomeInput) error {
 		// control plane host and its failure detail, which belongs in the log
 		// and the span, not in a response body an API caller can read. A check
 		// that timed out may answer the next time, so the client may retry.
+		message, isRetryable := "guardrail could not be evaluated", true
+		// An evaluator that ran and gave no verdict says why, in words meant
+		// for the caller, and mostly does the same the next time.
+		var unjudged *domain.GuardrailUnjudgedError
+		if errors.As(in.err, &unjudged) && unjudged.Reason != "" {
+			message, isRetryable = unjudged.Reason, false
+		}
 		return herr.New(ctx, domain.ErrGuardrailUpstreamUnavailable, herr.M{
-			"message": "guardrail could not be evaluated",
-		}, in.err).WithRetryable(true)
+			"message": message,
+		}, in.err).WithRetryable(isRetryable)
 	}
 	if in.verdict.Action == domain.GuardrailBlock {
 		return herr.New(ctx, domain.ErrGuardrailBlocked, herr.M{"message": in.verdict.Message})
@@ -240,6 +248,8 @@ type guardrailStreamWrapper struct {
 	req     *domain.Request
 	logger  *zap.Logger
 	blocked bool
+	// isHeld leaves the stream open after a block: the hold reads its usage.
+	isHeld bool
 	// blockMessage is the blocking guardrail's reason.
 	blockMessage string
 	// failedOpen is set by the first chunk let through without a verdict.
@@ -257,7 +267,9 @@ func (w *guardrailStreamWrapper) Next(ctx context.Context) bool {
 	if err == nil && verdict.Action == domain.GuardrailBlock {
 		w.blocked = true
 		w.blockMessage = verdict.Message
-		_ = w.inner.Close()
+		if !w.isHeld {
+			_ = w.inner.Close()
+		}
 		return false
 	}
 	if err == nil && verdict.FailedOpen {

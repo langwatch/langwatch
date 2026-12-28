@@ -669,12 +669,12 @@ func (r *Recorder) RecordGuardrailHoldLimit(limit string) {
 	r.holdLimits.WithLabelValues(orUnknown(limit)).Inc()
 }
 
-// SetGuardrailHeldBytes states how many bytes of answers are held right now.
-func (r *Recorder) SetGuardrailHeldBytes(bytes int64) {
+// AddGuardrailHeldBytes adds a change to the bytes of answers held right now.
+func (r *Recorder) AddGuardrailHeldBytes(delta int64) {
 	if r == nil {
 		return
 	}
-	r.heldBytes.Set(float64(bytes))
+	r.heldBytes.Add(float64(delta))
 }
 
 // RecordCacheOutcome counts prompt-cache effectiveness for one response.

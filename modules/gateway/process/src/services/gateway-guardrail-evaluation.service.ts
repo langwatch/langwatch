@@ -202,7 +202,7 @@ export class GatewayGuardrailEvaluationService {
                     : deadlines?.usual,
               })
             : plan.outcome;
-        if (outcome !== "deadline_exceeded" && outcome.decision === "block") {
+        if (outcome !== "deadline_exceeded" && isJudgedBlock(outcome)) {
           settled.abort(SIBLING_BLOCKED);
         }
 
@@ -255,7 +255,9 @@ export class GatewayGuardrailEvaluationService {
 
   private aggregate(outcomes: GuardrailOutcome[]): GuardrailCheckAnswer {
     const verdicts = outcomes.filter((outcome) => outcome !== "deadline_exceeded");
-    const blocked = verdicts.filter((verdict) => verdict.decision === "block");
+    const judged = verdicts.filter(isJudgedBlock);
+    const unjudged = verdicts.filter((verdict) => verdict.no_verdict);
+    const blocked = judged.length > 0 ? judged : unjudged;
     if (blocked.length === 0) {
       return verdicts.length < outcomes.length
         ? { status: "deadline_exceeded" }
@@ -276,6 +278,7 @@ export class GatewayGuardrailEvaluationService {
         reason: joinedReasons(blocked) || null,
         modified_content: null,
         policies_triggered: blocked.flatMap((verdict) => verdict.policies_triggered),
+        ...(judged.length === 0 && { no_verdict: true as const }),
         failed_open: [],
       },
     };
@@ -379,6 +382,11 @@ export class GatewayGuardrailEvaluationService {
 
     return guardrailVerdictOf({ guardrail, checkType, result });
   }
+}
+
+/** A guardrail decided on the block, so no other verdict can change the answer. */
+function isJudgedBlock(verdict: GuardrailCheckVerdict): boolean {
+  return verdict.decision === "block" && !verdict.no_verdict;
 }
 
 function joinedReasons(verdicts: readonly GuardrailCheckVerdict[]): string {

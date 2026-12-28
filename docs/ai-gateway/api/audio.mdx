@@ -123,7 +123,7 @@ Both routes return the response headers listed on [Chat Completions](/ai-gateway
 - `X-LangWatch-Gateway-Version`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Fallback-Count`, `X-LangWatch-Budget-Warning` and `Traceparent` on every response.
 - `X-LangWatch-Provider` on a forwarded provider error.
 - `X-LangWatch-Handled-Error` with the `error.code`, when the gateway wrote the error itself.
-- `X-LangWatch-Heartbeat-Active` on a transcription that does not stream and asks for a JSON format.
+- `X-LangWatch-Heartbeat-Active` on a transcription that asks for a JSON format or is held for a guardrail, when the answer takes longer than 45 seconds.
 
 You also receive the provider's `Content-Type` and its request id header. No other provider header is passed on.
 
@@ -181,6 +181,8 @@ data: {"type":"transcript.text.done","text":"Hello from the gateway.","usage":{"
 ```
 
 A model that ignores `stream` (`whisper-1`) answers with the usual JSON body.
+
+With a response guardrail on the key, the transcript is [held until it is checked](/ai-gateway/streaming#when-a-guardrail-holds-a-stream). After 45 seconds the gateway opens the event stream and sends a keep-alive every 15 seconds, and a block arrives as an `event: error` frame.
 
 ### When a stream ends early
 

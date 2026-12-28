@@ -324,6 +324,20 @@ export class GatewayGuardrailChangedError extends HandledError {
   }
 }
 
+/** Keys run the guardrail at the point of the call it has now; `meta.keys` names them. */
+export class GatewayGuardrailDirectionInUseError extends HandledError {
+  declare readonly code: "gateway_guardrail_direction_in_use";
+
+  constructor(keys: readonly string[]) {
+    super(
+      "gateway_guardrail_direction_in_use",
+      "Virtual keys run this guardrail where it is now in the call",
+      { httpStatus: 409, fault: "customer", meta: { keys } },
+    );
+    this.name = "GatewayGuardrailDirectionInUseError";
+  }
+}
+
 /** The evaluator's engine does not run on the gateway; `meta.reason` says why. */
 export class GatewayGuardrailEngineNotAllowedError extends HandledError {
   declare readonly code: "gateway_guardrail_engine_not_allowed";

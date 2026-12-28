@@ -479,6 +479,36 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
   });
 
+  describe("when a guardrail has no verdict", () => {
+    const broken: SingleEvaluationResult = {
+      status: "error",
+      error_type: "Error",
+      details: "boom",
+      traceback: [],
+    };
+
+    /** @scenario "A guardrail with no verdict is told apart from one that blocks" */
+    it.each([
+      ["the other allows", passing, { no_verdict: true, policies_triggered: ["gr-judge"] }],
+      [
+        "the other blocks later",
+        failing,
+        { reason: "PII detected", policies_triggered: ["gr-pii"] },
+      ],
+    ])("answers it when %s", async (_name, result, expected) => {
+      const { service } = serviceWith({
+        runs: { judge: async () => broken, pii: answersAfter({ ms: 100, result }) },
+      });
+
+      const answer = service.check(checkOf({ names: ["judge", "pii"], direction: "request" }));
+      await vi.advanceTimersByTimeAsync(100);
+
+      const { verdict } = (await answer) as { verdict: Record<string, unknown> };
+      expect(verdict).toMatchObject({ decision: "block", ...expected });
+      expect("no_verdict" in verdict).toBe("no_verdict" in expected);
+    });
+  });
+
   describe("when the caller cancels the check", () => {
     /** @scenario "the caller's cancellation reaches the evaluator" */
     it("aborts the evaluator and fails closed", async () => {
@@ -646,7 +676,10 @@ describe("GatewayGuardrailEvaluationService", () => {
 
       const answer = await service.check(checkOf({ names: ["judge"], direction: "request" }));
 
-      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision: "block" } });
+      expect(answer).toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "block", no_verdict: true },
+      });
       const reason = answer.status === "evaluated" ? (answer.verdict.reason ?? "") : "";
       expect(reason).not.toMatch(/sk-|abcd|wxyz|Incorrect API key/);
       expect(reason).toContain("could not run");

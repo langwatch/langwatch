@@ -663,6 +663,13 @@ func TestControlPlaneSchemaAgreesOnTheWireShape(t *testing.T) {
 			t.Errorf("allow with reason %q mapped to %+v", reason, verdict)
 		}
 	}
+	var unjudged *domain.GuardrailUnjudgedError
+	if _, err := verdictFor(guardrailCheckResponse{Decision: "block", Reason: "no key", NoVerdict: true}); !errors.As(err, &unjudged) || unjudged.Reason != "no key" {
+		t.Errorf("a block with no verdict mapped to %v", err)
+	}
+	if !strings.Contains(text, "no_verdict: z.literal(true)") {
+		t.Error("control plane answer no longer names no_verdict")
+	}
 	if _, err := verdictFor(guardrailCheckResponse{Decision: "approve"}); err == nil {
 		t.Error("a decision the control plane cannot emit must be treated as drift, not allowed")
 	}
