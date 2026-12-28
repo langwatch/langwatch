@@ -67,6 +67,12 @@ interface GroupTask {
   readonly runId: string;
 }
 
+/** A task that writes, and the signal that the upgrade lease it runs under was lost. */
+interface LeasedTask {
+  readonly task: GroupTask;
+  readonly signal: AbortSignal;
+}
+
 /** One step of one group's move, as it ends. */
 export interface GroupStep {
   readonly step: MoveStep;
@@ -116,8 +122,9 @@ export async function clickhouseMoveGroup({
   // A plan and a check write nothing, so they run beside a deploy.
   if (parsed.action === "plan") await planGroup(task);
   else if (parsed.action === "check") await checkGroups(task);
-  else if (parsed.action === "prepare") await hold(() => preparePlacement(task));
-  else if (parsed.action === "undo") await hold(() => undoGroup(task));
+  else if (parsed.action === "prepare")
+    await hold(({ signal }) => preparePlacement({ task, signal }));
+  else if (parsed.action === "undo") await hold(({ signal }) => undoGroup({ task, signal }));
   else await runGroups(task);
 }
 
@@ -163,36 +170,45 @@ async function withGroup({
  * What a placement needs before the first sign-up starts there: a table that holds a row can no
  * longer be given the shared server's shape, and then no organization could move.
  */
-async function preparePlacement(task: GroupTask): Promise<void> {
+async function preparePlacement({ task, signal }: LeasedTask): Promise<void> {
   await withGroup({
     task,
     members: [],
     use: async (group) => {
-      await alignTables(group);
+      await alignTables({ group, signal });
       say("The placement is prepared: its tables are as on the shared server, sign-ups may start");
     },
   });
 }
 
-async function alignTables({ ledger, open }: Group): Promise<void> {
+async function alignTables({
+  group: { ledger, open },
+  signal,
+}: {
+  group: Group;
+  signal: AbortSignal | undefined;
+}): Promise<void> {
   const [source, target] = [(await open.shared()).server, (await open.staged()).server];
-  await alignShapes({ source, target, say });
+  await alignShapes({ source, target, say, signal });
+  signal?.throwIfAborted();
   await ledger.recordPrepared();
 }
 
 /** Opens the placement and the shared server for every write, and drops what a move made there. */
-async function undoGroup(task: GroupTask): Promise<void> {
+async function undoGroup({ task, signal }: LeasedTask): Promise<void> {
   await withGroup({
     task,
     members: [],
     use: async ({ ledger, open }) => {
       const staged = await open.staged();
+      signal.throwIfAborted();
       await OrganizationMove.reopen({
         ledger,
         serving: staged.fence,
         note: "Undone by the operator",
       });
       say("Every organization is written where it is served now");
+      signal.throwIfAborted();
       await OrganizationMove.dropWays({ fence: staged.fence });
       await OrganizationMove.dropWays({ fence: (await open.shared()).fence });
     },
@@ -662,7 +678,7 @@ async function driverOf({
   const { members, endpoints, ledger, open } = group;
   const sides = { shared: await open.shared(), staged: await open.staged() };
   if (!isPlan && direction === "out") {
-    await alignTables(group);
+    await alignTables({ group, signal });
     const { client, database } = sides.staged.server;
     // An earlier group's copy says nothing of this one's rows.
     await new CopyBeginning({ client, database, organizationId: placementId }).drop();

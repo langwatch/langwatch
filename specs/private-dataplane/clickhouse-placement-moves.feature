@@ -7,7 +7,8 @@ Feature: Moving groups of organizations to a placement while the platform runs
   both servers, and one switch.
 
   One record in Postgres, by the placement's reserved id, names the organizations of the group. So
-  a process reads who moves and how in one moment. A group switches as a whole or not at all.
+  a process reads who moves and how in one moment. Each switch is all or nothing. A group that
+  fails before its switch goes on in halves, so a run can end with a part of it moved.
 
   A group takes only organizations that an operator approved. One on the list of those that stay is
   never moved, approved or not. The old server keeps every row.
@@ -275,6 +276,12 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Then the hold is recorded after the switch
     And the task says that a placement serves a held organization already
 
+  @integration
+  Scenario: Two runs that change one list at the same time each count their own changes
+    Given two runs of the list task that add or take off the same organization
+    When both wait for its row and then go on
+    Then one says that it changed one organization, and the other that it changed none
+
   @unit
   Scenario: A line of the file that is no id stops the task
     Given a file with a line that has more than an id
@@ -434,6 +441,13 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And no organization moved
 
   @integration
+  Scenario: Tables are changed only while the upgrade lease is held
+    Given a placement whose empty tables have another shape than the shared server's
+    When the task that gives them that shape loses the upgrade lease
+    Then it stops before the next table, and leaves none half made
+    And the placement is not recorded as prepared
+
+  @integration
   Scenario: Preparing a placement stops where a table that differs holds rows
     Given a placement with a row in a table of another shape
     When an operator prepares it
@@ -445,3 +459,4 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Given a placement that was not prepared, and whose empty tables have another shape
     When a group moves to it
     Then the tables have the shape of the shared server's, and the group is on the placement
+

@@ -2,7 +2,10 @@
 
 A placement is one database on a managed ClickHouse server that many organizations share. `pnpm task clickhouse-move-group` moves organizations there from the shared server in groups, while the app runs. [ADR-294](../adr/294-organizations-move-to-a-placement-in-groups.md) explains how.
 
-Every command needs the variables of the app, `CLICKHOUSE_URL__<name>__placement_<name>` included.
+Every command needs the variables of the app, `CLICKHOUSE_URL__<name>__placement_<name>` included. It also needs two that the app does not have:
+
+- `CLICKHOUSE_COPY_TARGET_ADDRESS`: the managed server's native TLS address, as `host:port`. A way back needs it too.
+- `CLICKHOUSE_ADMIN_URL__<name>__placement_<name>`: the same database with a user that may create users and databases.
 
 ## Before the first group
 
@@ -60,3 +63,4 @@ An organization that fails again and again stays on the shared server. The task 
 When a group switched and ended with rows missing, the run begins no other group. Do what is said above for `rows_missing_on_the_new_server` first.
 
 To open the writes and leave the organizations where they are, run it with `--undo`.
+

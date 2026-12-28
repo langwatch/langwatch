@@ -62,15 +62,22 @@ export class MoveShapeError extends Error {
 /**
  * Makes each differing table of `target` again with the source's partitions and columns. It must be
  * empty on every replica; one with rows, or with another engine or sorting key, stops the move.
+ * An aborted `signal` stops it between two tables, so none is left half made.
  */
 export async function alignShapes({
   source,
   target,
   say,
-}: Servers & { say: (line: string) => void }): Promise<void> {
+  signal,
+}: Servers & {
+  say: (line: string) => void;
+  signal?: AbortSignal | undefined;
+}): Promise<void> {
+  signal?.throwIfAborted();
   await dropLeftovers({ target });
   const differences = await shapeDifferences({ source, target });
   for (const difference of differences) {
+    signal?.throwIfAborted();
     await makeAgain({ target, difference });
     say(`Made again on the new server, as the old one has it: ${described(difference)}`);
   }

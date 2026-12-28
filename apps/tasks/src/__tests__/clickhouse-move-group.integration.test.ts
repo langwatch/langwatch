@@ -344,6 +344,31 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     TIMEOUT_MS,
   );
 
+  /** @scenario "Tables are changed only while the upgrade lease is held" */
+  it(
+    "changes no table and records nothing once the lease is lost",
+    async () => {
+      await cutDifferently();
+      const lost = new Error("the lease was lost");
+      const { environment: variables, connections } = input();
+      const database = {
+        ...connections.database,
+        hold: (run: LeasedRun) => run({ signal: AbortSignal.abort(lost) }),
+      };
+
+      const preparing = clickhouseMoveGroup({
+        input: { environment: variables, connections: { database } },
+        args: ["--placement", PLACEMENT, "--prepare"],
+      });
+
+      await expect(preparing).rejects.toBe(lost);
+      expect(await cutOf(placement)).toBe("toYearWeek(ScheduledAt)");
+      const prepared = { organizationId: PLACEMENT, preparedAt: { not: null } };
+      expect(await postgres.client.clickHouseServerMove.count({ where: prepared })).toBe(0);
+    },
+    TIMEOUT_MS,
+  );
+
   /** @scenario "Preparing a placement stops where a table that differs holds rows" */
   it(
     "names the table that holds a row, and does not record the placement as prepared",

@@ -9,7 +9,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { organizationsThatMayMove } from "@langwatch/process-stores/placement-group";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+} from "vitest";
 
 import { clickhousePlacementList } from "../clickhouse-placement-list.ts";
 import type { LeasedRun } from "../migration-lock.ts";
@@ -44,6 +53,18 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
   };
   const mayMove = () =>
     organizationsThatMayMove({ client: postgres.client, limit: 10, except: [] });
+
+  /** How many statements wait for a lock of `pid`, also behind another that waits for it. */
+  const waitingBehind = async (pid: number) => {
+    const { rowCount } = await postgres.pool.query(
+      `WITH RECURSIVE waiting AS (
+         SELECT $1::int AS pid
+         UNION SELECT a.pid FROM pg_stat_activity a, waiting w WHERE w.pid = ANY (pg_blocking_pids(a.pid)))
+       SELECT 1 FROM waiting WHERE pid <> $1`,
+      [pid],
+    );
+    return rowCount;
+  };
 
   beforeAll(async () => {
     postgres = await openPlacementPostgres({ url: DB_URL ?? "", name: `placement_list_${RUN}` });
@@ -119,6 +140,8 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
   /** @scenario "A hold waits for a switch that began before it" */
   it("holds an organization only once the switch that has it ended, and says so", async () => {
     const switching = await postgres.pool.connect();
+    // Ends its transaction too, so a failure here leaves no lock behind.
+    onTestFinished(() => switching.release(true));
     await switching.query("BEGIN");
     const { rows } = await switching.query("SELECT pg_backend_pid() AS pid");
     await switching.query(`SELECT 1 FROM "Organization" WHERE "id" = 'org_a' FOR NO KEY UPDATE`);
@@ -129,24 +152,37 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
         return printed;
       },
     );
-    await expect
-      .poll(async () => {
-        const waiting = await postgres.pool.query(
-          "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))",
-          [rows[0].pid],
-        );
-        return waiting.rowCount;
-      })
-      .toBeGreaterThan(0);
+    await expect.poll(() => waitingBehind(rows[0].pid)).toBeGreaterThan(0);
     const wasHeldBefore = isHeld;
     await switching.query(
       `UPDATE "Organization" SET "privateClickHouseLabel" = 'placement_free1' WHERE "id" = 'org_a'`,
     );
     await switching.query("COMMIT");
-    switching.release();
 
     expect(wasHeldBefore).toBe(false);
     expect(await holding).toContain("Held, but a placement serves them already: 1");
+  });
+
+  /** @scenario "Two runs that change one list at the same time each count their own changes" */
+  it.each([
+    { change: "adds", flags: ["--reason=a test"], printed: "Added to the approved list" },
+    { change: "takes off", flags: ["--remove"], printed: "Taken off the approved list" },
+  ])("counts one change where two runs wait and each $change it", async ({ flags, printed }) => {
+    const isRemoved = flags.includes("--remove");
+    if (isRemoved) await fill({ lines: ["org_a"], args: ["--list=approved", "--dry-run=false"] });
+    const first = await postgres.pool.connect();
+    onTestFinished(() => first.release(true));
+    await first.query("BEGIN");
+    const { rows } = await first.query("SELECT pg_backend_pid() AS pid");
+    await first.query(`SELECT 1 FROM "Organization" WHERE "id" = 'org_a' FOR NO KEY UPDATE`);
+
+    const args = ["--list=approved", "--dry-run=false", ...flags];
+    const both = Promise.all([fill({ lines: ["org_a"], args }), fill({ lines: ["org_a"], args })]);
+    await expect.poll(() => waitingBehind(rows[0].pid)).toBe(2);
+    await first.query("COMMIT");
+
+    const lines = (await both).map((text) => text.split("\n").find((l) => l.startsWith(printed)));
+    expect(new Set(lines)).toEqual(new Set([`${printed}: 0 of 0`, `${printed}: 1 of 1`]));
   });
 
   /** @scenario "A line of the file that is no id stops the task" */

@@ -221,6 +221,7 @@ export interface PlacementDecisionChange {
 /**
  * Puts organizations on one list or takes them off it: every id asked for, or none. It locks them
  * as a group's switch does, so a hold is there before the switch reads the lists, or waits for it.
+ * What changed is what this statement wrote, whatever another one wrote while it waited.
  */
 export async function changePlacementDecisions({
   client,
@@ -233,10 +234,15 @@ export async function changePlacementDecisions({
   const written = isAdded
     ? Prisma.sql`
       INSERT INTO "ClickHousePlacementDecision" ("organizationId", "decision", "reason")
-      SELECT "id", ${decision}, ${reason} FROM known WHERE NOT ${isPlan} ON CONFLICT DO NOTHING`
+      SELECT "id", ${decision}, ${reason} FROM known WHERE NOT ${isPlan}
+      ON CONFLICT DO NOTHING RETURNING "organizationId"`
     : Prisma.sql`
       DELETE FROM "ClickHousePlacementDecision" d USING known
-      WHERE d."organizationId" = known."id" AND d."decision" = ${decision} AND NOT ${isPlan}`;
+      WHERE d."organizationId" = known."id" AND d."decision" = ${decision} AND NOT ${isPlan}
+      RETURNING d."organizationId"`;
+  const changed = isPlan
+    ? Prisma.sql`(count(*) FILTER (WHERE "isOn" <> ${isAdded}))::int`
+    : Prisma.sql`(SELECT count(*) FROM written)::int`;
   const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
     ${OWN_ROW}
     WITH known AS (
@@ -246,8 +252,8 @@ export async function changePlacementDecisions({
       ORDER BY o."id" ${isPlan ? Prisma.empty : Prisma.sql`FOR NO KEY UPDATE OF o`}
     ), written AS (${written})
     SELECT count(*)::int AS "known",
-           count(*) FILTER (WHERE "isOn" <> ${isAdded})::int AS "changed",
-           count(*) FILTER (WHERE "isOn" = ${isAdded})::int AS "unchanged"
+           ${changed} AS "changed",
+           count(*)::int - ${changed} AS "unchanged"
     FROM known
   `);
   return changeSchema.parse(rows)[0];

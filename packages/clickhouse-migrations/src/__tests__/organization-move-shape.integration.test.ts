@@ -257,6 +257,27 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an old server that cuts its evaluations 
     expect(await storedOn(own)).toEqual(await storedOn(shared));
   }, 180_000);
 
+  /** @scenario "Tables are changed only while the upgrade lease is held" */
+  it("stops between two tables once the lease is lost, and leaves none half made", async () => {
+    await change({
+      on: harness.shared,
+      table: "stored_spans",
+      changes: [["PARTITION BY toYearWeek(StartTime)", "PARTITION BY toYYYYMM(StartTime)"]],
+    });
+    const lease = new AbortController();
+    const lost = new Error("the lease was lost");
+
+    const aligning = alignShapes({
+      ...(await servers()),
+      say: () => lease.abort(lost),
+      signal: lease.signal,
+    });
+
+    await expect(aligning).rejects.toBe(lost);
+    expect(await shapeDifferences(await servers())).toHaveLength(1);
+    expect(await besideOn(harness.own)).toEqual([]);
+  }, 120_000);
+
   /** @scenario "A table with rows is not made again" */
   it("refuses a table of the new server that holds rows, and leaves it", async () => {
     await evaluate({ on: harness.own, id: "e1", status: "ok", scheduled: 1, updated: 1 });
