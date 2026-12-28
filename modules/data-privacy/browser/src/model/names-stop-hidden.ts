@@ -101,8 +101,10 @@ export function widerPiiOf({
   snapshot: Baselines;
 }): DataPrivacyConfig["pii"] {
   if (scope.scopeType === "ORGANIZATION" && !scope.personalOnly) return undefined;
-  if (stored?.config.pii || scope.scopeType !== "PROJECT")
-    return snapshot.effectiveOrganization?.pii;
+  const organization = snapshot.effectiveOrganization?.pii;
+  if (stored?.config.pii || scope.scopeType !== "PROJECT" || hidesNames(organization)) {
+    return organization;
+  }
   return inheritedPii({ rule: scope, snapshot });
 }
 

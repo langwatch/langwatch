@@ -81,6 +81,8 @@ describe("given a text checked for names and places in this process", () => {
     ["I am Julia Brandt. Peter called", "I am [PERSON]. [PERSON] called"],
     ["I am Julia Brandt.Peter called", "I am [PERSON].[PERSON] called"],
     ["I am Julia Brandt. Peter Smith called", "I am [PERSON]. [PERSON] called"],
+    ["John Doe.Julia came home", "[PERSON].[PERSON] came home"],
+    ["John Doe. Julia came home", "[PERSON]. [PERSON] came home"],
     ["She moved to New York. Julia stayed", "She moved to [LOCATION]. [PERSON] stayed"],
   ])("finds two names in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);
@@ -182,6 +184,8 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden("我叫王小明，我想退货。")).toBe("我叫[PERSON]，我想退货。");
     expect(hidden("李伟先生明天来。")).toBe("[PERSON]先生明天来。");
     expect(hidden("王小明先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("刘德华先生明天来。")).toBe("[PERSON]先生明天来。");
+    expect(hidden("高级经理明天来。")).toBe("高级经理明天来。");
     expect(hidden("王明天来。")).toBe("王明天来。");
     expect(hidden("我昨天见到了王小明。")).toBe("我昨天见到了王小明。");
   });

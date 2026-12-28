@@ -100,13 +100,16 @@ describe("given a project whose privacy policy cannot be read", () => {
 
   describe("when LangWatch checks a span, a log record and a metric point itself", () => {
     /** @scenario "Secrets are masked when the project's policy cannot be read and LangWatch checks the text itself" */
-    it("masks a password by its name and a bearer token", async () => {
+    it.each([
+      ["of two words", "correct horse"],
+      ["that looks like an identifier", "0d3c8a51-6b7e-4f20-9a14-5e8f1b2c7d60"],
+    ])("masks a password %s by its name, and a bearer token", async (_, secret) => {
       const { service } = makeService({ isAnalysisUsed: false });
       const token = "Authorization: Bearer abc123token456xyz";
-      const attributes = () => ({ "db.password": "correct horse", "app.note": token });
+      const attributes = () => ({ "db.password": secret, "app.note": token });
       const masked = { "db.password": "[SECRET]", "app.note": "Authorization: Bearer [SECRET]" };
       const span = spanWith(token);
-      span.attributes.push({ key: "db.password", value: { stringValue: "correct horse" } });
+      span.attributes.push({ key: "db.password", value: { stringValue: secret } });
       const log = { body: token, attributes: attributes(), resourceAttributes: {} };
       const metric = { attributes: attributes(), resourceAttributes: {} };
 

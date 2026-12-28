@@ -18,6 +18,8 @@ const GRAMMAR: ReadonlySet<string> = new Set(
 const TITLE = /^(?:先生|女士|小姐|教授|医生|老师|同学|经理|主任|博士|护士|太太)/;
 const HAN_RUN = /\p{Script=Han}{2,}/gu;
 const LONGEST_GIVEN_NAME = 2;
+/** The splitter knows some well-known names whole. Two characters are as often a job: 高级经理. */
+const WHOLE_NAME = 3;
 
 /** "我叫", "姓名：": what says that a name follows. */
 const INTRODUCED =
@@ -54,6 +56,7 @@ function namesInRun({ run, segmenter }: { run: string; segmenter: Intl.Segmenter
     const part = parts[next] ?? "";
     next += 1;
     let end = start + part.length;
+    if (isWholeNameBeforeTitle({ part, after: run.slice(end) })) names.push({ start, end });
     if (SURNAMES.has(part)) {
       const single = givenNameOf(parts.slice(next, next + LONGEST_GIVEN_NAME));
       const given = single || givenNameBeforeTitle({ part: parts[next], after: run.slice(end) });
@@ -64,6 +67,10 @@ function namesInRun({ run, segmenter }: { run: string; segmenter: Intl.Segmenter
     start = end;
   }
   return names;
+}
+
+function isWholeNameBeforeTitle({ part, after }: { part: string; after: string }): boolean {
+  return part.length === WHOLE_NAME && SURNAMES.has(part[0] ?? "") && TITLE.test(after);
 }
 
 /** "小明" in "王小明先生": two characters the splitter kept as one word, with a title after them. */

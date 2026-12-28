@@ -623,6 +623,11 @@ def names_in(
         ("\U0001f642 O'HANLON, Colm", "Colm", "O'HANLON, Colm"),
         ('"Report\\nVAN DER KWAST, Gerben"', "Gerben", "VAN DER KWAST, Gerben"),
         ("VAN DER KWAST,    Gerben", "Gerben", "VAN DER KWAST,    Gerben"),
+        (
+            "VAN DER KWAST,             Gerben",
+            "Gerben",
+            "VAN DER KWAST,             Gerben",
+        ),
         ("VAN DER KWAST,\r\n  Gerben", "Gerben", "VAN DER KWAST,\r\n  Gerben"),
         ("Tuin Kwekerij,\nGerben", "Gerben", "Gerben"),
         ("Tyra,\nGerben", "Gerben", "Gerben"),

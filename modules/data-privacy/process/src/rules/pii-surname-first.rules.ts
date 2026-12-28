@@ -50,8 +50,8 @@ const BEFORE_SURNAME: ReadonlySet<string> = new Set(
 );
 
 /** What may stand between a surname and a first name: a comma, some spaces, one line break. */
-const COMMA = ",[ \\t\\u00a0]{0,8}(?:\\r?\\n[ \\t\\u00a0]{0,8})?";
-const COMMA_REACH = 20;
+const COMMA = ",[ \\t\\u00a0]{0,40}(?:\\r?\\n[ \\t\\u00a0]{0,40})?";
+const COMMA_REACH = 84;
 const COMMA_BEFORE = new RegExp(`${COMMA}$`, "u");
 const COMMA_INSIDE = new RegExp(`${COMMA}\\p{L}`, "u");
 const BREAK_FIRST = /^[ \t\u00a0]*[\r\n]/u;

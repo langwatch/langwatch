@@ -16,11 +16,7 @@ import type {
   OtlpResource,
   OtlpSpan,
 } from "@langwatch/otlp/trace-request";
-import {
-  isHeldOutIdentifierAttribute,
-  redactStringInTurns,
-  reservesModelOrToolName,
-} from "@langwatch/redaction/pii";
+import { redactStringInTurns, reservesModelOrToolName } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
 
 import {
@@ -31,6 +27,7 @@ import {
   maskSpanNationalIds,
   spanAttributeSetsOf,
 } from "../rules/otlp-span-strings.rules.ts";
+import { isHeldOut } from "../rules/pii-held-out.rules.ts";
 import {
   type PiiModelScope,
   piiModelScopeOf,
@@ -302,7 +299,12 @@ export class OtlpSpanPiiRedactionService {
     const { options } = redaction;
 
     const collected = spans.map(({ span, resource }) => {
-      const entries = this.collectSpanEntries(span, resource, lambda?.scope ?? UNSCOPED_PII_MODEL);
+      const entries = this.collectSpanEntries({
+        span,
+        resource,
+        scope: lambda?.scope ?? UNSCOPED_PII_MODEL,
+        isPolicyUnread: levelUnresolved === true,
+      });
       const recordKey = `${span.traceId}:${span.spanId}`;
       const sent = entries.flatMap((entry) =>
         entry.budgeted.flatMap((budgeted, index) => {
@@ -369,16 +371,22 @@ export class OtlpSpanPiiRedactionService {
    * Every string this span offers the analysis, budgeted in order: attribute sets first, then
    * the status message, then the resource. A value past the span's limit keeps its head.
    */
-  private collectSpanEntries(
-    span: OtlpSpan,
-    resource: OtlpResource | null,
-    scope: PiiModelScope,
-  ): StringEntry[] {
+  private collectSpanEntries({
+    span,
+    resource,
+    ...reading
+  }: {
+    span: OtlpSpan;
+    resource: OtlpResource | null;
+    scope: PiiModelScope;
+    isPolicyUnread: boolean;
+  }): StringEntry[] {
+    const { scope } = reading;
     const entries: StringEntry[] = [];
     const used = { characters: 0 };
 
     for (const attrs of spanAttributeSetsOf(span)) {
-      this.collectStringEntries({ attributes: attrs, entries, used, scope });
+      this.collectStringEntries({ attributes: attrs, entries, used, ...reading });
     }
 
     if (
@@ -398,7 +406,7 @@ export class OtlpSpanPiiRedactionService {
     }
 
     if (resource?.attributes) {
-      this.collectStringEntries({ attributes: resource.attributes, entries, used, scope });
+      this.collectStringEntries({ attributes: resource.attributes, entries, used, ...reading });
     }
 
     return entries;
@@ -427,16 +435,18 @@ export class OtlpSpanPiiRedactionService {
     entries,
     used,
     scope,
+    isPolicyUnread,
   }: {
     attributes: OtlpKeyValue[];
     entries: StringEntry[];
     used: { characters: number };
     scope: PiiModelScope;
+    isPolicyUnread: boolean;
   }): void {
     for (const attr of attributes) {
       const value = attr.value.stringValue;
       if (value === undefined || value === null || value.length === 0) continue;
-      if (isHeldOutIdentifierAttribute({ key: attr.key, value })) continue;
+      if (isHeldOut({ key: attr.key, value, isPolicyUnread })) continue;
 
       const scoped = scopedTextOf({ key: attr.key, value, scope });
       entries.push(

@@ -57,6 +57,15 @@ describe("given the identifiers a trace holds", () => {
   });
 
   /** @scenario "Identifiers are kept" */
+  it("leaves the name of a tool in JSON written over several lines", () => {
+    const tool = { type: "function", function: { name: "jasmine" } };
+    const message = { role: "user", name: "jasmine" };
+
+    expect(foundIn(JSON.stringify({ tools: [tool] }, null, 4))).toEqual([]);
+    expect(foundIn(JSON.stringify([message], null, 4))).toEqual(["jasmine"]);
+  });
+
+  /** @scenario "Identifiers are kept" */
   it("still finds the name in the message beside a model id", () => {
     const text = `{"model":"claude-sonnet-4-5","max_tokens":1024,"messages":[{"role":"user","content":"Hi, I am Julia Brandt"}]}`;
 

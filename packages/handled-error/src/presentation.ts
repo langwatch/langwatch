@@ -5437,13 +5437,13 @@ const presentations = {
       error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
     describe: (error) =>
       error.meta.reason === "no_credits"
-        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. Nothing was changed."
-        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. Nothing was changed.",
+        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed."
+        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed.",
   },
   pii_names_price_not_accepted: {
     title: "An organization admin must accept the price first",
     describe: () =>
-      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. Nothing was changed.",
+      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. The PII rule was not changed.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",

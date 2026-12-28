@@ -106,13 +106,19 @@ const CUSTOMER_ID = /^customer[_-]?id(?![a-z])/i;
 /** Traces are grouped by the customer id in their metadata, so it has to stay readable there. */
 const isMetadata = (attributeName: string) => /metadata/i.test(attributeName);
 
+/** The trace's own customer id also comes as an attribute of its own. */
+const TRACE_CUSTOMER_ID = /^(?:langwatch\.)?customer[_-]?id$/i;
+
 /** The longest attribute value read as one number under the attribute's own name. */
 const MAX_NAMED_VALUE_LENGTH = 64;
 
 /** A short value written after the last part of its attribute's name, as a sentence would be. */
 function labelOf({ text, attributeName }: { text: string; attributeName: string }): string {
   const name = attributeName.slice(attributeName.lastIndexOf(".") + 1);
-  const isRead = text.length <= MAX_NAMED_VALUE_LENGTH && !CUSTOMER_ID.test(name);
+  const isTraceCustomer = isMetadata(attributeName)
+    ? CUSTOMER_ID.test(name)
+    : TRACE_CUSTOMER_ID.test(attributeName);
+  const isRead = text.length <= MAX_NAMED_VALUE_LENGTH && !isTraceCustomer;
   return isRead ? `${name}: ` : "";
 }
 

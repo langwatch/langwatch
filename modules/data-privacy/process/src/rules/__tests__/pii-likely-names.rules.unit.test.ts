@@ -51,6 +51,10 @@ describe("likelyNamesIn", () => {
     expect(namesIn("Dear Customer,\nInvoice Number and Payment Date are below.")).toEqual([]);
   });
 
+  it("keeps a surname that is an ordinary word at the end of a sentence", () => {
+    expect(namesIn("Ada Short. The invoice is due")).toEqual(["Ada Short"]);
+  });
+
   it("finds only what starts inside the given parts", () => {
     const text = "Lorna Bickerstaff wrote. Much later Colm Garrity answered.";
     const start = text.indexOf("Colm");

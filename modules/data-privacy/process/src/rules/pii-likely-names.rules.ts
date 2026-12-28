@@ -132,10 +132,15 @@ function standingOf({ text, small }: Reading, word: Word): Standing {
   return small.has(word.small) ? "either" : "name";
 }
 
-const isClose = ({ text, before, word }: { text: string; before?: Word; word: Word }) =>
-  before !== undefined &&
-  word.start - before.end <= 3 &&
-  BETWEEN_NAMES.test(text.slice(before.end, word.start));
+/** The longest short form, as in "Dr. Brandt"; the full stop of a longer word ends a sentence. */
+const LONGEST_SHORT_FORM = 3;
+
+function isClose({ text, before, word }: { text: string; before?: Word; word: Word }): boolean {
+  if (before === undefined || word.start - before.end > 3) return false;
+  const gap = text.slice(before.end, word.start);
+  if (/^\.\s/.test(gap) && before.word.length > LONGEST_SHORT_FORM) return false;
+  return BETWEEN_NAMES.test(gap);
+}
 
 /** May stand first in a name: any part of it, or "Van", "La" and "Al" with a capital. */
 const mayOpen = ({ word, standing }: Standard) =>

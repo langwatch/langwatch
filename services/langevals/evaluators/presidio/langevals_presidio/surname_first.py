@@ -47,8 +47,8 @@ _BEFORE_SURNAME = frozenset(
 _WORD = re.compile(r"[^\s\ufeff]{1,60}")
 _LINE_BREAK = re.compile(r"[\n\r\u2028\u2029]")
 # What may stand between the comma and a first name: some spaces and one line break.
-_COMMA = r",[ \t\u00a0]{0,8}(?:\r?\n[ \t\u00a0]{0,8})?"
-_COMMA_REACH = 20
+_COMMA = r",[ \t\u00a0]{0,40}(?:\r?\n[ \t\u00a0]{0,40})?"
+_COMMA_REACH = 84
 _COMMA_BEFORE = re.compile(_COMMA + r"\Z")
 _COMMA_INSIDE = re.compile(_COMMA + r"(?=[^\W\d_])")
 _BREAK_FIRST = re.compile(r"[ \t\u00a0]*[\r\n]")

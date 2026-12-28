@@ -8,6 +8,9 @@ import { isIdentifierKey } from "./pii-identifiers.rules.ts";
 const JSON_KEY =
   /(?=[\\"])(?<=(?:^|[{,[\n\r])[ \t]*)\\*"([\p{L}\p{M}\p{N}_ .'’/-]{1,80}?)\\*"\s*:/gu;
 
+/** Characters read before a key for the object it is in, the indents of its lines included. */
+const KEY_REACH = 160;
+
 /** The JSON key before each place of a text, asked in order, and whether it is inside a key. */
 export function jsonKeysOf(
   text: string,
@@ -23,7 +26,7 @@ export function jsonKeysOf(
   return (at) => {
     for (let found = keys[next]; found && found.end <= at; found = keys[next]) {
       key = found.key;
-      const before = text.slice(Math.max(0, found.start - 32), found.start);
+      const before = text.slice(Math.max(0, found.start - KEY_REACH), found.start);
       isIdentifier = isIdentifierKey({ key, before });
       next += 1;
     }

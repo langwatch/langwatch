@@ -41,7 +41,7 @@ describe("findNamedIds", () => {
   });
 
   /** @scenario "A number is hidden by the field name that stands before it" */
-  it.each(["crm.passport_number", "dossiernummer", "intake.claimNumber"])(
+  it.each(["crm.passport_number", "dossiernummer", "intake.claimNumber", "crm.customerId"])(
     "finds the whole value of the attribute %s",
     (attributeName) => {
       expect(findNamedIds({ text: "730915528", attributeName })).toEqual([
@@ -65,6 +65,7 @@ describe("findNamedIds", () => {
     "session.id",
     "langwatch.customer.id",
     "langwatch.customer_id",
+    "customer_id",
     "metadata.customer_id",
   ])("leaves the value of the attribute %s", (attributeName) => {
     expect(findNamedIds({ text: "730915528", attributeName })).toEqual([]);

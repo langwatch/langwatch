@@ -77,13 +77,34 @@ export function nameTokensOf(text: string): NameToken[] {
 /** "J. Smith" and "St. Moritz" are one name; the full stop of "Brandt. The" ends a sentence. */
 const LONGEST_SHORT_FORM = 3;
 
+/** Whether a short word that no list knows is a surname, as it stands right after a first name. */
+export function isShortSurname({
+  word: { word, facts, gap },
+  first,
+}: {
+  word: NameToken;
+  first: NameToken | undefined;
+}): boolean {
+  if (word.length > LONGEST_SHORT_FORM || facts.given + facts.surname > 0) return false;
+  return first?.kind === "G" && gap === " ";
+}
+
 /** Whether the full stop between a word and the next ends a sentence, not a short form. */
-export function isSentenceEnd({ before, gap }: { before: NameToken; gap: string }): boolean {
+export function isSentenceEnd({
+  before,
+  first,
+  gap,
+}: {
+  before: NameToken;
+  /** The word before `before`. */
+  first: NameToken | undefined;
+  gap: string;
+}): boolean {
   if (!/^\. ?$/.test(gap) || before.word.length === 1) return false;
   if (before.cue === "title" || before.cue === "street") return false;
   if (before.word.length > LONGEST_SHORT_FORM) return true;
   const { given, surname } = before.facts;
-  return given + surname > 0;
+  return given + surname > 0 || isShortSurname({ word: before, first });
 }
 
 function shapeOf(word: string): WordShape {

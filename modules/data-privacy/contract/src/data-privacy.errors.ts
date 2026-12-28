@@ -275,10 +275,14 @@ export class PiiNamesPaymentRequiredError extends HandledError {
 export class PiiModelUnansweredError extends HandledError {
   declare readonly code: "hosted_service_unavailable";
 
-  constructor(message = "The PII model answered no redacted text; retry the call.") {
+  constructor(
+    message = "The PII model answered no redacted text; retry the call.",
+    { retryable = false }: { retryable?: boolean } = {},
+  ) {
     super("hosted_service_unavailable", message, {
       httpStatus: 503,
       fault: "provider",
+      retryable,
     });
     this.name = "PiiModelUnansweredError";
   }

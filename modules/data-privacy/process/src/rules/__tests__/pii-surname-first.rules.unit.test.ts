@@ -31,6 +31,7 @@ describe("withWholeSurnames", () => {
     it.each([
       ["VAN DER KWAST, Gerben", "Gerben", "VAN DER KWAST, Gerben"],
       ["VAN DER KWAST,    Gerben", "Gerben", "VAN DER KWAST,    Gerben"],
+      ["VAN DER KWAST,             Gerben", "Gerben", "VAN DER KWAST,             Gerben"],
       ["VAN DER KWAST,\r\n  Gerben", "Gerben", "VAN DER KWAST,\r\n  Gerben"],
       ["de Kwast,\nGerben", "Gerben", "de Kwast,\nGerben"],
       ["van der Kwast, Gerben belde", "Gerben", "van der Kwast, Gerben"],

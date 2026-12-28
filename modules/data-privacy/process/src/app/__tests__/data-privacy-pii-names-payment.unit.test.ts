@@ -80,6 +80,7 @@ describe("given prepaid credits are released to an organization", () => {
       await expect(save({ config: STRICT })).rejects.toMatchObject({
         code: "hosted_service_unavailable",
         httpStatus: 503,
+        retryable: true,
       });
 
       await expect(storedPii()).resolves.toBeUndefined();

@@ -33,7 +33,7 @@ export class PiiLocalCheckService {
 
   private constructor() {}
 
-  /** A long text and many short ones alike give the event loop a turn every 50,000 characters. */
+  /** The search for names gives the event loop a turn every 50,000 characters, over all texts. */
   async clear({
     items,
     options,

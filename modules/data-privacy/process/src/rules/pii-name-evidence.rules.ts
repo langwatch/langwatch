@@ -14,7 +14,12 @@ import {
   SELF_WORDS,
 } from "./pii-name-cue-words.rules.ts";
 import { jsonKeysOf } from "./pii-name-json-keys.rules.ts";
-import { isSentenceEnd, type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
+import {
+  isSentenceEnd,
+  isShortSurname,
+  type NameToken,
+  nameTokensOf,
+} from "./pii-name-tokens.rules.ts";
 import { isPlacePhrase, startsPlacePhrase } from "./pii-name-words.rules.ts";
 
 /** A word and its evidence; none for a word that cannot be a name where it stands. */
@@ -138,7 +143,8 @@ function runsOf(tokens: readonly NameToken[]): Run[] {
     let start = first;
     for (const [index, { gap }] of members.entries()) {
       const before = members[index - 1];
-      if (before && isSentenceEnd({ before, gap })) start = first + index;
+      const isEnd = before && isSentenceEnd({ before, first: members[index - 2], gap });
+      if (isEnd) start = first + index;
       runs[first + index] = { ...run, first: start };
     }
     first = Math.max(end, first + 1);
@@ -271,9 +277,15 @@ function evidenceOf({
   const run = runs[at] ?? NO_RUN;
   // The name that ends the sentence before says no more of "The" or "She".
   const isApart =
-    ordinary === EVERYDAY && previous !== undefined && isSentenceEnd({ before: previous, gap });
+    ordinary === EVERYDAY &&
+    previous !== undefined &&
+    isSentenceEnd({ before: previous, first: tokens[at - 2], gap });
   const left = isApart ? "_" : neighbourOf({ token: previous, gap });
-  const right = neighbourOf({ token: next, gap: next?.gap });
+  // Nor does the next sentence of a short surname no list knows: "John Doe. Julia called".
+  const isLast =
+    isShortSurname({ word: token, first: previous }) &&
+    isSentenceEnd({ before: token, first: previous, gap: next?.gap ?? "" });
+  const right = isLast ? "_" : neighbourOf({ token: next, gap: next?.gap });
   const farLeft = left === "_" ? "_" : neighbourOf({ token: tokens[at - 2], gap: previous?.gap });
   const farRight =
     right === "_" ? "_" : neighbourOf({ token: tokens[at + 2], gap: tokens[at + 2]?.gap });

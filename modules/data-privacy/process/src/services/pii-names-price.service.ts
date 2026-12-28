@@ -97,7 +97,8 @@ export class PiiNamesPriceService {
     const { payer } = await this.deps.billing.getCreditPayer({ organizationId });
     if (payer === "unknown") {
       throw new PiiModelUnansweredError(
-        "Whether your organization can pay could not be confirmed; nothing was changed, try again.",
+        "Whether your organization can pay could not be confirmed. The PII rule was not changed; try again.",
+        { retryable: true },
       );
     }
     if (!isPayingForStrict(payer)) throw new PiiNamesPaymentRequiredError({ reason: "no_credits" });

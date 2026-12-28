@@ -18,8 +18,7 @@ const IDENTIFIER_KEY =
   /["_. -](?:model|engine|provider|tool|function|method|type|kind|id|service|package|library|framework|class|format|version|deployment|status)(?:[_ -]?(?:name|id))?\\*"/;
 
 /** What stands before the "name" key of a tool: `"function":{` or `"type":"function",`. */
-const TOOL_BEFORE = /"(?:function|tool\w{0,10}|model)\\*"\s{0,3}[:,]\s{0,3}\{?\s{0,3}$/;
-const TOOL_REACH = 24;
+const TOOL_BEFORE = /"(?:function|tool\w{0,10}|model)\\*" ?[:,] ?\{? ?$/;
 
 /** The unbroken row of identifier characters around a word, cut at 64 to each side. */
 function rowAround({ text, start, end }: PlacedWord): { before: string; after: string } {
@@ -53,7 +52,7 @@ export function isInIdentifier({
 
 /** Whether a JSON key says its value is an identifier; `before` is the text up to the key. */
 export function isIdentifierKey({ key, before }: { key: string; before: string }): boolean {
-  return IDENTIFIER_KEY.test(key) || TOOL_BEFORE.test(before.slice(-TOOL_REACH));
+  return IDENTIFIER_KEY.test(key) || TOOL_BEFORE.test(before.replace(/\s+/g, " "));
 }
 
 /** Whether a word is all there is between two quotes. */

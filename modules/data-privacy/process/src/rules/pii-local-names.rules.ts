@@ -172,7 +172,7 @@ function gapAfter({
   const [first, second] = [words[at]?.token, words[at + 1]?.token];
   if (!first || !second) return "\n";
   const gap = text.slice(first.end, second.start);
-  return isSentenceEnd({ before: first, gap }) ? "\n" : gap;
+  return isSentenceEnd({ before: first, first: words[at - 1]?.token, gap }) ? "\n" : gap;
 }
 
 /** "SMITH, JOHN": a listed name in capitals after a found surname in capitals. */
