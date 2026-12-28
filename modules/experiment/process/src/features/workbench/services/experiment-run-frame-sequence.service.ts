@@ -13,6 +13,10 @@ const logger = createLogger("langwatch:experiments-v3:frame-sequence");
 
 /** How long a frame is held for the one before it, before the run's progress is read for it. */
 const FRAME_GAP_WAIT_MS = 1_000;
+/** How long the stream is quiet before the progress is read, in case its last frame was lost. */
+const QUIET_WAIT_MS = 5_000;
+/** How long one read of the progress may take, so a store that does not answer holds nothing. */
+const PROGRESS_READ_LIMIT_MS = 1_000;
 
 type FrameSequenceDeps = {
   /** The run's recent frames, for one that never arrived. */
@@ -46,12 +50,16 @@ export class ExperimentRunFrameSequenceService {
   }
 
   /**
-   * The next frames in order, once there are any. A frame missing for a second is read from the
-   * run's progress, and passed over when that no longer keeps it, so it never holds the run open.
+   * The next frames in order, or none after a quiet wait. A missing frame is read from the run's
+   * progress, the last one too, and passed over when that no longer keeps it.
    */
   async nextFrames(): Promise<EvaluationV3Event[]> {
-    if (this.#ready.length === 0) await this.#untilAccepted();
-    if (this.#isGapOver()) await this.#fillGap();
+    const wasQuiet = this.#ready.length === 0 && !(await this.#isAcceptedInTime());
+    if (wasQuiet || this.#isGapOver()) {
+      await this.#readProgress();
+      // The read takes time: a frame that arrived meanwhile may have ended this gap for another.
+      if (this.#isGapOver()) this.#passOverGap();
+    }
     const frames = this.#ready;
     this.#ready = [];
     return frames;
@@ -81,29 +89,44 @@ export class ExperimentRunFrameSequenceService {
     return this.#gapEndsAt !== undefined && nowInstant().epochMilliseconds >= this.#gapEndsAt;
   }
 
-  /** Waits for the next message, or until a missing frame's wait is up. */
-  async #untilAccepted(): Promise<void> {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    await new Promise<void>((resolve) => {
-      this.#wake = resolve;
-      if (this.#gapEndsAt === undefined) return;
-      timer = setTimeout(resolve, Math.max(0, this.#gapEndsAt - nowInstant().epochMilliseconds));
+  /** Waits for the next message; false when a missing frame's wait or the quiet one ends first. */
+  async #isAcceptedInTime(): Promise<boolean> {
+    const now = nowInstant().epochMilliseconds;
+    const waitMs = Math.min(QUIET_WAIT_MS, Math.max(0, (this.#gapEndsAt ?? Infinity) - now));
+    const accepted = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), waitMs);
+      this.#wake = () => {
+        clearTimeout(timer);
+        resolve(true);
+      };
     });
-    clearTimeout(timer);
     this.#wake = undefined;
+    return accepted;
   }
 
-  async #fillGap(): Promise<void> {
+  /** Takes in the frames the run's progress keeps, within the read's limit. */
+  async #readProgress(): Promise<void> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("The run's progress was not read in time")),
+        PROGRESS_READ_LIMIT_MS,
+      );
+    });
     try {
-      for (const recent of await this.#deps.findRecentFrames()) this.accept(recent);
+      const recentFrames = await Promise.race([this.#deps.findRecentFrames(), limit]);
+      for (const recent of recentFrames) this.accept(recent);
     } catch (error) {
       logger.warn({ error }, "Could not read a run's missing frames from its progress");
+    } finally {
+      clearTimeout(timer);
     }
-    if (this.#early.size === 0) return;
+  }
 
+  /** Goes on from the first frame held; a later gap among the held ones gets a wait of its own. */
+  #passOverGap(): void {
     logger.warn({ afterSeq: this.#lastSeq }, "A run's stream goes on without a frame it missed");
-    const held = [...this.#early].toSorted(([left], [right]) => left - right);
-    for (const [seq, frame] of held) this.#release({ seq, frame });
-    this.#gapEndsAt = undefined;
+    this.#lastSeq = Math.min(...this.#early.keys()) - 1;
+    this.#releaseNext();
   }
 }

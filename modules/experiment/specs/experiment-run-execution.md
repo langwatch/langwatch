@@ -151,7 +151,9 @@ domainError, traceId`), `recentEvents` (last 50, each `{seq, eventId, frame}`), 
     Each event's frames are published by a job of its own, so they reach the channel in any order,
     and a redelivery republishes the same `seq`. The api stream sends them in `seq` order, each
     once: a frame that arrives early waits for the ones before it. After a second it reads the
-    missing ones from `recentEvents`, and passes over one no longer kept there.
+    missing ones from `recentEvents`, and passes over one no longer kept there. A stream quiet for
+    five seconds reads them too, so a lost last frame still ends it. A read is given up after a
+    second.
   - `cell_started` is published by the cell command straight onto the channel, not appended. It is
     ephemeral, as main's was. It carries the last folded `seq` without advancing it, and the api
     stream passes it through undeduplicated, since only folded frames are deduplicated.
