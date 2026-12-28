@@ -422,6 +422,37 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When the operator undoes it
     Then the group is written where it is served, and nothing of the move is left on either server
 
+  # Before the switch a move to a placement closes the shared server alone, by the record in
+  # Postgres. So nothing that opens it again asks the placement.
+
+  @integration
+  Scenario: An operator undoes a move to a placement that does not answer
+    Given a driver that died while its group's writes waited, and a placement that does not answer
+    When the operator undoes it
+    Then the group is written on the shared server again
+    And the task says that the placement may keep leftovers of the move
+
+  @integration
+  Scenario: A new run opens the group before it asks the placement
+    Given a driver that died while its group's writes waited, and a placement that does not answer
+    When the task runs again
+    Then the group is written on the shared server again
+    And the run ends with each of its organizations named as one that stayed
+
+  @integration
+  Scenario: A group's hold ends without its driver and without the placement
+    Given an api and a worker that wait to write for a held group, and a placement that does not answer
+    When the hold's time is over and no driver renewed it
+    Then both processes store their rows on the shared server
+
+  @integration
+  Scenario: A way back that could not open the placement again says so until it is open
+    Given a way back that stopped after it took the write rights of the placement's app user
+    When the placement does not give them back
+    Then the task says that the placement is still closed and names the undo
+    And an undo fails while the placement does not answer, and the others keep the role they write with
+    And an undo that reaches it gives the rights back
+
   @unit
   Scenario: The group task runs only what its flags say
     When the task reads the flags of an operator

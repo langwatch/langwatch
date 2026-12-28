@@ -31,6 +31,7 @@ const RUN = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}
 const PLACEMENT = `placement_s${RUN}`;
 const ORGANIZATION = `org-served-${RUN}`;
 const GONE_AFTER_MS = 20 * 60_000;
+const HELD_FOR_MS = 4_000;
 const ROLES = ["api", "worker"] as const;
 
 describe.skipIf(!isEnabled)("given an installation whose one extra route is a placement", () => {
@@ -55,15 +56,17 @@ describe.skipIf(!isEnabled)("given an installation whose one extra route is a pl
   let environment: Record<string, string>;
 
   /** What a process of this role opens at its start, from its environment alone. */
-  const startAs = async (role: (typeof ROLES)[number]) => {
+  const startAs = async (
+    role: (typeof ROLES)[number],
+    variables: Record<string, string> = environment,
+  ) => {
     const { members } = await openStores({
       name: `placement-processes-test-${role}`,
       role,
-      config: parseProcessConfig({ owners: [storesOwner], environment }).stores,
-      secrets: SecretsResolver.over(SecretsChain.start({ environment }).withEnv()).scopeTo(
-        storesOwner.name,
-        Object.values(storesOwner.secrets),
-      ),
+      config: parseProcessConfig({ owners: [storesOwner], environment: variables }).stores,
+      secrets: SecretsResolver.over(
+        SecretsChain.start({ environment: variables }).withEnv(),
+      ).scopeTo(storesOwner.name, Object.values(storesOwner.secrets)),
       pipelines: PipelineParticipation.producer(),
       production: true,
     });
@@ -150,6 +153,39 @@ describe.skipIf(!isEnabled)("given an installation whose one extra route is a pl
     await prisma.organization.deleteMany({ where: { id: ORGANIZATION } });
     await connection.closeOnce();
   });
+
+  /** @scenario "A group's hold ends without its driver and without the placement" */
+  it("has both processes store on the shared server once a hold ran out", async () => {
+    const away = {
+      ...environment,
+      [`CLICKHOUSE_URL__s${RUN}__${PLACEMENT}`]: "http://127.0.0.1:1/langwatch",
+    };
+    const [api, worker] = [await startAs("api", away), await startAs("worker", away)];
+    const way = { writeDatabase: "langwatch_move_gone", writeRole: null, returnRole: null };
+    const prepared = await ledger.prepare({ from: await ledger.read(), direction: "out", way });
+    await vi.waitFor(
+      async () => {
+        const asked = { number: prepared, goneAfterMs: GONE_AFTER_MS };
+        const states = (await ledger.followers(asked)).map(({ state }) => state);
+        expect(states).toEqual(["follows", "follows"]);
+      },
+      { timeout: 10_000, interval: 200 },
+    );
+    await ledger.hold({ number: prepared, forMs: HELD_FOR_MS });
+    const waiting = Promise.all([
+      api.store("api 0"),
+      vi.waitFor(() => worker.store("worker 0"), { timeout: 20_000, interval: 200 }),
+    ]);
+    await new Promise((resolve) => setTimeout(resolve, HELD_FOR_MS / 2));
+    const storedInTheHold = await idsIn(databases.shared);
+    await waiting;
+    const stored = await idsIn(databases.shared);
+    await run(`TRUNCATE TABLE ${databases.shared}.notes`);
+
+    expect(storedInTheHold).toEqual([]);
+    expect(stored).toEqual(["api 0", "worker 0"]);
+    expect(await ledger.read()).toMatchObject({ phase: "open", writeDatabase: null });
+  }, 60_000);
 
   /** @scenario "The api and the worker follow a group with the variables of the placement alone" */
   it("lets the group switch, and has both processes store on the placement then", async () => {

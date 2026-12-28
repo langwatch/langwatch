@@ -49,12 +49,14 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
   const move = ({
     args = [],
     afterStep,
+    from = input(),
   }: {
     args?: readonly string[];
     afterStep?: (input: GroupStep) => Promise<void>;
+    from?: ReturnType<typeof input>;
   } = {}) =>
     clickhouseMoveGroup({
-      input: input(),
+      input: from,
       // The free disk of the machine that runs the test is not under test.
       args: [
         "--placement",
@@ -105,6 +107,44 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       await write({ server: shared, tenantId: org(letter), trace: "1" });
       await write({ server: shared, tenantId: projectOf(letter), trace: "2" });
     }
+  };
+
+  /** What a driver leaves that died while the writes of `a` waited to go to the placement. */
+  const dieHolding = async () => {
+    await addOrganizations("a");
+    const ledger = PlacementMoveLedger.forGroup({
+      prisma: postgres.client,
+      placementId: PLACEMENT,
+      members: [org("a")],
+      rosterTable: '"unused"',
+    });
+    const way = `langwatch_move_${fenceLabelOf({ label: PLACEMENT, organizationId: PLACEMENT })}_1`;
+    await shared.command({ query: `CREATE DATABASE ${way}` });
+    const number = await ledger.prepare({
+      from: await ledger.read(),
+      direction: "out",
+      way: { writeDatabase: way, writeRole: null, returnRole: null },
+    });
+    await ledger.hold({ number, forMs: 15_000 });
+    return way;
+  };
+
+  /** The task's input while nothing answers at the placement's address. */
+  const inputWithoutPlacement = () => ({
+    ...input(),
+    environment: {
+      ...environment,
+      [`CLICKHOUSE_URL__t${RUN}__${PLACEMENT}`]: "http://127.0.0.1:1/langwatch",
+    },
+  });
+
+  const isOnShared = async (database: string) => {
+    const found = await shared.query({
+      query: "SELECT name FROM system.databases WHERE name = {database:String}",
+      query_params: { database },
+      format: "JSONEachRow",
+    });
+    return (await found.json()).length === 1;
   };
 
   const recordOf = () =>
@@ -659,6 +699,39 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     },
     TIMEOUT_MS,
   );
+
+  /** @scenario "An operator undoes a move to a placement that does not answer" */
+  it("opens the group and drops what the move made, with the placement away", async () => {
+    const way = await dieHolding();
+
+    await clickhouseMoveGroup({
+      input: inputWithoutPlacement(),
+      args: ["--placement", PLACEMENT, "--undo"],
+    });
+
+    expect(await recordOf()).toMatchObject({
+      phase: "open",
+      writeDatabase: null,
+      heldUntil: null,
+      note: "Undone by the operator",
+    });
+    expect(await isOnShared(way)).toBe(false);
+    expect(await postgres.labels()).toEqual({ [org("a")]: null });
+    expect(said.join("")).toContain(`${PLACEMENT} may keep leftovers of the move`);
+  }, 60_000);
+
+  /** @scenario "A new run opens the group before it asks the placement" */
+  it("opens the group in a new run too, which then moves nobody", async () => {
+    await dieHolding();
+
+    await expect(move({ from: inputWithoutPlacement() })).rejects.toMatchObject({
+      code: "placement_move_incomplete",
+      message: expect.stringContaining(`${org("a")} stayed where it was`),
+    });
+
+    expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null, heldUntil: null });
+    expect(await postgres.labels()).toEqual({ [org("a")]: null });
+  }, 60_000);
 
   /** @scenario "Late rows are brought over by the switch of each organization itself" */
   it(

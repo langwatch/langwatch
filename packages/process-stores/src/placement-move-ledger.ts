@@ -128,6 +128,14 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     return { ...row, direction: null, copiedSince: null, recordedLabel, ...switches };
   }
 
+  /**
+   * Whether a way back took the rights that the placement's own writers have, which only the
+   * placement can give back. The record names the role they write with until it did.
+   */
+  async isPlacementClosed(): Promise<boolean> {
+    return (await this.readRow()).writeRole !== null;
+  }
+
   /** Says that the placement's tables have the shape of the shared server's: sign-ups may start. */
   async recordPrepared(): Promise<void> {
     const { organizationId } = this.options;

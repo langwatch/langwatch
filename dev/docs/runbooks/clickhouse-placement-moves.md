@@ -62,4 +62,7 @@ An organization that fails again and again stays on the shared server. The task 
 
 When a group switched and ended with rows missing, the run begins no other group. Do what is said above for `rows_missing_on_the_new_server` first.
 
-To open the writes and leave the organizations where they are, run it with `--undo`.
+To open the writes and leave the organizations where they are, run it with `--undo`. Writes that wait for a move open by themselves after 15 seconds at most, also when nothing runs the task any more.
+
+- **A move to the placement:** `--undo` works while the placement is down. It opens the shared server first, by the record in PostgreSQL. It then says that the placement may keep leftovers. Run it again once the placement answers.
+- **A move back:** the placement has to answer, because the move took the write rights of its app user. `--undo` fails with `placement_still_closed` until then. The other organizations of the placement write with a role of the move meanwhile. Run `--undo` again once the placement answers.

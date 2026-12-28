@@ -4,14 +4,14 @@
  * LANGWATCH_TEST_CLICKHOUSE_URL. Spec: specs/private-dataplane/clickhouse-placement-moves.feature
  * @vitest-environment node
  */
-import { type ClickHouseClient, createClient } from "@clickhouse/client";
+import { type ClickHouseClient, ClickHouseLogLevel, createClient } from "@clickhouse/client";
 import type * as Migrations from "@langwatch/clickhouse-migrations";
 import { managedAppWriteRoleOf, provisionManagedAppUser } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import { ledgerTables } from "@langwatch/upgrade";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
-import { clickhouseMoveGroup } from "../clickhouse-move-group.ts";
+import { clickhouseMoveGroup, type GroupStep } from "../clickhouse-move-group.ts";
 import type { LeasedRun } from "../migration-lock.ts";
 import { openPlacementPostgres, type PlacementPostgres } from "./support/placement-postgres.ts";
 
@@ -53,10 +53,20 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
   const said: string[] = [];
   const [moved, stays] = [`a_${RUN}`, `n_${RUN}`];
 
-  const move = ({ args, goneAfterMs }: { args: readonly string[]; goneAfterMs?: number }) =>
+  const move = ({
+    args,
+    goneAfterMs,
+    afterStep,
+    variables = {},
+  }: {
+    args: readonly string[];
+    goneAfterMs?: number;
+    afterStep?: (input: GroupStep) => Promise<void>;
+    variables?: Record<string, string>;
+  }) =>
     clickhouseMoveGroup({
       input: {
-        environment,
+        environment: { ...environment, ...variables },
         connections: {
           database: {
             client: postgres.client,
@@ -67,6 +77,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
       },
       args: ["--placement", PLACEMENT, "--max-server-memory-percent=0", ...args],
       timing: { watchLateMs: 0, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
+      ...(afterStep === undefined ? {} : { afterStep }),
     });
   const run = (...args: string[]) =>
     move({ args: ["--dry-run=false", "--min-free-disk-percent=1", ...args] });
@@ -129,7 +140,8 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
     own.password = "made-up";
     reached.appUrl = own.toString();
     await provisionManagedAppUser({ adminUrl: to.url, appUrl: reached.appUrl });
-    app = createClient({ url: reached.appUrl });
+    // A test writes with it while it is closed, which the client would print as an error.
+    app = createClient({ url: reached.appUrl, log: { level: ClickHouseLogLevel.OFF } });
     const port = await shared.query({
       query: "SELECT getServerPort('tcp_port') AS port",
       format: "JSONEachRow",
@@ -165,6 +177,56 @@ describe.skipIf(!DB_URL || !CH_URL)("given a group on a managed placement", () =
     await postgres?.close();
     await dropServers?.();
   }, TIMEOUT_MS);
+
+  /** @scenario "A way back that could not open the placement again says so until it is open" */
+  it(
+    "names the undo, which fails while the placement is away and then opens it",
+    async () => {
+      const writer = managedAppWriteRoleOf({ user: APP });
+      const closed = { code: "placement_still_closed" };
+      const undo = (variables?: Record<string, string>) => move({ args: ["--undo"], variables });
+      const roleOfOthers = async () => {
+        const { writeRole, returnRole } =
+          await postgres.client.clickHouseServerMove.findUniqueOrThrow({
+            where: { organizationId: PLACEMENT },
+          });
+        return returnRole ?? writeRole;
+      };
+
+      const goingBack = move({
+        args: ["--dry-run=false", "--min-free-disk-percent=1", "--to=shared", `--orgs=${stays}`],
+        afterStep: async ({ step }) => {
+          if (step !== "prepared") return;
+          await placement.command({ query: `DROP ROLE ${writer}` });
+          throw new Error("the way back stopped");
+        },
+      });
+
+      await expect(goingBack).rejects.toMatchObject({
+        code: "placement_move_incomplete",
+        message: expect.stringContaining(`${PLACEMENT} is still closed for its own writers`),
+      });
+      const role = await roleOfOthers();
+      expect(role).toMatch(/^langwatch_move_.*_return$/);
+      const away = { [`CLICKHOUSE_URL__m${RUN}__${PLACEMENT}`]: "http://127.0.0.1:1/langwatch" };
+      await expect(undo(away)).rejects.toMatchObject(closed);
+      expect(await roleOfOthers()).toBe(role);
+
+      await placement.command({ query: `CREATE ROLE ${writer}` });
+      await placement.command({ query: `GRANT ${writer} TO ${APP}` });
+      await placement.command({ query: `SET DEFAULT ROLE ${writer} TO ${APP}` });
+      await expect(write({ server: app, tenantId: stays, trace: "0" })).rejects.toThrow(
+        /Not enough privileges/,
+      );
+      await undo();
+      await write({ server: app, tenantId: stays, trace: "0" });
+
+      expect(await roleOfOthers()).toBeNull();
+      expect(await tracesOn(placement)).toEqual([`${stays} 0`]);
+      await placement.command({ query: "TRUNCATE TABLE trace_summaries" });
+    },
+    TIMEOUT_MS,
+  );
 
   /** @scenario "A way back waits for a silent process, because the placement opens again" */
   /** @scenario "A check after a way back looks for rows that reached the placement" */

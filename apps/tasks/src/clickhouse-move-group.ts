@@ -104,6 +104,18 @@ export class PlacementMoveError extends Error {
   }
 }
 
+/** A way back closed the placement for its own writers, and it did not open again. */
+export class PlacementStillClosedError extends Error {
+  readonly code = "placement_still_closed";
+
+  constructor({ placementId, reason }: { placementId: string; reason: string }) {
+    super(
+      `${placementId} is still closed for its own writers after a way back: undo again once it answers. ${reason}`,
+    );
+    this.name = "PlacementStillClosedError";
+  }
+}
+
 /** The task, with the timing and the steps a test may change. */
 export async function clickhouseMoveGroup({
   input,
@@ -194,23 +206,32 @@ async function alignTables({
   await ledger.recordPrepared();
 }
 
-/** Opens the placement and the shared server for every write, and drops what a move made there. */
+/** Opens both servers for every write, the shared one first, and drops what a move made there. */
 async function undoGroup({ task, signal }: LeasedTask): Promise<void> {
   await withGroup({
     task,
     members: [],
-    use: async ({ ledger, open }) => {
-      const staged = await open.staged();
+    use: async (group) => {
+      const note = "Undone by the operator";
+      const isOpen = await openWithoutPlacement({ group, note });
+      if (isOpen) say("Every organization is written where it is served now");
       signal.throwIfAborted();
-      await OrganizationMove.reopen({
-        ledger,
-        serving: staged.fence,
-        note: "Undone by the operator",
-      });
-      say("Every organization is written where it is served now");
+      try {
+        await openForAll({ group, note });
+        if (!isOpen) say("Every organization is written where it is served now");
+        signal.throwIfAborted();
+        await OrganizationMove.dropWays({ fence: (await group.open.staged()).fence });
+      } catch (error) {
+        signal.throwIfAborted();
+        const { placementId } = task.parsed;
+        const reason = messageOf(error);
+        if (await group.ledger.isPlacementClosed()) {
+          throw new PlacementStillClosedError({ placementId, reason });
+        }
+        say(`${placementId} may keep leftovers of the move, undo again once it answers: ${reason}`);
+      }
       signal.throwIfAborted();
-      await OrganizationMove.dropWays({ fence: staged.fence });
-      await OrganizationMove.dropWays({ fence: (await open.shared()).fence });
+      await OrganizationMove.dropWays({ fence: (await group.open.shared()).fence });
     },
   });
 }
@@ -631,14 +652,18 @@ async function moveGroup({
     members,
     use: async (group) => {
       try {
-        await openForAll({ group, note: "Opened again by a new run of the move" });
+        const note = "Opened again by a new run of the move";
+        await openWithoutPlacement({ group, note });
+        await openForAll({ group, note });
         const driver = await driverOf({ task, group, signal, isPlan: false });
         await runMove({ driver, areKeysLate: () => false });
       } catch (error) {
         // Without the lease nothing may go on: an upgrade may change the same tables.
         signal.throwIfAborted();
-        const reason = error instanceof Error ? error.message : String(error);
         const isSwitched = (await labelOf(group)) === destination;
+        const reason = (await group.ledger.isPlacementClosed())
+          ? new PlacementStillClosedError({ placementId, reason: messageOf(error) }).message
+          : messageOf(error);
         outcome = { state: isSwitched ? "unfinished" : "stayed", reason };
         say(`${isSwitched ? "Moved with work left" : "Nothing was switched"}: ${reason}`);
       }
@@ -655,6 +680,26 @@ async function labelOf({ ledger }: Group): Promise<string | null | undefined> {
     if (error instanceof PlacementGroupChangedError) return undefined;
     throw error;
   }
+}
+
+/**
+ * Opens the group where a move closed the shared server alone, which the record in Postgres does:
+ * the placement may be away. False where a way back closed the placement, which has to answer.
+ */
+async function openWithoutPlacement({
+  group: { ledger },
+  note,
+}: {
+  group: Group;
+  note: string;
+}): Promise<boolean> {
+  if (await ledger.isPlacementClosed()) return false;
+  await ledger.undo({ note });
+  return true;
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Gives the placement's server its writes back: others are written there, whoever moves. */
