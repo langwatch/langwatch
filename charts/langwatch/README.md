@@ -80,7 +80,7 @@ Organizations on the Strict PII level can have their PII analysis done by the PI
 It is off by default, in every profile, until the public image `langwatch/pii-redaction-model` is published ([https://github.com/langwatch/langwatch/issues/9647](https://github.com/langwatch/langwatch/issues/9647)).
 
 - **Image.** One public multi-arch image, versioned with the chart. `piiRedactionModel.imagePullSecrets` is optional, for a private mirror.
-- **Sizing.** 7Gi memory request and limit, 2 CPU request and 4 CPU limit per replica; `size-prod` and `size-ha` run 2 replicas when it is on. Measured memory and throughput: [Sizing & Scaling](https://docs.langwatch.ai/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
+- **Sizing.** 7Gi memory request and limit, 2 CPU request and 4 CPU limit per replica; `size-prod` and `size-ha` run 2 replicas when it is on. Measured memory and throughput: [Sizing & Scaling](https://langwatch.ai/docs/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
 - **Fallback.** A model that is down, slow or given more than 8,000 characters in one batch sends that batch to Presidio, then Google DLP if configured. The model gives each batch 45 s, waiting for its turn included, and fails one it cannot finish in that time, before the app gives up at 50 s.
 - **License, flags and price.** The model needs an Enterprise license. A configured model (`enabled` or `externalEndpoint`) forces `release_pii_redaction_model_enabled`, and every Strict organization holding an Enterprise license is routed to it; an organization without one stays on Presidio, and its Data Privacy page advertises the license. Calls are never priced on a self-hosted install: the server records them at zero.
 - **External model.** `piiRedactionModel.externalEndpoint` points the app and workers at a model this release does not deploy, and forces the same flag. An http(s) address works as is. A Lambda alias ARN also needs `global.serviceAccount` to carry an IAM role (for example IRSA) allowed `lambda:InvokeFunction` on it.
@@ -270,7 +270,7 @@ For development, set `autogen.enabled: true` to auto-generate all secrets.
 | **Redis**      | `redis.chartManaged: true`                                              | `redis.external.connectionString` via secretKeyRef      |
 | **Prometheus** | `prometheus.chartManaged: true`                                         | Optional — for metrics collection                       |
 
-For a complete installation guide, visit the [documentation](https://docs.langwatch.ai/self-hosting/kubernetes-helm).
+For a complete installation guide, visit the [documentation](https://langwatch.ai/docs/self-hosting/kubernetes-helm).
 
 ### LangWatchQL (LWQL) prerequisites
 
@@ -451,7 +451,7 @@ give each worker its own UID, never force it non-root), the ClickHouse
 preflight Job and the stored-objects upgrade hooks (both run kubectl, so they
 need a token and a writable root), plus the custom-metrics gateway HPA. Full
 details in
-[Security → Pod Security](https://docs.langwatch.ai/self-hosting/security#pod-security).
+[Security → Pod Security](https://langwatch.ai/docs/self-hosting/security#pod-security).
 
 ### Regenerate this table
 

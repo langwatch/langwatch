@@ -50,6 +50,18 @@ func TestEndSpan_StampsTheUnreportedSessionsOfAKey(t *testing.T) {
 	assert.False(t, quiet.HasValue(AttrUnreportedSessions))
 }
 
+// @scenario "The session's span records that guardrails were not applied"
+func TestEndSpan_StampsGuardrailsNotApplied(t *testing.T) {
+	skipped := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{
+		GuardrailsNotApplied: "realtime_session",
+	})...)
+	reason, _ := skipped.Value(AttrGuardrailsNotApplied)
+	assert.Equal(t, "realtime_session", reason.AsString())
+
+	plain := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{})...)
+	assert.False(t, plain.HasValue(AttrGuardrailsNotApplied))
+}
+
 // @scenario "A structural key's span carries no message bodies"
 func TestEndSpan_StructuralTraceContentDropsMessageBodies(t *testing.T) {
 	t.Run("when the call answered", func(t *testing.T) {

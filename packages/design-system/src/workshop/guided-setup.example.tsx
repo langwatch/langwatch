@@ -154,7 +154,7 @@ const NEW_DRAFT: Draft = {
 };
 
 const DELIVERY_SETTINGS = "/settings/automations/destinations";
-const DOCS = "https://docs.langwatch.ai/features/triggers";
+const DOCS = "https://langwatch.ai/docs/features/triggers";
 const NO_DESTINATION_PROMPT =
   "Add a Slack channel called #support-alerts as a delivery destination for LangWatch automations in the Support assistant project.";
 

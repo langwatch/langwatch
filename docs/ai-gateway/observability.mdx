@@ -47,6 +47,7 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `langwatch.labels`                            | The virtual key's tags. Trace Explorer filters on them as **Label**                                                                                                |
 | `langwatch.end_user_id`                       | End-user id from `X-LangWatch-End-User-Id`, its LiteLLM alias, or the `user` body field                                                                            |
 | `langwatch.reserved.request_metadata`         | The `X-LangWatch-Metadata` JSON object, echoed back verbatim                                                                                                       |
+| `langwatch.guardrail.not_applied`             | Why the key's guardrails did not run, for example `realtime_session` on a voice session. Same value as `X-LangWatch-Guardrails-Not-Applied`                        |
 | `http.response.status_code`                   | Upstream status, set when the provider answered 400 or above                                                                                                       |
 | `error.type`                                  | Error class on a failed request: `rate_limited`, `provider_timeout`, `provider_error`, `not_found`, `bad_request`, or the gateway error code that refused the call |
 

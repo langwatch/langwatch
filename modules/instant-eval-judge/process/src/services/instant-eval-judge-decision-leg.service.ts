@@ -140,6 +140,7 @@ export class InstantEvalJudgeDecisionLegService {
       backend,
       answers,
       isTextTruncated: judgement.isTextTruncated,
+      ...(judgement.textFitting ? { textFitting: judgement.textFitting } : {}),
       limiterWaitMs: judgement.limiterWaitMs ?? 0,
     };
   }

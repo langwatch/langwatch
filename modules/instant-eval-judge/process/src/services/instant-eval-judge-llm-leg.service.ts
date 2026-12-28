@@ -9,6 +9,7 @@ import type {
   InstantEvalJudgeJob,
   InstantEvalQuestion,
   InstantEvalSkipReason,
+  InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import type { Logger } from "@langwatch/observability";
 
@@ -20,6 +21,7 @@ import type {
   InstantEvalLlmJudgeRequest,
   InstantEvalLlmLateUsage,
 } from "../channels/instant-eval-llm-judge.channel.ts";
+import { instantEvalTextFittingFieldOf } from "../rules/instant-eval-classifier-text.rules.ts";
 import {
   instantEvalJudgeLegPermitOf,
   type InstantEvalJudgeRoutedAnswer,
@@ -37,6 +39,8 @@ type InstantEvalJudgeLlmCall = Pick<
 type InstantEvalJudgeLlmLegAnswers = Readonly<{
   answers: ReadonlyMap<string, InstantEvalJudgeRoutedAnswer>;
   reason: InstantEvalSkipReason;
+  /** What cutting the text cost, when any question's send had it cut. */
+  textFitting?: InstantEvalTextFitting;
   isTimedOut?: true;
 }>;
 
@@ -95,6 +99,7 @@ export class InstantEvalJudgeLlmLegService {
     await Promise.allSettled(sends);
     const sent = await Promise.all(sends);
     const answers = new Map<string, InstantEvalJudgeRoutedAnswer>();
+    const fittings: (InstantEvalTextFitting | undefined)[] = [];
     let reason: InstantEvalSkipReason = "classifier_provider_unavailable";
     const isTimedOut = sent.some((answer) => answer.outcome === "skipped" && answer.isTimedOut);
     sent.forEach((answer, at) => {
@@ -102,6 +107,7 @@ export class InstantEvalJudgeLlmLegService {
         reason = answer.reason;
         return;
       }
+      fittings.push(answer.textFitting);
       const question = questions[at]!;
       const [verdict] = findInstantEvalLlmVerdicts({ question, value: answer });
       if (!verdict) {
@@ -112,7 +118,12 @@ export class InstantEvalJudgeLlmLegService {
       const sureness = isCompared ? instantEvalLlmSurenessOf(answer.statedPercent) : 1;
       answers.set(question.id, { verdict, sureness });
     });
-    return { answers, reason, ...(isTimedOut ? { isTimedOut } : {}) };
+    return {
+      answers,
+      reason,
+      ...instantEvalTextFittingFieldOf(fittings),
+      ...(isTimedOut ? { isTimedOut } : {}),
+    };
   }
 
   /** One question, sent again after a refusal while a retry and the call's own time are left. */
