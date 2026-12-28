@@ -4,10 +4,11 @@
  * tenant check. Statements naming neither route to the shared instance.
  */
 import { type AbortSignalLike, AcquireAbortedError } from "@langwatch/limiter";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant } from "@langwatch/time";
 
 import type { ClickHouseCloseableClient, ClickHouseConnection } from "./connection.ts";
 import {
+  FINAL_PRUNING_ASK_AGAIN_MS,
   FINAL_PRUNING_QUERY,
   FINAL_PRUNING_SETTING,
   FINAL_PRUNING_SETTINGS,
@@ -296,8 +297,8 @@ class OwnServerSettings<Client extends RoutableStatementClient> {
  * LangWatchQL reads with a client of its own, whose settings profile does the same.
  */
 class FinalReadSettings<Client extends RoutableStatementClient> {
-  /** Read once per server, for its first FINAL read. */
-  private readonly opening = new WeakMap<Client, Promise<boolean>>();
+  /** Read once per server; asked again after `until` where the server did not know the setting. */
+  private readonly opening = new WeakMap<Client, { answer: Promise<boolean>; until: number }>();
 
   async fitted<Request extends InsertRequest | QueryRequest>(
     vendor: Client,
@@ -318,13 +319,17 @@ class FinalReadSettings<Client extends RoutableStatementClient> {
 
   private opensEveryPartition(vendor: Client): Promise<boolean> {
     const known = this.opening.get(vendor);
-    if (known !== undefined) return known;
-    const read = rowsOf(vendor, FINAL_PRUNING_QUERY).then((rows) => {
-      if (rows === undefined) this.opening.delete(vendor);
-      return opensEveryPartition(rows ?? []);
-    });
+    if (known !== undefined && nowEpochMs() < known.until) return known.answer;
+    const read = {
+      until: Infinity,
+      answer: rowsOf(vendor, FINAL_PRUNING_QUERY).then((rows) => {
+        if (rows === undefined) this.opening.delete(vendor);
+        if (rows?.length === 0) read.until = nowEpochMs() + FINAL_PRUNING_ASK_AGAIN_MS;
+        return opensEveryPartition(rows ?? []);
+      }),
+    };
     this.opening.set(vendor, read);
-    return read;
+    return read.answer;
   }
 }
 

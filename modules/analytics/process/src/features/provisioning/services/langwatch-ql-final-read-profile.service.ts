@@ -43,7 +43,12 @@ export class LangWatchQLFinalReadProfileService {
     const profile = names.settingsProfile;
     try {
       if (await repository.holdsFinalPruning({ profile })) return;
-      const widest = await topology.widestOwnCluster((sql) => repository.queryRows(sql));
+      const query = (sql: string) => repository.queryRows(sql);
+      const widest = await topology.widestOwnCluster(query);
+      // system.replicas can see replicas system.clusters does not: one of them may be older.
+      const replicaCount = await topology.maxReplicaHostCount(query);
+      const listedHosts = widest.cluster === undefined ? 1 : widest.hosts;
+      if (replicaCount > listedHosts) return;
       if (!(await repository.opensEveryPartition(widest))) return;
       await repository.addFinalPruning({ profile });
       this.logger.info("the LangWatchQL reader's FINAL reads now stay inside their time bound");

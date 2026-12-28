@@ -321,6 +321,13 @@ Feature: A lookup by id reads only the partitions its id index names
     Then it is sent as written, because that server refuses a setting it does not know
     And a server that could not answer is asked again on the next FINAL read
 
+  @unit
+  Scenario: a server upgraded to 26.3 gets the partition setting without a restart of LangWatch
+    Given a ClickHouse older than 26.3 that LangWatch already asked for the setting
+    When the server is upgraded and a FINAL read is sent more than 5 minutes after that answer
+    Then the server is asked once more
+    And the FINAL reads from then on ask for the other partitions to be skipped
+
   # A cluster upgraded one server at a time has two versions behind one address.
   @unit
   Scenario: a server that refuses the added setting is sent the read once more without it

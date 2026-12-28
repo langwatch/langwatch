@@ -116,6 +116,7 @@ Feature: LangWatchQL access model — one typed definition, two emitters, two de
     Given sql mode on a server or a cluster with a server older than 26.3
     When the ClickHouse converge has written the access model
     Then the setting is not added
+    And it is not added either while a replica is in no cluster this server lists
     And a server that does not answer the question does not stop the converge
 
   @unit

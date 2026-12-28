@@ -11,10 +11,13 @@ const ADDED = `ALTER SETTINGS PROFILE acme_profile ADD SETTINGS ${SETTING} = 0 C
 /** A server whose profile starts without the setting, and what `keep` did on it. */
 function serverOf({
   hosts = 1,
+  replicas = hosts,
   answer,
   refuse = false,
 }: {
   hosts?: number;
+  /** The widest replication `system.replicas` reports. */
+  replicas?: number;
   answer: () => Record<string, unknown>[];
   refuse?: boolean;
 }) {
@@ -36,6 +39,7 @@ function serverOf({
             if (sql.includes("system.clusters")) {
               return [{ cluster_name: "acme", host_count: String(hosts) }];
             }
+            if (sql.includes("system.replicas")) return [{ max_total_replicas: String(replicas) }];
             return answer();
           },
           command: async (statement) => {
@@ -99,6 +103,23 @@ describe("LangWatchQLFinalReadProfileService", () => {
       await server.keep();
       expect(server.ran).toEqual([]);
     }
+  });
+
+  describe("given a replica that no cluster of this server lists", () => {
+    /** @scenario "The reader's profile names no setting its servers do not know" */
+    it("adds nothing, because that replica may be older", async () => {
+      const alone = serverOf({ hosts: 1, replicas: 2, answer: () => [{ value: "1" }] });
+      const cluster = serverOf({
+        hosts: 2,
+        replicas: 3,
+        answer: () => [{ value: "1", hosts: "2" }],
+      });
+
+      await alone.keep();
+      await cluster.keep();
+
+      expect([alone.ran, cluster.ran]).toEqual([[], []]);
+    });
   });
 
   describe("given a cluster of three servers", () => {

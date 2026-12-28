@@ -9,6 +9,9 @@ export const FINAL_PRUNING_SETTING = "defer_partition_pruning_after_final";
 /** The server's own value for the caller; no row where it may not or cannot be changed. */
 export const FINAL_PRUNING_QUERY = `SELECT value FROM system.settings WHERE name = '${FINAL_PRUNING_SETTING}' AND readonly = 0`;
 
+/** How long a server that does not know the setting is not asked again: an upgrade may bring it. */
+export const FINAL_PRUNING_ASK_AGAIN_MS = 5 * 60_000;
+
 /** Skips the partitions outside a FINAL read's time bound, as every server before 26.3 does. */
 export const FINAL_PRUNING_SETTINGS = { [FINAL_PRUNING_SETTING]: 0 } as const;
 

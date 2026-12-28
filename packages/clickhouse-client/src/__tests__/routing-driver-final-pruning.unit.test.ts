@@ -2,11 +2,11 @@
  * @vitest-environment node
  * @see specs/clickhouse/id-index-reads.feature
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { ClickHouseConfigService } from "../config.ts";
 import { ClickHouseConnection } from "../connection.ts";
-import { FINAL_PRUNING_QUERY } from "../finalPruning.ts";
+import { FINAL_PRUNING_ASK_AGAIN_MS, FINAL_PRUNING_QUERY } from "../finalPruning.ts";
 import type { QueryRequest } from "../query.ts";
 import { routingDriver } from "../routingDriver.ts";
 import { createTenantRouter, parseRoutingTable } from "../tenancy.ts";
@@ -73,6 +73,10 @@ const refuseSetting = ({ clickhouse_settings: settings }: Sent) =>
   settings !== undefined && SETTING in settings ? unknownSetting() : undefined;
 
 describe("routingDriver FINAL reads", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   describe("given a server that opens every partition for a FINAL read", () => {
     /** @scenario "a FINAL read skips other partitions on a server that opens them all by default" */
     it("names the setting on every FINAL read and asks the server once", async () => {
@@ -106,6 +110,40 @@ describe("routingDriver FINAL reads", () => {
         await driver.execute(read(FINAL_READ));
 
         expect(namedOn(sent)).toEqual([undefined]);
+      }
+    });
+  });
+
+  describe("given a server older than 26.3 that is upgraded while LangWatch runs", () => {
+    /** @scenario "a server upgraded to 26.3 gets the partition setting without a restart of LangWatch" */
+    it("asks again after a while, once for all reads, and then names the setting", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      const answers = [[], [{ value: "1" }]];
+      const { driver, sent } = routed({ rowsForSetting: () => answers.shift() ?? [] });
+
+      await driver.execute(read(FINAL_READ));
+      vi.setSystemTime(Date.now() + FINAL_PRUNING_ASK_AGAIN_MS - 1);
+      await driver.execute(read(FINAL_READ));
+      expect(asked(sent)).toBe(1);
+
+      vi.setSystemTime(Date.now() + 1);
+      await Promise.all([driver.execute(read(FINAL_READ)), driver.execute(read(FINAL_READ))]);
+
+      expect(namedOn(sent)).toEqual([undefined, undefined, 0, 0]);
+      expect(asked(sent)).toBe(2);
+    });
+
+    /** @scenario "a server upgraded to 26.3 gets the partition setting without a restart of LangWatch" */
+    it("asks a server that answered with a value only once", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      for (const value of ["0", "1"]) {
+        const { driver, sent } = routed({ rowsForSetting: () => [{ value }] });
+
+        await driver.execute(read(FINAL_READ));
+        vi.setSystemTime(Date.now() + 10 * FINAL_PRUNING_ASK_AGAIN_MS);
+        await driver.execute(read(FINAL_READ));
+
+        expect(asked(sent)).toBe(1);
       }
     });
   });
