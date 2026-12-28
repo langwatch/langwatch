@@ -9,8 +9,10 @@ Feature: The required review check reflects a real review
   #
   # Two workflows turn that verdict into a commit status:
   # - review-gate.yml ("review gate") starts on each submitted or dismissed review
-  #   and is one step that only echoes, with no env, if, shell, container or defaults.
-  #   Its job is not named "review", so a comment
+  #   and is one step that only echoes, with no env, concurrency, shell, container or
+  #   defaults. Its one condition skips comment reviews (see below).
+  #   Its job is not named "review" (a display name is plain text, never an
+  #   expression GitHub could turn into "review"), so a comment
   #   review from CodeRabbit or a person never turns the required check red, and it
   #   holds no token. Its name stays "review gate", the name GitHub registered the
   #   file under, so review-check.yml's workflow_run filter matches it.
@@ -18,6 +20,21 @@ Feature: The required review check reflects a real review
   #   workflow_run always runs the file from main, so a pull request cannot edit the
   #   verdict. It posts the "review" commit status on the head itself with
   #   GITHUB_TOKEN, which makes GitHub Actions its source. The newest status wins.
+  #
+  # GitHub sends a review event with state "commented" for every inline reply, and most
+  # review events are those. A comment changes no verdict, so the trigger's job is skipped
+  # for it, and a skipped job takes no machine. The run still completes, as "skipped", and
+  # still starts review-check.yml, whose job is skipped too. Only that exact state and that
+  # exact conclusion skip: a dismissal arrives with state "dismissed", and a trigger run that
+  # failed or was cancelled still gets its verdict.
+  #
+  # review-check.yml keeps one pending run per head, and a newer run cancels it. Verdict
+  # runs may replace each other, since each reads every review afresh. A skipped run reads
+  # nothing, so it has its own group: in a shared one, a comment right after a dismissal
+  # would cancel the dismissal's run and leave the head green. The trigger has no
+  # concurrency at all, for the same reason.
+  #
+  # A comment no longer retries a verdict run that failed. Re-run that run instead.
   #
   # It is a status because GitHub does not reliably count a check run made with
   # GITHUB_TOKEN. GitHub puts such a check run in any GitHub Actions check suite of
@@ -48,8 +65,9 @@ Feature: The required review check reflects a real review
   #
   # On a pull request the bot opened, write access is .permission admin or write:
   # maintain and custom roles built on write show as write there. A 404 (not a
-  # collaborator, a drive-by reviewer or a deleted account) always counts as no access,
-  # so a token or repository fault fails safe: no writer is found and the check stays
+  # collaborator or a deleted account) always counts as no access. Drive-by reviewers
+  # get `read`, not a 404, so a 404 comes only from someone with no access or from a
+  # fault, and either way it fails safe: no writer is found and the check stays
   # pending or red, never green. Any other failed GitHub call fails the run and posts
   # nothing; if only the extra check run fails to post, the status already stands.
   #
@@ -71,17 +89,25 @@ Feature: The required review check reflects a real review
   @unit
   Scenario: Only review-check.yml posts the required review check, from main
     Given review-gate.yml starts on a submitted or dismissed review and only echoes
-    And review-check.yml runs from main on each completed review-gate.yml run
-    When a review is submitted or dismissed on a pull request
+    And review-check.yml runs from main on each completed review-gate.yml run that was not skipped
+    When an approval or a request for changes is submitted or dismissed on a pull request
     Then review-check.yml posts the "review" commit status on the pull request's head commit, or posts nothing
     And neither review workflow has a job whose key or name is "review", so a new head waits for its review instead of passing or failing
 
   @unit
   Scenario: A review workflow that could post the review check from the wrong run is reported
-    When review-gate.yml or review-check.yml has a job whose key or name is "review"
+    When review-gate.yml or review-check.yml has a job whose key or name is "review", or whose name is an expression
     And review-gate.yml starts on anything but a submitted or dismissed review, holds a token, or does more than echo
     And review-check.yml starts on anything but workflow_run
     Then the review-gate guard fails
+
+  @unit
+  Scenario: A review workflow that could skip or displace a verdict is reported
+    Given review-gate.yml's job is skipped for a comment review and review-check.yml's job is skipped after a skipped run
+    When either job has no condition or any other one, or the verdict step has a condition or is not first
+    And the verdict job has needs or its own concurrency
+    And review-check.yml's skipped runs share a concurrency group with verdict runs, or a run in progress can be cancelled
+    Then the review-gate guard fails, because a dismissed approval could stay green or each comment would take a machine
 
   @unit
   Scenario: A missing or unchained review workflow is reported
@@ -95,6 +121,11 @@ Feature: The required review check reflects a real review
     When one checks out code, uses any action, reads the secrets context in any form or puts an expression in a run script
     And review-check.yml holds more than checks: write, contents: read, pull-requests: read and statuses: write
     Then the review-gate guard fails
+
+  @unit
+  Scenario: A display name on the trigger's job and prose about secrets in a run script are not reported
+    When review-gate.yml's job has a plain display name other than "review", or a run script prints prose such as "no secrets."
+    Then the review-gate guard passes, because neither can post a check or read a secret
 
   @unit
   Scenario: The review check passes only on the Laze bot's approval of the head commit
@@ -143,6 +174,11 @@ Feature: The required review check reflects a real review
     Given a review on a commit no open pull request has as its head any more
     When review-check.yml runs for it
     Then it posts nothing and succeeds
+
+  @unit
+  Scenario: The verdict run leaves no temporary file behind
+    When review-check.yml's verdict step ends, whether it posts, posts nothing or fails on a GitHub call
+    Then the file it wrote the permission lookup's errors to is gone
 
   @unit
   Scenario: A failing GitHub call fails the run and posts nothing

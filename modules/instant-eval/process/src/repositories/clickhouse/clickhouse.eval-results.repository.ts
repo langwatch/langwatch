@@ -1,4 +1,4 @@
-import { withoutRemovedTraces } from "@langwatch/clickhouse-client";
+import { COUNT_SETTINGS, withoutRemovedTraces } from "@langwatch/clickhouse-client";
 import { INSTANT_EVAL_RESULTS_CEILING } from "@langwatch/instant-eval-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
@@ -126,7 +126,7 @@ const TRACE_QUERY = `
   ORDER BY LatestJudgedAt DESC, SpanId, QuestionHash, JudgedColumn
   LIMIT ${INSTANT_EVAL_RESULTS_CEILING}`;
 
-type EvalResultsMember = Pick<InstantEvalClickHouseMember, "command"> &
+type EvalResultsMember = Pick<InstantEvalClickHouseMember, "mutate"> &
   Partial<Pick<InstantEvalClickHouseMember, "query">>;
 
 const keyOf = (key: EvalResultsMatchKey): string =>
@@ -164,16 +164,15 @@ export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
     if (!this.clickhouse) {
       throw new Error("The Instant Evals results repository was built without its writer");
     }
-    for (const table of [TABLE_NAME, BY_QUESTION_TABLE_NAME]) {
-      await this.clickhouse.command({
+    await this.clickhouse.mutate({
+      mutations: [TABLE_NAME, BY_QUESTION_TABLE_NAME].map((table) => ({
         tenantId,
         table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+        change: "DELETE",
+        where: "TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
         params: { tenantId, traceIds: [...traceIds] },
-        settings: { mutations_sync: 2 },
-      });
-    }
+      })),
+    });
   }
 
   async insert(records: readonly EvalResultRecord[]): Promise<void> {
@@ -289,6 +288,8 @@ export class ClickHouseEvalResultsRepository implements EvalResultsRepository {
               ? { tenantId, status: "judged" }
               : { tenantId, status: "judged", since },
           format: "JSONEachRow",
+          clickhouse_settings: COUNT_SETTINGS,
+          retryOnTimeout: false,
         });
         const [row] = totalRowsSchema.parse(await result.json());
         return Number.parseInt(row?.Total ?? "0", 10);

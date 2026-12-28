@@ -61,6 +61,7 @@ type LogProtections = {
   canSeeCapturedOutput?: boolean | null;
   capturedInputVisibleTo?: string | null;
   capturedOutputVisibleTo?: string | null;
+  contentCategories?: Record<ContentCategory, CategoryVisibility>;
 };
 
 function redactTraceLogContent(
@@ -377,9 +378,47 @@ describe("redactV2Content", () => {
     });
   });
 
+  describe("given a conversation with a developer message", () => {
+    const messages = [
+      { role: "developer", content: "secret instructions" },
+      { role: "user", content: "hi" },
+    ];
+    const conversation = JSON.stringify(messages);
+    const readWithSystem = (system: CategoryVisibility) =>
+      redactV2Content(
+        {
+          input: conversation,
+          params: { gen_ai: { input: { messages } } },
+          attributes: { "gen_ai.input.messages": conversation },
+        },
+        {
+          canSeeCapturedInput: true,
+          canSeeCapturedOutput: true,
+          contentCategories: cats({ system }),
+        },
+      );
+
+    /** @scenario "A developer message is hidden with the system instructions" */
+    it("hides it from a viewer who cannot see system instructions", () => {
+      const out = readWithSystem(restricted("Admins"));
+
+      expect(JSON.parse(out.input!)).toEqual([{ role: "user", content: "hi" }]);
+      expect(JSON.stringify(out)).not.toContain("secret instructions");
+    });
+
+    /** @scenario "A developer message is hidden with the system instructions" */
+    it("shows it to a viewer who can see system instructions", () => {
+      const out = readWithSystem(visible);
+
+      expect(out.input).toBe(conversation);
+      expect(out.params).toEqual({ gen_ai: { input: { messages } } });
+      expect(out.attributes).toEqual({ "gen_ai.input.messages": conversation });
+    });
+  });
+
   describe("given tool calls are restricted from the viewer", () => {
     /** @scenario Tool calls restricted to a group are visible to that group and hidden from others */
-    it("strips tool turns and assistant tool_calls, keeping user and assistant text", () => {
+    it("hides a trace's conversation whole, naming who can read it", () => {
       const conversation = JSON.stringify([
         { role: "user", content: "hi" },
         {
@@ -399,16 +438,14 @@ describe("redactV2Content", () => {
         },
       );
 
-      const parsed = JSON.parse(out.input!) as {
-        role: string;
-        tool_calls?: unknown;
-      }[];
-      expect(parsed.map((m) => m.role)).toEqual(["user", "assistant"]);
-      expect(parsed[1]!.tool_calls).toBeUndefined();
-      expect(out.input).not.toContain("tool result");
+      expect(out).toMatchObject({
+        input: "[REDACTED] (visible to Security group)",
+        inputRedacted: true,
+        inputVisibleTo: "Security group",
+      });
     });
 
-    it("strips the hidden turns from the raw chat-array attributes too (nested params and flat attributes)", () => {
+    it("hides the raw chat-array attributes too (nested params and flat attributes)", () => {
       const messages = [
         { role: "user", content: "hi" },
         {
@@ -433,15 +470,9 @@ describe("redactV2Content", () => {
         },
       );
 
-      const paramsMessages = (
-        out.params as {
-          gen_ai: { input: { messages: { role: string }[] } };
-        }
-      ).gen_ai.input.messages;
-      expect(paramsMessages.map((m) => m.role)).toEqual(["user", "assistant"]);
-      expect(JSON.stringify(out.params)).not.toContain("SECRET tool result");
-      expect(JSON.stringify(out.params)).not.toContain("tool_calls");
-      expect(out.attributes?.["gen_ai.input.messages"]).not.toContain("SECRET tool result");
+      const placeholder = "[REDACTED] (visible to Admins)";
+      expect(out.params).toEqual({ gen_ai: { input: { messages: placeholder } } });
+      expect(out.attributes).toEqual({ "gen_ai.input.messages": placeholder });
     });
   });
 });
@@ -636,7 +667,11 @@ describe("redactTraceLogContent", () => {
   });
 
   describe("given a viewer with full captured-content visibility", () => {
-    const full = { canSeeCapturedInput: true, canSeeCapturedOutput: true };
+    const full = {
+      canSeeCapturedInput: true,
+      canSeeCapturedOutput: true,
+      contentCategories: cats(),
+    };
 
     it("returns the prompt unchanged", () => {
       const out = redactTraceLogContent(userPrompt, full);
@@ -724,9 +759,8 @@ describe("redactTraceLogContent", () => {
     });
 
     /**
-     * One record, two categories: the arguments are what the agent was asked to
-     * run, the output is what came back. A single verdict for the record could
-     * only ever be right in one direction.
+     * Tool arguments and results follow the tools category, and like a tool-call
+     * span they also need the captured input and output visible.
      */
     it("gates a codex tool run's arguments and output independently", () => {
       const hidOutput = redactTraceLogContent(codexToolResult, inputOnly);
@@ -758,6 +792,131 @@ describe("redactTraceLogContent", () => {
       });
 
       expect(out.bodyVisibleTo).toBeNull();
+    });
+  });
+});
+
+describe("redactTraceLogContent with the tools category", () => {
+  function logRow(attributes: Record<string, string>): TraceLogRecordDto {
+    return {
+      spanId: "77bb432be48046f6",
+      timeUnixMs: 100,
+      body: attributes["event.name"] ?? "",
+      attributes,
+      resourceAttributes: { "langwatch.origin": "coding_agent" },
+      scopeName: "com.anthropic.claude_code.events",
+      scopeVersion: null,
+    };
+  }
+
+  const userPrompt = logRow({ "event.name": "user_prompt", prompt: "summarise the private repo" });
+  const claudeToolResult = logRow({
+    "event.name": "tool_result",
+    tool_name: "Bash",
+    success: "true",
+    tool_input: '{"command":"cat /etc/private"}',
+  });
+  const codexToolResult = logRow({
+    "event.name": "codex.tool_result",
+    tool_name: "shell",
+    arguments: '{"command":"cat /etc/private"}',
+    output: "the secret file contents",
+  });
+  const toolDecision = logRow({
+    "event.name": "tool_decision",
+    tool_name: "Bash",
+    decision: "accept",
+    tool_parameters: '{"command":"rm -rf build"}',
+  });
+  const apiResponseBody = logRow({
+    "event.name": "api_response_body",
+    "langwatch.gen_ai.output.text": "Here is the summary.",
+    "langwatch.gen_ai.output.tool_calls": '[{"id":"t1","name":"Bash"}]',
+  });
+
+  const toolsOnlyRestricted = {
+    canSeeCapturedInput: true,
+    canSeeCapturedOutput: true,
+    contentCategories: cats({ tools: restricted("Admins") }),
+  };
+
+  describe("given a viewer who sees input, output and system but not tool calls", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("withholds tool arguments and results while the prompt stays visible", () => {
+      const claude = redactTraceLogContent(claudeToolResult, toolsOnlyRestricted);
+      const codex = redactTraceLogContent(codexToolResult, toolsOnlyRestricted);
+      const decision = redactTraceLogContent(toolDecision, toolsOnlyRestricted);
+
+      expect(claude.attributes.tool_input).toBeUndefined();
+      expect(codex.attributes.arguments).toBeUndefined();
+      expect(codex.attributes.output).toBeUndefined();
+      expect(decision.attributes.tool_parameters).toBeUndefined();
+      expect(codex.bodyRedacted).toBe(true);
+      expect(codex.bodyVisibleTo).toBe("Admins");
+      expect(codex.attributes.tool_name).toBe("shell");
+      expect(redactTraceLogContent(userPrompt, toolsOnlyRestricted).attributes.prompt).toBe(
+        "summarise the private repo",
+      );
+    });
+
+    it("withholds the ingest-derived tool calls but keeps the derived reply text", () => {
+      const out = redactTraceLogContent(apiResponseBody, toolsOnlyRestricted);
+
+      expect(out.attributes["langwatch.gen_ai.output.tool_calls"]).toBeUndefined();
+      expect(out.attributes["langwatch.gen_ai.output.text"]).toBe("Here is the summary.");
+    });
+  });
+
+  describe("given a viewer who sees every category", () => {
+    it("keeps tool arguments and results", () => {
+      const out = redactTraceLogContent(codexToolResult, {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: cats(),
+      });
+
+      expect(out.attributes.arguments).toBe('{"command":"cat /etc/private"}');
+      expect(out.attributes.output).toBe("the secret file contents");
+      expect(out.bodyRedacted).toBeUndefined();
+    });
+  });
+
+  describe("given protections that carry no content categories", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("reads tool calls as visible, as span reads do", () => {
+      const out = redactTraceLogContent(codexToolResult, {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+      });
+
+      expect(out.attributes.arguments).toBe('{"command":"cat /etc/private"}');
+      expect(out.attributes.output).toBe("the secret file contents");
+    });
+  });
+
+  describe("given a viewer who sees tool calls and output but not input", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("withholds the arguments and keeps the result, as main does", () => {
+      const out = redactTraceLogContent(codexToolResult, {
+        canSeeCapturedInput: false,
+        canSeeCapturedOutput: true,
+        contentCategories: cats({ input: restricted("Admins") }),
+      });
+
+      expect(out.attributes.arguments).toBeUndefined();
+      expect(out.attributes.output).toBe("the secret file contents");
+    });
+  });
+
+  describe("given a viewer who sees input and output but not tool calls", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("hides a session error's text, which can repeat a tool's result", () => {
+      const out = redactTraceLogContent(
+        logRow({ "event.name": "session_error", error: "rate limited by upstream" }),
+        toolsOnlyRestricted,
+      );
+
+      expect(out.attributes.error).toBe("[REDACTED] (visible to Admins)");
     });
   });
 });
@@ -810,6 +969,31 @@ describe("gateTraceLogVisibility", () => {
       );
 
       expect(out.bodyVisibleTo).toBeNull();
+    });
+
+    /** @scenario "Tool content on log records older than the plan's window stays hidden" */
+    it("hides a tool run's key that is on no list from a viewer who cannot see tool calls", () => {
+      const toolRun = logRow(
+        { "event.name": "tool_result", tool_name: "Bash", command: "cat acct-4471" },
+        CUTOFF - 1,
+      );
+      const hidden = { ...full, contentCategories: cats({ tools: restricted("Admins") }) };
+
+      const out = gateTraceLogVisibility(toolRun, hidden, CUTOFF);
+
+      expect(out.attributes).toMatchObject({
+        "event.name": "tool_result",
+        tool_name: "Bash",
+        command: "[REDACTED] (visible to Admins)",
+      });
+    });
+
+    /** @scenario "Tool content on log records older than the plan's window stays hidden" */
+    it("shows that key to a viewer who can see tool calls", () => {
+      const toolRun = logRow({ "event.name": "tool_result", command: "ls" }, CUTOFF - 1);
+      const allowed = { ...full, contentCategories: cats() };
+
+      expect(gateTraceLogVisibility(toolRun, allowed, CUTOFF).attributes.command).toBe("ls");
     });
 
     it("keeps a stale cost anchor's metadata (no content body to withhold)", () => {
@@ -958,6 +1142,41 @@ describe("contentSearchTermsForViewer", () => {
           },
         }),
       ).toEqual([]);
+    });
+  });
+});
+
+describe("redactTraceLogContent on a raw model response body", () => {
+  const responseBody = JSON.stringify({
+    type: "message",
+    role: "assistant",
+    content: [
+      { type: "text", text: "Here is the summary." },
+      { type: "tool_use", id: "t1", name: "Bash", input: { command: "cat /etc/private" } },
+    ],
+  });
+  const row: TraceLogRecordDto = {
+    spanId: "77bb432be48046f6",
+    timeUnixMs: 100,
+    body: responseBody,
+    attributes: { "event.name": "api_response_body", body: responseBody },
+    resourceAttributes: { "langwatch.origin": "coding_agent" },
+    scopeName: "com.anthropic.claude_code.events",
+    scopeVersion: null,
+  };
+
+  describe("given a viewer who sees input and output but not tool calls", () => {
+    /** @scenario "Hidden tool calls on coding-agent log records are redacted" */
+    it("hides the tool_use block's input and keeps the reply text", () => {
+      const out = redactTraceLogContent(row, {
+        canSeeCapturedInput: true,
+        canSeeCapturedOutput: true,
+        contentCategories: cats({ tools: restricted("Admins") }),
+      });
+
+      expect(out.body).toContain("Here is the summary.");
+      expect(out.body).not.toContain("/etc/private");
+      expect(out.attributes.body).not.toContain("/etc/private");
     });
   });
 });

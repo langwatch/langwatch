@@ -82,6 +82,43 @@ Feature: Redacting personal data from traces
     Then the stored input has the card number redacted
     And the order id is left intact
 
+  # A text over 250,000 characters is read in slices that overlap, so a long list of numbers
+  # never holds the server for the whole text. Strict runs this pass first as well, whatever
+  # the analysis service takes.
+  @unit
+  Scenario: A long text is redacted as a short one is
+    Given the resolved PII level for "web-app" is essential or custom
+    When a trace is ingested whose input is longer than 250,000 characters, as plain text or JSON
+    Then the personal data at its start, in its middle and at its end is redacted
+    And the marker count is the number of values
+
+  @unit
+  Scenario: A value on the cut between two slices of a long text is redacted whole
+    Given a long text with an identifier that starts before a cut and ends after it
+    When the text is redacted
+    Then the identifier has one marker, wherever in it the cut falls
+    And a word before the cut that says what a number is still counts
+
+  @unit
+  Scenario: An exception keeps its values in every slice of a long text
+    Given an exception for one email address
+    When a long text holding that address and others is redacted
+    Then the excepted address stays in every slice and the others are redacted
+
+  @unit
+  Scenario: A long text gives other work a turn between its slices
+    Given a server that redacts a text longer than 250,000 characters
+    When other work is waiting
+    Then the other work runs before the whole text is redacted
+    And the result is the same as without a pause
+
+  @unit
+  Scenario: A long Strict text gets the native pass before the analysis service
+    Given the resolved PII level for "web-app" is strict
+    When a trace is ingested whose input is longer than 250,000 characters
+    Then the analysis service receives the text with its pattern-based identifiers masked
+    And they stay masked in the stored input when the service is unavailable
+
   # The Brazilian CPF (individual taxpayer registry) is a native essential
   # identifier, validated by its two check digits so a random eleven-digit number
   # is not mistaken for one. Because the strict level runs the native floor too,
@@ -448,6 +485,33 @@ Feature: Redacting personal data from traces
     Given the analysis service finds a person and a phone number in a model name value
     When the value is redacted
     Then only the phone number is replaced by its marker
+
+  @unit
+  Scenario: A first-person pronoun the analysis service reads as a person is not redacted
+    Given the analysis service finds "I" or "I'm" or "I've" as a person in an assistant's reply
+    When the reply is redacted at the strict level
+    Then the pronoun stays in the text
+    And a real name found beside it is still replaced by its marker
+
+  @unit
+  Scenario: A first-person pronoun in escaped JSON stays when the model's mask is kept
+    Given the model reads the escaped JSON text {"content":"I'm sorry, Ivan.\nBye"} and finds "I'm" and "Ivan" as persons
+    When the text is redacted at the strict level
+    Then "I'm" stays in the text
+    And "Ivan" is replaced by its marker
+
+  @unit
+  Scenario: The masked text of an evaluated text leaves out a pronoun finding
+    Given the model finds "I" and "Ivan" as persons in "I am Ivan"
+    When the text is evaluated
+    Then the evaluator reports one finding
+    And its masked text is "I am <PERSON>"
+
+  @unit
+  Scenario: A finding that cannot be placed keeps the service's full redaction
+    Given the analysis service returns a finding that falls outside the text
+    When the text is redacted
+    Then the service's own masked text is kept
 
   @unit
   Scenario: Overlapping findings in a model name are redacted as one span
@@ -825,7 +889,7 @@ Feature: Redacting personal data from traces
   # Bindings: packages/redaction/src/__tests__/essentialPii.emailScan.unit.test.ts
   @unit
   Scenario: A large value beside an address marker does not hold up the worker
-    When a trace is ingested whose input is the largest value redaction scans,
+    When a trace is ingested whose input is a value of 250,000 characters,
       one long run of letters and digits with an "@" beside it
     Then redaction of that value finishes within a second
 

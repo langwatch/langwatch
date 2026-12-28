@@ -33,6 +33,7 @@ import {
   createdOnOf,
   createdWordsOf,
   lastRunAgoOf,
+  quietSinceWordsOf,
 } from "../../model/online-evaluation-provenance.ts";
 import {
   cappedWordsOf,
@@ -45,11 +46,13 @@ import {
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
 } from "../elements/online-evaluation-performance-preview.tsx";
+import { PiiRowStatus } from "../elements/pii-row-status.tsx";
 import {
   CostWords,
   EngineChip,
@@ -81,6 +84,7 @@ export type OnlineEvaluationSummariesTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
+  onConfirmPrice: () => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -95,9 +99,9 @@ function ranThisWeek({ summary }: OnlineEvaluationSummaryRow): boolean {
 }
 
 /** The week as the row reads it: topics for topic clustering, each label's share for labels. */
-function weekResultOf(row: OnlineEvaluationSummaryRow): WeekResult {
+function weekResultOf({ row, now }: { row: OnlineEvaluationSummaryRow; now: number }): WeekResult {
   const summary = row.summary;
-  const idle = { ...idleWordsOf(row), bar: [], waiting: true };
+  const idle = { ...idleWordsOf({ ...row, now }), bar: [], waiting: true };
   if (!summary) return idle;
   const result = rowResultOf({
     metric: summary.metric,
@@ -164,9 +168,12 @@ function WeekCell({
         timeZone,
       })
     : null;
-  const result = weekResultOf(row);
+  const result = weekResultOf({ row, now });
   const late = result.waiting ? lateTracesWordsOf(summary?.lateTraces) : null;
   const runs = summary?.totals.runs ?? 0;
+  const quiet = capped
+    ? null
+    : quietSinceWordsOf({ ...row, lastRunAt: summary?.lastRunAt, now, timeZone });
   return (
     <VStack align="start" gap={1} minWidth={0}>
       {late ? (
@@ -187,6 +194,11 @@ function WeekCell({
           title={`${result.text}. ${judgedWordsOf(runs)} in the last 7 days.`}
           testId={`monitor-result-${row.id}`}
         />
+      )}
+      {quiet && (
+        <Text textStyle="xs" color="orange.fg" data-testid={`monitor-quiet-${row.id}`}>
+          {quiet}
+        </Text>
       )}
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
@@ -267,7 +279,14 @@ function StatusCell({
       onCheckedChange={() => onToggle(row.id)}
     />
   );
-  if (!row.autoPausedReason) return toggle;
+  if (!row.autoPausedReason) {
+    if (row.piiStatus !== "off_guardrail") return toggle;
+    return (
+      <Tooltip content={PII_GUARDRAIL_OFF} showArrow>
+        <Box as="span">{toggle}</Box>
+      </Tooltip>
+    );
+  }
   const words = autoPausedWordsOf({
     reason: row.autoPausedReason,
     cause: row.autoPausedCause,
@@ -345,6 +364,7 @@ function SummaryRow({
   onEdit,
   onReplicate,
   onToggle,
+  onConfirmPrice,
   onDelete,
 }: Omit<OnlineEvaluationSummariesTableProps, "rows"> & {
   row: OnlineEvaluationSummaryRow;
@@ -377,6 +397,7 @@ function SummaryRow({
             testId={`monitor-model-${row.id}`}
           />
           <ModelNotice notice={row.modelNotice} />
+          <PiiRowStatus row={row} canManage={canManage} onConfirmPrice={onConfirmPrice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>

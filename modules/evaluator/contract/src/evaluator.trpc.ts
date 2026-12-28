@@ -6,6 +6,7 @@
 import { defineTrpcContract } from "@langwatch/module";
 import { z } from "zod";
 
+import { evaluatorProposalInputSchema, evaluatorProposalSchema } from "./evaluator-proposal.ts";
 import { evaluatorTemplateSchema } from "./evaluator-template.ts";
 import {
   assignEvaluatorLabelInputSchema,
@@ -29,6 +30,7 @@ import {
   evaluatorByWorkflowSchema,
   evaluatorCascadeArchiveSchema,
   evaluatorCopySchema,
+  evaluatorCreationAllowanceSchema,
   evaluatorHistoryEntrySchema,
   evaluatorPushToCopiesSchema,
   evaluatorRelatedEntitiesSchema,
@@ -58,6 +60,15 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .withInput(evaluatorApiProjectInputSchema)
   .withOutput(evaluatorTemplateSchema.array())
 
+  /** An evaluation Langy proposes from a plain description; nothing is saved. */
+  .mutation("proposeTemplate")
+  .withInput(evaluatorProposalInputSchema)
+  .withOutput(evaluatorProposalSchema)
+  /** How many evaluators the plan allows and how many the organization has. */
+  .query("getCreationAllowance")
+  .withInput(evaluatorApiProjectInputSchema)
+  .withOutput(evaluatorCreationAllowanceSchema)
+
   .mutation("create")
   .withInput(evaluatorApiCreateInputSchema)
   .withOutput(evaluatorSchema)
@@ -65,6 +76,11 @@ export const evaluatorTrpc = defineTrpcContract("evaluators")
   .mutation("update")
   .withInput(evaluatorApiUpdateInputSchema)
   .withOutput(evaluatorSchema)
+
+  /** Refuses what an update would refuse, and writes nothing. */
+  .mutation("checkUpdate")
+  .withInput(evaluatorApiUpdateInputSchema)
+  .withOutput(z.void())
 
   /** Pins a workflow evaluator to the version its workflow publishes now (ADR-269). */
   .mutation("useWorkflowVersion")

@@ -9,6 +9,7 @@ export const geminiCliAgent: CodingAgentDefinition = {
   id: "gemini_cli",
   matches: (signal) => signalSays(signal, "gemini_cli") || signalSays(signal, "gemini"),
   namePrefixes: ["gemini_cli."],
+  scopeNames: ["gemini-cli", "gemini_cli"],
 
   eventAliases: {
     // Gemini logs a COMPLETED tool call (it carries success + duration_ms),

@@ -31,7 +31,15 @@ export type CardVariant =
 export type CardBandTone = "blue" | "purple" | "teal" | "amber" | "pink" | "gray";
 
 /** The palette roles a nested card or an accent row may carry; omitted, nothing is coloured. */
-export type CardTone = "neutral" | "teal" | "blue" | "yellow" | "red" | "purple" | "green";
+export type CardTone =
+  | "neutral"
+  | "teal"
+  | "blue"
+  | "yellow"
+  | "red"
+  | "purple"
+  | "green"
+  | "orange";
 
 /**
  * Tone belongs to `nested` (a tinted well: border, fill and heading) and `accent-row` (only the

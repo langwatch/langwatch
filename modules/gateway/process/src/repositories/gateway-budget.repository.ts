@@ -49,6 +49,12 @@ export type GatewayKeyReachCandidate = {
 /** A key's reach facts before the organization feature has named its principal's groups. */
 export type GatewayKeyReachRow = Omit<GatewayKeyReachCandidate, "groupIds">;
 
+export type ScopeReachCandidatesInput = {
+  organizationId: string;
+  /** Disabled and revoked keys too: they reach nothing, but their sessions remain. */
+  withInactive?: boolean;
+};
+
 export type ScopeReach = {
   reachable: boolean;
   reachableProjectIds: string[];
@@ -144,7 +150,9 @@ export abstract class GatewayBudgetRepository {
   abstract findById(input: GatewayBudgetReadInput): Promise<GatewayBudgetWithSeats | null>;
   abstract findHealthById(input: GatewayBudgetReadInput): Promise<BudgetHealth | null>;
   abstract findDetailById(input: GatewayBudgetReadInput): Promise<BudgetDetail | null>;
-  abstract findScopeReachCandidates(organizationId: string): Promise<GatewayKeyReachRow[]>;
+  abstract findScopeReachCandidates(
+    input: ScopeReachCandidatesInput,
+  ): Promise<GatewayKeyReachRow[]>;
   /** Refuses a request-supplied scope id naming anything outside the budget's organization. */
   abstract assertScopeWithinOrganization(input: CreateBudgetInput): Promise<void>;
   abstract create(input: CreateBudgetInput): Promise<GatewayBudgetResource>;

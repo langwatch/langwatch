@@ -3,38 +3,35 @@
  * the fields each level offers, a level change, the end rule, and the starter prompt and code.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
-import { describe, expect, it } from "vitest";
-
-import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
+import { MONITOR_MOVED_CONVERSATION_QUERY } from "@langwatch/monitor-contract";
 import {
+  codeForVariables,
+  type ConditionWords,
+  CONVERSATION_DEFAULT_PROMPTS,
+  DEFAULT_CODE,
+  DEFAULT_CONVERSATION_CODE,
+  DEFAULT_CONVERSATION_QUERY_PARTS,
   DEFAULT_END_RULE,
+  DEFAULT_JUDGE,
+  defaultPartsFor,
   endRuleDraftOf,
   endRuleIssueOf,
   endRuleIssuesOf,
   endRuleOf,
-} from "../online-evaluation-end-rule.ts";
-import {
-  codeForVariables,
-  CONVERSATION_DEFAULT_PROMPTS,
-  DEFAULT_CODE,
-  DEFAULT_CONVERSATION_CODE,
-  DEFAULT_JUDGE,
-  isStarterCode,
-  withResultType,
-  type JudgeDraft,
-} from "../online-evaluation-judge.ts";
-import {
-  conditionWords,
-  type ConditionWords,
-  DEFAULT_CONVERSATION_QUERY_PARTS,
-  defaultPartsFor,
   isApplicationCondition,
+  isStarterCode,
+  type JudgeDraft,
   offeredConditionFields,
+  parseConditionWords,
   partsForLevel,
   printCondition,
   printsBack,
   printStatement,
-} from "../online-evaluation-query-words.ts";
+  withResultType,
+} from "@langwatch/monitor-contract/draft";
+import { describe, expect, it } from "vitest";
+
+import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
 
 describe("printStatement at conversation level", () => {
   /** @scenario "A conversation-level statement reads the conversations view and outputs the conversation" */
@@ -60,11 +57,15 @@ describe("conversation conditions in words", () => {
     [{ field: "customer", op: "!=", value: "acme's" }, "CustomerId != 'acme\\'s'"],
     [{ field: "label", op: "=", value: "vip" }, "has(Labels, 'vip')"],
     [{ field: "error", op: "yes", value: "" }, "HasError = 1"],
+    [
+      { field: "conversation_metadata", key: "client_id", op: "=", value: "A" },
+      "TraceId IN (SELECT TraceId FROM traces WHERE Attributes['metadata.client_id'] = 'A')",
+    ],
     [{ field: "application_conversation", op: "yes", value: "" }, "Origin IN ('', 'application')"],
   ])("prints %o as %s and reads it back", (words, text) => {
     const printed = printCondition(words);
     expect(printed.text).toBe(text);
-    expect(conditionWords(printed)).toEqual(words);
+    expect(parseConditionWords(printed)).toEqual(words);
   });
 });
 
@@ -78,6 +79,7 @@ describe("offeredConditionFields", () => {
       expect(keys("trace")).not.toContain(key);
     }
     expect(keys("conversation")).toEqual([
+      "conversation_metadata",
       "model",
       "turns",
       "user",
@@ -122,7 +124,7 @@ describe("the live application condition of a new evaluation", () => {
       "Attributes['langwatch.origin'] in ('','application')",
       "Attributes['langwatch.origin']  IN( '', 'application' )",
     ]) {
-      expect(conditionWords(customOf(text))?.field, text).toBe("application_trace");
+      expect(parseConditionWords(customOf(text))?.field, text).toBe("application_trace");
     }
   });
 
@@ -152,7 +154,13 @@ describe("partsForLevel", () => {
       ],
     };
     expect(partsForLevel({ parts: trace, level: "conversation" })).toEqual({
-      conditions: [{ text: "has(Models, 'gpt-5')", kind: "model" }],
+      conditions: [
+        { text: "has(Models, 'gpt-5')", kind: "model" },
+        {
+          text: "TraceId IN (SELECT TraceId FROM traces WHERE Attributes['metadata.channel'] = 'web')",
+          kind: "custom",
+        },
+      ],
       variables: [{ name: "trace", expression: "llm_readable_trace(TraceId, 8000)" }],
     });
     expect(
@@ -161,6 +169,8 @@ describe("partsForLevel", () => {
         level: "conversation",
       }).variables,
     ).toEqual(DEFAULT_CONVERSATION_QUERY_PARTS.variables);
+    const moved = partsForLevel({ parts: trace, level: "conversation" });
+    expect(partsForLevel({ parts: moved, level: "trace" }).conditions).toEqual(trace.conditions);
   });
 });
 
@@ -227,9 +237,11 @@ describe("editReadingOf", () => {
     }) as SavedMonitor;
 
   /** @scenario "A conversation-level evaluation with a query is edited in the editor" */
-  it("accepts a conversation-level one with a query, not one without", () => {
+  it("accepts a conversation-level one with a query and one without", () => {
     expect(editReadingOf(saved({})).kind).toBe("editable");
-    expect(editReadingOf(saved({ query: null })).kind).toBe("not_here");
+    const withoutQuery = editReadingOf(saved({ query: null }));
+    if (withoutQuery.kind !== "editable") throw new Error(withoutQuery.reason);
+    expect(withoutQuery.edit.origin.monitor.query).toBe(MONITOR_MOVED_CONVERSATION_QUERY);
   });
 });
 

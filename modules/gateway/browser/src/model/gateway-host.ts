@@ -115,6 +115,9 @@ export abstract class GatewayHostApi {
 
   abstract plan(): GatewayPlan;
 
+  /** Whether a new guardrail names its evaluator itself; off, a monitor does (ADR-285). */
+  abstract guardrailsNameEvaluators(): boolean;
+
   /** What kind of deployment this is, and where its gateway answers. */
   abstract deployment(): GatewayDeployment;
 

@@ -92,6 +92,8 @@ export const computeCost = (input: {
   cacheCreation1hTokens: number;
   inputAudioTokens: number;
   outputAudioTokens: number;
+  /** The part of `cacheReadTokens` that was audio, read at its own rate where one is known. */
+  cacheReadAudioTokens?: number;
   // Image tokens, billed at their own rates by the token-priced image
   // models. DISJOINT from `inputTokens` / `outputTokens`, the same
   // exclusive split as the audio buckets, so each token prices once. There
@@ -125,6 +127,7 @@ export const computeCost = (input: {
     !!rate.cacheCreation1hCostPerToken ||
     !!rate.inputAudioCostPerToken ||
     !!rate.outputAudioCostPerToken ||
+    !!rate.cacheReadAudioCostPerToken ||
     !!rate.inputImageCostPerToken ||
     !!rate.outputImageCostPerToken ||
     !!rate.webSearchCostPerQuery;
@@ -135,6 +138,13 @@ export const computeCost = (input: {
   const inputAudioRate = rate.inputAudioCostPerToken ?? inputRate;
   const outputAudioRate = rate.outputAudioCostPerToken ?? outputRate;
   const cacheReadRate = rate.cacheReadCostPerToken ?? inputRate;
+  // Cached audio on a model with no cache rate at all is audio like any other.
+  const cacheReadAudioRate =
+    rate.cacheReadAudioCostPerToken ?? rate.cacheReadCostPerToken ?? inputAudioRate;
+  const cacheReadAudio = Math.min(
+    Math.max(0, input.cacheReadAudioTokens ?? 0),
+    input.cacheReadTokens,
+  );
   const cacheCreationRate = rate.cacheCreationCostPerToken ?? inputRate;
   const cacheCreation1hRate = rate.cacheCreation1hCostPerToken ?? cacheCreationRate;
 
@@ -161,7 +171,8 @@ export const computeCost = (input: {
     input.outputAudioTokens * outputAudioRate +
     (input.inputImageTokens ?? 0) * (rate.inputImageCostPerToken ?? 0) +
     (input.outputImageTokens ?? 0) * (rate.outputImageCostPerToken ?? 0) +
-    input.cacheReadTokens * cacheReadRate +
+    (input.cacheReadTokens - cacheReadAudio) * cacheReadRate +
+    cacheReadAudio * cacheReadAudioRate +
     cacheWrite1h * cacheCreation1hRate +
     (cacheWriteTotal - cacheWrite1h) * cacheCreationRate +
     (input.inputCharacters ?? 0) * characterRate +
@@ -231,11 +242,19 @@ const findModelCost = (
   model: string,
   costs: readonly ModelCostRate[],
 ): ModelCostRate | undefined => {
-  const matched = costs.find((cost) => buildSafeRegex(cost.regex)?.test(model));
-  if (matched) return matched;
-  if (model.includes("/")) return findModelCost(model.slice(model.indexOf("/") + 1), costs);
+  // The name comes from a span: a loop with a cap, so thousands of slashes cost no more than eight.
+  let part = model;
+  for (let walked = 1; walked <= MODEL_NAME_PARTS_WALKED; walked++) {
+    const candidate = part;
+    const matched = costs.find((cost) => buildSafeRegex(cost.regex)?.test(candidate));
+    if (matched || !part.includes("/")) return matched;
+    part = part.slice(part.indexOf("/") + 1);
+  }
   return undefined;
 };
+
+/** Real model names hold at most four slashes (`bedrock/arn:…:inference-profile/<id>` has two). */
+const MODEL_NAME_PARTS_WALKED = 8;
 
 /** `[bedrock/]arn:<partition>:bedrock:<region>:<account>:<resource type>/<resource id>`. */
 const BEDROCK_ARN = /^(?:bedrock\/)?arn:aws[\w-]*:bedrock:[^:/]*:[^:/]*:([\w-]+)\/(.+)$/i;
@@ -308,6 +327,38 @@ export const findMatchingModelCost = (
     matches.set(model, match);
   }
   return match ? [match] : [];
+};
+
+/**
+ * A project's own cost rule for a model: as {@link findMatchingModelCost}, and for an ARN a rule
+ * on the part after any `/` matches too, as the rules have always been read. The catalogue never
+ * gets that fallback: it would guess an opaque ARN's model (bedrock-model-cost-matching.feature).
+ */
+export const findMatchingOwnCostRule = (
+  model: string,
+  rules: readonly ModelCostRate[],
+): ModelCostRate[] => {
+  const matched = findMatchingModelCost(model, rules);
+  if (matched.length > 0 || normalizeBedrockArn(model) === model) return matched;
+  const remembered = ownRuleMatchesFor(rules);
+  let onAPart = remembered.get(model);
+  if (onAPart === undefined) {
+    onAPart = findModelCost(model, rules) ?? null;
+    if (remembered.size >= MATCHES_PER_COST_LIST_MAX_ENTRIES) remembered.clear();
+    if (model.length <= REMEMBERED_MODEL_NAME_MAX_LENGTH) remembered.set(model, onAPart);
+  }
+  return onAPart ? [onAPart] : [];
+};
+
+/** The part-after-a-slash matches of an own rule list, remembered as the main lookup's are. */
+const ownRuleMatches = new WeakMap<readonly ModelCostRate[], RememberedMatches>();
+const ownRuleMatchesFor = (rules: readonly ModelCostRate[]): RememberedMatches => {
+  let matches = ownRuleMatches.get(rules);
+  if (!matches) {
+    matches = new Map();
+    ownRuleMatches.set(rules, matches);
+  }
+  return matches;
 };
 
 /** An ARN is priced by a rule written for the full ARN, else as the model it names: no guess. */
@@ -595,7 +646,7 @@ export function customRateAttributesOf({
   model: string;
   rates: readonly ModelCostRate[];
 }): Record<string, number> {
-  const [matched] = findMatchingModelCost(model, rates);
+  const [matched] = findMatchingOwnCostRule(model, rates);
   if (!matched) return {};
 
   return {
@@ -611,6 +662,11 @@ export function customRateAttributesOf({
       ? {}
       : { [ATTR.customCacheCreation1hRate]: matched.cacheCreation1hCostPerToken }),
   };
+}
+
+/** The input audio tokens of one call, as the attribute the price cascade reads. */
+export function inputAudioUsageAttributesOf(tokens: number): Record<string, number> {
+  return tokens > 0 ? { [ATTR.inputAudioTokens]: tokens } : {};
 }
 
 /** The cache quantities of one call, as the attributes the price cascade reads. */

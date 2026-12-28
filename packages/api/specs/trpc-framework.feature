@@ -84,6 +84,20 @@ Feature: tRPC framework boundary
     Then the error frame carries the handled database_busy, marked retryable
     And the failure is logged with that handled code as a platform fault
 
+  @integration
+  Scenario: A value the store cannot hold is a validation failure through both API doors
+    Given a procedure whose store refuses a string holding a NUL byte as a data exception
+    When the client calls that procedure
+    Then it is answered as the handled 422 validation_error, the same as through REST
+    And it is not reported to the exception reporter as an unhandled fault
+
+  @unit
+  Scenario: A live subscription given a value the store cannot hold ends with a validation failure
+    Given a subscription whose store refuses a string holding a NUL byte as a data exception
+    When the stream is being served
+    Then the error frame carries the handled validation_error
+    And the failure is logged as a warning, not an error
+
   @unit
   Scenario: A live subscription the client closed is not logged as a failure
     Given a subscription whose stream rejects with an abort once its client disconnects

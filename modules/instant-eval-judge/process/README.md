@@ -12,13 +12,13 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`InstantEvalJudgeApi`)
 
-The judge call and the cloud classifier behind it (ADR-174 decisions 10, 13). It calls no peer: what it checks before each call comes from its own copies of its peers' facts.
+The judge call and the cloud classifier behind it (ADR-174 decisions 10, 13). It has no peer: what it checks before each call comes from its own copies of its peers' facts, and the hosted model switches from a channel bound to feature flags.
 
-Peers call these through the token, declared at `../contract/src/instant-eval-judge.api.ts:24`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/instant-eval-judge.api.ts:26`; nothing else in this package is public.
 
 #### `isClassifierConfigured`
 
-Whether this deployment holds LangWatch's classifier key. A peer Api cannot be called at startup, so Instant Evals asks this on its first call to choose the key or Connect.
+Whether LangWatch's hosted judge answers here: the classifier key, or on Cloud a route table whose search slots can be called. Instant Evals asks this on its first call to choose it or Connect, since a peer Api cannot be called at startup.
 
 ```typescript
 isClassifierConfigured(): Promise<boolean>;
@@ -74,7 +74,7 @@ recordSpend(input: InstantEvalJudgeSpendRecord): Promise<void>;
 
 #### `queryHoldPricing`
 
-An unrouted judged query's hold rates: the dearest base input rate a search or LLM-judge route could reach (a scenario-only backend is left out), never below the classifier's (ADR-190 d7). A routed query is held at its cost ceiling instead (ADR-190 d13).
+An unrouted judged query's hold rates (ADR-190 d7): the hosted classifier's where it answers the query, else the dearest base input rate a search or LLM-judge route could reach. A routed query is held at its cost ceiling instead (ADR-190 d13).
 
 ```typescript
 queryHoldPricing(): Promise<InstantEvalPricing>;
@@ -82,10 +82,18 @@ queryHoldPricing(): Promise<InstantEvalPricing>;
 
 #### `routedSearchCall`
 
-Whether yes or no questions really route with the search route, and the most it can cost us. Unrouted off Cloud, for any other kind, for none or over 20, or where the table's search slots reach only the hosted classifier: callers then send no route.
+Whether these questions really route with the search route, and the most it can cost us. Unrouted off Cloud, with no question, for a call `coverage` leaves out, or where the table reaches only the hosted classifier: callers then send no route (ADR-190 decision 18).
 
 ```typescript
 routedSearchCall(input: InstantEvalRoutedSearchCallInput): Promise<InstantEvalRoutedSearchCall>;
+```
+
+#### `routedJudgeEstimate`
+
+What a call is expected to be charged before it runs: its planned legs at the route table's prices, by the charge's own rules (ADR-190 decision 3). A call with no route takes the one `judge` would give it. Unrouted off Cloud, with no question or for a kind the table skips.
+
+```typescript
+routedJudgeEstimate(input: InstantEvalRoutedJudgeEstimateInput): Promise<InstantEvalRoutedJudgeEstimate>;
 ```
 
 #### `copyLedgerSpend`
@@ -149,24 +157,24 @@ Declared at `src/eventing/instant-eval-judge-spend.pipeline.ts:62`. Events: `ins
 
 | Kind   | Leaf                      | Environment variable                    | Declared at                                        |
 | ------ | ------------------------- | --------------------------------------- | -------------------------------------------------- |
-| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:130`            |
-| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:131`            |
-| secret | `gatewayApiKey`           | `INSTANT_EVAL_GATEWAY_API_KEY`          | `src/app/instant-eval-judge.app.ts:132`            |
-| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:133`            |
-| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:134`            |
-| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:135`            |
-| secret | `anthropicApiKey`         | `ANTHROPIC_API_KEY`                     | `src/app/instant-eval-judge.app.ts:136`            |
-| secret | `geminiApiKey`            | `GEMINI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:137`            |
-| secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:138`            |
-| config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:130` |
-| config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:138` |
-| config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:144` |
-| config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:152` |
-| config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:157` |
-| config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:165` |
-| config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:178` |
-| config | `openAiBaseUrl`           | `INSTANT_EVAL_OPENAI_BASE_URL`          | `../contract/src/instant-eval-judge.config.ts:192` |
-| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:200` |
-| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:202` |
+| secret | `classifierApiKey`        | `JEV_API_KEY`                           | `src/app/instant-eval-judge.app.ts:141`            |
+| secret | `hostedDecisionsApiKey`   | `INSTANT_EVAL_DECISIONS_API_KEY`        | `src/app/instant-eval-judge.app.ts:142`            |
+| secret | `gatewayApiKey`           | `INSTANT_EVAL_GATEWAY_API_KEY`          | `src/app/instant-eval-judge.app.ts:143`            |
+| secret | `llmJudgeAnthropicApiKey` | `INSTANT_EVAL_ANTHROPIC_API_KEY`        | `src/app/instant-eval-judge.app.ts:144`            |
+| secret | `llmJudgeGeminiApiKey`    | `INSTANT_EVAL_GEMINI_API_KEY`           | `src/app/instant-eval-judge.app.ts:145`            |
+| secret | `llmJudgeOpenAiApiKey`    | `INSTANT_EVAL_OPENAI_API_KEY`           | `src/app/instant-eval-judge.app.ts:146`            |
+| secret | `anthropicApiKey`         | `ANTHROPIC_API_KEY`                     | `src/app/instant-eval-judge.app.ts:147`            |
+| secret | `geminiApiKey`            | `GEMINI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:148`            |
+| secret | `openAiApiKey`            | `OPENAI_API_KEY`                        | `src/app/instant-eval-judge.app.ts:149`            |
+| config | `classifierBaseUrl`       | `JEV_BASE_URL`                          | `../contract/src/instant-eval-judge.config.ts:132` |
+| config | `classifierModel`         | `JEV_MODEL`                             | `../contract/src/instant-eval-judge.config.ts:140` |
+| config | `gatewayBaseUrl`          | `INSTANT_EVAL_GATEWAY_BASE_URL`         | `../contract/src/instant-eval-judge.config.ts:146` |
+| config | `globalTokensPerSecond`   | `INSTANT_EVAL_GLOBAL_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:154` |
+| config | `tenantTokensPerSecond`   | `INSTANT_EVAL_TENANT_TOKENS_PER_SECOND` | `../contract/src/instant-eval-judge.config.ts:159` |
+| config | `judgeRoutes`             | `INSTANT_EVAL_JUDGE_ROUTES`             | `../contract/src/instant-eval-judge.config.ts:167` |
+| config | `judgeRoutePricing`       | `INSTANT_EVAL_JUDGE_PRICING`            | `../contract/src/instant-eval-judge.config.ts:180` |
+| config | `openAiBaseUrl`           | `INSTANT_EVAL_OPENAI_BASE_URL`          | `../contract/src/instant-eval-judge.config.ts:194` |
+| config | `isSaas`                  | `IS_SAAS`                               | `../contract/src/instant-eval-judge.config.ts:202` |
+| config | `nodeEnvironment`         | `NODE_ENV`                              | `../contract/src/instant-eval-judge.config.ts:204` |
 
 <!-- readme:generated:end -->

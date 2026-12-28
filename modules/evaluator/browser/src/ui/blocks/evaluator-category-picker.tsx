@@ -49,7 +49,7 @@ const evaluatorCategories: readonly {
     id: "quality",
     icon: Star,
     title: "Quality Aspects",
-    description: "Check language, structure, and formatting",
+    description: "Check sentiment, summaries, and formatting",
   },
   {
     id: "safety",

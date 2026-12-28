@@ -155,7 +155,7 @@ export class AutomationSettlementDispatchService extends AutomationSettlementExe
           ...context,
           code: error.code,
           fault: error.fault,
-          error: error.message,
+          error,
           suppressedRefusals,
         },
         "Settlement dispatch refused by the automation's saved configuration; not retrying",

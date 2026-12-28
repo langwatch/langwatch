@@ -19,6 +19,7 @@ import {
   type LangWatchQLCaller,
   type LangWatchQLExecuteInput,
   type LangWatchQLPassInput,
+  type LangWatchQLRateBudget,
   type LangWatchQLKeyDoor,
   type LangWatchQLKeyReach,
   type LangWatchQLProtections,
@@ -36,6 +37,7 @@ import {
   type LangWatchQLTextHydrationInput,
   type LangWatchQLTextPage,
   type LangWatchQLStatementDescription,
+  type LangWatchQLStatementSaver,
   type LangWatchQLValidationInput,
   type QueryReference,
   type AnalyticsApi as AnalyticsApiContract,
@@ -69,8 +71,11 @@ import { createLogger } from "@langwatch/observability";
 import type { FeatureSetup } from "@langwatch/process";
 import {
   OverloadedRefusal,
+  parseServerKinds,
   privateRouteNameOf,
+  serverKindOf,
   StatementBoundTelemetry,
+  storesOwner,
 } from "@langwatch/process-stores";
 import { isAggregateProjectKind, ProjectApi } from "@langwatch/project-contract";
 import {
@@ -120,6 +125,7 @@ import type {
 } from "../repositories/analytics.repositories.ts";
 import { ClickHouseLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { LwqlKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-key-map.repository.ts";
+import { LwqlLocalKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-local-key-map.repository.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import { LwqlPushedKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-pushed-key-map.repository.ts";
 import { RoutedLangWatchQLExecutorRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-routed-executor.repository.ts";
@@ -168,6 +174,7 @@ import {
   parsePrivateReaderPasswords,
   privateReaderLookupOf,
 } from "../rules/lwql-private-reader.rules.ts";
+import { traceProtectionsOf } from "../rules/lwql-trace-protections.rules.ts";
 import { buildQueryReference } from "../rules/query-reference.rules.ts";
 import { AnalyticsTraceErasureService } from "../services/analytics-trace-erasure.service.ts";
 import { LoggingAnalyticsTripwireService } from "../services/analytics-tripwire.service.ts";
@@ -186,6 +193,7 @@ import {
   LwqlKeyMapPushService,
 } from "../services/langwatch-ql-key-map-push.service.ts";
 import { LwqlKeyMapService } from "../services/langwatch-ql-key-map.service.ts";
+import { LwqlLocalKeyMapService } from "../services/langwatch-ql-local-key-map.service.ts";
 import {
   type LangWatchQLPlacementTarget,
   LangWatchQLPlacementGateService,
@@ -351,8 +359,8 @@ const NO_DRIFT: LwqlAppOwnedDrift = { clickHouse: [], postgres: [], isKeyMapMiss
 
 const lwqlLogger = createLogger("langwatch:analytics:lwql:provisioning");
 
-/** Bounds each request of a push, so one unresponsive customer server cannot hold the worker. */
-const PUSH_REQUEST_TIMEOUT_MS = 15_000;
+/** Bounds each request that writes key rows, so one unresponsive server cannot hold the process. */
+const KEY_ROWS_REQUEST_TIMEOUT_MS = 15_000;
 
 const LWQL_UNAVAILABLE: LwqlProvisioningOperations = {
   probeOwner: () => Promise.resolve("none"),
@@ -636,7 +644,11 @@ class TraceApiHydrationSource implements LangWatchQLTraceSource {
     traceIds,
     protections,
   }: LangWatchQLTraceReadInput): Promise<readonly Trace[]> {
-    return this.traces.readTracesWithSpans({ projectId, traceIds: [...traceIds], protections });
+    return this.traces.readTracesWithSpans({
+      projectId,
+      traceIds: [...traceIds],
+      protections: traceProtectionsOf({ protections }),
+    });
   }
 
   readThreadTraces({
@@ -648,7 +660,7 @@ class TraceApiHydrationSource implements LangWatchQLTraceSource {
     return this.traces.readThreadsTraces({
       projectId,
       threadIds: [...threadKeys],
-      protections,
+      protections: traceProtectionsOf({ protections }),
       maxTraces,
     });
   }
@@ -696,6 +708,8 @@ export class AnalyticsModule
     lwqlPrivateReaderPasswords: Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX),
     /** `LWQL_PRIVATE_KEY_MAP__<label>__<orgId>`: `pushed` or `postgres`, never a secret. */
     lwqlPrivateKeyMap: Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX),
+    /** `CLICKHOUSE_SERVER_KIND__<label>__<orgId>`: `managed` or `self-run`, never a secret. */
+    clickhouseServerKind: storesOwner.secrets.clickhouseServerKinds,
   } as const;
 
   static async create(setup: AnalyticsSetup): Promise<AnalyticsModule> {
@@ -786,6 +800,10 @@ export class AnalyticsModule
     });
     const privateReader = await lwqlPrivateReaders(setup.secrets);
     const keyMapModes = await lwqlKeyMapModes(setup.secrets);
+    const serverKinds = await setup.secrets.into(
+      AnalyticsModule.secrets.clickhouseServerKind,
+      (family) => parseServerKinds(Object.fromEntries(family)),
+    );
     const keyMapModeOfOrganisation = ({ organizationId }: { organizationId: string }) =>
       keyMapModeOf({ organizationId, parsed: keyMapModes });
     const router = connection
@@ -795,6 +813,21 @@ export class AnalyticsModule
           createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
           privateReader,
           keyMapModeOf: keyMapModeOfOrganisation,
+          serverKindOf: ({ organizationId }) =>
+            serverKindOf({ organizationId, parsed: serverKinds }),
+          localKeyMap: LwqlLocalKeyMapService.create({
+            openRepository: ({ url }) => {
+              const { statements, close } =
+                ClickHouseLangWatchQLProvisioningRepository.openStatements({
+                  url,
+                  requestTimeoutMs: KEY_ROWS_REQUEST_TIMEOUT_MS,
+                });
+              return {
+                repository: LwqlLocalKeyMapClickHouseRepository.create({ statements }),
+                close,
+              };
+            },
+          }),
         })
       : null;
     const lwqlPlacement = LangWatchQLPlacementGateService.create({
@@ -869,7 +902,7 @@ export class AnalyticsModule
               const { statements, close } =
                 ClickHouseLangWatchQLProvisioningRepository.openStatements({
                   url,
-                  requestTimeoutMs: PUSH_REQUEST_TIMEOUT_MS,
+                  requestTimeoutMs: KEY_ROWS_REQUEST_TIMEOUT_MS,
                 });
               return {
                 repository: LwqlPushedKeyMapClickHouseRepository.create({ statements }),
@@ -1416,8 +1449,14 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.executePass(input);
   }
 
-  assertLangWatchQLWithinBounds(input: Readonly<{ projectId: string }>): Promise<void> {
-    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({ projectId: input.projectId });
+  assertLangWatchQLWithinBounds({
+    projectId,
+    budget,
+  }: Readonly<{ projectId: string; budget?: LangWatchQLRateBudget }>): Promise<void> {
+    return this.#dependencies.lwqlBounds.assertQueryWithinBounds({
+      projectId,
+      ...(budget === undefined ? {} : { budget }),
+    });
   }
 
   /**
@@ -1471,12 +1510,24 @@ export class AnalyticsModule
     return this.#dependencies.langWatchQL.validate(input);
   }
 
-  /** Judged with the project's own protections, as the job that runs the statement is. */
+  /**
+   * Judged with the project's own protections, less the cost its saver may not see. The tools gate
+   * is included, unless it is judged as a background run.
+   */
   async describeLangWatchQLStatement(
-    input: Readonly<{ projectId: string; sql: string }>,
+    input: Readonly<{
+      projectId: string;
+      sql: string;
+      saver?: LangWatchQLStatementSaver;
+      isBackgroundRun?: boolean;
+    }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql } = input;
-    const protections = await this.resolveProjectProtections({ projectId });
+    const { projectId, sql, saver, isBackgroundRun = false } = input;
+    const protections = await this.#protections.resolveSavedStatementProtections({
+      projectId,
+      saver,
+      isBackgroundRun,
+    });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({
@@ -1674,6 +1725,13 @@ export class AnalyticsModule
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections> {
     return this.#protections.resolveProjectProtections({ projectId: input.projectId });
+  }
+
+  /** The project's own view without the tools gate, for a saved query's background run only. */
+  resolveSavedBackgroundQueryProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections> {
+    return this.#protections.resolveSavedBackgroundQueryProtections({ projectId: input.projectId });
   }
 
   /**

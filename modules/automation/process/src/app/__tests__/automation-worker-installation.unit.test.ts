@@ -34,6 +34,7 @@ import type { UserApi } from "@langwatch/user-contract";
 import type { WebhookApi, WebhookSendRequest } from "@langwatch/webhook-contract";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
+import { contentRestriction } from "../../__tests__/fixtures/content-restriction.fixture.ts";
 import {
   createSettlementProjects,
   settlementContext,
@@ -249,6 +250,7 @@ function tracesHolding(traceIds: string[]): TraceApi {
       traceIds.includes(traceId) ? settlementSummary(traceId) : null,
     getById: async ({ traceId }) => settlementTrace(traceId),
     deriveEvents: async () => [],
+    hideRestrictedContent: contentRestriction({ restricted: false }),
   });
 }
 

@@ -11,14 +11,14 @@ export const DEFAULT_EMAIL_BODY_TEMPLATE = `# {% if trigger.alertType %}({{ trig
 This automation fired against {% if matches.size == 1 %}a matching trace{% else %}{{ matches.size }} matching traces{% endif %}.
 {% for m in matches %}{% if m.evaluation and m.evaluation.evaluatorName %}
 
-**{{ m.evaluation.evaluatorName }}**{% if m.evaluation.score != null %} — score {{ m.evaluation.score }}{% endif %}{% if m.evaluation.label %} ({{ m.evaluation.label }}){% endif %}{% if m.evaluation.passed == false %} — **failed**{% endif %}
+**{{ m.evaluation.evaluatorName }}**{% if m.evaluation.score != null %} — score {{ m.evaluation.score }}{% endif %}{% if m.evaluation.label %} ({{ m.evaluation.label | markdown_escape }}){% endif %}{% if m.evaluation.passed == false %} — **failed**{% endif %}
 {% endif %}
 
 **Input**
-> {{ m.trace.input | truncate: 400 }}
+> {{ m.trace.input | truncate: 400 | markdown_escape }}
 
 **Output**
-> {{ m.trace.output | truncate: 400 }}
+> {{ m.trace.output | truncate: 400 | markdown_escape }}
 
 [View matched trace ↗]({{ m.trace.url }})
 {% endfor %}`;

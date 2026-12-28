@@ -9,6 +9,7 @@ import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privac
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -31,12 +32,15 @@ export function evaluatorOverMemory({
   workflows = {},
   enabledFlags = [],
   piiAccess = { kind: "available" },
+  isSaas = false,
 }: {
   workflows?: Partial<WorkflowApi>;
   /** The feature flags on for every project, release_online_evaluations_editor among them. */
   enabledFlags?: readonly string[];
   /** Whether a project may run the PII model, or a read that fails; available unless said. */
   piiAccess?: PiiEvaluationAccess | Error;
+  /** The hosted product, whose moved language checks ask LangWatch Instant. */
+  isSaas?: boolean;
 } = {}): EvaluatorApi {
   const graph: EvaluatorGraph = {
     findLinkedWorkflow: unreachable("a linked workflow"),
@@ -66,7 +70,22 @@ export function evaluatorOverMemory({
           setWorkflowFlags: async () => void 0,
           ...workflows,
         }),
-        modelProviders: createApiFixture<ModelProviderApi>(),
+        modelProviders: createApiFixture<ModelProviderApi>({
+          resolveDecisionModel: async () => ({ kind: "langwatch" }),
+          listDecisionModelsForProject: async () => [],
+          resolveModelForFeature: async ({ featureKey }) => ({
+            model: "openai/gpt-5-mini",
+            source: "role_default",
+            scope: "project",
+            feature: {
+              key: featureKey,
+              role: "DEFAULT",
+              displayName: "New evaluator model",
+              description: "",
+            },
+          }),
+          assertEvaluatorModelEnabled: async () => void 0,
+        }),
         projects: createApiFixture<ProjectApi>({
           getOrganizationId: async () => "organization-1",
           findOrganizationId: async () => "organization-1",
@@ -94,9 +113,23 @@ export function evaluatorOverMemory({
             if (piiAccess instanceof Error) throw piiAccess;
             return piiAccess;
           },
+          getPiiCheckTerms: async () => ({
+            terms: { kind: "licensed" },
+            monthlyMaximumNanoUsd: null,
+            usedNanoUsd: null,
+            pausedUntil: null,
+          }),
         }),
       },
-      config: { publicBaseUrl: "https://langwatch.test", isSaas: false },
+      channels: {
+        guardrails: createApiFixture<GatewayApi>({
+          findGuardrailsStoppedBy: async () => [],
+          listGuardrails: async () => [],
+        }),
+        monitors: { list: async () => [], findRunningByEvaluator: async () => [] },
+        corrections: { getById: unreachable("a correction") },
+      },
+      config: { publicBaseUrl: "https://langwatch.test", isSaas },
       resources: new ResourceScope(),
       secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),
     },

@@ -27,6 +27,7 @@ import type { TraceAnnotationScoresReadRepository } from "./trace-annotation-sco
 import type { TraceAnnotationsReadRepository } from "./trace-annotations.repository.ts";
 import type { TraceAttributeSpendRepository } from "./trace-attribute-spend.repository.ts";
 import type { TraceAttributedRollupRepository } from "./trace-attributed-rollup.repository.ts";
+import type { TraceCandidateRepository } from "./trace-candidate.repository.ts";
 import type { TraceDerivationSpanReaderRepository } from "./trace-derivation-span-reader.repository.ts";
 import type { TraceEvaluationAnalyticsRepository } from "./trace-evaluation-analytics.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "./trace-evaluation-runs.repository.ts";
@@ -38,6 +39,7 @@ import type { TracePayloadReaderRepository } from "./trace-payload-reader.reposi
 import type { TraceProjectedReadRepository } from "./trace-projected-read.repository.ts";
 import type { TraceSpanDedupRepository } from "./trace-span-dedup.repository.ts";
 import type { TraceSpoolObjectsRepository } from "./trace-spool-objects.repository.ts";
+import type { TraceStoredContentRepository } from "./trace-stored-content.repository.ts";
 import type { TraceSummaryFoldCacheRepository } from "./trace-summary-fold-cache.repository.ts";
 import type { TraceSummaryProjectionRepository } from "./trace-summary-projection.repository.ts";
 import type { TraceSummaryRepository } from "./trace-summary.repository.ts";
@@ -80,6 +82,7 @@ export interface TraceRepositories {
   /** The span tree's summary rows, read under the route's proof (ADR-177). */
   readonly spanTree: TraceProjectedReadRepository;
   readonly existence: TraceExistenceRepository;
+  readonly candidates: TraceCandidateRepository;
   /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
   readonly braidReads: TraceBraidReadsRepository;
   readonly derivationSpans: TraceDerivationSpanReaderRepository;
@@ -102,6 +105,8 @@ export interface TraceRepositories {
   readonly eventPayloads: TracePayloadReaderRepository;
   readonly clusteringSample: TraceClusteringSampleRepository;
   readonly usageCount: TraceUsageCountRepository;
+  /** Counts of stored spans by the attribute names they hold, for staff investigations. */
+  readonly storedContent: TraceStoredContentRepository;
   readonly agentTraffic: TraceAgentTrafficRepository;
   /** Goose 00103's `idx_updated_at` materialisation, which a background step waits on. */
   readonly indexMaterialisation: TraceIndexMaterialisationRepository;

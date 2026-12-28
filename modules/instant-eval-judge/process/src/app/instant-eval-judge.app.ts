@@ -1,11 +1,13 @@
 import type { EventingCommands, ProcessStore } from "@langwatch/eventing";
 import {
+  estimateInstantEvalRequestTokens,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
   INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
   type InstantEvalClassification,
   instantEvalJudgeConfig,
   type InstantEvalJudgeAnswer,
   type InstantEvalJudgeRoutePricing,
+  type InstantEvalJudgeRouteRequest,
   type InstantEvalJudgeRouteTable,
   InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -17,6 +19,8 @@ import {
   type InstantEvalJudgeSpendTotal,
   type InstantEvalJudgement,
   type InstantEvalPricing,
+  type InstantEvalRoutedJudgeEstimate,
+  type InstantEvalRoutedJudgeEstimateInput,
   type InstantEvalRoutedSearchCall,
   type InstantEvalRoutedSearchCallInput,
   type InstantEvalJudgeCompletionAnswer,
@@ -24,7 +28,9 @@ import {
   type InstantEvalScenarioJudgeAnswer,
   type InstantEvalScenarioJudgeCall,
   isInstantEvalGeminiDecisionsModel,
+  isInstantEvalJudgeLlmKind,
   isLangWatchJudgeHost,
+  SEARCH_ROUTE,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";
@@ -61,10 +67,15 @@ import {
 import type { InstantEvalJudgeRepositories } from "../repositories/instant-eval-judge.repositories.ts";
 import {
   instantEvalJudgeQueryHoldPricingOf,
+  routedBackendNamesOf,
   instantEvalJudgeRouteIssuesOf,
   instantEvalJudgeRouteTableWithout,
 } from "../rules/instant-eval-judge-route-boot.rules.ts";
-import { instantEvalJudgeSearchCallOf } from "../rules/instant-eval-judge-search-call.rules.ts";
+import { instantEvalJudgeRoutedEstimateOf } from "../rules/instant-eval-judge-routed-estimate.rules.ts";
+import {
+  instantEvalJudgeSearchCallOf,
+  isSearchReachingAnLlm,
+} from "../rules/instant-eval-judge-search-call.rules.ts";
 import { InstantEvalJudgeCompletionService } from "../services/instant-eval-judge-completion.service.ts";
 import { InstantEvalJudgeFactsService } from "../services/instant-eval-judge-facts.service.ts";
 import { InstantEvalJudgeOwnModelSpendHandOffService } from "../services/instant-eval-judge-own-model-spend-hand-off.service.ts";
@@ -147,15 +158,18 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   readonly #routeTable: InstantEvalJudgeRouteTable;
   readonly #routePricing: InstantEvalJudgeRoutePricing;
   readonly #isCloud: boolean;
+  /** A configured table can answer a routed search call on this install. */
+  readonly #isRouterAnswering: boolean;
+  /** The route of a call that carries none: set only where no hosted classifier answers. */
+  readonly #defaultRoute: InstantEvalJudgeRouteRequest | undefined;
   #spendCommands: EventingCommands<InstantEvalJudgeSpendPipeline> | undefined;
   #spendOutbox: OutboxInstantEvalJudgeSpend | undefined;
   readonly #ownModelSpend: InstantEvalJudgeOwnModelSpendPipeline;
   readonly #ownModelSpendHandOff = InstantEvalJudgeOwnModelSpendHandOffService.create();
 
   private constructor(setup: InstantEvalJudgeSetup) {
-    const { classifier, decisionModels } = setup.channels;
+    const { decisionModels } = setup.channels;
     this.#facts = InstantEvalJudgeFactsService.create({ repositories: setup.repositories });
-    this.#classifier = classifier;
     const limiter = InstantEvalJudgeModule.limiterOf(setup);
     const routePricing = setup.config.judgeRoutePricing ?? INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING;
     const routeTable = InstantEvalJudgeModule.routableTableOf({
@@ -166,9 +180,24 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     this.#routeTable = routeTable;
     this.#routePricing = routePricing;
     this.#isCloud = isLangWatchJudgeHost(setup.config);
+    const isTableConfigured = setup.config.judgeRoutes !== undefined;
+    // A configured table decides alone: the hosted classifier answers only where it names one.
+    const classifier =
+      isTableConfigured && !namesHostedClassifier(routeTable)
+        ? undefined
+        : setup.channels.classifier;
+    this.#classifier = classifier;
+    this.#isRouterAnswering =
+      isTableConfigured && this.#isCloud && isSearchReachingAnLlm({ table: routeTable });
+    // With no hosted classifier here, a call that carries no route takes the search route.
+    const defaultRoute =
+      classifier === undefined && this.#isRouterAnswering ? SEARCH_ROUTE : undefined;
+    this.#defaultRoute = defaultRoute;
+    if (defaultRoute) InstantEvalJudgeModule.logUnroutedKinds({ setup, table: routeTable });
     this.#queryHoldPricing = instantEvalJudgeQueryHoldPricingOf({
       table: routeTable,
       pricing: routePricing,
+      hasHostedClassifier: classifier !== undefined,
     });
     const router = InstantEvalJudgeRouterService.create({
       table: routeTable,
@@ -185,11 +214,19 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
       classifier,
       decisionModels,
       spend: setup.channels.spend,
+      flags: setup.channels.flags,
       ownModelUsageHandOff: this.#ownModelSpendHandOff,
       limiter,
       isCloud: this.#isCloud,
-      routedSearchCeilingNanoUsd: (input) => {
-        const call = this.#searchCall(input);
+      defaultRoute,
+      // The call already carries its route, so the ceiling is asked for whatever it asks.
+      routedSearchCeilingNanoUsd: ({ text, questions, route }) => {
+        const call = this.#searchCall({
+          text,
+          questions,
+          coverage: "every_call",
+          ...(route ? { route } : {}),
+        });
         return call.outcome === "routed" ? call.ceilingNanoUsd : undefined;
       },
       recordSpendPriced: async (fact) => {
@@ -279,8 +316,8 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
 
   /**
    * The route table with every backend it cannot bill or call switched off: no price, or, for a
-   * configured table, nothing on this install to call it with. A Gemini decisions model is held
-   * only by the gateway. Each is logged at error; none refuses start (ADR-190 decision 15).
+   * configured table, nothing here to call it with (only the gateway holds a Gemini decisions model
+   * or systemone). Each is logged at error; none refuses start (ADR-190 decision 15).
    */
   private static routableTableOf({
     setup,
@@ -294,9 +331,10 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     const { classifier, hostedDecisions, llmJudge, gatewayKeyCheck } = setup.channels;
     const isHeld = (backend: InstantEvalJudgeRouteTable["backends"][string]): boolean => {
       if (backend.kind === "jev") return classifier !== undefined;
-      if (backend.kind !== "decisions") return llmJudge.isConfigured(backend.kind);
-      if (!isInstantEvalGeminiDecisionsModel(backend.model)) return hostedDecisions !== undefined;
-      return hostedDecisions !== undefined && gatewayKeyCheck !== undefined;
+      if (isInstantEvalJudgeLlmKind(backend.kind)) return llmJudge.isConfigured(backend.kind);
+      const isGatewayOnly =
+        backend.kind === "systemone" || isInstantEvalGeminiDecisionsModel(backend.model);
+      return hostedDecisions !== undefined && (!isGatewayOnly || gatewayKeyCheck !== undefined);
     };
     const issues = instantEvalJudgeRouteIssuesOf({
       table,
@@ -325,8 +363,9 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     });
   }
 
+  /** Whether LangWatch's hosted judge answers here: the hosted classifier or a routed table. */
   async isClassifierConfigured(): Promise<boolean> {
-    return this.#classifier !== undefined;
+    return this.#classifier !== undefined || this.#isRouterAnswering;
   }
 
   async queryHoldPricing(): Promise<InstantEvalPricing> {
@@ -339,17 +378,53 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
     return this.#searchCall(input);
   }
 
-  #searchCall(input: InstantEvalRoutedSearchCallInput): InstantEvalRoutedSearchCall {
-    return instantEvalJudgeSearchCallOf({
+  async routedJudgeEstimate(
+    input: InstantEvalRoutedJudgeEstimateInput,
+  ): Promise<InstantEvalRoutedJudgeEstimate> {
+    const estimate = instantEvalJudgeRoutedEstimateOf({
       table: this.#routeTable,
       pricing: this.#routePricing,
       isCloud: this.#isCloud,
       ...input,
+      route: input.route ?? this.#defaultRoute,
+    });
+    if (estimate.outcome !== "unrouted" || this.#classifier !== undefined) return estimate;
+    // Neither the table nor a hosted classifier answers this call, so a run of it is skipped.
+    return { outcome: "unpriced", judgedTokens: estimateInstantEvalRequestTokens(input) };
+  }
+
+  #searchCall(
+    input: InstantEvalRoutedSearchCallInput & { route?: InstantEvalJudgeRouteRequest },
+  ): InstantEvalRoutedSearchCall {
+    return instantEvalJudgeSearchCallOf({
+      table: this.#routeTable,
+      pricing: this.#routePricing,
+      isCloud: this.#isCloud,
+      hasHostedClassifier: this.#classifier !== undefined,
+      ...input,
     });
   }
 
+  /** A kind with no slot is skipped where no hosted classifier can answer it; start says so. */
+  private static logUnroutedKinds({
+    setup,
+    table,
+  }: {
+    setup: InstantEvalJudgeSetup;
+    table: InstantEvalJudgeRouteTable;
+  }): void {
+    const logger = setup.channels.logger ?? defaultLogger;
+    for (const kind of ["score", "category"] as const) {
+      if (table.kinds[kind]) continue;
+      logger.error(
+        { problem: "route_kind_unanswered", kind },
+        `Instant Evals route: no slot for ${kind} questions and no hosted classifier; they skip`,
+      );
+    }
+  }
+
   classify(input: InstantEvalClassification): Promise<InstantEvalJudgement> {
-    return this.#judge.classifyOnce(input);
+    return this.#judge.classifyUnmetered(input);
   }
 
   judge(input: InstantEvalJudgeCall): Promise<InstantEvalJudgeAnswer> {
@@ -419,4 +494,11 @@ export class InstantEvalJudgeModule implements InstantEvalJudgeApi {
   }): void {
     this.#spendOutbox = OutboxInstantEvalJudgeSpend.create(processStore);
   }
+}
+
+/** Whether a route, a fallback or the turn decision can reach a hosted classifier backend. */
+function namesHostedClassifier(table: InstantEvalJudgeRouteTable): boolean {
+  return [...routedBackendNamesOf(table)].some(
+    (name) => table.backends[name]?.kind === "jev" && table.backends[name]?.enabled === true,
+  );
 }

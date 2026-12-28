@@ -91,6 +91,18 @@ describe("given an operator rolled a flag out to organizations created from a da
     });
   });
 
+  describe("when the organization cannot be read and the caller asks for the state", () => {
+    /** @scenario "a flag's state is unreadable while a creation date its age rule needs cannot be read" */
+    it("answers unreadable rather than off, and reads the date again next time", async () => {
+      await writeRules(graph, NEW_ORGANIZATIONS_RULE);
+      graph.organizations.failNextOrganizationLookup();
+
+      const target = readFor(NEW_ORGANIZATION);
+      await expect(graph.service.resolveEnabledState(FLAG, target)).resolves.toBe("unreadable");
+      await expect(graph.service.resolveEnabledState(FLAG, target)).resolves.toBe("on");
+    });
+  });
+
   describe("when the read opted the organization scope out", () => {
     /** @scenario "a read with no organization creation date matches no age rule" */
     it("resolves the row-level value without reading any organization", async () => {

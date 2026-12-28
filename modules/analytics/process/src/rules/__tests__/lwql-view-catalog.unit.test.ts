@@ -798,6 +798,7 @@ describe("given the LangWatchQL view catalog when a caller's permissions are tur
           canSeeCapturedInput: true,
           canSeeCapturedOutput: true,
           canSeeCosts: true,
+          contentCategories: { tools: { canSee: true } },
         },
         views: LWQL_VIEW_CATALOG,
       }),
@@ -886,6 +887,7 @@ describe("given the LangWatchQL view catalog when a dataset is gated as a whole"
     canSeeCapturedInput: input,
     canSeeCapturedOutput: output,
     canSeeCosts: true,
+    contentCategories: { tools: { canSee: true } },
   });
 
   it("adds the dataset's permissions to every column's own", () => {

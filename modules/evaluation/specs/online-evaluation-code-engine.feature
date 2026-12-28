@@ -115,6 +115,41 @@ Feature: An online evaluation runs inline code as its code engine, with named va
     When the sandbox reports a failure with no Python exception, or the code runner is unavailable
     Then the run records an error of type CodeEngineFailed with the sandbox's message
 
+  @unit
+  Scenario: Code that got no turn in the sandbox answers that it was busy
+    Given a code evaluator run, with or without the code engine's checks
+    When the sandbox answers that too many code runs are in progress
+    Then the evaluator's result is an error of type CodeRunnerBusy that says to try again
+    And a run in the queue handles that result before anything is recorded
+
+  @unit
+  Scenario: A queued online run whose code got no turn is tried again
+    Given a queued online evaluation on code whose next attempt is inside its retry window
+    When the sandbox answers that too many code runs are in progress
+    Then the run is tried again after 5 seconds instead of recording an error
+    And a run outside the queue answers the error to its caller
+
+  @unit
+  Scenario: A workflow evaluator whose code got no turn is busy like a code evaluator
+    Given a workflow evaluator with a code block
+    When the sandbox answers that too many code runs are in progress
+    Then the evaluator's result is an error with the cause evaluator_busy that says to try again
+    And a queued online run is tried again after 5 seconds instead of recording it
+
+  @unit
+  Scenario: A run that stays busy is tried again every 5 seconds
+    Given a queued online evaluation whose code got no turn on attempt 2 or attempt 8
+    When its next attempt is planned
+    Then it starts 5 seconds later
+    And an evaluator service that is not up keeps its doubling wait
+
+  @unit
+  Scenario: A queued online run that stays busy past the retry window records the error
+    Given a queued online evaluation on code whose next attempt is after its retry window
+    When the sandbox answers that too many code runs are in progress
+    Then the run records an error that says to try again
+    And no further attempt is sent
+
   # --- Results ---
 
   @unit

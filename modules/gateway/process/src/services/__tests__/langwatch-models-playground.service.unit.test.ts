@@ -6,16 +6,23 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { MODEL_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { GatewayVirtualKeyRecord, PlaygroundRunInput } from "@langwatch/gateway-contract";
+import {
+  budgetAppliesToProvider,
+  type GatewayApi,
+  type GatewayBudgetCheckResult,
+  type GatewayVirtualKeyRecord,
+  type PlaygroundRunInput,
+} from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import {
   LANGWATCH_DECISION_MODEL_ID,
   LANGWATCH_PII_MODEL_ID,
 } from "@langwatch/model-provider-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
+import { MemoryGatewayModelsOrgLimitRepository } from "../../repositories/memory/memory.gateway-models-org-limit.repository.ts";
 import type { LangwatchModelsDoorAnswer } from "../../rules/langwatch-models-door-refusals.rules.ts";
 import { LANGWATCH_MODELS_RELEASE_FLAG } from "../langwatch-models-door-key.service.ts";
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
@@ -24,6 +31,34 @@ import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 const PROJECT_ID = "project-1";
 const ORGANIZATION_ID = "org-1";
+const TEAM_ID = "team-1";
+
+const WITHIN_BUDGET: GatewayBudgetCheckResult = {
+  decision: "allow",
+  warnings: [],
+  blockReason: null,
+  blockedBy: [],
+  scopes: [],
+};
+
+function spentBudget(scope: string): GatewayBudgetCheckResult {
+  return {
+    decision: "hard_block",
+    warnings: [],
+    blockReason: `Budget exceeded for scope=${scope} window=month`,
+    blockedBy: [
+      {
+        budgetId: `budget-${scope}`,
+        scope,
+        scopeId: `${scope}-1`,
+        window: "month",
+        limitUsd: "0.0001",
+        spentUsd: "0.000337",
+      },
+    ],
+    scopes: [],
+  };
+}
 
 const PII_RUN: PlaygroundRunInput = {
   projectId: PROJECT_ID,
@@ -61,11 +96,21 @@ function playgroundOver({
   flags = { [LANGWATCH_MODELS_RELEASE_FLAG]: true, [MODEL_CREDITS_FLAG]: true },
   door,
   clock = [1_000, 1_250],
+  budget = async () => WITHIN_BUDGET,
+  requestsPerMinute = 600,
+  modelsOrgLimit = MemoryGatewayModelsOrgLimitRepository.create(),
+  organizationId = ORGANIZATION_ID,
+  precheckTimeoutMs,
 }: {
   isSaas?: boolean;
   flags?: Record<string, boolean>;
   door?: Door;
   clock?: number[];
+  budget?: GatewayApi["checkBudget"];
+  requestsPerMinute?: number;
+  modelsOrgLimit?: Pick<MemoryGatewayModelsOrgLimitRepository, "count">;
+  organizationId?: string;
+  precheckTimeoutMs?: number;
 } = {}) {
   const answer = vi.fn<Door["answer"]>(async () => PII_ANSWER);
   const doorUsed = door ?? createApiFixture<Door>({ answer });
@@ -74,16 +119,24 @@ function playgroundOver({
     async (input: { id: string; organizationId: string; projectId: string }) =>
       ({ id: input.id }) as GatewayVirtualKeyRecord,
   );
+  const checkBudget = vi.fn<GatewayApi["checkBudget"]>(budget);
+  const { logger, lines } = createTestLogger();
   let tick = 0;
   const playground = LangwatchModelsPlaygroundService.create({
     door: doorUsed,
     managedKeys: { ensureForProjectInternal },
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => ORGANIZATION_ID }),
+    projects: {
+      findSpendAttribution: async () => ({ organizationId, teamId: TEAM_ID }),
+    },
     featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled }),
+    budgets: createApiFixture<GatewayApi>({ checkBudget }),
+    modelsOrgLimit: { requestsPerMinute, counter: modelsOrgLimit },
+    ...(precheckTimeoutMs === undefined ? {} : { precheckTimeoutMs }),
+    logger,
     isSaas,
     now: () => clock[Math.min(tick++, clock.length - 1)] ?? 0,
   });
-  return { playground, answer, isEnabled, ensureForProjectInternal };
+  return { playground, answer, isEnabled, ensureForProjectInternal, checkBudget, lines };
 }
 
 describe("LangwatchModelsPlaygroundService.run", () => {
@@ -248,6 +301,172 @@ describe("LangwatchModelsPlaygroundService.run", () => {
         httpStatus: 422,
         meta: { costUsd: 0.00002 },
       });
+    });
+  });
+
+  describe("given a spent blocking budget on the project, its team or its organisation", () => {
+    /** @scenario "A spent blocking budget on the project, team or organisation refuses the run" */
+    it.each(["project", "team", "organization"])(
+      "refuses budget_exceeded 402 naming the %s budget, and never calls the door",
+      async (scope) => {
+        const { playground, answer } = playgroundOver({ budget: async () => spentBudget(scope) });
+
+        await expect(playground.run(DECISION_RUN)).rejects.toMatchObject({
+          code: "budget_exceeded",
+          httpStatus: 402,
+          meta: { budget_id: `budget-${scope}`, budget_scope: scope, budget_window: "month" },
+        });
+        expect(answer).not.toHaveBeenCalled();
+      },
+    );
+
+    it("asks the gateway's own check for the project's organisation, team and managed key", async () => {
+      const { playground, checkBudget } = playgroundOver();
+
+      await playground.run(PII_RUN);
+
+      expect(checkBudget).toHaveBeenCalledWith({
+        organizationId: ORGANIZATION_ID,
+        teamId: TEAM_ID,
+        projectId: PROJECT_ID,
+        virtualKeyId: `lwm_${PROJECT_ID}`,
+        principalUserId: null,
+        providerKey: null,
+        projectedCostUsd: 0,
+      });
+    });
+  });
+
+  describe("given a spent budget that does not bind a Playground run", () => {
+    /** @scenario "A budget that does not bind the run never refuses it" */
+    it.each(["attributed_user", "virtual_key", "principal"])(
+      "a spent %s budget lets the run reach the door",
+      async (scope) => {
+        const { playground, answer } = playgroundOver({ budget: async () => spentBudget(scope) });
+
+        await playground.run(PII_RUN);
+
+        expect(answer).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    /** @scenario "A budget that does not bind the run never refuses it" */
+    it("a spent budget on one provider lets the run reach the door", async () => {
+      const providerBudget = { providerKey: "openai" };
+      const { playground, answer } = playgroundOver({
+        budget: async (input) =>
+          budgetAppliesToProvider(providerBudget, input.providerKey)
+            ? spentBudget("project")
+            : WITHIN_BUDGET,
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A budget that does not bind the run never refuses it" */
+    it("a budget that only warns lets the run reach the door", async () => {
+      const { playground, answer } = playgroundOver({
+        budget: async () => ({ ...WITHIN_BUDGET, decision: "soft_warn" }),
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe("given the budget check cannot run", () => {
+    /** @scenario "A budget check that cannot run does not stop the run" */
+    it("logs it and lets the run reach the door, as the gateway's precheck does", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        budget: async () => {
+          throw new Error("clickhouse unreachable");
+        },
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground budget check failed")).toBeDefined();
+    });
+
+    /** @scenario "A budget check that cannot run does not stop the run" */
+    it("lets the run reach the door when the check never answers, once the deadline passes", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        budget: () => new Promise(() => undefined),
+        precheckTimeoutMs: 20,
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground budget check failed")).toBeDefined();
+    });
+  });
+
+  describe("given the organisation's LangWatch models limit is 2 requests per minute", () => {
+    /** @scenario "An organisation over its LangWatch models request limit is refused like an API call" */
+    it("refuses the third run in the minute rate_limited 429 before the door, and spares another organisation", async () => {
+      const counter = MemoryGatewayModelsOrgLimitRepository.create();
+      const { playground, answer } = playgroundOver({
+        requestsPerMinute: 2,
+        modelsOrgLimit: counter,
+      });
+
+      await playground.run(PII_RUN);
+      await playground.run(PII_RUN);
+      const third = playground.run(PII_RUN);
+
+      await expect(third).rejects.toMatchObject({ code: "rate_limited", httpStatus: 429 });
+      await expect(third).rejects.toThrow(/2 requests per minute/);
+      expect(answer).toHaveBeenCalledTimes(2);
+      const other = playgroundOver({
+        requestsPerMinute: 2,
+        modelsOrgLimit: counter,
+        organizationId: "org-2",
+      });
+      await other.playground.run(PII_RUN);
+      expect(other.answer).toHaveBeenCalledTimes(1);
+    });
+
+    it("lets the run reach the door when the counter cannot answer, and logs it", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        requestsPerMinute: 2,
+        modelsOrgLimit: {
+          count: async () => {
+            throw new Error("redis connection is not ready");
+          },
+        },
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground request limit could not be counted")).toBeDefined();
+    });
+
+    it("lets the run reach the door when the counter never answers, once the deadline passes", async () => {
+      const { playground, answer, lines } = playgroundOver({
+        requestsPerMinute: 2,
+        modelsOrgLimit: { count: () => new Promise(() => undefined) },
+        precheckTimeoutMs: 20,
+      });
+
+      await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(1);
+      expect(lines.findLine("warn", "playground request limit could not be counted")).toBeDefined();
+    });
+
+    /** @scenario "A request limit of 0 turns the limit off for runs too" */
+    it("with a limit of 0 lets every run through", async () => {
+      const { playground, answer } = playgroundOver({ requestsPerMinute: 0 });
+
+      for (let run = 0; run < 5; run++) await playground.run(PII_RUN);
+
+      expect(answer).toHaveBeenCalledTimes(5);
     });
   });
 });

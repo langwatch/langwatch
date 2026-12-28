@@ -3,7 +3,10 @@
  * The `/api/monitors` family: the paths it answers at, the shapes it publishes
  * and the statuses its refusals carry.
  */
-import type { MonitorWithEvaluator } from "@langwatch/monitor-contract";
+import {
+  MONITOR_QUERY_REFUSED_CAUSE,
+  type MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
 import { createMonitorsRest } from "../monitor.rest.ts";
@@ -67,6 +70,7 @@ describe("the monitors REST family", () => {
           updatedAt: "2026-08-24T00:00:00.000Z",
           autoPausedAt: null,
           autoPausedReason: null,
+          autoPausedCause: null,
           evaluatorLabel: null,
           createdById: null,
           updatedById: null,
@@ -77,8 +81,17 @@ describe("the monitors REST family", () => {
     });
 
     /** @scenario "The REST API shows why a monitor paused itself" */
-    it("answers when and why a monitor paused itself", async () => {
-      const reason = "95% of evaluations failed in the last hour (114 of 120)";
+    it.each([
+      {
+        reason: "95% of evaluations failed in the last hour (114 of 120)",
+        cause: "evaluator_free_evals_used_up",
+      },
+      {
+        reason:
+          "This online evaluation reads trace output, which your privacy settings hide from online evaluations.",
+        cause: MONITOR_QUERY_REFUSED_CAUSE,
+      },
+    ])("answers when a monitor paused itself, and why: $cause", async ({ reason, cause }) => {
       const api = mountMonitorRest({
         seed: [
           {
@@ -86,6 +99,7 @@ describe("the monitors REST family", () => {
             enabled: false,
             autoPausedAt: new Date("2026-08-24T01:00:00.000Z"),
             autoPausedReason: reason,
+            autoPausedCause: cause,
           },
         ],
       });
@@ -98,6 +112,7 @@ describe("the monitors REST family", () => {
         enabled: false,
         autoPausedAt: "2026-08-24T01:00:00.000Z",
         autoPausedReason: reason,
+        autoPausedCause: cause,
       });
     });
 
@@ -225,6 +240,68 @@ describe("the monitors REST family", () => {
       await expect(errorCodeOf(response)).resolves.toBe("validation_error");
       const [stored] = await api.repository.findAll({ projectId: TEST_PROJECT.id });
       expect(stored?.preconditions).toEqual([]);
+    });
+  });
+
+  describe("when a create says whether it starts switched on", () => {
+    /** @scenario "The REST API creates a monitor switched off" */
+    it.each([
+      { sent: { enabled: false }, stored: false },
+      { sent: {}, stored: true },
+    ])("stores enabled $stored for $sent", async ({ sent, stored }) => {
+      const api = mountMonitorRest();
+
+      const response = await api.post("/api/v1/monitors", { ...create, ...sent });
+
+      expect(response.status).toBe(201);
+      const body: { id: string } = await response.json();
+      expect(body).toMatchObject({ enabled: stored });
+      const read = await api.get(`/api/v1/monitors/${body.id}`);
+      await expect(read.json()).resolves.toMatchObject({ enabled: stored });
+    });
+  });
+
+  describe("when a write names a check no run can use", () => {
+    const refusals = [
+      { changes: { checkType: "langevals/not_a_thing" }, code: "monitor_check_type_unknown" },
+      { changes: { parameters: { model: 42 } }, code: "monitor_check_settings_invalid" },
+    ];
+
+    /** @scenario "A check no run can use is refused by every save" */
+    it.each(refusals)("refuses a create with $code and writes nothing", async (refusal) => {
+      const api = mountMonitorRest();
+
+      const response = await api.post("/api/v1/monitors", { ...create, ...refusal.changes });
+
+      expect(response.status).toBe(400);
+      await expect(errorCodeOf(response)).resolves.toBe(refusal.code);
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toEqual([]);
+    });
+
+    /** @scenario "A check no run can use is refused by every save" */
+    it.each(refusals)("refuses an update with $code and keeps the monitor", async (refusal) => {
+      const api = mountMonitorRest({ seed: [seeded] });
+
+      const response = await api.patch("/api/v1/monitors/monitor-1", refusal.changes);
+
+      expect(response.status).toBe(400);
+      await expect(errorCodeOf(response)).resolves.toBe(refusal.code);
+      await expect(api.repository.findAll({ projectId: TEST_PROJECT.id })).resolves.toMatchObject([
+        { checkType: seeded.checkType, parameters: seeded.parameters },
+      ]);
+    });
+
+    /** @scenario "An older monitor whose check no run can use stays editable" */
+    it("renames a stored monitor whose check type is gone", async () => {
+      const api = mountMonitorRest({ seed: [{ ...seeded, checkType: "langevals/not_a_thing" }] });
+
+      const response = await api.patch("/api/v1/monitors/monitor-1", { name: "Renamed" });
+
+      expect(response.status).toBe(200);
+      await expect(response.json()).resolves.toMatchObject({
+        name: "Renamed",
+        checkType: "langevals/not_a_thing",
+      });
     });
   });
 
@@ -398,6 +475,25 @@ describe("the monitors REST family", () => {
       await expect(
         api.repository.findById({ id: "monitor-1", projectId: TEST_PROJECT.id }),
       ).resolves.toMatchObject({ evaluatorId: "evaluator-1" });
+    });
+
+    /** @scenario "A move that keeps settings the new evaluator cannot use says how to fix it" */
+    it("says how to clear stored parameters that do not fit the new evaluator", async () => {
+      const api = mountMonitorRest({
+        evaluatorConfigs,
+        seed: [{ ...seeded, parameters: { competitors: "Acme" } }],
+      });
+
+      const response = await api.patch("/api/monitors/monitor-1", {
+        evaluatorId: "evaluator-2",
+        checkType: "langevals/competitor_blocklist",
+      });
+
+      await expect(refusal(response)).resolves.toEqual({
+        status: 422,
+        code: "monitor_parameters_unused",
+        evaluatorId: "evaluator-2",
+      });
     });
 
     it("accepts a move that clears the parameters", async () => {

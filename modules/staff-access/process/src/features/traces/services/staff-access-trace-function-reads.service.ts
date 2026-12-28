@@ -21,6 +21,7 @@ import {
   type StaffAccessFunctionCall,
   type StaffAccessCalledFunctionRuns,
 } from "../../../rules/staff-access-function.rules.ts";
+import type { StaffAccessReadSlotsService } from "../../../services/staff-access-read-slots.service.ts";
 import { TRACE_SELECTED_FIELDS } from "../rules/trace-field.rules.ts";
 import {
   idsOfSeries,
@@ -46,7 +47,6 @@ import {
   type Window,
 } from "../rules/trace-window.rules.ts";
 import { traceQlOf, type TraceQlQuery } from "../rules/traceql-query.rules.ts";
-import type { StaffAccessTraceSlotsService } from "./staff-access-trace-slots.service.ts";
 import { TraceQlParserService } from "./traceql-parser.service.ts";
 
 const LIMITS = STAFF_ACCESS_TRACE_LIMITS;
@@ -70,7 +70,7 @@ type Covered = Readonly<{ coverage: Coverage }>;
 
 type TraceReadsDeps = Readonly<{
   tempo: TempoTarget;
-  slots: Pick<StaffAccessTraceSlotsService, "run">;
+  slots: Pick<StaffAccessReadSlotsService, "run">;
   projects: Pick<ProjectApi, "listIdsByOrganization" | "listByOrganization" | "listNamesByIds">;
   organizations: Pick<OrganizationApi, "findForOperators">;
   /** What a deployment's collector writes on the spans of its browser receiver, where it does. */

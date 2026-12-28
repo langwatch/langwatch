@@ -3,6 +3,7 @@
  *
  * @see specs/features/suites/cancel-queued-running-jobs.feature
  */
+import type * as observabilityModule from "@langwatch/observability";
 import { describe, expect, it, vi } from "vitest";
 
 import type { CancellationMessage } from "../app/scenario.app.ts";
@@ -12,6 +13,12 @@ import {
   type CancellationSubscriberClient,
   RedisScenarioCancellationRepository,
 } from "../repositories/redis/redis.scenario-cancellation.repository.ts";
+
+/** The application's logger with its filter, at a level that writes every line. */
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observabilityModule>();
+  return { ...actual, ...actual.createLoggerFactory({ environment: "test", level: "debug" }) };
+});
 
 function createMockPublisher(): CancellationPublisherClient {
   return {
@@ -101,7 +108,9 @@ describe("subscribeToCancellations", () => {
     expect(onCancel).not.toHaveBeenCalled();
   });
 
-  it("ignores malformed messages", async () => {
+  /** @scenario "Text that arrived from outside is logged by its length" */
+  it("ignores malformed messages and logs their length only", async () => {
+    const stdout = vi.spyOn(process.stdout, "write").mockReturnValue(true);
     const subscriber = createMockSubscriber();
     const onCancel = vi.fn();
 
@@ -111,9 +120,15 @@ describe("subscribeToCancellations", () => {
       channel: string,
       raw: string,
     ) => void;
-    handler(CANCELLATION_CHANNEL, "not-json");
+    handler(CANCELLATION_CHANNEL, "zq7marka");
+    handler(CANCELLATION_CHANNEL, JSON.stringify({ said: "zq7marka" }));
+    const written = stdout.mock.calls.map(([chunk]) => String(chunk)).join("");
+    stdout.mockRestore();
 
     expect(onCancel).not.toHaveBeenCalled();
+    expect(written).toContain('"length":8');
+    expect(written).toContain('"length":19');
+    expect(written).not.toContain("zq7marka");
   });
 
   it("returns a cleanup function that quits the subscriber", async () => {

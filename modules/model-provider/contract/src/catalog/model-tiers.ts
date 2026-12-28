@@ -117,6 +117,7 @@ export const MODEL_PINS: Readonly<Record<string, Readonly<Record<ModelVariant, s
   anthropic: { main: "anthropic/claude-opus-5-5", fast: "anthropic/claude-sonnet-5-5" },
   gemini: { main: "gemini/gemini-3.8-flash", fast: "gemini/gemini-3.5-flash-lite" },
   deepseek: { main: "deepseek/deepseek-v4-pro", fast: "deepseek/deepseek-v4.1-flash" },
+  mistral: { main: "mistralai/mistral-5-flash", fast: "mistralai/mistral-5-nano" },
 };
 
 /** The model a provider's tier is pinned to, or null without a pin or once it is shut down. */

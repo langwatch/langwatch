@@ -21,6 +21,12 @@ Feature: Ops functions
     And no other output field it answers reads as content or a secret
 
   @unit
+  Scenario: Only the upgrade steps read answers an error's cleaned wording
+    Given every function in the registry
+    Then only "upgrade.steps", a platform read, is declared to answer a cleaned error message
+    And no other output field it answers reads as content or a secret
+
+  @unit
   Scenario: No org function input names an organization
     Given every function with the "org" scope
     Then its input has no organization, project list or user field that could reach another organization

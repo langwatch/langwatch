@@ -24,6 +24,7 @@ import {
   type ValueAlertRuleWire,
 } from "@langwatch/automation-contract";
 import type { Instant } from "@langwatch/time";
+import type { TraceOutgoingMarker } from "@langwatch/trace-contract";
 
 import { findGraphAlertRule } from "./automation-public-api.rules.ts";
 import { withAddedConditions } from "./trigger-statement.rules.ts";
@@ -149,6 +150,28 @@ export function valueAlertGroupsOf({
     };
   });
   return { kind: "groups", groups };
+}
+
+/**
+ * The groups with every label the project's privacy rules hide marked. The key stays as stored: it
+ * tells one group's incident from another's and is never shown.
+ */
+export function redactGroupLabels({
+  groups,
+  output,
+  readable,
+  marker,
+}: {
+  groups: readonly ValueAlertGroup[];
+  output: TriggerValueOutput;
+  /** Each group's label as an unknown reader may see it; empty when that could not be read. */
+  readable: readonly { derivedText: string }[];
+  marker: TraceOutgoingMarker;
+}): ValueAlertGroup[] {
+  const hidden = output.groupBy.map((column) => `${column}=${marker}`).join(", ");
+  return groups.map((group, index) =>
+    readable[index]?.derivedText === group.label ? group : { ...group, label: hidden },
+  );
 }
 
 /** What one group's check decides. */

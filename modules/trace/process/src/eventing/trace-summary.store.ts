@@ -100,7 +100,7 @@ export class TraceSummaryStore implements FoldProjectionStore<TraceSummaryData> 
  * reader can see. This keeps ambient telemetry out: an agent dying before
  * its first prompt still emits lifecycle records, but must not mint a row.
  */
-function hasPersistableSignal(state: TraceSummaryData): boolean {
+export function hasPersistableSignal(state: TraceSummaryData): boolean {
   if (state.spanCount > 0) return true;
   const raw = state.attributes?.["langwatch.reserved.log_record_count"];
   const hasLogRecords = typeof raw === "string" && Number(raw) > 0;

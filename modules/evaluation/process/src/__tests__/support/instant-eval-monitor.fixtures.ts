@@ -20,16 +20,15 @@ import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory
 import { EvaluationExecutionIntentService } from "../../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
-import type {
-  EvaluationJudgeRouting,
-  EvaluationPlanReader,
-} from "../../features/execution/services/evaluation-judging.service.ts";
+import type { EvaluationPlanReader } from "../../features/execution/services/evaluation-judge-refusal.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
+import type { EvaluationJudgeRouting } from "../../services/evaluation-judge-route.service.ts";
 import {
   buildExecutionDeps,
   buildMonitor,
   TestCostRecorder,
 } from "./evaluation-execution.fixtures.ts";
+import { judgeFiles } from "./judge-files.fixtures.ts";
 
 export const INSTANT_EVAL_MONITOR_PROJECT_ID = "project-evaluation-test";
 
@@ -98,6 +97,8 @@ export function buildInstantEvalMonitor({
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
     });
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
+    media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -135,12 +136,15 @@ export function buildInstantEvalMonitor({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting,
     monitorJudgments,
     projects,
     ...(plans ? { plans } : {}),
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
   });
   const costRecorder = new TestCostRecorder();

@@ -29,10 +29,7 @@ export function runSignInLockReap(deps: SignInLockReapDeps): () => Promise<void>
         before: startedAt - REAP_ROW_RETENTION_MS,
       });
     } catch (error) {
-      logger.warn(
-        { error: error instanceof Error ? error.message : String(error) },
-        "sign-in lock-out reap outbox retention failed",
-      );
+      logger.warn({ error }, "sign-in lock-out reap outbox retention failed");
     }
   };
 }

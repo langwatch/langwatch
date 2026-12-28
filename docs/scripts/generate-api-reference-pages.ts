@@ -645,6 +645,13 @@ const ENDPOINT_GROUPS: EndpointGroup[] = [
       "Manage spending budgets for the AI Gateway. Set cost limits per project, team, or virtual key with configurable time windows.",
   },
   {
+    name: "Gateway: LangWatch Models",
+    dirName: "gateway-langwatch-models",
+    pathPrefixes: ["/api/gateway/v1/langwatch-models"],
+    overviewDescription:
+      "List the models LangWatch hosts and their prices for a person signed in with an access token, in the gateway's /v1/models shape. Calling a model goes through the gateway with an API key.",
+  },
+  {
     name: "Gateway: Cache Rules",
     dirName: "gateway-cache-rules",
     pathPrefixes: ["/api/gateway/v1/cache-rules"],
@@ -1213,12 +1220,7 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "context-precision",
     "context-recall",
   ],
-  "Quality Aspects": [
-    "lingua-language-detection",
-    "valid-format-evaluator",
-    "off-topic-evaluator",
-    "query-resolution",
-  ],
+  "Quality Aspects": ["valid-format-evaluator", "off-topic-evaluator", "query-resolution"],
   Safety: [
     "azure-content-safety",
     "azure-jailbreak-detection",

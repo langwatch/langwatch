@@ -51,11 +51,11 @@ function PinVersion({ uses }: { uses: UsesVersion }) {
         latestVersion={uses.latestVersion}
         data-testid="uses-version"
       />
-      <Text textStyle="xs" color="fg.muted">
-        {uses.value
-          ? `Follows ${uses.value} once you save; a removed label runs the latest version.`
-          : "Runs the latest version, every save."}
-      </Text>
+      {uses.value && (
+        <Text textStyle="xs" color="fg.muted">
+          Follows {uses.value} once you save; a removed label runs the latest version.
+        </Text>
+      )}
     </HStack>
   );
 }

@@ -21,32 +21,40 @@ import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { Switch } from "@langwatch/design-system/switch";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { monitorQueryLevelOf, monitorScheduleSchema } from "@langwatch/monitor-contract";
+import { nowEpochMs, toEpochMs } from "@langwatch/time";
 import { Activity, CheckSquare, SearchX } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { LuPencil } from "react-icons/lu";
 
 import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useEditTarget, type EditTarget } from "../../behavior/use-edit-target.ts";
+import { useLastRunAt } from "../../behavior/use-last-run-at.ts";
+import { useOnlineEvaluationBackfill } from "../../behavior/use-online-evaluation-backfill.ts";
 import { useOnlineEvaluationBatches } from "../../behavior/use-online-evaluation-batches.ts";
 import { useOnlineEvaluationLatestResults } from "../../behavior/use-online-evaluation-latest-results.ts";
 import { useOnlineEvaluationResults } from "../../behavior/use-online-evaluation-results.ts";
 import { useOnlineEvaluationTopics } from "../../behavior/use-online-evaluation-topics.ts";
+import { usePiiStatusTerms } from "../../behavior/use-pii-check-terms.ts";
+import { pricedSwitchOf, usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
 import { type AutoPausedPlan, limitWordsOf } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
+import { resultsRefreshMsOf } from "../../model/online-evaluation-backfill-words.ts";
 import { noBatchYetOf } from "../../model/online-evaluation-batch-words.ts";
 import {
   resultTracesHrefOf,
   traceLeadMsOf,
   type ResultTracesHrefOf,
 } from "../../model/online-evaluation-drilldown.ts";
-import { isEditableInEditor, type SavedMonitor } from "../../model/online-evaluation-edit.ts";
+import type { SavedMonitor } from "../../model/online-evaluation-edit.ts";
 import { latestResultRowsOf } from "../../model/online-evaluation-latest-results.ts";
+import { quietSinceWordsOf } from "../../model/online-evaluation-provenance.ts";
 import {
   engineBadgeOf,
   matchReadingOf,
   isResultWindowValue,
   linkedWindowOf,
+  momentOf,
   resultsLevelOf,
   RESULT_WINDOWS,
 } from "../../model/online-evaluation-results-words.ts";
@@ -57,14 +65,37 @@ import {
   topicTracesHrefOf,
   type TopicTiles,
 } from "../../model/online-evaluation-topics.ts";
+import { PII_GUARDRAIL_OFF, piiPausedTextOf, piiStatusOf } from "../../model/pii-price-words.ts";
 import { refusalOf } from "../../model/results-refusal.ts";
+import { BackfillAction, BackfillProgress } from "../blocks/backfill.tsx";
 import { OnlineEvaluationBatchList } from "../blocks/online-evaluation-batches.tsx";
 import { OnlineEvaluationLatestResults } from "../blocks/online-evaluation-latest-results.tsx";
 import { OnlineEvaluationResultsBody } from "../blocks/online-evaluation-results.tsx";
 import { OnlineEvaluationTopicsCard } from "../blocks/online-evaluation-topics.tsx";
 import { AutoPausedNotice } from "../elements/auto-paused-notice.tsx";
+import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { EngineChip, LevelChip } from "../elements/result-words.tsx";
+import { OnlineEvaluationReview } from "./online-evaluation-review.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
+
+type DetailsTab = "results" | "review";
+
+/** Results, or the reviews people gave them; topic clustering has no verdict to review. */
+function DetailsTabs({ tab, onPick }: { tab: DetailsTab; onPick: (tab: DetailsTab) => void }) {
+  return (
+    <SegmentedControl
+      size="sm"
+      value={tab}
+      aria-label="Tab"
+      items={[
+        { value: "results", label: "Results" },
+        { value: "review", label: "Review" },
+      ]}
+      onValueChange={({ value }) => onPick(value === "review" ? "review" : "results")}
+    />
+  );
+}
 
 function Refused({
   title,
@@ -90,31 +121,24 @@ function Refused({
   );
 }
 
-/**
- * A legacy experiment-backed evaluation is edited in its workbench, one the editor writes in full
- * in the editor, and any other in the drawer.
- */
+/** A legacy experiment-backed evaluation is edited in its workbench, any other in the editor. */
 function editMonitor({
   host,
   projectSlug,
   target,
-  monitor,
+  monitorId,
 }: {
   host: ReturnType<typeof useMonitorHost>;
   projectSlug: string;
   target: EditTarget;
-  monitor: SavedMonitor;
+  monitorId: string;
 }): void {
   if (target.kind === "workbench") {
     host.navigate(`/${projectSlug}/experiments/workbench/${target.slug}`);
     return;
   }
   if (target.kind !== "editor") return;
-  if (isEditableInEditor(monitor)) {
-    host.navigate(`/${projectSlug}/online-evaluations/${monitor.id}/edit`);
-  } else {
-    host.openOverlay({ drawer: "onlineEvaluation", params: { monitorId: monitor.id } });
-  }
+  host.navigate(`/${projectSlug}/online-evaluations/${monitorId}/edit`);
 }
 
 /** Edit, off while its target is unknown; a note instead when the viewer cannot reach it. */
@@ -199,6 +223,7 @@ function BatchList({
       {failure}
       <OnlineEvaluationBatchList
         batches={batches.data.batches}
+        query={monitor.query}
         timeZone={timeZone}
         emptyText={noBatchYetOf({
           schedule: schedule.success ? schedule.data : null,
@@ -259,10 +284,12 @@ function LatestResultsSection({
   window,
   timeZone,
   plan,
+  refreshMs,
 }: {
   projectId: string;
   monitorId: string;
   window: { start: number; end: number };
+  refreshMs: () => number | false;
   timeZone: string;
   plan: AutoPausedPlan;
 }) {
@@ -273,6 +300,7 @@ function LatestResultsSection({
     start: window.start,
     end: window.end,
     enabled: true,
+    refreshMs,
   });
   // A failed refetch keeps the rows it had: the alert sits above them.
   const failure = latest.isError ? (
@@ -430,6 +458,166 @@ function tracesHrefOfMonitor({
   return (bucket) => resultTracesHrefOf({ projectSlug, monitorId, ...bucket, leadMs });
 }
 
+type ResultsWindow = Pick<ReturnType<typeof useOnlineEvaluationResults>, "window" | "pickWindow">;
+
+/** The window of the Results tab; a window that a link opened is named beside the choices. */
+function ResultsWindowControl({ window, pickWindow }: ResultsWindow) {
+  return (
+    <>
+      {window === null && (
+        <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
+          The window from the link
+        </Text>
+      )}
+      <SegmentedControl
+        size="sm"
+        value={window ?? ""}
+        aria-label="Window"
+        items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
+        onValueChange={({ value }) => {
+          if (value && isResultWindowValue(value)) pickWindow(value);
+        }}
+      />
+    </>
+  );
+}
+
+/** What a member who manages the evaluation can do from its header. */
+function ManageActions({
+  backfill,
+  editTarget,
+  onEdit,
+  ...scope
+}: {
+  backfill: ReturnType<typeof useOnlineEvaluationBackfill>;
+  projectId: string;
+  monitorId: string;
+  timeZone: string;
+  editTarget: ComponentProps<typeof EditAction>["target"];
+  onEdit: () => void;
+}) {
+  const host = useMonitorHost();
+  // Its preview shows how many traces there are and what judging them costs.
+  const canBackfill = host.hasPermission("cost:view") && host.hasPermission("traces:view");
+  return (
+    <>
+      {canBackfill && <BackfillAction backfill={backfill} {...scope} />}
+      <EditAction target={editTarget} onEdit={onEdit} />
+    </>
+  );
+}
+
+/** Since when a running evaluation has had no result, once it is read. */
+function quietOf({
+  monitor,
+  ...read
+}: {
+  monitor: { enabled: boolean; level: string } | undefined | null;
+  lastRunAt: Parameters<typeof quietSinceWordsOf>[0]["lastRunAt"];
+  timeZone: string;
+}) {
+  if (!monitor) return null;
+  const { enabled, level } = monitor;
+  return quietSinceWordsOf({ ...read, enabled, level, now: nowEpochMs() });
+}
+
+/** Whether the evaluation judges traces as they arrive: it is on and has no schedule. */
+function isJudgingArrivals(
+  monitor: { enabled: boolean; level: string } | undefined | null,
+): boolean {
+  return monitor?.enabled === true && monitor.level !== "batch";
+}
+
+/** From when a paused evaluation judged nothing, as its notice says it; nothing when not stored. */
+function stoppedAtPropOf({
+  autoPausedAt,
+  timeZone,
+}: {
+  autoPausedAt: Parameters<typeof toEpochMs>[0] | null | undefined;
+  timeZone: string;
+}): { stoppedAt?: string } {
+  return autoPausedAt ? { stoppedAt: momentOf({ at: toEpochMs(autoPausedAt), timeZone }) } : {};
+}
+
+/** Why the evaluation could not be read, with a way to ask again. */
+function MonitorLoadError({
+  monitor,
+}: {
+  monitor: ReturnType<typeof useOnlineEvaluationResults>["monitor"];
+}) {
+  if (monitor.data || !monitor.isError) return null;
+  return (
+    <Box data-testid="monitor-details-error">
+      <HandledErrorAlert
+        error={monitor.error}
+        fallbackTitle="Couldn't load this online evaluation"
+        onRetry={() => void monitor.refetch()}
+      />
+    </Box>
+  );
+}
+
+/** Why the results could not be read; a refusal has its own page. */
+function ResultsLoadError({
+  results,
+}: {
+  results: ReturnType<typeof useOnlineEvaluationResults>["results"];
+}) {
+  if (!results.isError || refusalOf(results.error)) return null;
+  return (
+    <Box data-testid="results-error">
+      <HandledErrorAlert
+        error={results.error}
+        fallbackTitle="Couldn't load the results of this online evaluation"
+        onRetry={() => void results.refetch()}
+      />
+    </Box>
+  );
+}
+
+/** What a PII guardrail that is off does, the price still to accept, or the maximum reached. */
+function PiiStatusLine({
+  monitor,
+  projectId,
+  canManage,
+  onConfirm,
+}: {
+  monitor:
+    | (Omit<Parameters<typeof piiStatusOf>[0], "terms"> & { id: string; name: string })
+    | undefined;
+  projectId: string | undefined;
+  canManage: boolean;
+  onConfirm: () => void;
+}) {
+  const host = useMonitorHost();
+  const terms = usePiiStatusTerms({ projectId, monitors: monitor ? [monitor] : undefined });
+  const status = monitor ? piiStatusOf({ ...monitor, terms }) : null;
+  if (!monitor || !status) return null;
+  if (status === "off_guardrail") {
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="pii-guardrail-off">
+        {PII_GUARDRAIL_OFF}
+      </Text>
+    );
+  }
+  if (status === "maximum_reached") {
+    if (!terms || terms.pausedUntil === null) return null;
+    const { pausedUntil } = terms;
+    const checks = monitor.executionMode === "AS_GUARDRAIL" ? "guardrail" : "traces";
+    return (
+      <Text textStyle="sm" color="fg.muted" data-testid="pii-maximum-reached">
+        {piiPausedTextOf({ ...terms, pausedUntil, timeZone: host.timeZone(), checks })}
+      </Text>
+    );
+  }
+  if (!canManage) return null;
+  return (
+    <Box>
+      <ConfirmPiiPrice name={monitor.name} onConfirm={onConfirm} />
+    </Box>
+  );
+}
+
 export default function OnlineEvaluationDetailsScreen() {
   const host = useMonitorHost();
   const { projectId, projectSlug } = host.scope();
@@ -439,18 +627,36 @@ export default function OnlineEvaluationDetailsScreen() {
   const canViewCost = host.hasPermission("cost:view");
   const timeZone = host.timeZone();
 
+  const backfill = useOnlineEvaluationBackfill({
+    projectId: projectId ?? "",
+    monitorId: monitorId ?? "",
+    enabled: !!projectId && !!monitorId && editor === true,
+    onStopFailed: (error) => host.failed({ error, fallbackTitle: "Couldn't stop the backfill" }),
+  });
+
+  const refreshMs = () =>
+    resultsRefreshMsOf({ backfill: backfill.state.data?.backfill, nowMs: nowEpochMs() });
   const { monitor, results, window, pickWindow } = useOnlineEvaluationResults({
     projectId,
     monitorId,
     timeZone,
     enabled: editor === true,
     linked: linkedWindowOf(host.route().query),
+    refreshMs,
+  });
+
+  const lastRunAt = useLastRunAt({
+    projectId,
+    monitorId,
+    timeZone,
+    enabled: editor === true && isJudgingArrivals(monitor.data),
   });
 
   const toggle = useToggleMonitor({
     projectId,
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
+  const piiPrice = usePiiPriceConfirm();
   // Read for every evaluation shown: its runs' stored errors are worded by the plan too.
   const pausePlan = useAutoPausedPlan({ enabled: !!monitor.data });
   const editTarget = useEditTarget({
@@ -459,6 +665,10 @@ export default function OnlineEvaluationDetailsScreen() {
     canViewExperiments: host.hasPermission("experiments:view"),
   });
   const clustering = isTopicClusteringEvaluator(monitor.data?.evaluator);
+  const [picked, setPicked] = useState<DetailsTab>(
+    host.route().query.tab === "review" ? "review" : "results",
+  );
+  const tab = clustering ? "results" : picked;
   const topicsRead = useOnlineEvaluationTopics({
     projectId: projectId ?? "",
     monitorId: monitorId ?? "",
@@ -470,7 +680,8 @@ export default function OnlineEvaluationDetailsScreen() {
   if (!projectId || !projectSlug || !monitorId) return null;
   const listHref = `/${projectSlug}/online-evaluations`;
 
-  if (editor === false || refusalOf(results.error) === "not_enabled") {
+  const refusal = refusalOf(results.error) ?? refusalOf(monitor.error);
+  if (editor === false || refusal === "not_enabled") {
     return (
       <Refused
         title="Results are not on for this project"
@@ -480,7 +691,7 @@ export default function OnlineEvaluationDetailsScreen() {
       />
     );
   }
-  if (refusalOf(monitor.error) === "not_found" || refusalOf(results.error) === "not_found") {
+  if (refusal === "not_found") {
     return (
       <Refused
         title="Online evaluation not found"
@@ -495,127 +706,137 @@ export default function OnlineEvaluationDetailsScreen() {
   const engine = data
     ? engineBadgeOf({ checkType: data.checkType, evaluator: data.evaluator })
     : null;
+  const switchTo = pricedSwitchOf({
+    isPii: engine?.kind === "pii",
+    ask: piiPrice.ask,
+    setEnabled: toggle.setEnabled,
+  });
+  const backLink = (
+    <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
+      Online evaluations
+    </BackLink>
+  );
   return (
     <>
+      <PiiPriceDialog projectId={projectId} asked={piiPrice} />
       <PageLayout.Header>
-        <BackLink href={listHref} onNavigate={(to) => host.navigate(to)}>
-          Online evaluations
-        </BackLink>
         {data && (
           <>
-            <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
-            <PageLayout.Heading>{data.name}</PageLayout.Heading>
-            <MonitorFacts monitor={data} engine={engine} />
-            <Spacer />
-            <HStack gap={4}>
+            <HStack gap={3} minWidth={0} flex="1 1 16rem">
+              {backLink}
+              <Icon as={CheckSquare} boxSize="16px" color="fg.muted" flexShrink={0} aria-hidden />
+              <PageLayout.Heading>{data.name}</PageLayout.Heading>
+              <MonitorFacts monitor={data} engine={engine} />
+            </HStack>
+            <HStack gap={4} flexShrink={0}>
               <MonitorStatus
                 monitor={data}
                 canManage={canManage}
-                onToggle={(enabled) => toggle.setEnabled({ id: data.id, enabled })}
+                onToggle={(enabled) => switchTo({ id: data.id, enabled })}
               />
               {canManage && (
-                <EditAction
-                  target={editTarget}
+                <ManageActions
+                  backfill={backfill}
+                  projectId={projectId}
+                  monitorId={monitorId}
+                  timeZone={timeZone}
+                  editTarget={editTarget}
                   onEdit={() =>
-                    editMonitor({ host, projectSlug, target: editTarget, monitor: data })
+                    editMonitor({ host, projectSlug, target: editTarget, monitorId: data.id })
                   }
                 />
               )}
             </HStack>
           </>
         )}
+        {!data && backLink}
         {!data && !monitor.isError && <Skeleton height="20px" width="200px" />}
       </PageLayout.Header>
 
       <FullWidthListPageContent>
         <VStack align="stretch" gap={5} paddingBottom={8}>
           <EditLookupError target={editTarget} />
-          {!data && monitor.isError && (
-            <Box data-testid="monitor-details-error">
-              <HandledErrorAlert
-                error={monitor.error}
-                fallbackTitle="Couldn't load this online evaluation"
-                onRetry={() => void monitor.refetch()}
-              />
-            </Box>
-          )}
+          <PiiStatusLine
+            monitor={data}
+            projectId={projectId}
+            canManage={canManage}
+            onConfirm={piiPrice.offer}
+          />
+          <MonitorLoadError monitor={monitor} />
           {data && !data.enabled && data.autoPausedReason && (
             <AutoPausedNotice
               reason={data.autoPausedReason}
               cause={data.autoPausedCause}
               plan={pausePlan}
+              {...stoppedAtPropOf({ autoPausedAt: data.autoPausedAt, timeZone })}
               canManage={canManage}
-              onResume={() => toggle.setEnabled({ id: data.id, enabled: true })}
+              onResume={() => switchTo({ id: data.id, enabled: true })}
               onNavigate={(to) => host.navigate(to)}
             />
           )}
 
-          <HStack gap={3} flexWrap="wrap">
-            <Spacer />
-            {window === null && (
-              <Text textStyle="sm" color="fg.muted" data-testid="results-linked-window">
-                The window from the link
-              </Text>
-            )}
-            <SegmentedControl
-              size="sm"
-              value={window ?? ""}
-              aria-label="Window"
-              items={RESULT_WINDOWS.map((one) => ({ value: one.value, label: one.label }))}
-              onValueChange={({ value }) => {
-                if (value && isResultWindowValue(value)) pickWindow(value);
-              }}
-            />
-          </HStack>
-
-          {(results.isLoading || editor === undefined) && (
-            <Skeleton height="320px" data-testid="results-loading" />
-          )}
-          {results.isError && !refusalOf(results.error) && (
-            <Box data-testid="results-error">
-              <HandledErrorAlert
-                error={results.error}
-                fallbackTitle="Couldn't load the results of this online evaluation"
-                onRetry={() => void results.refetch()}
-              />
-            </Box>
-          )}
-          {results.data && (
-            <OnlineEvaluationResultsBody
-              results={{
-                ...results.data,
-                failureReasons: results.data.failureReasons?.map((reason) => ({
-                  ...reason,
-                  message: limitWordsOf({ text: reason.message, plan: pausePlan }),
-                })),
-              }}
-              canViewCost={canViewCost}
-              timeZone={timeZone}
-              matches={matchReadingOf(data?.evaluator ?? null)}
-              level={resultsLevelOf({ level: data?.level, query: data?.query })}
-              showsLabelShares={showsLabelSharesOf(data)}
-              tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
-              afterChart={
-                clustering ? undefined : (
-                  <LatestResultsSection
-                    projectId={projectId}
-                    monitorId={monitorId}
-                    window={results.data.window}
-                    timeZone={timeZone}
-                    plan={pausePlan}
-                  />
-                )
-              }
-              {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
-            />
-          )}
-          <TopicsWhenClustering
-            projectSlug={projectSlug}
-            monitor={data}
-            window={results.data?.window}
-            read={topicsRead}
+          <BackfillProgress
+            backfill={backfill}
+            projectId={projectId}
+            monitorId={monitorId}
+            timeZone={timeZone}
+            canManage={canManage}
           />
-          <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
+
+          <HStack gap={3} flexWrap="wrap">
+            {!clustering && <DetailsTabs tab={tab} onPick={setPicked} />}
+            <Spacer />
+            {tab === "results" && <ResultsWindowControl window={window} pickWindow={pickWindow} />}
+          </HStack>
+          {tab === "review" && data && (
+            <OnlineEvaluationReview projectId={projectId} monitorId={monitorId} />
+          )}
+          {tab === "results" && (
+            <>
+              {(results.isLoading || editor === undefined) && (
+                <Skeleton height="320px" data-testid="results-loading" />
+              )}
+              <ResultsLoadError results={results} />
+              {results.data && (
+                <OnlineEvaluationResultsBody
+                  results={{
+                    ...results.data,
+                    failureReasons: results.data.failureReasons?.map((reason) => ({
+                      ...reason,
+                      message: limitWordsOf({ text: reason.message, plan: pausePlan }),
+                    })),
+                  }}
+                  canViewCost={canViewCost}
+                  timeZone={timeZone}
+                  matches={matchReadingOf(data?.evaluator ?? null)}
+                  level={resultsLevelOf({ level: data?.level, query: data?.query })}
+                  quiet={quietOf({ monitor: data, lastRunAt, timeZone })}
+                  showsLabelShares={showsLabelSharesOf(data)}
+                  tracesHrefOf={tracesHrefOfMonitor({ projectSlug, monitorId, monitor: data })}
+                  afterChart={
+                    clustering ? undefined : (
+                      <LatestResultsSection
+                        refreshMs={refreshMs}
+                        projectId={projectId}
+                        monitorId={monitorId}
+                        window={results.data.window}
+                        timeZone={timeZone}
+                        plan={pausePlan}
+                      />
+                    )
+                  }
+                  {...topicTilesPropOf({ clustering, topics: topicsRead.topics })}
+                />
+              )}
+              <TopicsWhenClustering
+                projectSlug={projectSlug}
+                monitor={data}
+                window={results.data?.window}
+                read={topicsRead}
+              />
+              <BatchesSection projectId={projectId} monitor={data} timeZone={timeZone} />
+            </>
+          )}
         </VStack>
       </FullWidthListPageContent>
     </>

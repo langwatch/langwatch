@@ -88,6 +88,57 @@ describe("ModelProviderEvaluatorModelEnvService", () => {
     });
   });
 
+  describe("given a Mistral provider and a saved id its catalogue list does not carry", () => {
+    const mistral = provider({
+      id: "mp_mistral",
+      provider: "mistral",
+      name: "Mistral",
+      models: ["mistral-5-nano"],
+      embeddingsModels: ["codestral-embed-2505"],
+    });
+
+    /** @scenario An evaluation keeps a saved Mistral id the catalogue does not list */
+    it("accepts a -latest judge and a short embeddings name, as before the list was filled", async () => {
+      await expect(
+        service({ mistral }).assertEnabled({
+          projectId: "project-1",
+          model: "mistral/mistral-large-latest",
+        }),
+      ).resolves.toBeUndefined();
+      await expect(
+        service({ mistral }).prepare({
+          projectId: "project-1",
+          model: "mistral/codestral-embed",
+          embeddings: true,
+        }),
+      ).resolves.toMatchObject({ env: expect.any(Object) });
+      await expect(
+        service({ openai: provider({}) }).assertEnabled({
+          projectId: "project-1",
+          model: "openai/gpt-4o",
+        }),
+      ).rejects.toMatchObject({ code: "evaluator_config_error" });
+    });
+  });
+
+  describe("given a caller that only checks a judge model", () => {
+    it("refuses what prepare refuses, and passes a listed, a custom and a served model", async () => {
+      const own = provider({ customModels: [{ id: "acme-judge", label: "Judge", type: "chat" }] });
+      const checked = service({ openai: own });
+      const check = (model: string) => checked.assertEnabled({ projectId: "project-1", model });
+      const refusal = { code: "evaluator_config_error", meta: { reason: "model_not_enabled" } };
+
+      await expect(check("openai/gpt-4o")).rejects.toMatchObject(refusal);
+      await expect(check("anthropic/claude")).rejects.toMatchObject(refusal);
+      await expect(check("openai/gpt-5-mini")).resolves.toBeUndefined();
+      await expect(check("openai/acme-judge")).resolves.toBeUndefined();
+      const served = service({ openai: own }, async () => ({}) as never);
+      await expect(
+        served.assertEnabled({ projectId: "project-1", model: "openai/gpt-4o" }),
+      ).resolves.toBeUndefined();
+    });
+  });
+
   describe("given the serving-row lookup fails", () => {
     it("refuses with the config error, not the lookup failure", async () => {
       await expect(

@@ -154,6 +154,7 @@ function application({ granted }: { granted?: readonly AuthzPermission[] } = {})
   let piiRedactionLevel: DataPrivacyPiiRedactionLevel = "ESSENTIAL";
   const dataPrivacy = createApiFixture<DataPrivacyApi>({
     getPiiRedactionLevel: async () => piiRedactionLevel,
+    assertPiiRedactionLevelSettable: async () => undefined,
     setPiiRedactionLevel: async ({ level }) => {
       piiRedactionLevel = level;
     },

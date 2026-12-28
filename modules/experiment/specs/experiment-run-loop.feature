@@ -417,6 +417,34 @@ Feature: An experiment run executes on its pipeline
     Then the start carries the plan, credited to the person who posted it
     And the stream carries the run's frames once each, in seq order, and ends with done
 
+  # The worker publishes each event's frames in a job of its own, so they arrive in any order.
+  @unit
+  Scenario: Rows that finish together all reach the run's stream
+    Given a streamed run over three rows that answer at the same moment
+    When the run's frames arrive out of order, one of them twice
+    Then the stream carries every row's result once, in seq order
+    And it ends with done only after every frame before it
+
+  @unit
+  Scenario: A frame that never arrives is read from the run's progress
+    Given a streamed run with one frame that is never published
+    When the frames after it have waited a second for it
+    Then the stream carries that frame from the run's recent events, in its place
+    And a frame the run's progress no longer keeps is passed over, so the stream still ends
+
+  @unit
+  Scenario: A run whose last frame never arrives still ends its stream
+    Given a streamed run whose done frame is never published
+    When no frame has arrived for five seconds
+    Then the stream ends with the done frame the run's progress keeps
+
+  @unit
+  Scenario: Frames that arrive while the run's progress is read keep their order
+    Given a streamed run whose progress is being read for a missing frame
+    When that frame arrives, and then one that leaves a new gap
+    Then the frame in the new gap gets a wait of its own and is sent in its place
+    And a read that takes over a second is given up, so the stream goes on without it
+
   @integration
   Scenario: A workbench run against someone else's personal agent streams its refusal and starts nothing
     Given a workbench whose target is another person's personal development agent

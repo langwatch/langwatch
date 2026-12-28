@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/oklog/ulid/v2"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/sdks/go/prompts"
 	"github.com/langwatch/langwatch/services/nlpgo/app"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/agentblock"
@@ -226,6 +228,39 @@ type NodeError struct {
 	Message   string `json:"message"`
 	Traceback string `json:"traceback,omitempty"`
 	Status    int    `json:"upstream_status,omitempty"`
+
+	// cause and refusal are what the log line states in place of the message,
+	// which can hold what the node was given or what its call answered.
+	cause   string
+	refusal logsafe.Refusal
+}
+
+// causedBy adds to a node error what its log line states of the error behind it.
+func causedBy(err error, ne *NodeError) *NodeError {
+	ne.cause = logsafe.Cause(err)
+	var refuser logsafe.Refuser
+	if errors.As(err, &refuser) {
+		ne.refusal = refuser.LogRefusal()
+	}
+	return ne
+}
+
+// codeRunnerBusyError is the error of a node whose code got no turn.
+func codeRunnerBusyError() *NodeError {
+	return &NodeError{
+		Type:    "code_runner_busy",
+		Message: "too many code blocks are running at once; try again in a moment",
+	}
+}
+
+// childRunError is the error of a node that ran another workflow: busy when
+// that run's code got no turn, so the caller can try again, else failed.
+func childRunError(err error, failed *NodeError) *NodeError {
+	var busy *agentblock.BusyError
+	if errors.As(err, &busy) {
+		return causedBy(err, codeRunnerBusyError())
+	}
+	return causedBy(err, failed)
 }
 
 // Execute runs the workflow.
@@ -483,7 +518,7 @@ func (e *Engine) runIfElse(ctx context.Context, node *dsl.Node, run nodeRun) (ma
 		autoparseInputs(run.inputs, node.Data.Inputs),
 	)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_condition", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "invalid_condition", Message: err.Error()})
 	}
 	return map[string]any{"true": result, "false": !result}, nil
 }
@@ -519,12 +554,18 @@ def execute(**inputs):
 // code_runner_error means. The Python class name is not lost — it leads the
 // message, where it belongs, rather than posing as a code.
 //
-// The two synthesized types are the codeblock package's own consts rather than
+// The synthesized types are the codeblock package's own consts rather than
 // literals repeated here: the switch has no way to tell a renamed discriminant
 // from a customer exception, so a rename on the producing side used to send the
 // timeout down `default` and reclassify it as code_runner_error, with nothing
 // failing to compile and no test going red.
 func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
+	switch err.NotStarted {
+	case codeblock.NotStartedBusy:
+		return codeRunnerBusyError()
+	case codeblock.NotStartedCanceled:
+		return &NodeError{Type: "context_canceled", Message: "the run was canceled before its code started"}
+	}
 	switch err.Type {
 	case codeblock.TimeoutType:
 		return &NodeError{
@@ -537,14 +578,33 @@ func nodeErrorFromCodeBlock(err *codeblock.Error) *NodeError {
 			Type:      "code_runner_error",
 			Message:   err.Message,
 			Traceback: err.Traceback,
+			cause:     err.Exit,
 		}
 	default:
 		return &NodeError{
 			Type:      "code_runner_error",
 			Message:   codeBlockMessage(err),
 			Traceback: err.Traceback,
+			cause:     exceptionClass(err.Type),
 		}
 	}
+}
+
+// pythonExceptions are the exception classes a log line names. The class is the
+// customer's to choose, so any other one is not logged.
+var pythonExceptions = []string{
+	"ArithmeticError", "AssertionError", "AttributeError", "ConnectionError", "EOFError", "FileNotFoundError",
+	"ImportError", "IndentationError", "IndexError", "JSONDecodeError", "KeyError", "MemoryError",
+	"ModuleNotFoundError", "NameError", "NotImplementedError", "OSError", "OverflowError", "PermissionError",
+	"RecursionError", "RuntimeError", "StopIteration", "SyntaxError", "SystemExit", "TimeoutError", "TypeError",
+	"UnicodeDecodeError", "UnicodeEncodeError", "ValueError", "ZeroDivisionError",
+}
+
+func exceptionClass(name string) string {
+	if slices.Contains(pythonExceptions, name) {
+		return name
+	}
+	return "another exception class"
 }
 
 // codeBlockMessage leads with the Python exception class when the runner named
@@ -573,7 +633,7 @@ func (e *Engine) runIfElsePython(ctx context.Context, node *dsl.Node, run nodeRu
 		Params:          run.params,
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -605,12 +665,12 @@ func (e *Engine) runEntry(node *dsl.Node, req ExecuteRequest) (map[string]any, *
 	}
 	rows, err := dataset.Materialize(node.Data.Dataset.Inline)
 	if err != nil {
-		return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 	}
 	if node.Data.EntrySelection != nil && node.Data.EntrySelection.IsSet() {
 		row, err := dataset.SelectByEntry(rows, node.Data.EntrySelection, nil)
 		if err != nil {
-			return nil, &NodeError{Type: "invalid_dataset", Message: err.Error()}
+			return nil, causedBy(err, &NodeError{Type: "invalid_dataset", Message: err.Error()})
 		}
 		return row, nil
 	}
@@ -639,7 +699,7 @@ func (e *Engine) runCode(ctx context.Context, node *dsl.Node, run nodeRun) (map[
 		Timeout:         nodeTimeout(node.Data.Parameters),
 	})
 	if err != nil {
-		return nil, run.storeError(&NodeError{Type: "code_runner_error", Message: err.Error()})
+		return nil, run.storeError(causedBy(err, &NodeError{Type: "code_runner_error", Message: err.Error()}))
 	}
 	run.storeOutput(res.Stdout, res.Stderr)
 	if res.Error != nil {
@@ -720,7 +780,7 @@ func (e *Engine) runHTTP(ctx context.Context, node *dsl.Node, inputs map[string]
 			}
 			return nil, &NodeError{Type: "jsonpath_no_match", Message: msg}
 		}
-		return nil, &NodeError{Type: "http_error", Message: msg}
+		return nil, &NodeError{Type: "http_error", Message: msg, cause: logsafe.Cause(err)}
 	}
 	out := make(map[string]any, 1)
 	if res.Output != nil {
@@ -827,7 +887,11 @@ func (e *Engine) runSignature(ctx context.Context, node *dsl.Node, inputs map[st
 	resp, err := e.llm.Execute(llmCtx, req)
 	endLLMSpan(llmSpan, resp, err)
 	if err != nil {
-		ne := &NodeError{Type: "llm_error", Message: err.Error()}
+		ne := causedBy(err, &NodeError{Type: "llm_error", Message: err.Error()})
+		ne.refusal.Model = model
+		if ne.refusal.Provider == "" {
+			ne.refusal.Provider = provider
+		}
 		// Thread the upstream HTTP status through for fault attribution
 		// (4xx = caller's key/credits/request, 5xx = provider failure).
 		// Duck-typed so the engine doesn't import the gateway adapter.
@@ -1082,7 +1146,7 @@ func (e *Engine) runEvaluator(ctx context.Context, req ExecuteRequest, node *dsl
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "evaluator_error", Message: err.Error()}
+		return nil, causedBy(err, &NodeError{Type: "evaluator_error", Message: err.Error()})
 	}
 
 	// Surface the full result on the node state for the SSE consumer +
@@ -1198,7 +1262,7 @@ func (e *Engine) runAgentWorkflow(ctx context.Context, req ExecuteRequest, node 
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "agent_workflow_error", Message: err.Error()}
+		return nil, childRunError(err, &NodeError{Type: "agent_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns
@@ -1284,7 +1348,7 @@ func (e *Engine) runCustom(ctx context.Context, req ExecuteRequest, node *dsl.No
 		MaxAttachmentBytes: forwardedMaxAttachmentBytes(req),
 	})
 	if err != nil {
-		return nil, &NodeError{Type: "custom_workflow_error", Message: err.Error()}
+		return nil, childRunError(err, &NodeError{Type: "custom_workflow_error", Message: err.Error()})
 	}
 
 	_ = ns

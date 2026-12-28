@@ -5,6 +5,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { frozenAt } from "@langwatch/test-harness";
 import type {
   DerivedTraceEvent,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
   TraceRecord,
   TraceSummaryData,
 } from "@langwatch/trace-contract";
@@ -31,6 +33,7 @@ import type { AutomationSettlementLedgerRepository } from "../../repositories/au
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
 import { AutomationSettlementDispatchService } from "../../features/settlement/services/trigger-settlement-dispatch.service.ts";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
+import { contentRestriction } from "./content-restriction.fixture.ts";
 import { sealWith } from "./trigger-secrets.fixture.ts";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { AutomationHolds } from "../../services/automation-owner-hold.service.ts";
@@ -311,6 +314,16 @@ class SettlementTraceService extends AutomationSettlementTraceRepository {
   readonly summaries = new Map<string, TraceSummaryData>();
   readonly records = new Map<string, TraceRecord>();
   readonly recordErrors = new Map<string, unknown>();
+  /** Whether the project restricts any part of its trace content. */
+  restricted = false;
+
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]> {
+    return contentRestriction({ restricted: this.restricted })(input);
+  }
 
   classifyQuery(): never {
     return unavailable();

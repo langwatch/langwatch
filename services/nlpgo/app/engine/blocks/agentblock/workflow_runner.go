@@ -27,6 +27,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/blocktimeout"
 )
 
@@ -126,6 +127,11 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("agentblock: %s returned %d: %s", e.URL, e.StatusCode, e.Body)
 }
 
+// LogRefusal states the answer for a log line.
+func (e *HTTPError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{Status: e.StatusCode, Body: []byte(e.Body)}
+}
+
 // MissingResultError signals that the upstream returned 200 but the body
 // did not contain a `result` field. Mirrors CustomNode.forward's:
 //
@@ -140,6 +146,30 @@ type MissingResultError struct {
 
 func (e *MissingResultError) Error() string {
 	return fmt.Sprintf("agentblock: %s returned 200 with no 'result' key: %s", e.URL, e.Body)
+}
+
+// codeRunnerBusy is the engine's own error type for code that got no turn.
+const codeRunnerBusy = "code_runner_busy"
+
+// BusyError signals that the workflow's own run ended because its code got no
+// turn. The same call can be sent again.
+type BusyError struct {
+	URL string
+}
+
+func (e *BusyError) Error() string {
+	return fmt.Sprintf("agentblock: %s: too many code blocks are running at once", e.URL)
+}
+
+// isBusy reads the type of the run's own error, which the engine sets. The
+// message and the result are the author's, so neither decides it.
+func isBusy(respBody []byte) bool {
+	var answer struct {
+		Error struct {
+			Type string `json:"type"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(respBody, &answer) == nil && answer.Error.Type == codeRunnerBusy
 }
 
 // Execute posts the run request and returns the unwrapped result.
@@ -227,6 +257,9 @@ func (r *WorkflowRunner) Execute(ctx context.Context, req WorkflowRunRequest) (*
 	var parsed map[string]any
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
 		return nil, fmt.Errorf("agentblock: parse response: %w (body=%q)", err, truncate(respBody, 1024))
+	}
+	if isBusy(respBody) {
+		return nil, &BusyError{URL: endpoint}
 	}
 	result, ok := parsed["result"]
 	if !ok {

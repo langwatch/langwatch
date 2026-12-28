@@ -43,7 +43,7 @@ async function bootWith(scopeOrganizationId: string | null): Promise<DataPrivacy
     directory,
     dependencies: {
       permissions: permittedAuthz,
-      featureFlags: createApiFixture<FeatureFlagApi>(),
+      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       entitlements: createApiFixture<EntitlementApi>(),
     },
   });
