@@ -610,14 +610,14 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                              | Environment variable                                       | Declared at                              |
 | ------ | --------------------------------- | ---------------------------------------------------------- | ---------------------------------------- |
-| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:708`           |
-| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:709`           |
-| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:710`           |
-| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:711`           |
-| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:712`           |
-| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:714`           |
-| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:716`           |
-| secret | `clickhouseServerKind`            | ≈ `storesOwner.secrets.clickhouseServerKinds`              | `src/app/analytics.app.ts:718`           |
+| secret | `lwqlClickHousePassword`          | `LWQL_CLICKHOUSE_PASSWORD`                                 | `src/app/analytics.app.ts:710`           |
+| secret | `lwqlPostgresReaderPassword`      | `LWQL_POSTGRES_READER_PASSWORD`                            | `src/app/analytics.app.ts:711`           |
+| secret | `queryHashKey`                    | `API_KEY_PEPPER`                                           | `src/app/analytics.app.ts:712`           |
+| secret | `queryHashKeyFallback`            | `CREDENTIALS_SECRET`                                       | `src/app/analytics.app.ts:713`           |
+| secret | `queryHashKeyLastFallback`        | `NEXTAUTH_SECRET`                                          | `src/app/analytics.app.ts:714`           |
+| secret | `lwqlPrivateReaderPasswords`      | ≈ `Secret.family(LWQL_PRIVATE_READER_PASSWORD_ENV_PREFIX)` | `src/app/analytics.app.ts:716`           |
+| secret | `lwqlPrivateKeyMap`               | ≈ `Secret.family(LWQL_PRIVATE_KEY_MAP_ENV_PREFIX)`         | `src/app/analytics.app.ts:718`           |
+| secret | `clickhouseServerKind`            | ≈ `storesOwner.secrets.clickhouseServerKinds`              | `src/app/analytics.app.ts:720`           |
 | config | `langwatchQl.url`                 | `LWQL_CLICKHOUSE_URL`                                      | `../contract/src/analytics.config.ts:17` |
 | config | `langwatchQl.username`            | `LWQL_CLICKHOUSE_USER`                                     | `../contract/src/analytics.config.ts:18` |
 | config | `langwatchQl.database`            | `LWQL_DATABASE`                                            | `../contract/src/analytics.config.ts:19` |

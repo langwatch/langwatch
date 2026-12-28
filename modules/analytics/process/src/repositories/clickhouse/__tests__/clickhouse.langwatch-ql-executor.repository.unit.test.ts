@@ -14,10 +14,8 @@ import { ClickHouseLogLevel } from "@clickhouse/client";
 import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
-import {
-  ClickHouseLangWatchQLExecutorRepository,
-  LWQL_CONNECTION_LIMIT_RETRY,
-} from "../clickhouse.langwatch-ql-executor.repository.ts";
+import { LWQL_CONNECTION_LIMIT_RETRY } from "../../../rules/lwql-connection-limit.rules.ts";
+import { ClickHouseLangWatchQLExecutorRepository } from "../clickhouse.langwatch-ql-executor.repository.ts";
 
 const { queryMock, clientOptions } = vi.hoisted(() => ({
   queryMock: vi.fn(),
@@ -650,7 +648,7 @@ const throwIfRaised = (message: string) =>
 
 describe("given a run on a pushed placement", () => {
   describe("when the executor sends it with the key-map guard", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("cross-joins the check over its own database's key map and binds its two parameters", async () => {
       queryMock.mockReset();
       queryMock.mockResolvedValueOnce({

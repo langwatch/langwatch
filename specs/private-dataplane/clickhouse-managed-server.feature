@@ -559,6 +559,20 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When LangWatchQL is provisioned on the managed server
     Then the login the server holds is not changed and no table is written
 
+  @integration
+  Scenario: Every replica of a managed server is asked for the role of its PostgreSQL login
+    Given a managed server of several replicas and a login that is a direct member of its role
+    When the upgrade asks the server for the login's role, with the login's name and without it
+    Then each replica answers that it is a direct member
+    And no replica does for a login that has the role through another role only
+
+  # Without the variable the upgrade does not know the login's name, and still tells the two apart.
+  @integration
+  Scenario: A held PostgreSQL login that is no direct member of its server's role is refused
+    Given a managed server that holds a login with its role through another role only
+    When LangWatchQL is provisioned there without a PostgreSQL login
+    Then that server is refused, and it is accepted again once the login is a direct member
+
   # A login reads no row, and no error, unless it is a direct member of lwql_org_<md5 of the
   # organization id>, or for a placement of lwql_placement_<md5 of the placement's whole id>.
   @unit @integration
@@ -621,6 +635,42 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then the key map reads PostgreSQL and the reader's rows are those its key hash names
     And provisioned with a pushed key map again, it holds rows of its own once more
 
+  # A run needs one connection for the key map in mode "postgres", whatever it reads. A local copy of
+  # the key rows leaves the connections to the runs that read a PostgreSQL dataset.
+  @integration
+  Scenario: A run over ClickHouse rows needs no PostgreSQL connection with a local key map
+    Given a managed server with a local key map and a login that PostgreSQL no longer accepts
+    When a member runs a query over ClickHouse rows
+    Then it is answered, and a query over a PostgreSQL dataset is refused
+
+  @integration
+  Scenario: The upgrade fills a local key map before a query can depend on it
+    Given a managed server whose key map comes from PostgreSQL
+    When LangWatchQL is provisioned there with a local key map
+    Then the local key map holds one row for each project of the server, before a policy reads it
+    And the reader had its right to read it before that
+    And the reader sees no key row but its own in either key map
+
+  # The upgrade changes the server first, and the processes get the new value one after another.
+  @integration
+  Scenario: Processes of both modes run while a managed server changes its mode
+    Given a managed server that the upgrade changed to a local key map, or back from it
+    When a process that still has the former mode checks the server and runs a query
+    Then the check passes and the query is answered with the project's rows
+
+  @integration
+  Scenario: Every upgrade removes the key rows of projects that are gone
+    Given a local key map with a row of an archived project and one of an organization that left
+    When LangWatchQL is provisioned there again
+    Then both rows are gone, and every other project still reads its rows
+    And an upgrade that cannot read PostgreSQL removes nothing
+
+  @integration
+  Scenario: A local key map changes back to the PostgreSQL one
+    Given a managed server with a local key map
+    When LangWatchQL is provisioned there with the key map from PostgreSQL
+    Then each member reads its own rows alone, and a row left in the local key map gives nothing
+
   # PostgreSQL serves the app from the same allowance, so the login of a managed server gets a low
   # CONNECTION LIMIT. PostgreSQL refuses a connection past it at once, and the query waits its turn.
   @integration
@@ -669,4 +719,3 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When storage statistics are collected twice
     Then the shared server's backups are not reported as recovered
     And the managed server's missing log is reported once
-

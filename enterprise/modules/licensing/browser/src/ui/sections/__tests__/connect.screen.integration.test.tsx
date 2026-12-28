@@ -70,6 +70,12 @@ class TestHost extends LicensingHostApi {
   }
 }
 
+class CloudHost extends TestHost {
+  isSaaS() {
+    return true;
+  }
+}
+
 class ExplainingHost extends TestHost {
   describeFailure(failure: LicensingFailureNotice) {
     return describeError(failure);
@@ -157,6 +163,24 @@ afterEach(() => {
   cleanup();
   mutation.mutate.mockClear();
   refetch.mockReset();
+});
+
+describe("ConnectScreen on LangWatch Cloud", () => {
+  afterEach(cleanup);
+
+  /** @scenario LangWatch Cloud shows no license wording on the Connect page */
+  it("says hosted services are built in and talks of no license", () => {
+    answer.status = connected({ licensed: false, enabledServices: [], entitledServices: [] });
+    renderWithDesignSystem(
+      <LicensingHostProvider value={new CloudHost(true)}>
+        <ConnectScreen />
+      </LicensingHostProvider>,
+    );
+    expect(screen.getByTestId("connect-cloud")).toHaveTextContent(/built in/i);
+    expect(screen.queryByTestId("connect-no-license")).toBeNull();
+    expect(screen.queryByText(/licen[sc]e/i)).toBeNull();
+    expect(screen.queryByRole("link", { name: /License page/i })).toBeNull();
+  });
 });
 
 describe("ConnectScreen", () => {

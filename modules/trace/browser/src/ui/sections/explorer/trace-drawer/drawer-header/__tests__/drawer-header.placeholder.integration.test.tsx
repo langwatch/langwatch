@@ -184,6 +184,41 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+const UNREPORTED = { "langwatch.usage_not_reported": "true" };
+
+describe("given a trace with a voice session that never reported its usage", () => {
+  /** @scenario "The trace drawer says when the cost of a voice session is not known" */
+  it("shows the cost as not known", () => {
+    renderHeader(makeTrace({ attributes: UNREPORTED }));
+
+    expect(screen.getByText("Cost")).toBeInTheDocument();
+    expect(screen.getByText("Not known")).toBeInTheDocument();
+  });
+
+  /** @scenario "The trace drawer keeps the known cost beside the unknown one" */
+  it("shows the known cost and names what is not known", () => {
+    renderHeader(makeTrace({ attributes: UNREPORTED, totalCost: 0.25 }));
+
+    expect(screen.getByText("Cost")).toBeInTheDocument();
+    expect(screen.getByText(/0\.25/)).toBeInTheDocument();
+    expect(screen.getByText("Voice session cost")).toBeInTheDocument();
+    expect(screen.getByText("Not known")).toBeInTheDocument();
+  });
+
+  /** @scenario "Usage reported late replaces the unknown cost in the trace drawer" */
+  it("shows only the cost once the usage was reported", () => {
+    renderHeader(
+      makeTrace({
+        attributes: { ...UNREPORTED, "langwatch.usage_reported_late": "true" },
+        totalCost: 0.25,
+      }),
+    );
+
+    expect(screen.getByText(/0\.25/)).toBeInTheDocument();
+    expect(screen.queryByText("Not known")).not.toBeInTheDocument();
+  });
+});
+
 describe("given a list-row placeholder trace", () => {
   it("shows the metrics the list row already knows and a skeleton for the rest", () => {
     renderHeader();

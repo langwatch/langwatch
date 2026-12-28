@@ -2,9 +2,12 @@ package app
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
+	"github.com/tidwall/gjson"
+	"github.com/tidwall/sjson"
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/customertracebridge"
@@ -84,13 +87,15 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 		reservation.TranscriptionModel = domain.RealtimeTranscriptionModel(cred, call.Request.Body)
 	}
 	meterRealtimeReservation(&reservation, session)
-	if err := a.reserveRealtimeSession(ctx, reservation); err != nil {
+	unreported, err := a.reserveRealtimeSession(ctx, reservation)
+	if err != nil {
 		return nil, err
 	}
 
 	call.Meta.Update(func(m *pipeline.Meta) {
 		m.DispatchedProviderID = cred.ID
 		m.RealtimeSessionID = session.SessionID
+		m.UnreportedSessions = unreported
 	})
 	a.metrics.SetRequestLabels(ctx, string(cred.ProviderID), resolvedModelID(call.Request))
 
@@ -120,6 +125,7 @@ func (a *App) dispatchRealtimeSession(ctx context.Context, call *pipeline.Call) 
 	a.metrics.RecordRealtimeMint(string(session.Vendor), "minted")
 	handedOver = true
 	slot.Start(brokered)
+	resp.Body = withUnreportedWarning(resp.Body, unreported)
 	return resp, nil
 }
 
@@ -221,17 +227,17 @@ func (a *App) refuseUncorrelatedMint(ctx context.Context, reservation domain.Rea
 // spend no ledger will ever see and a cap the next mint cannot count against.
 // The mint path already hard-depends on the control plane to resolve the
 // virtual key, so refusing here costs no availability the caller had.
-func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.RealtimeReservation) error {
+func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.RealtimeReservation) (int, error) {
 	if a.realtime == nil {
 		a.metrics.RecordRealtimeMint(string(reservation.Vendor), "registry_unavailable")
-		return herr.New(ctx, domain.ErrRealtimeRegistryUnavailable, herr.M{
+		return 0, herr.New(ctx, domain.ErrRealtimeRegistryUnavailable, herr.M{
 			"message": "realtime voice sessions are not available on this gateway: no session registry is configured",
 			"fault":   "gateway",
 		})
 	}
-	err := a.realtime.Reserve(ctx, reservation)
+	unreported, err := a.realtime.Reserve(ctx, reservation)
 	if err == nil {
-		return nil
+		return unreported, nil
 	}
 	outcome := "registry_unavailable"
 	if herr.IsCode(err, domain.ErrRealtimeSessionLimit) {
@@ -241,7 +247,31 @@ func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.Rea
 		a.metrics.RecordRealtimeRegistryError("reserve")
 	}
 	a.metrics.RecordRealtimeMint(string(reservation.Vendor), outcome)
-	return err
+	return unreported, err
+}
+
+// realtimeUsageUnreportedWarning is the code of the mint answer's warning.
+const realtimeUsageUnreportedWarning = "realtime_usage_unreported"
+
+// withUnreportedWarning says in the mint answer, beside the session id, how
+// many sessions the key's blocking budget has no usage report for.
+func withUnreportedWarning(body []byte, unreported int) []byte {
+	if unreported == 0 || !gjson.ParseBytes(body).IsObject() {
+		return body
+	}
+	out, err := sjson.SetBytes(body, "langwatch.warnings", []map[string]any{{
+		"code": realtimeUsageUnreportedWarning,
+		"message": fmt.Sprintf(
+			"%d voice sessions of this key have no usage report in the period of its blocking budget. "+
+				"Their cost is not known, so the budget cannot stop them. "+
+				"Report each session's usage on POST /v1/realtime/sessions/{session_id}/usage",
+			unreported),
+		"count": unreported,
+	}})
+	if err != nil {
+		return body
+	}
+	return out
 }
 
 // meterRealtimeReservation states who reports the session's usage and what
@@ -276,9 +306,8 @@ func meterRealtimeReservation(reservation *domain.RealtimeReservation, session *
 // costs the caller a retry; keeping it costs the customer a call nobody can
 // price.
 //
-// An expiry that could not be stored is logged and the mint stands. It only
-// sizes the estimate for a session that never reports, which falls back to
-// the kind's default duration.
+// An expiry that could not be stored is logged and the mint stands: no cost
+// is worked out from it.
 func (a *App) correlateRealtimeSession(ctx context.Context, reservation domain.RealtimeReservation, resp *domain.Response) error {
 	conversationID, expiresAt := resp.RealtimeConversationID, resp.RealtimeCredentialExpiresAt
 	if a.realtime == nil || (conversationID == "" && expiresAt.IsZero()) {
@@ -369,8 +398,9 @@ func resolvedModelID(req *domain.Request) string {
 // them, exactly as it does for every other lane, because audio tokens price
 // around eight times text tokens.
 //
-// A session that never reports still closes: the control plane settles it at
-// an estimate for its kind once the open window has passed.
+// A session that never reports still closes: the control plane settles it
+// with its cost unknown once the open window has passed, and a report that
+// arrives after that still replaces the unknown cost.
 func (a *App) ReportRealtimeUsage(ctx context.Context, bundle *domain.Bundle, report RealtimeUsagePost) (RealtimeUsageAnswer, error) {
 	if err := a.requireRealtimeSession(ctx, report.SessionID); err != nil {
 		return RealtimeUsageAnswer{}, err

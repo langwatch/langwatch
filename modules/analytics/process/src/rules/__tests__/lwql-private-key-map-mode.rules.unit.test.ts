@@ -16,6 +16,7 @@ describe("parsePrivateKeyMapModes", () => {
   describe.each([
     { value: "pushed", expected: { kind: "mode", mode: "pushed" } },
     { value: "postgres", expected: { kind: "mode", mode: "postgres" } },
+    { value: "local", expected: { kind: "mode", mode: "local" } },
     { value: undefined, expected: { kind: "mode", mode: "postgres" } },
     { value: "Pushed", expected: { kind: "refused", variables: [VARIABLE] } },
     { value: "push", expected: { kind: "refused", variables: [VARIABLE] } },
@@ -59,6 +60,7 @@ describe("parsePrivateKeyMapModes", () => {
 
     expect(modeOf("pushed")).toEqual({ kind: "refused", variables: [variable] });
     expect(modeOf("postgres")).toEqual({ kind: "mode", mode: "postgres" });
+    expect(modeOf("local")).toEqual({ kind: "mode", mode: "local" });
   });
 
   /** @scenario "Two key map variables naming one organisation refuse it everywhere" */
@@ -96,6 +98,7 @@ describe("pushedOrganizationIds", () => {
         "LWQL_PRIVATE_KEY_MAP__b__org-a": "pushed",
         "LWQL_PRIVATE_KEY_MAP__c__org-c": "postgres",
         "LWQL_PRIVATE_KEY_MAP__d__org-d": "Pushed",
+        "LWQL_PRIVATE_KEY_MAP__e__org-e": "local",
       });
 
       expect(pushedOrganizationIds({ parsed })).toEqual(["org-a", "org-b"]);
