@@ -13,6 +13,21 @@ import { MANAGED_APP_WRITE_RIGHTS, provisionManagedAppUser } from "../managed-se
 /** Which holder lacks its rights on the database, as the replica that is asked says. */
 type Lacking = "user" | "role" | undefined;
 
+function refuse({ response, code }: { response: ServerResponse; code: number }): void {
+  response.writeHead(500, { "x-clickhouse-exception-code": String(code) });
+  response.end(`Code: ${code}. DB::Exception: refused. (REFUSED)`);
+}
+
+/** Answers `code` to the first call, then `next`, or a success where no `next` is given. */
+function refuseOnce({ code, next }: { code: number; next?: number }) {
+  const codes = [code];
+  return (response: ServerResponse): void => {
+    const now = codes.pop() ?? next;
+    if (now === undefined) response.end();
+    else refuse({ response, code: now });
+  };
+}
+
 describe("given a managed server that has the app's user", () => {
   let server: Server;
   let urls: { adminUrl: string; appUrl: string };
@@ -21,11 +36,6 @@ describe("given a managed server that has the app's user", () => {
   let hasEveryRight: boolean;
   let onStatement: (query: string, response: ServerResponse) => void;
   let onRead: (query: string, response: ServerResponse) => void;
-
-  const refuse = ({ response, code }: { response: ServerResponse; code: number }) => {
-    response.writeHead(500, { "x-clickhouse-exception-code": String(code) });
-    response.end(`Code: ${code}. DB::Exception: refused. (REFUSED)`);
-  };
 
   /** The rows of `system.grants`, without those of the holder that lacks them. */
   function grantsNow(): object[] {
@@ -128,7 +138,9 @@ describe("given a managed server that has the app's user", () => {
       query.includes("system.") ? refuse({ response, code: 497 }) : response.end();
     onStatement = (_query, response) => refuse({ response, code: 202 });
 
-    await expect(provisionManagedAppUser(urls)).rejects.toMatchObject({ code: "202" });
+    await expect(
+      provisionManagedAppUser({ ...urls, busy: { busyWaitMs: 0 } }),
+    ).rejects.toMatchObject({ code: "202" });
   });
 
   /** @scenario "A system table the administrator may not give does not stop the upgrade" */
@@ -160,8 +172,24 @@ describe("given a managed server that has the app's user", () => {
     lacking = undefined;
     onRead = (_query, response) => refuse({ response, code: 202 });
 
-    await expect(provisionManagedAppUser(urls)).resolves.toEqual({ statements: 0 });
+    await expect(provisionManagedAppUser({ ...urls, busy: { busyWaitMs: 0 } })).resolves.toEqual({
+      statements: 0,
+    });
     expect(sent).toEqual([]);
+  });
+
+  /** @scenario "The upgrade's ClickHouse statements wait out a server with every query slot taken" */
+  it("gives a system read that a busy server first refuses to test and to grant", async () => {
+    lacking = undefined;
+    const readDisks = refuseOnce({ code: 202, next: 497 });
+    const giveDisks = refuseOnce({ code: 202 });
+    onRead = (query, response) =>
+      query.includes("system.disks") ? readDisks(response) : void response.end();
+    onStatement = (_query, response) => giveDisks(response);
+
+    const busy = { wait: async () => undefined };
+    await expect(provisionManagedAppUser({ ...urls, busy })).resolves.toEqual({ statements: 1 });
+    expect(sent).toEqual(Array(2).fill("GRANT SELECT ON system.disks TO app"));
   });
 
   /** @scenario "A new password does not stop the running app" */

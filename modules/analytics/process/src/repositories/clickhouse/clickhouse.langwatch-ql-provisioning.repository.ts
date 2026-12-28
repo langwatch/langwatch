@@ -1,5 +1,6 @@
 import { createClient } from "@clickhouse/client";
 import { THREAD_CAP_QUERY, threadCapOf } from "@langwatch/clickhouse-client";
+import { type BusyWait, busyRetryingClient } from "@langwatch/clickhouse-migrations";
 import { createLogger } from "@langwatch/observability";
 
 import {
@@ -280,15 +281,19 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
   static openStatements({
     url,
     requestTimeoutMs,
+    busy,
   }: {
     url: string | undefined;
     /** Bounds every request, so one unresponsive server cannot hold the caller. */
     requestTimeoutMs?: number;
+    /** Resends a statement while the server has no free query slot; absent sends it once. */
+    busy?: BusyWait;
   }): { statements: ClickHouseAdminStatements; close: () => Promise<void> } {
-    const client = createClient({
+    const connection = createClient({
       url,
       ...(requestTimeoutMs === undefined ? {} : { request_timeout: requestTimeoutMs }),
     });
+    const client = busy ? busyRetryingClient({ client: connection, ...busy }) : connection;
     return {
       statements: {
         async command(statement) {
@@ -325,18 +330,24 @@ export class ClickHouseLangWatchQLProvisioningRepository extends LangWatchQLProv
     return new ClickHouseLangWatchQLProvisioningRepository(statements, () => Promise.resolve());
   }
 
-  /** The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. */
+  /**
+   * The deploy task's own admin connection, from its resolved `CLICKHOUSE_URL`. The old release
+   * still queries the server then, so each statement waits for a query slot.
+   */
   static open({
     url,
     requestTimeoutMs,
+    busy = {},
   }: {
     url: string | undefined;
     /** Bounds every request, so one unresponsive server cannot hold a deploy. */
     requestTimeoutMs?: number;
+    busy?: BusyWait;
   }): ClickHouseLangWatchQLProvisioningRepository {
     const { statements, close } = ClickHouseLangWatchQLProvisioningRepository.openStatements({
       url,
       requestTimeoutMs,
+      busy,
     });
     return new ClickHouseLangWatchQLProvisioningRepository(statements, close);
   }

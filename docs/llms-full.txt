@@ -90692,6 +90692,10 @@ Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a 
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
+### Online evaluations with unmapped inputs
+
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. Older versions ran it without a mapping, on empty values, and stored a score that meant nothing. After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace, and then pauses itself. Open it, map each input and save: a paused evaluation starts again when you save it.
+
 ### Internal authentication for the NLP service
 
 The app can now authenticate itself to the NLP service with a shared credential, `LANGWATCH_NLP_INTERNAL_SECRET`. The app sends it on every NLP request, and the NLP service refuses requests that do not carry it. With the variable unset on the NLP service, it accepts unauthenticated requests as before.
