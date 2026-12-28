@@ -49,16 +49,19 @@ func RefusalReason(err error) string {
 	return ""
 }
 
-// blockedCloudDomains are refused by suffix whatever the local policy says
-// (packages/egress blocked-hosts.ts).
-var blockedCloudDomains = []string{
-	".amazonaws.com", ".aws.amazon.com", ".compute.internal", ".internal", ".local", ".localhost",
+// cloudProviderDomains are a cloud provider's own domains, refused by suffix
+// whatever the policy or the allowlist says (packages/egress blocked-hosts.ts).
+var cloudProviderDomains = []string{
+	".amazonaws.com", ".aws.amazon.com", ".compute.internal", ".google.internal",
 }
+
+// blockedCloudDomains are refused by suffix whatever the local policy says.
+var blockedCloudDomains = append(slices.Clone(cloudProviderDomains), ".internal", ".local", ".localhost")
 
 // onPremiseLabels are the blockedCloudDomains suffixes the allowlist may lift
 // for one exact host, as packages/egress ON_PREMISE_SUFFIXES: they name
 // private infrastructure, which hands out no ambient credentials.
-var onPremiseLabels = map[string]struct{}{"local": {}, "localhost": {}}
+var onPremiseLabels = map[string]struct{}{"internal": {}, "local": {}, "localhost": {}}
 
 // blockedMetadataHosts are refused by name whatever the local policy says.
 var blockedMetadataHosts = map[string]struct{}{
@@ -379,18 +382,13 @@ func isBlockedCloudDomain(hostname string) bool {
 	if hostname == "localhost" || hostname == "local" {
 		return false
 	}
-	for _, domain := range blockedCloudDomains {
-		if hostname == domain[1:] || strings.HasSuffix(hostname, domain) {
-			return true
-		}
-	}
-	return false
+	return isUnderDomain(hostname, blockedCloudDomains)
 }
 
-// isOnPremiseDomain reports whether hostname is a cloud domain only for its
-// on-premise suffix. Every trailing local/localhost label comes off before the
-// cloud suffixes are tested, so metadata.google.internal.local.localhost is
-// still read as metadata.google.internal.
+// isOnPremiseDomain reports whether hostname is blocked only for its on-premise
+// suffix. The name is judged again as each trailing on-premise label comes off,
+// so metadata.google.internal.local.localhost is still read as
+// metadata.google.internal.
 func isOnPremiseDomain(hostname string) bool {
 	labels := strings.Split(hostname, ".")
 	if len(labels) < 2 || slices.Contains(labels, "") {
@@ -403,10 +401,26 @@ func isOnPremiseDomain(hostname string) bool {
 		if _, ok := onPremiseLabels[labels[len(labels)-1]]; !ok {
 			break
 		}
+		if isCloudProviderName(strings.Join(labels, ".")) {
+			return false
+		}
 		labels = labels[:len(labels)-1]
 	}
-	rest := strings.Join(labels, ".")
-	return !isBlockedCloudDomain(rest) && !isCloudMetadataHost(rest)
+	return !isCloudProviderName(strings.Join(labels, "."))
+}
+
+// isCloudProviderName reports a cloud provider's own domain or metadata host,
+// which no allowlist lifts.
+func isCloudProviderName(hostname string) bool {
+	return isCloudMetadataHost(hostname) || isUnderDomain(hostname, cloudProviderDomains)
+}
+
+// isUnderDomain reports whether hostname is one of the dotted suffixes or sits
+// under one.
+func isUnderDomain(hostname string, domains []string) bool {
+	return slices.ContainsFunc(domains, func(domain string) bool {
+		return hostname == domain[1:] || strings.HasSuffix(hostname, domain)
+	})
 }
 
 func anyMetadata(addrs []netip.Addr) bool {

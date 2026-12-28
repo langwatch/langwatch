@@ -107,8 +107,9 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
 
   Rule: ALLOWED_PROXY_HOSTS is a literal hostname allowlist evaluated regardless of NODE_ENV
     Match is case-insensitive on hostname only (port is ignored). Matches bypass
-    private-IP/localhost checks, and the .local/.localhost block for on-premise
-    hosts. Cloud metadata and cloud internal domains are NEVER bypassed.
+    private-IP/localhost checks, and the .internal/.local/.localhost block for
+    on-premise hosts. Cloud metadata and a cloud provider's own domains are
+    NEVER bypassed.
 
     @unit
     Scenario Outline: <impl> allows allowlisted host even when BLOCK_LOCAL_HTTP_CALLS is "true"
@@ -151,13 +152,14 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
   # On-premise hosts — blocked by default, allowlistable per host
   # ============================================================================
 
-  Rule: An operator can reach a specific on-premise .local host through ALLOWED_PROXY_HOSTS
+  Rule: An operator can reach a specific on-premise .internal or .local host through ALLOWED_PROXY_HOSTS
     LangWatch running inside a customer datacentre has to call services named
-    under .local or .localhost. Those suffixes are refused whatever
+    under .internal, .local or .localhost. Those suffixes are refused whatever
     BLOCK_LOCAL_HTTP_CALLS says, but unlike cloud internal domains they name
     private infrastructure that hands out no ambient credentials, so an
-    operator may name one exact host in the allowlist. Naming a cloud internal
-    domain still fails. packages/egress and the Go scenario runner behave the
+    operator may name one exact host in the allowlist. Naming a cloud
+    provider's own domain (.amazonaws.com, .compute.internal, .google.internal)
+    still fails. packages/egress and the Go scenario runner behave the
     same.
 
     @unit
@@ -173,6 +175,20 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       And ALLOWED_PROXY_HOSTS is "llm.corp.local"
       When the validator checks "http://other.corp.local/api"
       Then the validation fails with an SSRF block error
+
+    @unit
+    Scenario: An allowlisted on-premise .internal host is reachable
+      Given BLOCK_LOCAL_HTTP_CALLS is "true"
+      And ALLOWED_PROXY_HOSTS is "llm.corp.internal"
+      When the validator checks "https://llm.corp.internal/v1"
+      Then the validation passes
+      But it fails when that host resolves to a cloud metadata address
+
+    @unit
+    Scenario: A .internal host the allowlist does not name stays refused
+      Given ALLOWED_PROXY_HOSTS is "llm.corp.internal"
+      When the validator checks "https://other.corp.internal/v1"
+      Then the validation fails with an SSRF block error, whatever BLOCK_LOCAL_HTTP_CALLS says
 
     @unit
     Scenario: A cloud internal domain cannot be allowlisted
@@ -432,6 +448,14 @@ Feature: SSRF blocking via BLOCK_LOCAL_HTTP_CALLS toggle (TS + Go parity)
       When the gateway control plane boots
       Then boot refuses, naming BLOCK_LOCAL_HTTP_CALLS
       But a development process in the hosted mode still starts, so a local stack reaches its stand-ins
+
+    @unit
+    Scenario: The control plane refuses to start on a hosted deployment that allowlists an .internal host
+      Given IS_SAAS is "true" and NODE_ENV is "production"
+      And ALLOWED_PROXY_HOSTS names a host ending in .internal
+      When the gateway control plane boots
+      Then boot refuses, naming ALLOWED_PROXY_HOSTS
+      But a self-hosted deployment with the same list starts
 
     @unit
     Scenario: The control plane starts on a self-hosted deployment with BLOCK_LOCAL_HTTP_CALLS unset
