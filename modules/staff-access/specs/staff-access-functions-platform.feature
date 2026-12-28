@@ -545,6 +545,18 @@ Feature: Platform ops functions
     When the agent calls "privacy.drop_rules_with_logs"
     Then ACME is not listed
 
+  @unit
+  Scenario: privacy.drop_rules_with_logs counts only what a page answers
+    Given ten organizations with a project each that drops input
+    When the function is read five organizations per page to the end
+    Then each project is counted once, and never more than four at a time
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs pages the projects of one organization
+    Given an organization with three projects that drop input, and another that drops input
+    When the function is read for that organization with one project per page
+    Then every page answers one of its projects, most records first, beside the counts of all three
+
   @integration
   Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type
     Given a redeemed "ops:read" session naming "evaluators.version_coverage"

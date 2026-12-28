@@ -24,8 +24,8 @@ import {
   isoOfMs,
   pageInputOf,
   pageOf,
-  PROJECT_READS_IN_FLIGHT,
   scanPageOf,
+  type StaffAccessPage,
 } from "../rules/staff-access-function.rules.ts";
 import { mostFirstKey } from "../rules/staff-access-platform-function.rules.ts";
 
@@ -42,6 +42,7 @@ type DropRuleReadsDeps = Readonly<{
   traces: Pick<TraceApi, "countStoredSpanContent">;
 }>;
 
+type Input = StaffAccessFunctionInput<typeof NAME>;
 type Output = StaffAccessFunctionOutput<typeof NAME>;
 type OrganizationRow = Output["items"][number];
 type ProjectRow = OrganizationRow["projects"]["items"][number];
@@ -54,7 +55,10 @@ type CountedProject = {
   stored: StoredByKind;
   isUnread: boolean;
 };
-type CountedOrganization = { row: OrganizationRow; projects: CountedProject[] };
+type DroppingOrganization = { organizationId: string; drops: readonly ProjectContentDrop[] };
+
+/** Projects counted at once over a whole call; each has one read open at a time. */
+const COUNTED_AT_ONCE = 4;
 
 const NOT_COUNTED: StoredByKind = {
   codingAgentLogs: null,
@@ -85,13 +89,51 @@ export class StaffAccessDropRuleReadsService {
   }
 
   /** One read names the page's organizations that drop content; only those are looked into. */
-  async dropRulesWithLogs({
-    input,
-  }: {
-    input: StaffAccessFunctionInput<typeof NAME>;
-  }): Promise<Output> {
+  async dropRulesWithLogs({ input }: { input: Input }): Promise<Output> {
+    const page = await this.droppingPageOf(input);
+    const counted = new Map<string, CountedProject>();
+    await pMapLimited({
+      items: page.items.flatMap(({ drops }) => drops),
+      concurrency: COUNTED_AT_ONCE,
+      fn: async (drop) => {
+        counted.set(drop.projectId, await this.countedProjectOf(drop));
+      },
+    });
+    const projectsOf = (drops: readonly ProjectContentDrop[]) =>
+      drops.flatMap(({ projectId }) => counted.get(projectId) ?? []);
+    const projectPage =
+      input.organizationId === undefined
+        ? { limit: STAFF_ACCESS_FUNCTION_LIMITS.maxPageSize }
+        : pageInputOf(input);
+    return {
+      ...page,
+      items: page.items.map(({ organizationId, drops }) => ({
+        organizationId,
+        ...summaryOf(projectsOf(drops)),
+        projects: pageOf({
+          rows: projectsOf(drops).map(projectRowOf),
+          keyOf: (row) => mostFirstKey({ count: recordsOf(row.stored), id: row.projectId }),
+          name: `${NAME}.projects`,
+          ...projectPage,
+        }),
+      })),
+      totals: {
+        organizations: page.items.length,
+        ...summaryOf(projectsOf(page.items.flatMap(({ drops }) => drops))),
+      },
+      notCounted: [...STORED_CONTENT_NOT_COUNTED],
+    };
+  }
+
+  /** The page's organizations before any count, so none is counted for a page that drops it. */
+  private async droppingPageOf(input: Input): Promise<StaffAccessPage<DroppingOrganization>> {
+    if (input.organizationId !== undefined) {
+      const only = await this.droppingOrganizationOf(input.organizationId);
+      const items = only === null ? [] : [only];
+      return { items, total: items.length, truncated: false, nextCursor: null };
+    }
     const dropping = new Set<string>();
-    const page = await scanPageOf({
+    return scanPageOf({
       listIds: async (request) => {
         const ids = await this.deps.organizations.listAllIds(request);
         const found = await this.deps.dataPrivacy.findOrganizationsDroppingContent({
@@ -101,52 +143,20 @@ export class StaffAccessDropRuleReadsService {
         return ids;
       },
       check: async (organizationId) =>
-        dropping.has(organizationId) ? this.countedOrganizationOf({ organizationId }) : null,
+        dropping.has(organizationId) ? this.droppingOrganizationOf(organizationId) : null,
       name: NAME,
       ...pageInputOf(input),
     });
-    return {
-      ...page,
-      items: page.items.map(({ row }) => row),
-      totals: {
-        organizations: page.items.length,
-        ...summaryOf(page.items.flatMap(({ projects }) => projects)),
-      },
-      notCounted: [...STORED_CONTENT_NOT_COUNTED],
-    };
   }
 
-  private async countedOrganizationOf({
-    organizationId,
-  }: {
-    organizationId: string;
-  }): Promise<CountedOrganization | null> {
+  private async droppingOrganizationOf(
+    organizationId: string,
+  ): Promise<DroppingOrganization | null> {
     const drops = await this.deps.dataPrivacy.findProjectContentDrops({
       organizationId,
       projectIds: await this.deps.projects.listIdsByOrganization({ organizationId }),
     });
-    if (drops.length === 0) return null;
-    const projects: CountedProject[] = [];
-    await pMapLimited({
-      items: drops,
-      concurrency: PROJECT_READS_IN_FLIGHT,
-      fn: async (drop) => {
-        projects.push(await this.countedProjectOf(drop));
-      },
-    });
-    return {
-      projects,
-      row: {
-        organizationId,
-        ...summaryOf(projects),
-        projects: pageOf({
-          rows: projects.map(projectRowOf),
-          keyOf: (row) => mostFirstKey({ count: recordsOf(row.stored), id: row.projectId }),
-          limit: STAFF_ACCESS_FUNCTION_LIMITS.maxPageSize,
-          name: `${NAME}.projects`,
-        }),
-      },
-    };
+    return drops.length === 0 ? null : { organizationId, drops };
   }
 
   /** The three stores are asked in turn, so one project never holds three reads open at once. */

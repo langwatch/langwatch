@@ -32,8 +32,11 @@ const storedContentCount = z
 export const STORED_CONTENT_NOT_COUNTED: readonly string[] = [
   "anything a custom pattern drops (only the number of patterns is answered)",
   "text a coding agent put in a log's body itself",
-  "a coding agent's raw request or answer when only system instructions or tool calls are dropped",
-  "content on spans under names other than Claude Code's own",
+  "part of a field that mostly holds another category, such as system turns or tool calls in " +
+    "a conversation, or answers in a raw request",
+  "text nested inside another attribute of a log or metric point",
+  "a log record that only its second event name marks as content",
+  "content on spans under names other than Claude Code's own, and on span links",
   "attributes of the resource or the scope that sent a record",
   "records stored before the first of the project's current drop rules",
   "the older stored_log_records table",
@@ -739,9 +742,17 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
       "dates say when it was first written and last changed, for any setting it holds. So 0 does " +
       `not mean nothing is stored. Not counted yet: ${STORED_CONTENT_NOT_COUNTED.join("; ")}. ` +
       "Codex records can count too high when a rule drops only some categories, as they are " +
-      "stored without a name that says which content they hold. " +
+      "stored without a name that says which content they hold. An organization's list of " +
+      "projects stops at 200, though its counts cover them all; name that organization to read " +
+      "on. " +
       SCAN_PAGES,
-    input: z.object({ ...pageInput }).strict(),
+    input: z
+      .object({
+        /** Only this organization; limit and cursor then page its projects. */
+        organizationId: z.string().min(1).max(200).optional(),
+        ...pageInput,
+      })
+      .strict(),
     output: z
       .object({
         ...staffAccessPageSchema(

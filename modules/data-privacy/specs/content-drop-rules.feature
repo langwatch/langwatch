@@ -37,7 +37,7 @@ Feature: What the stored rules drop, as counts for a staff read
   Scenario: A stored record counts only for a field its project's rules drop
     Given stored log records and metric points, known by scope, name and the fields they hold
     When a project drops a category
-    Then a record is counted when the drop at ingest would remove one of its fields
+    Then a record is counted when these alone show that the drop at ingest would remove a field
     And it is told apart whether a coding agent or another app sent it
     And an application's own log line is never counted
 

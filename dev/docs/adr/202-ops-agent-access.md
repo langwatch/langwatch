@@ -583,8 +583,11 @@ it, without reading any of it.
   judges each scope, name and set of fields; log, metric and trace each count their own table.
 - **No text is read:** `AttributeKeys`, `PointAttributeKeys` and the key columns of the span maps hold
   field names alone. Where a log's body is itself the message, its type says whether there is one.
-- **Bounds:** one project at a time, from the first of its drop rules on, so only those weekly
-  partitions are read; two threads and 30 seconds per read, without `FINAL`.
+- **Bounds:** a read covers one project, from the first of its drop rules on, so only those weekly
+  partitions are read; two threads and 30 seconds per read, without `FINAL`. At most four projects
+  are counted at once over a whole call, and only for the organizations the page answers.
+- **An organization's projects stop at 200**, most records first. Naming the organization reads only
+  that one, and `limit` and `cursor` then page its projects.
 - **Ids only:** no organization, project or person is named, though a project id can contain the
   project's name.
 
@@ -593,10 +596,13 @@ it, without reading any of it.
 - A rule keeps no history, so its dates do not say when it began to drop: a rule first written for
   another setting is older than that. `recordsSinceChange` counts from the last change of any of the
   project's drop rules, so those were stored while every listed rule stood as it is now.
-- Not counted: what custom patterns drop, text in a coding agent log's body, a raw request or answer
-  when only system instructions or tool calls are dropped, content under the general GenAI names on
-  spans, resource attributes, the older `stored_log_records` table, and the copies in the event log.
-  The description and every answer name them, so a 0 is not read as nothing stored.
+- Not counted: what custom patterns drop, text in a coding agent log's body, resource attributes,
+  content under the general GenAI names on spans and on span links, the older `stored_log_records`
+  table, and the copies in the event log. Nor what only the text or an attribute's value would show:
+  part of a field that mostly holds another category (system turns or tool calls in a conversation,
+  answers in a raw request), text nested inside another attribute, and a log record that only its
+  second event name marks as content. The description and every answer name them all, so a 0 is not
+  read as nothing stored.
 - Codex names a record after a place in its source code, and the name that says what it holds is an
   attribute, whose value is not read. Such a record counts for any content field it has, so the count
   can be too high when a rule drops only some categories.
