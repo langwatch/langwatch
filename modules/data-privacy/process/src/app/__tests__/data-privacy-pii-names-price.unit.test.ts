@@ -19,7 +19,6 @@ import {
   custom,
   organization,
 } from "./data-privacy-pii-names-price.fixture.ts";
-import { createDataPrivacyTestApp, dataPrivacyTestGraph } from "./data-privacy.fixture.ts";
 
 describe("given an organization on Essential", () => {
   describe.each([
