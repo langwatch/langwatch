@@ -15,6 +15,12 @@ const MOST_WAITING = 40;
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Waits until all of them ended, and only then fails with the first that failed. */
+const endAll = async (running: readonly Promise<unknown>[]) => {
+  await Promise.allSettled(running);
+  await Promise.all(running);
+};
+
 describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a move", () => {
   let harness: MoveHarness;
   let fence: AliasFence;
@@ -98,9 +104,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
       await fence.close({ way, timeoutMs: 10_000 });
     } finally {
       closing = false;
-      await sending;
-      // Each waiting insert ends by itself, so a flush that fails leaves none behind either.
-      await Promise.all([flush(), ...inserts.map((insert) => insert.refused)]);
+      await Promise.allSettled([sending]);
+      await endAll([sending, flush(), ...inserts.map((insert) => insert.refused)]);
     }
     const refused = await Promise.all(inserts.map((insert) => insert.refused));
     const tracesWhere = (wanted: boolean) =>
@@ -153,7 +158,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
         await pause(30);
       }
     };
-    const running = [write(), empty()];
+    const loops = [write(), empty()];
+    const looped = Promise.allSettled(loops);
     await pause(1_000);
     let storedAtClose: string[] = [];
     try {
@@ -161,8 +167,8 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes through a mo
       storedAtClose = await harness.tracesOn(harness.shared);
     } finally {
       closing = false;
-      await Promise.all(running);
-      await Promise.all([flush(), ...writes.map(({ accepted }) => accepted)]);
+      await looped;
+      await endAll([...loops, flush(), ...writes.map(({ accepted }) => accepted)]);
     }
     const answers = await Promise.all(writes.map(({ accepted }) => accepted));
     const accepted = writes.filter((_, index) => answers[index]).map(({ trace }) => trace);
