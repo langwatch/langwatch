@@ -65,7 +65,7 @@ LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm ch
 
 To go back, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` on the api and the workers and restart them. You can also turn it off for one organization or project with a targeting rule on the `release_online_evaluations_editor` flag, on the `/ops/feature-flags` page.
 
-Online evaluations with a query you wrote in the new editor stop judging while the flag is off. Topics that already moved stay on their online evaluation. While the flag is off, that evaluation finds no topics and the daily clustering does not run for the project. To bring the daily clustering back, disable the **Topics** evaluation.
+Online evaluations with a query you wrote in the new editor stop judging while the flag is off. For a project whose topics already moved, the daily clustering starts again at its next scheduled run, on LangEvals, and the **Topics** evaluation finds no new topics. When you turn the flag on again, that evaluation first runs the days it missed, seven at most, so traces from those days can get a new topic.
 
 ### Give the NLP service enough CPU
 
@@ -468,7 +468,7 @@ A rollback applies no new migration and never needs a down migration. Every migr
 
 The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
 
-With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one. Topics come from the daily clustering again, which needs LangEvals on either version.
 
 An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
 

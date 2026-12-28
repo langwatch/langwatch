@@ -200,8 +200,11 @@ daily clustering and langevals can be removed later (row 9.3).
       intent and the manual clustering task run no page and record no run event. A member who
       deletes or disables the evaluation brings the daily clustering back at its next slot, and so
       does turning the organization's editor flag off, which stops the evaluation's windows, so
-      topics never stop silently. An unreadable flag changes nothing. A project not moved yet (its organization's flag off, or no
-      topics) keeps the daily clustering and its readers read it as before.
+      topics never stop silently. An unreadable flag changes nothing. Each page and each
+      window asks first, so only one of the two starts work. Once enabled or on again, the
+      evaluation catches up the windows it missed (ADR-261), at most seven: those traces are
+      clustered a second time and take its topic. A project not moved yet (its organization's
+      flag off, or no topics) keeps the daily clustering and its readers read it as before.
     - **Run topic clustering** on such a project starts nothing. It answers
       `topics_from_evaluation` with the evaluation's id, and the settings page shows that the
       topics come from the evaluation, with a link to it, in place of the manual run card.
