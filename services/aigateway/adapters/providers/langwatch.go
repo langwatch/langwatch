@@ -171,7 +171,7 @@ func (r *BifrostRouter) dispatchLangWatchStream(
 			Headers:    langWatchForwardHeaders(resp.Header),
 		}
 	}
-	return &langWatchStreamIterator{body: resp.Body, reader: bufio.NewReader(resp.Body)}, nil
+	return &langWatchStreamIterator{body: resp.Body, reader: bufio.NewReader(resp.Body), chat: call.req.Type == domain.RequestTypeChat}, nil
 }
 
 // preparedLangWatchCall is a built request plus the bare model name, which the

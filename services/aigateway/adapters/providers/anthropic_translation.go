@@ -338,19 +338,24 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
-	if cred.ProviderID == domain.ProviderMistral {
+	if cred.ProviderID == domain.ProviderMistral || bfReq.Provider == bfschemas.Cerebras {
 		return r.dispatchMistralMessagesStream(ctx, messagesCall{bfCtx: bfCtx, bfReq: bfReq, req: req, model: model, cred: cred})
 	}
 	ch, berr := r.bf.ResponsesStreamRequest(bfCtx, bfReq)
 	if berr != nil {
 		return nil, anthropicErrorFromBifrost(berr)
 	}
+	if err := emptyMessagesStream(ch); err != nil {
+		return nil, err
+	}
 
 	return &anthropicTranslatedStreamIterator{
-		ch:     ch,
-		bfCtx:  bfCtx,
-		framer: newAnthropicStreamFramer("", modelForClient(req, model)),
-		logger: r.logger,
+		ch:         ch,
+		bfCtx:      bfCtx,
+		framer:     newAnthropicStreamFramer("", modelForClient(req, model)),
+		logger:     r.logger,
+		gemini:     isGemini(cred, model),
+		wantsUsage: provider == bfschemas.Bedrock,
 	}, nil
 }
 

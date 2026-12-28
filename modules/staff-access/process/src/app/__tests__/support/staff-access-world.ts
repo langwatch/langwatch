@@ -87,6 +87,7 @@ import {
 } from "./staff-access-platform-peers.ts";
 import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
+import { storedErrorPeer, storedErrorPeerState } from "./staff-access-stored-error-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
@@ -211,6 +212,7 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    storedErrors: storedErrorPeerState(),
     topics: topicPeerState(),
     /** What models.shutdown_projects read, and which projects are quiet. */
     modelRuns: modelRunState(),
@@ -628,6 +630,7 @@ export function staffAccessWorld({
         ...platformPeers.evaluatorUsage(state.platform),
         ...platformPeers.typeRuns(state.platform),
         ...platformPeers.versionCoverage(state.platform),
+        ...storedErrorPeer({ state: state.storedErrors, kind: "evaluation" }),
       }),
       automations: createApiFixture<AutomationApi>(platformPeers.automations(state.platform)),
       digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
@@ -636,8 +639,15 @@ export function staffAccessWorld({
         ...privacyPeer({ state: state.privacy, audit: state.audit }),
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
-      scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
-      experiments: experimentPeer(state.experiments),
+      scenarios: activityPeers.scenarios({
+        asks: state.activityAsks,
+        ranIn: [ACME.id],
+        storedErrors: storedErrorPeer({ state: state.storedErrors, kind: "scenario" }),
+      }),
+      experiments: experimentPeer(
+        state.experiments,
+        storedErrorPeer({ state: state.storedErrors, kind: "experiment" }),
+      ),
       topics: topicPeer(state.topics),
       billing: billingPeer,
       evaluators: copy.evaluators,

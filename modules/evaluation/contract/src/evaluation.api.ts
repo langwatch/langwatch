@@ -97,6 +97,10 @@ import type {
   OnlineEvaluationBackfillStateInput,
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "./stored-error-leftovers.ts";
 
 /** Who reads an online evaluation: a signed-in member, or the credential of a REST request. */
 export type OnlineEvaluationReader =
@@ -243,6 +247,8 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
+  /** Projects whose stored error texts still hold a key, with counts and why each row is kept. */
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
   /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
   countUsage(input: {
     projectIds: readonly string[];

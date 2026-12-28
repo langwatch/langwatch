@@ -13,6 +13,7 @@ import {
   decisionFailureOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  operatorKeyRefusalLogOf,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
   INSTANT_EVAL_OPENAI_EU_ORIGIN,
@@ -403,10 +404,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       isOperatorGatewayKey: isGateway,
     });
     if (isGateway && isKeyRefusal(status)) {
-      this.logger.error(
-        { wire, status },
-        "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
-      );
+      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
     }
     const refusal = this.skip({ wire, reason, status });
     if (kind !== "retry") return refusal;

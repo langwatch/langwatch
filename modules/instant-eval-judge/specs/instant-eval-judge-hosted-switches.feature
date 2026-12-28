@@ -51,7 +51,7 @@ Feature: An organization can be kept on one hosted model, or off all of them
       And a run, judged query or judge call that sends a route and a cost ceiling
       When it classifies a text
       Then the classifier's worst case is held on the ceiling before the send, and settled at its cost
-      And an answer that reports no usage keeps the whole hold
+      And an answer whose body or usage was lost keeps the whole hold, skipped or thrown
       And a send the ceiling has no room for is skipped as query_cost_ceiling and never sent
 
     @unit
@@ -118,6 +118,7 @@ Feature: An organization can be kept on one hosted model, or off all of them
       When a judge call, a completion, a scenario judgement or a classify arrives
       Then it is refused as instant_eval_hosted_unreadable, to be retried
       And nothing is sent and nothing is charged
+      And an unmetered classify answers a skip marked as unsent, so a run's page can ask again
 
     @unit
     Scenario: A scenario run on LangWatch Judge is told to retry while a switch cannot be read
