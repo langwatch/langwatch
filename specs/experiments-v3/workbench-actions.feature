@@ -96,6 +96,12 @@ Feature: Workbench actions
     When I ask to add an evaluator under a type no evaluator has
     Then the change is refused and says how to list the types the workbench accepts
 
+  @unit
+  Scenario: A retired evaluator type is not added to the workbench
+    When I ask to add an evaluator under a retired type
+    Then the change is refused with the words the evaluator create route uses
+    And an evaluator saved under that type before can still be added
+
   @integration
   Scenario: A stored comparison config on a plain evaluator is repaired
     Given a saved evaluation whose plain evaluator carries a comparison config

@@ -909,6 +909,7 @@ Declared at `src/eventing/evaluator-workflow-archive-cascade.pipeline.ts:35`.
 
 | Kind   | Leaf            | Environment variable | Declared at                             |
 | ------ | --------------- | -------------------- | --------------------------------------- |
+| secret | `openAi`        | `OPENAI_API_KEY`     | `src/app/evaluator.app.ts:202`          |
 | config | `publicBaseUrl` | `BASE_HOST`          | `../contract/src/evaluator.config.ts:7` |
 | config | `isSaas`        | `IS_SAAS`            | `../contract/src/evaluator.config.ts:7` |
 

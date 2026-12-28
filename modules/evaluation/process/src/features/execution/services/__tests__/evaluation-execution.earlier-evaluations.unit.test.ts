@@ -89,7 +89,9 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    privacy: createApiFixture<DataPrivacyApi>(),
+    privacy: createApiFixture<DataPrivacyApi>({
+      evaluatePiiOnModel: async () => ({ kind: "answered", findings: [], anonymized: undefined }),
+    }),
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
 }
@@ -97,7 +99,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
 const params = {
   projectId: "proj-1",
   traceId: "trace-1",
-  evaluatorType: "openai/moderation",
+  evaluatorType: "presidio/pii_detection",
   settings: null,
 };
 

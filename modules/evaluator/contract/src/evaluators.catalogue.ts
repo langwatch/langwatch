@@ -218,39 +218,6 @@ const evaluatorsSchemaDefinition = z.object({
         .default(0.5),
     }),
   }),
-  "azure/content_safety": z.object({
-    settings: z.object({
-      severity_threshold: z
-        .union([
-          z.literal(1),
-          z.literal(2),
-          z.literal(3),
-          z.literal(4),
-          z.literal(5),
-          z.literal(6),
-          z.literal(7),
-        ])
-        .describe("The minimum severity level to consider content as unsafe, from 1 to 7.")
-        .default(1),
-      categories: z
-        .object({
-          Hate: z.boolean().default(true),
-          SelfHarm: z.boolean().default(true),
-          Sexual: z.boolean().default(true),
-          Violence: z.boolean().default(true),
-        })
-        .describe("The categories of moderation to check for.")
-        .default({ Hate: true, SelfHarm: true, Sexual: true, Violence: true }),
-      output_type: z
-        .union([z.literal("FourSeverityLevels"), z.literal("EightSeverityLevels")])
-        .describe(
-          "The type of severity levels to return on the full 0-7 severity scale, it can be either the trimmed version with four values (0, 2, 4, 6 scores) or the whole range.",
-        )
-        .default("FourSeverityLevels"),
-    }),
-  }),
-  "azure/jailbreak": z.object({ settings: z.record(z.string(), z.never()) }),
-  "azure/prompt_injection": z.object({ settings: z.record(z.string(), z.never()) }),
   "langevals/basic": z.object({
     settings: z.object({
       rules: z
@@ -278,38 +245,6 @@ const evaluatorsSchemaDefinition = z.object({
         .default(["OpenAI", "Google", "Microsoft"]),
     }),
   }),
-  "langevals/competitor_llm": z.object({
-    settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
-      max_tokens: z
-        .number()
-        .optional()
-        .describe("Max tokens allowed for evaluation; unset reads as 128000"),
-      name: z.string().describe("The name of your company").default("LangWatch"),
-      description: z
-        .string()
-        .describe("Description of what your company is specializing at")
-        .default("We are providing an LLM observability and evaluation platform"),
-    }),
-  }),
-  "langevals/competitor_llm_function_call": z.object({
-    settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
-      max_tokens: z
-        .number()
-        .optional()
-        .describe("Max tokens allowed for evaluation; unset reads as 128000"),
-      name: z.string().describe("The name of your company").default("LangWatch"),
-      description: z
-        .string()
-        .describe("Description of what your company is specializing at")
-        .default("We are providing an LLM observability and evaluation platform"),
-      competitors: z
-        .array(z.string())
-        .describe("The competitors that must not be mentioned.")
-        .default(["OpenAI", "Google", "Microsoft"]),
-    }),
-  }),
   "langevals/exact_match": z.object({
     settings: z.object({
       case_sensitive: z
@@ -324,21 +259,6 @@ const evaluatorsSchemaDefinition = z.object({
         .boolean()
         .describe("True if the comparison should remove punctuation, False otherwise")
         .default(true),
-    }),
-  }),
-  "langevals/llm_answer_match": z.object({
-    settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
-      max_tokens: z
-        .number()
-        .optional()
-        .describe("Max tokens allowed for evaluation; unset reads as 128000"),
-      prompt: z
-        .string()
-        .describe("Prompt for the comparison")
-        .default(
-          "Verify that the predicted answer matches the gold answer for the question. Style does not matter, for example the gold answer may be more direct while the predicted answer more verbose and still be correct.",
-        ),
     }),
   }),
   "langevals/llm_boolean": z.object({
@@ -398,24 +318,6 @@ const evaluatorsSchemaDefinition = z.object({
         .describe("The highest score the prompt asks for; unset reads as 1"),
     }),
   }),
-  "langevals/off_topic": z.object({
-    settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
-      max_tokens: z
-        .number()
-        .optional()
-        .describe("Max tokens allowed for evaluation; unset reads as 128000"),
-      allowed_topics: z
-        .array(z.object({ topic: z.string(), description: z.string() }))
-        .describe(
-          "The list of topics and their short descriptions that the chatbot is allowed to talk about",
-        )
-        .default([
-          { topic: "simple_chat", description: "Smalltalk with the user" },
-          { topic: "company", description: "Questions about the company, what we do, etc" },
-        ]),
-    }),
-  }),
   "langevals/pairwise_compare": z.object({
     settings: z.object({
       model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
@@ -449,15 +351,6 @@ const evaluatorsSchemaDefinition = z.object({
         .array(z.union([z.literal("cost"), z.literal("duration")]))
         .describe("Per-candidate metrics to inject into the judge prompt")
         .default([]),
-    }),
-  }),
-  "langevals/query_resolution": z.object({
-    settings: z.object({
-      model: z.string().describe("The model to use for evaluation").default("openai/gpt-6-luna"),
-      max_tokens: z
-        .number()
-        .optional()
-        .describe("Max tokens allowed for evaluation; unset reads as 128000"),
     }),
   }),
   "langevals/select_best_compare": z.object({
@@ -505,39 +398,6 @@ const evaluatorsSchemaDefinition = z.object({
           "Check each row twice, the second time with the candidate order reversed, and record no result for that row when the two disagree \u2014 rather than a tie, which would claim the candidates are equally good. Doubles judge-call cost per row (literature: swapping candidate order alone flips 10-30% of verdicts on contested rows).",
         )
         .default(true),
-    }),
-  }),
-  "langevals/sentiment": z.object({
-    settings: z.object({
-      embeddings_model: z
-        .string()
-        .describe("The embeddings model to use for sentiment analysis")
-        .default("openai/text-embedding-3-small"),
-      positive_reference: z
-        .string()
-        .describe("Reference phrase representing the positive end of the sentiment scale")
-        .default("Comment of a very happy and satisfied user"),
-      negative_reference: z
-        .string()
-        .describe("Reference phrase representing the negative end of the sentiment scale")
-        .default("Comment of a user who is extremely dissatisfied"),
-      normalization_factor: z
-        .number()
-        .describe(
-          "Controls sentiment sensitivity. Decrease to make scores more extreme (fewer neutrals), increase to make scores more moderate (more neutrals)",
-        )
-        .default(0.1),
-    }),
-  }),
-  "langevals/similarity": z.object({
-    settings: z.object({
-      field: z.union([z.literal("input"), z.literal("output")]).default("output"),
-      rule: z
-        .union([z.literal("is_not_similar_to"), z.literal("is_similar_to")])
-        .default("is_not_similar_to"),
-      value: z.string().default("example"),
-      threshold: z.number().default(0.3),
-      embeddings_model: z.string().default("openai/text-embedding-3-small"),
     }),
   }),
   "langevals/valid_format": z.object({
@@ -716,44 +576,6 @@ const evaluatorsSchemaDefinition = z.object({
         .default(2048),
     }),
   }),
-  "openai/moderation": z.object({
-    settings: z.object({
-      model: z
-        .union([z.literal("text-moderation-stable"), z.literal("text-moderation-latest")])
-        .describe(
-          "The model version to use, `text-moderation-latest` will be automatically upgraded over time, while `text-moderation-stable` will only be updated with advanced notice by OpenAI.",
-        )
-        .default("text-moderation-stable"),
-      categories: z
-        .object({
-          harassment: z.boolean().default(true),
-          harassment_threatening: z.boolean().default(true),
-          hate: z.boolean().default(true),
-          hate_threatening: z.boolean().default(true),
-          self_harm: z.boolean().default(true),
-          self_harm_instructions: z.boolean().default(true),
-          self_harm_intent: z.boolean().default(true),
-          sexual: z.boolean().default(true),
-          sexual_minors: z.boolean().default(true),
-          violence: z.boolean().default(true),
-          violence_graphic: z.boolean().default(true),
-        })
-        .describe("The categories of content to check for moderation.")
-        .default({
-          harassment: true,
-          harassment_threatening: true,
-          hate: true,
-          hate_threatening: true,
-          self_harm: true,
-          self_harm_instructions: true,
-          self_harm_intent: true,
-          sexual: true,
-          sexual_minors: true,
-          violence: true,
-          violence_graphic: true,
-        }),
-    }),
-  }),
 });
 export interface EvaluatorsSchema extends Named<typeof evaluatorsSchemaDefinition> {}
 export const evaluatorsSchema: EvaluatorsSchema = evaluatorsSchemaDefinition;
@@ -899,85 +721,6 @@ social security numbers. It allows customization of the detection threshold and 
       },
     },
   },
-  "azure/content_safety": {
-    name: `Azure Content Safety`,
-    description: `
-This evaluator detects potentially unsafe content in text, including hate speech,
-self-harm, sexual content, and violence. It allows customization of the severity
-threshold and the specific categories to check.
-`,
-    category: "safety",
-    docsUrl: "https://learn.microsoft.com/en-us/azure/ai-services/content-safety/quickstart-text",
-    isGuardrail: true,
-    requiredFields: [],
-    optionalFields: ["input", "output"],
-    settings: {
-      severity_threshold: {
-        description: "The minimum severity level to consider content as unsafe, from 1 to 7.",
-        default: 1,
-      },
-      categories: {
-        description: "The categories of moderation to check for.",
-        default: {
-          Hate: true,
-          SelfHarm: true,
-          Sexual: true,
-          Violence: true,
-        },
-      },
-      output_type: {
-        description:
-          "The type of severity levels to return on the full 0-7 severity scale, it can be either the trimmed version with four values (0, 2, 4, 6 scores) or the whole range.",
-        default: "FourSeverityLevels",
-      },
-    },
-    envVars: ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_KEY"],
-    result: {
-      score: {
-        description:
-          "The severity level of the detected content from 0 to 7. A higher score indicates higher severity.",
-      },
-    },
-  },
-  "azure/jailbreak": {
-    name: `Azure Jailbreak Detection`,
-    description: `
-This evaluator checks for jailbreak-attempt in the input using Azure's Content Safety API.
-`,
-    category: "safety",
-    docsUrl: "",
-    isGuardrail: true,
-    requiredFields: ["input"],
-    optionalFields: [],
-    settings: {},
-    envVars: ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_KEY"],
-    result: {
-      passed: {
-        description:
-          "If true then no jailbreak was detected, if false then a jailbreak was detected",
-      },
-    },
-  },
-  "azure/prompt_injection": {
-    name: `Azure Prompt Shield`,
-    description: `
-This evaluator checks for prompt injection attempt in the input and the contexts using Azure's Content Safety API.
-`,
-    category: "safety",
-    docsUrl:
-      "https://learn.microsoft.com/en-us/azure/ai-services/content-safety/concepts/jailbreak-detection",
-    isGuardrail: true,
-    requiredFields: ["input"],
-    optionalFields: ["contexts"],
-    settings: {},
-    envVars: ["AZURE_CONTENT_SAFETY_ENDPOINT", "AZURE_CONTENT_SAFETY_KEY"],
-    result: {
-      passed: {
-        description:
-          "If true then no prompt injection was detected, if false then a prompt injection was detected",
-      },
-    },
-  },
   "langevals/basic": {
     name: `Custom Basic Evaluator`,
     description: `
@@ -1033,86 +776,6 @@ This evaluator checks if any of the specified competitors was mentioned
       },
     },
   },
-  "langevals/competitor_llm": {
-    name: `Competitor Allowlist Check`,
-    description: `
-This evaluator use an LLM-as-judge to check if the conversation is related to competitors, without having to name them explicitly
-`,
-    category: "policy",
-    docsUrl: "",
-    isGuardrail: true,
-    requiredFields: [],
-    optionalFields: ["output", "input"],
-    settings: {
-      model: {
-        description: "The model to use for evaluation",
-        default: "openai/gpt-6-luna",
-      },
-      max_tokens: {
-        description: "Max tokens allowed for evaluation; unset reads as 128000",
-        default: undefined,
-      },
-      name: {
-        description: "The name of your company",
-        default: "LangWatch",
-      },
-      description: {
-        description: "Description of what your company is specializing at",
-        default: "We are providing an LLM observability and evaluation platform",
-      },
-    },
-    envVars: [],
-    result: {
-      score: {
-        description: "Confidence that the message is competitor free",
-      },
-      passed: {
-        description: "Is the message related to the competitors",
-      },
-    },
-  },
-  "langevals/competitor_llm_function_call": {
-    name: `Competitor LLM Check`,
-    description: `
-This evaluator implements LLM-as-a-judge with a function call approach to check if the message contains a mention of a competitor.
-`,
-    category: "policy",
-    docsUrl: "",
-    isGuardrail: true,
-    requiredFields: [],
-    optionalFields: ["output", "input"],
-    settings: {
-      model: {
-        description: "The model to use for evaluation",
-        default: "openai/gpt-6-luna",
-      },
-      max_tokens: {
-        description: "Max tokens allowed for evaluation; unset reads as 128000",
-        default: undefined,
-      },
-      name: {
-        description: "The name of your company",
-        default: "LangWatch",
-      },
-      description: {
-        description: "Description of what your company is specializing at",
-        default: "We are providing an LLM observability and evaluation platform",
-      },
-      competitors: {
-        description: "The competitors that must not be mentioned.",
-        default: ["OpenAI", "Google", "Microsoft"],
-      },
-    },
-    envVars: [],
-    result: {
-      score: {
-        description: "Number of unique competitors mentioned",
-      },
-      passed: {
-        description: "Is the message related to the competitors",
-      },
-    },
-  },
   "langevals/exact_match": {
     name: `Exact Match Evaluator`,
     description: `
@@ -1141,38 +804,6 @@ A simple evaluator that checks if the output matches the expected_output exactly
     result: {
       passed: {
         description: "True if the output matched the expected_output exactly, False otherwise",
-      },
-    },
-  },
-  "langevals/llm_answer_match": {
-    name: `LLM Answer Match`,
-    description: `
-Uses an LLM to check if the generated output answers a question correctly the same way as the expected output, even if their style is different.
-`,
-    category: "quality",
-    docsUrl: "",
-    isGuardrail: false,
-    requiredFields: ["output", "expected_output"],
-    optionalFields: ["input"],
-    settings: {
-      model: {
-        description: "The model to use for evaluation",
-        default: "openai/gpt-6-luna",
-      },
-      max_tokens: {
-        description: "Max tokens allowed for evaluation; unset reads as 128000",
-        default: undefined,
-      },
-      prompt: {
-        description: "Prompt for the comparison",
-        default:
-          "Verify that the predicted answer matches the gold answer for the question. Style does not matter, for example the gold answer may be more direct while the predicted answer more verbose and still be correct.",
-      },
-    },
-    envVars: [],
-    result: {
-      passed: {
-        description: "Whether the predicted answer matches the gold answer",
       },
     },
   },
@@ -1293,53 +924,6 @@ Use an LLM as a judge with custom prompt to do a numeric score evaluation of the
       },
     },
   },
-  "langevals/off_topic": {
-    name: `Off Topic Evaluator`,
-    description: `
-This evaluator checks if the user message is concerning one of the allowed topics of the chatbot
-`,
-    category: "policy",
-    docsUrl: "",
-    isGuardrail: true,
-    requiredFields: ["input"],
-    optionalFields: [],
-    settings: {
-      model: {
-        description: "The model to use for evaluation",
-        default: "openai/gpt-6-luna",
-      },
-      max_tokens: {
-        description: "Max tokens allowed for evaluation; unset reads as 128000",
-        default: undefined,
-      },
-      allowed_topics: {
-        description:
-          "The list of topics and their short descriptions that the chatbot is allowed to talk about",
-        default: [
-          {
-            topic: "simple_chat",
-            description: "Smalltalk with the user",
-          },
-          {
-            topic: "company",
-            description: "Questions about the company, what we do, etc",
-          },
-        ],
-      },
-    },
-    envVars: [],
-    result: {
-      score: {
-        description: "Confidence level of the intent prediction",
-      },
-      passed: {
-        description: "Is the message concerning allowed topic",
-      },
-      label: {
-        description: "The detected intent or 'other' if the intent is not in the allowed topics",
-      },
-    },
-  },
   "langevals/pairwise_compare": {
     name: `Pairwise Compare (deprecated)`,
     description: `
@@ -1407,29 +991,6 @@ better one. Superseded by Comparison, which judges two or more candidates.
       },
     },
   },
-  "langevals/query_resolution": {
-    name: `Query Resolution`,
-    description: `
-This evaluator checks if all the user queries in the conversation were resolved. Useful to detect when the bot doesn't know how to answer or can't help the user.
-`,
-    category: "quality",
-    docsUrl: "",
-    isGuardrail: false,
-    requiredFields: ["conversation"],
-    optionalFields: [],
-    settings: {
-      model: {
-        description: "The model to use for evaluation",
-        default: "openai/gpt-6-luna",
-      },
-      max_tokens: {
-        description: "Max tokens allowed for evaluation; unset reads as 128000",
-        default: undefined,
-      },
-    },
-    envVars: [],
-    result: {},
-  },
   "langevals/select_best_compare": {
     name: `Comparison`,
     description: `
@@ -1496,92 +1057,6 @@ for that row when the two checks disagree, rather than guessing.
       label: {
         description:
           "The winning candidate id (matches the id supplied in entry.candidates), or 'tie'.",
-      },
-    },
-  },
-  "langevals/sentiment": {
-    name: `Sentiment Evaluator`,
-    description: `
-Analyzes the sentiment of the input text by comparing its embedding similarity
-to positive and negative reference phrases. Returns a score from -1.0 (very negative)
-to 1.0 (very positive) and a corresponding label.
-`,
-    category: "quality",
-    docsUrl: "",
-    isGuardrail: false,
-    requiredFields: ["input"],
-    optionalFields: [],
-    settings: {
-      embeddings_model: {
-        description: "The embeddings model to use for sentiment analysis",
-        default: "openai/text-embedding-3-small",
-      },
-      positive_reference: {
-        description: "Reference phrase representing the positive end of the sentiment scale",
-        default: "Comment of a very happy and satisfied user",
-      },
-      negative_reference: {
-        description: "Reference phrase representing the negative end of the sentiment scale",
-        default: "Comment of a user who is extremely dissatisfied",
-      },
-      normalization_factor: {
-        description:
-          "Controls sentiment sensitivity. Decrease to make scores more extreme (fewer neutrals), increase to make scores more moderate (more neutrals)",
-        default: 0.1,
-      },
-    },
-    envVars: [],
-    result: {
-      score: {
-        description: "Sentiment score from -1.0 (very negative) to 1.0 (very positive)",
-      },
-      label: {
-        description: "Sentiment label: 'positive' or 'negative'",
-      },
-    },
-  },
-  "langevals/similarity": {
-    name: `Semantic Similarity Evaluator`,
-    description: `
-Allows you to check for semantic similarity or dissimilarity between input and output and a
-target value, so you can avoid sentences that you don't want to be present without having to
-match on the exact text.
-`,
-    category: "custom",
-    docsUrl: "",
-    isGuardrail: true,
-    requiredFields: [],
-    optionalFields: ["input", "output"],
-    settings: {
-      field: {
-        description: undefined,
-        default: "output",
-      },
-      rule: {
-        description: undefined,
-        default: "is_not_similar_to",
-      },
-      value: {
-        description: undefined,
-        default: "example",
-      },
-      threshold: {
-        description: undefined,
-        default: 0.3,
-      },
-      embeddings_model: {
-        description: undefined,
-        default: "openai/text-embedding-3-small",
-      },
-    },
-    envVars: [],
-    result: {
-      score: {
-        description:
-          "How similar the input and output semantically, from 0.0 to 1.0, with 1.0 meaning the sentences are identical",
-      },
-      passed: {
-        description: "Passes if the cosine similarity crosses the threshold for the defined rule",
       },
     },
   },
@@ -1959,51 +1434,6 @@ Measures how well the summary captures important information from the retrieved 
     result: {
       score: {
         description: "A score between 0.0 and 1.0 indicating the summarization quality.",
-      },
-    },
-  },
-  "openai/moderation": {
-    name: `OpenAI Moderation`,
-    description: `
-This evaluator uses OpenAI's moderation API to detect potentially harmful content in text,
-including harassment, hate speech, self-harm, sexual content, and violence.
-`,
-    category: "safety",
-    docsUrl: "https://platform.openai.com/docs/guides/moderation/overview",
-    isGuardrail: true,
-    requiredFields: [],
-    optionalFields: ["input", "output"],
-    settings: {
-      model: {
-        description:
-          "The model version to use, `text-moderation-latest` will be automatically upgraded over time, while `text-moderation-stable` will only be updated with advanced notice by OpenAI.",
-        default: "text-moderation-stable",
-      },
-      categories: {
-        description: "The categories of content to check for moderation.",
-        default: {
-          harassment: true,
-          harassment_threatening: true,
-          hate: true,
-          hate_threatening: true,
-          self_harm: true,
-          self_harm_instructions: true,
-          self_harm_intent: true,
-          sexual: true,
-          sexual_minors: true,
-          violence: true,
-          violence_graphic: true,
-        },
-      },
-    },
-    envVars: ["OPENAI_API_KEY"],
-    result: {
-      score: {
-        description:
-          "The model's confidence on primary category where the input violates the OpenAI's policy. The value is between 0 and 1, where higher values denote higher confidence.",
-      },
-      passed: {
-        description: "Fails if any moderation category is flagged",
       },
     },
   },

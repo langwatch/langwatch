@@ -43,7 +43,7 @@ Feature: Setting up an online evaluation's query without the editor
 
   @unit
   Scenario: A built-in evaluator with only optional inputs reads any one of them
-    Given a built-in evaluator that requires no input, such as openai/moderation
+    Given a built-in evaluator that requires no input, such as langevals/competitor_blocklist
     When what it reads from the query is asked for
     Then it reads its optional inputs, one being enough
     And a query that selects none of them is said to miss them

@@ -16,35 +16,30 @@ import {
 import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
-import type { DataForEvaluation } from "./evaluation-execution.service.ts";
+import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+import {
+  type EvaluationRetiredSetupDeps,
+  EvaluationRetiredSetupService,
+} from "./evaluation-retired-setup.service.ts";
 
 /** The feature whose model is the project's normal evaluator model. */
 const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
-export type EvaluationRetiredEvaluatorDeps = Readonly<{
-  decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
-  /** The project's normal evaluator model, asked where no decision model can answer. */
-  projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
-  /**
-   * The hosted product, where LangWatch Instant answers when the project has no model of its own
-   * for Instant Evals.
-   */
-  isSaas: boolean;
-}>;
+export type EvaluationRetiredEvaluatorDeps = EvaluationRetiredSetupDeps &
+  Readonly<{
+    decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
+    /** The project's normal evaluator model, asked where no decision model can answer. */
+    projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
+    /**
+     * The hosted product, where LangWatch Instant answers when the project has no model of its own
+     * for Instant Evals, and where moderation never had a key.
+     */
+    isSaas: boolean;
+  }>;
 
 /** The judge of a run; without a model it names none, and its reading is the error saying so. */
 type RetiredRunJudge = RetiredEvaluatorJudge & Readonly<{ hasModel: boolean }>;
-
-/** What replaces a run's own evaluator, settings and data when its judge is asked. */
-export type RetiredEvaluatorAsk = Readonly<{
-  evaluatorType: string;
-  settings: Record<string, unknown>;
-  data: DataForEvaluation;
-  /** The question names all it reads, so the agent's own instructions are not sent beside it. */
-  systemInstructions: "";
-  variables: undefined;
-}>;
 
 const NO_EXPECTED_OUTPUT = "Skipped: there is no expected output to compare the output with.";
 const NO_LANGUAGE_TO_COMPARE_WITH =
@@ -66,7 +61,42 @@ export class EvaluationRetiredEvaluatorService {
     return new EvaluationRetiredEvaluatorService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationRetiredEvaluatorDeps) {}
+  private readonly setup: EvaluationRetiredSetupService;
+
+  private constructor(private readonly deps: EvaluationRetiredEvaluatorDeps) {
+    this.setup = EvaluationRetiredSetupService.create(deps);
+  }
+
+  /** The run's result: a retired id's from the judge it means, any other from its own evaluator. */
+  async answer({
+    run,
+    runEvaluator,
+  }: {
+    run: RunEvaluationParams;
+    runEvaluator: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
+  }): Promise<SingleEvaluationResult> {
+    const [skipped] = await this.findSkips(run);
+    if (skipped) return skipped;
+    const [judge] = await this.retiredJudgesOf(run);
+    if (!judge) return runEvaluator(run);
+    const { evaluatorType, settings, engine } = judge;
+    const reading = this.readingOf({ judge, data: run.data.data });
+    if (reading.kind === "unasked") return reading.result;
+    // Its question names all it reads, so the agent's own instructions are not sent beside it.
+    const context = { systemInstructions: "", variables: undefined };
+    const monitor = run.monitor && { ...run.monitor, engine };
+    const data = { ...run.data, data: reading.data };
+    const asked = { ...run, ...context, evaluatorType, settings, monitor, data };
+    return this.resultOf({ judge, result: await runEvaluator(asked) });
+  }
+
+  /**
+   * The skipped result of a check whose service was never set up: it judged nothing there, so its
+   * judge does not start to (ADR-288). None for any other run.
+   */
+  findSkips(run: { projectId: string; evaluatorType: string }): Promise<SingleEvaluationResult[]> {
+    return this.setup.findSkips(run);
+  }
 
   /** The judge a run is answered by; none for an evaluator that still answers itself. */
   async judgesOf(input: {
@@ -103,25 +133,6 @@ export class EvaluationRetiredEvaluatorService {
     });
     if (!model) return [{ ...read.judgeOn({ model: "", kind: "llm_judge" }), hasModel: false }];
     return [{ ...read.judgeOn({ model, kind: "llm_judge" }), hasModel: true }];
-  }
-
-  /** The run answered by its judge, or why nothing was asked. */
-  async answer({
-    judge,
-    data,
-    ask,
-  }: {
-    judge: RetiredRunJudge;
-    data: DataForEvaluation;
-    ask: (asked: RetiredEvaluatorAsk) => Promise<SingleEvaluationResult>;
-  }): Promise<SingleEvaluationResult> {
-    const reading = this.readingOf({ judge, data: data.data });
-    if (reading.kind === "unasked") return reading.result;
-    const { evaluatorType, settings } = judge;
-    const read = { ...data, data: reading.data };
-    const context = { systemInstructions: "", variables: undefined } as const;
-    const result = await ask({ evaluatorType, settings, data: read, ...context });
-    return this.resultOf({ judge, result });
   }
 
   /**

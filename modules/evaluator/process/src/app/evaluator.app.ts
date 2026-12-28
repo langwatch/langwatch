@@ -72,6 +72,7 @@ import { generate } from "@langwatch/ksuid";
 import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { FeatureSetup } from "@langwatch/process";
 import { ProjectApi } from "@langwatch/project-contract";
+import { openAiApiKey } from "@langwatch/secrets";
 import type { Trace } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
@@ -198,10 +199,13 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     privacy: DataPrivacyApi,
   };
 
-  static create(setup: EvaluatorSetup): EvaluatorModule {
-    const graph = EvaluatorLinkedRowsService.create({ workflows: setup.dependencies.workflows });
+  static readonly secrets = { openAi: openAiApiKey } as const;
 
-    return EvaluatorModule.createWithGraph(setup, graph);
+  static async create(setup: EvaluatorSetup): Promise<EvaluatorModule> {
+    const graph = EvaluatorLinkedRowsService.create({ workflows: setup.dependencies.workflows });
+    const isOpenAiKeySet = await setup.secrets.into(EvaluatorModule.secrets.openAi, Boolean);
+
+    return EvaluatorModule.createWithGraph(setup, graph, { isOpenAiKeySet });
   }
 
   /**
@@ -209,7 +213,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
    * the workflow graph without a real database — the graph interface
    * is this module's own seam, not a process member.
    */
-  static createWithGraph(setup: EvaluatorSetup, graph: EvaluatorGraph): EvaluatorModule {
+  static createWithGraph(
+    setup: EvaluatorSetup,
+    graph: EvaluatorGraph,
+    { isOpenAiKeySet }: Readonly<{ isOpenAiKeySet: boolean }> = { isOpenAiKeySet: false },
+  ): EvaluatorModule {
     const { dependencies, repositories, channels, config } = setup;
     const engines = EvaluatorEngineService.create({
       flags: dependencies.flags,
@@ -287,6 +295,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         privacy: dependencies.privacy,
         models: dependencies.modelProviders,
         isSaas: config.isSaas,
+        isOpenAiKeySet,
       }),
       examples: EvaluatorExampleService.create({ repository: repositories.evaluators, engines }),
       piiStart: EvaluatorPiiStartService.create({

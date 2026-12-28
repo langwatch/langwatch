@@ -61,4 +61,21 @@ export const monitorProcessModule: PublishedProcessModule<
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
     }),
+    // Its own id again, for an organization that finished the step above (ADR-288).
+    defineMigrationStep({
+      id: "monitor:move-dropped-evaluators",
+      kind: "tenant",
+      mode: "background",
+      tenants: "organization",
+      title: "Older built-in checks move to a judge you can edit",
+      description:
+        "Gives each saved evaluator of an id retired since, such as off topic, competitors, sentiment, similarity or Azure Content Safety, one new version that asks a decision model the same question. An online evaluation of an Azure or OpenAI moderation check that never had its keys, and so never judged anything, is switched off.",
+      // An older image can save the retired ids again after the pass.
+      needsOldWritersGone: true,
+      requiresOperatorConfirmation: false,
+      runsAutomaticallyOnSelfHosted: true,
+      enrolledAutomatically: false,
+      migratedIsSteady: true,
+      migrateTenant: (args) => app.moveTenantRetiredEvaluators(args),
+    }),
   ]);

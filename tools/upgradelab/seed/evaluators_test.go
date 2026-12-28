@@ -76,7 +76,7 @@ func productEvaluators(t *testing.T) map[string]*productEvaluator {
 		}
 		return match[1], true
 	})
-	if len(listed) < 30 {
+	if len(listed) < 20 {
 		t.Fatalf("read only %d evaluators from %s: its shape changed", len(listed), EvaluatorListFile)
 	}
 	return listed

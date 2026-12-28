@@ -14,8 +14,7 @@ import {
   type StoredResultsEngine,
 } from "@langwatch/evaluation-contract";
 import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorTypes,
+  findEvaluatorDefinitions,
   judgeTextOf,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
@@ -103,7 +102,7 @@ export function deriveStoredResultsEngine({
 
 /** Whether a built-in evaluator takes the conversation as a list of turns, not as text. */
 function takesTurns(checkType: string): boolean {
-  const definition = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [definition] = findEvaluatorDefinitions(checkType);
   const fields: readonly string[] = [
     ...(definition?.requiredFields ?? []),
     ...(definition?.optionalFields ?? []),
@@ -153,9 +152,32 @@ export function withStoredConversation({
 
 /** The fields of a built-in evaluator that needs one of them, whichever the call sends. */
 function anyOfFieldsOf(checkType: string): readonly string[] {
-  const definition = AVAILABLE_EVALUATORS[checkType as EvaluatorTypes];
+  const [definition] = findEvaluatorDefinitions(checkType);
 
   return definition?.requiredFields.length === 0 ? definition.optionalFields : [];
+}
+
+/** The field to send to an evaluator that needs any one of its fields; none when one was sent. */
+function findMissingAnyOfField({ checkType, sent }: { checkType: string; sent: Fields }): string[] {
+  const fields = anyOfFieldsOf(checkType);
+  if (fields.some((name) => !isBlank(sent[name]))) return [];
+
+  return fields.includes("input") ? ["input"] : fields.slice(0, 1);
+}
+
+/**
+ * Whether a judge has something to read: each name of its prompt may be missing alone, but not
+ * every one of them with no input or output beside.
+ */
+function hasTextToJudge({
+  settings,
+  sent,
+}: {
+  settings: Fields | undefined;
+  sent: Fields;
+}): boolean {
+  const named = promptVariablesOf(judgeTextOf(settings));
+  return named.length === 0 || [...named, "input", "output"].some((name) => !isBlank(sent[name]));
 }
 
 /**
@@ -191,13 +213,8 @@ export function findMissingGuardrailVariables({
   const named = isJudge ? promptVariablesOf(read) : [];
   const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
   if (missing.length > 0) return missing;
-  if (!isJudge) {
-    const fields = anyOfFieldsOf(checkType);
-    if (fields.some((name) => !isBlank(sent[name]))) return [];
-
-    return fields.includes("input") ? ["input"] : fields.slice(0, 1);
-  }
-  if (content.length > 0) return [];
+  if (!isJudge) return findMissingAnyOfField({ checkType, sent });
+  if (content.length > 0 && hasTextToJudge({ settings, sent })) return [];
 
   return [
     sent[GUARDRAIL_CONVERSATION_VARIABLE] == null ? "input" : GUARDRAIL_CONVERSATION_VARIABLE,

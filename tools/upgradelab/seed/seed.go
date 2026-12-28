@@ -73,6 +73,7 @@ const RetiredEvaluatorListFile = "modules/evaluator/contract/src/evaluators.ts"
 // RetiredRowsFiles hold the other retired types, one named row each and a table of types to rows at the end.
 var RetiredRowsFiles = []string{
 	"modules/evaluator/contract/src/retired-evaluators.ragas.ts",
+	"modules/evaluator/contract/src/retired-evaluators.langevals.ts",
 }
 
 // StepDeclarationGlobs are the repo paths that declare migration steps, the ones coverage.json

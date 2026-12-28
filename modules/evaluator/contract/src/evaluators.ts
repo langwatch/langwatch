@@ -5,7 +5,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
+import {
+  type EvaluatorJudgeEngine,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+} from "./evaluator-engine.ts";
 import type { EvaluatorCategory, EvaluatorDefinition } from "./evaluator.ts";
 import {
   AVAILABLE_EVALUATORS as CATALOGUE_EVALUATORS,
@@ -16,6 +20,7 @@ import {
   NATIVE_EVALUATOR_DEFINITIONS,
   nativeEvaluatorsSchemaShape,
 } from "./evaluators.native.ts";
+import { LANGEVALS_RETIRED_EVALUATORS } from "./retired-evaluators.langevals.ts";
 import { RETIRED_RAGAS_EVALUATORS } from "./retired-evaluators.ragas.ts";
 import type {
   RetiredEvaluator,
@@ -31,7 +36,7 @@ export interface EvaluatorsSchema extends Named<typeof evaluatorsSchemaDefinitio
 export const evaluatorsSchema: EvaluatorsSchema = evaluatorsSchemaDefinition;
 export type Evaluators = z.infer<typeof evaluatorsSchema>;
 export type EvaluatorTypes = keyof Evaluators;
-export type { EvaluatorDefinition, EvaluatorCategory };
+export type { EvaluatorDefinition, EvaluatorCategory, RetiredEvaluatorService };
 
 const nativeEvaluatorDefinitions = {
   [API_KEYS_AND_SECRETS_DETECTION]: {
@@ -127,13 +132,20 @@ export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "langevals/basic",
 ]);
 
-/** Whether a saved evaluator is edited on its own page, and not in the drawer. */
+/** The evaluators besides LLM judges, code and plain checks that are edited on their own page. */
+const PAGE_EVALUATOR_TYPES: readonly string[] = [
+  PII_DETECTION_EVALUATOR,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+];
+
+/** Whether a saved evaluator is edited on its own page, as the page can write what it runs. */
 export function hasEvaluatorPage({ type, config }: { type?: string; config: unknown }): boolean {
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  if (isLlmJudgeEvaluator(evaluatorType)) return true;
-  return evaluatorType === PII_DETECTION_EVALUATOR || PLAIN_CHECK_TYPES.has(evaluatorType);
+  if (isLlmJudgeEvaluator(evaluatorType) || PLAIN_CHECK_TYPES.has(evaluatorType)) return true;
+  return PAGE_EVALUATOR_TYPES.includes(evaluatorType);
 }
 
 /*
@@ -246,6 +258,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     templateName: "Replies in the right language",
   },
   ...RETIRED_RAGAS_EVALUATORS,
+  ...LANGEVALS_RETIRED_EVALUATORS,
 };
 
 /** A judge as an evaluator stores it: its type, its settings and its engine. */

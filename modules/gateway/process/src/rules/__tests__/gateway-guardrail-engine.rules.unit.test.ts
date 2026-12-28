@@ -1,4 +1,5 @@
 /** @see modules/evaluation/specs/judge-prompt-conditions.feature */
+import { readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import { guardrailFieldsOf, monitorGuardrailRuns } from "../gateway-guardrail-engine.rules.ts";
@@ -27,6 +28,27 @@ describe("guardrailFieldsOf", () => {
       { name: "subject", isOptional: false },
       { name: "summary", isOptional: false },
     ]);
+  });
+});
+
+describe("guardrailFieldsOf a check the upgrade moved to a judge", () => {
+  const movedOf = (evaluatorType: string) => {
+    const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+    if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+    return read.judgeOn({ model: "acme/decisions", kind: "decision" }).settings.prompt;
+  };
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["langevals/competitor_llm", { input: true, output: true }],
+    ["azure/content_safety", { input: true, output: true }],
+    ["azure/prompt_injection", { input: false, contexts: true }],
+  ])("leaves out what %s did without", (evaluatorType, optional) => {
+    const fields = fieldsOf(movedOf(evaluatorType));
+
+    expect(Object.fromEntries(fields.map(({ name, isOptional }) => [name, isOptional]))).toEqual(
+      optional,
+    );
   });
 });
 

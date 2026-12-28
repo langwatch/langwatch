@@ -5,6 +5,7 @@
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
 import {
+  AZURE_SAFETY_NOT_CONFIGURED_MESSAGE,
   deriveEvaluatorResultCause,
   type EvaluatorFailureCause,
 } from "@langwatch/evaluation-contract";
@@ -40,9 +41,33 @@ export function guardrailPassesWhenUnrun({
   return evaluatorType !== PII_DETECTION_EVALUATOR && !isRetiredEvaluatorType(evaluatorType);
 }
 
-/** Whether a guardrail whose evaluator skipped passes: a retired id's was not judged (ADR-286). */
-export function guardrailPassesWhenSkipped({ evaluatorType }: { evaluatorType: string }): boolean {
-  return !isRetiredEvaluatorType(evaluatorType);
+/** Why an OpenAI moderation check judges nothing where it had no key to run on (ADR-288). */
+export const OPENAI_MODERATION_NOT_SET_UP =
+  'Skipped: OpenAI Moderation was never set up here. Create an evaluator from the "Harmful content" template instead.';
+const NEVER_SET_UP: ReadonlySet<string> = new Set([
+  AZURE_SAFETY_NOT_CONFIGURED_MESSAGE,
+  OPENAI_MODERATION_NOT_SET_UP,
+]);
+
+/**
+ * Whether a guardrail whose evaluator skipped passes. PII detection skips only when it is not paid
+ * for, and a retired id whose service was never set up never blocked anything (ADR-288): both let
+ * the text through. Any other skip of a retired id, or of a call that fails closed, does not.
+ */
+export function guardrailPassesWhenSkipped({
+  evaluatorType,
+  details,
+  failsClosed,
+}: {
+  evaluatorType: string;
+  /** Why it skipped. */
+  details: string | null | undefined;
+  /** Whether the call passes only content its evaluator judged (ADR-282). */
+  failsClosed: boolean;
+}): boolean {
+  if (evaluatorType === PII_DETECTION_EVALUATOR) return true;
+  if (isRetiredEvaluatorType(evaluatorType)) return NEVER_SET_UP.has(details ?? "");
+  return !failsClosed;
 }
 
 /** Whether an exact check was stopped at its time limit: the same texts take as long again. */

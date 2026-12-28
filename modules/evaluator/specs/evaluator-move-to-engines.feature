@@ -5,7 +5,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
 
   The tenant step `evaluator:move-to-engines` walks one organization at a time. For each moved
   evaluator it appends one version authored by the system, with a history line, and records the
-  engine on the row and the version whatever the editor flag says (ADR-234 rule 7 exception).
+  engine on the row and the version.
   The previous release keeps running every moved row: the legacy fields still name the type.
 
   # --- What moves ---
@@ -75,8 +75,33 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the step `monitor:move-retired-evaluators` runs
     Then each language detection evaluator is moved, and its online evaluations name the judge
     And no other evaluator and no query is written
-    And on Cloud a project whose editor flag is off is held
+    And an online evaluation that was off stays off, its evaluator moved too
     And a second pass writes nothing
+
+  @unit
+  Scenario: The checks of a retired service become a question on a decision model
+    Given evaluators of the ids ADR-288 retires
+    When the move runs
+    Then each gets one new version that asks what its settings said, on the engine its answers need
+    And an off topic check becomes a category question with its topics and "other"
+    And two online evaluations that set different topics on one evaluator leave it with reason "monitor_settings_differ"
+
+  @unit
+  Scenario: A check that never judged is not switched on by the move
+    Given an "azure/" evaluator in a project with no Azure Safety keys
+    And an "openai/moderation" evaluator on the hosted product, or on an install with no OpenAI key
+    When the move runs
+    Then the evaluator is left with reason "never_judged" and nothing is written
+    And its online evaluations are switched off
+    And one pinned to an older version that judges stays on
+    And with the keys there it moves like the others, and its online evaluations stay as they were
+    And the organization is finalized
+
+  @unit
+  Scenario: The later retired checks move in an organization that finished the earlier step
+    Given an organization that finished "monitor:move-retired-evaluators" on an earlier release
+    When the step "monitor:move-dropped-evaluators" runs
+    Then its evaluators of the ids retired since are moved, and their online evaluations name the judge
 
   # --- What stays ---
 
@@ -93,8 +118,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   Scenario: Evaluators without an exact LangWatch engine are left with a reason
     Given evaluators of other langevals types
     When the move runs
-    Then "azure/*" checks and "openai/moderation" are left with "billing_would_change"
-    And "langevals/exact_match", "langevals/basic" and "langevals/valid_format" are left with "no_exact_engine"
+    Then "langevals/exact_match", "langevals/basic" and "langevals/valid_format" are left with "no_exact_engine"
     And any other langevals type is left with "no_move_defined"
     And RAGAS checks, which run on LangWatch under their own ids, are not reported
     And code, workflow, native and query evaluators are not reported
@@ -133,24 +157,19 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   # --- The tenant step ---
 
   @unit
-  Scenario: Cloud holds a project until its editor flag is on
-    Given the hosted product
-    And a project whose release_online_evaluations_editor is off or cannot be read
-    When the step runs for its organization
-    Then nothing is written in that project
-    And with the flag off the organization is held waiting on a person, the report naming the project as "editor_flag_off"
-    And with the flag unreadable it is held as pending, retried on its own, the report naming it "editor_flag_unreadable"
+  Scenario: The evaluator module declares the move as an organization tenant step
+    When the worker collects the installed migration steps
+    Then evaluator:move-to-engines is a background tenant step on the organization axis
+    And it runs automatically for every organization, on self-hosted and on Cloud
 
   @unit
-  Scenario: Self-hosted moves every project whatever the flag says
-    Given a self-hosted install with release_online_evaluations_editor off
+  Scenario: Self-hosted moves every project
+    Given a self-hosted install
     When the step runs for an organization
     Then every project's evaluators are moved and the organization is finalized
 
-  # Automatic waits settle the organization; only a Cloud flag left off waits on a person (ADR-274).
   @unit
   Scenario: An evaluator waiting on the install never holds the organization for a person
     Given an organization whose only evaluators left wait on a licence or a model
     When the step runs for it
     Then the organization ends migrated with no hold, each evaluator's reason in its report
-    And on Cloud, a project whose editor flag is off still holds it for a person

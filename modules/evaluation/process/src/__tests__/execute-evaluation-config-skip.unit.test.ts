@@ -60,7 +60,7 @@ function buildCommandWithMocks({ thrown }: { thrown: Error }) {
     monitor: buildMonitor({
       id: "mon_cfg",
       projectId: "proj-cfg-1",
-      checkType: "openai/moderation",
+      checkType: "presidio/pii_detection",
       name: "Test Monitor",
       slug: "test-monitor",
     }),
@@ -89,7 +89,7 @@ function buildCommand() {
     tenantId: "proj-cfg-1",
     evaluationId: "eval_cfg",
     evaluatorId: "mon_cfg",
-    evaluatorType: "openai/moderation",
+    evaluatorType: "presidio/pii_detection",
     evaluatorName: "Test Monitor",
     traceId: "trace_cfg",
     isGuardrail: false,
