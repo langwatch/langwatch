@@ -520,10 +520,9 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(body).toMatchObject({
         status: "error",
         kind: "evaluator_error",
-        hint: evaluatorFailureHintOf("evaluator_cannot_run"),
+        hint: expect.stringMatching(/^The NLP service is needed for LLM judges, /),
         passed: false,
       });
-      expect(body.hint).toContain("NLP service");
       expect(evaluate).not.toHaveBeenCalled();
     });
 
