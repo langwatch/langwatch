@@ -1521,7 +1521,7 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 
 // statedWebSearches is the search count a provider body states itself:
 // Anthropic's usage.server_tool_use.web_search_requests, or the queries Gemini
-// lists in each candidate's groundingMetadata. ok is false when it states none.
+// lists in its candidates' groundingMetadata. ok is false when it states none.
 func statedWebSearches(body []byte) (int, bool) {
 	return statedWebSearchesIn(func(path string) gjson.Result { return gjson.GetBytes(body, path) })
 }
@@ -1530,10 +1530,11 @@ func statedWebSearchesIn(get func(path string) gjson.Result) (int, bool) {
 	if n := get("usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
 		return max(int(n.Int()), 0), true
 	}
-	if candidates := get("candidates"); candidates.IsArray() {
+	// Gemini states a count only where a candidate lists the queries it ran.
+	if listed := get("candidates.#.groundingMetadata.webSearchQueries"); len(listed.Array()) > 0 {
 		queries := 0
-		for _, candidate := range candidates.Array() {
-			queries += len(candidate.Get("groundingMetadata.webSearchQueries").Array())
+		for _, candidate := range listed.Array() {
+			queries += len(candidate.Array())
 		}
 		return queries, true
 	}
@@ -2847,7 +2848,8 @@ func mergeStreamedUsage(total *domain.Usage, u domain.Usage) {
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
 		total.TotalTokens = u.TotalTokens
-	} else if total.PromptTokens > 0 || total.CompletionTokens > 0 {
+	} else if u.PromptTokens > 0 || u.CompletionTokens > 0 {
+		// A chunk with no token counts (a search-only frame) leaves the total.
 		total.TotalTokens = total.PromptTokens + total.CompletionTokens
 	}
 	// The two cache-write counters merge independently across

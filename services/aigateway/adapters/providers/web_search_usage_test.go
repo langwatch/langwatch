@@ -223,7 +223,9 @@ const geminiGroundedNoQuery = `{"candidates":[{"content":{"parts":[{"text":"ok"}
 // @scenario "A Gemini answer counts the search queries it lists"
 func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
 	assert.Equal(t, 3, webSearchRequestsFromRawJSON([]byte(geminiGrounded)))
-	assert.Equal(t, 0, webSearchRequestsFromRawJSON([]byte(geminiGroundedNoQuery)))
+	n, stated := statedWebSearches([]byte(geminiGroundedNoQuery))
+	assert.False(t, stated, "grounding without queries states no count")
+	assert.Zero(t, n)
 
 	u, ok := parseGeminiPassthroughUsage([]byte("data: " + geminiGrounded + "\n\n"))
 	require.True(t, ok)
@@ -241,7 +243,7 @@ func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
 	responses.ExtraFields.RawResponse = geminiGrounded
 	assert.Equal(t, 3, extractResponsesUsage(responses).WebSearchRequests, "Responses lane, not streamed")
 	responses.ExtraFields.RawResponse = geminiGroundedNoQuery
-	assert.Equal(t, 0, extractResponsesUsage(responses).WebSearchRequests, "grounded with no query")
+	assert.Equal(t, 1, extractResponsesUsage(responses).WebSearchRequests, "grounded with no query keeps the engine's count")
 
 	twoCandidates := `{"candidates":[{"groundingMetadata":{"webSearchQueries":["a","b"]}},` +
 		`{"groundingMetadata":{"webSearchQueries":["c"]}}]}`
@@ -285,6 +287,12 @@ func TestGemini_GroundedFrameWithoutUsageStillCounts(t *testing.T) {
 	reversed.takePassthrough([]byte("data: " + usageOnly + "\n\ndata: " + grounded + "\n\n"))
 	assert.Equal(t, 3, reversed.Usage().WebSearchRequests, "usage before grounding")
 	assert.Equal(t, 12, reversed.Usage().CompletionTokens, "a search-only frame keeps the tokens")
+
+	later := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	later.takePassthrough([]byte("data: " + `{"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":12,"totalTokenCount":50}}` + "\n\n"))
+	later.takePassthrough([]byte("data: " + grounded + "\n\n"))
+	assert.Equal(t, 3, later.Usage().WebSearchRequests, "search-only frame in a later read")
+	assert.Equal(t, 50, later.Usage().TotalTokens, "Gemini's own total stands")
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"

@@ -74,7 +74,7 @@ Feature: The spend wire rates every billed quantity and marks what it cannot pri
       When it is read on the chat, Responses and native lanes, streamed or not
       Then the usage records three web searches
       And each candidate's queries count, since each candidate ran its own
-      And a grounded answer that lists no query records zero
+      And a grounded answer that lists no query keeps the engine's count
       And a stream whose frames arrive in one read keeps the count
 
     @unit
