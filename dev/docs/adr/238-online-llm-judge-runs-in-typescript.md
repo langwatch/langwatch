@@ -38,11 +38,6 @@
    named uses the evaluator catalogue's default model, as langevals does. A run with no monitor is
    refused when the project did not enable its model, and skipped when input, output and contexts
    are all empty, both as langevals does.
-   Every judge langevals can run stays there on an install with no NLP service configured
-   (`LANGWATCH_NLP_SERVICE` unset), since judge calls go through that service and an upgrade must
-   not break a working judge. A judge that reads a variable of its own, in its prompt or as a
-   selected stable variable, has no langevals equivalent: there it fails with
-   `evaluator_config_error`, naming `langwatch_nlp`.
 2. **The judge.** Settings are read as today (`prompt`, `model`, `categories`, `min`, `max`), each
    unset one at its catalogue default; a saved empty category list stays empty and skips the
    run. The budget is langevals' `judge_token_budget`: `max_tokens` (the default when unset or 0),
@@ -134,8 +129,7 @@ model, so no new row appears in the Default models settings.
 
 ## Consequences
 
-- langevals is not called for these runs; its LLM judges stay for flag-off projects and for
-  installs with no NLP service. Those installs need an answer before langevals is removed.
+- langevals is not called for these runs; its LLM judges stay for flag-off projects.
 - A draft test at trace level reads each trace again for its files, as an online run does; a preview
   does not.
 

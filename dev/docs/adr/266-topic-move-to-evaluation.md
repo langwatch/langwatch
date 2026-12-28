@@ -142,8 +142,10 @@ daily clustering and langevals can be removed later (row 9.3).
    jobs a second and 6,000 rows a minute. A pass sends for 5 minutes
    (`TOPIC_MOVE_HISTORY_MS_PER_PASS`), all projects together, then each project keeps its position
    and waits (`pending`), because one pass walks the projects before the steps of every user and a
-   long history would hold those for hours. With one pass an hour that is about 7,500 results an hour, so a million labelled traces
-   take 5 to 6 days.
+   long history would hold those for hours. A project left waiting starts the next pass about a
+   minute later, so the pass that sends also claims a second Redis key for an hour
+   (`TOPIC_MOVE_HISTORY_ROUND_SECONDS`): the passes in between, on any worker, send no history.
+   That is about 7,500 results an hour, so a million labelled traces take 5 to 6 days.
    The history is best effort over the assignments that exist when a page is read: the daily
    clustering keeps writing until the release that removes it, and a trace labelled after the
    scan gets its result from the evaluation's own daily run instead.

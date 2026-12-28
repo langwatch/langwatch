@@ -44,7 +44,9 @@ The old editor is gone, and so is the flag that chose between the two. If you se
 
 #### If you run without the NLP service
 
-Your LLM judges and topic clustering stay on LangEvals and keep working. Two things need the NLP service: moving topics to an online evaluation, and LLM judges that read a variable other than the input, output and contexts. Without it, those judges fail with an error that names `langwatch_nlp`.
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
 
 LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
 
@@ -420,7 +422,15 @@ Open the online evaluation, map each input under **Variables**, and save. New tr
 
 Earlier versions counted a feedback event, such as a thumbs up, as a trace of its own in charts. New traces are counted correctly after the upgrade. Counts stored before stay as they are.
 
-To correct them, empty the ClickHouse table `trace_analytics_rollup` and replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**. The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
+To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
+
+1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
+2. Wait until the queues in Ops are empty.
+3. Empty the ClickHouse table `trace_analytics_rollup`.
+4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+5. When the replay has completed, let traces in again.
+
+The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
 
 ## Rollback
 

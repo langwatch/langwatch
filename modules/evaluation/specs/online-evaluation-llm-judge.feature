@@ -26,20 +26,6 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then each runs on the path it ran on before
 
   @unit
-  Scenario: Without the NLP service an LLM judge stays on langevals
-    Given an install with no NLP service configured
-    And a project
-    When an LLM judge of the input, output and contexts runs
-    Then langevals answers it and judgeStructured is never called
-
-  @unit
-  Scenario: Without the NLP service a judge langevals cannot run fails naming the service
-    Given an install with no NLP service configured
-    When a judge whose prompt or query reads a variable of its own runs
-    Then the run fails with an error that names langwatch_nlp and the variable
-    And neither langevals nor judgeStructured is called
-
-  @unit
   Scenario: The online run hands the execution the engine of the version it resolved
     Given a monitor whose label points at an LLM judge version
     When an evaluation runs for a trace

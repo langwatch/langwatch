@@ -13025,7 +13025,7 @@ A code evaluator or a workflow has the variables it declares. A decision model h
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
-PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when no admin has accepted its price in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
+PII Detection that is not paid for or has no model is the exception. When your plan does not include it, when LangWatch asks your organization to accept its price and no admin has done so in Data privacy yet, or when a self-hosted server has no PII model, the check is skipped and the call goes through unchecked, also on a guardrail that fails closed. The span of the call has `langwatch.guardrail.fail_open` and the reason.
 
 Without the paid plan or the Enterprise license, a guardrail cannot be created on PII Detection or moved to it. One that ran PII Detection before stays as it is.
 
@@ -47933,7 +47933,7 @@ When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for about 5 minutes an hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written in the background after it is created. An installation writes about 1,500 of them a minute, for 5 minutes and then not again for the rest of the hour, so a long history takes days. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.
@@ -63209,7 +63209,7 @@ if pii_check_result.passed is False:
 
 When the request itself fails, for example on a network error, most evaluators return `passed=True`, and a timeout returns `passed=False`. `presidio/pii_detection` returns `passed=False` on every failed request, so this example returns the redacted message. If you pass the slug of a saved PII evaluator or monitor instead, the SDK cannot tell that it is a PII check, and a failed request returns `passed=True`: check `status` there.
 
-On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
+On LangWatch Cloud, a PII check used as a guardrail is skipped when it is not paid for: there is no paid plan, or its price was not accepted or cannot be charged. A self-hosted server skips it when it has no Enterprise license or no PII model. It then returns `status="skipped"` with `passed=True`, so the text goes through unchecked. To block that text too, treat `status == "skipped"` as a failed check.
 
 For safety-focused real-time evaluations such as PII detection or prompt injection monitors, see [Setting up Real-Time Evaluations](/evaluations/online-evaluation/setup-monitors).
 
@@ -85102,7 +85102,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. With `LANGWATCH_NLP_SERVICE` left in place, LLM judges call a service that is not there and fail.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 
@@ -89523,7 +89523,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Without NLP, LLM judges and topic clustering run on LangEvals, and a judge that reads a variable other than the input, output and contexts fails. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -90219,7 +90219,9 @@ The old editor is gone, and so is the flag that chose between the two. If you se
 
 #### If you run without the NLP service
 
-Your LLM judges and topic clustering stay on LangEvals and keep working. Two things need the NLP service: moving topics to an online evaluation, and LLM judges that read a variable other than the input, output and contexts. Without it, those judges fail with an error that names `langwatch_nlp`.
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+Moving topics to an online evaluation needs the NLP service too. Without it, the daily topic clustering stays on LangEvals and keeps working.
 
 LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
 
@@ -90595,7 +90597,15 @@ Open the online evaluation, map each input under **Variables**, and save. New tr
 
 Earlier versions counted a feedback event, such as a thumbs up, as a trace of its own in charts. New traces are counted correctly after the upgrade. Counts stored before stay as they are.
 
-To correct them, empty the ClickHouse table `trace_analytics_rollup` and replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**. The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
+To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
+
+1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
+2. Wait until the queues in Ops are empty.
+3. Empty the ClickHouse table `trace_analytics_rollup`.
+4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+5. When the replay has completed, let traces in again.
+
+The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
 
 ## Rollback
 

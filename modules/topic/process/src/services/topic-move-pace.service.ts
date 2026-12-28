@@ -1,11 +1,14 @@
 import type { TopicClusteringClaimRepository } from "../repositories/topic-clustering-claim.repository.ts";
 import {
   TOPIC_MOVE_HISTORY_MS_PER_PASS,
+  TOPIC_MOVE_HISTORY_ROUND_SECONDS,
   TOPIC_MOVE_RESULTS_PER_MINUTE,
 } from "../rules/topic-move.rules.ts";
 
 /** One key for the whole installation: whoever holds it is the only one sending. */
 const SLOT_KEY = "topic-move:history-slot";
+/** Held for an hour by the pass that sends history, so the passes in between send none. */
+const ROUND_KEY = "topic-move:history-round";
 const RETRY_MS = 1_000;
 
 type TopicMovePaceDeps = Readonly<{
@@ -18,8 +21,8 @@ type TopicMovePaceDeps = Readonly<{
 
 /**
  * The sending rate of the move's history, shared by every project on every worker. A page claims
- * the slot for as long as its results take at that rate, and the claim expires by itself. A pass
- * sends for `TOPIC_MOVE_HISTORY_MS_PER_PASS`, then leaves the rest to the next one. ADR-266.
+ * the slot for as long as its results take at that rate, and the claim expires by itself. One pass
+ * an hour sends, for `TOPIC_MOVE_HISTORY_MS_PER_PASS`, and leaves the rest to the next. ADR-266.
  * @see modules/topic/specs/topic-move-to-evaluation.feature
  */
 export class TopicMovePaceService {
@@ -29,18 +32,33 @@ export class TopicMovePaceService {
 
   /** This worker's pages ask one at a time, in order, so no project is starved by the others. */
   #lastInLine: Promise<void> = Promise.resolve();
-  #passEndsAt = Number.POSITIVE_INFINITY;
+  /** When this pass stops sending; unset until a project of the pass first asks. */
+  #passEndsAt: Promise<number> | undefined;
 
   private constructor(private readonly deps: TopicMovePaceDeps) {}
 
-  /** Gives a new pass its sending time. */
+  /** Lets a new pass ask for its sending time. */
   startPass(): void {
-    this.#passEndsAt = this.now() + TOPIC_MOVE_HISTORY_MS_PER_PASS;
+    this.#passEndsAt = undefined;
   }
 
-  /** Whether this pass used up its sending time. */
-  isPassSpent(): boolean {
-    return this.now() >= this.#passEndsAt;
+  /** Whether this pass has no sending time left, or none because another pass had this hour's. */
+  async isPassSpent(): Promise<boolean> {
+    this.#passEndsAt ??= this.openRound();
+    const endsAt = await this.#passEndsAt;
+    return this.now() >= endsAt;
+  }
+
+  /** Takes this hour's round for the pass and answers when its sending time ends. */
+  private async openRound(): Promise<number> {
+    const claim = { key: ROUND_KEY, ttlSeconds: TOPIC_MOVE_HISTORY_ROUND_SECONDS };
+    try {
+      const isOpened = await this.deps.claims.claim(claim);
+      return isOpened ? this.now() + TOPIC_MOVE_HISTORY_MS_PER_PASS : Number.NEGATIVE_INFINITY;
+    } catch (error) {
+      this.#passEndsAt = undefined;
+      throw error;
+    }
   }
 
   /** True once this page may be sent; false once the pass is aborted or out of time. */
@@ -68,8 +86,10 @@ export class TopicMovePaceService {
     signal?: AbortSignal | undefined;
   }): Promise<boolean> {
     const ttlSeconds = Math.ceil((results * 60) / TOPIC_MOVE_RESULTS_PER_MINUTE);
-    while (!signal?.aborted && !this.isPassSpent()) {
-      if (await this.deps.claims.claim({ key: SLOT_KEY, ttlSeconds })) return !signal?.aborted;
+    while (!signal?.aborted && !(await this.isPassSpent())) {
+      if (await this.deps.claims.claim({ key: SLOT_KEY, ttlSeconds })) {
+        return !signal?.aborted && !(await this.isPassSpent());
+      }
       await (this.deps.wait ?? pause)({ ms: RETRY_MS, signal });
     }
     return false;

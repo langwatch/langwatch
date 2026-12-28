@@ -7,11 +7,14 @@ import { describe, expect, it } from "vitest";
 import {
   TOPIC_MOVE_BACKFILL_PAGE,
   TOPIC_MOVE_HISTORY_MS_PER_PASS,
+  TOPIC_MOVE_HISTORY_ROUND_SECONDS,
   TOPIC_MOVE_RESULTS_PER_MINUTE,
 } from "../../rules/topic-move.rules.ts";
 import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 
 const PAGE_MS = (TOPIC_MOVE_BACKFILL_PAGE * 60_000) / TOPIC_MOVE_RESULTS_PER_MINUTE;
+
+const ROUND_KEY = "topic-move:history-round";
 
 /** Workers sharing one store of expiring claims, on a clock that only their waits move. */
 function fleetOf(workers: number) {
@@ -21,6 +24,7 @@ function fleetOf(workers: number) {
     TopicMovePaceService.create({
       claims: {
         claim: async ({ key, ttlSeconds }) => {
+          if (key === ROUND_KEY) return true;
           if ((expiries.get(key) ?? 0) > clock.nowMs) return false;
           expiries.set(key, clock.nowMs + ttlSeconds * 1000);
           return true;
@@ -74,7 +78,9 @@ describe("TopicMovePaceService", () => {
   describe("when the pass is aborted while pages wait", () => {
     it("stops waiting, and leaves the line free for the next pass", async () => {
       let isHeld = true;
-      const pace = TopicMovePaceService.create({ claims: { claim: async () => !isHeld } });
+      const pace = TopicMovePaceService.create({
+        claims: { claim: async ({ key }) => key === ROUND_KEY || !isHeld },
+      });
       const controller = new AbortController();
       const { signal } = controller;
       const waiting = [
@@ -96,7 +102,7 @@ describe("TopicMovePaceService", () => {
       const clock = { nowMs: 0 };
       let isHeld = true;
       const pace = TopicMovePaceService.create({
-        claims: { claim: async () => !isHeld },
+        claims: { claim: async ({ key }) => key === ROUND_KEY || !isHeld },
         wait: async ({ ms }) => {
           clock.nowMs += ms;
         },
@@ -111,6 +117,51 @@ describe("TopicMovePaceService", () => {
 
       pace.startPass();
       await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(true);
+    });
+  });
+
+  describe("when the time runs out while the last page claims its slot", () => {
+    /** @scenario "A pass stops sending history after five minutes and the next pass goes on" */
+    it("refuses the page", async () => {
+      const clock = { nowMs: 0 };
+      const pace = TopicMovePaceService.create({
+        claims: {
+          claim: async ({ key }) => {
+            if (key !== ROUND_KEY) clock.nowMs = TOPIC_MOVE_HISTORY_MS_PER_PASS;
+            return true;
+          },
+        },
+        now: () => clock.nowMs,
+      });
+
+      await expect(pace.waitForSlot({ results: 5 })).resolves.toBe(false);
+    });
+  });
+
+  describe("when a pass starts every minute", () => {
+    /** @scenario "Two rounds of history are an hour apart" */
+    it("sends in the first and in the one an hour later, on whichever worker", async () => {
+      const clock = { nowMs: 0 };
+      let roundEndsAt = 0;
+      const claim = async ({ key, ttlSeconds }: { key: string; ttlSeconds: number }) => {
+        if (key !== ROUND_KEY) return true;
+        if (roundEndsAt > clock.nowMs) return false;
+        roundEndsAt = clock.nowMs + ttlSeconds * 1000;
+        return true;
+      };
+      const workers = [0, 1].map(() =>
+        TopicMovePaceService.create({ claims: { claim }, now: () => clock.nowMs }),
+      );
+      const sentAtMinute: number[] = [];
+
+      for (let minute = 0; minute <= 61; minute++) {
+        clock.nowMs = minute * 60_000;
+        const pace = workers[minute % 2];
+        pace?.startPass();
+        if (await pace?.waitForSlot({ results: 5 })) sentAtMinute.push(minute);
+      }
+
+      expect(sentAtMinute).toEqual([0, TOPIC_MOVE_HISTORY_ROUND_SECONDS / 60]);
     });
   });
 

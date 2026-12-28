@@ -182,6 +182,13 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a project whose evaluation an earlier pass created is left for the next pass without more work
     And the pass goes on to the steps after it
 
+  @unit
+  Scenario: Two rounds of history are an hour apart
+    Given projects with history left, so a new pass starts about a minute after the last one
+    When passes run on any worker within an hour of the pass that last started sending history
+    Then they send none and leave the history waiting
+    And the first pass after that hour sends for 5 minutes again
+
   # --- Idempotent, checkpointed, gated ---
 
   @unit

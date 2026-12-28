@@ -236,11 +236,12 @@ every row the move writes, and so does this release with the editor flag turned 
     What it could not do before is judge stored traces: an evaluation without a query has no
     backfill. So a backfill of PII detection is refused with `pii_price_not_accepted` until its price
     is accepted, unless its checks are free or licensed (ADR-277).
-    Switching one on, creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`,
-    is refused with `pii_model_plan_required` without the paid plan or the licence, then asks
-    `getPiiCheckTerms` and is refused with `pii_checks_price_admin_only` until an organization admin
+    A write that turns PII detection on, creating one that is on included, asks
+    `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
+    `pii_model_plan_required` without the paid plan or the licence, then asks `getPiiCheckTerms` and is refused with `pii_checks_price_admin_only` until an organization admin
     accepted the price, whether a person or an API key writes it. The app accepts the price with
-    `acceptPiiChecksPrice` before it writes. `Monitor.piiEnabledAt` and
+    `acceptPiiChecksPrice` before it writes. Saving one whose PII detection is already on, a rename for
+    example, asks neither and keeps it on. `Monitor.piiEnabledAt` and
     `Monitor.piiPriceConfirmedAt` are no longer read or written.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 

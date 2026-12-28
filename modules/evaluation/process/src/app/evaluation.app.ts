@@ -788,7 +788,6 @@ export class EvaluationModule implements EvaluationApiContract {
         evaluators: dependencies.evaluators,
         media,
         stableBlocks: monitorErrorRates,
-        nlpServiceUrl: config.nlpServiceUrl,
       }),
     });
     const runner = EvaluationVerdictRunService.create({ execution });

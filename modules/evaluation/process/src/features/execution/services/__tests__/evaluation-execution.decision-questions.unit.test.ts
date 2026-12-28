@@ -127,7 +127,6 @@ function buildService({
       media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>(),
       evaluators,
-      nlpServiceUrl: undefined,
     }),
   });
   return { service, calls, results };

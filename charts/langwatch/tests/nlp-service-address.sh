@@ -2,7 +2,7 @@
 #
 # Renders the chart and asserts LANGWATCH_NLP_SERVICE names an address only when
 # an NLP service answers there (specs/self-hosting/helm-nlp-service-address.feature).
-# The app reads an absent one as "no NLP service" and keeps LLM judges on langevals.
+# The app reads an absent one as "no NLP service", and an LLM judge's error then says so.
 #
 # Usage (from charts/langwatch):
 #   helm dependency build .

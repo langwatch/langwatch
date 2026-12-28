@@ -64,6 +64,13 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the response is an error with the kind and hint the caller reads today, and a code
     And it says passed false, so the request is blocked (ADR-282)
 
+  @unit
+  Scenario: A guardrail whose judge has no NLP service blocks and says so
+    Given a self-hosted server that names no NLP service
+    When a caller runs an LLM judge as a guardrail
+    Then the answer is an error with passed false whose details say the NLP service is needed
+    And the judge is never sent to langevals
+
   # --- What the judge is asked ---
 
   @unit

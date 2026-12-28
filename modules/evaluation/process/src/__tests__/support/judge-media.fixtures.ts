@@ -168,7 +168,6 @@ export function project({
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media,
-      nlpServiceUrl: "http://nlp:5561",
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},

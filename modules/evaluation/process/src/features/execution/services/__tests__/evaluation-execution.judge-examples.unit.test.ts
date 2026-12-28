@@ -116,7 +116,6 @@ function buildService() {
       }),
       evaluators,
       media: judgeFiles(),
-      nlpServiceUrl: "http://nlp:5561",
     }),
   });
   const judgeWith = (

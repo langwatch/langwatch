@@ -56,7 +56,7 @@ const NLP_SERVICE_HOLD: MoveHold = {
 /** Created and seeded by this pass; its history waits for the next, so every project is created. */
 const HISTORY_WAITS = "history_waits";
 
-/** Its evaluation exists; its history waits for the next pass, as this one used up its time. */
+/** Its evaluation exists; its history waits, as this pass has no sending time left. */
 const PASS_TIME_HOLD: MoveHold = {
   status: "migrated",
   heldReason: "pending",
@@ -143,7 +143,7 @@ export class TopicMoveService {
     }
     if (!this.deps.nlpServiceUrl) return NLP_SERVICE_HOLD;
     const isCreated = existing?.monitorCreated === true;
-    if (isCreated && this.deps.pace.isPassSpent()) return PASS_TIME_HOLD;
+    if (isCreated && (await this.deps.pace.isPassSpent())) return PASS_TIME_HOLD;
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
     const saved = await this.deps.provisioning.provision({ projectId, existing });
     if ("status" in saved) return saved;
