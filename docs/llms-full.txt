@@ -546,7 +546,9 @@ Teardown takes that state and deletes in reverse order: the order, then Anna. Ma
 
 **Wait until the agent can find the data.** Some systems accept a record before a search returns it. LangWatch traces work this way: the endpoint accepts a trace first and processes it afterwards.
 
-If your agent reads from such a system, have setup query it until every record appears, with a limit well under setup's 60 seconds. If the limit passes, delete what setup made and raise an error. In a platform hook or a Scenario Connector block, the run then shows **Not scored** and the agent is not judged on missing data. Setup written in a pytest test body is not reported as setup, see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
+If your agent reads from such a system, have setup query it until every record appears, with a limit well under setup's 60 seconds. If the limit passes, delete what setup made and raise an error.
+
+In a platform hook or a Scenario Connector block, the run then shows **Not scored** and the agent is not judged on missing data. Setup written in a pytest test body is not reported as setup, see [how pytest and vitest report setup and teardown](/agent-testing/scenarios-in-code#how-pytest-and-vitest-report-setup-and-teardown).
 
 **Tag the data with the run.** Runs of a suite overlap, so a tag unique to the run keeps one run's data apart from another's, and lets you find leftovers if a teardown is missed.
 
