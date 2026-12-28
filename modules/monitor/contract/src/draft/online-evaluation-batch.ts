@@ -13,6 +13,11 @@ import {
   type MonitorBatchPeriod,
   type MonitorSchedule,
 } from "../index.ts";
+import {
+  statementPartsOf,
+  unquotedStatementOf,
+  withPartsRewritten,
+} from "../monitor-statement-parts.ts";
 import type { EditorLevel } from "./online-evaluation-query-words.ts";
 
 export type BatchSchedule = MonitorSchedule;
@@ -276,10 +281,6 @@ export function isPeriodCondition(text: string): boolean {
   return PERIOD_CONDITION.test(text.trim());
 }
 
-/** Comments and quoted parts, whichever starts first, so a quote in a comment opens nothing. */
-const COMMENTS_AND_QUOTED =
-  /--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`(?:[^`]|``)*`|"(?:[^"]|"")*"/g;
-
 const LINE_COMMENT = /^(?:--|#)/;
 
 /**
@@ -287,14 +288,18 @@ const LINE_COMMENT = /^(?:--|#)/;
  * the same and what is left of a quoted part still reads as a value.
  */
 function blankedOf(statement: string): string {
-  return statement.replace(COMMENTS_AND_QUOTED, (match) =>
-    match.replace(/[^\n]/g, /^['"`]/.test(match) ? "'" : " "),
-  );
+  return withPartsRewritten({
+    statement,
+    readsHashComments: true,
+    rewrite: (part) => part.replace(/[^\n]/g, /^['"`]/.test(part) ? "'" : " "),
+  });
 }
 
 /** Whether a `--` or `#` comment starts in the text, which a parenthesis after it would join. */
 function hasLineComment(text: string): boolean {
-  return (text.match(COMMENTS_AND_QUOTED) ?? []).some((match) => LINE_COMMENT.test(match));
+  return statementPartsOf({ statement: text, readsHashComments: true }).some((part) =>
+    LINE_COMMENT.test(part.text),
+  );
 }
 
 /** The statement without its closing `;`, a comment after it kept in place. */
@@ -449,27 +454,13 @@ export function boundedForBatch({
   return batchBoundingOf({ statement, item }).statement;
 }
 
-/** Comments and literals drop; a quoted identifier keeps its name, with no brackets in it. */
-const COMMENTS_STRINGS_AND_IDENTIFIERS =
-  /--[^\n]*|#[^\n]*|\/\*[\s\S]*?\*\/|'(?:[^'\\]|\\.|'')*'|`((?:[^`]|``)*)`|"((?:[^"]|"")*)"/g;
-
-function unquotedOf(statement: string): string {
-  return statement.replace(
-    COMMENTS_STRINGS_AND_IDENTIFIERS,
-    (_, backticked?: string, doubleQuoted?: string) => {
-      const identifier = backticked ?? doubleQuoted;
-      return identifier === undefined ? " " : ` ${identifier.replace(/\W/g, "_")} `;
-    },
-  );
-}
-
 const FROM_CONVERSATIONS = /\bfrom\s+conversations(?!\w)/i;
 
 /** The statement's own text: no comments, literals or anything inside parentheses. */
 function outerTextOf(statement: string): string {
   let depth = 0;
   let outer = "";
-  for (const char of unquotedOf(statement)) {
+  for (const char of unquotedStatementOf({ statement, readsHashComments: true })) {
     if (char === "(") depth += 1;
     if (depth === 0) outer += char;
     if (char === ")") depth = Math.max(0, depth - 1);

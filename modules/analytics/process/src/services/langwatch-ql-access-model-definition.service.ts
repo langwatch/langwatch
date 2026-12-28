@@ -190,8 +190,9 @@ export class LangWatchQLAccessModelDefinitionService {
     return identitiesOf(definition).flatMap((identity) => renderIdentityDdl({ identity }));
   }
 
-  renderNamedCollectionDdl(definition: LwqlAccessModelDefinition): string[] {
-    const { namedCollection } = definition;
+  renderNamedCollectionDdl({
+    namedCollection,
+  }: Pick<LwqlAccessModelDefinition, "namedCollection">): string[] {
     sqlText.assertIdentifier(namedCollection.collection, "named collection");
     if (!Number.isInteger(namedCollection.port)) {
       throw new Error(
