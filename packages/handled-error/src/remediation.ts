@@ -589,6 +589,13 @@ const registry = {
   },
 
   // ---- management API (organization, members, roles, role bindings) ----
+  pii_checks_price_admin_only: {
+    tips: [
+      "Ask an organization admin to accept the price of PII checks: signed in to the app, they switch on a PII check and confirm its price",
+      "An API key cannot accept it; once it is accepted, API keys can switch PII checks on",
+    ],
+    docsPath: "/evaluations/evaluators/built-in-evaluators",
+  },
   pii_model_plan_required: {
     tips: [
       "The PII evaluator and guardrail run on the LangWatch PII model, billed per character on a paid plan",
@@ -1256,6 +1263,22 @@ const registry = {
     tips: [
       "usage.cost_usd in the answer is what the call was charged",
       "The status is 422 so clients do not retry it on their own; a retry is charged again",
+    ],
+  },
+
+  hosted_models_disabled: {
+    tips: [
+      "Pick a model of your own for this evaluator, scenario or call",
+      "Write to support@langwatch.ai to have LangWatch's hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
+    ],
+  },
+
+  hosted_model_restricted: {
+    tips: [
+      "Call langwatch/instant-preview with yes or no, score or category questions, or use a model of your own",
+      "Write to support@langwatch.ai if langwatch/instant-preview is refused too, or to have the other hosted models switched on for your organization",
+      "Nothing was charged; the same call is refused until then",
     ],
   },
 

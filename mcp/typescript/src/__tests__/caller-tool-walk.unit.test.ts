@@ -10,7 +10,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { initConfig } from "../config.ts";
+import { initConfig, runWithConfig } from "../config.ts";
 import { createMcpServer, type McpCaller, TOOLS_REFUSED_TO } from "../create-mcp-server.ts";
 
 const CALL_TIMEOUT_MS = 2_000;
@@ -111,7 +111,7 @@ const mockFetch = vi.fn(async (input: URL | Request | string, init?: RequestInit
   return new Response("{}", { status: 200, headers: { "content-type": "application/json" } });
 });
 
-type Walked = { requests: string[]; text: string; failure?: string };
+type Walked = { requests: string[]; text: string; isError?: boolean; failure?: string };
 
 /** Calls one tool; a thrown call, a timeout or a refused input is a failure, never an answer. */
 async function callOnce(
@@ -134,7 +134,12 @@ async function callOnce(
     (result): Walked => {
       const text = JSON.stringify(result.content);
       const refused = /Input validation error/.test(text);
-      return { requests: [...requests], text, ...(refused ? { failure: "input refused" } : {}) };
+      return {
+        requests: [...requests],
+        text,
+        isError: result.isError === true,
+        ...(refused ? { failure: "input refused" } : {}),
+      };
     },
     (error: unknown): Walked => ({
       requests: [...requests],
@@ -220,4 +225,74 @@ describe("walking every tool a session is offered", () => {
       }, 60_000);
     });
   }
+});
+
+/** Both read the public docs site with no key, so the key has nothing to be refused there. */
+const TOOLS_CALLING_NO_API = ["fetch_langwatch_docs", "fetch_scenario_docs"];
+
+describe("given a hosted session opened with an API key the API refuses", () => {
+  const REFUSAL = "This API key lacks the permission this call needs.";
+  const sent: { path: string; key: string | null; project: string | null }[] = [];
+
+  beforeEach(() => {
+    sent.length = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: URL | Request | string, init?: RequestInit) => {
+        const url = new URL(input instanceof Request ? input.url : String(input));
+        // Only the API's calls count: the docs tools read public pages with no key.
+        if (url.origin !== ENDPOINT) return new Response("", { status: 404 });
+        requests.push(`${init?.method ?? "GET"} ${url.pathname}`);
+        const headers = new Headers(init?.headers);
+        const bearer = headers.get("authorization")?.replace(/^Bearer /, "") ?? null;
+        sent.push({
+          path: url.pathname,
+          key: headers.get("x-auth-token") ?? bearer,
+          project: headers.get("x-project-id"),
+        });
+        return new Response(
+          JSON.stringify({
+            type: "permission_denied",
+            code: "api_key_permission_denied",
+            message: REFUSAL,
+          }),
+          { status: 403, headers: { "content-type": "application/json" } },
+        );
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /**
+   * @scenario "Every tool of an API key session relays the API's refusal of a permission the key lacks"
+   * @scenario "An API key session is offered every tool and each runs as the key in its project"
+   */
+  it("sends each tool's calls as the key in the session's project and relays the refusal", async () => {
+    initConfig({ apiKey: API_KEY, endpoint: ENDPOINT, projectId: PROJECT_ID });
+    const hosted = { apiKey: API_KEY, endpoint: ENDPOINT, projectId: PROJECT_ID, hosted: true };
+    const walked = await runWithConfig(hosted, () => walk("apiKey"));
+    expect(walked.size).toBeGreaterThan(90);
+    const callingNoApi = [...walked].filter(([, tool]) => tool.requests.length === 0);
+    // Each tool that reaches no LangWatch API, so no permission of the key is asked by it.
+    expect(callingNoApi.map(([name]) => name).toSorted()).toEqual(TOOLS_CALLING_NO_API);
+    for (const [name, tool] of walked) {
+      if (tool.requests.length === 0) continue;
+      expect({ name, failure: tool.failure }).toEqual({ name, failure: undefined });
+      // The API's words, the tool's own refusal naming the permission (as platform_get_credits),
+      // or an error result: never an answer that reads as if the call ran.
+      const refused =
+        tool.text.includes(REFUSAL) || /permission/i.test(tool.text) || tool.isError === true;
+      expect({ name, refused }).toEqual({ name, refused: true });
+    }
+    expect(sent.length).toBeGreaterThan(90);
+    // Every call is the session's key; every project-scoped call names the session's project.
+    expect(new Set(sent.map((request) => request.key))).toEqual(new Set([API_KEY]));
+    const unscoped = sent.filter((request) => request.project !== PROJECT_ID);
+    expect(new Set(unscoped.map((request) => `${request.path} ${request.project}`))).toEqual(
+      new Set(["/api/v1/bug-reports null"]),
+    );
+  }, 120_000);
 });

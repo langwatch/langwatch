@@ -233,6 +233,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
     evaluators: {
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      checkUpdate: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       assignLabel: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       getCreationAllowance: { useQuery: () => ({ data: undefined }) },
       listVersions: { useQuery: () => ({ data: undefined, isLoading: false, isError: false }) },
@@ -247,6 +248,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => ({
       },
       create: { useMutation: () => ({ mutateAsync: vi.fn() }) },
       update: { useMutation: () => ({ mutateAsync: vi.fn() }) },
+      getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
       rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
       describeQuery: {
         useQuery: (input: { query: string }, options: { enabled: boolean }) => {

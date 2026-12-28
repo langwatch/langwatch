@@ -10,6 +10,7 @@ import type {
   GuardrailConversationInput,
   GuardrailConversationReading,
 } from "./evaluation-guardrail-call.ts";
+import type { EvaluateAnswer, PlainJsonEvaluateCall } from "./evaluation-repeated-call.ts";
 import type {
   DatasetEvaluationRow,
   EvaluationCostRecord,
@@ -96,9 +97,13 @@ import type {
   OnlineEvaluationBackfillStateInput,
   OnlineEvaluationBackfillStopInput,
 } from "./online-evaluation-backfill.ts";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "./stored-error-leftovers.ts";
 
-/** Who asks for an estimate: a member, or the credential of a REST request. */
-export type OnlineEvaluationEstimateReader =
+/** Who reads an online evaluation: a signed-in member, or the credential of a REST request. */
+export type OnlineEvaluationReader =
   | Readonly<{ id: string }>
   | Readonly<{ credential: RestProjectCredentialPrincipal }>;
 
@@ -177,26 +182,35 @@ export interface EvaluationApi {
    */
   estimateOnlineEvaluationCost(
     input: OnlineEvaluationEstimateInput,
-    by: OnlineEvaluationEstimateReader,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate>;
+  /**
+   * What {@link estimateOnlineEvaluationCost} answered this person or key for exactly this draft
+   * in the last 5 minutes, empty when it did not (ADR-243). Reads the cache and counts nothing.
+   */
+  findCachedOnlineEvaluationCosts(
+    input: OnlineEvaluationEstimateInput,
+    by: Readonly<{ askerId: string }>,
+  ): Promise<{ costPerDayUsd: number; isAtLeast: boolean }[]>;
   /** Runs, result and cost a day of every online evaluation over the last seven days (ADR-245). */
   listOnlineEvaluationSummaries(
     input: OnlineEvaluationSummariesInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationSummaries>;
   /** One online evaluation's results over a window, split by evaluator version (ADR-245). */
   getOnlineEvaluationResults(
     input: OnlineEvaluationResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationResults>;
   /** One online evaluation's newest results in a window, newest first (ADR-245). */
   listOnlineEvaluationLatestResults(
     input: OnlineEvaluationLatestResultsInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationLatestResults>;
   /** A batch-level online evaluation's windows, newest first, with N of M judged (ADR-261). */
   listOnlineEvaluationBatches(
     input: OnlineEvaluationBatchesInput,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationBatches>;
   /** The evaluation's newest backfill, its amounts only for a member who sees costs (ADR-277). */
   getOnlineEvaluationBackfill(
@@ -233,6 +247,8 @@ export interface EvaluationApi {
   countEvaluatorRunsByProject(
     input: EvaluatorProjectUsageQuery,
   ): Promise<EvaluatorProjectUsageList>;
+  /** Projects whose stored error texts still hold a key, with counts and why each row is kept. */
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
   /** The usage report's figures: online runs scheduled from `since`, failed and skipped apart. */
   countUsage(input: {
     projectIds: readonly string[];
@@ -256,6 +272,12 @@ export interface EvaluationApi {
   readGuardrailConversation(
     input: GuardrailConversationInput,
   ): Promise<GuardrailConversationReading>;
+  /**
+   * A plain JSON call's answer within 95 s, else `EvaluationResponseTimeoutError`; marking the
+   * judge adds at most 1 s, inside the edge's 100 s cut. Best effort: a plain JSON resend while it
+   * runs, or within 2 minutes of a verdict it reached, gets that verdict instead of a second judge.
+   */
+  answerPlainJsonCall<A extends EvaluateAnswer>(input: PlainJsonEvaluateCall<A>): Promise<A>;
   /** One saved evaluator, ready to run; throws when no evaluator answers to it. */
   resolveSavedEvaluator(input: SavedEvaluatorLookup): Promise<SavedEvaluatorResolution>;
   /** One monitor by slug, or null. */

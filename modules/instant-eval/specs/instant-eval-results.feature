@@ -143,6 +143,13 @@ Feature: Every trace-linked Instant Evals result is kept, and recalled before ju
     And with the router off again the unrouted row is recalled, not the routed one
 
   @unit
+  Scenario: An answer whose route was dropped is delivered and never kept
+    Given a routed query or run whose organization is kept on the hosted classifier before it is judged
+    When the hosted classifier answers it
+    Then the answer is delivered and no result is kept for it
+    And the same question asked again on the route is judged again
+
+  @unit
   Scenario: A query's route is decided before recall and keys it
     Given a project whose judged queries are routed
     When a query recalls its kept results

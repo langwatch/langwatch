@@ -13,6 +13,8 @@ export const REVIEW_BATCH_SIZE = 40;
 export const REVIEW_BATCH_REQUIRED = 20;
 /** How far back a batch samples results. */
 export const REVIEW_BATCH_DAYS = 30;
+/** The results of the day before that a stronger model judges again, at most. */
+export const REJUDGE_RESULTS_PER_DAY = 20;
 /** The characters a person's note on a correction may hold. */
 export const REVIEW_NOTE_MAX = 2_000;
 
@@ -147,6 +149,30 @@ export interface RemoveReviewExampleInputSchema extends Named<
 export const removeReviewExampleInputSchema: RemoveReviewExampleInputSchema =
   removeReviewExampleInputSchemaDefinition;
 export type RemoveReviewExampleInput = z.infer<typeof removeReviewExampleInputSchema>;
+
+const evaluatorCorrectionsInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  evaluatorId: z.string().min(1),
+});
+export interface EvaluatorCorrectionsInputSchema extends Named<
+  typeof evaluatorCorrectionsInputSchemaDefinition
+> {}
+export const evaluatorCorrectionsInputSchema: EvaluatorCorrectionsInputSchema =
+  evaluatorCorrectionsInputSchemaDefinition;
+export type EvaluatorCorrectionsInput = z.infer<typeof evaluatorCorrectionsInputSchema>;
+
+/** The newest corrections of an evaluator's results, each as the example its judge would keep. */
+const evaluatorCorrectionsSchemaDefinition = z.object({
+  examples: z.array(judgeExampleSchema),
+  /** Whether older corrections were left out, of this evaluator's or before the ones looked at. */
+  hasMore: z.boolean(),
+});
+export interface EvaluatorCorrectionsSchema extends Named<
+  typeof evaluatorCorrectionsSchemaDefinition
+> {}
+export const evaluatorCorrectionsSchema: EvaluatorCorrectionsSchema =
+  evaluatorCorrectionsSchemaDefinition;
+export type EvaluatorCorrections = z.infer<typeof evaluatorCorrectionsSchema>;
 
 /** The examples the judge holds after a change. */
 const reviewExamplesHeldSchemaDefinition = z.object({
@@ -287,6 +313,49 @@ export interface AgreeWithResultInputSchema extends Named<
 export const agreeWithResultInputSchema: AgreeWithResultInputSchema =
   agreeWithResultInputSchemaDefinition;
 export type AgreeWithResultInput = z.infer<typeof agreeWithResultInputSchema>;
+
+const evaluationRejudgeSchemaDefinition = z.object({
+  isOn: z.boolean(),
+  /** Whether results are judged again as the evaluation is set up now. Off works without it. */
+  isOffered: z.boolean(),
+  /** The stronger model that judges; null when the project has none set. */
+  model: z.string().nullable(),
+  resultsPerDay: z.number(),
+  /** About what a day costs; null when the price is not known or the caller may not see costs. */
+  costPerDayUsd: z.number().nullable(),
+  /** The UTC day it last ran, YYYY-MM-DD. */
+  lastDay: z.string().nullable(),
+  /** Why the last run ended early: a cap or budget, failed calls, no model, or nothing to judge. */
+  stoppedBy: z.enum(["budget", "errors", "no_model", "no_results"]).nullable(),
+  /** The running version's answers of the last days that were compared, and those the same. */
+  compared: z.number(),
+  agreed: z.number(),
+});
+export interface EvaluationRejudgeSchema extends Named<typeof evaluationRejudgeSchemaDefinition> {}
+export const evaluationRejudgeSchema: EvaluationRejudgeSchema = evaluationRejudgeSchemaDefinition;
+export type EvaluationRejudge = z.infer<typeof evaluationRejudgeSchema>;
+
+/** What the daily checks of one online evaluation's judge found. */
+const evaluationChecksSchemaDefinition = z.object({
+  /** Whether it is checked each day: it is on, and runs on arriving traces. */
+  isChecked: z.boolean(),
+  /** The traces with a thumbs down it gave a pass or fail, and those it failed. */
+  thumbs: z.object({ day: z.string(), compared: z.number(), agreed: z.number() }).nullable(),
+  /** Null when its answers cannot be judged again, unless it is still switched on. */
+  rejudge: evaluationRejudgeSchema.nullable(),
+});
+export interface EvaluationChecksSchema extends Named<typeof evaluationChecksSchemaDefinition> {}
+export const evaluationChecksSchema: EvaluationChecksSchema = evaluationChecksSchemaDefinition;
+export type EvaluationChecks = z.infer<typeof evaluationChecksSchema>;
+
+const setRejudgeInputSchemaDefinition = z.object({
+  projectId: z.string(),
+  monitorId: z.string().min(1),
+  isOn: z.boolean(),
+});
+export interface SetRejudgeInputSchema extends Named<typeof setRejudgeInputSchemaDefinition> {}
+export const setRejudgeInputSchema: SetRejudgeInputSchema = setRejudgeInputSchemaDefinition;
+export type SetRejudgeInput = z.infer<typeof setRejudgeInputSchema>;
 
 const startedReviewBatchSchemaDefinition = z.object({ batchId: z.string(), size: z.number() });
 export interface StartedReviewBatchSchema extends Named<

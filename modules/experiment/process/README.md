@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`ExperimentApi`)
 
-Peers call these through the token, declared at `../contract/src/experiment.api.ts:201`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/experiment.api.ts:205`; nothing else in this package is public.
 
 #### `getById`
 
@@ -303,7 +303,7 @@ startSavedRun(input: SavedRunRequest): Promise<SavedRunAnswer>;
 The saved workbench as an agent reads it when no page is open.
 
 ```typescript
-projectSavedWorkbench(input: { projectId: string; slug: string; includeResults?: boolean; }): Promise<SavedWorkbenchRead>;
+projectSavedWorkbench(input: { projectId: string; slug: string; includeResults?: boolean; /** Only for a caller that may read datasets: their row counts and first rows. */ includeDatasetRows?: boolean; }): Promise<SavedWorkbenchRead>;
 ```
 
 #### `saveWorkbenchState`
@@ -374,6 +374,14 @@ Copies an experiment from a source project the caller may also manage evaluation
 
 ```typescript
 copyToProject(input: ExperimentCopyInput, by: Readonly<{ id: string }>): Promise<ExperimentCopied>;
+```
+
+#### `listStoredErrorLeftovers`
+
+Projects whose stored error texts still hold a key, with counts and why each row is kept.
+
+```typescript
+listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage>;
 ```
 
 #### `findWorkflow`

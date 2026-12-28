@@ -181,6 +181,7 @@ import {
   type LateArrival,
   type LateArrivalsInput,
   type LateTraceCountInput,
+  type ThumbsDownTracesInput,
   type TraceCandidate,
   type TraceCandidatePageInput,
   type TraceCandidateRange,
@@ -3228,6 +3229,10 @@ export class TraceModule implements TraceApi, CollectorApp {
 
   async findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]> {
     return this.#candidateRead().findSample(input);
+  }
+
+  async findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]> {
+    return this.#candidateRead().findThumbsDown(input);
   }
 
   #candidateRead(): TraceCandidateRepository {

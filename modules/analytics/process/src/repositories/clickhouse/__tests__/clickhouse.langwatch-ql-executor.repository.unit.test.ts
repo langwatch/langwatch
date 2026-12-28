@@ -14,7 +14,10 @@ import { ClickHouseLogLevel } from "@clickhouse/client";
 import { canonicalErrorFor } from "@langwatch/api/rest";
 import { describe, expect, it, vi } from "vitest";
 
-import { ClickHouseLangWatchQLExecutorRepository } from "../clickhouse.langwatch-ql-executor.repository.ts";
+import {
+  ClickHouseLangWatchQLExecutorRepository,
+  LWQL_CONNECTION_LIMIT_RETRY,
+} from "../clickhouse.langwatch-ql-executor.repository.ts";
 
 const { queryMock, clientOptions } = vi.hoisted(() => ({
   queryMock: vi.fn(),
@@ -964,6 +967,103 @@ describe("given the server fails a statement with POSTGRESQL_CONNECTION_FAILURE"
         httpStatus: 503,
         retryable: true,
       });
+    });
+  });
+});
+
+/** A 614 for a login at its limit, or for `reason`, as the driver raises it. */
+const connectionFailure = (reason = 'FATAL:  too many connections for role "placed"') =>
+  Object.assign(new Error(`Try 2. Connection to \`db:5432\` failed with error: ${reason}. `), {
+    code: "614",
+    type: "POSTGRESQL_CONNECTION_FAILURE",
+  });
+
+describe("given PostgreSQL refuses a connection for a statement", () => {
+  /** Runs one statement with the pauses recorded instead of waited for. */
+  const run = async ({ wake = () => {} }: { wake?: () => void } = {}) => {
+    const pauses: number[] = [];
+    const patient = ClickHouseLangWatchQLExecutorRepository.create({
+      connection: {
+        url: "http://clickhouse.invalid:8123",
+        username: "lwql_reader",
+        password: "unused",
+        database: "analytics",
+        tenantSetting: "custom_api_key_hash",
+      },
+      sleep: async (ms) => {
+        pauses.push(ms);
+        wake();
+      },
+    });
+    const before = queryMock.mock.calls.length;
+    const answer = await patient
+      .execute({ sql: "SELECT 1", projectIds: PROJECT_IDS, tenantCapability: TENANT_A_CAPABILITY })
+      .then(
+        ({ rows }) => ({ rows }),
+        (error: { code?: string; retryable?: boolean }) => ({
+          code: error.code,
+          retryable: error.retryable,
+        }),
+      );
+    return { answer, pauses, sent: queryMock.mock.calls.length - before };
+  };
+
+  describe("when the login is at its connection limit for a moment", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("sends the statement again until it is answered", async () => {
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      queryMock.mockResolvedValueOnce({ json: async () => ({ data: [{ n: 1 }], meta: [] }) });
+
+      const { answer, sent } = await run();
+
+      expect({ answer, sent }).toEqual({ answer: { rows: [{ n: 1 }] }, sent: 3 });
+    });
+  });
+
+  describe("when the login stays at its connection limit", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("stops after its attempts, within its total time, and refuses as busy", async () => {
+      queryMock.mockRejectedValue(connectionFailure());
+      const { answer, pauses, sent } = await run();
+      queryMock.mockReset();
+
+      expect(answer).toEqual({ code: "lwql_busy", retryable: true });
+      expect(sent).toBe(LWQL_CONNECTION_LIMIT_RETRY.attempts);
+      expect(pauses).toHaveLength(sent - 1);
+      expect(Math.max(...pauses)).toBeLessThanOrEqual(LWQL_CONNECTION_LIMIT_RETRY.longestPauseMs);
+      expect(Math.min(...pauses)).toBeGreaterThanOrEqual(
+        LWQL_CONNECTION_LIMIT_RETRY.firstPauseMs / 2,
+      );
+    });
+  });
+
+  describe("when the process wakes from a pause after the total time", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it("refuses as busy and sends nothing more", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      queryMock.mockRejectedValueOnce(connectionFailure());
+      const wake = () => vi.setSystemTime(Date.now() + LWQL_CONNECTION_LIMIT_RETRY.totalMs + 1);
+
+      const { answer, sent } = await run({ wake }).finally(() => vi.useRealTimers());
+
+      expect({ answer, sent }).toEqual({ answer: { code: "lwql_busy", retryable: true }, sent: 1 });
+    });
+  });
+
+  describe("when it refuses for any other reason", () => {
+    /** @scenario "Only a refusal for the connection limit is sent again" */
+    it.each([
+      ["a wrong password", 'FATAL:  password authentication failed for user "placed"'],
+      ["every connection of the server in use", "FATAL:  sorry, too many clients already"],
+      ["no server there", "Connection refused"],
+    ])("reports %s after one attempt", async (_case, reason) => {
+      queryMock.mockRejectedValueOnce(connectionFailure(reason));
+
+      const { answer, pauses, sent } = await run();
+
+      expect(answer).toEqual({ code: "lwql_source_unavailable", retryable: true });
+      expect({ pauses, sent }).toEqual({ pauses: [], sent: 1 });
     });
   });
 });
