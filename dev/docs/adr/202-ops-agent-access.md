@@ -531,7 +531,8 @@ hand-offs named no lane, no counter covered rebuilds, and neither was on the all
 
 ## Amendment 2026-12-27: proof that nothing calls langevals
 
-**Status:** Accepted
+**Status:** Accepted. `langevals_requests_total` left the allowlist again with the code that called langevals;
+`pii_presidio_calls_total` stays.
 
 ### Context
 

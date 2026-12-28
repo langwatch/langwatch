@@ -48,6 +48,7 @@ jobs:
               - 'infra/docker/Dockerfile.go-services'
               - 'modules/model-provider/contract/src/catalog/model-catalog*.json'
               - 'services/nlpgo/**'
+              - 'modules/evaluator/contract/src/__tests__/fixtures/*check*.json'
               - 'cmd/service/**'
               - 'pkg/**'
               - '*/go.mod'
@@ -76,18 +77,32 @@ jobs:
           target: nlp
           push: false
           tags: langwatch/langwatch_nlp:test
-          # Scoped: see the note in langevals-ci.yml. These two were the only
-          # unscoped buildx caches left, which meant they shared one.
+          # Scoped, so another image's build does not evict this cache.
           cache-from: type=gha,scope=langwatch-nlp
           cache-to: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && 'type=gha,mode=max,scope=langwatch-nlp' || '' }}
 
+  # The exact checks' programs, on the Python and library versions of the sandbox.
+  exact-check-programs:
+    needs: changes
+    if: needs.changes.outputs.relevant == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v6
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+      - name: Run the recorded programs
+        working-directory: services/nlpgo/app/engine/blocks/codeblock
+        run: |
+          grep '==' sandbox-requirements.txt > "$RUNNER_TEMP/pins.txt"
+          uv run --no-project --python 3.11 --with-requirements "$RUNNER_TEMP/pins.txt" --with pytest pytest -q test_exact_check_programs.py
+
   langwatch-nlp-complete:
     timeout-minutes: 5
-    needs: [changes, docker-build]
+    needs: [changes, docker-build, exact-check-programs]
     if: always()
     runs-on: ubuntu-latest
     steps:
       - uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
         with:
           jobs: ${{ toJSON(needs) }}
-          allowed-skips: docker-build
+          allowed-skips: docker-build, exact-check-programs

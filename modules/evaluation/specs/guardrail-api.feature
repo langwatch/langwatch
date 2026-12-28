@@ -1,11 +1,10 @@
 Feature: Any evaluation answers as a guardrail
   `POST /api/guardrails/{evaluator}/evaluate` and an evaluate call with `as_guardrail` gate a live
-  request on one boolean. While a project has release_online_evaluations_editor on, the guardrail
-  answers within its deadline and passes only content its evaluator judged (ADR-282). With the flag
-  off every call answers as before: see evaluate-door-failure-modes.feature.
+  request on one boolean. The guardrail answers within its deadline and passes only content its
+  evaluator judged (ADR-282). A check or a judge the server cannot run never passes (ADR-292).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @integration
   Scenario: The variables are the keys of the body
@@ -36,12 +35,6 @@ Feature: Any evaluation answers as a guardrail
     Given a guardrail call whose output is one image
     When the call sends a variable the judge's prompt names
     Then the judge is handed the variable beside the image, and the contexts as they were sent
-
-  @unit
-  Scenario: With the flag off a judge outside the app is handed what it always was
-    Given a project with release_online_evaluations_editor off
-    When a guardrail call sends a variable the judge's prompt names
-    Then langevals is sent the judge's own fields alone
 
   @unit
   Scenario: A judge whose prompt does not name the conversation still reads it
@@ -168,7 +161,7 @@ Feature: Any evaluation answers as a guardrail
   @integration
   Scenario: A thread_id that is not read asks for no permission
     Given an API key without traces:view
-    When a call sends thread_id with the flag off, beside its own conversation, or to an evaluator that reads none
+    When a call sends thread_id beside its own conversation, or to an evaluator that reads none
     Then the evaluator runs as it would without thread_id
 
   @integration
@@ -209,7 +202,6 @@ Feature: Any evaluation answers as a guardrail
     Given an evaluator that answers only a label, with no pass, fail or score
     When a guardrail call runs it
     Then it answers passed false with code "evaluator_no_verdict"
-    And with the flag off it answers passed true as before
 
   @integration
   Scenario: A guardrail whose evaluator answered only a score passes
@@ -233,12 +225,6 @@ Feature: Any evaluation answers as a guardrail
     Given an evaluator address that takes longer than 30 seconds to resolve
     When 30 seconds pass
     Then the guardrail answers passed false with code "evaluator_timeout"
-
-  @integration
-  Scenario: A flag read that stalls reads as off
-    Given a flag store that does not answer
-    When 2 seconds pass
-    Then the guardrail runs as it does with the flag off
 
   @integration
   Scenario: A verdict that cannot be recorded is still answered
@@ -299,15 +285,9 @@ Feature: Any evaluation answers as a guardrail
     Then the request carries thread_id "th_1"
 
   @integration
-  Scenario: With the flag off a failed guardrail passes as before
-    Given a project with release_online_evaluations_editor off
-    When a guardrail whose evaluator errors is called
-    Then it answers passed true
-
-  @integration
   Scenario: A code or workflow evaluator guardrail that got no free slot does not pass
     Given a code or workflow evaluator whose code never started, as too many code runs were in progress
-    When a guardrail call runs it, with release_online_evaluations_editor on or off
+    When a guardrail call runs it
     Then it answers 200 with passed false and says to try again
 
   # The engine makes a run wait for a free slot for half of this time at most,

@@ -6,7 +6,6 @@ import {
   OnlineEvaluationBacktestColumnMissingError,
   OnlineEvaluationBacktestDatasetNotFoundError,
   OnlineEvaluationBacktestTopicsUnsupportedError,
-  OnlineEvaluationTestUnavailableError,
   onlineEvaluationBacktestInputSchema,
   type OnlineEvaluationBacktestInput,
   type OnlineEvaluationBacktestResult,
@@ -38,7 +37,6 @@ import type { EvaluationCostService } from "./evaluation-cost.service.ts";
 import { recordDraftTestCost } from "./evaluation-draft-test-cost.service.ts";
 import { beforeDeadline, outOfTimeWhen } from "./evaluation-draft-test-deadline.service.ts";
 import { failedRun } from "./evaluation-draft-test-failure.service.ts";
-import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.service.ts";
 
@@ -46,7 +44,6 @@ import type { EvaluationVerdictRunService } from "./evaluation-verdict-run.servi
 type EvaluatorDraft = ReturnType<typeof evaluatorTestInputSchema.parse>["draft"];
 
 type EvaluationDraftBacktestDeps = Readonly<{
-  flag: Pick<EvaluationEditorFlagService, "isOn">;
   datasets: Pick<DatasetApi, "findDatasetPage">;
   runner: Pick<EvaluationVerdictRunService, "runDraft">;
   costs: Pick<EvaluationCostService, "recordEntry">;
@@ -194,9 +191,6 @@ export class EvaluationDraftBacktestService {
     const deadlineMs = this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
     const signal = AbortSignal.timeout(deadlineMs);
     const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
-    if (!(await bounded(this.deps.flag.isOn(projectId)))) {
-      throw new OnlineEvaluationTestUnavailableError();
-    }
     if (isTopicClusteringEngine(draft.engine)) {
       throw new OnlineEvaluationBacktestTopicsUnsupportedError();
     }

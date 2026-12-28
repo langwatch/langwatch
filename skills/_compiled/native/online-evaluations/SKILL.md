@@ -29,7 +29,7 @@ Do not create a batch experiment from this skill.
 
 Use an online evaluation when the user wants continuous scoring, quality trends, sampling, or evaluation by trace or thread.
 
-Use a guardrail when the result must affect the request or response immediately, such as jailbreak detection, PII blocking, or policy enforcement.
+Use a guardrail when the result must affect the request or response immediately, such as prompt injection detection, PII blocking, or policy enforcement.
 
 If the user's wording is broad, inspect the application and choose the safer non-blocking online evaluation unless they explicitly require synchronous enforcement.
 
@@ -171,7 +171,7 @@ Each `langwatch evaluator update` that changes something saves a new version, an
 
 For platform-managed guardrails, create or edit the monitor with `AS_GUARDRAIL` after reading `langwatch monitor create --help` or `langwatch monitor update --help`.
 
-For an in-code guardrail, follow the language-specific documentation. A Python integration has this general shape:
+For an in-code guardrail, follow the language-specific documentation. Save the evaluator in the project first, then call it as `evaluators/<slug>`. `langwatch evaluator list --format json` gives the slugs. A Python integration has this general shape:
 
 ```python
 import langwatch
@@ -179,8 +179,8 @@ import langwatch
 @langwatch.trace()
 def my_agent(user_input):
     result = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak detection",
+        "evaluators/prompt-injection",
+        name="Prompt injection",
         as_guardrail=True,
         data={"input": user_input},
     )
@@ -206,7 +206,7 @@ For an online evaluation:
 
    `error` or `skipped` means it gave no verdict. Without a result, sampling or the query may have left the trace out: read `sample` with `langwatch monitor get <monitorId>`, run `langwatch monitor check-query`, and try up to 3 other interactions the query matches. Then tell the user the evaluation is not verified yet.
 
-   The list holds the newest 10 results, so on busy traffic yours can drop out of it. The command also answers 403 without the new online evaluations editor. In both cases read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
+   The list holds the newest 10 results, so on busy traffic yours can drop out of it. Then read the result with a query, where `EvaluatorId` is the monitor's id. For a conversation, use `TraceId IN (...)` with all of its traces:
 
    ```bash
    langwatch query run "SELECT TraceId, Status, Passed, Score, Label FROM evaluations WHERE EvaluatorId = '<monitorId>' AND TraceId = '<traceId>'"

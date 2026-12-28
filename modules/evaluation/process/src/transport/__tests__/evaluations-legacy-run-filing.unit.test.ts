@@ -53,7 +53,6 @@ function appWithOnlineEvaluation() {
   const runs: RunEvaluatorInput[] = [];
   const app = createApiFixture<EvaluationApi>({
     ...lateEvaluateCallsOverMemory(),
-    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     listCustomEvaluators: async () => [],
     findMonitorBySlug: async () => ({

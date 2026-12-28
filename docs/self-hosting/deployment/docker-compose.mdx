@@ -40,7 +40,6 @@ Docker Compose starts the following services:
 | `app`           | `langwatch/langwatch:latest`            | 5560      | Main application            |
 | `workers`       | `langwatch/langwatch:latest`            | -         | Background job processing   |
 | `langwatch_nlp` | `langwatch/langwatch_nlp:latest`        | -         | NLP processing, workflows   |
-| `langevals`     | `langwatch/langevals:latest`            | -         | Evaluators, guardrails      |
 | `postgres`      | `postgres:16`                           | 127.0.0.1:5432 | Control plane database |
 | `redis`         | `redis:alpine`                          | -         | Job queue, caching          |
 | `clickhouse`    | `langwatch/clickhouse-serverless:0.4.0` | 127.0.0.1:8123 | Trace and analytics storage |
@@ -49,7 +48,7 @@ Only the app listens on every interface. Postgres (5432) and ClickHouse (HTTP, 8
 
 Other machines cannot connect to loopback ports on Docker Engine 28.0 or later. Older engines let hosts on the same local network (L2) reach them, so upgrade Docker Engine on any host that shares a network with machines you do not trust.
 
-Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 and `langevals` on 5562 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` and `LANGEVALS_ENDPOINT` point.
+Services with no host port do not answer on `localhost` either. The app and the workers reach `langwatch_nlp` on 5561 inside the Docker network, which is where `LANGWATCH_NLP_SERVICE` points.
 
 A process on the Docker host itself can still reach a container directly on its own network address, so treat this as removing an exposed entry point, not as a network boundary.
 
@@ -173,17 +172,15 @@ docker compose -f infra/compose.yml --project-directory . up
 
 ### Disable optional services
 
-If you don't need NLP or evaluators, comment them out in `infra/compose.yml`:
+Workflows, the playground, topic clustering, LLM judges, comparisons, code evaluators, regex rules, and format and context checks need the NLP service. If you use none of them, comment out the NLP service in `infra/compose.yml`:
 
 ```yaml
 services:
   # langwatch_nlp:
   #   ...
-  # langevals:
-  #   ...
 ```
 
-Remove the corresponding upstream URLs from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` from the app and worker environments too. An evaluator that needs the service then answers with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 

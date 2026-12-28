@@ -129,11 +129,39 @@ func TestCompareUnjudgedButJudged(t *testing.T) {
 	})
 }
 
+// @scenario "A guardrail that starts to block text it cannot judge fails the run"
+func TestCompareGuardrailBlocksUnjudged(t *testing.T) {
+	unjudged := func(status string, passed bool) EvaluatorFacts {
+		outcome := EvaluatorOutcome{Status: status, Passed: &passed, Detail: "no model"}
+		return EvaluatorFacts{Outcomes: map[EvaluatorKey]EvaluatorOutcome{
+			{"a/b", seed.PlaceGuardrail, seed.SamplePass}: outcome, {"a/b", seed.PlaceGuardrail, seed.SampleFail}: outcome}}
+	}
+	each, open := seed.EvaluatorCase{Unjudged: "no licence"}, unjudged("error", true)
+	checkComparisons(t, []comparison{
+		{"blocks now", each, open, unjudged("error", false), EvaluatorChanged, "now refuses it without judging it: pass sample was error passed=true"},
+		{"still lets through", each, open, unjudged("skipped", true), EvaluatorUnjudged, "no licence"},
+		{"blocked before too", each, unjudged("error", false), unjudged("error", false), EvaluatorUnjudged, "no licence"},
+	})
+}
+
 // @scenario "Both samples must be told apart on the old release"
 func TestCompareSamplesAlike(t *testing.T) {
 	checkComparisons(t, []comparison{
 		{"alike", seed.EvaluatorCase{}, twoPlaces(good, good), twoPlaces(good, good), EvaluatorUnproven, "both samples got the same result in api"},
 		{"alike in what the case compares", seed.EvaluatorCase{Same: []string{"passed"}}, twoPlaces(good, judged(true, 0, "no")), twoPlaces(good, bad), EvaluatorUnproven, "both samples"},
+	})
+}
+
+// @scenario "A type that gains a verdict must pass one sample and fail the other"
+func TestCompareAddedVerdict(t *testing.T) {
+	scored := func(score float64) EvaluatorOutcome { return EvaluatorOutcome{Status: statusProcessed, Score: &score} }
+	adds := seed.EvaluatorCase{AddsVerdict: true}
+	checkComparisons(t, []comparison{
+		{"gained", adds, twoPlaces(scored(1), scored(0.1)), twoPlaces(good, bad), EvaluatorSame, "api, online"},
+		{"the wrong way round", adds, twoPlaces(scored(1), scored(0.1)), twoPlaces(bad, good), EvaluatorChanged, "api pass sample"},
+		{"none given", adds, twoPlaces(scored(1), scored(0.1)), twoPlaces(scored(1), scored(0.1)), EvaluatorChanged, "api pass sample"},
+		{"one was there before", adds, twoPlaces(good, bad), twoPlaces(good, bad), EvaluatorChanged, "api pass sample"},
+		{"alike before", adds, twoPlaces(scored(1), scored(1)), twoPlaces(good, bad), EvaluatorUnproven, "both samples"},
 	})
 }
 

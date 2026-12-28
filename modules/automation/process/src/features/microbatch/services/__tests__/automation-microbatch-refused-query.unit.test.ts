@@ -13,7 +13,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import { fixedQueryFlag, microbatchPlan, monitorGateOver } from "../../../../__tests__/testing.ts";
+import { microbatchPlan, monitorGateOver } from "../../../../__tests__/testing.ts";
 import { MemoryAutomationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.automation-microbatch-queue.repository.ts";
 import {
   TRIGGER_MICROBATCH_MAX_QUEUED,
@@ -106,7 +106,6 @@ describe("given a micro-batch automation whose query reads trace output", () => 
             .filter((row) => row.projectId === projectId && row.active)
             .map((row) => ({ ...SUMMARY, id: row.id, projectId, query: row.query })),
       },
-      queryFlag: fixedQueryFlag(true),
       analytics: createApiFixture<AnalyticsApi>({
         resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "key" }),
         resolveSavedBackgroundQueryProtections: async () => protections(),

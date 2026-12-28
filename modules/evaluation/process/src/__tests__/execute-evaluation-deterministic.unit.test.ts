@@ -5,12 +5,8 @@
  * @see modules/evaluation/specs/online-evaluation-deterministic.feature
  */
 import { QUERY_EVALUATOR_TYPE } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
-import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import {
   DETERMINISTIC_SKIP,
   deterministicResultOf,
@@ -58,7 +54,7 @@ describe("a deterministic online evaluation", () => {
   describe("when a trace settles", () => {
     /** @scenario "A settled trace is queued even when the plan could match on arrival" */
     it("queues it for the micro-batch and records nothing yet", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: deterministicMonitor(),
@@ -74,7 +70,7 @@ describe("a deterministic online evaluation", () => {
 
     /** @scenario "A deterministic evaluation without a query judges nothing" */
     it("drops the run of an evaluation with no query", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: deterministicMonitor({ query: null }),
@@ -92,20 +88,10 @@ describe("a deterministic online evaluation", () => {
       const stale = deterministicMonitor();
       const { events } = await prepare({
         monitor: { ...stale, matchPlan: { ...stale.matchPlan!, version: 1 } },
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
       });
 
       expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.stalePlan));
-    });
-
-    /** @scenario "A deterministic evaluation is dropped with the reason that stopped it" */
-    it("names the editor flag being off", async () => {
-      const { events } = await prepare({
-        monitor: deterministicMonitor(),
-        harness: matchHarness({ flag: false, withMicrobatch: true }),
-      });
-
-      expect(events).toEqual(skippedBecause(DETERMINISTIC_SKIP.editorOff));
     });
   });
 
@@ -118,14 +104,8 @@ describe("a deterministic online evaluation", () => {
   describe("when the micro-batch sends a matched trace", () => {
     /** @scenario "A deterministic run calls no model, asks no budget and costs zero" */
     it("reports the column's result with no judge, no budget check and a cost of zero", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const { budgets, channel } = budgetHarness({ answer: dailyCapSpent() });
-      const resultColumns = EvaluationResultColumnsService.create({
-        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-        projects: createApiFixture<ProjectApi>({
-          findOrganizationId: async () => "organization-test",
-        }),
-      });
 
       const { deps, events } = await prepare({
         monitor: deterministicMonitor({ dailyCapUsd: 1 }),
@@ -133,7 +113,6 @@ describe("a deterministic online evaluation", () => {
         attempt: 1,
         overrides: { microbatch: { variables: { matched: 1 } } },
         budgets,
-        resultColumns,
       });
 
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
@@ -157,19 +136,11 @@ describe("a deterministic online evaluation", () => {
 
     /** @scenario "A deterministic run calls no model, asks no budget and costs zero" */
     it("records a cost of zero on a run it skips", async () => {
-      const resultColumns = EvaluationResultColumnsService.create({
-        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-        projects: createApiFixture<ProjectApi>({
-          findOrganizationId: async () => "organization-test",
-        }),
-      });
-
       const { events } = await prepare({
         monitor: deterministicMonitor(),
-        harness: matchHarness({ withMicrobatch: true }),
+        harness: matchHarness(),
         attempt: 1,
         overrides: { microbatch: { variables: { matched: null } } },
-        resultColumns,
       });
 
       expect(events).toEqual([
@@ -181,7 +152,7 @@ describe("a deterministic online evaluation", () => {
 
     /** @scenario "A column the query does not select is an error naming it" */
     it("reports an error naming the column when the plan carried no variables", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { events } = await prepare({
         monitor: deterministicMonitor(),

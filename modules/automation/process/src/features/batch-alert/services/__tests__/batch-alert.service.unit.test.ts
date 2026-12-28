@@ -21,10 +21,8 @@ import {
 } from "../../../../__tests__/fixtures/pipeline-test-harness.ts";
 import {
   createTestSlackDestinations,
-  fixedQueryFlag,
   followUpMonitor,
   monitorGateOver,
-  unreadableQueryFlag,
 } from "../../../../__tests__/testing.ts";
 import { MemoryAutomationStore } from "../../../../repositories/memory/memory.automation.store.ts";
 import { MemoryTriggerLatestEvaluationRepository } from "../../../../repositories/memory/memory.trigger-latest-evaluation.repository.ts";
@@ -52,7 +50,6 @@ describe("BatchAlertService", () => {
   let notifier: RecordingNotifier;
   let latest: TriggerLatestEvaluationService;
   let monitors: Monitor[];
-  let flagOn: boolean | "unreadable";
   let now: Instant;
 
   beforeEach(() => {
@@ -64,13 +61,11 @@ describe("BatchAlertService", () => {
       logger: new SilentLogger(),
     });
     monitors = [followUpMonitor({ id: MONITOR })];
-    flagOn = true;
     now = NOW;
   });
 
   function service() {
     return BatchAlertService.create({
-      flag: flagOn === "unreadable" ? unreadableQueryFlag() : fixedQueryFlag(flagOn),
       triggers: MemoryTriggerRepository.create(store),
       monitorGate: monitorGateOver(monitors, () => now),
       incidents,
@@ -159,16 +154,13 @@ describe("BatchAlertService", () => {
     expect(notifier.sent[1]?.fireDigest).not.toBe(notifier.sent[0]?.fireDigest);
   });
 
-  /** @scenario "A batch alert of a paused or deleted evaluation, or without the flag, fires nothing" */
-  it("sends nothing while the evaluation is paused or gone, or the flag is off", async () => {
+  /** @scenario "A batch alert of a paused or deleted evaluation fires nothing" */
+  it("sends nothing while the evaluation is paused or gone", async () => {
     store.triggers.set("trigger-1", batchTrigger());
 
     monitors = [followUpMonitor({ id: MONITOR, enabled: false })];
     await service().handleWindowSettled(windowOf());
     monitors = [];
-    await service().handleWindowSettled(windowOf());
-    monitors = [followUpMonitor({ id: MONITOR })];
-    flagOn = false;
     await service().handleWindowSettled(windowOf());
 
     expect(notifier.sent).toEqual([]);
@@ -206,21 +198,6 @@ describe("BatchAlertService", () => {
     expect(notifier.sent).toHaveLength(1);
   });
 
-  /** @scenario "A window settled while the flag cannot be read is delivered again" */
-  it("hands the fact back when the flag cannot be read and sends once when it can", async () => {
-    store.triggers.set("trigger-1", batchTrigger());
-    flagOn = "unreadable";
-
-    await expect(service().handleWindowSettled(windowOf())).rejects.toMatchObject({
-      name: "BatchAlertFlagUnreadableError",
-    });
-    expect(notifier.sent).toEqual([]);
-
-    flagOn = true;
-    await service().handleWindowSettled(windowOf());
-    expect(notifier.sent).toHaveLength(1);
-  });
-
   /** @scenario "The value alert sweep never checks a batch alert" */
   it("leaves a batch alert out of the value alert sweep", async () => {
     store.triggers.set("trigger-1", batchTrigger());
@@ -228,7 +205,6 @@ describe("BatchAlertService", () => {
       incidents,
       triggers: MemoryTriggerRepository.create(store),
       latestEvaluations: latest,
-      flag: fixedQueryFlag(true),
       logger: new SilentLogger(),
     });
 

@@ -48,7 +48,6 @@ async function openPage() {
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
-      editorEnabled: true,
     }),
   );
   await pause();

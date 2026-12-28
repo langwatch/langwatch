@@ -26,9 +26,73 @@ The bundled ClickHouse also hides the value of the LangWatchQL capability settin
 
 The bundled ClickHouse now holds a small write for at most 200 ms before it starts to store it, instead of 1 second, so workers finish jobs sooner. It stores more, smaller parts in return. To keep the earlier wait, set `clickhouse.asyncInsertBusyTimeoutMs: 1000`. See [How long a write waits](/self-hosting/configuration/sizing-and-scaling#how-long-a-write-waits).
 
+### The daily topic clustering is gone
+
+Topics now come only from a topic clustering [online evaluation](/features/topic-clustering). The daily run and its calls to LangEvals are removed.
+
+- Each project that has topics gets a **Topics** online evaluation after the upgrade, once every process runs the new version, also when you skip releases. Its topics, saved filters and charts keep working.
+- A project without topics gets none by itself. Add a topic clustering evaluation in **Settings → Topic Clustering**.
+- The evaluation groups topics through the NLP service (`langwatch_nlp`). Without that service, your projects get no evaluation and new traces get no topics. The topics your traces already have stay. Configure the service to move them.
+
 ### Database privileges
 
 The upgrade keeps its ledger in its own Postgres schema, `<schema>_upgrade_ledger`, beside the installation's. The `DATABASE_URL` role needs `CREATE` on the database to create it, or you can create that schema beforehand, owned by the role. Without either, the api and the worker refuse to start and name the missing privilege.
+
+### Every project gets the new online evaluations editor
+
+The old editor is gone, and so is the flag that chose between the two. If you set `RELEASE_ONLINE_EVALUATIONS_EDITOR`, remove it: this version does not read it. Your saved online evaluations keep running on the traces they ran on before. Eight things change:
+
+- **Online evaluations get a query.** The new editor chooses traces with a query, so the upgrade gives one to every online evaluation it can move. Your "Only when" conditions still apply. Read [Before you roll back](#before-you-roll-back-turn-off-the-online-evaluations-editor) before you return to an older version.
+- **LLM judges run in LangWatch itself.** Their model calls go through the NLP service (`langwatch_nlp`), with the model and provider you already configured.
+- **Language detection becomes a question you can edit.** Each saved `lingua/language_detection` check becomes a yes or no question and keeps its language. A paused online evaluation stays paused. The check runs on LangWatch Instant or your decision model, at [the price of one question](/features/instant-evals/limits-and-cost). Without either, it runs on the project's own model at that model's price. The same holds for an OpenAI provider with a base URL other than `api.openai.com`, and for Azure OpenAI with no deployment named for the Decisions API. See [Checking the language of a reply](/evaluations/evaluators/built-in-evaluators#checking-the-language-of-a-reply).
+- **Topics move to an online evaluation.** Each project with topics gets a daily **Topics** online evaluation in place of the daily clustering, with its topic names and the last 30 days of history. See [Topic clustering](/features/topic-clustering).
+- **Pattern and format checks run as code.** **Valid format** and a **Basic** check with a pattern now run in the NLP service. It refuses to run code while it can read cloud credentials outside its own process, such as `AWS_SECRET_ACCESS_KEY` in the shell that started `npx @langwatch/server`. These checks then end in an error, and a guardrail refuses the text. Start LangWatch from a shell without those variables, or give the NLP service no cloud identity.
+- **Code evaluators get stricter when you save them again.** A missing variable, a returned field of the wrong type or a run over 30 seconds then fails with an error. Code evaluators you do not save again run as before.
+- **Every guardrail gets a saved evaluator.** The upgrade gives one to each guardrail that has none, with the check and settings it runs with, and you edit them there. These evaluators count towards the evaluator limit of your plan. On the Free plan of LangWatch Cloud, existing guardrails keep running over the limit, but creating a new evaluator may ask you to upgrade the plan.
+- **A guardrail that could not judge blocks.** A guardrail call over the API or an SDK whose evaluator fails, times out or misses a variable now answers `passed: false`, within 30 seconds. Most evaluators answered `passed: true` before. If your application blocks on `passed: false`, it refuses every message while the model provider is down. Read `status` to tell a failure from a verdict. See [Guardrails on Your Own Evaluators](/evaluations/guardrails/code-integration#guardrails-on-your-own-evaluators).
+- **A spent budget stops online evaluations.** An organization, team or project [budget](/ai-gateway/budgets#online-evaluations) that blocks now stops them at its limit. Each trace is then recorded as skipped with the reason `budget_exceeded` until the budget resets. Guardrails keep running.
+
+#### If you run without the NLP service
+
+LLM judges need the NLP service. Without it, each one answers with an error that says so, and a guardrail that runs one blocks. Add `langwatch_nlp` before you upgrade if you use LLM judges.
+
+Topic clustering needs the NLP service too. Without it, your projects keep the topics they have, but new traces get none. The upgrade creates each **Topics** evaluation once the service is there. A **Topics** evaluation you already have answers with an error that names the service.
+
+LangWatch reads a missing `LANGWATCH_NLP_SERVICE` as no NLP service. The Helm chart leaves it out when `langwatch_nlp.enabled` is `false` and `app.upstreams.nlp` is not changed. If you run your own NLP service under the chart's default name, set `app.upstreams.nlp.name` to that name before you upgrade. On Docker Compose, if you removed the `langwatch_nlp` service, remove `LANGWATCH_NLP_SERVICE` from the app and the workers too.
+
+### Give the NLP service enough CPU
+
+Code evaluators, and code blocks in workflows, start a Python process in the NLP service for each run. One short run takes about 0.25 CPU seconds, nearly all of it to start Python.
+
+| `langwatch_nlp.resources.limits.cpu` | Runs completed per second | Time of one run, idle | A burst, with 3 runs a second already arriving |
+| --- | --- | --- | --- |
+| `500m` | 1.4 to 1.9 | about 560 ms | 120 traces: does not catch up |
+| `1` | about 3 | about 400 ms | 120 traces: does not catch up within 10 minutes |
+| `2` | 5 to 6.5 | about 300 ms | 360 traces: caught up in under 2 minutes; the slowest guardrail took 0.8 s |
+
+Count the runs you expect per second: traces per second, times the online evaluations that run code on each trace, plus guardrail calls that run code. Give the service twice the CPU those runs need, or add replicas with `langwatch_nlp.replicaCount`. With too little CPU, runs wait for a turn, guardrails answer after 5 to 10 seconds or with "Too many code evaluators are running at once", and online evaluations fall behind.
+
+### Upgrading from a version before 3.37.0: more traces are evaluated
+
+A trace sent without the attribute `langwatch.origin` counts as an application trace. Versions before 3.37.0 gave it that origin 5 minutes after it arrived, and did not run online evaluations on it. This version does. Most OpenTelemetry integrations do not send `langwatch.origin`, so after the upgrade an online evaluation can judge many more traces, and an LLM judge calls your model for each of them.
+
+To estimate this before the upgrade, count last week's traces per project on ClickHouse, and compare with the number of results each online evaluation stored:
+
+```sql
+SELECT TenantId AS project_id, uniqExact(TraceId) AS traces
+FROM trace_summaries
+WHERE OccurredAt > now() - INTERVAL 7 DAY
+GROUP BY project_id ORDER BY traces DESC;
+
+SELECT TenantId AS project_id, EvaluatorId AS online_evaluation, uniqExact(TraceId) AS evaluated
+FROM evaluation_runs
+WHERE UpdatedAt > now() - INTERVAL 7 DAY AND Status IN ('processed', 'error')
+GROUP BY project_id, online_evaluation ORDER BY evaluated DESC;
+```
+
+An online evaluation with far fewer results than its project has traces, and no filter or sampling that explains it, will run on the rest after the upgrade.
+
+To limit what it can spend, set a daily cap in USD on the online evaluation, or lower its sampling. After the cap is spent, the next traces are recorded as skipped with the reason `daily_cap_reached` until 00:00 UTC. Online evaluations made before the upgrade have no daily cap.
 
 ## Automatic identity and access migration
 
@@ -273,9 +337,11 @@ Two schema changes touch a whole large table while the upgrade runs.
 - **Online evaluation daily caps.** On the day you upgrade from 3.37 or earlier, each daily cap counts from zero again, so an evaluation can spend its cap a second time in that UTC day, plus the [usual overshoot](/evaluations/online-evaluation/overview#daily-cap-and-budgets). Organization, team and project budgets keep the spend they already counted.
 - **PII detection needs the PII model and an Enterprise license.** Without them, PII evaluators and guardrails check no text. Trace redaction keeps working with the built-in rules. Set both up before you upgrade: the license, `piiRedactionModel.enabled=true`, the image `langwatch/pii-redaction-model` in your registry if you mirror images, and room for one pod with 2 to 4 CPU and 7 GiB of memory.
 - **The PII model on Docker Compose.** Add a service that runs the image `langwatch/pii-redaction-model`, and set `PII_REDACTION_MODEL_ENDPOINT` to its address on the app and the workers.
-- **PII evaluations and guardrails after the upgrade.** After an upgrade from 3.37 or earlier, a background step keeps the ones that are on when the model and the license are in place. Without them it switches them off, because they could not check any text. A switched-off guardrail lets text through. Switch them on again once both are there; the upgrade does not switch them off a second time.
-- **PII guardrails without the model.** A PII guardrail that is on and has no model to run on now answers `passed: false` over the API, where 3.35 answered `passed: true`. If your application blocks on `passed: false`, it blocks those texts until you set the model up.
-- **PII detection that stays on.** The step leaves on the ones you switched on from their page or the API since this release. It also leaves on every one in an organization where an earlier image had already finished this step.
+- **PII evaluations and guardrails after the upgrade.** The upgrade does not change whether your PII evaluations and guardrails are on or off. The ones that are on stay on, also without the model or the license. Until both are there they check no text and their page says why, so set them up first or switch off the ones you do not need.
+- **PII guardrails without the model.** A PII guardrail that is on and has no model answers `status: "skipped"` with `passed: true` and the reason. The text goes through unchecked until you set the model up, also on the AI Gateway. PII evaluations without the model or the license skip each trace with the reason. When the model is set up and a check fails, the API answers `passed: false`.
+- **AI Gateway guardrails on a retired check.** The upgrade turns Azure Content Safety, Azure Jailbreak Detection, Azure Prompt Shield, OpenAI Moderation and Semantic Similarity into judges. The AI Gateway runs a judge only on a decision model. If a guardrail of the AI Gateway uses one of these checks, set a decision model before you upgrade, in **Settings > Model Providers**, under **Default Models**, **Instant Evals**.
+
+  Without one the check becomes an LLM judge, which the gateway refuses, and the guardrail then blocks or allows each request by its failure mode. To repair it afterwards, set the decision model and choose it in the evaluator.
 - **Automation messages.** From 3.37 or earlier, two kinds of filter automations also show links and headings that come from a trace as plain text: one that has its own email subject and no body of its own, and one that is past its daily limit.
 - **Background steps.** Data copies that do not block the release run on the workers after the upgrade. A step that must not run while an older version still writes waits until every running app and worker is on a version that knows it.
 
@@ -341,6 +407,44 @@ A serving process that cannot read the ledger names `DATABASE_URL` in its refusa
 
 For the split into api, worker and tasks applications, see [the chart's upgrade notes](https://github.com/langwatch/langwatch/tree/main/charts/langwatch#upgrading-to-the-split-api-worker-and-tasks-applications). `app.features.skipEnvValidation` is inert: no process reads `SKIP_ENV_VALIDATION` any more.
 
+## After the upgrade
+
+### Check the paused online evaluations
+
+An online evaluation that the previous version paused stays paused after the upgrade, also when the new version fixes the reason it failed.
+
+Open **Evaluations > Online evaluations** in each project. A paused evaluation has a **Paused** badge. Point at the badge to see why it paused. Fix the reason, or check that it no longer applies, then turn on the switch in its row.
+
+To list them for the whole installation, run this query on PostgreSQL:
+
+```sql
+SELECT p.name AS project, m.name AS evaluation, m."autoPausedAt", m."autoPausedReason"
+FROM "Monitor" m
+JOIN "Project" p ON p.id = m."projectId"
+WHERE m.enabled = false AND m."autoPausedAt" IS NOT NULL
+ORDER BY m."autoPausedAt" DESC;
+```
+
+### Map each input
+
+A saved evaluator, code evaluator or workflow evaluator needs every input mapped to a field of the trace. Earlier versions ran an evaluation without mappings on empty values and stored a score of 0. This version does not run it and stores this error: "This evaluator's inputs are not mapped, so it would run on empty values. Map each input in the online evaluation."
+
+Open the online evaluation, map each input under **Variables**, and save. New traces are then judged. Results stored before the upgrade do not change.
+
+### Optional: correct old trace counts in charts
+
+Earlier versions counted a feedback event, such as a thumbs up, as a trace of its own in charts. New traces are counted correctly after the upgrade. Counts stored before stay as they are.
+
+To correct them, rebuild the counts from the stored events. Stop new traces while you do it: a trace that arrives after the table is emptied and before the replay reaches it is counted twice.
+
+1. Stop sending traces to LangWatch, for example by blocking its trace endpoints at your proxy. Keep the app and the workers running.
+2. Wait until the queues in Ops are empty.
+3. Empty the ClickHouse table `trace_analytics_rollup`.
+4. Replay the projection `traceAnalyticsRollup` with **Rebuild from scratch**.
+5. When the replay has completed, let traces in again.
+
+The replay brings back only the days that `event_log` still holds. If it stops in the middle of a batch, empty the table again and start over with **Rebuild from scratch**, because a replay that continues can count that batch twice.
+
 ## Rollback
 
 A rollback applies no new migration and never needs a down migration. Every migration in the supported window only adds, so the previous version runs on the upgraded schema as it is. Its workers, or its pre-upgrade Job where one renders, still run `pnpm task upgrade` when they start, and find the schema already applied.
@@ -354,9 +458,9 @@ A rollback applies no new migration and never needs a down migration. Every migr
 
 The upgrade gives a query to every online evaluation it can move. An older version does not check an evaluation's "Only when" conditions after its query matches, so it would run the evaluator on traces those conditions leave out. Roll back with `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` set on the app and the workers, as the steps below show. The variable takes only `1` or `0`, and it overrides any setting in Ops.
 
-With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions, on the older version and on this one.
+With the flag off, each online evaluation the upgrade moved runs on its "Only when" conditions on the older version.
 
-An evaluation you save on this version with its own query skips every trace while the flag is off, on either version. It runs again once you upgrade and turn the flag back on.
+An evaluation you save on this version with its own query skips every trace on the older version while the flag is off. It runs again once you upgrade.
 
 The exception is an evaluation set up the way the upgrade sets one up: its query selects every trace or every conversation with no filter or variable, it has no daily cap or schedule, and a conversation ends only after its idle timeout. With the flag off, that evaluation runs on its "Only when" conditions. With no conditions, it runs on every trace or conversation. Disable it before you roll back if it must not run that way.
 
@@ -407,11 +511,11 @@ kubectl exec --namespace langwatch deploy/langwatch-workers -c langwatch-workers
 
 With `workers.enabled: false` there is no `langwatch-workers` deployment: the worker is a container in the app pod. Use `deploy/langwatch-app -c langwatch-workers` in the last command. It still reads `workers.extraEnvs`.
 
-When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
+When you upgrade again, remove the variable. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too before you roll back: it keeps the flag on whatever Ops says.
 
 ### Docker Compose
 
-Pin every LangWatch image to the previous version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
+Use the `infra/compose.yml` of the version you go back to. A version that still ran langevals needs that service and its address, and the current file has neither. Pin every LangWatch image in it to that version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
 
 ```yaml
 services:
@@ -422,7 +526,7 @@ services:
   langwatch_nlp:
     image: langwatch/langwatch_nlp:<previous-version>
   langevals:
-    image: langwatch/langevals:<previous-version>
+    image: langwatch/langevals:<previous-version> # only in versions that still ran it
 ```
 
 Then restart and check the images and the variable. Each `printenv` must print `0`:
@@ -436,9 +540,46 @@ for service in app workers; do
 done
 ```
 
-When you upgrade again, set the variable to `1`, or remove it to go back to the setting in Ops. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too: it keeps the flag on whatever Ops says.
+When you upgrade again, remove the variable. If `FEATURE_FLAG_FORCE_ENABLE` lists `release_online_evaluations_editor`, take it off that list too before you roll back: it keeps the flag on whatever Ops says.
 
 ## Breaking Changes
+
+### The langevals service is removed
+
+Evaluators, guardrails and topic clustering now run inside LangWatch, so there is no langevals service to deploy. The upgrade moves every saved evaluator by itself.
+
+- **Helm**: the chart accepts and ignores `langevals`, `images.langevals` and `app.upstreams.langevals`, including `langevals.enabled: true`. While your release still sets one of them, `helm install` and `helm upgrade` print a note. Remove them from your values file. An upgrade with `--reuse-values` also carries over the old chart's defaults, so it keeps printing the note. Use `--reset-then-reuse-values` instead (Helm 3.14 or later).
+- **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
+- **LANGEVALS_ENDPOINT**: LangWatch ignores it for evaluators, guardrails and topic clustering, and logs one line at start while it is set. Remove the line from your env file or your `extraEnvs`.
+- **npx @langwatch/server**: langevals is no longer installed or started. To free the disk its Python environment used, delete `~/.langwatch/venvs`.
+- **npx @langwatch/server, Python libraries**: SQL, markdown and JSON schema format checks, and context checks that compare texts, now run on a Python that the installer prepares in `~/.langwatch/sandbox-python`. It needs Python 3.11 to 3.14 with its `venv` module, or `uv`. If your machine has neither, the start prints one line that names these checks, and everything else runs.
+- **npx @langwatch/server, code blocks**: code blocks and code evaluators run on that Python too. They still import the packages of the `python3` on your `PATH`, an active virtual environment included, when it is Python 3.11 to 3.14. With an older or newer `python3` they don't. To keep your own Python, set `SANDBOX_PYTHON` in `~/.langwatch/.env` to its full path, and install the libraries below in it.
+
+To prepare that Python yourself, create a virtual environment with the versions LangWatch tests with:
+
+```bash
+python3 -m venv ~/langwatch-python
+~/langwatch-python/bin/pip install "sqlglot[rs]==28.9.0" markdown==3.11.4 \
+  jsonschema==4.26.0 rapidfuzz==3.14.5 requests httpx pydantic
+```
+
+On a machine without access to PyPI, download the packages on a connected machine with the same system and Python version, copy the folder over, and install from it:
+
+```bash
+# on the connected machine
+python3 -m pip download -d langwatch-packages "sqlglot[rs]==28.9.0" markdown==3.11.4 \
+  jsonschema==4.26.0 rapidfuzz==3.14.5 requests httpx pydantic
+
+# on the machine that runs LangWatch
+python3 -m venv ~/langwatch-python
+~/langwatch-python/bin/pip install --no-index --find-links langwatch-packages \
+  "sqlglot[rs]==28.9.0" markdown==3.11.4 jsonschema==4.26.0 rapidfuzz==3.14.5 \
+  requests httpx pydantic
+```
+
+Then set `SANDBOX_PYTHON` in `~/.langwatch/.env` to the full path of its `bin/python` and restart. LangWatch starts that Python without your user packages, so `pip install --user` has no effect here.
+
+The upgrade frees 1 CPU and 6 Gi of memory requests on a default Helm install.
 
 ### ClickHouse cold storage keeps new data on the local disk (Helm)
 
@@ -458,18 +599,17 @@ Don't let the disk run full. Traces go to S3 again when 1 GB is left, but ClickH
 
 ### Evaluators and model servers on private addresses (Helm)
 
-LLM evaluators follow the same outbound policy as workflows. Leave `langevals.security.blockLocalHTTPCalls` unset and it takes the value of `langwatch_nlp.security.blockLocalHTTPCalls`, which is `false` by default, so an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Set `langwatch_nlp.security.blockLocalHTTPCalls: true` to refuse private addresses in both. A value under `langevals` decides for evaluators alone.
+LLM evaluators call their models through the NLP service, so `langwatch_nlp.security` decides which addresses they reach, as it does for workflows. By default `langwatch_nlp.security.blockLocalHTTPCalls` is `false`, and an evaluator reaches an internal model server such as LiteLLM, Ollama or vLLM. Charts 3.35.0 to 3.37.0 refused those addresses for evaluators.
 
-Charts 3.35.0 to 3.37.0 turned the block on for evaluators only. On those versions, an evaluator whose model server sits on a private or loopback address gets a "private or local address" error instead of an answer. List each such host in `langevals.security.allowedProxyHosts`, host name only:
+`langevals.security` is ignored. If you blocked private addresses there, or with `BLOCK_LOCAL_HTTP_CALLS` in `app.extraEnvs`, set the block on the NLP service. List each internal host that evaluators or workflows still need, host name only:
 
 ```yaml
-langevals:
+langwatch_nlp:
   security:
+    blockLocalHTTPCalls: true
     allowedProxyHosts:
       - ollama.internal.example.com
 ```
-
-Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
 
@@ -507,7 +647,7 @@ With `className: nginx` the chart still adds the streaming and timeout annotatio
 
 A values file that still sets `gateway.ingress.*` fails to render with a message naming `ingress.gateway.host`, so the Ingress cannot disappear on upgrade without an error. `gateway.ingress.enabled: false` on its own is accepted. If you route to the gateway another way, remove the block and set `gateway.publicUrl`. See [Routing and ingress controllers](/self-hosting/deployment/routing).
 
-The gateway PodDisruptionBudget now uses `maxUnavailable: 1` and renders only when the gateway runs more than one pod. The app, workers, NLP and LangEvals budgets also render only above one replica. The chart refuses a budget that leaves no pod evictable, such as `minAvailable` equal to `replicaCount` or `maxUnavailable: 0`.
+The gateway PodDisruptionBudget now uses `maxUnavailable: 1` and renders only when the gateway runs more than one pod. The app, workers and NLP budgets also render only above one replica. The chart refuses a budget that leaves no pod evictable, such as `minAvailable` equal to `replicaCount` or `maxUnavailable: 0`.
 
 ### Helm installs with autogen off and Argo CD
 

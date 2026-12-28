@@ -1,5 +1,5 @@
 /**
- * The online evaluations list while the editor is on: engine and model, level, last seven days,
+ * The online evaluations list: engine and model, level, last seven days,
  * cost a day, when it was created and last ran, and status. A click on a row opens its Results tab.
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
@@ -39,6 +39,7 @@ import {
   cappedWordsOf,
   engineBadgeOf,
   evaluationModelsOf,
+  failedRunsWarningOf,
   matchReadingOf,
   lateTracesWordsOf,
   resultsLevelOf,
@@ -200,12 +201,32 @@ function WeekCell({
           {quiet}
         </Text>
       )}
+      <FailedRunsBadge row={row} />
       {capped && (
         <Badge colorPalette="orange" variant="subtle" data-testid={`monitor-capped-${row.id}`}>
           {capped}
         </Badge>
       )}
     </VStack>
+  );
+}
+
+/** How many of the week's runs failed, or that every one did and nothing was judged. */
+function FailedRunsBadge({ row }: { row: OnlineEvaluationSummaryRow }) {
+  if (!row.summary) return null;
+  const failed = failedRunsWarningOf({
+    totals: row.summary.totals,
+    level: resultsLevelOf({ level: row.level, query: row.query }),
+  });
+  if (!failed) return null;
+  return (
+    <Badge
+      colorPalette={failed.judgesNothing ? "red" : "orange"}
+      variant="subtle"
+      data-testid={`monitor-failed-${row.id}`}
+    >
+      {failed.text}
+    </Badge>
   );
 }
 

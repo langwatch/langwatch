@@ -6,11 +6,10 @@ export const MAX_PORT_SLOT_ATTEMPTS = 30;
 export type PortAllocation = {
   base: number;
   // App tier: base..base+9. Each LangWatch-shipped service gets a slot;
-  // 5567..5569 stay free for the next one, clear of the infra tier.
+  // 5562 and 5567..5569 stay free for the next one, clear of the infra tier.
   /** The public door the browser opens: the CLI holds it and forwards to `backend`. */
   langwatch: number;
   nlp: number;
-  langevals: number;
   aigateway: number;
   langyagent: number;
   // The backend's worker half answers its own health door (WORKER_METRICS_PORT).
@@ -35,7 +34,6 @@ export function allocatePorts(base: number = PORT_BASE_DEFAULT): PortAllocation 
     base,
     langwatch: base,
     nlp: base + 1,
-    langevals: base + 2,
     aigateway: base + 3,
     langyagent: base + 4,
     workerHealth: base + 5,
@@ -57,7 +55,6 @@ export function portsToCheck(alloc: PortAllocation): { port: number; label: stri
   return [
     { port: alloc.langwatch, label: "langwatch" },
     { port: alloc.nlp, label: "nlpgo" },
-    { port: alloc.langevals, label: "langevals" },
     { port: alloc.aigateway, label: "ai gateway" },
     { port: alloc.langyagent, label: "langy agent" },
     { port: alloc.workerHealth, label: "langwatch worker health" },

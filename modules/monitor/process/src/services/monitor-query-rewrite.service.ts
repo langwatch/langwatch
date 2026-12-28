@@ -23,13 +23,11 @@ import {
   type QueryRewriteDraft,
   type RefusedRewrite,
 } from "../rules/monitor-query-rewrite.rules.ts";
-import { queryFieldUnavailableIssue } from "../rules/monitor-query.rules.ts";
 
 type MonitorQueryRewriteServiceOptions = Readonly<{
   analytics: Pick<AnalyticsApi, "describeLangWatchQLSchema" | "resolveProjectProtections">;
   /** The project's model the statement is changed on. */
   models: Pick<ModelProviderApi, "generateStructured">;
-  isEnabled: (projectId: string) => Promise<boolean>;
   describe: (input: MonitorDescribeQueryInput) => Promise<MonitorQueryDescription>;
   /** The project's online evaluations, which a condition on a result names by id. */
   findEvaluations: (input: {
@@ -59,9 +57,6 @@ export class MonitorQueryRewriteService {
 
   async rewrite(input: MonitorRewriteQueryInput): Promise<MonitorQueryRewrite> {
     const { projectId, level, query, schedule, request } = input;
-    if (!(await this.options.isEnabled(projectId))) {
-      return { outcome: "refused", issues: [queryFieldUnavailableIssue("query")] };
-    }
     const system = await this.#instructionsFor(input);
     let refused: RefusedRewrite | undefined;
     for (let attempt = 1; attempt <= ATTEMPTS; attempt += 1) {

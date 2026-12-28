@@ -1,38 +1,29 @@
 Feature: A trigger whose query only ClickHouse can check runs on a one-minute micro-batch
 
-  Behind release_online_evaluations_editor, a rows trigger whose query has a condition the trace
-  filter language cannot say (a text search, custom SQL, a JSON read) is matched in ClickHouse.
-  The trace subscriber queues each settled trace, and the evaluation subscriber each landed
-  result, on automation's own per-project Redis queue, only when the project has such a trigger.
-  The automation_microbatch pipeline wakes every 60 seconds and runs one page pass of each such
-  trigger's query, as the project, over up to 1,000 queued ids. A matched row records the match
-  with a mark that tells settlement not to confirm it again in memory. Refusals are handled as
-  ADR-246 handles them. Design: the online evaluations makeover, phase 4, delivery 4.4.
+  A rows trigger whose query has a condition the trace filter language cannot say (a text search,
+  custom SQL, a JSON read) is matched in ClickHouse. The trace subscriber queues each settled
+  trace, and the evaluation subscriber each landed result, on automation's own per-project Redis
+  queue, only when the project has such a trigger. The automation_microbatch pipeline wakes every
+  60 seconds and runs one page pass of each such trigger's query, as the project, over up to 1,000
+  queued ids. A matched row records the match with a mark that tells settlement not to confirm it
+  again in memory. Refusals are handled as ADR-246 handles them. Design: the online evaluations
+  makeover, phase 4, delivery 4.4.
 
   Rule: Only a project with a micro-batch trigger queues
 
     @unit
     Scenario: A settled trace is queued only when the project has a micro-batch trigger on traces
-      Given release_online_evaluations_editor is on for the project
-      And the project has a trigger whose query searches the captured output for "refund"
+      Given the project has a trigger whose query searches the captured output for "refund"
       When a trace of the project settles
       Then the trace is queued on the project's traces queue and no match is recorded for it
       And a project whose triggers are all checked in memory queues nothing
 
     @unit
     Scenario: A landed result is queued for a micro-batch trigger on evaluations when its row holds
-      Given release_online_evaluations_editor is on for the project
-      And the project has a trigger on evaluations with "EvaluatorId = 'monitor_1'" and a custom SQL condition
+      Given the project has a trigger on evaluations with "EvaluatorId = 'monitor_1'" and a custom SQL condition
       When a result of monitor_1 lands
       Then the result is queued by its own id with its trace id
       And a result of another evaluation is not queued
-
-    @unit
-    Scenario: With the flag off nothing is queued and nothing runs
-      Given release_online_evaluations_editor is off for the project
-      And the project has a micro-batch trigger
-      When a trace settles and the tick runs
-      Then nothing is queued, no statement runs and the queue is kept until it expires
 
   Rule: The tick matches queued ids with one page pass per trigger
 
@@ -308,8 +299,7 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
 
     @integration
     Scenario: An eleventh micro-batch trigger is refused on save
-      Given release_online_evaluations_editor is on for the project
-      And the project already has 10 triggers whose query only ClickHouse can check
+      Given the project already has 10 triggers whose query only ClickHouse can check
       When another one is created
       Then it is refused with "trigger_microbatch_limit"
       And updating one of the 10 is still accepted
@@ -322,13 +312,11 @@ Feature: A trigger whose query only ClickHouse can check runs on a one-minute mi
 
     @integration
     Scenario: A micro-batch query that does not select TraceId is refused
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with a micro-batch query that selects only EvaluationId
       Then it is refused with "trigger_query_unsupported" and the reason "trace_id"
 
     @integration
     Scenario: A micro-batch query over evaluations that does not select EvaluationId is refused
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with a micro-batch query over evaluations that selects only TraceId
       Then it is refused with "trigger_query_unsupported" and the reason "evaluation_id"
       And so a queued result of a newly saved trigger is only ever matched by its own id

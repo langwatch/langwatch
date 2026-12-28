@@ -1,10 +1,6 @@
 import type { Topic, TopicClusteringRunHistoryEntry } from "@langwatch/topic-contract";
 
-import type {
-  TopicClusteringModelRow,
-  TopicClusteringSeedTopicRow,
-  TopicClusteringTopicIndexRow,
-} from "../topic-clustering.repository.ts";
+import type { TopicClusteringSeedTopicRow } from "../topic-clustering.repository.ts";
 import type { TopicDefaultEvaluationRow } from "../topic-default-evaluation.repository.ts";
 import type { TopicClusteringStatusRecord } from "../topic.repository.ts";
 
@@ -19,37 +15,22 @@ export type MemoryTopicProject = Readonly<{
 type MemoryClusteringCost = Readonly<{
   projectId: string;
   amount: number;
-  currency: "USD" | "EUR";
-  tracesCount: number;
-  topicsCount: number;
-  subtopicsCount: number;
-  isIncremental: boolean;
   /** When the row was recorded, epoch milliseconds. */
   recordedAtMs: number;
 }>;
 
-/** One project's clustering rows: the model the runner pages against. */
+/** One project's topic model rows. */
 export type MemoryClusteringProject = {
-  exists: boolean;
-  eligible: boolean;
   topicModelCursorId: string | null;
   /** Business time of the last record the cursor folded. */
   topicModelCursorOccurredAtMs?: number;
-  topicIndex: TopicClusteringTopicIndexRow[];
-  modelTopics: TopicClusteringModelRow[];
-  modelSubtopics: TopicClusteringModelRow[];
   seedTopics: TopicClusteringSeedTopicRow[];
 };
 
 /** The clustering defaults for a project nothing has been seeded for. */
 function emptyClusteringProject(): MemoryClusteringProject {
   return {
-    exists: true,
-    eligible: false,
     topicModelCursorId: null,
-    topicIndex: [],
-    modelTopics: [],
-    modelSubtopics: [],
     seedTopics: [],
   };
 }

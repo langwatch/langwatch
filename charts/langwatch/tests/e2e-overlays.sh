@@ -545,8 +545,7 @@ test_backup_metrics_gate() {
 # ─────────────────────────────────────────────────────────────────────────────
 # SUITE: Component enable flags — Deployment, Service AND PDB must all go
 # ─────────────────────────────────────────────────────────────────────────────
-# workers.enabled had coverage; langwatch_nlp.enabled and langevals.enabled
-# shipped with none, so a dropped `{{- end }}` in either pdb.yaml would leave a
+# A dropped `{{- end }}` in langwatch_nlp/pdb.yaml would leave a
 # PodDisruptionBudget selecting a workload that no longer exists — which blocks
 # node drains — with nothing to catch it.
 test_component_toggles() {
@@ -555,22 +554,77 @@ test_component_toggles() {
   local on off
   on=$(tmpl --set autogen.enabled=true)
   off=$(tmpl --set autogen.enabled=true \
-    --set langwatch_nlp.enabled=false --set langevals.enabled=false \
-    --set app.upstreams.nlp.name=external-nlp \
-    --set app.upstreams.langevals.name=external-langevals)
+    --set langwatch_nlp.enabled=false \
+    --set app.upstreams.nlp.name=external-nlp)
 
-  # Negative control: without it, an assertion that the objects are absent
+  # Negative control: without it, an assertion that the object is absent
   # would also pass if the render silently produced nothing at all.
-  assert_contains "toggles: nlp Deployment present when enabled"       "$on"  "${RELEASE}-langwatch-nlp"
-  assert_contains "toggles: langevals Deployment present when enabled" "$on"  "${RELEASE}-langevals"
+  assert_contains "toggles: nlp Deployment present when enabled" "$on" "${RELEASE}-langwatch-nlp"
 
-  local obj
-  for obj in "${RELEASE}-langwatch-nlp" "${RELEASE}-langevals"; do
-    assert_not_contains "toggles: ${obj} fully removed when disabled" "$off" "name: ${obj}"
-  done
+  assert_not_contains "toggles: nlp fully removed when disabled" "$off" "name: ${RELEASE}-langwatch-nlp"
 
   # The app must still render — disabling a component must not take it down.
-  assert_contains "toggles: app still renders with both disabled" "$off" "${RELEASE}-app"
+  assert_contains "toggles: app still renders with nlp disabled" "$off" "${RELEASE}-app"
+
+  test_no_langevals_by_default
+  test_old_langevals_values_are_ignored
+  test_langevals_note
+}
+
+# @scenario "A default install has no langevals object and no address for it"
+test_no_langevals_by_default() {
+  local out
+  out=$(tmpl --set autogen.enabled=true)
+  assert_contains "langevals: app renders by default" "$out" "${RELEASE}-app"
+  assert_not_contains "langevals: no object by default" "$out" "langevals"
+  assert_not_contains "langevals: no address by default" "$out" "LANGEVALS_ENDPOINT"
+}
+
+# @scenario "Values written for langevals change no object"
+test_old_langevals_values_are_ignored() {
+  # autogen off, so two renders of the same values are byte-identical. The stored-objects
+  # upgrade fingerprint hashes every value by design, so it is masked.
+  local base=(-f "${CHART_DIR}/tests/values-autogen-off.yaml") without with
+  without=$(tmpl "${base[@]}") || { fail "langevals: render without old values failed"; return; }
+  with=$(tmpl "${base[@]}" -f "${CHART_DIR}/tests/values-old-langevals.yaml") \
+    || { fail "langevals: old values do not render :: $(head -3 <<< "$with")"; return; }
+  assert_contains "langevals: app renders with old values" "$with" "${RELEASE}-app"
+  local mask='s/(fingerprint["=: ]+)[0-9a-f]{64}/\1masked/'
+  if [[ "$(sed -E "$mask" <<< "$with")" == "$(sed -E "$mask" <<< "$without")" ]]; then
+    pass "langevals: old values render the same objects"
+  else
+    fail "langevals: old values change the render"
+  fi
+}
+
+# @scenario "The release notes name langevals only when its values are still set"
+test_langevals_note() {
+  # helm template leaves NOTES.txt out, so a copy of the chart renders it into a ConfigMap.
+  local copy out key note="NOTE: LangWatch runs its evaluators itself"
+  copy=$(mktemp -d)
+  cp -R "${CHART_DIR}/." "$copy"
+  cat > "$copy/templates/notes-probe.yaml" <<'YAML'
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: notes-probe }
+data:
+  notes: |
+    {{- include "langwatch/templates/NOTES.txt" . | nindent 4 }}
+YAML
+  notes_with() {
+    helm template "$RELEASE" "$copy" --show-only templates/notes-probe.yaml --set autogen.enabled=true "$@" 2>&1
+  }
+
+  out=$(notes_with) || true
+  assert_contains "langevals: default release notes render" "$out" "https://docs.langwatch.ai/self-hosting/"
+  assert_not_contains "langevals: no note by default" "$out" "langevals"
+  out=$(notes_with -f "${CHART_DIR}/tests/values-old-langevals.yaml") || true
+  assert_contains "langevals: note with old values" "$out" "$note"
+  for key in langevals.enabled=true images.langevals.tag=3.35.0 app.upstreams.langevals.port=5562; do
+    out=$(notes_with --set "$key") || true
+    assert_contains "langevals: note with only ${key%%=*}" "$out" "$note"
+  done
+  rm -rf "$copy"
 }
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -627,7 +681,7 @@ test_size_overlays() {
     -f "${OVERLAYS}/access-nodeport.yaml")
   assert_contains "minimal: workers deployed" "$min_out" "# Source: langwatch/templates/workers/deployment.yaml"
   # Scoped to the app Deployment: the full render carries six other `replicas: 1`
-  # lines (redis, postgres, clickhouse, nlp, langevals), so a whole-document
+  # lines (redis, postgres, clickhouse, nlp), so a whole-document
   # grep passes even for size-prod, where the app has two.
   local min_app
   min_app=$(tmpl_only "templates/app/deployment.yaml" --set autogen.enabled=true \
@@ -673,7 +727,6 @@ HARDENED_WORKLOADS=(
   "templates/app/deployment.yaml"
   "templates/workers/deployment.yaml"
   "templates/langwatch_nlp/deployment.yaml"
-  "templates/langevals/deployment.yaml"
   "templates/postgresql/statefulset.yaml"
   "templates/redis/statefulset.yaml"
   "charts/gateway/templates/deployment.yaml"

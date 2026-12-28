@@ -1,7 +1,6 @@
 /** @see modules/evaluation/specs/online-evaluation-microbatch.feature */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -11,7 +10,6 @@ import { describe, expect, it, vi } from "vitest";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationMicrobatchQueueRepository } from "../../../../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import { queuedTraceOf } from "../../../../rules/evaluation-microbatch.rules.ts";
-import { EvaluationMicrobatchFlagService } from "../evaluation-microbatch-flag.service.ts";
 import { EvaluationMicrobatchRunService } from "../evaluation-microbatch-run.service.ts";
 
 const PROJECT = "project-microbatch";
@@ -68,10 +66,6 @@ async function queuedProject({ getStanding }: { getStanding: AuthzApi["getStandi
   const judged: string[] = [];
   const runner = EvaluationMicrobatchRunService.create({
     queue,
-    flag: EvaluationMicrobatchFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-      projects,
-    }),
     monitors: createApiFixture<MonitorApi>({ findById: async () => monitor }),
     projects,
     authz: createApiFixture<AuthzApi>({ getStanding }),

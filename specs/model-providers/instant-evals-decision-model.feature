@@ -191,6 +191,18 @@ Feature: Instant Evals decision model column in Default models
     And "Inception Mercury Decide" is not offered
 
   @unit
+  Scenario: A check chooses no model that may not answer where the provider is set up
+    Given the flag is on for the organization
+    And the project's OpenAI row names an address other than api.openai.com
+    And the project's Azure OpenAI row names no deployment for a decision model
+    And no decision model is set for Instant Evals and no other provider offers one
+    When the project's pickable decision models are listed
+    Then the Decisions API models are offered, marked as only for a pick by a person
+    And a check that names no model asks the project's normal evaluator model instead
+    And with a second provider that is fully set up, it asks that provider's decision model
+    And a decision model already set for Instant Evals is still the one asked
+
+  @unit
   Scenario: A provider is asked for once however many of its models the catalogue holds
     Given the flag is on for the organization
     And the project has an enabled Perplexity row with a key
@@ -599,7 +611,7 @@ Feature: Instant Evals decision model column in Default models
   Scenario: An evaluator Instant Evals does not answer is offered no decision model
     Given LangWatch's hosted model is released for my project
     And my project has an own decision model
-    When I open the model picker of an Off Topic evaluator
+    When I open the model picker of an evaluator that Instant Evals does not answer
     Then no LangWatch model and no decision model is listed
 
   @unit

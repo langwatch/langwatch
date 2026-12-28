@@ -1,5 +1,5 @@
 Feature: Topic clustering in the online evaluation editor and on its Results tab
-  Behind release_online_evaluations_editor, a batch-level online evaluation can group its items
+  A batch-level online evaluation can group its items
   into topics each window (evaluator type langwatch/topic_clustering, ADR-262). The editor offers
   Topic clustering as a way to judge only at batch level; it picks no model, since it uses the
   project's topic clustering models from Settings. The Results tab of such an evaluation lists
@@ -7,8 +7,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
   verdicts on the same conversations, the share that was resolved.
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens the editor
+    Given a member who manages evaluations opens the editor
 
   # --- The editor ---
 
@@ -58,6 +57,13 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
   Scenario: Test it runs a topic clustering draft
     Given Topic clustering is picked
     Then Test it can run, and groups the traces of the latest window into topics
+
+  @integration
+  Scenario: The topic clustering template opens ready to save
+    Given a page without topics links to the topic clustering template
+    When the member opens it and saves
+    Then an online evaluation named Topics is saved at batch level on a daily schedule
+    And it groups the inputs of the project's traces into topics
 
   # --- The Results tab ---
 

@@ -31,7 +31,6 @@ import {
 import { settlementTrigger } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import {
   failingResultsPlan,
-  fixedQueryFlag,
   followUpMonitor,
   microbatchPlan,
   labelRemovalOver,
@@ -446,7 +445,6 @@ function service(
     runTraceId?: string | null;
     run?: Partial<EvaluationRunData>;
     triggers?: TriggerSummary[];
-    queryFlagOn?: boolean;
     monitors?: Monitor[];
   } = {},
 ) {
@@ -483,7 +481,6 @@ function service(
     matchRecordMetrics: createApiFixture<AutomationMatchRecordMetricsSink>({
       countRecorded: () => undefined,
     }),
-    queryFlag: fixedQueryFlag(input.queryFlagOn ?? false),
     microbatchQueue,
     runs: createApiFixture<EvaluationApi>({
       findRunByEvaluationId,
@@ -824,7 +821,6 @@ describe("AutomationEvaluationSubscriberService", () => {
         ReturnType<typeof service>["reactions"]["handleEvaluationSettled"]
       >[0]["result"];
       run?: Partial<EvaluationRunData>;
-      queryFlagOn?: boolean;
       traceStartedAt?: number;
     }) {
       const { reactions, sent } = service({
@@ -834,7 +830,6 @@ describe("AutomationEvaluationSubscriberService", () => {
           : { found: summary({ occurredAt: input.traceStartedAt }) }),
         runTraceId: "trace-1",
         run: input.run,
-        queryFlagOn: input.queryFlagOn ?? true,
       });
       await reactions.handleEvaluationSettled({
         projectId: "project-1",
@@ -898,19 +893,6 @@ describe("AutomationEvaluationSubscriberService", () => {
         ).resolves.toEqual(["on-failures:trace-1"]);
       });
     });
-
-    describe("when the editor flag is off", () => {
-      /** @scenario "With the flag off a trigger that has only a query matches nothing" */
-      it("records nothing for the failing online result", async () => {
-        await expect(
-          settle({
-            result: { passed: false, origin: "online" },
-            run: { evaluatorId: "monitor_1" },
-            queryFlagOn: false,
-          }),
-        ).resolves.toEqual([]);
-      });
-    });
   });
 
   describe("given a micro-batch trigger on evaluations of monitor_1", () => {
@@ -930,7 +912,6 @@ describe("AutomationEvaluationSubscriberService", () => {
         triggers: [onRefunds],
         runTraceId: "trace-1",
         run: { evaluatorId },
-        queryFlagOn: true,
       });
       await reactions.handleEvaluationSettled({
         projectId: "project-1",

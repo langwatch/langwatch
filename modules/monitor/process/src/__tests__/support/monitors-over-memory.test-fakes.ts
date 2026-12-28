@@ -26,27 +26,24 @@ export function monitorsOverMemory({
   evaluators,
   seed,
   joined = [],
-  isEditorOn = false,
   analytics = createApiFixture<AnalyticsApi>(),
 }: {
   evaluators: EvaluatorApi;
   seed: MonitorWithEvaluator[];
   /** The evaluator rows a monitor written here is read back with. */
   joined?: Evaluator[];
-  /** release_online_evaluations_editor, which a write naming a query needs. */
-  isEditorOn?: boolean;
   /** Reads the statement of a write that names a query. */
   analytics?: AnalyticsApi;
 }): MonitorApi {
   return MonitorModule.create({
     repositories: { monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }) },
     channels: { estimates: { findCachedOnlineEvaluationCosts: async () => [] } },
-    config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
+    config: { publicBaseUrl: "https://app.langwatch.test" },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
       evaluators,
       featureFlags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (key: string) => isEditorOn && key === "release_online_evaluations_editor",
+        isEnabled: async () => false,
       }),
       workflows: createApiFixture<WorkflowApi>(),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),

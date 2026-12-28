@@ -57,7 +57,7 @@ describe("MonitorMoveService", () => {
       });
       expect(itemOf(report.items, "monitor-ragas")).toMatchObject({
         checkTypeAfter: "ragas/faithfulness",
-        engine: { outcome: "left", reason: "ragas_port_pending" },
+        engine: null,
       });
     });
 
@@ -154,68 +154,6 @@ describe("MonitorMoveService", () => {
         enabled: false,
         query: MONITOR_MOVED_QUERY,
       });
-    });
-  });
-
-  describe("given Cloud with the editor flag off", () => {
-    /** @scenario "On Cloud a project waits for the editor flag" */
-    it("writes nothing, evaluators included, and holds the organization for a person", async () => {
-      const { stored, move, app, real } = await harness({
-        seed: [monitorRow({ id: "monitor-empty", evaluatorId: "judge" })],
-        evaluators: { judge: JUDGE },
-        isSaas: true,
-        editor: false,
-      });
-
-      const report = await move();
-      const outcome = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
-
-      expect((await stored("monitor-empty"))?.query ?? null).toBeNull();
-      expect((await real.getById({ id: "judge", projectId: PROJECT })).engine ?? null).toBeNull();
-      expect(report.held).toEqual([{ projectId: PROJECT, reason: "editor_flag_off" }]);
-      expect(itemOf(report.items, "monitor-empty")?.query).toEqual({
-        outcome: "held",
-        reason: "editor_flag_off",
-        statement: MONITOR_MOVED_QUERY,
-        notes: [],
-      });
-      expect(outcome).toMatchObject({ status: "migrated", heldReason: "person" });
-    });
-  });
-
-  describe("given Cloud with an editor flag that cannot be read", () => {
-    /** @scenario "On Cloud an unreadable editor flag keeps the organization pending" */
-    it("writes nothing and holds the organization pending, to retry", async () => {
-      const { stored, app, recoverySwitch } = await harness({
-        seed: [monitorRow({ id: "monitor-empty" })],
-        isSaas: true,
-      });
-      recoverySwitch.unreadable = true;
-
-      const outcome = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
-
-      expect((await stored("monitor-empty"))?.query ?? null).toBeNull();
-      expect(outcome).toMatchObject({
-        status: "migrated",
-        heldReason: "pending",
-        report: { held: [{ projectId: PROJECT, reason: "editor_flag_unreadable" }] },
-      });
-    });
-  });
-
-  describe("given a self-hosted install with the editor flag off", () => {
-    /** @scenario "Self-hosted moves whatever the editor flag says" */
-    it("moves the evaluation and finalizes the organization", async () => {
-      const { stored, app } = await harness({
-        seed: [monitorRow({ id: "monitor-empty" })],
-        isSaas: false,
-        editor: false,
-      });
-
-      const outcome = await app.moveTenantToQueries({ tenantId: ORGANIZATION });
-
-      expect((await stored("monitor-empty"))?.query).toBe(MONITOR_MOVED_QUERY);
-      expect(outcome.status).toBe("finalized");
     });
   });
 

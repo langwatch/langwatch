@@ -75,7 +75,6 @@ function serviceWith({
   );
   const topics = TopicService.create({
     repository: MemoryTopicRepository.create(store),
-    schedule: { findNextWakeAt: async () => null },
     now: () => NOW,
   });
   const labelAsks: TraceTopicLabelCountsInput[] = [];

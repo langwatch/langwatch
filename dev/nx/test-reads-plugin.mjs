@@ -92,6 +92,9 @@ export const reads = {
   "@langwatch/identity-process": ["modules/auth/**/*"],
   "@langwatch/clickhouse-client": ["packages/clickhouse-migrations/**/*"],
   "@langwatch/upgrade": ["packages/clickhouse-migrations/**/*", "apps/tasks/**/*"],
+  "@langwatch/evaluator-process": [
+    "modules/evaluator/contract/src/__tests__/fixtures/context-check-verdicts.json",
+  ],
   "@langwatch/evaluator-contract": [
     "skills/**/*",
     "feature-map.json",
@@ -207,9 +210,6 @@ export const reads = {
   ],
   "@langwatch/instant-eval-process": ["docs/pricing.mdx"],
   "@langwatch/langyworker": ["skills/guided-onboarding/SKILL.mdx"],
-  "@langwatch/experiment-browser": [
-    "services/langevals/evaluators/langevals/langevals_langevals/select_best_compare.py",
-  ],
   "@langwatch/enterprise-governance-process": ["enterprise/modules/governance/browser/src/**/*"],
   // The whole-tree policies read every source area and the root configuration they police.
   "@langwatch/architecture-enforcer": [

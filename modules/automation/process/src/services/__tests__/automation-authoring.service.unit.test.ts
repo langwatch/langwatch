@@ -27,6 +27,7 @@ import type { AutomationHolds } from "../automation-owner-hold.service.ts";
 import { AutomationProviderRegistryService } from "../automation-provider-registry.service.ts";
 import { AutomationRulesService } from "../automation-rules.service.ts";
 import type { AutomationService } from "../automation.service.ts";
+import type { TriggerQueryPlanner } from "../trigger-query.service.ts";
 
 /** The authoring service over exactly the reads and writes a case names. */
 function authoring(
@@ -63,6 +64,7 @@ function authoring(
     limits: { count: async () => ({ allowed: true, resetAt: 0 }) },
     filterValidation: { assertWritable: async () => undefined },
     logger: new SilentLogger(),
+    queries: createApiFixture<TriggerQueryPlanner>({}),
   });
 }
 

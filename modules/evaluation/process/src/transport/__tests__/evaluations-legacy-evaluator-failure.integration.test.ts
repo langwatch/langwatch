@@ -9,7 +9,11 @@ import {
   createRestRuntime,
 } from "@langwatch/api/rest";
 import { EvaluatorExecutionError, type EvaluationApi } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type * as observabilityModule from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -61,7 +65,6 @@ function mountWith({
     app: () =>
       createApiFixture<EvaluationApi>({
         ...lateEvaluateCallsOverMemory(),
-        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: ({ slug }) =>
           Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
         listCustomEvaluators: () => Promise.resolve([]),
@@ -112,7 +115,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
 
   describe("when it is called as a guardrail", () => {
     /** @scenario "A guardrail call whose judge key is rejected names the failure and echoes no key" */
-    it("answers the named failure with a setup hint, no key text, and passed true", async () => {
+    it("answers the named failure with a setup hint, no key text, and passed false", async () => {
       const reportEvaluation = vi.fn(() => Promise.resolve());
       const send = mountWith({ runEvaluator: () => Promise.resolve(rejected), reportEvaluation });
 
@@ -124,7 +127,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
         status: "error",
         error_type: "EVALUATOR_ERROR",
         kind: "evaluator_credential_invalid",
-        passed: true,
+        passed: false,
       });
       expect(String(body.hint)).toContain("Model Providers");
       expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
@@ -223,6 +226,36 @@ describe("given a code evaluator that raises an error naming order 401", () => {
         error: "ValueError: order 401 has no items",
         reason: "evaluator_error",
       }),
+    );
+  });
+});
+
+describe("given an exact check this server cannot run", () => {
+  const texts = Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS);
+
+  /** @scenario "A guardrail call whose check cannot run on this server does not pass" */
+  it.each(texts)("answers passed false, and says: %s", async (details) => {
+    const reportEvaluation = vi.fn(() => Promise.resolve());
+    const runEvaluator = () =>
+      Promise.resolve({
+        status: "error" as const,
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+        details,
+        traceback: [],
+      });
+    const send = mountWith({ runEvaluator, reportEvaluation });
+
+    const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "error",
+      kind: "evaluator_error",
+      hint: details,
+      passed: false,
+    });
+    expect(reportEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({ error: details, reason: "evaluator_cannot_run" }),
     );
   });
 });

@@ -832,8 +832,10 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 - name: BEDROCK_UNSAFE_ALLOW_AMBIENT_CREDENTIALS
   value: {{ ternary "true" "false" (eq (toString .Values.global.bedrockAmbientCredentials) "true") | quote }}
 
+{{- if include "langwatch.nlpServiceConfigured" . }}
 - name: LANGWATCH_NLP_SERVICE
   value: {{ include "langwatch.nlpServiceUrl" . }}
+{{- end }}
 
 {{/* Shared credential for the app -> NLP service hop. The app sends it on every
      NLP request and the NLP service refuses requests that do not carry it, so
@@ -852,8 +854,6 @@ app.kubernetes.io/instance: {{ .Release.Name }}
       name: {{ include "langwatch.appSecretName" . }}
       key: {{ include "langwatch.nlpInternalSecretKey" . }}
       optional: true
-- name: LANGEVALS_ENDPOINT
-  value: {{ .Values.app.upstreams.langevals.scheme | default "http" }}://{{ .Values.app.upstreams.langevals.name | default (printf "%s-langevals" .Release.Name) }}:{{ .Values.app.upstreams.langevals.port | default 5562 }}
 
 # Engine code-block timeout (seconds), propagated to all processes that invoke
 # nlpgo. Range-checked by the helper, which is why this is emitted through it
@@ -1601,47 +1601,6 @@ LWQL_POSTGRES_READER_PASSWORD
   would still create the RWO PVC and mount it into multiple replicas — only
   one would attach, the others crash-loop (Sergio review 2026-05-20).
 */}}
-{{/*
-  Worker-pool size for the evaluations service, derived from the CPU the
-  container is actually allowed to use.
-
-  The service sizes its gunicorn pool from its own get_cpu_count(), whose
-  "Kubernetes" branch reads /sys/fs/cgroup/cpu/cpu.shares — a cgroup **v1**
-  path. Every current node runs cgroup v2, where that file does not exist, so
-  the lookup raises and it falls through to sched_getaffinity(), which reports
-  the NODE's CPU count. A container limited to 500m therefore forks one worker
-  per node core: eight on an 8-vCPU node, sixty-four on a 64-vCPU one.
-
-  That matters because the pool is not cheap. Each worker lazily loads its OWN
-  copy of every local model it serves (PII detection), so
-  resident memory grows by roughly 2.1Gi per worker as traffic round-robins
-  across the pool, until every worker holds every model. Measured on a 1-CPU
-  container on an 8-vCPU node: 11Gi and still climbing, having OOM-killed at
-  the chart's own 8Gi default. Pinned to one worker, the same load holds flat
-  at 2.5Gi.
-
-  CPU_COUNT is the env var get_cpu_count() honours before any of that
-  detection, so setting it from the limit restores the relationship an operator
-  expects: ask for less CPU, get a smaller pool and a smaller footprint.
-
-  Emitted only when the operator has not set CPU_COUNT in extraEnvs, so an
-  explicit choice always wins.
-*/}}
-{{- define "langwatch.langevals.cpuCount" -}}
-{{- $cpu := "" -}}
-{{- with .Values.langevals.resources -}}
-{{- $cpu = (dig "limits" "cpu" (dig "requests" "cpu" "" .) .) -}}
-{{- end -}}
-{{- $cpu = $cpu | toString -}}
-{{- if eq $cpu "" -}}
-1
-{{- else if hasSuffix "m" $cpu -}}
-{{- max 1 (ceil (divf (float64 (trimSuffix "m" $cpu)) 1000.0)) -}}
-{{- else -}}
-{{- max 1 (ceil (float64 $cpu)) -}}
-{{- end -}}
-{{- end -}}
-
 {{/* PII_REDACTION_MODEL_ENDPOINT: the chart's Service when piiRedactionModel.enabled,
      else piiRedactionModel.externalEndpoint, else nothing. */}}
 {{- define "langwatch.piiRedactionModel.endpoint" -}}
@@ -2079,8 +2038,8 @@ wait_for_app_rollout() {
        `base` USED TO REPLACE global entirely (`.base | default $global`),
        which quietly defeated the whole point of a global default: an operator
        who raised the bar globally — seccompProfile.type: Localhost,
-       supplementalGroups, fsGroupChangePolicy — got it on app/workers/nlp/
-       langevals while the bundled PostgreSQL and Redis silently stayed on
+       supplementalGroups, fsGroupChangePolicy — got it on app/workers/nlp
+       while the bundled PostgreSQL and Redis silently stayed on
        whatever `base` happened to name. The two workloads holding data were
        the two exempt from the hardening.
 
@@ -2556,7 +2515,7 @@ Usage: {{ include "langwatch.pdbPods" (dict "value" $v "replicas" $replicas) | i
 
 {{/* Offline defaults: environment variables that switch off a third-party
      call a library would otherwise make at runtime (Prisma's checkpoint, the
-     voice cloudflared quick tunnel, RAGAS analytics), so a default install
+     voice cloudflared quick tunnel), so a default install
      calls LangWatch only for the license sync and the usage report. They live
      in one ConfigMap that each workload lists FIRST in envFrom. Kubernetes
      lets a later envFrom source beat an earlier one and any env entry beat
@@ -2604,37 +2563,17 @@ envFrom:
 {{- end -}}
 {{- end }}
 
-{{/* Whether langevals refuses private addresses. Its own setting wins; left
-     unset, it follows langwatch_nlp, whose extraEnvs entry beats its security
-     value, and an app that blocks them itself through app.extraEnvs. */}}
-{{- define "langwatch.langevals.blockLocalHTTPCalls" -}}
-{{- $own := .Values.langevals.security.blockLocalHTTPCalls -}}
-{{- $block := toString .Values.langwatch_nlp.security.blockLocalHTTPCalls -}}
-{{- if not (kindIs "invalid" $own) -}}
-{{- $block = toString $own -}}
-{{- else -}}
-{{- range .Values.langwatch_nlp.extraEnvs -}}
-{{- if eq .name "BLOCK_LOCAL_HTTP_CALLS" -}}{{- $block = ternary "false" "true" (eq (lower (toString .value)) "false") -}}{{- end -}}
+{{/* "true" when an NLP service answers: this chart's own, or one app.upstreams.nlp points at.
+     Else no address is given to anyone, so the app sees that none is configured: LLM judges and
+     topic clustering say so in their error. */}}
+{{- define "langwatch.nlpServiceConfigured" -}}
+{{- $nlp := .Values.app.upstreams.nlp -}}
+{{- if or .Values.langwatch_nlp.enabled $nlp.name (ne (toString ($nlp.port | default 5561)) "5561") (ne ($nlp.scheme | default "http") "http") -}}
+true
 {{- end -}}
-{{- range .Values.app.extraEnvs -}}
-{{- if and (eq .name "BLOCK_LOCAL_HTTP_CALLS") (ne (lower (toString .value)) "false") -}}{{- $block = "true" -}}{{- end -}}
-{{- end -}}
-{{- end -}}
-{{- ternary "false" "true" (has $block (list "false" "" "<nil>")) -}}
 {{- end }}
 
-{{/* Private hosts langevals may reach while it blocks the rest: its own list
-     and langwatch_nlp's, or the entry in its extraEnvs, comma separated. */}}
-{{- define "langwatch.langevals.allowedProxyHosts" -}}
-{{- $nlp := .Values.langwatch_nlp.security.allowedProxyHosts | default list -}}
-{{- range .Values.langwatch_nlp.extraEnvs -}}
-{{- if and (eq .name "ALLOWED_PROXY_HOSTS") .value -}}{{- $nlp = splitList "," (toString .value) -}}{{- end -}}
-{{- end -}}
-{{- concat (.Values.langevals.security.allowedProxyHosts | default list) $nlp | uniq | join "," -}}
-{{- end }}
-
-{{/* The NLP service URL. The app calls it, and langevals derives the one engine
-     proxy it may route a call through from it (ADR-203), so both read this. */}}
+{{/* The NLP service URL the app and the workers call. */}}
 {{- define "langwatch.nlpServiceUrl" -}}
 {{ .Values.app.upstreams.nlp.scheme | default "http" }}://{{ .Values.app.upstreams.nlp.name | default (printf "%s-langwatch-nlp" .Release.Name) }}:{{ .Values.app.upstreams.nlp.port | default 5561 }}
 {{- end }}

@@ -4,8 +4,6 @@
 import {
   customModelEntrySchema,
   type CustomModelEntry,
-  getSchemaShape,
-  modelProviders,
   type Model,
   type ModelProviderExecution,
   type ModelProviderApi,
@@ -149,61 +147,6 @@ export const getProjectModelProviders = async (
       provider,
       toLegacyExecutionProvider(value),
     ]),
-  );
-};
-
-const getModelOrDefaultEnvKey = ({
-  modelProvider,
-  environment,
-  envKey,
-}: {
-  modelProvider: LegacyModelProviderExecution;
-  environment: Record<string, string | undefined>;
-  envKey: string;
-}) => {
-  const storedValue = modelProvider.customKeys?.[envKey];
-  return (
-    // Allow a key to be stored as the empty string on purpose, to fall back to
-    // the one the composing process was configured with.
-    (typeof storedValue === "string" ? storedValue : "") || environment[envKey]
-  );
-};
-
-const getProviderDefinition = (provider: string) =>
-  Object.entries(modelProviders).find(([providerKey]) => providerKey === provider)?.[1];
-
-/**
- * `environment` is the composing process's own configuration, the fallback for
- * every key this provider did not store one for.
- */
-export const prepareEnvKeys = ({
-  modelProvider,
-  environment,
-}: {
-  modelProvider: LegacyModelProviderExecution;
-  environment: Record<string, string | undefined>;
-}): Record<string, string> => {
-  const providerDefinition = getProviderDefinition(modelProvider.provider);
-  if (!providerDefinition) {
-    return {};
-  }
-
-  // TODO: add AZURE_DEPLOYMENT_NAME and AZURE_EMBEDDINGS_DEPLOYMENT_NAME for
-  // deployment name mapping
-
-  return Object.fromEntries(
-    Object.keys(getSchemaShape(providerDefinition.keysSchema))
-      .map((key) => [key, getModelOrDefaultEnvKey({ modelProvider, environment, envKey: key })])
-      .map(([key, value]) => {
-        if (key === "CUSTOM_API_KEY") {
-          return ["OPENAI_API_KEY", value];
-        }
-        if (key === "CUSTOM_BASE_URL") {
-          return ["OPENAI_BASE_URL", value];
-        }
-        return [key, value];
-      })
-      .filter(([_key, value]) => !!value),
   );
 };
 

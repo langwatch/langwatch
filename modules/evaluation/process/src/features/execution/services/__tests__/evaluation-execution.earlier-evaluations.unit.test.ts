@@ -53,6 +53,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     ownProof({ projectId }),
   );
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: createApiFixture<TraceApi>({
@@ -62,8 +63,8 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     runs: { findTraceEvaluations },
     authz: { authorizeInternal },
     spanDigest: { format: async () => "", formatThread: async () => "" },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate: async () => ({ status: "processed", passed: true }) },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: {
       run: () => {
@@ -88,7 +89,9 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-    privacy: createApiFixture<DataPrivacyApi>(),
+    privacy: createApiFixture<DataPrivacyApi>({
+      evaluatePiiOnModel: async () => ({ kind: "answered", findings: [], anonymized: undefined }),
+    }),
   });
   return { service, trace, findTraceEvaluations, authorizeInternal };
 }
@@ -96,7 +99,7 @@ function buildService({ earlier }: { earlier: TraceEvaluationData[] }) {
 const params = {
   projectId: "proj-1",
   traceId: "trace-1",
-  evaluatorType: "openai/moderation",
+  evaluatorType: "presidio/pii_detection",
   settings: null,
 };
 

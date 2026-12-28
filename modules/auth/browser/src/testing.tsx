@@ -23,7 +23,6 @@ export const TEST_PUBLIC_ENVIRONMENT: AuthPublicEnvironment = {
   RUM_ENABLED: false,
   RUM_SAMPLE_RATIO: 0,
   HAS_LANGWATCH_NLP_SERVICE: false,
-  HAS_LANGEVALS_ENDPOINT: false,
   STRIPE_LICENSE_PAYMENT_LINK_URL: undefined,
   NEXTAUTH_PROVIDER: undefined,
   SIGN_UP_MODE: "open",

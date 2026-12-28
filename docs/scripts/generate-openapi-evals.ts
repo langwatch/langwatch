@@ -1,15 +1,17 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 
 import { readObjectLiteral, type Literal } from "./ts-object-literal.ts";
 
 /**
- * Generates openapi-evals.json from AVAILABLE_EVALUATORS: fetches
- * evaluators.generated.ts from langwatch/langevals and builds the OpenAPI
+ * Generates openapi-evals.json from the evaluator catalogue: reads
+ * AVAILABLE_EVALUATORS from the evaluator contract and builds the OpenAPI
  * spec with code samples. Run with: npx tsx scripts/generate-openapi-evals.ts
  */
 
-const EVALUATORS_URL =
-  "https://raw.githubusercontent.com/langwatch/langevals/main/ts-integration/evaluators.generated.ts";
+const CATALOGUE = new URL(
+  "../../modules/evaluator/contract/src/evaluators.catalogue.ts",
+  import.meta.url,
+);
 
 /** The part of one catalogue entry this script reads. */
 type EvaluatorDefinition = {
@@ -371,14 +373,7 @@ const closingBraceEnd = ({
 };
 
 const generateOpenAPISpec = async (): Promise<void> => {
-  console.log(`Fetching evaluators from ${EVALUATORS_URL}...`);
-
-  const response = await fetch(EVALUATORS_URL);
-  if (!response.ok) {
-    throw new Error(`Failed to fetch evaluators: ${response.statusText}`);
-  }
-
-  const content = await response.text();
+  const content = readFileSync(CATALOGUE, "utf8");
 
   // Extract the AVAILABLE_EVALUATORS object using regex
   // Find the start of the object

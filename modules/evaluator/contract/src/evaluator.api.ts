@@ -250,7 +250,7 @@ export interface EvaluatorApi {
   create(input: EvaluatorCreateInput): Promise<Evaluator>;
   /** What the plan says about creating one more evaluator, before `create` refuses it. */
   getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAllowance>;
-  /** Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off. */
+  /** Every shipped evaluator template in gallery order (ADR-265). */
   listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;
   /** One shipped template. @throws EvaluatorTemplateNotFoundError when none carries the id. */
   getTemplate(input: { templateId: string }): Promise<EvaluatorTemplate>;

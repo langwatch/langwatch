@@ -228,6 +228,8 @@ const store = vi.hoisted(() => ({
   provider: "openai",
   allowanceReads: [] as unknown[],
   allowance: undefined as unknown,
+  decisionModels: [] as unknown[],
+  hostedReleased: true,
 }));
 
 function wrote(procedure: string): Record<string, unknown>[] {
@@ -375,13 +377,15 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         availableEvaluators: { useQuery: () => answered(undefined) },
       },
       modelProvider: {
-        listDecisionModelsForProject: { useQuery: () => answered([]) },
+        listDecisionModelsForProject: { useQuery: () => answered(store.decisionModels) },
         getResolvedDefault: { useQuery: () => answered(null) },
         listAllForProjectForFrontend: {
           useQuery: () => answered([{ provider: store.provider, enabled: true }]),
         },
       },
-      instantEval: { access: { useQuery: () => answered({ hostedReleased: true }) } },
+      instantEval: {
+        access: { useQuery: () => answered({ hostedReleased: store.hostedReleased }) },
+      },
       traces: { getFieldNames: { useQuery: () => answered(undefined) } },
     },
   };
@@ -418,7 +422,6 @@ function renderWithModelSelector(template: string) {
       <NewOnlineEvaluationScreen />
     </UiHostServicesContextProvider>,
     new FakeMonitorHost({
-      editorEnabled: true,
       query: { template },
       grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
     }),
@@ -437,6 +440,8 @@ beforeEach(() => {
   store.monitorCreateFailures = 0;
   store.allowanceReads = [];
   store.allowance = undefined;
+  store.decisionModels = [];
+  store.hostedReleased = true;
 });
 
 const user = () => userEvent.setup({ pointerEventsCheck: 0 });
@@ -449,7 +454,6 @@ class RoutedHost extends FakeMonitorHost {
     scope?: { projectId: string; projectSlug: string },
   ) {
     super({
-      editorEnabled: true,
       query: Object.fromEntries(new URLSearchParams(address.split("?")[1])),
       ...(scope ? { scope } : {}),
     });
@@ -499,7 +503,7 @@ async function search(words: string) {
   await user().type(box, words);
 }
 
-describe("given a project with the online evaluation editor on", () => {
+describe("given a project", () => {
   describe("when a member opens New online evaluation", () => {
     /** @scenario "The gallery lists templates by use case, Security among them" */
     it("lists the use cases and Security in one list with icons, and a use case shows its templates with engine, level and result", async () => {
@@ -598,7 +602,6 @@ describe("given a project with the online evaluation editor on", () => {
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
-          editorEnabled: true,
           query: { template: "right-language" },
           grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
         }),
@@ -614,6 +617,45 @@ describe("given a project with the online evaluation editor on", () => {
           evaluatorType: "langevals/llm_boolean",
           settings: { model: LANGWATCH_WRITTEN_MODEL_ID },
         },
+      });
+    });
+
+    describe("given a self-hosted install whose OpenAI has an address of its own", () => {
+      const PICK_ONLY = {
+        value: "openai/decisions:gpt-6-luna",
+        label: "OpenAI Decisions",
+        onlyIfPicked: true,
+      };
+
+      async function saveLanguageTemplate(decisionModels: unknown[]) {
+        store.hostedReleased = false;
+        store.decisionModels = decisionModels;
+        renderWithMonitorHost(
+          <NewOnlineEvaluationScreen />,
+          new FakeMonitorHost({
+            query: { template: "right-language" },
+            grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
+          }),
+        );
+        await screen.findByTestId("template-origin");
+        await user().click(screen.getByTestId("save-evaluation"));
+      }
+
+      /** @scenario "A template starts on no decision model that is only for a pick" */
+      it("starts with no model picked, and Save asks for one", async () => {
+        await saveLanguageTemplate([PICK_ONLY]);
+
+        expect(await screen.findByText("Pick a decision model.")).toBeInTheDocument();
+        expect(wrote("evaluators.create")).toEqual([]);
+      });
+
+      /** @scenario "A template starts on no decision model that is only for a pick" */
+      it("starts on the next provider's model, which is fully set up", async () => {
+        const model = "azure/decisions:gpt-6-luna";
+        await saveLanguageTemplate([PICK_ONLY, { value: model, label: "Azure Decisions" }]);
+
+        await waitFor(() => expect(wrote("evaluators.create")).toHaveLength(1));
+        expect(wrote("evaluators.create")[0]).toMatchObject({ config: { settings: { model } } });
       });
     });
 
@@ -663,7 +705,6 @@ describe("given a project with the online evaluation editor on", () => {
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
-          editorEnabled: true,
           query: { template: "prompt-injection" },
           grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
         }),
@@ -734,7 +775,6 @@ describe("given a project with the online evaluation editor on", () => {
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
-          editorEnabled: true,
           query: { template: "confirmation-code-matches" },
         }),
       );
@@ -795,7 +835,6 @@ describe("given a member who does not find the evaluation in the templates", () 
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { proposal },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
@@ -971,7 +1010,6 @@ describe("given a project with a saved evaluator", () => {
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { evaluator: "evaluator_saved" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
@@ -1012,7 +1050,6 @@ describe("given a project with a saved evaluator", () => {
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { evaluator: "evaluator_code" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
@@ -1038,7 +1075,6 @@ describe("given a project with a saved evaluator", () => {
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { evaluator: "evaluator_saved" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),

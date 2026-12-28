@@ -135,7 +135,7 @@ const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
   return description;
 };
 
-const ON: RigQuery = { flagOn: true, describe: describeStatement, monitorIds: ["monitor_1"] };
+const ON: RigQuery = { describe: describeStatement, monitorIds: ["monitor_1"] };
 
 type Rig = ReturnType<typeof createPublicApiRig>;
 
@@ -180,7 +180,7 @@ const email = {
 } as const;
 
 describe("Feature: an automation written as one LangWatchQL statement over the API", () => {
-  describe("given release_online_evaluations_editor is on", () => {
+  describe("given an automation written with a query", () => {
     describe("when an automation is created with a query over traces", () => {
       /** @scenario "Creating an automation over the API with a query stores the query and its plan" */
       it("stores the query, its plan and the AUTOMATION kind, and no filterQuery", async () => {
@@ -499,20 +499,6 @@ describe("Feature: an automation written as one LangWatchQL statement over the A
           filterQuery: 'status:"error"',
           query: null,
         });
-      });
-    });
-  });
-
-  describe("given release_online_evaluations_editor is off", () => {
-    describe("when an automation is created with a query", () => {
-      /** @scenario "A query is refused while the flag is off" */
-      it("refuses it with trigger_query_unavailable and stores nothing", async () => {
-        const rig = createPublicApiRig({ query: { ...ON, flagOn: false } });
-        const response = await rig.api.post("/api/triggers", { ...email, query: COST_OVER });
-
-        expect(response.status).toBe(422);
-        expect(await response.json()).toMatchObject({ code: "trigger_query_unavailable" });
-        expect(rig.rows.size).toBe(0);
       });
     });
   });

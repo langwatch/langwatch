@@ -77,13 +77,6 @@ const services: Service[] = [
     port: 5563,
     memory: "0 MB",
   },
-  {
-    name: "langevals",
-    state: "unknown",
-    host: `evals.${slug}.langwatch.localhost`,
-    port: 5564,
-    memory: "n/a",
-  },
 ];
 
 const serviceColumns: TableColumn<Service>[] = [

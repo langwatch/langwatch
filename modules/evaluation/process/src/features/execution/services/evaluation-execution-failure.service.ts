@@ -14,7 +14,10 @@ import { HandledError } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { BACKFILL_MAX_ATTEMPTS } from "../../../rules/evaluation-backfill.rules.ts";
+import {
+  BACKFILL_MAX_ATTEMPTS,
+  isNotRunSkipReason,
+} from "../../../rules/evaluation-backfill.rules.ts";
 import {
   columnsFieldOf,
   deriveStoredThrownCause,
@@ -26,6 +29,7 @@ import {
   isSetupFailure,
   type EvaluationFailureLog,
 } from "../../../rules/evaluation-failure-log.rules.ts";
+import { onlineEvaluationResultColumns } from "../../../rules/evaluation-result-columns.rules.ts";
 import {
   type PlannedEvaluationRetry,
   plannedEvaluationRetryOf,
@@ -34,7 +38,6 @@ import type { EvaluationCommandDispatcherService } from "../../../services/evalu
 import type { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import type { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
-import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 
 const defaultLogger = createLogger("langwatch:evaluation-processing:execute-evaluation");
 
@@ -48,8 +51,6 @@ interface FailureDeps {
   erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
   retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
   retryWindowMs: number;
-  /** The result columns an online run records; absent, runs record none. */
-  resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   logger: Pick<Logger, "info" | "warn" | "error">;
 }
 
@@ -144,8 +145,7 @@ export class EvaluationExecutionFailureService {
     const failure = evaluationFailureLogOf({ data, error, engine });
     const message = error instanceof Error ? error.message : String(error);
     const cause = deriveStoredThrownCause({ error, engine, evaluatorType: data.evaluatorType });
-    const columns = await this.deps.resultColumns?.forOnlineRun({
-      projectId: data.tenantId,
+    const columns = onlineEvaluationResultColumns({
       evaluatorType: data.evaluatorType,
       engine,
       threadId: data.threadId,
@@ -162,7 +162,7 @@ export class EvaluationExecutionFailureService {
         status: "skipped",
         details: error.message,
         evaluatorVersion,
-        ...columnsFieldOf({ columns, reason: cause }),
+        ...columnsFieldOf({ columns, reason: isNotRunSkipReason(error.code) ? error.code : cause }),
       });
     }
 

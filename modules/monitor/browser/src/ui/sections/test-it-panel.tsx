@@ -55,9 +55,6 @@ const USD = new Intl.NumberFormat("en-US", {
 /** A handled refusal's wire message is its code slug; the panel names the ones it can explain. */
 function failureWords(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (message === "online_evaluation_test_unavailable") {
-    return "Test it is not on for this project.";
-  }
   if (message === "query_timeout") return "Reading the traces took too long. Try again.";
   return "Couldn't run the test.";
 }

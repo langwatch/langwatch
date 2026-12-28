@@ -23,6 +23,7 @@ import { describe, expect, it, vi } from "vitest";
 import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import {
   piiEvaluationErrorOf,
+  piiEvaluationResultOfAnswer,
   piiNotPaidResultOf,
 } from "../../rules/pii-evaluation-on-model.rules.ts";
 import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
@@ -36,11 +37,9 @@ type RunEvaluator = (input: RunEvaluatorInput) => Promise<SingleEvaluationResult
 function guardrailDoor({
   runEvaluator,
   recordEvaluationCost,
-  failsClosed = false,
 }: {
   runEvaluator: RunEvaluator;
   recordEvaluationCost?: EvaluationApi["recordEvaluationCost"];
-  failsClosed?: boolean;
 }) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -59,7 +58,6 @@ function guardrailDoor({
     app: () =>
       createApiFixture<EvaluationApi>({
         ...lateEvaluateCallsOverMemory(),
-        guardrailCallsFailClosed: async () => failsClosed,
         findMonitorBySlug: async () => null,
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
@@ -90,19 +88,20 @@ const TIMED_OUT: SingleEvaluationResult = {
 };
 const PII_TEXT = { input: "My name is Jane Doe and my email is jane@example.com" };
 
-describe("given a PII guardrail on a deployment without the PII model", () => {
-  /** @scenario "A PII guardrail on a deployment without the model does not pass" */
-  it("answers the error with passed false and says the model is not configured", async () => {
+describe("given no PII model on the deployment", () => {
+  /** @scenario "A PII guardrail on a deployment without the model lets text through" */
+  it("answers skipped with passed true and says the model is not set up", async () => {
+    const answer = { kind: "failed", reason: "not_configured" } as const;
     const call = guardrailDoor({
-      runEvaluator: async () => piiEvaluationErrorOf("not_configured"),
+      runEvaluator: async () => piiEvaluationResultOfAnswer({ answer, minThreshold: 0.5 }),
     });
 
     const response = await call({ path: PII_GUARDRAIL_PATH, data: PII_TEXT });
 
     expect(response.status).toBe(200);
     const body = (await response.json()) as Record<string, unknown>;
-    expect(body).toMatchObject({ status: "error", passed: false });
-    expect(String(body.details)).toContain("no PII model configured");
+    expect(body).toMatchObject({ status: "skipped", passed: true });
+    expect(String(body.details)).toContain("the PII model is not set up on this server");
   });
 });
 
@@ -115,15 +114,11 @@ const NOT_PAID = [
   { unpaid: "no paid plan", message: new PiiModelPlanRequiredError({ selfHosted: false }).message },
 ];
 
-describe.each([
-  { flag: "on", failsClosed: true },
-  { flag: "off", failsClosed: false },
-])("given a PII guardrail that is not paid for, with the editor flag $flag", ({ failsClosed }) => {
+describe("given a PII guardrail that is not paid for", () => {
   /** @scenario "A PII guardrail that is not paid for lets text through" */
   it.each(NOT_PAID)("answers skipped with passed true, and the reason: $unpaid", async (given) => {
     const { message } = given;
     const call = guardrailDoor({
-      failsClosed,
       runEvaluator: async () => piiNotPaidResultOf({ message }),
     });
 
@@ -137,10 +132,9 @@ describe.each([
     });
   });
 
-  /** @scenario "A PII guardrail on a deployment without the model does not pass" */
+  /** @scenario "A PII guardrail whose model fails still blocks" */
   it("still blocks when the check fails", async () => {
     const call = guardrailDoor({
-      failsClosed,
       runEvaluator: async () => piiEvaluationErrorOf("error"),
     });
 
@@ -190,8 +184,8 @@ describe("given another evaluator's guardrail that errors", () => {
     expect(recordEvaluationCost).toHaveBeenCalledTimes(1);
   });
 
-  /** @scenario "Another evaluator's guardrail that errors still passes" */
-  it("answers the error with passed true", async () => {
+  /** @scenario "Another evaluator's guardrail that errors does not pass" */
+  it("answers the error with passed false", async () => {
     const call = guardrailDoor({
       runEvaluator: async () =>
         ({
@@ -208,6 +202,6 @@ describe("given another evaluator's guardrail that errors", () => {
     });
 
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({ status: "error", passed: true });
+    await expect(response.json()).resolves.toMatchObject({ status: "error", passed: false });
   });
 });

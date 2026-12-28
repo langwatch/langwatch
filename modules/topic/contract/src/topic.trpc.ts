@@ -15,7 +15,6 @@ import {
   topicClusteringRunHistoryPageSchema,
   topicClusteringStatusSchema,
   namedTopicCountsSchema,
-  topicClusteringTriggerResultSchema,
   topicSchema,
 } from "./topic.ts";
 
@@ -45,8 +44,4 @@ export const topicTrpc = defineTrpcContract("topics")
   .query("getClusteringRunHistoryPage", { invalidatedBy: TOPIC_CLUSTERING_PROCESSING_EVENT_TYPES })
   .withInput(topicClusteringRunHistoryPageInputSchema)
   .withOutput(topicClusteringRunHistoryPageSchema)
-
-  .mutation("triggerTopicClustering")
-  .withInput(topicProjectScopeSchema)
-  .withOutput(topicClusteringTriggerResultSchema)
   .build();

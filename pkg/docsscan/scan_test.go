@@ -107,7 +107,7 @@ func TestRedirectDeadEndIsReported(t *testing.T) {
 func TestExternalRedirectIsLeftAlone(t *testing.T) {
 	only(t, docsscan.Inputs{
 		Redirects: []docsscan.Redirect{
-			{Source: "/langevals/:path*", Destination: "https://github.com/langwatch/langevals"},
+			{Source: "/scenario/:path*", Destination: "https://github.com/langwatch/scenario"},
 		},
 	})
 }
@@ -369,9 +369,9 @@ func TestFindVersionRefs(t *testing.T) {
 			want: []string{"3.12.0"},
 		},
 		{
-			name:     "still finds the three release-tracking images",
-			contents: "langwatch/langwatch:1.1.1 langwatch/langwatch_nlp:2.2.2 langwatch/langevals:3.3.3\n",
-			want:     []string{"1.1.1", "2.2.2", "3.3.3"},
+			name:     "still finds the two release-tracking images",
+			contents: "langwatch/langwatch:1.1.1 langwatch/langwatch_nlp:2.2.2\n",
+			want:     []string{"1.1.1", "2.2.2"},
 		},
 	}
 

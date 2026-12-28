@@ -121,8 +121,6 @@ const CATEGORIES = [
     (p) =>
       /^(tools|dev|\.claude)\//.test(p) || (p.startsWith("cmd/") && !p.startsWith("cmd/service/")),
   ],
-  // Python precedes "Go services": services/langevals starts with `services/`.
-  ["Python", (p) => p.startsWith("services/langevals/")],
   ["Go services", (p) => /^(services|pkg|cmd)\//.test(p) || p === "go.mod" || p === "go.work"],
   ["Other", () => true],
 ];

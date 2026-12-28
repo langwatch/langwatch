@@ -4,7 +4,7 @@
 
 **Status:** Accepted
 
-> One line: behind `release_online_evaluations_editor`, `evaluations.testOnlineEvaluation` runs a
+> One line: `evaluations.testOnlineEvaluation` runs a
 > draft online evaluation on at most 10 traces of the last 7 days its query matches, as the
 > member: a `keys` pass, a `page` pass for the variables, then the draft evaluator through the run
 > path online runs take. Nothing is reported, no cap counts it, and each priced call is a `Cost`
@@ -72,7 +72,8 @@
    held only on the online run path, and its seed sums only a monitor's `TRACE_CHECK` rows
    carrying `daily_cap_day`.
 8. **Expand only.** `ALTER TYPE "CostType" ADD VALUE IF NOT EXISTS 'EVALUATION_TEST'`. The
-   previous release cannot read such a row; none exists until the flag is on for a project.
+   previous release cannot read such a row; none exists until a member tests a draft. Releases from
+   3.36.0 know the value; an older one fails to read a cost list that holds such a row.
 
 9. **Preview, then pick.** `evaluations.previewOnlineEvaluationTest`, a query with the test's
    permissions, takes the query and a limit and makes the test's reads alone (flag, refusals,

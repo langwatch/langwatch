@@ -52,15 +52,6 @@ const onlineEvaluationRow = z
   })
   .strict();
 
-const heldProjectRow = z
-  .object({
-    kind: z.literal("held_project"),
-    projectId: z.string(),
-    /** `editor_flag_off`: a Cloud project waits for the editor flag; nothing is written. */
-    reason: z.string(),
-  })
-  .strict();
-
 export const STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS = {
   "org.online_evaluations_move": entry({
     title: "What the move to engines and queries does to each online evaluation",
@@ -70,8 +61,6 @@ export const STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS = {
       "queries, and for each one left, why: a dry run of the move, so before the upgrade step it " +
       "answers what would happen and after it answers already moved, with the versions.",
     input: z.object({ ...pageInput }).strict(),
-    output: staffAccessPageSchema(
-      z.discriminatedUnion("kind", [heldProjectRow, onlineEvaluationRow]),
-    ),
+    output: staffAccessPageSchema(onlineEvaluationRow),
   }),
 } as const satisfies Record<string, StaffAccessFunctionEntry>;

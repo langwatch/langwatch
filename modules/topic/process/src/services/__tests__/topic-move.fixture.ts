@@ -8,7 +8,6 @@ import {
   type Evaluator,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { getEnvironment } from "@langwatch/ksuid";
 import type {
   Monitor,
@@ -33,6 +32,7 @@ import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clust
 import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
 import { topicMoveFirstWindowStartMs, topicMoveObjectId } from "../../rules/topic-move.rules.ts";
 import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMovePaceService } from "../topic-move-pace.service.ts";
 import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
 import { TopicMoveService } from "../topic-move.service.ts";
 
@@ -118,7 +118,8 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
 }
 
 type Setup = {
-  flag?: "on" | "off" | "unreadable";
+  /** An install without the NLP service passes null. */
+  nlpServiceUrl?: string | null;
   topics?: TopicClusteringSeedTopicRow[];
   traces?: TraceTopicLabelledTrace[];
   hasConversations?: boolean;
@@ -136,11 +137,12 @@ type Setup = {
 type StoredMonitor = { id: string; input: MonitorCreateInput; deleted: boolean };
 
 type HarnessState = {
-  flag: "on" | "off" | "unreadable";
   refuseMonitor: boolean;
   /** Every report is refused while set, as a queue that is down. */
   failReports: boolean;
   now: number;
+  /** The clock a pass measures its sending time on, in milliseconds. */
+  passClockMs: number;
   /** Runs inside the next monitor create, before it answers, as another pass at the same time. */
   onMonitorCreate?: (input: MonitorCreateInput) => Promise<void> | void;
   /** Runs once, right after the next online evaluation is stored. */
@@ -161,11 +163,6 @@ function storeOf(setup: Setup): TopicMemoryStore {
     store.costs.push({
       projectId: setup.project ?? PROJECT,
       amount: cost.amount,
-      currency: "USD",
-      tracesCount: 1,
-      topicsCount: 1,
-      subtopicsCount: 0,
-      isIncremental: false,
       recordedAtMs: cost.atMs,
     });
   }
@@ -330,6 +327,10 @@ function serviceOf({
   const clustering = MemoryTopicClusteringRepository.create(store);
   const defaults = setup.defaults ?? MemoryTopicDefaultEvaluationRepository.create(store);
   const now = setup.clock ?? (() => state.now);
+  const pace = TopicMovePaceService.create({
+    claims: { claim: async () => true },
+    now: () => state.passClockMs,
+  });
   return TopicMoveService.create({
     clustering,
     evaluationTopics,
@@ -342,11 +343,15 @@ function serviceOf({
       traces,
       now,
     }),
-    flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async () => state.flag,
-    }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
-    backfill: TopicMoveBackfillService.create({ traces, evaluations }),
+    backfill: TopicMoveBackfillService.create({
+      traces,
+      evaluations,
+      pace,
+    }),
+    pace,
+    nlpServiceUrl:
+      setup.nlpServiceUrl === null ? undefined : (setup.nlpServiceUrl ?? "http://nlp:5561"),
   });
 }
 
@@ -357,10 +362,10 @@ export function harness(setup: Setup = {}) {
   const reported: ReportEvaluationCommandData[] = [];
   const pageReads: TraceTopicAssignmentPageInput[] = [];
   const state: HarnessState = {
-    flag: setup.flag ?? "on",
     refuseMonitor: setup.refuseMonitor ?? false,
     failReports: false,
     now: NOW,
+    passClockMs: 0,
   };
   const traces = tracesOf(setup, pageReads, state);
   const monitors = monitorsOf(state);
@@ -376,6 +381,12 @@ export function harness(setup: Setup = {}) {
     state,
   });
 
+  const pass = (signal?: AbortSignal) =>
+    service.migrateTenant({
+      tenantId: setup.project ?? PROJECT,
+      ...(signal ? { signal } : {}),
+    });
+
   return {
     service,
     store,
@@ -389,6 +400,8 @@ export function harness(setup: Setup = {}) {
     get liveMonitorIds(): string[] {
       return monitors.stored.filter((monitor) => !monitor.deleted).map((monitor) => monitor.id);
     },
+    /** The monitor module over them, as the move reads it. */
+    monitorsApi: monitors.api,
     addMonitor: monitors.add,
     deleteMonitor: monitors.remove,
     updateMonitor: monitors.update,
@@ -396,11 +409,17 @@ export function harness(setup: Setup = {}) {
     reported,
     pageReads,
     state,
-    move: (signal?: AbortSignal) =>
-      service.migrateTenant({
-        tenantId: setup.project ?? PROJECT,
-        ...(signal ? { signal } : {}),
-      }),
+    /** What the runner reads first in every pass. */
+    startPass: () => service.candidateTenants.findTenantIdsAfter({ cursor: null, limit: 100 }),
+    pass,
+    /** The passes that move the project: the one that creates it, then one for its history. */
+    move: async (signal?: AbortSignal) => {
+      const outcome = await pass(signal);
+      const { report } = outcome;
+      const isObject = typeof report === "object" && report !== null;
+      const isWaiting = isObject && "reason" in report && report.reason === "history_waits";
+      return isWaiting ? pass(signal) : outcome;
+    },
   };
 }
 

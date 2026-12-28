@@ -11,7 +11,7 @@
 # (5563) and is deliberately not reserved — see below.
 #
 # Picking PORT in increments of 10 (5570, 5580, …) keeps room for the
-# adjacent NLP / langevals services that already sit on 5561 / 5562.
+# adjacent NLP service that already sits on 5561.
 
 # Intentionally NOT using `set -e` / `pipefail`: `lsof -tiTCP:N` exits 1 when
 # the port is free, which is the *good* path for us — it should not abort

@@ -25,6 +25,5 @@ export function navigationDeploymentOf({
     ...(devIndicatorLabel ? { devIndicatorLabel } : {}),
     ...(deployment.demoProjectSlug ? { demoProjectSlug: deployment.demoProjectSlug } : {}),
     hasNlpService: deployment.hasNlpService,
-    hasLangevals: deployment.hasLangevals,
   };
 }

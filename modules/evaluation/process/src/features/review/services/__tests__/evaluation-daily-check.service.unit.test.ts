@@ -32,13 +32,7 @@ const thumbsCheck = {
   createdAtMs: NOW,
 };
 
-function clockOver({
-  places,
-  flagOff = [],
-}: {
-  places: MonitorPlace[];
-  flagOff?: readonly string[];
-}) {
+function clockOver({ places }: { places: MonitorPlace[] }) {
   const checks = MemoryEvaluationDailyCheckRepository.create();
   const service = EvaluationDailyCheckService.create({
     checks,
@@ -46,7 +40,6 @@ function clockOver({
       listOnMessageMonitors: async ({ afterId, limit }) =>
         places.filter(({ id }) => id > (afterId ?? "")).slice(0, limit),
     }),
-    flag: { isOn: async (projectId) => !flagOff.includes(projectId) },
     rejudge: { run: async () => undefined },
     traces: { findThumbsDownTraceIds: async () => [] },
     runs: { findTraceEvaluations: (async () => []) as never },
@@ -65,14 +58,12 @@ function clockOver({
 
 describe("the daily checks' clock", () => {
   /** @scenario "Each evaluation is checked once a UTC day" */
-  it("sends one check per evaluation that has none yet, where the editor is on", async () => {
+  it("sends one check per evaluation that has none yet", async () => {
     const { checks, tick, sent } = clockOver({
       places: [
         { id: "monitor-checked", projectId: "project-on" },
         { id: "monitor-open", projectId: "project-on" },
-        { id: "monitor-without-editor", projectId: "project-off" },
       ],
-      flagOff: ["project-off"],
     });
     await checks.saveCheck({
       ...thumbsCheck,

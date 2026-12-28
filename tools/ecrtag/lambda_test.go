@@ -25,7 +25,7 @@ type lambdaRun struct {
 func (r *lambdaRun) publish(tag string, built, custom bool) (bool, error) {
 	l := ecrtag.Lambda{
 		Registry: r.reg, Ancestry: &fakeAncestry{history: history},
-		Ref: ecrtag.Ref{Repository: "langwatch-eval-ragas", Tag: tag}, Head: this, Revision: this,
+		Ref: ecrtag.Ref{Repository: "langwatch-nlp-lambda", Tag: tag}, Head: this, Revision: this,
 		Built: built, Custom: custom, Log: &r.log,
 	}
 

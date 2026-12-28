@@ -8,7 +8,7 @@ import (
 )
 
 // coerceScalar converts a single mapped evaluator input value into the form
-// the langevals string-input schema expects. Parity with
+// a built-in evaluator's text field expects. Parity with
 // langwatch_nlp/studio/field_parser.py `autoparse_field_value` for
 // `FieldType.str`: strings pass through, nil is preserved, every other shape
 // is serialized to its JSON form.
@@ -72,7 +72,7 @@ func coerceScalar(v any) any {
 
 // coerceData walks an evaluator input payload and coerces each scalar field.
 // Conversation arrays are recursed into so per-turn input/output are coerced
-// too. Contexts arrays are left as-is — the langevals schema accepts either
+// too. Contexts arrays are left as-is — the evaluators accept either
 // list[str] or list[RAGChunk], and per-element coercion happens at the
 // langwatch app boundary if needed.
 func coerceData(data map[string]any) map[string]any {

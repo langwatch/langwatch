@@ -812,20 +812,6 @@ export class TriggerQueryInvalidError extends HandledError {
   }
 }
 
-/** A query on a trigger needs release_online_evaluations_editor on for the project. */
-export class TriggerQueryUnavailableError extends HandledError {
-  declare readonly code: "trigger_query_unavailable";
-
-  constructor() {
-    super(
-      "trigger_query_unavailable",
-      "Automations written as a query are not available for this project yet. Use filterQuery.",
-      { meta: { field: "query" }, httpStatus: 422, ...remediation("trigger_query_unavailable") },
-    );
-    this.name = "TriggerQueryUnavailableError";
-  }
-}
-
 const UNSUPPORTED_QUERY_MESSAGES = {
   view: "A trigger query reads FROM traces or FROM evaluations.",
   shape:
@@ -1006,14 +992,6 @@ export class BatchAlertNotDeliveredError extends Error {
   constructor(readonly triggerId: string) {
     super("A batch alert's notification failed; the settled window is delivered again");
     this.name = "BatchAlertNotDeliveredError";
-  }
-}
-
-/** Thrown so a settled batch window is delivered again: its project's flag could not be read. */
-export class BatchAlertFlagUnreadableError extends Error {
-  constructor(readonly projectId: string) {
-    super("A batch alert's flag could not be read; the settled window is delivered again");
-    this.name = "BatchAlertFlagUnreadableError";
   }
 }
 

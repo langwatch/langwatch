@@ -19,6 +19,8 @@ import {
   savedEvaluatorStartOf,
   templateDecisionModelOf,
   templateStartOf,
+  TOPIC_CLUSTERING_START,
+  TOPIC_CLUSTERING_TEMPLATE_ID,
   type TemplateStart,
 } from "../../model/online-evaluation-templates.ts";
 import { OnlineEvaluationEditor } from "./online-evaluation-editor.tsx";
@@ -126,6 +128,9 @@ export default function NewOnlineEvaluationScreen() {
 
   if (!projectId || !projectSlug) return null;
   const scope = { projectId, projectSlug };
+  if (template === TOPIC_CLUSTERING_TEMPLATE_ID) {
+    return <OnlineEvaluationEditor {...scope} start={TOPIC_CLUSTERING_START} />;
+  }
   if (template) {
     return (
       <FromTemplate

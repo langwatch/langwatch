@@ -1,15 +1,12 @@
 Feature: The editor opens every online evaluation, however old
   As a LangWatch user with online evaluations set up before the editor
   I want each of them to open in the editor
-  So that no evaluation needs the drawer the editor replaces
+  So that no evaluation is left without a way to edit it
 
   An evaluation without a query opens on the query the upgrade gives its level: it matches
   everything there and selects no variable, so its conditions and its own mappings go on deciding
   what it judges (ADR-274). Where a save would change when it judges, the editor says so before
-  the member saves. Behind release_online_evaluations_editor.
-
-  Background:
-    Given a project with release_online_evaluations_editor on
+  the member saves.
 
   @unit
   Scenario: An evaluation without a query opens on the query of its level
@@ -18,6 +15,12 @@ Feature: The editor opens every online evaluation, however old
     Then its query matches every trace, or every conversation, and selects no variable
     And its conditions are kept and apply on top of the query
     And its judge reads its own mappings
+
+  @integration
+  Scenario: An old edit address opens the online evaluation's edit page
+    Given a link to /:project/evaluations/:id/edit, or to /choose under it
+    When the member opens it
+    Then the browser goes to /:project/online-evaluations/:id/edit of the same evaluation
 
   @integration
   Scenario: Saving an evaluation without a query keeps what it judges
@@ -98,4 +101,11 @@ Feature: The editor opens every online evaluation, however old
     Given a guardrail
     When the member opens its edit address
     Then the screen says it runs where the code calls it and links to its evaluator
-    And neither the form nor the drawer is offered
+    And the form is not offered
+
+  @integration
+  Scenario: A guardrail without a saved evaluator is not sent to one
+    Given a guardrail that has no saved evaluator
+    When the member opens its edit address
+    Then the screen says it has none and that one can be given over the REST API
+    And it shows no link to an evaluator

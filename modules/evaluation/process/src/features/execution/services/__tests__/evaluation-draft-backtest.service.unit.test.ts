@@ -53,7 +53,6 @@ function harness({
   rows = ROWS,
   rowCount,
   exists = true,
-  flag = true,
   canSeeCosts = true,
   protections = async () => ({ canSeeCosts }),
   run = async (): Promise<SingleEvaluationResult> => ({
@@ -68,7 +67,6 @@ function harness({
   rows?: Record<string, Record<string, unknown>>;
   rowCount?: number;
   exists?: boolean;
-  flag?: boolean;
   canSeeCosts?: boolean;
   protections?: () => Promise<{ canSeeCosts: boolean }>;
   run?: (input: DraftRun) => Promise<SingleEvaluationResult>;
@@ -103,7 +101,6 @@ function harness({
     },
   });
   const service = EvaluationDraftBacktestService.create({
-    flag: { isOn: async () => flag },
     datasets,
     runner: {
       runDraft: (input) => {
@@ -345,16 +342,6 @@ describe("Feature: Backtest an unsaved online evaluation on a dataset", () => {
     ).toBe("online_evaluation_backtest_column_missing");
     expect(runs).toHaveLength(0);
   });
-
-  /** @scenario "A backtest is refused while the editor is off for the project" */
-  it("refuses while the editor flag is off and reads no dataset", async () => {
-    const { service, reads } = harness({ flag: false });
-
-    expect(await codeOf(service.backtest({ input: inputOf(), by: USER }))).toBe(
-      "online_evaluation_test_unavailable",
-    );
-    expect(reads).toHaveLength(0);
-  });
 });
 
 const TYPED: EvaluatorTestInput["rows"] = [
@@ -538,16 +525,6 @@ describe("Feature: Test an unsaved evaluator on rows", () => {
 
     expect(await codeOf(service.testRows({ input: testOf({ draft }), by: USER }))).toBe(
       "online_evaluation_backtest_topics_unsupported",
-    );
-    expect(runs).toHaveLength(0);
-  });
-
-  /** @scenario "A test on rows is refused while the editor is off for the project" */
-  it("refuses while the editor flag is off", async () => {
-    const { service, runs } = harness({ flag: false });
-
-    expect(await codeOf(service.testRows({ input: testOf(), by: USER }))).toBe(
-      "online_evaluation_test_unavailable",
     );
     expect(runs).toHaveLength(0);
   });

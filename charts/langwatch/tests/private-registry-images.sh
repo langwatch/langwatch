@@ -29,7 +29,7 @@ test_every_image_comes_from_the_registry() {
   images="$(printf '%s\n%s\n' "$on" "$off" | sort -u)"
 
   # An empty or partial render would pass without checking anything.
-  for name in langwatch langwatch_nlp langevals pii-redaction-model ai-gateway langyagent \
+  for name in langwatch langwatch_nlp pii-redaction-model ai-gateway langyagent \
     clickhouse-serverless postgres redis k8s curl prometheus prometheus-config-reloader; do
     if ! grep -q "^${REGISTRY}/${name}[:@]" <<<"$images"; then
       echo "FAIL: ${name} was not rendered, so this test did not check it" >&2

@@ -74,8 +74,13 @@ describe("the monitors REST family", () => {
           evaluatorLabel: null,
           createdById: null,
           updatedById: null,
-          platformUrl:
-            "https://app.langwatch.test/project-one/online-evaluations?drawer.open=onlineEvaluation&drawer.monitorId=monitor-1",
+          query: null,
+          endRule: null,
+          schedule: null,
+          dailyCapUsd: null,
+          cappedUntil: null,
+          matchPlan: null,
+          platformUrl: "https://app.langwatch.test/project-one/online-evaluations/monitor-1",
         },
       ]);
     });

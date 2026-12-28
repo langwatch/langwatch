@@ -12,14 +12,10 @@ import {
 } from "@langwatch/evaluation-contract";
 import { EvaluatorVersionNotFoundError } from "@langwatch/evaluator-contract";
 import { createTenantId, type FoldProjectionStore } from "@langwatch/eventing";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projection.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
-import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import { executionResultOf } from "../rules/evaluation-execution-result.rules.ts";
 import { withJudgeTokens } from "../rules/evaluation-judge-tokens.rules.ts";
 import { onlineEvaluationResultColumns } from "../rules/evaluation-result-columns.rules.ts";
@@ -41,18 +37,6 @@ const RESULT_COLUMN_KEYS = [
   "judgeCacheReadTokens",
 ] as const;
 
-function resultColumnsService(flag: "on" | "off" | "unreadable") {
-  return EvaluationResultColumnsService.create({
-    flags: createApiFixture<FeatureFlagApi>({
-      isEnabled: async (key) => {
-        if (flag === "unreadable") throw new Error("flag store unreachable");
-        return key === "release_online_evaluations_editor" && flag === "on";
-      },
-    }),
-    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
-  });
-}
-
 function reportedOf(events: EvaluationProcessingEvent[]) {
   const event = events.find((candidate) => candidate.type === "lw.evaluation.reported");
   if (!event || event.type !== "lw.evaluation.reported") throw new Error("no reported event");
@@ -60,13 +44,11 @@ function reportedOf(events: EvaluationProcessingEvent[]) {
 }
 
 async function run({
-  flag = "on",
   checkType = "langevals/llm_boolean",
   executionResult,
   executionError,
   azureCheck = false,
 }: {
-  flag?: "on" | "off" | "unreadable";
   checkType?: string;
   executionResult?: EvaluationExecutionResult;
   executionError?: Error;
@@ -78,10 +60,7 @@ async function run({
     ...(executionError ? { executionError } : {}),
     ...(azureCheck ? { azureCredentials: null } : {}),
   });
-  const events = await EvaluationExecutionIntentService.create({
-    ...deps,
-    resultColumns: resultColumnsService(flag),
-  }).handle(
+  const events = await EvaluationExecutionIntentService.create(deps).handle(
     buildExecuteCommand({
       tenantId: "project_c",
       evaluatorId: "monitor_c",
@@ -95,7 +74,7 @@ async function run({
 }
 
 describe("Feature: An online evaluation run records its result columns", () => {
-  describe("given a project with the flag on and a monitor on an LLM judge", () => {
+  describe("given a monitor on an LLM judge", () => {
     describe("when an evaluation runs and the judge charges 0.002 USD", () => {
       /** @scenario A judged online run records its origin, engine, what it read, conversation and cost */
       it("records origin, engine, judged on, conversation and cost", async () => {
@@ -216,7 +195,7 @@ describe("Feature: An online evaluation run records its result columns", () => {
     });
   });
 
-  describe("given a project with the flag on", () => {
+  describe("given a project", () => {
     describe("when a run never reaches its evaluator", () => {
       /** @scenario A run that never reached its evaluator records no judged on */
       it("records origin and engine but no judged on or cost, skipped or failed", async () => {
@@ -240,7 +219,7 @@ describe("Feature: An online evaluation run records its result columns", () => {
       /** @scenario An evaluator that answers skipped records a skipped run with its result columns */
       it("reports a skipped run with the evaluator's details and the result columns", async () => {
         const reported = await run({
-          checkType: "openai/moderation",
+          checkType: "presidio/pii_detection",
           executionResult: { status: "skipped", details: "Input is too short" },
         });
 
@@ -265,10 +244,7 @@ describe("Feature: An online evaluation run records its result columns", () => {
           monitor: buildMonitor({ id: "monitor_c", projectId: "project_c" }),
           executionResult: { status: "skipped", details: "no thread", notEvaluatable: true },
         });
-        const events = await EvaluationExecutionIntentService.create({
-          ...deps,
-          resultColumns: resultColumnsService("on"),
-        }).handle(
+        const events = await EvaluationExecutionIntentService.create(deps).handle(
           buildExecuteCommand({
             tenantId: "project_c",
             evaluatorId: "monitor_c",
@@ -280,36 +256,6 @@ describe("Feature: An online evaluation run records its result columns", () => {
 
         expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
         expect(events).toEqual([]);
-      });
-    });
-  });
-
-  describe("given a project with the flag off", () => {
-    describe("when an evaluation runs", () => {
-      /** @scenario A project with the flag off records no result columns */
-      it("carries none of the result columns", async () => {
-        const reported = await run({
-          flag: "off",
-          executionResult: {
-            status: "processed",
-            passed: true,
-            cost: { amount: 0.002, currency: "USD" },
-          },
-        });
-
-        for (const key of RESULT_COLUMN_KEYS) expect(reported).not.toHaveProperty(key);
-      });
-    });
-  });
-
-  describe("given the flag read fails for the project", () => {
-    describe("when an evaluation runs", () => {
-      /** @scenario A flag that cannot be read records no result columns and the run still reports */
-      it("reports the verdict with none of the result columns", async () => {
-        const reported = await run({ flag: "unreadable" });
-
-        expect([reported.status, reported.passed]).toEqual(["processed", true]);
-        for (const key of RESULT_COLUMN_KEYS) expect(reported).not.toHaveProperty(key);
       });
     });
   });

@@ -56,23 +56,12 @@ export const MONITOR_QUERY_MOVE_NOTES = [
   "conversation_late_end",
   "conversation_end_by_time",
   "query_only_marked",
-  // Paid PII detection, off until someone switches it on, or left on: accepted, free or run here.
-  "pii_switched_off",
-  "pii_left_on",
-  // Why a self-hosted server had it switched off, beside pii_switched_off.
-  "pii_licence_missing",
-  "pii_model_missing",
 ] as const;
 export const monitorQueryMoveNoteSchema = z.enum(MONITOR_QUERY_MOVE_NOTES);
 export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;
 
 /** Why a monitor the move would map was not written on this pass. */
-export const MONITOR_QUERY_MOVE_HELD_REASONS = [
-  "editor_flag_off",
-  "editor_flag_unreadable",
-  "changed_during_move",
-  "pii_terms_unreadable",
-] as const;
+export const MONITOR_QUERY_MOVE_HELD_REASONS = ["changed_during_move"] as const;
 export type MonitorQueryMoveHeldReason = (typeof MONITOR_QUERY_MOVE_HELD_REASONS)[number];
 
 export type MonitorMovedQuery =
@@ -289,8 +278,8 @@ export function needsQueryOnlyMark(monitor: MonitorQueryFields): boolean {
 
 /**
  * Whether a monitor's query and end rule are the move's mapping of its own level, preconditions
- * and idle timeout, with no daily cap or schedule, so the old path judges what it does. It runs on
- * its preconditions while release_online_evaluations_editor is off, and never waits for the editor.
+ * and idle timeout, with no daily cap or schedule, so the thread path judges what it does when
+ * the micro-batch queue is full.
  */
 export function queryRunsAsPreconditions(monitor: MonitorQueryFields): boolean {
   if (!monitor.query) return false;
@@ -310,7 +299,7 @@ const monitorMoveQuerySchema = z
   .object({
     outcome: z.enum(["mapped", "already_has_query", "left", "held"]),
     reason: z.string().nullable(),
-    /** The statement written, or the one a dry run or a held project would write. */
+    /** The statement written, or the one a dry run would write. */
     statement: z.string().nullable(),
     /** What a moved conversation-level monitor judges differently, or the query-only mark. */
     notes: z.array(monitorQueryMoveNoteSchema).readonly(),
@@ -344,16 +333,6 @@ export type MonitorMoveItem = z.infer<typeof monitorMoveItemSchema>;
 
 const monitorMoveReportSchemaDefinition = z
   .object({
-    held: z
-      .array(
-        z
-          .object({
-            projectId: z.string(),
-            reason: z.enum(["editor_flag_off", "editor_flag_unreadable"]),
-          })
-          .strict(),
-      )
-      .readonly(),
     items: z.array(monitorMoveItemSchema).readonly(),
     dryRun: z.boolean(),
   })

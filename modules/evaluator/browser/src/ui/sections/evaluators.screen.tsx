@@ -1,7 +1,8 @@
 /**
  * `/:project/evaluators`: list, delete (naming the cascade), replicate,
  * push, sync, history, snippets. History is a drawer; creating and editing open the evaluator's
- * page where the project has it, else a drawer. @see modules/evaluator/specs/evaluator-page.feature
+ * page, or a drawer for a ready-made evaluator and for a member who only views evaluations.
+ * @see modules/evaluator/specs/evaluator-page.feature
  */
 
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
@@ -41,8 +42,7 @@ function cascadeDescription({
 export default function EvaluatorsScreen() {
   const host = useEvaluatorHost();
   const { projectId, projectSlug } = host.scope();
-  const hasPage =
-    !!projectSlug && host.isEditorEnabled() === true && host.hasPermission("evaluations:manage");
+  const hasPage = !!projectSlug && host.hasPermission("evaluations:manage");
   const utils = evaluatorApi.useUtils();
   const evaluatorUtils = evaluatorClient.useUtils();
 

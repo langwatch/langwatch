@@ -80,8 +80,7 @@ export const getEvaluatorDataForParams = (
   // Preserve evaluator-specific fields (e.g. pairwise's candidate_a_id /
   // candidate_a_output) that the legacy default schema strips. Bounded to the
   // evaluator's declared required + optional fields so a stray mapping output
-  // on a non-pairwise evaluator can't ride through and trip a strict pydantic
-  // model on the langevals side.
+  // on a non-pairwise evaluator can't ride through.
   const [evaluatorContract] = findEvaluatorDefinitions(checkType);
   const allowedExtras = new Set([
     ...(evaluatorContract?.requiredFields ?? []),

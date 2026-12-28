@@ -1,6 +1,6 @@
 Feature: Old trigger conditions move onto statements only where they prove equal
   Trace automations saved before statements existed hold a filter query or a legacy filters
-  document. A background step and every save under the trigger query flag translate that condition
+  document. A background step and every save of a filter translate that condition
   into a rows statement over traces, and adopt it only when its plan runs fully in memory and the
   filter the plan derives parses to the same tree as the original. Everything else keeps its old
   path with a recorded reason, listed in the step report on the Ops Upgrades page. The old columns
@@ -138,31 +138,17 @@ Feature: Old trigger conditions move onto statements only where they prove equal
     And a decision written after the filter changed lands nowhere
 
   @unit
-  Scenario: Saving a filter under the flag also stores the statement it proves equal to
-    Given the trigger query flag is on for the project
+  Scenario: Saving a filter also stores the statement it proves equal to
     When a trace automation is created through the public API with the filter query "cost:>0.5"
     Then it stores that filter query, the proven statement, its plan and an adopted decision
 
   @unit
-  Scenario: Saving a filter under the flag that does not prove equal keeps the old path
-    Given the trigger query flag is on for the project
+  Scenario: Saving a filter that does not prove equal keeps the old path
     When a trace automation is created through the public API with a filter that reads spans
     Then it stores the filter query with no statement and a decision not adopted for "span_fields"
 
   @unit
-  Scenario: Saving a filter with the flag off keeps today's columns
-    Given the trigger query flag is off for the project
-    When a trace automation is created through the public API with the filter query "cost:>0.5"
-    Then it stores the filter query with no statement and no decision
-
-  @unit
   Scenario: Changing the filter of a migrated automation derives its statement again
-    Given the trigger query flag is on and a trace automation adopted on "cost:>0.5"
+    Given a trace automation adopted on "cost:>0.5"
     When its filter query is changed through the public API to "cost:>1"
     Then it stores the statement proven equal to "cost:>1" and a new decision
-
-  @unit
-  Scenario: Changing the filter of a migrated automation with the flag off clears its statement
-    Given the trigger query flag is off and a trace automation adopted on "cost:>0.5"
-    When its filter query is changed through the public API to "cost:>1"
-    Then it holds no statement, no plan and no decision

@@ -155,9 +155,9 @@ Feature: `npx @langwatch/server` runs a prebuilt app
 
   @unit
   Scenario: The tokenizer files arrive with the app
-    Given the prebuilt app was built with its tokenizer files for the app and for LangEvals
+    Given the prebuilt app was built with its tokenizer files
     When they run "npx @langwatch/server" for the first time
-    Then the backend and LangEvals read the app's own tokenizer files
+    Then the backend reads the app's own tokenizer files
     And no tokenizer file is downloaded at first start
 
   @unit
@@ -183,15 +183,8 @@ Feature: `npx @langwatch/server` runs a prebuilt app
     Given the Postgres, Redis and ClickHouse binaries are ready but the app is still downloading
     When the CLI starts
     Then Postgres, Redis and ClickHouse start at once
-    And the Go services start as soon as their binary and the stores are ready
+    And the Go services start once their binary, the stores and the Python the app's list describes are ready
     And the backend starts only once the app and the stores are in place
-
-  @unit
-  Scenario: The backend does not wait for LangEvals
-    Given LangEvals' Python environment is still being prepared
-    When the stores and the app are ready
-    Then the backend starts
-    And LangEvals starts once its environment is ready, on its own
 
   @unit
   Scenario: Aborting the install stops the services already started
@@ -203,16 +196,10 @@ Feature: `npx @langwatch/server` runs a prebuilt app
 
   @unit
   Scenario: Skipping an optional predep starts LangWatch without what needs it
-    Given the install of the assistant's runtime or of uv failed
+    Given the install of the assistant's runtime failed
     When they choose to skip it and continue
-    Then the backend starts without the assistant, or without LangEvals
+    Then the backend starts without the assistant
     And the terminal says which service stays off and why
-
-  @unit
-  Scenario: LangEvals failing its first boot still takes the stack down
-    Given the backend is starting
-    When LangEvals never becomes healthy
-    Then every service that started is stopped and the CLI exits non-zero
 
   @unit
   Scenario: The browser opens on a boot page at once

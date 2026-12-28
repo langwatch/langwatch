@@ -346,14 +346,26 @@ describe("given the retired personal and evaluation addresses", () => {
 
   describe("when either new-evaluation address is opened", () => {
     it.each(["/acme/evaluations/new", "/acme/evaluations/new/choose"])(
-      "%s opens the evaluator category selector on the online evaluations page",
+      "%s opens the online evaluation templates",
       async (from) => {
         const router = open(from);
 
         await waitFor(() => {
-          expect(addressOf(router)).toBe(
-            "/acme/online-evaluations?drawer.open=evaluatorCategorySelector",
-          );
+          expect(addressOf(router)).toBe("/acme/online-evaluations/templates");
+        }, LAZY_CHROME);
+      },
+    );
+  });
+
+  describe("when either old edit address of an online evaluation is opened", () => {
+    /** @scenario "An old edit address opens the online evaluation's edit page" */
+    it.each(["/acme/evaluations/monitor_1/edit", "/acme/evaluations/monitor_1/edit/choose"])(
+      "%s opens its edit page",
+      async (from) => {
+        const router = open(from);
+
+        await waitFor(() => {
+          expect(addressOf(router)).toBe("/acme/online-evaluations/monitor_1/edit");
         }, LAZY_CHROME);
       },
     );

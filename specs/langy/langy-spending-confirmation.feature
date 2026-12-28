@@ -99,33 +99,12 @@ Feature: Langy asks before it switches on something that spends
       | evaluator settings, on the same evaluator |
 
   @unit
-  Scenario: A limit that cannot be read refuses the change
-    Given it cannot be read whether the daily limit of an online evaluation stops its runs
-    When Langy raises that daily limit
-    Then the request fails and nothing is changed
-    And no card is shown
-
-  @unit
-  Scenario: A change that cannot cost more runs while the limit cannot be read
-    Given it cannot be read whether the daily limit of an online evaluation that is on stops its runs
-    When Langy renames that online evaluation
-    Then the request runs
-    And no card is shown
-
-  @unit
   Scenario: The settings recovery switch decides whose judge model a change is compared on
     Given an online evaluation that is on names its own judge model
     And its evaluator saved its model outside of its settings
     When Langy changes the model of the online evaluation
     Then a card is shown when operators switched the settings recovery off, since its own model runs
     And while the recovery is on the change is refused with no card, since its own model never runs
-
-  @unit
-  Scenario: The card promises no daily limit where the editor is off
-    Given a project without the new online evaluation editor, where no daily limit stops a run
-    And an online evaluation that is off with a saved daily limit of 5 USD
-    When Langy enables it
-    Then the card says it has no daily limit
 
   @unit
   Scenario: The card promises no daily limit on a guardrail

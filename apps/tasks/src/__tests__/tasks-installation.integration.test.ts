@@ -170,7 +170,6 @@ describe("the tasks process installation", () => {
         "request-system-migrations-pass",
         "scenario-run-metrics-recompute",
         "scenario-redact-stored-errors",
-        "topic-clustering-run",
         "user-data-erase",
         "webhook-signature-vectors",
         "workflow-provider-usage-reenter",

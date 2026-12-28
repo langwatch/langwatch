@@ -210,7 +210,6 @@ function monitorWire(params: {
       projectSlug: params.projectSlug,
       path: monitorPath(monitor),
     }),
-    // Present only where the project has the query fields; the read left them out otherwise.
     ...(monitor.query === undefined ? {} : { query: monitor.query }),
     ...(monitor.endRule === undefined ? {} : { endRule: monitor.endRule }),
     ...(monitor.schedule === undefined ? {} : { schedule: monitor.schedule }),

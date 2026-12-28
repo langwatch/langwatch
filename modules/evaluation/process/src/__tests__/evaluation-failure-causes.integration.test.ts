@@ -27,6 +27,7 @@ import { EvaluationRunFoldProjection } from "../eventing/evaluation-run.projecti
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationExecutionReceiptService } from "../features/execution/services/evaluation-execution-receipt.service.ts";
 import { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
+import type { EvaluationLlmJudgeService } from "../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluatorOutcomeService } from "../features/monitors/services/evaluator-outcome.service.ts";
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
 import { ClickHouseEvaluationSession } from "../repositories/clickhouse/clickhouse.evaluation-session.store.ts";
@@ -110,6 +111,7 @@ const TRACE: Trace = {
 /** The real execution service, whose engines fail the way each monitor's does in production. */
 function executionService(): EvaluationExecutionService {
   return EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
@@ -120,8 +122,17 @@ function executionService(): EvaluationExecutionService {
     },
     traces: { readTracesWithSpans: async () => [TRACE], readThreadsTraces: async () => [TRACE] },
     spanDigest: { format: async () => "", formatThread: async () => "" },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate: async () => errored("AuthenticationError", PROVIDER_401) },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
+    llmJudge: createApiFixture<EvaluationLlmJudgeService>(
+      {
+        judgeHere: async ({ settings }) =>
+          settings?.model === INSTANT_EVAL_JUDGE_MODEL_ID
+            ? { kind: "elsewhere" }
+            : { kind: "judged", result: errored("AuthenticationError", PROVIDER_401) },
+      },
+      "llmJudge",
+    ),
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result }) => result,
       executeCode: async () => errored("CODE_EVALUATOR_ERROR", CODE_ERROR),

@@ -1,8 +1,6 @@
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 
-import type { EvaluationMicrobatchFlagService } from "../../microbatch/services/evaluation-microbatch-flag.service.ts";
-
 /** Whether any online evaluation runs after an evaluator, or that it could not be read. */
 export type EvaluationDependentPresence = "some" | "none" | "unread";
 
@@ -10,7 +8,6 @@ const logger = createLogger("langwatch:evaluation:dependent-presence");
 
 type EvaluationDependentPresenceDeps = Readonly<{
   monitors: Pick<MonitorApi, "findDependents">;
-  flag: Pick<EvaluationMicrobatchFlagService, "isOnStrictly">;
 }>;
 
 /**
@@ -25,11 +22,7 @@ export class EvaluationDependentPresenceService {
 
   private constructor(private readonly deps: EvaluationDependentPresenceDeps) {}
 
-  /**
-   * `none` with no monitor read while the project's micro-batch is off, since dispatch runs
-   * nothing then; `unread` when the flag or the monitors cannot be read, so the result is
-   * offered as before.
-   */
+  /** `unread` when the monitors cannot be read, so the result is offered to them. */
   async dependentsOf({
     tenantId,
     evaluatorId,
@@ -38,7 +31,6 @@ export class EvaluationDependentPresenceService {
     evaluatorId: string;
   }): Promise<EvaluationDependentPresence> {
     try {
-      if (!(await this.deps.flag.isOnStrictly(tenantId))) return "none";
       const dependents = await this.deps.monitors.findDependents({
         projectId: tenantId,
         id: evaluatorId,

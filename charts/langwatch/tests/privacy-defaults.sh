@@ -2,9 +2,9 @@
 #
 # Renders the chart and asserts the offline defaults: the env vars that switch
 # off a third-party call a library would otherwise make at runtime (Prisma's
-# checkpoint, the voice cloudflared quick tunnel, RAGAS analytics).
+# checkpoint, the voice cloudflared quick tunnel).
 #
-# They live in one ConfigMap that app, workers and langevals list FIRST in
+# They live in one ConfigMap that app and workers list FIRST in
 # envFrom. Kubernetes lets a later envFrom source beat an earlier one and any
 # env entry beat every envFrom source, so an operator's extraEnvs or
 # extraEnvFrom always wins. Two things break that and are pinned here: the
@@ -66,8 +66,8 @@ env_names_of() {
   printf '%s\n' "$1" | awk '/^[[:space:]]*- name:[[:space:]]/ { sub(/^[[:space:]]*- name:[[:space:]]*/, ""); print }'
 }
 
-WORKLOADS=("app/deployment.yaml" "workers/deployment.yaml" "langevals/deployment.yaml")
-DEFAULTS=("CHECKPOINT_DISABLE=1" "VOICE_TUNNEL=false" "RAGAS_DO_NOT_TRACK=true")
+WORKLOADS=("app/deployment.yaml" "workers/deployment.yaml")
+DEFAULTS=("CHECKPOINT_DISABLE=1" "VOICE_TUNNEL=false")
 
 # @scenario "A default chart render switches off the third-party calls libraries would make"
 test_defaults() {
@@ -140,4 +140,4 @@ if [[ $failures -gt 0 ]]; then
   exit 1
 fi
 
-echo "PASS: offline defaults pinned: (1) the ConfigMap disables Prisma's checkpoint, the voice quick tunnel and RAGAS analytics, app, workers and langevals list it first in envFrom, and none sets those variables in env; (2) an operator's extraEnvs entry is carried once and an extraEnvFrom source comes after the defaults"
+echo "PASS: offline defaults pinned: (1) the ConfigMap disables Prisma's checkpoint and the voice quick tunnel, app and workers list it first in envFrom, and none sets those variables in env; (2) an operator's extraEnvs entry is carried once and an extraEnvFrom source comes after the defaults"

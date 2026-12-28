@@ -47,7 +47,7 @@ An evaluation runs an evaluator on an input and an output and returns a verdict:
 | Compare two prompts, models or agents on the same rows | [Comparison](/evaluations/experiments/ui/pairwise-compare) |
 | Gate a deployment on a pass rate from your pipeline | [Run experiments from CI/CD](/evaluations/experiments/ci-cd) |
 | Score production traffic and follow the pass rate over time | [Online Evaluation](/evaluations/online-evaluation/overview) |
-| Block a jailbreak or a policy violation before the response is sent | [Guardrails](/evaluations/guardrails/overview) |
+| Block a prompt injection or a policy violation before the response is sent | [Guardrails](/evaluations/guardrails/overview) |
 | Get a Slack message or an email when a monitor fails | [Online Evaluation](/evaluations/online-evaluation/overview) with [Automations](/features/automations) |
 | Score outputs by hand and collect the reviews | [Annotations](/annotations/overview) |
 
@@ -84,9 +84,9 @@ await evaluation.run(dataset, async ({ item, index }) => {
   </Tab>
 </Tabs>
 
-To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New Online Evaluation**, pick an evaluator, set the trace filter and the sampling rate, and save. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
+To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New online evaluation**, pick a template or build your own, choose which traces it judges, and click **Turn on**. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
 
-To block a response, call the evaluator from your code with `as_guardrail=True` and check `passed` before you answer the user:
+To block a response, save an evaluator, for example from the **Prompt injection** template, call it by its slug from your code with `as_guardrail=True` and check `passed` before you answer the user:
 
 ```python
 import langwatch
@@ -94,8 +94,8 @@ import langwatch
 @langwatch.trace()
 def my_llm_call(user_input):
     guardrail = langwatch.evaluation.evaluate(
-        "azure/jailbreak",
-        name="Jailbreak Detection",
+        "evaluators/prompt-injection",  # The slug of your saved evaluator
+        name="Prompt Injection",
         as_guardrail=True,
         data={"input": user_input},
     )

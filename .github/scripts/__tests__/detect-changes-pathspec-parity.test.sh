@@ -84,7 +84,7 @@ compare() {
 }
 
 # Drops every path that is the parent directory of another path in the sample.
-# A tree cannot hold `services` as a file and `services/langevals` beneath it,
+# A tree cannot hold `services` as a file and `services/nlpgo` beneath it,
 # so the index would keep one of them and picomatch would see a path git lacks.
 without_parents() {
   awk '{ paths[NR] = $0 } END {
@@ -109,13 +109,13 @@ SDKS/GO/a.go
 sdks/go/.hidden/deep/x.go
 sdks/typescript-old/a.ts
 mcp/typescriptx/a.ts
-services/langevals/.hidden
-services/langevals2/a.py
+services/nlpgo/.hidden
+services/nlpgo2/a.py
 modules/model-provider/contract/src/catalog/model-catalog-extra.json
 modules/model-provider/contract/src/catalog/sub/model-catalog.json
 modules/model-provider/contract/src/catalog/.model-catalog.json
 modules/model-provider/contract/src/catalog/model-catalog.json.bak
-infra/docker/Dockerfile.langevals.bak
+infra/docker/Dockerfile.langyagent.bak
 .github/actions/setup-pnpm-node/.x/y
 .github/workflows/sdk-go-ci.yml.orig
 packages/api/src/restx/a.ts

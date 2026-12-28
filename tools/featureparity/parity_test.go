@@ -147,18 +147,18 @@ func fixture(t *testing.T, passing bool) (string, Lists) {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"pnpm-workspace.yaml":                "",
-		"sdks/typescript/specs/.keep":        "",
-		"specs/bound.feature":                "@unit\nFeature: Bound\n  Scenario: Bound in TS\n    Given x\n  Scenario: Bound in bats\n  Scenario: Bound in shell\n  Scenario: Bound in Go\n  Scenario: Bound in Python\n",
-		"specs/legacy.feature":               "Feature: Legacy\n  @unit\n  Scenario: Legacy bound\n  @integration\n  Scenario: Legacy unbound\n",
-		"specs/inert.feature":                "Feature: Inert\n  @unimplemented\n  Scenario: Parked\n  Scenario: Untagged\n",
-		"specs/partial.feature":              "Feature: Partial\n  @unit\n  Scenario: Partial bound\n  Scenario: Partial untagged\n",
-		"packages/p/specs/empty.feature":     "Feature: Empty\n",
-		"packages/p/src/a.test.ts":           "/** @scenario \"Bound in TS\" */\nit(\"x\", () => {});\n/** @scenario Legacy bound */\ntest(\"y\");\n/** @scenario Partial bound */\nvoid it(\"z\");\n",
-		"dev/scripts/__tests__/a.bats":       "# @scenario \"Bound in bats\"\n\n@test \"x\" {\n}\n",
-		"charts/langwatch/tests/a.sh":        "# @scenario 'Bound in shell'\ntest_it() {\n}\n",
-		"services/nlpgo/a_test.go":           "// @scenario \"Bound in Go\"\nfunc TestIt(t *testing.T) {}\n",
-		"services/langevals/tests/test_a.py": "# @scenario \"Bound in Python\"\n@pytest.mark.x(\n  1)\ndef test_it():\n  pass\n",
+		"pnpm-workspace.yaml":            "",
+		"sdks/typescript/specs/.keep":    "",
+		"specs/bound.feature":            "@unit\nFeature: Bound\n  Scenario: Bound in TS\n    Given x\n  Scenario: Bound in bats\n  Scenario: Bound in shell\n  Scenario: Bound in Go\n  Scenario: Bound in Python\n",
+		"specs/legacy.feature":           "Feature: Legacy\n  @unit\n  Scenario: Legacy bound\n  @integration\n  Scenario: Legacy unbound\n",
+		"specs/inert.feature":            "Feature: Inert\n  @unimplemented\n  Scenario: Parked\n  Scenario: Untagged\n",
+		"specs/partial.feature":          "Feature: Partial\n  @unit\n  Scenario: Partial bound\n  Scenario: Partial untagged\n",
+		"packages/p/specs/empty.feature": "Feature: Empty\n",
+		"packages/p/src/a.test.ts":       "/** @scenario \"Bound in TS\" */\nit(\"x\", () => {});\n/** @scenario Legacy bound */\ntest(\"y\");\n/** @scenario Partial bound */\nvoid it(\"z\");\n",
+		"dev/scripts/__tests__/a.bats":   "# @scenario \"Bound in bats\"\n\n@test \"x\" {\n}\n",
+		"charts/langwatch/tests/a.sh":    "# @scenario 'Bound in shell'\ntest_it() {\n}\n",
+		"services/nlpgo/a_test.go":       "// @scenario \"Bound in Go\"\nfunc TestIt(t *testing.T) {}\n",
+		"sdks/python/tests/test_a.py":    "# @scenario \"Bound in Python\"\n@pytest.mark.x(\n  1)\ndef test_it():\n  pass\n",
 	}
 	lists := DefaultLists()
 	lists.LegacyUnbound = []string{"specs/legacy.feature"}

@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:248`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:245`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`, `FailedTraceErasureApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -1287,18 +1287,6 @@ A trigger's legacy trace filters against one folded trace; evaluation fields fai
 
 ```typescript
 matchesTraceFilters(input: { filters: Readonly<Record<string, unknown>>; foldState: TraceSummaryData; events: DerivedTraceEvent[] | null; }): boolean;
-```
-
-#### `readTopicClusteringCounts`
-
-```typescript
-readTopicClusteringCounts(input: { projectId: string }): Promise<TraceTopicClusteringCounts>;
-```
-
-#### `readTopicClusteringPage`
-
-```typescript
-readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
 ```
 
 #### `readTopicLabelCounts`

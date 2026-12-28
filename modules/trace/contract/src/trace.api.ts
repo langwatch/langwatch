@@ -32,9 +32,6 @@ import type {
   TraceConversationPresence,
   TraceTopicAssignmentPage,
   TraceTopicAssignmentPageInput,
-  TraceTopicClusteringCounts,
-  TraceTopicClusteringPage,
-  TraceTopicClusteringPageInput,
   TraceTopicLabelCounts,
   TraceTopicLabelCountsInput,
 } from "./features/analytics/trace-topic-clustering-read.ts";
@@ -1244,8 +1241,6 @@ export interface TraceApi
     foldState: TraceSummaryData;
     events: DerivedTraceEvent[] | null;
   }): boolean;
-  readTopicClusteringCounts(input: { projectId: string }): Promise<TraceTopicClusteringCounts>;
-  readTopicClusteringPage(input: TraceTopicClusteringPageInput): Promise<TraceTopicClusteringPage>;
   /** Ids and counts only (ADR-202): hot-tier conversations by how their topic label resolves. */
   readTopicLabelCounts(input: TraceTopicLabelCountsInput): Promise<TraceTopicLabelCounts>;
   /** Ids only (ADR-202): the traces that carry a topic, newest first, for the topic move. */

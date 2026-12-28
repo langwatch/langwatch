@@ -1,5 +1,5 @@
 Feature: A conversation-level online evaluation is judged once per end
-  Behind release_online_evaluations_editor, a conversation-level online evaluation reads FROM
+  A conversation-level online evaluation reads FROM
   conversations. A conversation ends on the reserved langwatch.conversation.ended span attribute,
   on the "Also ends when" condition, or after N quiet minutes, all set in the level settings.
   Each end is checked against the query with one page pass on the one-minute micro-batch,
@@ -8,7 +8,7 @@ Feature: A conversation-level online evaluation is judged once per end
   ADR-260 (dev/docs/adr/260-online-evaluation-conversation-level.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a conversation-level online evaluation whose query reads FROM conversations
 
   @unit
@@ -59,36 +59,10 @@ Feature: A conversation-level online evaluation is judged once per end
     And each waits the quiet minutes under a job id of its own trace
 
   @unit
-  Scenario: Without the flag a quiet end per trace is dropped
-    Given release_online_evaluations_editor is off
-    When a quiet end of one trace is prepared
-    Then it is dropped with no run
-
-  @unit
-  Scenario: Without the flag a marked arrival is dropped and the thread path runs as before
-    Given release_online_evaluations_editor is off
-    When a marked arrival command is prepared
-    Then it is dropped with no run
-    And the delayed thread command is judged on its preconditions as before
-
-  @unit
   Scenario: A conversation is sampled by its id, the same for every trace
     Given the evaluation samples 50% of conversations
     When two traces of the same conversation settle
     Then both are in the sample, or both are out of it
-
-  @unit
-  Scenario: Without the flag a conversation-level monitor samples each trace as before
-    Given release_online_evaluations_editor is off and the evaluation samples 50%
-    When traces of the same conversation settle
-    Then each trace is sampled by its own id, as the thread path did
-
-  @unit
-  Scenario: One command reads the flag once, for its sample and its route
-    Given release_online_evaluations_editor reads on and then off for the same project
-    When a settled trace of a conversation-level evaluation is prepared
-    Then the flag is read once
-    And the trace takes the conversation path it was sampled for
 
   @unit
   Scenario: An arrival check whose monitor no longer runs a conversation query is dropped
@@ -153,15 +127,6 @@ Feature: A conversation-level online evaluation is judged once per end
     Given a conversation end already judged for its end trace
     When a second matched command for the same end trace is prepared, from the quiet minutes
     Then it is dropped as already judged, with no run
-
-  @unit
-  Scenario: A matched quiet end goes back to the thread path when the flag turned off
-    Given the micro-batch matched a conversation end
-    And release_online_evaluations_editor turned off before the end ran
-    When the end came from the quiet minutes
-    Then it is judged on the thread path, on its stored preconditions, as the thread command was
-    And it is dropped as already judged when another command already judged the same end
-    And an end the trace's end attribute marked is dropped, since the thread command still runs
 
   @unit
   Scenario: A redelivered matched end is still judged

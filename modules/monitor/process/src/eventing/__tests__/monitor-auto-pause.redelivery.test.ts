@@ -137,16 +137,13 @@ function autoPauseLane({
   seed = [monitorRow()],
   failSends = false,
   personal,
-  hasEditor = false,
 }: {
   lane?: string;
   seed?: MonitorWithEvaluator[];
   failSends?: boolean;
   personal?: Personal;
-  hasEditor?: boolean;
 } = {}) {
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = hasEditor;
   const repository = MemoryMonitorRepository.create({ seed });
   const sent: SendEmailCommand[] = [];
   const app = createMonitorTestApp({
@@ -314,7 +311,7 @@ describe("monitor's auto-pause peer lane", () => {
       expect(sent[0]?.html).toContain("95%");
       expect(sent[0]?.html).toContain("Evaluator timed out");
       expect(sent[0]?.html).toContain(
-        "https://app.langwatch.test/support-agent/online-evaluations?drawer.open=onlineEvaluation&amp;drawer.monitorId=monitor-1",
+        "https://app.langwatch.test/support-agent/online-evaluations/monitor-1",
       );
     });
 
@@ -332,19 +329,15 @@ describe("monitor's auto-pause peer lane", () => {
 
   describe("when the monitor has a query", () => {
     /** @scenario "The email about an evaluation with a query opens a page the project has" */
-    it.each([
-      [true, "/support-agent/online-evaluations/monitor-1"],
-      [
-        false,
-        "/support-agent/online-evaluations?drawer.open=onlineEvaluation&amp;drawer.monitorId=monitor-1",
-      ],
-    ])("links the page the project has with the editor on: %s", async (hasEditor, path) => {
+    it("links the evaluation's own page", async () => {
       const seed = [monitorRow({ query: "SELECT TraceId FROM traces" })];
-      const { definition, sent } = autoPauseLane({ seed, hasEditor });
+      const { definition, sent } = autoPauseLane({ seed });
 
       await definition.handle(factEvent(), CONTEXT);
 
-      expect(sent[0]?.html).toContain(`https://app.langwatch.test${path}"`);
+      expect(sent[0]?.html).toContain(
+        'https://app.langwatch.test/support-agent/online-evaluations/monitor-1"',
+      );
     });
   });
 

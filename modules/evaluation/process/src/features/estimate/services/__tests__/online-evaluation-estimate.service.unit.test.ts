@@ -66,10 +66,6 @@ import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-j
 import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
 import { EvaluationDraftPreconditionService } from "../../../execution/services/evaluation-draft-precondition.service.ts";
 import {
-  EvaluationEditorFlagService,
-  ONLINE_EVALUATIONS_EDITOR_FLAG,
-} from "../../../execution/services/evaluation-editor-flag.service.ts";
-import {
   LLM_JUDGE_ANSWER_TOKENS,
   LLM_JUDGE_FRAMING_TOKENS,
   priceEstimateCall,
@@ -211,7 +207,6 @@ function serviceOf({
   analytics = analyticsOf(),
   plan = planOf([condition("Attributes['team'] = 'support'")]),
   issues,
-  editorOn = true,
   cache = MemoryOnlineEvaluationEstimateCacheRepository.create(),
   price = () => 0,
   estimateCost,
@@ -231,7 +226,6 @@ function serviceOf({
   analytics?: ReturnType<typeof analyticsOf>;
   plan?: MonitorMatchPlan;
   issues?: { field: "query"; code: string; message: string }[];
-  editorOn?: boolean;
   cache?: MemoryOnlineEvaluationEstimateCacheRepository;
   price?: (input: { model: string; promptTokens: number; completionTokens: number }) => number;
   /** The whole price cascade, in place of `price`, which reads no project rule. */
@@ -312,12 +306,6 @@ function serviceOf({
       },
     }),
     projects,
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
-      }),
-      projects,
-    }),
     preconditions: EvaluationDraftPreconditionService.create({
       traces: createApiFixture<TraceApi>({
         findSummary: async ({ traceId }) =>
@@ -466,12 +454,7 @@ function bootMonitors(descriptions: Record<string, LangWatchQLStatementDescripti
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>() }),
-      testPeer({
-        token: FeatureFlagApi,
-        instance: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flagKey) => flagKey === "release_online_evaluations_editor",
-        }),
-      }),
+      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>() }),
       testPeer({ token: EvaluationApi, instance: createApiFixture<EvaluationApi>() }),
       testPeer({ token: WorkflowApi, instance: createApiFixture<WorkflowApi>() }),
       testPeer({
@@ -637,6 +620,22 @@ describe("OnlineEvaluationEstimateService", () => {
       });
       expect(estimate.costPerCallUsd).toBeCloseTo(promptTokens * 1e-6);
       expect(estimate.costPerDayUsd).toBeCloseTo(promptTokens * 1e-6 * 200);
+    });
+
+    /** @scenario "A draft is priced on the side most sampled traces take" */
+    it("leaves out a condition's side that most sampled traces do not take", async () => {
+      const prompt = `Grade it.{% if v0 %}${"x".repeat(4_000)}{% endif %}`;
+      const tokensWith = async (v0: string) => {
+        const { service } = serviceOf({
+          analytics: analyticsOf({ sampleRows: [{ TraceId: "t1", v0, v1: "y".repeat(400) }] }),
+          plan: planOf([condition("Attributes['team'] = 'support'")], ["CapturedInput", "Models"]),
+        });
+        const engine = { kind: "llm_judge" as const, model: "openai/gpt-5", prompt };
+        return validOf(await service.estimate(inputOf({ engine }), BY)).pricing.tokensPerCall;
+      };
+
+      expect(await tokensWith("")).toBe(Math.ceil(409 / 4) + LLM_JUDGE_FRAMING_TOKENS);
+      expect(await tokensWith("abcd")).toBe(Math.ceil(4_413 / 4) + LLM_JUDGE_FRAMING_TOKENS);
     });
 
     describe("when the sampled traces hold images and audio clips", () => {
@@ -1387,6 +1386,27 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.pricing.sizedFrom).toBe("sample");
     });
 
+    /** @scenario "A changed filter is sampled again for a prompt with a condition" */
+    it("samples the new filter's traces for a prompt with a condition", async () => {
+      const prompt = `Grade it.{% if v0 %}${"x".repeat(4_000)}{% endif %}`;
+      const engine = { kind: "llm_judge", model: "openai/gpt-5", prompt } as const;
+      const columns = ["CapturedInput", "CapturedOutput"];
+      const first = serviceOf({
+        analytics: analyticsOf({ sampleRows: [{ TraceId: "t1", v0: "hi", v1: "" }] }),
+        plan: planOf([condition("a = 1")], columns),
+      });
+      const again = serviceOf({
+        analytics: analyticsOf({ sampleRows: [{ TraceId: "t2", v0: "", v1: "hi" }] }),
+        cache: first.cache,
+        plan: planOf([condition("a = 2")], columns),
+      });
+      const tokensOf = async ({ service }: typeof first) =>
+        validOf(await service.estimate(inputOf({ engine }), BY)).pricing.tokensPerCall ?? 0;
+
+      expect(await tokensOf(first)).toBeGreaterThan(1_000);
+      expect(await tokensOf(again)).toBeLessThan(1_000);
+    });
+
     /** @scenario "A cached count expires after 5 minutes" */
     it("counts again once 5 minutes have passed", async () => {
       const analytics = analyticsOf();
@@ -1530,19 +1550,6 @@ describe("OnlineEvaluationEstimateService", () => {
       );
       expect(estimate.pricing.sizedFrom).toBe("default");
       expect(estimate.costPerCallUsd).toBe(0.002);
-    });
-
-    /** @scenario "The estimate is unavailable while the editor flag is off" */
-    it("answers an issue and describes nothing while the editor flag is off", async () => {
-      const analytics = analyticsOf();
-      const { service, described } = serviceOf({ analytics, editorOn: false });
-      const estimate = await service.estimate(inputOf(), BY);
-      expect(estimate).toEqual({
-        valid: false,
-        issues: [expect.objectContaining({ code: "online_evaluations_editor_unavailable" })],
-      });
-      expect(described).toEqual([]);
-      expect(analytics.passes).toEqual([]);
     });
   });
 

@@ -19,7 +19,7 @@
 
 **Non-goals**
 
-- Rewriting topic clustering in Go. It stays on Python, hosted by **langevals** (the workspace member at `services/langevals/evaluators/topic_clustering/`). The TS app routes topic clustering unconditionally to `${LANGEVALS_ENDPOINT}/topics/{batch,incremental}_clustering`. `langevals` remains a separate Python service (evaluators + presidio PII + topic clustering); it is **not** in scope for this removal.
+- Topic clustering. It runs in the LangWatch worker (`modules/topic`), not in nlpgo and not in a separate service.
 - Backwards-incompatible URL or DSL changes for customers. The Studio JSON schema is frozen; only internal interfaces moved.
 - Removing the code-block feature. User code blocks keep working via the bundled stdlib `python3` sandbox (§7).
 
@@ -237,11 +237,11 @@ Workflows pass `chat_messages` between nodes. The engine MUST:
 - Decision points (TS app): `runWorkflow.ts`, `playground.ts`, and the Topic runner. **All three** flip together so a project sees the same path everywhere.
 - When on (default):
   - **runWorkflow + playground:** TS app prepends `/go` and routes to nlpgo (single container with Go front-door + Python child).
-  - **topic clustering:** TS app routes to **langevals** at `${LANGEVALS_BASE_URL}/topics/{batch,incremental}_clustering` (new langevals workspace member). The langwatch_nlp side is bypassed.
+  - **topic clustering:** runs in the LangWatch worker (`modules/topic`) and calls no NLP service.
 - When off (per-project opt-out):
   - All three call sites stay on the legacy paths (langwatch_nlp), bit-identical to today's traffic.
 
-The library pivot for nlpgo→aigateway (see §8) removed the LW_NLPGO_INTERNAL_SECRET HMAC bridge — both /go/* and the langevals /topics/* hops follow today's no-auth posture (Lambda Function URL + URL secrecy + restrictive SG).
+The library pivot for nlpgo→aigateway (see §8) removed the LW_NLPGO_INTERNAL_SECRET HMAC bridge — /go/* follows today's no-auth posture (Lambda Function URL + URL secrecy + restrictive SG).
 
 ---
 

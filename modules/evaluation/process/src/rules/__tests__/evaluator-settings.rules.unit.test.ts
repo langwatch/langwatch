@@ -63,6 +63,30 @@ describe("parseDispatchSettings", () => {
     });
   });
 
+  describe("when a judge's settings carry options no schema declares", () => {
+    /** @scenario A judge run through the API keeps its options */
+    it("puts every option back", () => {
+      const settings = {
+        model: "openai/gpt-5",
+        prompt: "judge it",
+        max_tokens: 2048,
+        over_max_tokens: "skip",
+        named_fields_only: true,
+        skip_when_missing: ["output"],
+        score_from_list: "share",
+        skip_dont_know: true,
+      };
+
+      expect(
+        parseDispatchSettings({
+          checkType: "langevals/llm_boolean",
+          schema: judgeSchema,
+          settings,
+        }),
+      ).toEqual(settings);
+    });
+  });
+
   describe("when the evaluator's own settings are invalid", () => {
     /** @scenario "Invalid evaluator settings are refused even when generation parameters ride along" */
     it("throws the schema's error instead of dispatching the generation parameters alone", () => {
@@ -157,7 +181,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a call sends messages and no prompt", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge on a decision model keeps reading its prompt, not its messages" */
     it("makes its messages the prompt too, joined as the editor saves them", () => {
       const messages = [
         { role: "system", content: "Grade it." },
@@ -173,7 +197,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a saved judge's prompt is not its messages joined", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge on a decision model keeps reading its prompt, not its messages" */
     it("reads the saved messages joined as the prompt, as an online run reads them", () => {
       const turns = [
         { role: "system", content: "Grade it." },

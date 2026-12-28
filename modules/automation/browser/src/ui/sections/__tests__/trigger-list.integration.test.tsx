@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
- * The Automations tab with release_online_evaluations_editor on: one list with subject chips,
- * conditions in plain words, status and filters; off, the list it was.
+ * The Automations tab: one list with subject chips, conditions in plain words, status and
+ * filters.
  */
 import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -112,11 +112,8 @@ const FOLLOW_UP = {
   monitorId: "monitor_1",
 };
 
-function openList({ flagOn }: { flagOn: boolean }) {
-  const host = fakeAutomationHost({
-    permissions: ["triggers:manage"],
-    enabledFlags: flagOn ? ["release_online_evaluations_editor"] : [],
-  });
+function openList() {
+  const host = fakeAutomationHost({ permissions: ["triggers:manage"] });
   renderWithAutomationHost(
     withPeerReads({
       reads: { monitors: [{ id: "monitor_1", name: "Refund check" }] },
@@ -138,11 +135,11 @@ afterEach(() => {
   triggers.rows = [];
 });
 
-describe("given release_online_evaluations_editor is on", () => {
+describe("given the Automations tab", () => {
   /** @scenario "The list shows name, subject, condition, action, status and last fired" */
   it("shows the subject chip, the condition in words, the action and its status", () => {
     triggers.rows = [FOLLOW_UP];
-    openList({ flagOn: true });
+    openList();
 
     const row = rowOf("Refund check: alert on fail");
     expect(row).toHaveTextContent("Refund check");
@@ -166,7 +163,7 @@ describe("given release_online_evaluations_editor is on", () => {
       },
       FOLLOW_UP,
     ];
-    openList({ flagOn: true });
+    openList();
 
     expect(rowOf("Flag errored evaluations")).toHaveTextContent("never matches: Error_Message");
     expect(rowOf("Refund check: alert on fail")).not.toHaveTextContent("never matches");
@@ -175,17 +172,17 @@ describe("given release_online_evaluations_editor is on", () => {
   /** @scenario "A trigger of a paused evaluation reads as paused with it" */
   it("reads a paused evaluation's follow-up action as paused with it", () => {
     triggers.rows = [{ ...FOLLOW_UP, pausedWithEvaluation: true }];
-    openList({ flagOn: true });
+    openList();
 
     expect(rowOf("Refund check: alert on fail")).toHaveTextContent("Paused with the evaluation");
   });
 
   /** @scenario "The list says why the privacy settings paused an automation" */
-  it.each([true, false])("says why privacy settings paused it, flag on: %s", async (flagOn) => {
+  it("says why privacy settings paused it", async () => {
     triggers.rows = [{ ...TRACE_TRIGGER, active: false, pausedReason: "query_refused:output" }];
-    openList({ flagOn });
+    openList();
 
-    // The flag-on list also writes "Paused" in the status column; only the badge is focusable.
+    // The list also writes "Paused" in the status column; only the badge is focusable.
     const badge = within(rowOf("Costly traces"))
       .getAllByText("Paused")
       .find((element) => element.tabIndex === 0);
@@ -201,9 +198,9 @@ describe("given release_online_evaluations_editor is on", () => {
   });
 
   /** @scenario "OH06 The owner reads that an automation is held" */
-  it.each([true, false])("reads a held automation as held, flag on: %s", (flagOn) => {
+  it("reads a held automation as held", () => {
     triggers.rows = [{ ...TRACE_TRIGGER, heldForOwner: true }];
-    openList({ flagOn });
+    openList();
 
     expect(rowOf("Costly traces")).toHaveTextContent("Held");
     expect(rowOf("Costly traces")).not.toHaveTextContent("Active");
@@ -212,7 +209,7 @@ describe("given release_online_evaluations_editor is on", () => {
   /** @scenario "The list filters by subject and by action" */
   it("filters by subject, then by action", async () => {
     triggers.rows = [TRACE_TRIGGER, FOLLOW_UP];
-    openList({ flagOn: true });
+    openList();
 
     await screen.findByRole("option", { name: "Refund check" });
     await userEvent.selectOptions(
@@ -237,7 +234,7 @@ describe("given release_online_evaluations_editor is on", () => {
 
   it("opens a statement trigger in the statement editor", async () => {
     triggers.rows = [TRACE_TRIGGER];
-    const host = openList({ flagOn: true });
+    const host = openList();
 
     await userEvent.click(screen.getByText("Costly traces"));
 
@@ -245,16 +242,5 @@ describe("given release_online_evaluations_editor is on", () => {
       drawer: "automationStatement",
       params: { automationId: "tr_1" },
     });
-  });
-});
-
-describe("given release_online_evaluations_editor is off", () => {
-  /** @scenario "With the flag off the Automations tab is the list it was" */
-  it("shows the Watches column and no subject filter", () => {
-    triggers.rows = [TRACE_TRIGGER];
-    openList({ flagOn: false });
-
-    expect(screen.getByRole("columnheader", { name: "Watches" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Subject" })).not.toBeInTheDocument();
   });
 });

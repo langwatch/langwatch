@@ -10,6 +10,7 @@ import type { TraceApi } from "@langwatch/trace-contract";
 
 import { BACKFILL_ENDED_SKIP } from "../../../rules/evaluation-backfill.rules.ts";
 import type { ResolvedEvaluatorVersion } from "../../../rules/evaluation-resolved-version.rules.ts";
+import { onlineEvaluationResultColumns } from "../../../rules/evaluation-result-columns.rules.ts";
 import type { EvaluationCommandDispatcherService } from "../../../services/evaluation-command-dispatcher.service.ts";
 import { EvaluationErasedTraceService } from "../../../services/evaluation-erased-trace.service.ts";
 import { EvaluationReportedEventService } from "../../../services/evaluation-reported-event.service.ts";
@@ -27,7 +28,6 @@ import {
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationInputsOffload } from "./evaluation-inputs-offload.service.ts";
 import type { EvaluationQueryMatchService } from "./evaluation-query-match.service.ts";
-import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSettingsRecoverySwitchService } from "./evaluation-settings-recovery-switch.service.ts";
 import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
@@ -48,7 +48,6 @@ export class EvaluationExecutionIntentService {
       erasedTraces,
       retries: deps.retries,
       retryWindowMs: deps.retryWindowMs,
-      ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
     });
 
     return new EvaluationExecutionIntentService({
@@ -58,14 +57,12 @@ export class EvaluationExecutionIntentService {
         reportedEvents,
         failures,
         ...(deps.monitorErrorRates ? { monitorErrorRates: deps.monitorErrorRates } : {}),
-        ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
         ...(deps.budgets ? { budgets: deps.budgets } : {}),
         ...(deps.backfills ? { backfills: deps.backfills } : {}),
       }),
       failures,
       reportedEvents,
       erasedTraces,
-      ...(deps.resultColumns ? { resultColumns: deps.resultColumns } : {}),
       ...(deps.backfills ? { backfills: deps.backfills } : {}),
     });
   }
@@ -77,7 +74,6 @@ export class EvaluationExecutionIntentService {
       failures: Pick<EvaluationExecutionFailureService, "handleBackfilled">;
       reportedEvents: EvaluationReportedEventService;
       erasedTraces: Pick<EvaluationErasedTraceService, "isErased">;
-      resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       backfills?: Pick<EvaluationBackfillProgressService, "admits" | "settle">;
     },
   ) {}
@@ -160,8 +156,7 @@ export class EvaluationExecutionIntentService {
     resolved: ResolvedEvaluatorVersion | undefined;
   }): Promise<EvaluationProcessingEvent[]> {
     const evaluatorType = resolved?.evaluatorType ?? data.evaluatorType;
-    const columns = await this.parts.resultColumns?.forOnlineRun({
-      projectId: data.tenantId,
+    const columns = onlineEvaluationResultColumns({
       evaluatorType,
       engine: resolved?.engine,
       threadId: data.threadId,
@@ -173,7 +168,7 @@ export class EvaluationExecutionIntentService {
       status: "skipped",
       details,
       evaluatorVersion: resolved?.evaluatorVersion ?? null,
-      ...(columns ? { columns } : {}),
+      columns,
     });
   }
 }
@@ -198,12 +193,10 @@ export interface ExecuteEvaluationCommandDeps {
   retries: Pick<EvaluationCommandDispatcherService, "retryEvaluation">;
   /** Counts each settled run toward its monitor's error rate; absent where nothing counts. */
   monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
-  /** The result columns an online run records; absent, runs record none. */
-  resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
   /** Whether a trace-level match plan decides instead of the preconditions (ADR-239). */
   queryMatch?: Pick<
     EvaluationQueryMatchService,
-    "decide" | "samplesByConversation" | "microbatchFlagFor" | "withTraceContent"
+    "decide" | "samplesByConversation" | "withTraceContent"
   >;
   /** Asked before a judge call, for the monitor's daily cap and the budgets over it (ADR-275). */
   budgets?: Pick<OnlineEvaluationBudgetService, "check">;

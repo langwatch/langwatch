@@ -25,7 +25,6 @@ These are the default resource requests and limits from the Helm chart (`values.
 | LangWatch App                             | 250m        | 1000m     | 2Gi            | 4Gi          | 10Gi stored objects, shared with the workers |
 | LangWatch Workers                         | 250m        | 1000m     | 2Gi            | 4Gi          | ---                                          |
 | LangWatch NLP                             | 250m        | 1000m     | 256Mi          | 1Gi          | ---                                          |
-| LangEvals                                 | 1000m       | 2000m     | 6Gi            | 8Gi          | ---                                          |
 | AI Gateway (2 to 10 replicas, autoscaled) | 200m        | 1000m     | 256Mi          | 512Mi        | ---                                          |
 | Langy                                     | 500m        | 2000m     | 1Gi            | 4Gi          | ---                                          |
 | PII redaction model (off by default)      | 2000m       | 4000m     | 7Gi            | 7Gi          | ---                                          |
@@ -52,14 +51,13 @@ For development, demos and small teams.
 - LangWatch App: 1 replica, 250m/1 CPU, 1Gi/3Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
 - LangWatch NLP: 1 replica, 100m/1 CPU, 512Mi/1Gi memory
-- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 2Gi memory, 5Gi storage
 - PostgreSQL: 100m/500m CPU, 256Mi/512Mi memory, 2Gi storage
 - Redis: 50m/250m CPU, 256Mi/1Gi memory, 1Gi storage
 - Prometheus: 50m/250m CPU, 128Mi/512Mi memory, 7d retention, 2Gi storage
-- Total: ~2.8 CPU, ~7.1 Gi RAM requests
+- Total: ~2.7 CPU, ~6.4 Gi RAM requests
 
 ```bash
 helm install langwatch langwatch/langwatch \
@@ -67,7 +65,7 @@ helm install langwatch langwatch/langwatch \
 --set autogen.enabled=true
 ```
 
-`examples/values-local.yaml` is the same sizing without Prometheus (~2.75 CPU, ~7.0 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
+`examples/values-local.yaml` is the same sizing without Prometheus (~2.65 CPU, ~6.2 Gi), bundled with NodePort access and images pinned to a locally built `local` tag. That last part makes it Kind-only: see [Local Kubernetes](/self-hosting/deployment/kubernetes-local).
 
 ### Minimal (`size-minimal.yaml`)
 
@@ -76,15 +74,12 @@ The smallest configuration the platform still boots in. Trims the app, NLP, Post
 - LangWatch App: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
 - LangWatch Workers: 1 replica, 250m/1 CPU, 768Mi/2Gi memory
 - LangWatch NLP: 1 replica, 50m/250m CPU, 256Mi/512Mi memory
-- LangEvals: 1 replica, 100m/500m CPU, 768Mi/4Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 1 CPU, 1Gi memory, 1Gi storage
 - PostgreSQL: 50m/250m CPU, 128Mi/256Mi memory, 1Gi storage
 - Redis: 25m/100m CPU, 32Mi/512Mi memory, 1Gi storage
-- Total: ~2.6 CPU, ~5.2 Gi RAM requests
-
-LangEvals is the one thing this overlay does not shrink much. A single worker holding every local model needs roughly 2.6 Gi resident, so its limit stays at 4Gi. The limit is a ceiling rather than a reservation, so the node only spends that memory once an evaluator loads a model.
+- Total: ~2.5 CPU, ~4.4 Gi RAM requests
 
 ### Production (`size-prod.yaml`)
 
@@ -93,14 +88,13 @@ For production with single-node ClickHouse.
 - LangWatch App: 2 replicas, 500m/2 CPU, 2Gi/4Gi memory, PDB minAvailable 1
 - LangWatch Workers: 2 replicas, 500m/2 CPU, 2Gi/4Gi memory
 - LangWatch NLP: 1 replica, 250m/1 CPU, 256Mi/1Gi memory
-- LangEvals: 1 replica, 1/2 CPU, 4Gi/8Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 4 CPU, 8Gi memory, 100Gi storage
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 20Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 5Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 30d retention, 20Gi storage
-- Total: ~9.1 CPU, ~23.8 Gi RAM requests
+- Total: ~8.1 CPU, ~19.8 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -116,7 +110,6 @@ For production with replicated ClickHouse.
 - LangWatch App: 3 replicas, 1/2 CPU, 4Gi/4Gi memory, PDB minAvailable 2
 - LangWatch Workers: 3 replicas, 1/2 CPU, 4Gi/4Gi memory, PDB minAvailable 2
 - LangWatch NLP: 2 replicas, 250m/1 CPU, 256Mi/1Gi memory
-- LangEvals: 2 replicas, 1/2 CPU, 4Gi/8Gi memory
 - AI Gateway: 2 replicas (autoscaled up to 10), 200m/1 CPU, 256Mi/512Mi memory
 - Langy: 1 replica, 500m/2 CPU, 1Gi/4Gi memory
 - ClickHouse: 3 nodes, 4 CPU, 16Gi memory, 300Gi storage each
@@ -124,7 +117,7 @@ For production with replicated ClickHouse.
 - PostgreSQL: 250m/1 CPU, 512Mi/1Gi memory, 50Gi storage
 - Redis: 500m/1 CPU, 1Gi/3Gi memory, 10Gi storage
 - Prometheus: 200m/500m CPU, 512Mi/2Gi memory, 60d retention, 50Gi storage
-- Total: ~23.1 CPU, ~85.5 Gi RAM requests
+- Total: ~21.1 CPU, ~77.5 Gi RAM requests
 - If you enable the PII redaction model: 2 replicas, 2/4 CPU, 7Gi/7Gi memory, PDB maxUnavailable 1, spread across zones, adding 4 CPU and 14 Gi to the requests
 
 ```bash
@@ -293,16 +286,17 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | Background work lags while PostgreSQL CPU is high   | PostgreSQL         | Give PostgreSQL more CPU; see [Background work and a busy PostgreSQL](/self-hosting/configuration/background-work) |
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
-| Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
-| Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
+| Evaluations or topic clustering are slow           | LangWatch Workers  | Increase `workers.replicaCount`                                      |
+| Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
+Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
+
+A guardrail cannot judge a streamed chunk with a check that needs Python (a regex rule with a pattern, a format or context check, or one of the exceptions above): the gateway lets the chunk through. Run such a check on the whole response, and with streaming off, as the gateway checks a whole response only then.
 
 - The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
@@ -316,7 +310,9 @@ Exact match evaluations and basic rules without a regular expression run in the 
 
 ### Exact checks used as guardrails
 
-A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+A guardrail that runs a regex rule, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
+
+LLM judges need the NLP service too: each model call goes through it. A server without one answers with an error that says so, and the guardrail blocks in the same way.
 
 The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
@@ -329,7 +325,7 @@ The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
 That is about 11 regex rules or 6 SQL checks a second for each CPU. A check waits up to 5 seconds for its turn and is stopped after 10 seconds of running. In both cases the gateway answers a `503` the caller can send again, or lets the request through if you set the guardrail to fail open.
 
-If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU. Guardrails on streamed chunks do not use the NLP service.
+If your guarded traffic runs 8 or more checks at once, raise `langwatch_nlp.replicaCount` or give the service more CPU.
 
 ### Horizontal Pod Autoscaler (HPA)
 

@@ -1,4 +1,3 @@
-import type { LangevalsPayloadStaging } from "../channels/langevals.channel.ts";
 import type { EvaluationAnalyticsFoldCacheRepository } from "./evaluation-analytics-fold-cache.repository.ts";
 import type { EvaluationBackfillRepository } from "./evaluation-backfill.repository.ts";
 import type { EvaluationBatchWindowRepository } from "./evaluation-batch-window.repository.ts";
@@ -21,7 +20,7 @@ import type { OnlineEvaluationResultsRepository } from "./online-evaluation-resu
 /**
  * The rows Evaluation owns: the cost ledger in Prisma, run history and the monitor trend in
  * ClickHouse, the analytics fold's cache, the monitors' error-rate counts in Redis,
- * oversized inputs and staged langevals payloads in object storage.
+ * oversized inputs in object storage.
  */
 export interface EvaluationRepositories {
   readonly costs: EvaluationCostRepository;
@@ -55,6 +54,4 @@ export interface EvaluationRepositories {
   /** Whether evaluation_runs stores the size the storage meter sums, per ClickHouse target. */
   readonly storedSizes: EvaluationStoredSizeRepository;
   readonly inputs: EvaluationInputRepository;
-  /** Parks an oversized langevals body in object storage while its call is in flight. */
-  readonly langevalsStaging: LangevalsPayloadStaging;
 }

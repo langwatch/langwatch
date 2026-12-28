@@ -35,6 +35,23 @@ func TestWorkersIsNoLongerSelectable(t *testing.T) {
 	}
 }
 
+// @scenario "A retired service delta is refused by name"
+func TestLangevalsIsRefusedByName(t *testing.T) {
+	for _, delta := range []string{"+langevals", "-langevals"} {
+		sel, err := ApplySelectionDeltas(DefaultSelection(), []string{delta})
+		if err == nil || !strings.Contains(err.Error(), "evaluators run inside LangWatch") {
+			t.Errorf("%s error = %v, want it to say where evaluators run", delta, err)
+		}
+		if sel != DefaultSelection() {
+			t.Errorf("%s changed the selection to %+v", delta, sel)
+		}
+	}
+	recorded := Stack{Services: []Service{{Name: "gateway", Port: 45560}, {Name: "langevals", Port: 45562}}}
+	if got, want := SelectionFromStack(recorded), (Selection{Gateway: true}); got != want {
+		t.Errorf("a stack record naming langevals reads back as %+v, want %+v", got, want)
+	}
+}
+
 // @scenario "Adding a service is one word and it sticks"
 // @scenario "Removing a service is the same shape"
 func TestApplySelectionDeltas(t *testing.T) {

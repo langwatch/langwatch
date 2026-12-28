@@ -105,7 +105,6 @@ function harness(seed: readonly Monitor[] = []) {
     seed: seed.map((monitor) => ({ ...monitor, evaluator: null })),
   });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
     evaluators: new FakeMonitorEvaluators(["evaluator-1"]),

@@ -36,12 +36,10 @@ import {
   ownProofAuthorizer,
 } from "../../__tests__/support/authorization-proofs.fixture.ts";
 import { ErasedTraces } from "../../__tests__/support/erased-traces.fixture.ts";
-import { MemoryLangevalsChannel } from "../../channels/memory/memory.langevals.channel.ts";
 import { evaluationProcessModule } from "../../evaluation.module.ts";
 import { EvaluationProcessingStoresAdapter } from "../../eventing/evaluation-processing-stores.pipeline.ts";
 import type { StoredInputsResolution } from "../../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluatorEnvironmentService } from "../../features/evaluators/services/evaluator-environment.service.ts";
-import { LangevalsClusteringService } from "../../features/evaluators/services/langevals-clustering.service.ts";
 import type { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import type { EvaluationRepositories } from "../../repositories/evaluation.repositories.ts";
 import type { EvaluationRetentionLookup } from "../../repositories/evaluation.repository.ts";
@@ -236,7 +234,6 @@ export function createEvaluationTestApp(
       annotations: AnnotationApi;
       users: UserApi;
     }>;
-    clustering?: LangevalsClusteringService;
   }> = {},
 ): EvaluationModule {
   const repositories = input.repositories ?? MemoryEvaluationRepositories.create();
@@ -275,13 +272,6 @@ export function createEvaluationTestApp(
           getPiiEvaluationAccess: async () => ({ kind: "available" }),
         }),
     },
-    clustering:
-      input.clustering ??
-      LangevalsClusteringService.create({
-        endpoint: undefined,
-        langevals: MemoryLangevalsChannel.create(),
-        staging: repositories.langevalsStaging,
-      }),
     executionIntent: {
       execute: () => Promise.reject(new Error("this test composed no evaluation execution intent")),
     },
@@ -315,10 +305,6 @@ export const installableEvaluation: typeof evaluationProcessModule = {
 export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   foldCacheTtlSeconds: 300,
   langevalsEndpoint: undefined,
-  stagingThresholdBytes: undefined,
-  stagingTtlSeconds: 600,
-  evaluationMaxPayloadBytes: 16_000_000,
-  topicClusteringMaxPayloadBytes: 180_000_000,
   inputsInlineMaxBytes: EVAL_INPUTS_INLINE_MAX_BYTES,
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,

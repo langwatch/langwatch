@@ -8,13 +8,13 @@ Feature: A shared deployment fact is one exported leaf
 
   @unit
   Scenario: Owners sharing one deployment-fact leaf both parse it
-    Given evaluation and workflow both hold the exported LANGEVALS_STAGING_TTL_SECONDS leaf
+    Given evaluation and trace both hold the exported LANGWATCH_FOLD_CACHE_TTL_SECONDS leaf
     When the process parses its config with that variable set
     Then each owner's slice carries the same parsed value
 
   @unit
   Scenario: A second leaf for a shared deployment fact still refuses
-    Given evaluation holds the exported LANGEVALS_STAGING_TTL_SECONDS leaf
-    And another owner declares its own leaf for LANGEVALS_STAGING_TTL_SECONDS
+    Given evaluation holds the exported LANGWATCH_FOLD_CACHE_TTL_SECONDS leaf
+    And another owner declares its own leaf for LANGWATCH_FOLD_CACHE_TTL_SECONDS
     When the process parses its config
     Then the parse refuses with config_collision naming both owners

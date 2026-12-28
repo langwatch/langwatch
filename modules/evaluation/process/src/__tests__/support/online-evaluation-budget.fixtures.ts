@@ -14,7 +14,6 @@ import type {
   RecordOnlineEvaluationResumedCommandData,
 } from "../../eventing/evaluation-lifecycle.events.ts";
 import type { EvaluationLifecyclePipeline } from "../../eventing/evaluation-lifecycle.pipeline.ts";
-import { EvaluationEditorFlagService } from "../../features/execution/services/evaluation-editor-flag.service.ts";
 import {
   type OnlineEvaluationBudgetAnswer,
   OnlineEvaluationBudgetService,
@@ -52,12 +51,10 @@ export function budgetSpent(
 /** The module's own budget service; `answer` is what the gateway says, or throws. */
 export function budgetHarness({
   answer = { decision: "allow" },
-  flag = true,
   failedRecords = 0,
   logger,
 }: {
   answer?: OnlineEvaluationBudgetCheck | Error;
-  flag?: boolean;
   /** How many stops fail to be recorded before one succeeds. */
   failedRecords?: number;
   logger?: Logger;
@@ -106,10 +103,6 @@ export function budgetHarness({
   const budgets = OnlineEvaluationBudgetService.create({
     budgets: channel,
     lifecycle,
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: { isEnabled: async () => flag },
-      projects: { findOrganizationId: async () => "organization-test" },
-    }),
     ...(logger ? { logger } : {}),
   });
   return { budgets, channel, gateway, resumed, stops };

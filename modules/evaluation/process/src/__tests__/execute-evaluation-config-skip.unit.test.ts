@@ -9,6 +9,7 @@
  * individually via the `@scenario` annotations below.
  */
 
+import { PiiModelPlanRequiredError } from "@langwatch/data-privacy-contract";
 import {
   evaluatorFailureHintOf,
   type EvaluationProcessingEvent,
@@ -17,6 +18,7 @@ import { HandledError } from "@langwatch/handled-error";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
+import { UNJUDGED_SKIP_REASONS } from "../rules/evaluation-backfill.rules.ts";
 import {
   buildExecuteCommand,
   buildExecutionDeps,
@@ -60,15 +62,16 @@ function buildCommandWithMocks({ thrown }: { thrown: Error }) {
     monitor: buildMonitor({
       id: "mon_cfg",
       projectId: "proj-cfg-1",
-      checkType: "openai/moderation",
+      checkType: "presidio/pii_detection",
       name: "Test Monitor",
       slug: "test-monitor",
     }),
     executionError: thrown,
   });
-  const command = EvaluationExecutionIntentService.create(deps);
+  const monitorErrorRates = { observe: vi.fn(async () => undefined), runsLastHour: async () => 0 };
+  const command = EvaluationExecutionIntentService.create({ ...deps, monitorErrorRates });
 
-  return { command };
+  return { command, monitorErrorRates };
 }
 
 function eventDataOf(events: EvaluationProcessingEvent[]) {
@@ -89,7 +92,7 @@ function buildCommand() {
     tenantId: "proj-cfg-1",
     evaluationId: "eval_cfg",
     evaluatorId: "mon_cfg",
-    evaluatorType: "openai/moderation",
+    evaluatorType: "presidio/pii_detection",
     evaluatorName: "Test Monitor",
     traceId: "trace_cfg",
     isGuardrail: false,
@@ -150,6 +153,31 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
     });
   });
 
+  describe("given an online PII evaluation of an organization without the plan", () => {
+    /** @scenario "An online PII evaluation without the plan is skipped, not failed" */
+    it.each([
+      { selfHosted: true, says: "needs an Enterprise licence" },
+      { selfHosted: false, says: "needs a paid plan" },
+    ])("skips it and says that PII detection $says", async ({ selfHosted, says }) => {
+      const { command, monitorErrorRates } = buildCommandWithMocks({
+        thrown: new PiiModelPlanRequiredError({ selfHosted }),
+      });
+
+      const events = await command.handle(buildCommand());
+
+      expect(events).toHaveLength(1);
+      expect(eventDataOf(events)).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining(says),
+        reason: "pii_model_plan_required",
+      });
+      expect(UNJUDGED_SKIP_REASONS).toContain("pii_model_plan_required");
+      expect(monitorErrorRates.observe).not.toHaveBeenCalledWith(
+        expect.objectContaining({ outcome: "error" }),
+      );
+    });
+  });
+
   describe("given the project never configured the provider", () => {
     describe("when the command handles the evaluation", () => {
       /** @scenario Monitor using a provider the project never configured records a setup error */
@@ -185,11 +213,11 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
   });
 
   // Regression guard: EvaluatorExecutionError is ALSO a HandledError, but it
-  // means langevals timed out / was unreachable / returned 5xx. Downgrading it
+  // means the evaluator timed out / was unreachable / returned 5xx. Downgrading it
   // to a skip would silently hide an outage, so it must stay an error. A
   // blanket `HandledError.isHandled` check passes every other test in this
   // file and fails only these.
-  describe("given langevals is unreachable", () => {
+  describe("given the evaluator is unreachable", () => {
     describe("when the command handles the evaluation", () => {
       /** @scenario An evaluator service outage is reported as an error, not a skip */
       it("emits an error event, not a skip", async () => {

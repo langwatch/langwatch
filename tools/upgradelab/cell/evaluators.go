@@ -136,13 +136,23 @@ func (run *evaluatorRun) save(ctx context.Context) error {
 }
 
 func (run *evaluatorRun) judgeBefore(ctx context.Context) (err error) {
-	run.before, err = run.product.judge(ctx, run.cases)
+	run.before, err = run.judge(ctx, "before")
 	return errors.Join(err, run.keep("before", run.before))
 }
 
 func (run *evaluatorRun) judgeAfter(ctx context.Context) (err error) {
-	run.after, err = run.product.judge(ctx, run.cases)
+	run.after, err = run.judge(ctx, "after")
 	return errors.Join(err, run.keep("after", run.after))
+}
+
+// judge has the release that runs judge every case, and notes the online samples it had to be sent twice.
+func (run *evaluatorRun) judge(ctx context.Context, when string) (EvaluatorFacts, error) {
+	run.product.resent = 0
+	facts, err := run.product.judge(ctx, run.cases)
+	if resent := run.product.resent; resent > 0 {
+		run.report.Notes = append(run.report.Notes, fmt.Sprintf("%s the upgrade: %d online samples were sent again, no result had come within %s", when, resent, resendAfter))
+	}
+	return facts, err
 }
 
 // evaluatorSteps are the upgrade's own steps this run seeds: they must have finished before head judges.

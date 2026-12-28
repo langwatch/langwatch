@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ConfigCollisionError, ConfigParseError } from "../config.errors.ts";
 import { Config, parseProcessConfig } from "../config.ts";
 import {
-  langevalsStagingTtlSeconds,
+  foldCacheTtlSeconds,
   localPasswords,
   mfaEnrollmentOpen,
   nlpServiceUrl,
@@ -134,25 +134,27 @@ describe("parseProcessConfig", () => {
     it("admits both claims and hands each owner the same parsed value", () => {
       const evaluation = {
         name: "evaluation",
-        config: { ttl: langevalsStagingTtlSeconds },
+        config: { ttl: foldCacheTtlSeconds },
       } as const;
-      const workflow = { name: "workflow", config: { ttl: langevalsStagingTtlSeconds } } as const;
+      const trace = { name: "trace", config: { ttl: foldCacheTtlSeconds } } as const;
 
       const config = parseProcessConfig({
-        owners: [evaluation, workflow],
-        environment: { LANGEVALS_STAGING_TTL_SECONDS: "120" },
+        owners: [evaluation, trace],
+        environment: { LANGWATCH_FOLD_CACHE_TTL_SECONDS: "120" },
       });
 
       expect(config.evaluation.ttl).toBe(120);
-      expect(config.workflow.ttl).toBe(120);
+      expect(config.trace.ttl).toBe(120);
     });
 
     /** @scenario "A second leaf for a shared deployment fact still refuses" */
     it("refuses an owner declaring its own leaf for the same variable", () => {
-      const evaluation = { name: "evaluation", config: { ttl: langevalsStagingTtlSeconds } };
+      const evaluation = { name: "evaluation", config: { ttl: foldCacheTtlSeconds } };
       const rogue = {
         name: "rogue",
-        config: Config.define((c) => ({ ttl: c.env("LANGEVALS_STAGING_TTL_SECONDS", z.string()) })),
+        config: Config.define((c) => ({
+          ttl: c.env("LANGWATCH_FOLD_CACHE_TTL_SECONDS", z.string()),
+        })),
       };
 
       expect(() => parseProcessConfig({ owners: [evaluation, rogue], environment: {} })).toThrow(

@@ -33,14 +33,6 @@ services:
       - LANGWATCH_ENDPOINT=http://host.docker.internal:5570
       - SERVER_ADDR=:5561
 
-  langevals:
-    image: langwatch/langevals:latest
-    ports:
-      - "127.0.0.1:5564:5562" # Test port (dev uses 5562)
-    restart: always
-    environment:
-      - DISABLE_EVALUATORS_PRELOAD=true
-
   postgres:
     image: postgres:16
     restart: always

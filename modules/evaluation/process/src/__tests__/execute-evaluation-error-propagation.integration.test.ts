@@ -48,7 +48,7 @@ describe("Feature: ExecuteEvaluationCommand — error propagation", () => {
     vi.clearAllMocks();
   });
 
-  describe("given langevals returns status=error with a detail message", () => {
+  describe("given the evaluator returns status=error with a detail message", () => {
     describe("when the command handles the evaluation", () => {
       it("emits status=error with the failure message in the event error field", async () => {
         const failureMessage =

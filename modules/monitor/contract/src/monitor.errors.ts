@@ -187,17 +187,3 @@ export class MonitorTemplateNeedsSpanError extends HandledError {
     this.name = "MonitorTemplateNeedsSpanError";
   }
 }
-
-/** Templates turn on only where the project has the online evaluation editor. ADR-265. */
-export class MonitorTemplatesNotEnabledError extends HandledError {
-  declare readonly code: "monitor_templates_not_enabled";
-
-  constructor() {
-    super(
-      "monitor_templates_not_enabled",
-      "Online evaluation templates are not available for this project.",
-      { httpStatus: 403, fault: "customer" },
-    );
-    this.name = "MonitorTemplatesNotEnabledError";
-  }
-}

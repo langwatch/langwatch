@@ -39,7 +39,7 @@ class PatchApiMonitorsByIdBody:
         evaluator_label (None | str | Unset): Run the evaluator at this deploy label, such as production; null runs the
             latest.
         query (None | str | Unset): The LangWatchQL statement the online evaluation runs on, with no LIMIT or time
-            bounds. Needs release_online_evaluations_editor on the project.
+            bounds.
         end_rule (None | PatchApiMonitorsByIdBodyEndRuleType0 | Unset): When a conversation ends, at level conversation.
             A queried conversation with neither this nor threadIdleTimeout never ends, so it is never judged: send one, such
             as the endRule GET /api/v1/monitors/defaults?level=conversation answers.

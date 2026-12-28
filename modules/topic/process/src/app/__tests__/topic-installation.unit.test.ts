@@ -1,7 +1,6 @@
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
-import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { bootInstalledProcess } from "@langwatch/process";
@@ -11,6 +10,7 @@ import { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
+import { isDeclaredMigrationStep } from "@langwatch/upgrade/step";
 import { describe, expect, it } from "vitest";
 
 import { topicProcessModule } from "../../topic.module.ts";
@@ -18,7 +18,7 @@ function process(role: "api" | "worker") {
   return bootInstalledProcess({
     role,
     modules: [topicProcessModule],
-    config: {},
+    config: { topic: { nlpServiceUrl: undefined } },
     stores: memoryStores(),
     peers: [
       testPeer({ token: DataRetentionApi, instance: createApiFixture<DataRetentionApi>({}) }),
@@ -26,8 +26,10 @@ function process(role: "api" | "worker") {
       testPeer({ token: TraceApi, instance: createApiFixture<TraceApi>({}) }),
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>({}) }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>({}) }),
-      testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>({}) }),
-      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>({}) }),
+      testPeer({
+        token: MonitorApi,
+        instance: createApiFixture<MonitorApi>({ list: async () => [] }),
+      }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>({}) }),
     ],
   });
@@ -52,8 +54,26 @@ describe("topic app installation", () => {
     }
   });
 
-  describe("when no clustering wake is scheduled in the memory tier", () => {
-    it("reports no next run rather than reaching for a database", async () => {
+  /** @scenario The move waits until every process of the previous release is gone */
+  it("declares the move to a topic evaluation as a step that waits for older workers", async () => {
+    const runtime = await process("worker");
+    try {
+      const step = runtime
+        .migrationSteps(isDeclaredMigrationStep)
+        .find(({ id }) => id === "topic:move-daily-to-evaluation");
+      expect(step).toMatchObject({
+        kind: "tenant",
+        needsOldWritersGone: true,
+        runsAutomaticallyOnSelfHosted: true,
+        enrolledAutomatically: true,
+      });
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  describe("when no clustering run was ever recorded", () => {
+    it("reports an empty status rather than reaching for a database", async () => {
       const runtime = await process("worker");
 
       try {
@@ -61,9 +81,7 @@ describe("topic app installation", () => {
           projectId: "project-1",
         });
 
-        expect(status.nextRunAt).toBeNull();
-        expect(status.isInProgress).toBe(false);
-        expect(status.isRunInFlight).toBe(false);
+        expect(status).toMatchObject({ lastRunAt: null, isInProgress: false });
       } finally {
         await runtime.stop();
       }

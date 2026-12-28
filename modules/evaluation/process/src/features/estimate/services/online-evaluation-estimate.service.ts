@@ -18,9 +18,9 @@ import { z } from "zod";
 import type { OnlineEvaluationEstimateCacheRepository } from "../../../repositories/online-evaluation-estimate-cache.repository.ts";
 import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationDraftPreconditionService } from "../../execution/services/evaluation-draft-precondition.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import {
   engineReadsContent,
+  estimatedEngineOf,
   estimateCallsOf,
   UNPRICED_CALL,
 } from "../rules/online-evaluation-estimate-pricing.rules.ts";
@@ -54,6 +54,7 @@ import {
   sizingStatement,
   trafficStatement,
   turnsPerConversation,
+  usuallyFilledOf,
 } from "../rules/online-evaluation-estimate.rules.ts";
 import { OnlineEvaluationEstimateCacheService } from "./online-evaluation-estimate-cache.service.ts";
 import { OnlineEvaluationEstimateConditionsService } from "./online-evaluation-estimate-conditions.service.ts";
@@ -69,14 +70,11 @@ import {
 
 const logger = createLogger("langwatch:evaluation:online-estimate");
 
-type Issue = Extract<OnlineEvaluationEstimate, { valid: false }>["issues"][number];
-
 type OnlineEvaluationEstimateDeps = Readonly<{
   analytics: Pick<AnalyticsApi, "executeLangWatchQLPass" | "assertLangWatchQLWithinBounds">;
   /** Who the counts run as: a member, or the key asking. */
   readers: Pick<OnlineEvaluationReaderService, "queryCallerOf">;
   monitors: Pick<MonitorApi, "describeQuery">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Which matches the draft's kept conditions let through, as a live run decides it. */
   preconditions: Pick<EvaluationDraftPreconditionService, "pickInTime">;
   cache: OnlineEvaluationEstimateCacheRepository;
@@ -101,6 +99,8 @@ const sizedSchema = z.object({
   images: z.number().min(0),
   clips: z.number().min(0),
   sizedFrom: z.enum(["sample", "default"]),
+  /** The variables most sampled rows hold a value of; null when that was not measured. */
+  filled: z.array(z.string()).nullable(),
 });
 type Sized = z.infer<typeof sizedSchema>;
 const DEFAULT_SIZE: Sized = {
@@ -108,6 +108,7 @@ const DEFAULT_SIZE: Sized = {
   images: 0,
   clips: 0,
   sizedFrom: "default",
+  filled: null,
 };
 
 export class OnlineEvaluationEstimateService {
@@ -139,9 +140,6 @@ export class OnlineEvaluationEstimateService {
     by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationEstimate> {
     const { projectId, level, query } = input;
-    if (!(await this.deps.editorFlag.isOn(projectId))) {
-      return { valid: false, issues: [EDITOR_UNAVAILABLE] };
-    }
     const described = await this.deps.monitors.describeQuery({
       projectId,
       level,
@@ -206,16 +204,21 @@ export class OnlineEvaluationEstimateService {
       end: Temporal.Instant.from(counted.value.end),
     };
     const isSized = engineReadsContent(input.engine);
-    const sized = isSized ? await this.#sizeOf({ run, variables: plan.variables, window }) : null;
+    const hasCondition = input.engine.prompt?.includes("{%") ?? false;
+    const sized = isSized
+      ? await this.#sizeOf({ run, variables: plan.variables, window, hasCondition })
+      : null;
     const turns =
       isSized && run.level === "conversation"
         ? await this.#turnsPerConversation({ run, window, counted: counted.value })
         : 1;
+    const names = plan.variables.map((variable) => variable.name);
+    const given = names.length === 0 ? undefined : (sized?.filled ?? names);
     const price =
       turns === null
         ? UNPRICED_CALL
         : await this.#pricing.priceCall({
-            input,
+            input: { ...input, engine: estimatedEngineOf({ engine: input.engine, given }) },
             textBytes:
               Math.round((sized?.bytes ?? ESTIMATE_DEFAULT_TEXT_BYTES) * turns) +
               (input.engine.examplesBytes ?? 0),
@@ -352,20 +355,25 @@ export class OnlineEvaluationEstimateService {
     run,
     variables,
     window,
+    hasCondition,
   }: {
     run: EstimateRun;
     variables: MonitorMatchPlan["variables"];
     window: { start: Instant; end: Instant };
+    /** Whether the judge's prompt holds a condition, which reads what the variables hold. */
+    hasCondition: boolean;
   }): Promise<Sized> {
     const texts = variables.map((variable) => variable.text);
-    const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, texts]);
+    // A prompt's condition is priced on what the filter's own traces hold; a size is reused.
+    const sampled = hasCondition ? [run.conditions, run.view] : [];
+    const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, sampled, texts]);
     const cached = sizedSchema.safeParse(await this.#cache.find(key));
     if (cached.success) return cached.data;
     try {
       // A page pass hydrates no app function, so a variable that calls one is not measured.
       const sized = variables.some((variable) => variable.appFunction !== null)
         ? DEFAULT_SIZE
-        : await this.#measure({ run, variables: texts, window });
+        : await this.#measure({ run, variables, window });
       await this.#cache.save({ key, value: sized, ttlSeconds: ESTIMATE_SIZE_TTL_SECONDS });
       return sized;
     } catch (error) {
@@ -385,9 +393,10 @@ export class OnlineEvaluationEstimateService {
     window,
   }: {
     run: EstimateRun;
-    variables: readonly string[];
+    variables: MonitorMatchPlan["variables"];
     window: { start: Instant; end: Instant };
   }): Promise<Sized> {
+    const texts = variables.map((variable) => variable.text);
     const traceIds = await this.#reads.firstTraceIds({
       run,
       sql: sampleStatement({ conditions: run.conditions, view: run.view }),
@@ -397,19 +406,19 @@ export class OnlineEvaluationEstimateService {
     if (traceIds.length === 0) return DEFAULT_SIZE;
     const result = await this.#reads.pass({
       run,
-      sql: sizingStatement({ conditions: run.conditions, variables, view: run.view }),
+      sql: sizingStatement({ conditions: run.conditions, variables: texts, view: run.view }),
       window,
       pass: { kind: "page", traceIds },
     });
     const bytes = averageRowBytes(result.rows);
     const media = averageRowMedia(result.rows);
     const isEmpty = bytes === 0 && media.images === 0 && media.clips === 0;
-    return isEmpty ? DEFAULT_SIZE : { bytes, ...media, sizedFrom: "sample" };
+    if (isEmpty) return DEFAULT_SIZE;
+    // Over conversations the sample holds each turn's text, not the variables.
+    const filled =
+      run.view === "conversations"
+        ? null
+        : usuallyFilledOf({ rows: result.rows, names: variables.map(({ name }) => name) });
+    return { bytes, ...media, sizedFrom: "sample", filled };
   }
 }
-
-const EDITOR_UNAVAILABLE: Issue = {
-  field: "query",
-  code: "online_evaluations_editor_unavailable",
-  message: "Cost estimates for online evaluations are not available on this project yet.",
-};

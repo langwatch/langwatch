@@ -8,7 +8,7 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
   @unit
   Scenario: A platform call on stored provider credentials lands on the ledger and debits its budgets
     Given a project in a team of an organization with a stored OpenAI provider
-    When langevals reports that a call used 1,000,000 input tokens of openai/text-embedding-3-large
+    When a call reports that it used 1,000,000 input tokens of openai/text-embedding-3-large
     Then the registry rates those tokens
     And one confirmed outcome lands with the project, team, organization and provider row
     And it names no virtual key, so every project, team and organization budget it falls under is debited
@@ -28,25 +28,10 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
     And the answer says the usage was unattributed
 
   @unit
-  Scenario: An evaluator entry reports the provider usage of its model calls
-    Given an evaluator whose entry calls its judge model, retries included
-    When the entry finishes, whether processed, skipped or failed
-    Then its result carries the usage of every call, summed per model
-    And the platform writes it to the ledger keyed by the evaluation's idempotency key and model
-
-  @unit
-  Scenario: A topic clustering run reports the provider usage of its embeddings
-    Given a clustering request that embeds its traces and names its topics
-    When it answers
-    Then the answer carries the embedding and naming usage, summed per model
-    And the platform writes it to the ledger as topic_clustering spend
-
-  @unit
   Scenario: A retried topic clustering page reports its provider usage under the same request id
-    Given a clustering page of an outbox run that langevals answered
-    When the page is retried and langevals answers again
-    Then both reports carry the request id of that run and page
-    And the ledger keeps one row for it
+    Given a clustering page whose usage an earlier release reported twice under one request id
+    When the ledger stores both reports
+    Then the ledger keeps one row for it
 
   @unit
   Scenario: A ledger that cannot take the usage never fails the evaluation
@@ -85,7 +70,7 @@ Feature: Platform calls on stored provider credentials land on the spend ledger
 
   @unit
   Scenario: A usage write stored before its answer was lost is one row when the hand-off replays it
-    Given an evaluation's langevals usage or an own decision model's usage written to the ledger
+    Given usage an earlier release handed over or an own decision model's usage written to the ledger
     And the write stored its row but the caller saw an error, so it handed the usage off
     When the hand-off replays the same usage under its request id, more than once
     Then the ledger holds one row for that request id

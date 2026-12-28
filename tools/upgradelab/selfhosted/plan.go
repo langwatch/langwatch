@@ -154,7 +154,6 @@ func ComposeOverride() string {
       CLICKHOUSE_URL: %s
 `, registry, database, clickhouse)
 	return "services:\n  app:\n" + release + "    ports: !override [\"15560:5560\"]\n  workers:\n" + release +
-		"  langevals:\n    ports: !reset []\n" +
 		"  postgres:\n    environment:\n      POSTGRES_DB: " + composeDB + "\n    healthcheck:\n      test: [\"CMD-SHELL\", \"pg_isready -U prisma -d " + composeDB + "\"]\n    ports: !override [\"15432:5432\"]\n" +
 		"  redis:\n    ports: [\"16379:6379\"]\n" +
 		"  clickhouse:\n    ports: !override [\"18123:8123\"]\n"

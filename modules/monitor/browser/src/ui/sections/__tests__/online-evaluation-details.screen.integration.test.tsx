@@ -322,7 +322,6 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 
 const host = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}) =>
   new FakeMonitorHost({
-    editorEnabled: true,
     params: { monitorId: "mon_judge" },
     grants: new Set(["evaluations:view", "evaluations:manage", "cost:view"]),
     ...options,
@@ -748,16 +747,6 @@ describe("given a viewer who may view evaluations but not cost", () => {
   });
 });
 
-describe("given a project without the online evaluations editor", () => {
-  /** @scenario The details page says the results are off while the editor is off */
-  it("says the results are not on and reads nothing", () => {
-    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host({ editorEnabled: false }));
-
-    expect(screen.getByText("Results are not on for this project")).toBeInTheDocument();
-    expect(calls.resultsQuery).not.toHaveBeenCalled();
-  });
-});
-
 describe("given an evaluation id the project does not have", () => {
   /** @scenario The details page says when the evaluation does not exist */
   it("says it was not found and links back to the list", () => {
@@ -946,6 +935,48 @@ describe("given PII detection that is switched off", () => {
     expect(screen.getByTestId("pii-maximum-reached")).toHaveTextContent(
       `Your organization used $100.40 of its $100 monthly maximum for PII checks. They start again on 1 January. ${says}`,
     );
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it.each([
+    { mode: "ON_MESSAGE", says: "Traces until then are not checked." },
+    {
+      mode: "AS_GUARDRAIL",
+      says: "Until then this guardrail checks nothing and lets everything through.",
+    },
+  ])("says the server has no PII model, and what a $mode check does until then", (given) => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: given.mode };
+    state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      `The model is not set up. Set its address. ${given.says}`,
+    );
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it("says the organization needs a paid plan and to upgrade, with no price to confirm", () => {
+    state.monitor = { ...state.monitor, enabled: true, executionMode: "ON_MESSAGE" };
+    state.terms = { kind: "not_accepted", pausedUntil: null };
+    state.piiUnavailable = {
+      reason: "PII detection needs a paid plan.",
+      howToEnable: "Upgrade your plan to use it.",
+      upgrade: true,
+    };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.getByTestId("pii-cannot-run")).toHaveTextContent(
+      "PII detection needs a paid plan. Upgrade your plan to use it. Traces until then are not checked.",
+    );
+    expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
+  });
+
+  /** @scenario "PII detection that is on says why it cannot run" */
+  it("does not say it of one that is off", () => {
+    state.piiUnavailable = { reason: "The model is not set up.", howToEnable: "Set its address." };
+    renderWithMonitorHost(<OnlineEvaluationDetailsScreen />, host());
+
+    expect(screen.queryByTestId("pii-cannot-run")).not.toBeInTheDocument();
   });
 
   /** @scenario "The dialog waits until the server says whether PII detection can run" */

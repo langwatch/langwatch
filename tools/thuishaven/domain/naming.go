@@ -51,11 +51,6 @@ const MailRoomService = "mail-room"
 // at app.<slug>.langwatch.localhost/docs and docs.<slug>. Its lane is called docs too.
 const DocsService = "docs"
 
-// LangevalsService is the Python evaluator service (services/langevals) the
-// app calls for monitors and evaluations. Off by default: its import alone
-// holds gigabytes. Routed at langevals.<slug>.langwatch.localhost.
-const LangevalsService = "langevals"
-
 // StorageService is the local S3 stand-in (services/sims/storagesim), routed at
 // storage.<slug>.langwatch.localhost. On by default, like mail.
 const StorageService = "storage"

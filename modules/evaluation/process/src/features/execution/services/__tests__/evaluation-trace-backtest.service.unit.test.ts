@@ -204,7 +204,6 @@ function harness({
   };
   const tests = EvaluationDraftTestService.create({
     examples: taughtJudge().examples,
-    flag: { isOn: async () => true },
     monitors,
     analytics,
     runner: {

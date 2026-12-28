@@ -90,7 +90,6 @@ type run struct {
 	slug        string
 	appURL      string
 	worktree    string
-	langevals   string // "up", "down", or "" when haven could not say
 	runDir      string
 	client      *http.Client
 	key         string
@@ -170,8 +169,7 @@ func (run *run) seedProject(ctx context.Context) error {
 	return nil
 }
 
-// resolveStack reads the stack's app route, and from haven its worktree (for the
-// log) and whether langevals answers (for the monitor family).
+// resolveStack reads the stack's app route, and from haven its worktree (for the log).
 func (run *run) resolveStack(ctx context.Context) error {
 	if run.options.URL != "" {
 		run.appURL = strings.TrimSuffix(run.options.URL, "/")
@@ -188,53 +186,34 @@ func (run *run) resolveStack(ctx context.Context) error {
 		return err
 	}
 	run.slug, run.appURL = stack.Slug, strings.TrimSuffix(stack.AppURL, "/")
-	run.worktree, run.langevals = havenFacts(ctx, stack.Slug)
+	run.worktree = havenWorktree(ctx, stack.Slug)
 	return nil
 }
 
-// havenFacts reads the two facts havenrun.StackStatus does not carry.
-func havenFacts(ctx context.Context, slug string) (worktree, langevals string) {
+// havenWorktree reads the stack's worktree, which havenrun.StackStatus does not carry.
+func havenWorktree(ctx context.Context, slug string) string {
 	if !havenrun.OnPath() {
-		return "", ""
+		return ""
 	}
 	out, err := exec.CommandContext(ctx, havenrun.Command, havenrun.StatusArgs()...).Output() // #nosec G204 -- fixed haven status args.
 	if err != nil {
-		return "", ""
+		return ""
 	}
-	return parseHavenStatus(out, slug)
-}
-
-type havenService struct {
-	Name      string `json:"name"`
-	Listening bool   `json:"listening"`
-}
-
-func parseHavenStatus(out []byte, slug string) (worktree, langevals string) {
 	var status struct {
 		Stacks []struct {
-			Slug        string         `json:"slug"`
-			WorktreeDir string         `json:"worktreeDir"`
-			Services    []havenService `json:"services"`
+			Slug        string `json:"slug"`
+			WorktreeDir string `json:"worktreeDir"`
 		} `json:"stacks"`
 	}
 	if json.Unmarshal(out, &status) != nil {
-		return "", ""
+		return ""
 	}
 	for _, stack := range status.Stacks {
 		if stack.Slug == slug {
-			return stack.WorktreeDir, langevalsState(stack.Services)
+			return stack.WorktreeDir
 		}
 	}
-	return "", ""
-}
-
-func langevalsState(services []havenService) string {
-	for _, service := range services {
-		if service.Name == "langevals" && service.Listening {
-			return "up"
-		}
-	}
-	return "down"
+	return ""
 }
 
 func (run *run) logPath() string {

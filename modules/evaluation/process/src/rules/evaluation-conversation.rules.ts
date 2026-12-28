@@ -24,7 +24,6 @@ export const CONVERSATION_SKIP = {
   quietOnly: "The conversation ends only after its quiet minutes, so an arriving trace waits",
   arrivalQueued: "Queued for the one-minute micro-batch to check whether it ended the conversation",
   endQueued: "Queued for the one-minute micro-batch to check the ended conversation",
-  arrivalWithoutEditor: "Conversation end checks read release_online_evaluations_editor",
   judged: "The conversation was already judged at this end",
   queueFull: "The micro-batch queue is full, so this conversation end check is dropped",
   arrivalMoved:

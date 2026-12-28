@@ -69,11 +69,9 @@ const FAILED_WRONG_ORDER: InstantEvalVerdict[] = [
 
 function buildService({
   judge = answering(FAILED_WRONG_ORDER),
-  flag = async () => true,
   keptVerdicts = false,
 }: {
   judge?: Judge;
-  flag?: () => Promise<boolean>;
   keptVerdicts?: boolean;
 } = {}) {
   const calls: InstantEvalJudgeCall[] = [];
@@ -81,15 +79,12 @@ function buildService({
     calls.push(input);
     return judge(input);
   };
-  const isEnabled = vi.fn(async (key: string) => {
-    if (key === "release_online_evaluations_editor") return flag();
-    return keptVerdicts;
-  });
-  const flags = createApiFixture<FeatureFlagApi>({ isEnabled });
+  const flags = createApiFixture<FeatureFlagApi>({ isEnabled: async () => keptVerdicts });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const results = MemoryEvaluationInstantEvalResultsChannel.create();
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: {
@@ -103,12 +98,8 @@ function buildService({
       },
     },
     spanDigest: { format: vi.fn().mockResolvedValue(""), formatThread: vi.fn() },
-    modelEnvResolver: { resolveForEvaluator: vi.fn().mockResolvedValue({ env: {}, headers: {} }) },
-    langevalsClient: {
-      evaluate: () => {
-        throw new Error("a decision model judge never reaches langevals");
-      },
-    },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: {
       run: () => {
@@ -132,8 +123,6 @@ function buildService({
     llmJudge: EvaluationLlmJudgeService.create({
       media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>(),
-      flags,
-      projects,
       evaluators,
     }),
   });
@@ -153,7 +142,7 @@ const questionIdsOf = (call: InstantEvalJudgeCall | undefined) =>
   call?.questions.map(({ id }) => id);
 
 describe("Feature: A decision model judge asks several questions in one request", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     describe("when a judge with a tone question and three reasons evaluates a trace", () => {
       /** @scenario The extra questions and the reason question ride the verdict question's request */
       it("calls Instant Evals once with the verdict, tone and reason questions", async () => {
@@ -330,34 +319,6 @@ describe("Feature: A decision model judge asks several questions in one request"
         expect(result.reason).toBe("classifier_input_too_large");
         expect(result.details).not.toContain("tone");
       });
-    });
-  });
-
-  describe("given a project with release_online_evaluations_editor off", () => {
-    /** @scenario The flag off asks the verdict question alone */
-    it("asks the verdict question alone and carries no reason", async () => {
-      const { service, calls } = buildService({ flag: async () => false });
-
-      const result = await service.execute(run(ASKING));
-
-      expect(questionIdsOf(calls[0])).toEqual(["judge"]);
-      expect(result.reason).toBeUndefined();
-    });
-  });
-
-  describe("given a project whose release_online_evaluations_editor flag read fails", () => {
-    /** @scenario A flag that cannot be read asks the verdict question alone */
-    it("asks the verdict question alone and still judges", async () => {
-      const { service, calls } = buildService({
-        flag: async () => {
-          throw new Error("flag store unreachable");
-        },
-      });
-
-      const result = await service.execute(run(ASKING));
-
-      expect(questionIdsOf(calls[0])).toEqual(["judge"]);
-      expect(result.status).toBe("processed");
     });
   });
 });

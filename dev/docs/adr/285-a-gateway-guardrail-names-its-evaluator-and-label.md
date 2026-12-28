@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-24
 
-**Status:** Accepted, behind `release_online_evaluations_editor`
+**Status:** Accepted
 
 > One line: a new guardrail names **an evaluator, a deploy label and what its variables read** (`input` or `output` of the call), only **decision, specialised and code** engines may run, and the guardrail's existing **failure mode** decides what a slow or failing evaluator does.
 
@@ -16,7 +16,7 @@
 ## Decision
 
 1. **The row holds the choice.** `GatewayGuardrail` gains `evaluatorLabel` (null runs the latest version), `variables` and `usesMonitor`. Virtual keys keep attaching guardrails by id, so a guardrail is still made once and turned on for many keys.
-2. **How a guardrail runs is fixed when it is made.** `usesMonitor` is true on every existing row and on rows made with the flag off; those keep running their monitor, also when edited later. Rows made with the flag on run the evaluator at the label. Turning the flag off stops new ones and leaves saved ones running, so a flag change never changes what a live key enforces.
+2. **How a guardrail runs is fixed when it is made.** `usesMonitor` is true on every row made before this decision; those keep running their monitor, also when edited later. New rows run the evaluator at the label.
 3. **An allow-list of engines, checked twice.** Decision, specialised and code engines run, except a decision model on a streamed chunk: it skips every chunk, so it would never check one. LLM judges, agents, deterministic evaluators and built-in evaluators that call one of the project's language models are refused with a reason. The save checks the version at the label. An edit names the `updatedAt` its form was filled from, and is refused when the guardrail changed after it. The check repeats it, for the engine and for the required variables, because a label can move to another version after the save.
 4. **Every variable reads one of two parts of the call.** `variables` maps each variable of the evaluator to `input` or `output`. The variables have the names the evaluator gives them, as on a guardrail call over REST or an SDK: the inputs a program declares, `input` and `output` on a built-in evaluator, and every name in a decision model's prompt, such as `{{policy}}`, which is then required. Before the model call only `input` exists. After it, `output` and, when mapped, `input`. A stream chunk has only `output`.
 5. **The gateway sends the request with the reply only when it is read.** The key's configuration marks a response guardrail with `reads_request`. Without the mark the check carries the reply alone, as before, so prompts are not sent a second time for nothing. The configuration's version covers the guardrails a key runs, and an edit announces those keys, so a gateway that holds the key picks the mark up. A reply check that needs the request and does not get it has no verdict.

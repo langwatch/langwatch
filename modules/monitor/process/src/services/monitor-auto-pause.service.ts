@@ -37,8 +37,6 @@ type MonitorAutoPauseDeps = {
   users: Pick<UserApi, "getProfiles">;
   mail: Pick<NotificationService, "sendEmail">;
   renderer: Pick<MailRender, "renderMonitorAutoPaused" | "renderMonitorQueryRefused">;
-  /** Whether the project has the page an online evaluation with a query opens on. */
-  hasQueryPage: (projectId: string) => Promise<boolean>;
   /** The platform address of a project path; absent where the deployment named no public URL. */
   platformUrl?: (input: { projectSlug: string; path: string }) => string;
 };
@@ -209,8 +207,7 @@ export class MonitorAutoPauseService {
       email && !deactivatedAt ? [{ to: email, readsError: !isClosed || id === ownerUserId }] : [],
     );
 
-    const hasPage = Boolean(monitor.query) && (await this.deps.hasQueryPage(fact.projectId));
-    const path = monitorPath(hasPage ? monitor : { id: monitor.id });
+    const path = monitorPath(monitor);
     const sends = await Promise.allSettled(
       recipients.map(async ({ to, readsError }) => {
         const { subject, html } = await render({

@@ -2,9 +2,9 @@
 
 **Date:** 2026-12-12
 
-**Status:** Accepted
+**Status:** Accepted. Amended by [ADR-292](./292-no-evaluator-falls-back-to-langevals.md): the flag no longer decides where a judge runs.
 
-> One line: while a project has `release_online_evaluations_editor` on, an `llm_judge` engine is
+> One line: an `llm_judge` engine is
 > judged in the evaluation module, whether an online evaluation, a guardrail, an evaluate API or SDK
 > call, a scenario, an experiment or a re-score runs it, through
 > `ModelProviderApi.judgeStructured`, with one judge for pass/fail, score and category results, and
@@ -71,9 +71,7 @@
    and a langevals run read it too, and a guardrail blocks on the same answers a monitor fails.
    A pass/fail answer is kept as the label, so applying it twice changes nothing.
 4. **Writes.** `evaluators.create` and `evaluators.update` take `failOn` (absent keeps, null or
-   empty clears). It is stored on the engine column, so only while the project records engines
-   (`release_online_evaluations_editor`); otherwise the save is refused rather than dropping
-   it, and clearing answers a judge already holds is refused the same way. A copy, push or sync
+   empty clears). It is stored on the engine column, beside the engine a save records. A copy, push or sync
    is not a save of new answers: it keeps the source's `failOn` in any project (ADR-240 decision 7). A category judge with
    no categories saved is checked against the catalogue default ones it answers with. An answer
    the judge cannot give, a score judge, a non-judge engine, or every answer marked is

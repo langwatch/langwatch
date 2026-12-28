@@ -15,7 +15,6 @@ Feature: New Evaluation Menu
   #   /experiments/workbench/[slug]).
   # - "Create experiment with empty name": DELETE per manifest (no name dialog).
   # - "Cancel experiment creation": DELETE per manifest (no dialog to cancel).
-  # - "New Online Evaluation opens drawer": DUPLICATE of online-evaluation-drawer "Open drawer from menu".
   # - "New Guardrail opens evaluator list": DUPLICATE of guardrails-drawer "Open evaluator list".
   # - "Menu closes on outside click": DELETE per manifest (Chakra Menu.Root primitive,
   #   not custom code).
@@ -65,13 +64,6 @@ Feature: New Evaluation Menu
     When I click Cancel or close the dialog
     Then no experiment should be created
     And I should remain on the evaluations page
-
-  @unimplemented
-  Scenario: New Online Evaluation opens drawer
-    Given the dropdown menu is open
-    When I click "New Online Evaluation"
-    Then the Online Evaluation drawer should open
-    And the drawer should have trace/thread level selector
 
   @unimplemented
   Scenario: New Guardrail opens evaluator list

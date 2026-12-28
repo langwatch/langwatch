@@ -39,7 +39,7 @@ modules/<name>/ one feature: contract/ · process/ · browser/ · client/ (+ spe
 modules/catalogue.json   the one map of subject -> owning module
 enterprise/modules/      same shape, entitlement-gated at runtime
 packages/       framework only; feature code here is a defect
-services/       aigateway, nlpgo, langyagent (Go) · langevals (Python)
+services/       aigateway, nlpgo, langyagent (Go)
 sdks/           python · typescript (the published `langwatch` SDK, not the product) · go
 specs/  tools/ (thuishaven = haven)  mcp/typescript/  docs/ (public docs site)
 ```

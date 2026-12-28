@@ -205,13 +205,12 @@ function overview(p) {
   p.zone(316, 240, 676, 176, "LangWatch services", { fill: t.bg, stroke: t.lwLine, ink: t.lwInk });
   const services = [
     ["App", ["UI, API,", "trace ingestion"]],
-    ["Workers", ["pipeline,", "PII redaction"]],
-    ["LangEvals", ["evaluators,", "guardrails"]],
-    ["NLP", ["workflows,", "playground"]],
+    ["Workers", ["pipeline,", "evaluators"]],
+    ["NLP", ["workflows,", "code checks"]],
     [["Langy", "(optional)"], ["assistant"]],
   ];
   services.forEach(([name, lines], i) =>
-    p.box(332 + i * 130, 278, 122, 122, "lw", name, lines, { size: 16, sub: 13 }),
+    p.box(332 + i * 164, 278, 152, 122, "lw", name, lines, { size: 16, sub: 13 }),
   );
 
   p.zone(316, 452, 676, 128, "Data stores: in the cluster, or managed services in your account", {
@@ -337,7 +336,7 @@ function traceFlow(p) {
   }
   const y2 = 372;
   p.box(x(1), y2, 160, 104, "own", "Your team", ["sees the trace", "in the browser"]);
-  p.box(x(3), y2, 160, 104, "lw", "LangEvals", ["runs the evaluators", "you set up"]);
+  p.box(x(3), y2, 160, 104, "lw", "NLP", ["runs code and", "calls models"]);
   p.box(
     x(4),
     y2,
@@ -378,7 +377,7 @@ function traceFlow(p) {
     ["2", "The App puts an ingestion job on the Redis queue."],
     ["3", "A Worker picks the job up. Workers are stateless and scale by replica."],
     ["4", "The Worker redacts PII, adds cost and metrics, and writes to ClickHouse."],
-    ["5", "Evaluators you configured run in LangEvals. Scores go to ClickHouse."],
+    ["5", "The Worker runs the evaluators you set up. Scores go to ClickHouse."],
     ["6", "The App reads ClickHouse and pushes the trace to the open browser."],
     ["7", "Older data moves from ClickHouse to object storage."],
   ];
@@ -593,7 +592,7 @@ function security(p) {
     472,
     122,
     "lw",
-    "Workers, NLP, LangEvals, Langy",
+    "Workers, NLP, Langy",
     [
       "no external address, reached over cluster DNS",
       "PII redaction runs here, before anything is stored",

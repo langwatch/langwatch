@@ -1,5 +1,5 @@
 Feature: Start an online evaluation from templates
-  Behind release_online_evaluations_editor, New online evaluation opens on Templates: a gallery of
+  New online evaluation opens on Templates: a gallery of
   evaluator templates grouped by use case, Security among them. Clicking a card opens it in the
   editor, unsaved, so the member sees what it does before turning it on. Your evaluators, under
   Security in the rail, starts from a saved evaluator, reused. The header's middle offers
@@ -9,7 +9,7 @@ Feature: Start an online evaluation from templates
   ADR-265.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @integration
   Scenario: Turn on creates an evaluator and an online evaluation per template
@@ -56,13 +56,6 @@ Feature: Start an online evaluation from templates
     And the first template's online evaluation and evaluator are removed
 
   @integration
-  Scenario: Turning on templates is refused with the editor flag off
-    Given release_online_evaluations_editor is off for the project
-    When a member turns on "Task resolved"
-    Then it is refused with monitor_templates_not_enabled
-    And the span names for a template slot are refused the same way
-
-  @integration
   Scenario: Turning on templates needs evaluations:create
     Given a member without evaluations:create
     When they turn on "Task resolved"
@@ -102,6 +95,14 @@ Feature: Start an online evaluation from templates
     When a member types "language detection" in the template search
     Then "Replies in the right language" is the only template listed
     And opening it and saving creates an evaluator that judges with LangWatch's decision model
+
+  @integration
+  Scenario: A template starts on no decision model that is only for a pick
+    Given a self-hosted install whose OpenAI provider names an address other than api.openai.com
+    And LangWatch's hosted decision model is not released
+    When a member opens a template judged by a decision model
+    Then no model is picked, and Save asks for one and creates nothing
+    And with a second provider that is fully set up, the judge starts on that provider's decision model
 
   @integration
   Scenario: A search no template matches offers to build your own

@@ -1,6 +1,5 @@
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
-import { memoryObjectStorage } from "@langwatch/process-stores";
 
 import { isOnlineRun } from "../../rules/evaluation-online-origin.rules.ts";
 import { evaluatorErrorCodeOf } from "../../rules/evaluator-error-code.rules.ts";
@@ -23,7 +22,6 @@ import {
   type OnlineRunTallyRow,
   type ProjectLastRunRow,
 } from "../monitor-performance.repository.ts";
-import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { MemoryEvaluationBackfillRepository } from "./memory.evaluation-backfill.repository.ts";
 import { MemoryEvaluationBatchWindowRepository } from "./memory.evaluation-batch-window.repository.ts";
 import { MemoryEvaluationConversationMarkRepository } from "./memory.evaluation-conversation-mark.repository.ts";
@@ -297,9 +295,6 @@ export class MemoryEvaluationRepositories {
       stuckRuns: MemoryEvaluationStuckRunRepository.create({ runs }),
       storedSizes: MemoryEvaluationStoredSizeRepository.create(),
       inputs: MemoryEvaluationInputRepository.create(),
-      langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({
-        objectStorage: memoryObjectStorage(),
-      }),
     };
   }
 }

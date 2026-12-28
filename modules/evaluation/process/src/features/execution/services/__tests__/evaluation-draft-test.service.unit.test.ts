@@ -13,9 +13,9 @@ import {
 } from "@langwatch/analytics-contract";
 import {
   type EvaluationCostRecord,
+  EvaluationReportUnavailableError,
   onlineEvaluationTestInputSchema,
   onlineEvaluationTestPreviewInputSchema,
-  OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreviewInput,
   type OnlineEvaluationTestWindow,
@@ -160,7 +160,6 @@ function summariesOf({
 /** A project whose last 7 days hold these traces, each with its row of variables. */
 function harness({
   traces = { "trace-a": { input: "hi", output: "hello" } },
-  flag = true,
   description = { valid: true, matchPlan: PLAN } as MonitorQueryDescription,
   selections = SELECTIONS,
   run = async (): Promise<SingleEvaluationResult> => ({
@@ -193,7 +192,6 @@ function harness({
   /** What the draft's own mappings build for each trace; a trace left out gives a skip. */
   mapped?: Record<string, Record<string, unknown>>;
   traces?: Record<string, Record<string, unknown>>;
-  flag?: boolean;
   canSeeCosts?: boolean;
   description?: MonitorQueryDescription;
   selections?: typeof SELECTIONS;
@@ -289,7 +287,6 @@ function harness({
   const topics = MemoryEvaluationTopicsChannel.create();
   const service = EvaluationDraftTestService.create({
     examples: taughtJudge().examples,
-    flag: { isOn: async () => flag },
     monitors,
     analytics,
     runner: {
@@ -654,14 +651,14 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const { service } = harness({
         traces: { "trace-a": { input: "a" }, "trace-b": { input: "b" } },
         run: async (input) => {
-          if (input.data.data.input === "a") throw new OnlineEvaluationTestUnavailableError();
+          if (input.data.data.input === "a") throw new EvaluationReportUnavailableError();
           throw new Error("connect ECONNREFUSED 10.0.0.7:5561");
         },
       });
 
       const result = await service.test({ input: inputOf(), by: USER });
 
-      expect(result.traces[0]?.details).toBe(new OnlineEvaluationTestUnavailableError().message);
+      expect(result.traces[0]?.details).toBe(new EvaluationReportUnavailableError().message);
       expect(result.traces[1]?.details).toMatch(
         /^The evaluator failed \(reference evaluation_\w+\)\.$/,
       );
@@ -898,16 +895,6 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
       const error = await refusalOf(service.preview({ input: previewOf(), by: USER }));
 
       expect((error as MonitorQueryInvalidError).issues).toEqual([issue]);
-      expect(keyPasses).toEqual([]);
-    });
-
-    /** @scenario "The flag off refuses the preview" */
-    it("refuses as unavailable and reads nothing when the flag is off", async () => {
-      const { service, keyPasses } = harness({ traces, flag: false });
-
-      const error = await refusalOf(service.preview({ input: previewOf(), by: USER }));
-
-      expect(error).toBeInstanceOf(OnlineEvaluationTestUnavailableError);
       expect(keyPasses).toEqual([]);
     });
 
@@ -1267,18 +1254,6 @@ describe("Feature: Test an unsaved online evaluation on the project's own traces
         expect.objectContaining({ code: "no_variables" }),
       ]);
       expect(inputReads).toEqual([]);
-    });
-  });
-
-  describe("given a project with release_online_evaluations_editor off", () => {
-    /** @scenario "The flag off refuses the test" */
-    it("refuses as unavailable and reads nothing", async () => {
-      const { service, keyPasses } = harness({ flag: false });
-
-      const error = await refusalOf(service.test({ input: inputOf(), by: USER }));
-
-      expect(error).toBeInstanceOf(OnlineEvaluationTestUnavailableError);
-      expect(keyPasses).toEqual([]);
     });
   });
 

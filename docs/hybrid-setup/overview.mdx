@@ -15,7 +15,6 @@ graph LR
         App["LangWatch App<br/>UI · Evaluations · Prompts"]
         Workers["Workers"]
         NLP["NLP"]
-        Evals["LangEvals"]
     end
     subgraph customer["Your Infrastructure (Data Plane)"]
         CH["ClickHouse<br/>Traces · Spans · Analytics"]
@@ -24,8 +23,7 @@ graph LR
     App -->|"queries"| CH
     Workers -->|"events & projections"| CH
     CH -->|"cold tiering"| S3
-    Workers -->|"evals"| Evals
-    Workers -->|"NLP"| NLP
+    Workers -->|"evals & NLP"| NLP
 ```
 
 ### What stays in your infrastructure

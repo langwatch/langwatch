@@ -1,6 +1,6 @@
 import { TriggerAction } from "@langwatch/automation-contract";
 import { Card } from "@langwatch/design-system/card";
-import { SimpleGrid, Text, VStack } from "@langwatch/design-system/primitives";
+import { SimpleGrid } from "@langwatch/design-system/primitives";
 import { AlertTriangle, Database, DollarSign, Edit3, Flag, TrendingDown } from "lucide-react";
 
 export type AutomationUseCaseKind = "alert" | "automation";
@@ -113,24 +113,15 @@ function UseCaseCard({
 export function AutomationUseCaseStrip({
   kind,
   onOpen,
-  showLabel = true,
 }: {
   kind: AutomationUseCaseKind;
   onOpen: (prefill: AutomationUseCasePrefill) => void;
-  showLabel?: boolean;
 }) {
   return (
-    <VStack align="stretch" gap={2}>
-      {showLabel && (
-        <Text textStyle="xs" fontWeight="semibold" color="fg.muted">
-          Popular uses
-        </Text>
-      )}
-      <SimpleGrid columns={{ base: 1, md: 3 }} gap={3}>
-        {USE_CASES[kind].map((useCase) => (
-          <UseCaseCard key={useCase.title} useCase={useCase} onOpen={onOpen} />
-        ))}
-      </SimpleGrid>
-    </VStack>
+    <SimpleGrid columns={{ base: 1, md: 3 }} gap={3}>
+      {USE_CASES[kind].map((useCase) => (
+        <UseCaseCard key={useCase.title} useCase={useCase} onOpen={onOpen} />
+      ))}
+    </SimpleGrid>
   );
 }

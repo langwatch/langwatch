@@ -3,7 +3,7 @@
  * @see modules/evaluation/specs/evaluation-result-columns.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import { API_KEYS_AND_SECRETS_DETECTION, type EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
@@ -30,15 +30,19 @@ function buildService({ evaluatorAnswer }: { evaluatorAnswer: "processed" | "ski
       : { status: "processed" as const, passed: true },
   );
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: async ({ projectId }) => ownProof({ projectId }) },
     spanDigest: { format: async () => "", formatThread: async () => "" },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate },
-    evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
+    evaluators: createApiFixture<EvaluatorApi>({
+      executeNative: evaluate,
+      augmentResult: ({ result }) => result,
+    }),
     workflowExecutor: {
       run: () => {
         throw new Error("no workflow here");
@@ -76,7 +80,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "ragas/rubrics_based_scoring",
+        evaluatorType: API_KEYS_AND_SECRETS_DETECTION,
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
@@ -98,7 +102,7 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "ragas/rubrics_based_scoring",
+        evaluatorType: API_KEYS_AND_SECRETS_DETECTION,
         settings: null,
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },

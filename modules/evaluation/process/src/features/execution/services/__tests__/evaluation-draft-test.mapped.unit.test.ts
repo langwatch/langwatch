@@ -32,6 +32,7 @@ import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.t
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
+import type { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -54,6 +55,7 @@ const passed = async () => ({ status: "processed" as const, score: 1, passed: tr
 function executionOver(lost: string[] = []): EvaluationExecutionService {
   const read = { ...trace, privacy: { droppedCategories: lost } };
   return EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
@@ -70,8 +72,17 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
       format: async () => "the whole trace, rendered",
       formatThread: async () => "the whole conversation, rendered",
     },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate: passed },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
+    llmJudge: createApiFixture<EvaluationLlmJudgeService>(
+      {
+        judgeHere: async ({ evaluatorType }) =>
+          evaluatorType.startsWith("langevals/llm_")
+            ? { kind: "judged", result: await passed() }
+            : { kind: "elsewhere" },
+      },
+      "llmJudge",
+    ),
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result, droppedCategories }) =>
         droppedCategories.length === 0
@@ -148,7 +159,6 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
   const runner = EvaluationVerdictRunService.create({ execution });
   const service = EvaluationDraftTestService.create({
     examples: taughtJudge().examples,
-    flag: { isOn: async () => true },
     monitors: createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: monitor.matchPlan! }),
     }),
@@ -310,7 +320,6 @@ describe.each(CASES)("given $kind at $level level with $stored mappings", (moved
     const monitors = monitorsOverMemory({
       evaluators: evaluatorOverMemory(),
       seed: [monitor],
-      isEditorOn: true,
       analytics: createApiFixture<AnalyticsApi>({
         describeLangWatchQLStatement: async ({ sql }) => describedAs(sql),
       }),

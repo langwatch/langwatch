@@ -1,13 +1,13 @@
 Feature: Predep detection and installation
   As a developer running npx @langwatch/server
   I want predeps installed automatically with my consent
-  So that I do not have to read separate install pages for uv, redis, and clickhouse
+  So that I do not have to read separate install pages for postgres, redis, and clickhouse
 
   Background:
     Given I am at the predeps phase of "npx @langwatch/server"
 
   Scenario: All predeps already installed — phase auto-skips
-    Given uv, postgres, redis-server, and clickhouse are on PATH or under "~/.langwatch/bin"
+    Given postgres, redis-server, and clickhouse are on PATH or under "~/.langwatch/bin"
     When the predeps phase runs
     Then I see each predep marked "already installed" with the resolved version
     And no installer scripts are executed
@@ -15,16 +15,15 @@ Feature: Predep detection and installation
   Scenario: Multi-select prompt offers all predeps pre-checked and all required
     Given at least one predep is missing
     When the predeps phase runs
-    Then I see a multi-select prompt listing uv, postgres, redis, clickhouse
+    Then I see a multi-select prompt listing postgres, redis, clickhouse
     And every option is checked by default
     And every option is marked "[required]"
     And attempting to uncheck a required option is rejected with a hint
 
   Scenario: Confirming installs missing predeps in parallel into "~/.langwatch/bin"
-    Given uv, postgres, redis-server, and clickhouse are all missing
+    Given postgres, redis-server, and clickhouse are all missing
     When I confirm the multi-select prompt
-    Then four subtasks run concurrently in a docker-pull-style table
-    And uv is installed via "curl -LsSf https://astral.sh/uv/install.sh | sh" into "~/.langwatch/bin/uv"
+    Then three subtasks run concurrently in a docker-pull-style table
     And postgres is downloaded from the EnterpriseDB binaries into "~/.langwatch/bin/postgres/"
     And redis-server is downloaded as a binary into "~/.langwatch/bin/redis-server"
     And clickhouse is downloaded via "curl https://clickhouse.com/" into "~/.langwatch/bin/clickhouse"
@@ -53,9 +52,9 @@ Feature: Predep detection and installation
     And tampering with the binary causes the next run to re-download
 
   Scenario: Predeps phase is idempotent — partial install is resumable
-    Given uv installed successfully but clickhouse failed mid-download
+    Given postgres installed successfully but clickhouse failed mid-download
     When I rerun "npx @langwatch/server"
-    Then uv is reported as already installed
+    Then postgres is reported as already installed
     And clickhouse resumes from a clean state, not from the partial file
 
   Scenario: Predeps install does not require sudo or shell rc edits

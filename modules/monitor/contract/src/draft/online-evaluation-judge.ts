@@ -24,9 +24,11 @@ import {
   judgeFailOnCheckOf,
   keptJudgeExamplesOf,
   PII_DETECTION_EVALUATOR,
+  promptConditionCheckOf,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
   readEvaluatorEngine,
+  requiredPromptVariablesOf,
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
@@ -131,10 +133,6 @@ export const EXACT_CHECK_CHOICES = [
   { engine: "query", label: "Query result" },
 ] as const satisfies readonly Readonly<{ engine: ExactCheckKind | "query"; label: string }>[];
 
-/** Why Query result is off where the project does not run the micro-batch. */
-export const QUERY_RESULT_NEEDS_MICROBATCH =
-  "Query result needs checks that run every minute, which this project does not have.";
-
 /** The tile an engine is picked from. */
 export function engineTileOf(engine: JudgeEngineKind): EngineTile {
   return isExactCheck(engine) || engine === "query" ? "exact_checks" : engine;
@@ -158,7 +156,7 @@ export function isEngineOffered({
   needs: (typeof ENGINE_CHOICES)[number]["needs"];
   isBatch: boolean;
 }): boolean {
-  return needs === "batch" ? isBatch : true;
+  return needs !== "batch" || isBatch;
 }
 
 /** Why Topic clustering is off away from batch level. */
@@ -619,7 +617,14 @@ function promptIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeI
   if (text.trim().length === 0) {
     return [{ field: "prompt", message: "Write the prompt the judge reads." }];
   }
-  const unknown = promptVariablesOf(text).filter((name) => !variables.includes(name));
+  const texts = isMessagesJudge(judge) ? judge.messages.map(({ content }) => content) : [text];
+  for (const one of texts) {
+    const check = promptConditionCheckOf(one);
+    if (check.kind === "unclosed") return [{ field: "prompt", message: check.message }];
+  }
+  const isGiven = (name: string) => variables.includes(name);
+  const read = requiredPromptVariablesOf({ prompt: text, isGiven });
+  const unknown = read.filter((name) => !isGiven(name));
   if (unknown.length === 0) return [];
   const names = unknown.map((name) => `{{${name}}}`).join(", ");
   return [

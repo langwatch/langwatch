@@ -4,12 +4,8 @@ import {
   foldCacheTtlSeconds,
   Config,
   isSaas,
-  langevalsStagingThresholdBytes,
-  langevalsStagingTtlSeconds,
   type ConfigOf,
 } from "@langwatch/config";
-import { defineBrowserConfig } from "@langwatch/config/public-app-config";
-import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 const positiveInteger = z.coerce.number().int().positive();
@@ -30,27 +26,16 @@ const byteBudget = (fallback: number) =>
     });
 
 /**
- * Where this deployment's langevals answers. Evaluation owns the leaf; data-privacy holds the same
- * instance to reach Presidio itself (R5, Alex 2026-10-06), so the one variable has one meaning.
+ * The address of a langevals service. Evaluation calls none: it owns the leaf to tell an operator
+ * the variable can go. Data-privacy holds the same instance to reach Presidio.
  */
 export const { langevalsEndpoint } = Config.define((c) => ({
   langevalsEndpoint: c.env("LANGEVALS_ENDPOINT", z.string().optional()),
 }));
 
-/**
- * The langevals boundary this module owns (ARCHITECTURE §3.3): its endpoint,
- * the staging of oversized payloads, their hard caps, and the evaluator
- * switches the catalogue reports on. Absence of the endpoint composes no runtime.
- */
+/** What evaluation reads: its engines' addresses, the input caps and the catalogue's switches. */
 export const evaluationConfig = Config.define((c) => ({
   langevalsEndpoint,
-  stagingThresholdBytes: langevalsStagingThresholdBytes,
-  stagingTtlSeconds: langevalsStagingTtlSeconds,
-  evaluationMaxPayloadBytes: c.env("EVAL_MAX_PAYLOAD_BYTES", positiveInteger.default(16_000_000)),
-  topicClusteringMaxPayloadBytes: c.env(
-    "TOPIC_CLUSTERING_MAX_PAYLOAD_BYTES",
-    positiveInteger.default(180_000_000),
-  ),
   inputsInlineMaxBytes: c.env(
     "LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES",
     byteBudget(EVAL_INPUTS_INLINE_MAX_BYTES),
@@ -77,18 +62,3 @@ export const evaluationConfig = Config.define((c) => ({
 }));
 
 export type EvaluationServerConfig = ConfigOf<typeof evaluationConfig>;
-
-/** All a browser learns: whether this deployment can run an evaluator at all. */
-const evaluationWebConfigSchemaDefinition = z.strictObject({ langevals: z.boolean() });
-export interface EvaluationWebConfigSchema extends Named<
-  typeof evaluationWebConfigSchemaDefinition
-> {}
-export const evaluationWebConfigSchema: EvaluationWebConfigSchema =
-  evaluationWebConfigSchemaDefinition;
-
-export type EvaluationWebConfig = z.infer<typeof evaluationWebConfigSchema>;
-
-export const evaluationBrowserConfig = defineBrowserConfig({
-  schema: evaluationWebConfigSchema,
-  project: (config: EvaluationServerConfig) => ({ langevals: Boolean(config.langevalsEndpoint) }),
-});

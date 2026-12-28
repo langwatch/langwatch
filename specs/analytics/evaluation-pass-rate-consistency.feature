@@ -98,11 +98,3 @@ Feature: Evaluation pass-rate consistency across surfaces
     When the Online Evaluations table and the analytics page read the same period
     Then both report the same current and previous values
     And both report the same daily values
-
-  @integration
-  Scenario: A viewer without analytics access does not wait forever
-    Given a user can view online evaluations but cannot view analytics
-    When the user opens the Online Evaluations page
-    Then the performance request is not sent
-    And each performance cell explains that analytics access is required
-    And no performance loading skeleton remains visible

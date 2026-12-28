@@ -23,6 +23,7 @@ Evaluators: their definitions, and executing them as code or native checks with 
 | Postgres table  | `EvaluatorVersion`                              | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Postgres table  | `EvaluatorVersionLabel`                         | `process/src/repositories/prisma/prisma.evaluator.repository.ts:225` |
 | Stores required |                                                 | `process/src/channels/evaluator.channels.ts:21`                      |
+| Secrets         | `openAi` (OPENAI_API_KEY)                       | `process/src/app/evaluator.app.ts:199`                               |
 | Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/evaluator.config.ts:7`                                 |
 
 Anything else evaluator needs belongs to another module and is reached through its `*Api`.
@@ -32,7 +33,6 @@ Anything else evaluator needs belongs to another module and is reached through i
 | Name             | Token              | Module                                        |
 | ---------------- | ------------------ | --------------------------------------------- |
 | `auditLog`       | `AuditLogApi`      | [audit-log](../audit-log/README.md)           |
-| `flags`          | `FeatureFlagApi`   | [feature-flag](../feature-flag/README.md)     |
 | `modelProviders` | `ModelProviderApi` | [model-provider](../model-provider/README.md) |
 | `permissions`    | `AuthzApi`         | [authz](../authz/README.md)                   |
 | `plans`          | `EntitlementApi`   | [entitlement](../entitlement/README.md)       |

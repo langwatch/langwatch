@@ -24,7 +24,7 @@ class GetApiMonitorsDefaultsResponse200:
     """
     Attributes:
         level (GetApiMonitorsDefaultsResponse200Level):
-        is_available (bool): Whether online evaluations on this project can carry a query yet.
+        is_available (bool): Always true: every online evaluation can carry a query.
         query (str): The LangWatchQL statement a new online evaluation starts with: application traffic only.
         variables (list[str]): The names the query selects, which a judge's prompt reads as {{name}}.
         end_rule (GetApiMonitorsDefaultsResponse200EndRuleType0 | None): When a conversation counts as ended, at level

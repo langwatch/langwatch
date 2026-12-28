@@ -28,6 +28,7 @@ import {
   evaluatorSettingsSchemaFor,
   findEvaluatorDefinitions,
   getEvaluatorDefaultSettings,
+  isLlmJudgeEvaluator,
   savedEvaluatorSettingsOf,
   savedSettingsForEditing,
 } from "@langwatch/evaluator-contract";
@@ -1307,11 +1308,9 @@ function hasSettingsFields(settingsSchema: unknown): boolean {
   return settingsSchema instanceof z.ZodObject && Object.keys(settingsSchema.shape).length > 0;
 }
 
-/** LLM-judged evaluators (bar answer-match) make the user name the check themselves. */
+/** An LLM judge makes the user name the check themselves. */
 function mustChooseName(evaluatorType: string | undefined): boolean {
-  return Boolean(
-    evaluatorType?.startsWith("langevals/llm_") && evaluatorType !== "langevals/llm_answer_match",
-  );
+  return evaluatorType !== undefined && isLlmJudgeEvaluator(evaluatorType);
 }
 
 function defaultNameFor(evaluatorDef: { name: string } | undefined, mustChoose: boolean): string {

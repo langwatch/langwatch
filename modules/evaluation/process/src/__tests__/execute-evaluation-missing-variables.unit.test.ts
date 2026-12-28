@@ -53,7 +53,7 @@ function matchedRun(input: {
   const variables = input.variables === undefined ? { question: "refund?" } : input.variables;
   return {
     monitor,
-    harness: matchHarness({ withMicrobatch: true }),
+    harness: matchHarness(),
     overrides: { microbatch: { variables } },
   };
 }
@@ -113,6 +113,21 @@ describe("a judge that reads a variable its query does not select", () => {
     });
   });
 
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([[[INPUT]], [[OUTPUT]]])(
+    "runs a competitor check on a query that selects %j alone",
+    async (selections) => {
+      const evaluator = {
+        type: "evaluator",
+        config: { evaluatorType: "langevals/competitor_llm", settings: {} },
+      };
+      const variables = { [selections[0]!.alias]: "Is Globex better?" };
+      const { deps } = await prepare(matchedRun({ evaluator, selections, variables }));
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledOnce();
+    },
+  );
+
   /** @scenario "A trace judged on arrival checks the prompt's variables too" */
   it("records an error on a trace the plan matches as it arrives", async () => {
     const { deps, events } = await prepare({
@@ -137,7 +152,7 @@ describe("a judge that reads a variable its query does not select", () => {
         schedule: { cron: "0 0 * * *", timezone: "UTC" },
         evaluator: llmJudge("Is {{output}} polite?"),
       }),
-      harness: matchHarness({ withMicrobatch: true }),
+      harness: matchHarness(),
       overrides: {
         batch: {
           periodStartMs: Date.parse("2026-12-17T00:00:00.000Z"),
@@ -269,22 +284,8 @@ describe("a judge that reads a variable its query does not select", () => {
         { microbatch: { variables: null } },
       ],
     ])("judges a query that selects no variables %s", async (_name, monitor, overrides) => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const { deps } = await prepare({ monitor, harness, overrides });
-
-      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-    });
-
-    /** @scenario "An evaluation judged from its own mappings is not checked" */
-    it("judges an evaluation with a query while the flag is off", async () => {
-      const { deps } = await prepare({
-        monitor: buildMonitor({
-          query: "SELECT TraceId, CapturedInput AS question FROM traces",
-          matchPlan: planOf([CHANNEL_WEB], [QUESTION]),
-          evaluator,
-        }),
-        harness: matchHarness({ flag: false }),
-      });
 
       expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
     });

@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest";
 
 import {
   failingResultsPlan,
-  fixedQueryFlag,
   microbatchPlan,
   recordingMicrobatchQueue,
   tracesRowsPlan,
@@ -60,7 +59,6 @@ function harness() {
         counted.push(input);
       },
     },
-    queryFlag: fixedQueryFlag(false),
     microbatchQueue: recordingMicrobatchQueue(),
   };
   return { deps, reads, matches, counted };
@@ -84,7 +82,6 @@ describe("handleTraceAlertTriggerMatch", () => {
             },
             triggerMatches: { send: async (match) => void matches.push(match) },
             metrics: { countRecorded: () => undefined },
-            queryFlag: fixedQueryFlag(false),
             microbatchQueue: recordingMicrobatchQueue(),
           },
           { occurredAt: 2_000 },
@@ -155,7 +152,7 @@ describe("handleTraceAlertTriggerMatch", () => {
         );
 
         expect({ deps: Object.keys(deps), recorded: matches.length }).toEqual({
-          deps: ["triggers", "triggerMatches", "metrics", "queryFlag", "microbatchQueue"],
+          deps: ["triggers", "triggerMatches", "metrics", "microbatchQueue"],
           recorded: 1,
         });
       });
@@ -185,14 +182,13 @@ describe("handleTraceAlertTriggerMatch", () => {
       matchPlan: failingResultsPlan("monitor_1"),
     };
 
-    async function settle(input: { flagOn: boolean; triggers: TriggerSummary[] }) {
+    async function settle(input: { triggers: TriggerSummary[] }) {
       const sent: TriggerMatchRecordedEventData[] = [];
       await handleTraceAlertTriggerMatch(
         {
           triggers: { findActiveTraceTriggersForProject: async () => input.triggers },
           triggerMatches: { send: async (match) => void sent.push(match) },
           metrics: { countRecorded: () => undefined },
-          queryFlag: fixedQueryFlag(input.flagOn),
           microbatchQueue: recordingMicrobatchQueue(),
         },
         { occurredAt: 1_000 },
@@ -204,33 +200,16 @@ describe("handleTraceAlertTriggerMatch", () => {
     describe("when a statement trigger's match is recorded", () => {
       /** @scenario "A match checked against an earlier query is not confirmed by it" */
       it("records the digest of the query it was checked against", async () => {
-        const { sent } = await settle({ flagOn: true, triggers: [overTraces] });
+        const { sent } = await settle({ triggers: [overTraces] });
 
         expect(sent[0]?.checkedQuery).toBe(triggerQueryDigest(overTraces.query));
       });
     });
 
-    describe("when the editor flag is on and a trace settles", () => {
+    describe("when a trace settles", () => {
       /** @scenario "An evaluations trigger fires only from the evaluation event, never from the trace event" */
       it("records the traces statement and not the evaluations one", async () => {
-        const { ids } = await settle({ flagOn: true, triggers: [overTraces, overEvaluations] });
-        expect(ids).toEqual(["over-traces"]);
-      });
-    });
-
-    describe("when the editor flag is off and a trace settles", () => {
-      /** @scenario "With the flag off a trigger that has only a query matches nothing" */
-      it("records nothing for a trigger with only a query, never reading its empty filters as every trace", async () => {
-        const { ids } = await settle({ flagOn: false, triggers: [overTraces, overEvaluations] });
-        expect(ids).toEqual([]);
-      });
-
-      /** @scenario "With the flag off a trigger that also has filterQuery keeps matching by it" */
-      it("records a trigger that also has a filterQuery, as before", async () => {
-        const { ids } = await settle({
-          flagOn: false,
-          triggers: [{ ...overTraces, filterQuery: "metadata.cost:>1" }],
-        });
+        const { ids } = await settle({ triggers: [overTraces, overEvaluations] });
         expect(ids).toEqual(["over-traces"]);
       });
     });
@@ -257,7 +236,6 @@ describe("handleTraceAlertTriggerMatch", () => {
           triggers: { findActiveTraceTriggersForProject: async () => triggers },
           triggerMatches: { send: async (match) => void sent.push(match) },
           metrics: { countRecorded: () => undefined },
-          queryFlag: fixedQueryFlag(true),
           microbatchQueue,
         },
         { occurredAt: 1_000 },

@@ -1,30 +1,27 @@
 Feature: Follow-up actions are saved from the online evaluation editor
 
-  A follow-up action is a trigger whose monitorId names an online evaluation and whose query
-  reads FROM evaluations with EvaluatorId = '<monitorId>'. The editor saves them over tRPC through
-  the same query planner the public API uses: the flag, the description, the plan, the caps and
-  the monitor match. It reads them back redacted, asks for a parse-only description while the
-  author types, and saves the whole set in one call. Replicating an evaluation copies its
-  follow-up actions. Design: the online evaluations makeover, deliveries 4.7 to 4.12.
+  A follow-up action is a trigger whose monitorId names an online evaluation and whose query reads
+  FROM evaluations with EvaluatorId = '<monitorId>'. The editor saves them over tRPC through the
+  same query planner the public API uses: the description, the plan, the caps and the monitor
+  match. It reads them back redacted, asks for a parse-only description while the author types,
+  and saves the whole set in one call. Replicating an evaluation copies its follow-up actions.
+  Design: the online evaluations makeover, deliveries 4.7 to 4.12.
 
   Rule: The drawer's save accepts a query
 
     @unit
     Scenario: Saving an automation with a rows query stores the plan and no filters
-      Given release_online_evaluations_editor is on for the project
       When an email automation is saved with "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'mon-1' AND Passed = 0" and monitorId "mon-1"
       Then the row stores the query, the rows plan, monitorId "mon-1" and kind AUTOMATION
       And its filters are empty and its filterQuery is null
 
     @unit
     Scenario: Saving a value query stores the rule beside the delivery and pins the cadence
-      Given release_online_evaluations_editor is on for the project
       When an email automation is saved with a value query on "mon-1" and a rule of value below 0.9 over 60 minutes
       Then the row is an ALERT with the value plan, sends immediately and its actionParams hold the members and the rule with its defaults
 
     @unit
     Scenario: A value query without a rule, or a rule beside a rows query, is refused
-      Given release_online_evaluations_editor is on for the project
       When a value query is saved without a rule
       Then the save is refused with trigger_value_alert_rule_invalid and reason missing
       When a rows query is saved with a rule
@@ -41,19 +38,11 @@ Feature: Follow-up actions are saved from the online evaluation editor
 
     @unit
     Scenario: A query that does not name the monitor is refused
-      Given release_online_evaluations_editor is on for the project
       When a rows query naming "mon-2" is saved with monitorId "mon-1"
       Then the save is refused with trigger_monitor_mismatch and nothing is written
 
     @unit
-    Scenario: A query saved while the flag is off is refused
-      Given release_online_evaluations_editor is off for the project
-      When an automation is saved with a query
-      Then the save is refused with trigger_query_unavailable and nothing is written
-
-    @unit
     Scenario: A query beside a filter or a graph is refused
-      Given release_online_evaluations_editor is on for the project
       When an automation is saved with a query and a filterQuery
       Then the save is refused with trigger_query_conflict naming filterQuery
 
@@ -103,37 +92,26 @@ Feature: Follow-up actions are saved from the online evaluation editor
 
     @unit
     Scenario: A query the planner accepts is described with its plan and selections
-      Given release_online_evaluations_editor is on for the project
       When "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'mon-1' AND Passed = 0" is described with monitorId "mon-1"
       Then the answer is valid with the rows plan and the selection "TraceId"
 
     @unit
-    Scenario: A query the flag does not allow is described as unavailable
-      Given release_online_evaluations_editor is off for the project
-      When a query is described
-      Then the answer is not valid with the issue code unavailable
-
-    @unit
     Scenario: The statement's own issues pass through the description
-      Given release_online_evaluations_editor is on for the project
       When a statement the analytics parser refuses is described
       Then the answer is not valid with the parser's issue code, message and position
 
     @unit
     Scenario: A statement no trigger can match by is described with the refusal reason
-      Given release_online_evaluations_editor is on for the project
       When a statement with its own LIMIT is described
       Then the answer is not valid with the issue code unsupported_limit and a plain message
 
     @unit
     Scenario: A statement the save would refuse for its shape is described with that refusal
-      Given release_online_evaluations_editor is on for the project
       When a traces statement with no condition is described
       Then the answer is not valid with the issue code filters_required
 
     @unit
     Scenario: A query that does not name the given monitor is described as a mismatch
-      Given release_online_evaluations_editor is on for the project
       When a rows query naming "mon-2" is described with monitorId "mon-1"
       Then the answer is not valid with the issue code monitor_mismatch
 
@@ -271,6 +249,6 @@ Feature: Follow-up actions are saved from the online evaluation editor
     @unit
     Scenario: A copied action the target project cannot plan is skipped
       Given monitor "mon-1" has an email follow-up action
-      And release_online_evaluations_editor is off for the target project
+      And the target project hides a column the action's query reads
       When it is copied to monitor "mon-9" in that project
       Then nothing is created and the answer is copied 0, skipped 1

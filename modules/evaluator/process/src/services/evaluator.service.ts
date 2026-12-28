@@ -28,6 +28,7 @@ import {
   type NativeEvaluatorExecutionInput,
   evaluatorWriteAuthorOf,
 } from "@langwatch/evaluator-contract";
+import { ValidationError } from "@langwatch/handled-error";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
@@ -36,6 +37,7 @@ import {
   builtInEvaluatorWithFields,
   codeEvaluatorWithFields,
 } from "../rules/evaluator-fields.rules.ts";
+import { savedPromptCheckOf } from "../rules/evaluator-prompt.rules.ts";
 import { readOf } from "../rules/evaluator-write-read.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 import {
@@ -189,8 +191,12 @@ export class EvaluatorService {
     if (parsed.data === "code") {
       codeEvaluatorConfigSchema.parse(config);
     }
-    // A copy carries its source as it is, a check the upgrade has not moved yet included.
-    if (parsed.data === "evaluator" && !input.engineFrom) assertNotRetired(config);
+    // A copy carries its source as it is, and the upgrade moves the retired check it creates.
+    const isAsStored = input.engineFrom !== undefined || input.caller?.type === "system";
+    if (parsed.data === "evaluator" && !isAsStored) {
+      assertNotRetired(config);
+      assertPromptConditionsClosed({ config });
+    }
 
     if (input.workflowId) {
       await this.options.workflows.assertInProject({
@@ -208,7 +214,7 @@ export class EvaluatorService {
 
     const { failOn, decisionAsks, examples, engineFrom, ...created } = input;
     const engine = engineFrom
-      ? await this.options.engines?.forCopy({ projectId: input.projectId, source: engineFrom })
+      ? this.options.engines?.forCopy({ source: engineFrom })
       : await this.options.engines?.forSave({
           evaluatorId: input.id,
           projectId: input.projectId,
@@ -273,6 +279,7 @@ export class EvaluatorService {
       if ((input.data.type ?? existing.type) === "code") {
         codeEvaluatorConfigSchema.parse(config);
       }
+      assertPromptConditionsClosed({ config, stored: existing });
     }
 
     if (input.data.workflowId) {
@@ -412,4 +419,12 @@ export class EvaluatorService {
   getHistory(input: { evaluatorId: string; projectId: string }): Promise<EvaluatorHistoryEntry[]> {
     return this.options.history.listForEvaluator(input);
   }
+}
+
+/** Refuses a save whose prompt opens a condition and never closes it. */
+function assertPromptConditionsClosed(save: Parameters<typeof savedPromptCheckOf>[0]): void {
+  const check = savedPromptCheckOf(save);
+  if (check.kind === "closed") return;
+  const { message } = check;
+  throw new ValidationError(message, { meta: { fieldErrors: { prompt: [message] } } });
 }

@@ -373,7 +373,7 @@ describe("Feature: replicating an evaluation copies its follow-up actions", () =
 
   /** @scenario "A copied action the target project cannot plan is skipped" */
   it("skips an action the target project refuses to plan", async () => {
-    const rig = followUpRig({ flagOffProjects: ["project-2"] });
+    const rig = followUpRig({ refusingProjects: ["project-2"] });
     await rig.seed(followUpOf({ id: "email", monitorId: "mon-1", minute: 1 }));
 
     const answer = await rig.followUps.copyFollowUpActions({

@@ -560,7 +560,7 @@ const GROUPS: Group[] = [
   {
     name: "Stack",
     icon: Server,
-    members: ["app", "api", "gateway", "nlp", "langyagent", "langevals"],
+    members: ["app", "api", "gateway", "nlp", "langyagent"],
   },
   {
     name: "Sims",

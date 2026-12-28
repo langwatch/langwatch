@@ -29,6 +29,7 @@ export class MemoryTopicDefaultEvaluationRepository implements TopicDefaultEvalu
     if (current?.version !== row.version) return Promise.resolve({ saved: false });
     const next = {
       ...current,
+      evaluatorId: row.evaluatorId,
       monitorId: row.monitorId,
       monitorCreated: row.monitorCreated,
       backfillAfter: row.backfillAfter,

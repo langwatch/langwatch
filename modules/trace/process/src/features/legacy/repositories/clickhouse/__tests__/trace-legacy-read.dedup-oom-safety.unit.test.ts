@@ -52,13 +52,6 @@ describe("trace dedup OOM safety", () => {
   const traceServicePath = path.resolve(__dirname, "..", "trace-legacy-read.repository.ts");
   const traceServiceSource = fs.readFileSync(traceServicePath, "utf-8");
 
-  const clusteringSamplePath = path.resolve(
-    __dirname,
-    "../../../../../repositories/clickhouse",
-    "clickhouse.trace-clustering-sample.repository.ts",
-  );
-  const clusteringSampleSource = fs.readFileSync(clusteringSamplePath, "utf-8");
-
   // ---------------------------------------------------------------------------
   // clickhouse-trace.service.ts: fetchTracesWithPagination + fetchTraceSummaryRows
   // ---------------------------------------------------------------------------
@@ -197,31 +190,6 @@ describe("trace dedup OOM safety", () => {
 
       it("delegates dedup to the IN-tuple helper", () => {
         expect(body).toContain("dedupInTuple");
-      });
-    });
-  });
-
-  // ---------------------------------------------------------------------------
-  // clickhouse.trace-clustering-sample.repository.ts: findPageRows
-  // ---------------------------------------------------------------------------
-  describe("ClickHouseTraceClusteringSampleRepository.findPageRows()", () => {
-    // The page read is the class's last method, so its body runs to the end of the file.
-    const body = withoutComments(
-      clusteringSampleSource.slice(clusteringSampleSource.indexOf("async findPageRows(")),
-    );
-
-    it("finds the page read in the repository source", () => {
-      expect(body).toContain("findPageRows");
-    });
-
-    describe("when the topic clustering query SQL is inspected", () => {
-      it("does not use LIMIT 1 BY for deduplication", () => {
-        expect(body).not.toContain("LIMIT 1 BY");
-      });
-
-      it("uses max(UpdatedAt) GROUP BY for trace dedup", () => {
-        expect(body).toContain("max(UpdatedAt)");
-        expect(body).toMatch(/GROUP BY\s+TenantId,\s*TraceId/);
       });
     });
   });

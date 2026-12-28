@@ -79,7 +79,7 @@ async function pause(ms = 1000) {
 async function open() {
   const view = renderWithMonitorHost(
     <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
+    new FakeMonitorHost({ grants: GRANTS }),
   );
   await pause();
   return view;
@@ -91,7 +91,7 @@ async function openSaved() {
   const params = { monitorId: "monitor_1" };
   renderWithMonitorHost(
     <EditOnlineEvaluationScreen />,
-    new FakeMonitorHost({ params, grants: GRANTS, editorEnabled: true }),
+    new FakeMonitorHost({ params, grants: GRANTS }),
   );
   await pause();
 }

@@ -4,19 +4,17 @@ The browser half of [evaluator](../README.md). What a browser installs when it i
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/evaluator.web.ts:18` (`defineBrowserModule("evaluator")`), exported as `evaluatorWeb` at `./declaration`.
+Declared in `src/evaluator.web.ts:16` (`defineBrowserModule("evaluator")`), exported as `evaluatorWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
 ## Screens
 
-| Page key                                       | URL                                                   | Within  | Label         | Permission           | Flags                                               |
-| ---------------------------------------------- | ----------------------------------------------------- | ------- | ------------- | -------------------- | --------------------------------------------------- |
-| `pages/[project]/evaluators`                   | `/:project/evaluators` (route table)                  | –       | –             | `evaluations:view`   | –                                                   |
-| `pages/[project]/evaluators/new`               | `/:project/evaluators/new`                            | project | New evaluator | `evaluations:manage` | ≈ `FrontendFlags.release_online_evaluations_editor` |
-| `pages/[project]/evaluators/[evaluatorId]`     | `/:project/evaluators/:evaluatorId`                   | project | Evaluator     | `evaluations:manage` | ≈ `FrontendFlags.release_online_evaluations_editor` |
-| `pages/[project]/evaluations/[id]/edit`        | `/:project/evaluations/:id/edit` (route table)        | –       | –             | –                    | –                                                   |
-| `pages/[project]/evaluations/[id]/edit/choose` | `/:project/evaluations/:id/edit/choose` (route table) | –       | –             | –                    | –                                                   |
+| Page key                                   | URL                                  | Within  | Label         | Permission           | Flags |
+| ------------------------------------------ | ------------------------------------ | ------- | ------------- | -------------------- | ----- |
+| `pages/[project]/evaluators`               | `/:project/evaluators` (route table) | –       | –             | `evaluations:view`   | –     |
+| `pages/[project]/evaluators/new`           | `/:project/evaluators/new`           | project | New evaluator | `evaluations:manage` | –     |
+| `pages/[project]/evaluators/[evaluatorId]` | `/:project/evaluators/:evaluatorId`  | project | Evaluator     | `evaluations:manage` | –     |
 
 A URL marked (route table) is joined from `apps/ui/src/shell/ui-route-table.ts`; the screen declares no `path`.
 
@@ -39,9 +37,8 @@ Opened from lists the other modules (and `ui`, the app) whose browser source nam
 ## Calls
 
 - `withApi(evaluatorApi)`, tRPC contracts: `evaluators.*`.
-- Client packages (package.json): `@langwatch/analytics-client`, `@langwatch/api-key-client`, `@langwatch/evaluator-client`, `@langwatch/experiment-client`, `@langwatch/feature-flag-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
+- Client packages (package.json): `@langwatch/evaluator-client`, `@langwatch/experiment-client`, `@langwatch/feature-flag-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/trace-client`.
 - Lends: `StudioEvaluatorEditorToken`, `EvaluatorSettingsFormToken`.
 - Host APIs it requires: `EvaluatorHostApi`.
-- Config slices: `evaluation`.
 
 <!-- readme:generated:end -->

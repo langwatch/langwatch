@@ -30,6 +30,7 @@ import type { Trace, TraceApi } from "@langwatch/trace-contract";
 
 import type { EvaluationRunRepository } from "../../../repositories/evaluation.repository.ts";
 import { maxCausalityDepthOfSpans } from "../../../rules/evaluation-causality.rules.ts";
+import { isComparisonEvaluator } from "../../../rules/evaluation-comparison.rules.ts";
 import {
   executionResultOf,
   skippedForEmptyField,
@@ -48,18 +49,19 @@ import { hasThreadMappings } from "../../../rules/evaluation-thread-mapping-serv
 import { instantEvalJudgeOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import { EvaluationDataService } from "../../../services/evaluation-data.service.ts";
 import type { EvaluationJudgeRouting } from "../../../services/evaluation-judge-route.service.ts";
-import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
-import type { LangevalsEvaluatorService } from "../../evaluators/services/langevals-evaluator.service.ts";
+import type { AzureSafetyCredentialsService } from "../../evaluators/services/azure-safety-credentials.service.ts";
+import type { EvaluatorEnvironmentService } from "../../evaluators/services/evaluator-environment.service.ts";
 import type { WorkflowEvaluationService } from "../../evaluators/services/workflow-evaluation.service.ts";
+import type { EvaluationComparisonService } from "./evaluation-comparison.service.ts";
 import { EvaluationCustomEvaluationService } from "./evaluation-custom-evaluation.service.ts";
 import { EvaluationExactCheckService } from "./evaluation-exact-check.service.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationPlanReader } from "./evaluation-judge-refusal.service.ts";
 import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
-import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+import { EvaluationModelJudgeService } from "./evaluation-model-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorReference,
@@ -68,7 +70,6 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
-import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -83,8 +84,9 @@ export interface EvaluationExecutionDeps {
   /** Mints the own-only proof the runs read is fenced by (ruling AGG-EVAL-PROOF). */
   authz: Pick<AuthzApi, "authorizeInternal">;
   spanDigest: Pick<EvaluationSpanDigestService, "format" | "formatThread">;
-  modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
-  langevalsClient: Pick<LangevalsEvaluatorService, "evaluate">;
+  /** Whether the service a retired safety check sent its texts to was set up (ADR-288). */
+  azureSafety: Pick<AzureSafetyCredentialsService, "resolveForTenant">;
+  environment: Pick<EvaluatorEnvironmentService, "read">;
   evaluators: EvaluatorApi;
   workflowExecutor: Pick<WorkflowEvaluationService, "run">;
   /** Answers a judge whose model is Instant Evals (ADR-174 decision 1). */
@@ -108,11 +110,12 @@ export interface EvaluationExecutionDeps {
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
-  /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  /** Runs every LLM judge (ADR-238). */
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled">;
+  /** Picks the best of several candidate answers (ADR-291). */
+  comparisons: Pick<EvaluationComparisonService, "run">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
   plans?: EvaluationPlanReader;
-  editorFlag?: { isOn(projectId: string): Promise<boolean> };
   /** Reads the images and audio a judge is asked about. */
   media: Pick<EvaluationJudgeMediaService, "read">;
 }
@@ -181,7 +184,7 @@ type ScoredTrace =
 // Service
 // ---------------------------------------------------------------------------
 
-type RunEvaluationParams = {
+export type RunEvaluationParams = {
   projectId: string;
   evaluatorType: string;
   data: DataForEvaluation;
@@ -221,8 +224,7 @@ export class EvaluationExecutionService {
   private readonly customEvaluations: EvaluationCustomEvaluationService;
   private readonly piiModel: EvaluationPiiModelService;
   private readonly nativeRun: EvaluationNativeRunService;
-  private readonly langevalsRun: EvaluationLangevalsRunService;
-  private readonly retired: EvaluationRetiredEvaluatorService;
+  private readonly modelJudges: EvaluationModelJudgeService;
   private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
@@ -233,10 +235,8 @@ export class EvaluationExecutionService {
     this.customEvaluations = EvaluationCustomEvaluationService.create(deps);
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.nativeRun = EvaluationNativeRunService.create(deps);
-    this.langevalsRun = EvaluationLangevalsRunService.create(deps);
-    this.retired = EvaluationRetiredEvaluatorService.create(deps);
-    const { langevalsRun } = this;
-    this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
+    this.modelJudges = EvaluationModelJudgeService.create(deps);
+    this.exactChecks = EvaluationExactCheckService.create(deps);
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
@@ -383,6 +383,9 @@ export class EvaluationExecutionService {
           isThreadLevel,
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
+          ...(typeof normalizedSettings?.prompt === "string"
+            ? { prompt: normalizedSettings.prompt }
+            : {}),
         }),
     });
     if (read.kind === "hidden") {
@@ -432,24 +435,8 @@ export class EvaluationExecutionService {
     });
   }
 
-  /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
-  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const [judge] = await this.retired.judgesOf({
-      projectId: params.projectId,
-      evaluatorType: params.evaluatorType,
-      settings: params.settings,
-    });
-    if (!judge) return this.runEvaluator(params);
-    const { evaluatorType, settings, engine } = judge;
-    const monitor = params.monitor && { ...params.monitor, engine };
-    const reading = this.retired.readingOf({ judge, data: params.data.data });
-    if (reading.kind === "unasked") return reading.result;
-    // Its question names all it reads, so the agent's own instructions are not sent beside it.
-    const context = { systemInstructions: "", variables: undefined };
-    const data = { ...params.data, data: reading.data };
-    const asked = { ...params, ...context, evaluatorType, settings, monitor, data };
-    const result = await this.runEvaluator(asked);
-    return this.retired.resultOf({ judge, result });
+  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    return this.modelJudges.answer({ run, runEvaluator: (params) => this.runEvaluator(params) });
   }
 
   private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
@@ -461,9 +448,7 @@ export class EvaluationExecutionService {
 
     const builtInType = evaluatorType as EvaluatorTypes;
     const evaluator = AVAILABLE_EVALUATORS[builtInType];
-    if (!evaluator) {
-      throw new EvaluatorNotFoundError(evaluatorType);
-    }
+    if (!evaluator) throw new EvaluatorNotFoundError(evaluatorType);
 
     const droppedCategories = params.droppedCategories ?? trace?.privacy?.droppedCategories ?? [];
     const here = await this.deps.llmJudge?.judgeHere({ ...params, droppedCategories });
@@ -475,6 +460,7 @@ export class EvaluationExecutionService {
       return this.answerInstantEval({ params, dispatch, droppedCategories });
     }
 
+    const isQueued = params.monitor?.queued === true;
     const check = { data: data.data, settings, droppedCategories };
     if (isNativeEvaluatorType(builtInType)) {
       return this.nativeRun.run({ ...check, builtInType });
@@ -482,13 +468,15 @@ export class EvaluationExecutionService {
 
     const { onlineEvaluation, isGuardrail, guardrailDirection } = params;
     const run = { ...check, projectId, idempotencyKey, signal, onlineEvaluation };
+    if (isComparisonEvaluator(builtInType)) {
+      return this.deps.comparisons.run({ ...run, evaluatorType: builtInType, isQueued });
+    }
     const guardrail = isGuardrail === true || guardrailDirection !== undefined;
     if (builtInType === PII_DETECTION_EVALUATOR) return this.piiModel.run({ ...run, guardrail });
     if (isExactCheckType(builtInType)) {
-      const isQueued = params.monitor?.queued;
       const exactCheck = { ...run, evaluatorType: builtInType, evaluator, isQueued };
       return this.exactChecks.run({ ...exactCheck, isGuardrail: guardrail, guardrailDirection });
     }
-    return this.langevalsRun.run({ ...run, evaluatorType: builtInType, evaluator });
+    throw new EvaluatorNotFoundError(evaluatorType);
   }
 }

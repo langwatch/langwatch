@@ -243,7 +243,7 @@ export class EvaluationProcessingPipelineAdapter {
         instance: this.deps.executeEvaluationCommand,
         options: {
           serializeByAggregate: true,
-          // One run waits up to minutes for its judge, code or langevals call. Whatever reads its
+          // One run waits up to minutes for its judge or code. Whatever reads its
           // result is limited too, as "first", so new traces keep a part of the project's slots.
           limitedSlots: true,
           delay: 30_000,

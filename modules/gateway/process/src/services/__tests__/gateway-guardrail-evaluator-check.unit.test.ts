@@ -203,7 +203,9 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
         guardrail: { evaluatorLabel: "production", failureMode },
       });
 
-      await expect(check()).resolves.toMatchObject({ verdict: { decision } });
+      await expect(check()).resolves.toMatchObject({
+        verdict: { decision, reason: expect.stringContaining("set a decision model") },
+      });
       expect(ran).toEqual([]);
     },
   );

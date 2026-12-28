@@ -18,6 +18,7 @@ import {
   promptCacheTtlOf,
   stableVariablesOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import { onlineEvaluationResultColumns } from "../../../rules/evaluation-result-columns.rules.ts";
 import { isCountedMonitorRun } from "../../../rules/monitor-error-rate.rules.ts";
 import {
   budgetStopSkipOf,
@@ -36,7 +37,6 @@ import type { EvaluationExecutionFailureService } from "./evaluation-execution-f
 import type { PreparedEvaluation } from "./evaluation-execution-preparation.service.ts";
 import type { EvaluationExecutionReceiptService } from "./evaluation-execution-receipt.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
-import type { EvaluationResultColumnsService } from "./evaluation-result-columns.service.ts";
 import type { OnlineEvaluationBudgetService } from "./online-evaluation-budget.service.ts";
 
 export class EvaluationExecutionOutcomeService {
@@ -46,8 +46,6 @@ export class EvaluationExecutionOutcomeService {
     failures: Pick<EvaluationExecutionFailureService, "handle">;
     /** Counts the settled run toward its monitor's error rate; absent where nothing counts. */
     monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
-    /** The result columns an online run records; absent, runs record none. */
-    resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
     /** Asked before a judge call, for the daily cap and budgets (ADR-275); absent, no limit. */
     budgets?: Pick<OnlineEvaluationBudgetService, "check">;
     /** Asked instead of them for a backfilled trace (ADR-277). */
@@ -62,7 +60,6 @@ export class EvaluationExecutionOutcomeService {
       reportedEvents: EvaluationReportedEventService;
       failures: Pick<EvaluationExecutionFailureService, "handle">;
       monitorErrorRates?: Pick<MonitorErrorRateService, "observe" | "runsLastHour">;
-      resultColumns?: Pick<EvaluationResultColumnsService, "forOnlineRun">;
       budgets?: Pick<OnlineEvaluationBudgetService, "check">;
       backfills?: Pick<EvaluationBackfillProgressService, "affords" | "addUnrecordedSpend">;
     },
@@ -212,8 +209,7 @@ export class EvaluationExecutionOutcomeService {
       result.status === "error"
         ? (result.error ?? result.details ?? "Evaluator failed")
         : result.error;
-    const columns = await this.deps.resultColumns?.forOnlineRun({
-      projectId: data.tenantId,
+    const columns = onlineEvaluationResultColumns({
       evaluatorType: prepared.evaluatorType,
       engine: prepared.engine,
       threadId: data.threadId ?? result.evaluationThreadId,
@@ -296,7 +292,7 @@ export class EvaluationExecutionOutcomeService {
         projectId: data.tenantId,
         traceId: data.traceId,
         evaluatorType: prepared.evaluatorType,
-        settings: prepared.settings ?? null,
+        settings: prepared.savedSettings ?? prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
         workflowId:
@@ -318,6 +314,7 @@ export class EvaluationExecutionOutcomeService {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
+          ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),
           queued: true,
         },
@@ -344,8 +341,7 @@ export class EvaluationExecutionOutcomeService {
     prepared: PreparedEvaluation;
     skip: ReturnType<typeof budgetStopSkipOf>;
   }): Promise<EvaluationProcessingEvent[]> {
-    const columns = await this.deps.resultColumns?.forOnlineRun({
-      projectId: data.tenantId,
+    const columns = onlineEvaluationResultColumns({
       evaluatorType: prepared.evaluatorType,
       engine: prepared.engine,
       threadId: data.threadId,

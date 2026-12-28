@@ -68,6 +68,7 @@ type ReviewClient = {
   plan: { getActivePlan: Query };
   evaluations: {
     getOnlineEvaluationResults: Query;
+    availableEvaluators: Query;
     listOnlineEvaluationSummaries: Query;
     listOnlineEvaluationTopics: Query;
     listOnlineEvaluationBatches: Query;
@@ -180,6 +181,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         plan: { getActivePlan: { useQuery: () => answered(undefined) } },
         evaluations: {
           getOnlineEvaluationResults: { useQuery: () => answered(undefined) },
+          availableEvaluators: { useQuery: () => answered(undefined) },
           listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
           listOnlineEvaluationTopics: { useQuery: () => answered(undefined) },
           listOnlineEvaluationBatches: { useQuery: () => answered(undefined) },
@@ -236,7 +238,6 @@ const ANNOTATOR = [...REVIEWER, "annotations:create", "annotations:view"];
 
 const host = (grants: readonly string[] = ANNOTATOR) =>
   new FakeMonitorHost({
-    editorEnabled: true,
     params: { monitorId: "mon_judge" },
     query: { tab: "review" },
     grants: new Set(grants),
@@ -352,7 +353,6 @@ describe("given a person opens an online evaluation", () => {
   /** @scenario The page has a Results and a Review tab */
   it("opens on Results, with Review one click away", async () => {
     const onResults = new FakeMonitorHost({
-      editorEnabled: true,
       params: { monitorId: "mon_judge" },
       grants: new Set(REVIEWER),
     });

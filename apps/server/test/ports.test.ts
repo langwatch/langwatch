@@ -10,7 +10,6 @@ describe("port allocation", () => {
         base: 5560,
         langwatch: 5560,
         nlp: 5561,
-        langevals: 5562,
         aigateway: 5563,
         langyagent: 5564,
         workerHealth: 5565,
@@ -39,7 +38,6 @@ describe("port allocation", () => {
       expect(checks.map((c) => c.label)).toEqual([
         "langwatch",
         "nlpgo",
-        "langevals",
         "ai gateway",
         "langy agent",
         "langwatch worker health",
@@ -49,7 +47,7 @@ describe("port allocation", () => {
         "clickhouse http",
         "clickhouse native",
       ]);
-      expect(new Set(checks.map((c) => c.port)).size).toBe(11);
+      expect(new Set(checks.map((c) => c.port)).size).toBe(10);
     });
   });
 });

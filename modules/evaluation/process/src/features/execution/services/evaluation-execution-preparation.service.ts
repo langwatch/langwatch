@@ -56,6 +56,8 @@ export type PreparedEvaluation = {
   /** How the resolved version judges (ADR-234); null when its legacy type is unknown. */
   engine: EvaluatorEngine | null;
   settings: Record<string, unknown> | null | undefined;
+  /** The settings of a retired id as they were saved: its run reads its judge from them again. */
+  savedSettings?: Record<string, unknown> | null | undefined;
   source: EvaluatorSettingsSource;
   /** The variables the micro-batch's statement selected; absent, the mappings build the data. */
   variables?: Readonly<Record<string, unknown>>;
@@ -165,14 +167,8 @@ export class EvaluationExecutionPreparationService {
       return skip;
     }
 
-    // One flag read decides both the sample and the route, so a conversation stays on one path.
-    const microbatchFlag = this.deps.queryMatch?.microbatchFlagFor({ projectId: data.tenantId });
     const byConversation =
-      (await this.deps.queryMatch?.samplesByConversation({
-        data,
-        monitor: live,
-        microbatchFlag,
-      })) ?? false;
+      this.deps.queryMatch?.samplesByConversation({ data, monitor: live }) ?? false;
     if (!this.isSampled({ data, monitor, byConversation })) {
       return drop("Excluded by sampling");
     }
@@ -182,7 +178,6 @@ export class EvaluationExecutionPreparationService {
           data,
           monitor: live,
           judgedBy: monitor,
-          microbatchFlag,
         })
       : { kind: "preconditions" };
     // The query-only precondition holds the old path back; a query match never reads it (ADR-274).
@@ -360,6 +355,7 @@ export class EvaluationExecutionPreparationService {
         ...resolvedVersion,
         engine: retired.engine,
         settings: { ...resolved.settings, ...retired.settings },
+        savedSettings: resolved.settings,
         source: resolved.source,
         ...(isHistorical ? { isHistorical } : {}),
       };
@@ -443,7 +439,7 @@ export class EvaluationExecutionPreparationService {
   }: {
     data: ExecuteEvaluationCommandData;
     monitor: Monitor;
-    /** The run takes the conversation path: its query runs and the flags are on. */
+    /** The run takes the conversation path: its query runs on the micro-batch. */
     byConversation: boolean;
   }): boolean {
     const { sample } = monitor;

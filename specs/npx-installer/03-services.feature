@@ -6,7 +6,7 @@ Feature: Service orchestration after pre-deps are installed
   See _shared/contract.md §4–§8 for paths, ports, secrets, supervision rules.
 
   Background:
-    Given pre-dependencies (uv, postgres, redis, clickhouse, ai-gateway) are installed under "~/.langwatch/bin/"
+    Given pre-dependencies (postgres, redis, clickhouse, ai-gateway) are installed under "~/.langwatch/bin/"
     And every port in the services-tier (5560..5563) and infra-tier (6560..6563) is free
 
   # =========================================================================
@@ -85,6 +85,57 @@ Feature: Service orchestration after pre-deps are installed
     Then "ai-gateway" receives the same environment as "langwatch"
 
   # =========================================================================
+  # The Python nlpgo runs the format and context checks on
+  # =========================================================================
+
+  @unit
+  Scenario: The CLI prepares the Python the checks run on
+    Given a host with Python 3.11 to 3.14, or with uv
+    When the CLI starts LangWatch for the first time
+    Then it installs the versions the image pins into "~/.langwatch/sandbox-python" and starts nlpgo on that Python
+    And the terminal says when that step starts and when it is ready
+    And a later start installs nothing again until the pinned versions change
+
+  @unit
+  Scenario: An install that fails goes on with the next Python
+    Given the python3 on the PATH is outside 3.11 to 3.14, cannot install the libraries, or cannot import them afterwards
+    When the CLI starts LangWatch
+    Then it tries the machine's next Python 3.11 to 3.14, and then uv
+    And only a Python that imports the libraries is used
+
+  @unit
+  Scenario: A code block still imports the packages of the Python on the PATH
+    Given the python3 on the PATH, an active virtual environment included, holds a package of the person's own
+    When the CLI prepares a Python of the same version
+    Then code run on the prepared Python imports that package
+    And the pinned libraries come before the person's own
+
+  @unit
+  Scenario: Without a usable Python the CLI says which checks need it
+    Given a host with no Python 3.11 to 3.14 and no uv, or where the libraries cannot be installed
+    When the CLI starts LangWatch
+    Then one line names the checks that need the libraries and what to do
+    And every service starts
+
+  @unit
+  Scenario: A failed install does not hold up the next starts
+    Given the libraries could not be installed
+    When LangWatch starts again within a day
+    Then the CLI repeats the line without installing again
+    And "npx @langwatch/server install" installs again at once
+
+  @unit
+  Scenario: A Python the person named is used as it is
+    Given the .env or the shell sets SANDBOX_PYTHON
+    When the CLI starts LangWatch
+    Then nlpgo runs on that Python and the CLI installs none
+
+  @unit
+  Scenario: The prebuilt app carries the list of libraries
+    When the prebuilt app is packed
+    Then it holds the list the image installs from, and the check before shipping requires it
+
+  # =========================================================================
   # Logs + event stream
   # =========================================================================
 
@@ -92,8 +143,8 @@ Feature: Service orchestration after pre-deps are installed
     When services run for 30 seconds
     Then "~/.langwatch/logs/postgres.log" is being written to
     And "~/.langwatch/logs/langwatch.log" is being written to
-    And `runtime.events(ctx)` emits "log" events with "service" ∈ {postgres, redis, clickhouse, go, langevals, langwatch}
-    And the CLI renders each log line to TTY with a stable prefix+color (langwatch=green, go=cyan, langevals=magenta, gateway=yellow, the stores dim)
+    And `runtime.events(ctx)` emits "log" events with "service" ∈ {postgres, redis, clickhouse, go, langwatch}
+    And the CLI renders each log line to TTY with a stable prefix+color (langwatch=green, go=cyan, gateway=yellow, the stores dim)
 
   Scenario: A service that crashes after being healthy is restarted with backoff
     Given all services are running
@@ -162,7 +213,7 @@ Feature: Service orchestration after pre-deps are installed
     When `runtime.startAll(ctx)` runs
     Then "BASE_HOST" in the running app's env is "http://localhost:5570"
     And the CLI's door binds 5570 and the backend binds its internal port 5576
-    And nlpgo binds 5571, langevals 5572, ai-gateway 5573
+    And nlpgo binds 5571, ai-gateway 5573
     And postgres binds 6570, redis 6571, clickhouse-http 6572, clickhouse-native 6573
     And the browser auto-open targets "http://localhost:5570"
 
@@ -210,20 +261,21 @@ Feature: Service orchestration after pre-deps are installed
     Then no browser is launched
 
   # =========================================================================
-  # LangEvals' uv environment (prepared while the rest of the stack starts)
+  # Upgrading an install whose .env still configures LangEvals
   # =========================================================================
 
   @unit
-  Scenario: LangEvals' environment is reused while nothing it depends on changed
-    Given LangEvals' environment was built for the current lockfile and evaluator toggles
-    When the CLI starts again
-    Then "uv sync" is not run again
+  Scenario: The LangEvals address an earlier version wrote to .env is not handed to the app
+    Given the .env holds "LANGEVALS_ENDPOINT=http://localhost:5562" from an earlier version
+    When the CLI starts the backend
+    Then the backend's env has no LANGEVALS_ENDPOINT
+    But an address on another machine is passed on unchanged
 
   @unit
-  Scenario: A changed evaluator toggle rebuilds LangEvals' environment
-    Given LangEvals' environment was built without the PII detection evaluator
-    When the user turns that evaluator on and starts again
-    Then "uv sync" runs again with the PII detection extra
+  Scenario: An .env that still turns LangEvals or Presidio on starts LangWatch
+    Given the .env or the shell sets LANGWATCH_ENABLE_LANGEVALS or LANGWATCH_ENABLE_PRESIDIO to "true"
+    When the CLI installs and starts LangWatch
+    Then the start succeeds with the same services as an install without that line
 
   # =========================================================================
   # Re-entrancy guard

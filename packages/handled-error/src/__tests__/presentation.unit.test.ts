@@ -983,7 +983,7 @@ describe("explainHandledError", () => {
   describe("given an evaluator that failed on a rejected key", () => {
     /**
      * Two producers, two spellings: the experiments-v3 mapper sets `reason:
-     * "auth_failed"`, the langevals HTTP client attaches only `meta.httpStatus`.
+     * "auth_failed"`, others attach only `meta.httpStatus`.
      */
     it.each([
       ["the mapper's reason", { reason: "auth_failed" }],

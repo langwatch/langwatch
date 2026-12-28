@@ -101,7 +101,7 @@ const evaluationInputSchemaDefinition = z.object({
     .nullable()
     .default(false)
     .describe(
-      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.",
+      "Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.",
     ),
   thread_id: z
     .string()
@@ -122,7 +122,7 @@ const guardrailInputSchemaDefinition = z.object({
     .looseObject({})
     .optional()
     .describe(
-      "The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.",
+      "The evaluator's variables. They can be top-level keys instead, and a call that sends `thread_id` may send none.",
     ),
 });
 export interface GuardrailInputSchema extends Named<typeof guardrailInputSchemaDefinition> {}
@@ -175,7 +175,7 @@ const evaluateResponseSchemaDefinition = z.union([
       .boolean()
       .optional()
       .describe(
-        "In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off",
+        "In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up",
       ),
   }),
   z.object({
@@ -205,9 +205,7 @@ const evaluateResponseSchemaDefinition = z.union([
     passed: z
       .boolean()
       .optional()
-      .describe(
-        "In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block",
-      ),
+      .describe("In guardrail mode, always false, since no text was judged"),
   }),
 ]);
 export interface EvaluateResponseSchema extends Named<typeof evaluateResponseSchemaDefinition> {}
@@ -230,14 +228,6 @@ const evaluateErrorSchemaDefinition = z.object({
 });
 export interface EvaluateErrorSchema extends Named<typeof evaluateErrorSchemaDefinition> {}
 export const evaluateErrorSchema: EvaluateErrorSchema = evaluateErrorSchemaDefinition;
-
-/** What a guardrail call's 504 adds to the timeout envelope (`evaluation_response_timeout`). */
-export const guardrailTimeoutFields = {
-  passed: z
-    .literal(false)
-    .optional()
-    .describe("Guardrail calls only: false, as for any guardrail whose evaluator ran out of time"),
-};
 
 const evaluatorSettingsSchema = z.object({
   name: z.string().describe("Display name of the evaluator"),
@@ -285,11 +275,6 @@ export interface AcknowledgementSchema extends Named<typeof acknowledgementSchem
 export const acknowledgementSchema: AcknowledgementSchema = acknowledgementSchemaDefinition;
 
 export const AZURE_SAFETY_PROVIDER_KEY = "azure_safety";
-
-export const AZURE_SAFETY_ENV_VARS = [
-  "AZURE_CONTENT_SAFETY_ENDPOINT",
-  "AZURE_CONTENT_SAFETY_KEY",
-] as const;
 
 export const AZURE_SAFETY_NOT_CONFIGURED_MESSAGE =
   "Azure Safety provider not configured. Configure it in Settings → Model Providers to run this evaluator.";

@@ -15,7 +15,6 @@ import {
 import { runsOnMicrobatch } from "../../../rules/evaluation-microbatch.rules.ts";
 import { isEvaluationSampled } from "../../../rules/evaluation-sampling.rules.ts";
 import { buildTraceEvaluationFields } from "../../../rules/evaluation-trace-fields.rules.ts";
-import type { EvaluationMicrobatchFlagService } from "../../microbatch/services/evaluation-microbatch-flag.service.ts";
 import type { EvaluationMicrobatchQueueService } from "../../microbatch/services/evaluation-microbatch-queue.service.ts";
 
 const logger = createLogger("langwatch:evaluation:dependent-dispatch");
@@ -31,7 +30,6 @@ export class DependentTraceNotReadableError extends Error {
 type EvaluationDependentDispatchDeps = Readonly<{
   monitors: Pick<MonitorApi, "findDependents">;
   traces: Pick<TraceApi, "findSummary">;
-  flag: Pick<EvaluationMicrobatchFlagService, "isOnStrictly">;
   queue: Pick<EvaluationMicrobatchQueueService, "enqueue">;
 }>;
 
@@ -66,8 +64,6 @@ export class EvaluationDependentDispatchService {
     const { traceId } = result;
     // Every reported status queues: the query decides whether an error or a skip is a match.
     if (!traceId) return;
-    // A failed flag read throws, so the result is delivered again rather than consumed as off.
-    if (!(await this.deps.flag.isOnStrictly(tenantId))) return;
     const dependents = await this.deps.monitors.findDependents({
       projectId: tenantId,
       id: result.evaluatorId,

@@ -16,15 +16,14 @@ import { startClickhouse } from "./clickhouse.ts";
 import { readEnvFile } from "./env-file.ts";
 import { EventBus } from "./event-bus.ts";
 import { startGoServices } from "./go-services.ts";
-import { startLangevals } from "./langevals.ts";
 import { startLangwatch } from "./langwatch.ts";
 import { ensureLangyCli } from "./langy-cli.ts";
 import { monobinarySupportsLangyagent, startLangyagent } from "./langyagent.ts";
 import { ensureTiktokenEncodings } from "./offline-defaults.ts";
 import { startPostgres } from "./postgres.ts";
 import { startRedis } from "./redis.ts";
+import { ensureSandboxPython } from "./sandbox-python.ts";
 import { stopEverySupervised, type SupervisedHandle } from "./spawn.ts";
-import { syncVenvs } from "./venvs.ts";
 
 // One bus per RuntimeContext. The CLI calls events(ctx) before startAll
 // (via the [3/4] services phase) and the same bus is used throughout.
@@ -55,12 +54,18 @@ const runtimeImpl: RuntimeApi = {
   async installServices(ctx) {
     const bus = busFor(ctx);
     // The app tree is already in place: the `app` predep installed the prebuilt app, or this is a
-    // checkout its developer installed and built (ADR-180). What is left is per machine: the uv
-    // environment and the tokenizer cache, each idempotent and in parallel.
+    // checkout its developer installed and built (ADR-180). What is left is per machine and
+    // idempotent: a checkout's tokenizer cache, nlpgo's Python and the assistant's CLI.
     const features = resolveEffectiveFeatures(ctx.envFile);
     await Promise.all([
-      syncVenvs(ctx, bus),
       ensureTiktokenEncodings({ paths: ctx.paths, bus, appRootDir: appRoot() }),
+      ensureSandboxPython({
+        paths: ctx.paths,
+        bus,
+        appRootDir: appRoot(),
+        env: { ...process.env, ...readEnvFile(ctx.envFile), ...ctx.userEnv },
+        shouldRetry: true,
+      }),
       // The assistant's CLI: only an install running it needs the download.
       ...(features.isLangyEnabled ? [ensureLangyCli(ctx, bus)] : []),
     ]);
@@ -98,11 +103,12 @@ const runtimeImpl: RuntimeApi = {
     const envFor = (isLangyEnabled: boolean): Record<string, string> => {
       const env = { ...userEnv, ...featureEnv({ ...features, isLangyEnabled }) };
       if (!isLangyEnabled) hideLangyFrom(env);
+      dropStaleLangevalsAddress(env);
       return env;
     };
 
     // Each service starts once what it needs is in place (spec 09, "Starting"): the stores on
-    // their own binaries, while the app is still arriving; nothing waits on LangEvals.
+    // their own binaries, while the app is still arriving.
     const infra = Promise.all([
       bundled("postgres", () => startPostgres(ctx, bus)),
       bundled("redis", () => startRedis(ctx, bus)),
@@ -111,8 +117,18 @@ const runtimeImpl: RuntimeApi = {
     const isLangyRunnable = predepsReady(["aigateway"]).then(() =>
       langyRunnable({ ctx, bus, isLangyEnabled: features.isLangyEnabled }),
     );
-    const go = Promise.all([infra, isLangyRunnable]).then(([, runnable]) =>
-      keep(() => startGoServices(ctx, bus, envFor(runnable))),
+    // The library list comes with the app; nlpgo reads its interpreter once, as it starts.
+    const sandboxPython = predepsReady(["app"]).then(() =>
+      ensureSandboxPython({
+        paths: ctx.paths,
+        bus,
+        appRootDir: appRoot(),
+        env: { ...process.env, ...userEnv },
+      }),
+    );
+    const go = Promise.all([infra, isLangyRunnable, sandboxPython]).then(
+      ([, runnable, pythonEnv]) =>
+        keep(() => startGoServices(ctx, bus, { ...envFor(runnable), ...pythonEnv })),
     );
     // The assistant boots before the backend, so the app is told whether it is really there.
     const isLangyUp = Promise.all([
@@ -123,7 +139,7 @@ const runtimeImpl: RuntimeApi = {
     ]).then(async ([, runnable, , hasOpencode]) => {
       if (!runnable) return false;
       if (!hasOpencode) {
-        notice({ bus, service: "langyagent", line: SKIPPED_LINE.langy });
+        notice({ bus, service: "langyagent", line: LANGY_SKIPPED_LINE });
         return false;
       }
       await ensureLangyCli(ctx, bus);
@@ -132,24 +148,13 @@ const runtimeImpl: RuntimeApi = {
     const backend = Promise.all([infra, predepsReady(["app"]), isLangyUp]).then(([, , langyUp]) =>
       keep(async () => [await startLangwatch(ctx, bus, envFor(langyUp))]),
     );
-    // LangEvals reads none of the assistant's settings, so it does not wait on that decision.
-    const langevals = Promise.all([predepsReady(["app"]), predepsPresent(["uv"])]).then(
-      async ([, hasUv]) => {
-        if (!hasUv) {
-          notice({ bus, service: "langevals", line: SKIPPED_LINE.langevals });
-          return [];
-        }
-        await syncVenvs(ctx, bus);
-        return keep(async () => [await startLangevals(ctx, bus, envFor(features.isLangyEnabled))]);
-      },
-    );
     // A checkout fills its tokenizer cache here (the prebuilt app ships it); nothing waits on it.
     const tokenizers = predepsReady(["app"]).then(() =>
       ensureTiktokenEncodings({ paths: ctx.paths, bus, appRootDir: appRoot() }),
     );
 
     try {
-      await Promise.all([infra, go, isLangyUp, backend, langevals, tokenizers]);
+      await Promise.all([infra, go, isLangyUp, backend, tokenizers]);
     } catch (error) {
       isAbandoned = true;
       await stopHandles(handles);
@@ -185,13 +190,9 @@ async function stopHandles(handles: { stop(): Promise<void> }[]): Promise<void> 
   }
 }
 
-/** What the terminal says when a predep the person skipped leaves a service off. */
-const SKIPPED_LINE = {
-  langy:
-    "langy assistant disabled: its runtime was skipped after its install failed. Everything else continues without it.",
-  langevals:
-    "langevals not started: uv was skipped after its install failed. Evaluators that need it stay unavailable; everything else continues.",
-};
+/** What the terminal says when the person skipped the assistant's runtime. */
+const LANGY_SKIPPED_LINE =
+  "langy assistant disabled: its runtime was skipped after its install failed. Everything else continues without it.";
 
 function notice({ bus, service, line }: { bus: EventBus; service: string; line: string }): void {
   bus.emit({ type: "log", service, stream: "stderr", isNotice: true, line });
@@ -260,6 +261,14 @@ function hideLangyFrom(childEnv: Record<string, string>): void {
     .filter((f) => f && f !== "release_langy_enabled");
   if (forced.length > 0) childEnv.FEATURE_FLAG_FORCE_ENABLE = forced.join(",");
   else delete childEnv.FEATURE_FLAG_FORCE_ENABLE;
+}
+
+/** What an earlier version of this CLI wrote to .env as LANGEVALS_ENDPOINT. */
+const STALE_LANGEVALS_ADDRESS = /^http:\/\/localhost:\d+$/;
+
+/** An upgraded install's .env can still hold that address, where no service answers. */
+function dropStaleLangevalsAddress(env: Record<string, string>): void {
+  if (STALE_LANGEVALS_ADDRESS.test(env.LANGEVALS_ENDPOINT ?? "")) delete env.LANGEVALS_ENDPOINT;
 }
 
 function toServiceHandle(h: SupervisedHandle): ServiceHandle {

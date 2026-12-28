@@ -85,6 +85,29 @@ func unquoted(text string) (string, bool) {
 	return out, err == nil
 }
 
+// scripted is the value the script gives this property: its own, or the first one of a list that fits, for a
+// script read by two prompts that name the same answer differently.
+func (g *schemaGen) scripted(s map[string]any, name string) (any, bool) {
+	value, ok := g.fields[name]
+	if !ok || g.fits(s, value, 0) {
+		return value, ok
+	}
+	for _, each := range asSlice(value) {
+		if g.fits(s, each, 0) {
+			return each, true
+		}
+	}
+	return nil, false
+}
+
+// unscripted is the text without the script at its end: a script steers the answer and is no part of the text.
+func unscripted(text string) string {
+	if at := strings.LastIndex(text, fieldsMarker); at >= 0 {
+		return strings.TrimSpace(text[:at])
+	}
+	return text
+}
+
 // fits answers whether a scripted value satisfies the property's schema; one that does not is left to the
 // generator, so a script written for one prompt never breaks the shape another prompt asked for.
 func (g *schemaGen) fits(s map[string]any, value any, depth int) bool {

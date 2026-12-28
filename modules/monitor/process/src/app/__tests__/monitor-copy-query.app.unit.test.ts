@@ -13,7 +13,6 @@ import {
   createMonitorTestApp,
   createMonitorTestRepositories,
   FakeMonitorEvaluators,
-  FakeRecoverySwitch,
 } from "./monitor.fixture.ts";
 
 const NOW = new Date("2026-12-22T00:00:00.000Z");
@@ -69,15 +68,12 @@ const analytics = createApiFixture<AnalyticsApi>({
         },
 });
 
-function harness({ source, flag = true }: { source: MonitorWithEvaluator; flag?: boolean }) {
+function harness({ source }: { source: MonitorWithEvaluator }) {
   const repository = MemoryMonitorRepository.create({ seed: [source] });
   const evaluators = new FakeMonitorEvaluators(["evaluator-1", "evaluator_copy"]);
-  const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = flag;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
     evaluators,
-    recoverySwitch,
     analytics,
   });
   const copyInto = (targetProjectId: string) =>
@@ -94,11 +90,8 @@ function harness({ source, flag = true }: { source: MonitorWithEvaluator; flag?:
 describe("given a monitor whose query reads tool calls", () => {
   describe("when it is copied into a project whose saves may not read them", () => {
     /** @scenario "Copying a monitor whose query the target project would not save is refused" */
-    it.each([
-      ["with the query fields", true],
-      ["without the query fields yet", false],
-    ])("refuses the copy into a project %s and writes no monitor", async (_project, flag) => {
-      const { copyInto, evaluators, repository } = harness({ source: readingTools, flag });
+    it("refuses the copy and writes no monitor", async () => {
+      const { copyInto, evaluators, repository } = harness({ source: readingTools });
 
       await expect(copyInto(TOOLS_HIDDEN)).rejects.toMatchObject({
         code: "validation_error",

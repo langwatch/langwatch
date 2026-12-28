@@ -20,7 +20,6 @@ import {
 import { nowEpochMs } from "@langwatch/time";
 import { useEffect, useRef, useState } from "react";
 
-import { useMonitorHost } from "../../model/monitor-host.ts";
 import { listedForLangy } from "../../model/online-evaluation-langy-state.ts";
 import { testQuoteOf, unlistedReasonOf } from "../../model/online-evaluation-langy-test.ts";
 import { monitorApi } from "../monitor-api.ts";
@@ -156,16 +155,13 @@ function handlersOver(read: ReadEditor): Handlers {
   };
 }
 
-const NO_ACTIONS: Handlers = {};
-
-/** Answers Langy while the editor is mounted, where the editor is released. */
+/** Answers Langy while the editor is mounted. */
 export function useLangyMonitorActions(editor: Omit<OpenEditor, "utils">): void {
   const utils = monitorApi.useUtils();
-  const isReleased = useMonitorHost().isEditorEnabled() === true;
   const latest = useRef<OpenEditor>({ ...editor, utils });
   useEffect(() => {
     latest.current = { ...editor, utils };
   });
   const [handlers] = useState(() => handlersOver(() => latest.current));
-  useRegisterLangyActions(isReleased ? handlers : NO_ACTIONS);
+  useRegisterLangyActions(handlers);
 }

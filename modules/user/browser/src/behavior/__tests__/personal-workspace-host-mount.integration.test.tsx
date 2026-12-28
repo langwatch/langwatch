@@ -85,7 +85,6 @@ function harness(scope: UiActiveScope, session = new SignedInSession()) {
       isSaaS: false,
       appBaseUrl: "https://app.langwatch.test",
       hasNlpService: true,
-      hasLangevals: true,
       hasEmailProvider: false,
       emailPasswordEnabled: true,
       hasCloudOps: false,

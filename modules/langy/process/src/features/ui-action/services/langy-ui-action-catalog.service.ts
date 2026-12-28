@@ -1,6 +1,5 @@
 import type { AuthzPermission } from "@langwatch/authorization";
 import { WORKBENCH_ACTIONS } from "@langwatch/experiment-contract";
-import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import { LangyUiActionUnknownError, type LangyUiActionListing } from "@langwatch/langy-contract";
 import { MONITOR_ACTIONS, MONITOR_TEST_STEPS } from "@langwatch/monitor-contract/draft";
 import { EXPLORER_ACTIONS } from "@langwatch/trace-contract";
@@ -77,14 +76,6 @@ const PAGE_ACTION_MANIFESTS = {
 /** Steps the server takes itself inside an action that asks first. No caller may name one. */
 const SERVER_STEPS: Readonly<Record<string, LangyUiActionDefinition>> = MONITOR_TEST_STEPS;
 
-/** The rollout a page family is released with, beside the channel's own. */
-const FLAG_BY_FAMILY: Readonly<Record<string, FrontendFeatureFlag>> = {
-  monitor: "release_online_evaluations_editor",
-};
-
-/** The rollouts that are off for the caller. */
-type ClosedFlags = readonly FrontendFeatureFlag[];
-
 type PageManifest = (typeof PAGE_ACTION_MANIFESTS)[keyof typeof PAGE_ACTION_MANIFESTS];
 
 const familyOf = (kind: string): string => kind.split(".")[0] ?? "";
@@ -115,29 +106,18 @@ export class LangyUiActionCatalogService implements LangyUiActionCatalog {
       : definitionOf(kind);
   }
 
-  /** What a caller may name: no server step, and no kind of a page that is not released. */
-  getOffered({ kind, closed }: { kind: string; closed: ClosedFlags }): LangyUiActionDefinition {
-    const isClosed = this.listFlags({ kind }).some((flag) => closed.includes(flag));
-    if (isClosed) throw new LangyUiActionUnknownError(kind);
+  /** What a caller may name: a kind of a page family, and no server step. */
+  getOffered(kind: string): LangyUiActionDefinition {
     return definitionOf(kind);
-  }
-
-  /** The rollouts the page families wait for: one kind's, or every family's. */
-  listFlags({ kind }: { kind?: string } = {}): FrontendFeatureFlag[] {
-    return Object.entries(FLAG_BY_FAMILY)
-      .filter(([family]) => kind === undefined || familyOf(kind) === family)
-      .map(([, flag]) => flag);
   }
 
   /**
    * Each kind with its own payload schema, rendered by Zod as draft-07 and inlined: the document
    * the CLI reads is the one this surface has always published.
    */
-  list({ closed }: { closed: ClosedFlags }): LangyUiActionListing[] {
-    return Object.entries(PAGE_ACTION_MANIFESTS).flatMap(([family, manifest]) => {
-      const flag = FLAG_BY_FAMILY[family];
-      if (flag && closed.includes(flag)) return [];
-      return Object.entries(manifest).map(([kind, definition]) => ({
+  list(): LangyUiActionListing[] {
+    return Object.values(PAGE_ACTION_MANIFESTS).flatMap((manifest) =>
+      Object.entries(manifest).map(([kind, definition]) => ({
         kind,
         permission: definition.requiredPermission,
         backend: definition.backend,
@@ -145,7 +125,7 @@ export class LangyUiActionCatalogService implements LangyUiActionCatalog {
           target: "draft-07",
           reused: "inline",
         }),
-      }));
-    });
+      })),
+    );
   }
 }

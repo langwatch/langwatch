@@ -50,7 +50,6 @@ import {
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
 import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
 import type {
@@ -79,7 +78,6 @@ type BatchMonitor = Readonly<{
 
 type EvaluationBatchRunDeps = Readonly<{
   windows: EvaluationBatchWindowRepository;
-  flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   /** Asked as a window comes due, so a suspended organization's evaluations stop (ADR-209). */
@@ -212,11 +210,10 @@ export class EvaluationBatchRunService {
     if (late && isLast) await this.judgeRefusedTraces(lateRun);
   }
 
-  /** Whether the project has the editor on and its organization, looked up once, stands. */
+  /** Whether the project's organization stands. */
   private async projectRuns(projectId: string): Promise<boolean> {
     const organizationId = await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return false;
-    if (!(await this.deps.flag.isOnStrictly(projectId, async () => organizationId))) return false;
     const standing = await this.deps.authz.getStanding({ organizationId, userId: null });
     return standing.organization;
   }

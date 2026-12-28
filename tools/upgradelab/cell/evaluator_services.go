@@ -44,6 +44,9 @@ func (run *evaluatorRun) build(ctx context.Context) error {
 			return err
 		}
 	}
+	if !run.oldReleaseHasEvaluatorService() {
+		return nil
+	}
 	venv := exec.CommandContext(ctx, "uv", "sync", "--frozen", "--no-dev", "--all-extras")
 	venv.Dir = run.evaluatorServiceDir()
 	if out, err := venv.CombinedOutput(); err != nil {
@@ -54,6 +57,12 @@ func (run *evaluatorRun) build(ctx context.Context) error {
 
 func (run *evaluatorRun) evaluatorServiceDir() string {
 	return filepath.Join(run.options.FromDir, "services", "langevals")
+}
+
+// oldReleaseHasEvaluatorService is false for a release that evaluates without the Python service.
+func (run *evaluatorRun) oldReleaseHasEvaluatorService() bool {
+	info, err := os.Stat(run.evaluatorServiceDir())
+	return err == nil && info.IsDir()
 }
 
 // serviceBinary is each checkout's own Go service binary: the engines of two releases differ.
@@ -78,6 +87,16 @@ func (run *evaluatorRun) startOldServices(ctx context.Context) error {
 		env: map[string]string{"LLMSIM_ADDR": "127.0.0.1:" + itoa(run.services.simPort)}}); err != nil {
 		return err
 	}
+	run.env["ALLOWED_PROXY_HOSTS"] = "127.0.0.1"
+	if run.oldReleaseHasEvaluatorService() {
+		if err := run.startOldEvaluatorService(ctx); err != nil {
+			return err
+		}
+	}
+	return run.startEngine(ctx, "from-nlpgo", run.options.FromDir)
+}
+
+func (run *evaluatorRun) startOldEvaluatorService(ctx context.Context) error {
 	port := mustPort()
 	evaluators := "http://127.0.0.1:" + itoa(port)
 	if err := run.startService(ctx, serviceSpec{name: "langevals", dir: run.evaluatorServiceDir(), health: evaluators + "/healthcheck",
@@ -86,21 +105,24 @@ func (run *evaluatorRun) startOldServices(ctx context.Context) error {
 			"OPENAI_BASE_URL": run.services.simURL() + "/v1"}}); err != nil {
 		return err
 	}
-	maps.Copy(run.env, map[string]string{"LANGEVALS_ENDPOINT": evaluators, "ALLOWED_PROXY_HOSTS": "127.0.0.1"})
-	return run.startEngine(ctx, "from-nlpgo", run.options.FromDir)
+	run.env["LANGEVALS_ENDPOINT"] = evaluators
+	return nil
 }
 
 // replaceServices stops the old release with its services, then points head at its own engine and the recorder.
+// The install keeps its OpenAI key: the upgrade switches off a saved moderation check that has none.
 func (run *evaluatorRun) replaceServices(ctx context.Context) error {
 	run.stopFrom()
-	run.proc("langevals").Stop(20 * time.Second)
+	if run.oldReleaseHasEvaluatorService() {
+		run.proc("langevals").Stop(20 * time.Second)
+	}
 	run.proc("from-nlpgo").Stop(20 * time.Second)
 	recorder, err := startServiceRecorder(ctx)
 	if err != nil {
 		return err
 	}
 	run.services.recorder = recorder
-	maps.Copy(run.env, map[string]string{"LANGEVALS_ENDPOINT": recorder.url, "FEATURE_FLAG_FORCE_ENABLE": "release_online_evaluations_editor"})
+	maps.Copy(run.env, map[string]string{"LANGEVALS_ENDPOINT": recorder.url, "OPENAI_API_KEY": "llmsim"})
 	return run.startEngine(ctx, "head-nlpgo", run.options.HeadDir)
 }
 

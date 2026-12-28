@@ -10,6 +10,7 @@ import {
 } from "./code-evaluator.ts";
 import { evaluatorsSchema } from "./evaluators.ts";
 import {
+  type ContextDistance,
   contextF1Code,
   contextPrecisionCode,
   contextRecallCode,
@@ -21,6 +22,8 @@ import {
   type ExactCheckPython,
   VALID_FORMAT_CODE,
 } from "./exact-checks.python.ts";
+
+export type { ContextDistance };
 
 const text = (identifier: string) => ({ identifier, type: "str" });
 const CONTEXTS = ["contexts", "expected_contexts"].map((identifier) => ({

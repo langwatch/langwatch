@@ -8,6 +8,8 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
   `presidio/pii_detection` call. data-privacy sends every check to the model: a paid organization
   on Cloud, billed per character at the PII rate (ADR-201), or a licensed one self-hosted. An
   organization on the free plan is refused with an upgrade error. Presidio never answers a check: a model failure ends the evaluation in error, and a guardrail follows its on-error policy.
+  On a deployment with no model, every check is skipped with the reason and a guardrail lets the text
+  through.
 
   Rule: A paid organization's check runs on the model and is billed
 
@@ -97,11 +99,18 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the check is refused with the code pii_model_plan_required
 
     @unit
+    Scenario: An online PII evaluation without the plan is skipped, not failed
+      Given an online PII evaluation of an organization without the paid plan or the Enterprise licence
+      When it runs for a trace
+      Then the run is skipped, says what PII detection needs and carries the reason "pii_model_plan_required"
+      And it never counts toward the monitor's error rate, so it does not pause the evaluation
+      And a backfill can still judge that trace once the organization has the plan
+
+    @unit
     Scenario: The refusal reaches the caller instead of a Presidio result
       Given data-privacy refuses the check with the code pii_model_plan_required
       When the evaluation runs
       Then the evaluation fails with the code pii_model_plan_required
-      And langevals is not called
 
     @integration
     Scenario: The evaluator drawer tells a free organization that PII detection needs a paid plan
@@ -264,11 +273,23 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then data-privacy answers that the check failed as not configured
 
     @unit
+    Scenario: A check with no payer names why, so a backfill can judge its trace later
+      Given PII detection whose price is not accepted, cannot be charged or needs a paid plan
+      When it checks a text
+      Then the skip carries its own reason, and a backfill counts the trace as not judged
+
+    @unit
+    Scenario: An online PII evaluation on a deployment without the model is skipped, not failed
+      Given a deployment that names no PII model, with or without the licence
+      When an online PII evaluation runs on a trace
+      Then it is skipped, saying the PII model is not set up, and it never counts as an error
+      And a backfill can still judge that trace once the model is there
+
+    @unit
     Scenario: A failed check ends the evaluation in error status
-      Given data-privacy answers that the check failed
+      Given data-privacy answers that the check of a model that is set up failed
       When the evaluation runs
       Then the result has the error status and names the reason
-      And langevals is not called
 
     @unit
     Scenario: A PII guardrail check whose model call failed is an error decision
@@ -276,33 +297,40 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When the gateway runs a PII guardrail check
       Then the check's result has the error status, so the guardrail's on-error policy decides
 
-  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it is unpaid
+  Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it cannot run
 
-    The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
-    judge outage does not block the caller's traffic. A PII check that did not run has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop. One that is not
-    paid for is skipped instead: a price that was never accepted must not stop the caller's traffic.
+    The evaluate API's guardrail mode answers `passed: false` for an evaluator that errors, a PII
+    check included: its model has not read the text, so letting it through would leak exactly what
+    the guardrail is there to stop. One that
+    cannot run at all is skipped instead: a price that was never accepted, or a model that was never
+    set up, must not stop the caller's traffic.
 
     @integration
-    Scenario: A PII guardrail on a deployment without the model does not pass
-      Given a self-hosted deployment that names no PII model
+    Scenario: A PII guardrail on a deployment without the model lets text through
+      Given a self-hosted deployment that names no PII model, with or without the licence
+      When the guardrails API or the gateway checks a text with PII detection
+      Then the answer is skipped with passed true
+      And the details say the PII model is not set up on this server
+
+    @integration
+    Scenario: A PII guardrail whose model fails still blocks
+      Given a deployment whose PII model is set up and does not answer
       When the guardrails API checks a text with PII detection
       Then the answer has the error status and passed is false
-      And the details say the deployment has no PII model configured
 
     @integration
     Scenario: A PII guardrail that is not paid for lets text through
       Given an organization without the paid plan or the licence, or whose PII checks have no payer
       When the guardrails API or the gateway checks a text with PII detection
-      Then the answer is skipped with passed true, with the editor flag on or off
+      Then the answer is skipped with passed true
       And the details say what PII detection needs
-      And an evaluation outside a guardrail still fails with pii_model_plan_required
+      And a direct evaluate call outside a guardrail still fails with pii_model_plan_required
 
     @integration
     Scenario: A switched-off PII guardrail lets text through
       Given a saved PII evaluator whose only guardrail is switched off, and an online evaluation of it that is on
       When the guardrails API is called with the guardrail's slug or with "evaluators/" and the evaluator's
-      Then the answer is skipped with passed true, whatever the text and with the editor flag on or off
+      Then the answer is skipped with passed true, whatever the text
       And nothing runs and nothing is billed
 
     @integration
@@ -324,15 +352,15 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the evaluator runs
 
     @integration
-    Scenario: Another evaluator's guardrail that errors still passes
+    Scenario: Another evaluator's guardrail that errors does not pass
       Given an exact match guardrail whose evaluator errors
       When the guardrails API runs it
-      Then the answer has the error status and passed is true
+      Then the answer has the error status and passed is false
 
     @integration
     Scenario: A guardrail whose evaluator ran out of time does not pass
       Given a guardrail that is not PII detection and whose evaluator timed out
-      When the guardrails API runs it, whatever release_online_evaluations_editor says
+      When the guardrails API runs it
       Then the answer has the error status and passed is false
       And an evaluator whose judge already asked its second model is not run again
       And it stays not passed when its cost cannot be recorded
@@ -499,7 +527,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given data-privacy refuses the check with the code pii_text_too_long
       When the evaluation runs
       Then the evaluation fails with the code pii_text_too_long
-      And langevals is not called
 
     @unit
     Scenario: A long text is checked in as many pieces as it needs
@@ -593,7 +620,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the result is processed, failed, with a score of 2
       And its details name each finding as its typed marker, such as [PHONE_NUMBER], with its likelihood
       And its raw response carries the findings and the anonymized text
-      And langevals is not called
 
     @unit
     Scenario: A PII evaluation's cost is what the PII model meter bills for it
@@ -618,7 +644,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: An empty input and output pass without a call
       Given an evaluation whose input and output are both empty
       When the evaluation runs
-      Then the model is not asked and langevals is not called
+      Then the model is not asked
       And the result is processed and passed with a score of zero
 
     @unit
@@ -686,12 +712,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the saved settings turn Aadhaar numbers and CPFs on
 
     @integration
-    Scenario: The legacy check edit page opens a check saved before the CPF switch as it runs
-      Given a saved PII check whose settings turn Aadhaar numbers off and say nothing of CPF
-      When it is opened on the legacy check edit page
-      Then the Aadhaar, CPF and national ID switches show on and the other switches it turned off show off
-
-    @integration
     Scenario: The workflow studio opens a check saved before the CPF switch as it runs
       Given a saved PII evaluator, or an unsaved studio draft of one, whose settings turn Aadhaar numbers off and say nothing of CPF
       When it is opened in the workflow studio and saved
@@ -755,6 +775,13 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       When Presidio analyses it
       Then one error line with the event pii_presidio_called and the PII level is logged
       And the pii_presidio_calls counter goes up for that level
+
+    @unit
+    Scenario: The Presidio call counter starts at zero for every level
+      Given a process that has sent Presidio no batch
+      When the PII metrics are read
+      Then the pii_presidio_calls counter reads 0 for every PII level a batch can carry
+      And it reads 0 for a batch whose level was not resolved
 
     @unit
     Scenario: Repeated Presidio calls log one line per level per minute

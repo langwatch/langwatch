@@ -37,7 +37,6 @@ import { type ZodType, z } from "zod";
 import { ModelSelector } from "../../../behavior/lent-model-provider.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { isSettingShownForModel } from "../../../model/instant-eval-only-settings.ts";
-import type { CheckConfigFormData } from "./check-config-form.tsx";
 import { EvaluatorLLMConfigField } from "./evaluator-llm-config-field.tsx";
 
 const EvaluatorModelSelector = ({
@@ -183,6 +182,7 @@ const isSelectLiteral = (value: z.util.Literal): value is string | number =>
   typeof value === "string" || typeof value === "number";
 
 function selectOptionsFor(schema: ZodType): { value: string | number }[] {
+  if (schema instanceof z.ZodEnum) return schema.options.map((value) => ({ value }));
   if (schema instanceof z.ZodUnion) {
     return schema.options.flatMap((option) =>
       option instanceof z.ZodLiteral
@@ -331,7 +331,7 @@ const DynamicZodForm = ({
   schema: ZodType;
   evaluatorType: string;
   prefix: string;
-  errors: FieldErrors<CheckConfigFormData>["settings"];
+  errors: FieldErrors<{ settings: Record<string, unknown> }>["settings"];
   variant?: "default" | "studio";
   onlyFields?: string[];
   skipFields?: string[];
@@ -446,12 +446,13 @@ function fieldDefaultValue<T extends EvaluatorTypes>(
   return catalogueDefault;
 }
 
-type ChoiceSchema = z.ZodUnion | z.ZodLiteral | z.ZodString;
+type ChoiceSchema = z.ZodUnion | z.ZodEnum | z.ZodLiteral | z.ZodString;
 
 function isChoiceSchema(schema: unknown, fieldName: string): schema is ChoiceSchema {
   const isModelFieldName = fieldName === "model" || fieldName === "embeddings_model";
   return (
     schema instanceof z.ZodUnion ||
+    schema instanceof z.ZodEnum ||
     schema instanceof z.ZodLiteral ||
     (schema instanceof z.ZodString && isModelFieldName)
   );

@@ -1,6 +1,6 @@
 /**
- * Langevals provider usage the ledger did not take: the call hands it over as a command, the
- * worker writes it through the outbox with backoff, and one that never lands ends dead.
+ * Provider usage an earlier release handed over when the ledger did not take it: the worker
+ * writes it through the outbox with backoff, and one that never lands ends dead.
  * Spec: modules/evaluation/specs/evaluation-provider-spend.feature
  */
 import {
@@ -18,7 +18,7 @@ import {
 } from "@langwatch/gateway-contract";
 
 import type { EvaluationModule } from "../app/evaluation.app.ts";
-import type { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
+import type { HandedOffUsageService } from "../features/evaluators/services/handed-off-usage.service.ts";
 import { RequestEvaluationUsageWriteCommand } from "./evaluation-provider-spend.commands.ts";
 import {
   EVALUATION_PROVIDER_SPEND_PIPELINE_NAME,
@@ -45,7 +45,7 @@ export type EvaluationProviderSpendPipeline = StaticPipelineDefinition<
 export function buildEvaluationProviderSpendPipeline({
   ledger,
 }: {
-  ledger: Pick<LangevalsProviderSpendService, "writeHandedOff">;
+  ledger: Pick<HandedOffUsageService, "write">;
 }): EvaluationProviderSpendPipeline {
   return definePipeline({
     name: EVALUATION_PROVIDER_SPEND_PIPELINE_NAME,
@@ -57,7 +57,7 @@ export function buildEvaluationProviderSpendPipeline({
       pm
         .state(evaluationSpendStateSchema, EVALUATION_SPEND_INITIAL_STATE)
         .intent(WRITE_EVALUATION_USAGE_INTENT, evaluationUsageWriteRequestSchema, ({ entry }) =>
-          ledger.writeHandedOff({ entry }),
+          ledger.write({ entry }),
         )
         .on(evaluationUsageWriteRequestedEventSchema, onEvaluationUsageWriteRequested)
         .outbox({
@@ -72,5 +72,4 @@ export function buildEvaluationProviderSpendPipeline({
 export const evaluationProviderSpendEventing = defineEventingModule({
   pipeline: EVALUATION_PROVIDER_SPEND_PIPELINE_NAME,
   build: ({ app }: EventingSetup<never, EvaluationModule>) => app.providerSpendPipeline(),
-  connect: ({ app, commands }) => app.connectProviderSpendCommands(commands),
 });

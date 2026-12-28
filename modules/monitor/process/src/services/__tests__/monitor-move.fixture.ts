@@ -1,7 +1,7 @@
 /** The online evaluations move over memory, shared by its unit suites. */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import { realStatementDescriber } from "@langwatch/analytics-process/testing";
-import { type EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract";
+import { type EvaluatorApi, isRetiredEvaluatorType } from "@langwatch/evaluator-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { monitorSchema, type Monitor, type MonitorMoveItem } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -55,18 +55,21 @@ export async function harness(
   input: {
     seed?: readonly Monitor[];
     evaluators?: Readonly<Record<string, Record<string, unknown>>>;
-    isSaas?: boolean;
-    editor?: boolean;
     evaluatorApi?: (real: EvaluatorApi) => EvaluatorApi;
     repository?: (memory: MemoryMonitorRepository) => MonitorRepository;
     /** Whether a project may run the PII model, or a read that fails; available unless said. */
     piiAccess?: NonNullable<Parameters<typeof evaluatorOverMemory>[0]>["piiAccess"];
-    piiLeftOn?: NonNullable<Parameters<typeof createMonitorTestApp>[0]>["piiLeftOn"];
+    /** Whether the project has its Azure Safety keys. */
+    azureSafety?: boolean;
   } = {},
 ) {
-  const real = evaluatorOverMemory(input.piiAccess ? { piiAccess: input.piiAccess } : {});
+  const real = evaluatorOverMemory({
+    savesEngines: false,
+    ...(input.piiAccess ? { piiAccess: input.piiAccess } : {}),
+    ...(input.azureSafety ? { azureSafety: input.azureSafety } : {}),
+  });
   for (const [id, config] of Object.entries(input.evaluators ?? {})) {
-    const isRetired = config["evaluatorType"] === LANGUAGE_DETECTION;
+    const isRetired = isRetiredEvaluatorType(String(config["evaluatorType"]));
     await real.create({
       id,
       projectId: PROJECT,
@@ -83,15 +86,12 @@ export async function harness(
     seed: (input.seed ?? []).map((monitor) => ({ ...monitor, evaluator: null })),
   });
   const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = input.editor ?? true;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(
       (input.repository ? input.repository(memory) : memory) as MemoryMonitorRepository,
     ),
     evaluatorApi,
     recoverySwitch,
-    isSaas: input.isSaas ?? false,
-    ...(input.piiLeftOn ? { piiLeftOn: input.piiLeftOn } : {}),
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,

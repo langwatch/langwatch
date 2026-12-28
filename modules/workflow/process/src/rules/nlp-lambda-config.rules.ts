@@ -29,7 +29,7 @@ export const NLP_LAMBDA_MEMORY_SIZE_MB = 2048;
 /** Below the 6 MiB synchronous-invoke cap, with room for the envelope. */
 const STUDIO_INVOKE_STAGING_THRESHOLD_BYTES = 5 * 1024 * 1024;
 
-/** Filed apart from the langevals prefix so a lifecycle rule can target it. */
+/** Filed under its own prefix so a lifecycle rule can target it. */
 export const STUDIO_STAGING_PREFIX = "studio-staging";
 
 /** How long a staged studio body stays fetchable. */

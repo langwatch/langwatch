@@ -16,7 +16,7 @@ import {
 } from "./fixtures/follow-up-actions.fixture.ts";
 
 describe("Feature: the editor describes a query while the author types", () => {
-  describe("given release_online_evaluations_editor is on", () => {
+  describe("given a query typed in the editor", () => {
     /** @scenario "A query the planner accepts is described with its plan and selections" */
     it("answers the rows plan and the selections", async () => {
       const { queries } = followUpRig();
@@ -93,21 +93,6 @@ describe("Feature: the editor describes a query while the author types", () => {
       });
 
       expect(answer).toMatchObject({ valid: false, issues: [{ code: "monitor_mismatch" }] });
-    });
-  });
-
-  describe("given release_online_evaluations_editor is off", () => {
-    /** @scenario "A query the flag does not allow is described as unavailable" */
-    it("answers unavailable without reading the statement", async () => {
-      const { queries } = followUpRig({ flagOffProjects: [PROJECT] });
-
-      const answer = await queries.describe({
-        saver: { userId: "user_1" },
-        projectId: PROJECT,
-        query: rowsQuery("mon-1"),
-      });
-
-      expect(answer).toMatchObject({ valid: false, issues: [{ code: "unavailable" }] });
     });
   });
 });

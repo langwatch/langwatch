@@ -1,7 +1,6 @@
 /**
- * The query on an online evaluation: whether the project has the query fields
- * (release_online_evaluations_editor), what a write leaves them as, the match plan derived
- * from them, and the shape a reader sees. ADR-235.
+ * The query on an online evaluation: what a write leaves its fields as, the match plan
+ * derived from them, and the shape a reader sees. ADR-235.
  */
 import type {
   AnalyticsApi,
@@ -14,7 +13,6 @@ import {
   QUERY_EVALUATOR_TYPE,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   deriveMonitorMatchPlan,
   missingMonitorVariablesOf,
@@ -33,8 +31,6 @@ import {
   type MonitorQueryIssue,
   type MonitorStoredQuerySetting,
 } from "@langwatch/monitor-contract";
-import { createLogger } from "@langwatch/observability";
-import type { ProjectApi } from "@langwatch/project-contract";
 
 import { monitorEvaluatorReadsOf } from "../rules/monitor-evaluator-reads.rules.ts";
 import { isMovedPlan } from "../rules/monitor-move.rules.ts";
@@ -54,24 +50,16 @@ import {
   emptyPlanFor,
   endConditionIssues,
   endConditionStatement,
-  MONITOR_QUERY_FIELDS,
   monitorExecutionModeIssues,
   monitorQuerySettingIssues,
   monitorStatementIssues,
   microbatchStatementIssues,
-  queryFieldUnavailableIssue,
   unreadableQuerySettingIssue,
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
 
-export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor";
-
-const logger = createLogger("langwatch:monitor:query");
-
 type MonitorQueryServiceOptions = {
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
-  featureFlags: Pick<FeatureFlagApi, "isEnabled">;
-  projects: Pick<ProjectApi, "findOrganizationId">;
   evaluators: Pick<EvaluatorApi, "findById" | "findByIdWithFields" | "atLabelOrLatest">;
 };
 
@@ -82,30 +70,8 @@ export class MonitorQueryService {
 
   private constructor(private readonly options: MonitorQueryServiceOptions) {}
 
-  /** Whether the project has the query fields; an unreadable flag reads as off. */
-  async isEnabled(projectId: string): Promise<boolean> {
-    try {
-      const organizationId = await this.options.projects.findOrganizationId(projectId);
-      if (!organizationId) return false;
-      return await this.options.featureFlags.isEnabled(ONLINE_EVALUATIONS_EDITOR_FLAG, {
-        kind: "project",
-        projectId,
-        organizationId,
-      });
-    } catch (error) {
-      logger.warn(
-        { projectId, error },
-        "Could not read whether the project has the online evaluation query fields; reading off",
-      );
-      return false;
-    }
-  }
-
   /** A draft's match plan, or the issues that keep it from being saved. */
   async describe(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
-    if (!(await this.isEnabled(input.projectId))) {
-      return { valid: false, issues: [queryFieldUnavailableIssue("query")] };
-    }
     const state: MonitorQueryState = {
       level: monitorQueryLevelOf(storedMonitorLevel(input.level)),
       query: input.query,
@@ -124,7 +90,7 @@ export class MonitorQueryService {
     return { valid: true, matchPlan, deterministicIssues };
   }
 
-  /** What a new online evaluation starts with, and whether the project can save a query. */
+  /** What a new online evaluation starts with. */
   async defaults(input: {
     projectId: string;
     level: MonitorLevelInput;
@@ -133,7 +99,7 @@ export class MonitorQueryService {
     const { projectId, evaluatorId } = input;
     const defaults = {
       ...monitorQueryDefaultsOf(input.level),
-      isAvailable: await this.isEnabled(projectId),
+      isAvailable: true,
     };
     if (!evaluatorId) return { ...defaults, evaluator: null };
     const evaluator = await this.options.evaluators.findByIdWithFields({
@@ -149,7 +115,7 @@ export class MonitorQueryService {
   /**
    * The query columns a write stores: none for a write that leaves a monitor without a query as
    * it was, else the fields as they stand afterwards and the plan derived from them.
-   * @throws MonitorQueryInvalidError when the fields cannot be saved, or the project lacks them.
+   * @throws MonitorQueryInvalidError when the fields cannot be saved.
    */
   async columnsFor(input: {
     projectId: string;
@@ -161,23 +127,19 @@ export class MonitorQueryService {
     isJudgeSavedNext?: boolean;
   }): Promise<MonitorQueryColumns> {
     const { projectId, existing, isJudgeSavedNext = false } = input;
-    const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
-    if (gated.length > 0 && !(await this.isEnabled(projectId))) {
-      throw new MonitorQueryInvalidError(gated.map((field) => queryFieldUnavailableIssue(field)));
-    }
+    const { write, touched } = writeAfterMove({ write: input.write, existing });
     const state = stateAfter({ write, existing });
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
     const isDeterministic =
       state.query !== null &&
       (await this.runsQueryEngine({ projectId, write, existing, isJudgeSavedNext }));
-    const recheck = isDeterministic && (await this.isEnabled(projectId));
     const executionMode = write.executionMode ?? existing?.executionMode;
     const refused = monitorExecutionModeIssues({ level: state.level, executionMode });
     if (refused.length > 0) throw new MonitorQueryInvalidError(refused);
     if (
       touched.length === 0 &&
-      !recheck &&
-      !(await this.replansOnLevelChange({ projectId, state, existing }))
+      !isDeterministic &&
+      !this.replansOnLevelChange({ state, existing })
     ) {
       return clearedMark({ write, existing });
     }
@@ -196,8 +158,7 @@ export class MonitorQueryService {
 
   /**
    * The match plan a copy into this project stores, its statements judged as a save there judges
-   * them; no field for a monitor holding none. The flag only hides a copy's query, so it is
-   * judged with the flag off too.
+   * them; no field for a monitor holding none.
    * @throws MonitorQueryInvalidError when a save of the same query would be refused here.
    */
   async matchPlanForCopy(input: {
@@ -225,9 +186,9 @@ export class MonitorQueryService {
   }
 
   /**
-   * The query columns the upgrade's move writes as the system, whatever the editor flag says,
-   * with the plan derived as a member's save of that statement and end rule derives it. Refuses a
-   * plan other than every trace, or every end of the rule, at conversation level (ADR-274).
+   * The query columns the upgrade's move writes as the system, with the plan derived as a member's
+   * save of that statement and end rule derives it. Refuses a plan other than every trace, or every
+   * end of the rule, at conversation level (ADR-274).
    */
   async movedQueryColumns(input: {
     projectId: string;
@@ -251,32 +212,20 @@ export class MonitorQueryService {
   }
 
   /**
-   * The monitors as a reader of this project sees them: with the query fields where the project
-   * has them, without them where it does not, and never the query-only precondition. The level
-   * stays as stored (ADR-235 decision 5).
+   * The monitor as a reader sees it: every query field, null where unset, and never the query-only
+   * precondition. The level stays as stored (ADR-235 decision 5).
    */
-  async forReaders<T extends Monitor>(input: { projectId: string; monitors: T[] }): Promise<T[]> {
-    if (input.monitors.length === 0) return input.monitors;
-    const monitors = input.monitors.map((monitor) => ({
+  forReader<T extends Monitor>(monitor: T): T {
+    return {
       ...monitor,
       preconditions: withoutQueryOnlyPrecondition(monitor.preconditions),
-    }));
-    if (await this.isEnabled(input.projectId)) {
-      return monitors.map((monitor) => ({
-        ...monitor,
-        query: monitor.query ?? null,
-        endRule: monitor.endRule ?? null,
-        schedule: monitor.schedule ?? null,
-        dailyCapUsd: monitor.dailyCapUsd ?? null,
-        cappedUntil: monitor.cappedUntil ?? null,
-        matchPlan: monitor.matchPlan ?? null,
-      }));
-    }
-    return monitors.map((monitor) => {
-      const shown = { ...monitor };
-      for (const field of MONITOR_QUERY_FIELDS) delete shown[field];
-      return shown;
-    });
+      query: monitor.query ?? null,
+      endRule: monitor.endRule ?? null,
+      schedule: monitor.schedule ?? null,
+      dailyCapUsd: monitor.dailyCapUsd ?? null,
+      cappedUntil: monitor.cappedUntil ?? null,
+      matchPlan: monitor.matchPlan ?? null,
+    };
   }
 
   /**
@@ -306,18 +255,17 @@ export class MonitorQueryService {
 
   /**
    * Whether a write that names no query field still needs a new plan: the level changed on a
-   * monitor holding query fields. Without the flag the stored fields are left as they are.
+   * monitor holding query fields.
    */
-  private async replansOnLevelChange(input: {
-    projectId: string;
+  private replansOnLevelChange(input: {
     state: MonitorQueryState;
     existing: MonitorQueryExisting | undefined;
-  }): Promise<boolean> {
-    const { projectId, state, existing } = input;
+  }): boolean {
+    const { state, existing } = input;
     const levelChanged =
       existing !== undefined && monitorQueryLevelOf(existing.level) !== state.level;
     const hasQueryFields = MONITOR_QUERY_WRITE_FIELDS.some((field) => state[field] !== null);
-    return levelChanged && hasQueryFields && (await this.isEnabled(projectId));
+    return levelChanged && hasQueryFields;
   }
 
   /** The match plan the fields describe, or every issue that keeps them from having one. */

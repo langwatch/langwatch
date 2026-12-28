@@ -146,6 +146,19 @@ describe("editReadingOf an evaluation without its evaluator", () => {
     ]);
   });
 
+  /** @scenario "An old evaluation that still names a retired evaluator offers a replacement" */
+  it("names a retired evaluator and leaves How to judge to pick", () => {
+    const retired = originOf({
+      evaluatorId: null,
+      evaluator: null,
+      checkType: "legacy/ragas_faithfulness",
+    });
+    expect(retired.judge.engine).toBeNull();
+    expect(retired.notes).toEqual([
+      "It runs legacy/ragas_faithfulness without a saved evaluator. Pick how to judge to save it.",
+    ]);
+  });
+
   /** @scenario "An evaluation without its evaluator can still be edited" */
   it("shows the judge of one set up before evaluators were saved", () => {
     const origin = originOf({

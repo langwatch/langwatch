@@ -1,7 +1,7 @@
 /**
- * A project's default topic evaluation and the move from the daily topic clustering that made
- * it: the evaluator, the online evaluation's id (claimed before it is created), the last
- * backfilled trace, when the move finished, and the version every write compares (ADR-266).
+ * A project's default topic evaluation, made by the move from the daily topic clustering or
+ * adopted from a member's own: the evaluator, the online evaluation's id (claimed before it is
+ * created), the last backfilled trace, when it finished, and the version every write compares.
  */
 export type TopicDefaultEvaluationRow = Readonly<{
   projectId: string;
@@ -29,8 +29,8 @@ export interface TopicDefaultEvaluationRepository {
   /** Creates the project's row at version 0; false when a row already exists. */
   create(row: TopicDefaultEvaluationDraft): Promise<boolean>;
   /**
-   * Writes the row's fields except its evaluator only while the saved version is still
-   * `row.version`, the one this pass last read, and bumps it. Every write to the row goes here.
+   * Writes the row's fields only while the saved version is still `row.version`, the one the
+   * writer last read, and bumps it. Every write to the row goes here.
    */
   save(row: TopicDefaultEvaluationRow): Promise<TopicDefaultEvaluationSave>;
 }

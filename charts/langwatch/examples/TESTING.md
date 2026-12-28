@@ -75,7 +75,6 @@ kubectl -n <namespace> get pods
 #   lw-app-xxx              1/1  Running
 #   lw-workers-xxx          1/1  Running
 #   lw-langwatch-nlp-xxx    1/1  Running
-#   lw-langevals-xxx        1/1  Running
 #   lw-clickhouse-0         1/1  Running
 #   lw-postgresql-0         1/1  Running
 #   lw-redis-master-0       1/1  Running

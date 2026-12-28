@@ -36,9 +36,6 @@
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {
-      "path": "../../../packages/task/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/system-migrations/tsconfig.build.json"
     },
     {
@@ -70,9 +67,6 @@
     },
     {
       "path": "../../../packages/handled-error/tsconfig.build.json"
-    },
-    {
-      "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
       "path": "../../../packages/eventing/tsconfig.build.json"

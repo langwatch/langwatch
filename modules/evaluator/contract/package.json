@@ -33,6 +33,7 @@
     "@langwatch/handled-error": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/module": "workspace:*",
+    "@langwatch/prompt-contract": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
     "zod": "catalog:"
   },

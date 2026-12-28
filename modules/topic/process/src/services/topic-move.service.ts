@@ -1,4 +1,3 @@
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import type { TopicDefaultEvaluation } from "@langwatch/topic-contract";
@@ -19,12 +18,11 @@ import {
   topLevelTopicsOf,
 } from "../rules/topic-move.rules.ts";
 import type { TopicMoveBackfillService } from "./topic-move-backfill.service.ts";
+import type { TopicMovePaceService } from "./topic-move-pace.service.ts";
 import type {
   TopicMoveMonitorState,
   TopicMoveProvisioningService,
 } from "./topic-move-provisioning.service.ts";
-
-const EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
 type TopicMoveDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findSeedTopicRows" | "findProjectsWithTopicsPage">;
@@ -34,15 +32,35 @@ type TopicMoveDeps = Readonly<{
     TopicMoveProvisioningService,
     "provision" | "monitorState" | "isActive" | "savePosition" | "finish"
   >;
-  flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   backfill: Pick<TopicMoveBackfillService, "run">;
+  /** The sending time of one pass, which every project it walks shares. */
+  pace: Pick<TopicMovePaceService, "startPass" | "isPassSpent">;
+  /** The NLP service the new clustering's model calls need; absent, the project is not moved. */
+  nlpServiceUrl: string | undefined;
 }>;
 
-type FlagHold = {
+type MoveHold = {
   status: "migrated";
   heldReason: "person" | "pending";
   report: Record<string, unknown>;
+};
+
+/** The topic evaluation calls its models through the NLP service, so without it none is created. */
+const NLP_SERVICE_HOLD: MoveHold = {
+  status: "migrated",
+  heldReason: "person",
+  report: { reason: "nlp_service_not_configured" },
+};
+
+/** Created and seeded by this pass; its history waits for the next, so every project is created. */
+const HISTORY_WAITS = "history_waits";
+
+/** Its evaluation exists; its history waits, as this pass has no sending time left. */
+const PASS_TIME_HOLD: MoveHold = {
+  status: "migrated",
+  heldReason: "pending",
+  report: { reason: "history_pass_time_used" },
 };
 
 type MigrateTenantArgs = Readonly<{
@@ -68,7 +86,7 @@ export class TopicMoveService {
 
   private constructor(private readonly deps: TopicMoveDeps) {}
 
-  /** Projects with any Topic row, the only ones the move concerns. */
+  /** Projects with any Topic row, the only ones the move concerns; a pass reads the first page. */
   readonly candidateTenants = {
     findTenantIdsAfter: async ({
       cursor,
@@ -76,10 +94,11 @@ export class TopicMoveService {
     }: {
       cursor: string | null;
       limit: number;
-    }): Promise<string[]> =>
-      (await this.deps.clustering.findProjectsWithTopicsPage({ afterId: cursor, take: limit })).map(
-        ({ id }) => id,
-      ),
+    }): Promise<string[]> => {
+      if (cursor === null) this.deps.pace.startPass();
+      const page = { afterId: cursor, take: limit };
+      return (await this.deps.clustering.findProjectsWithTopicsPage(page)).map(({ id }) => id);
+    },
   };
 
   /** The move's evaluation while it still is a topic clustering one on the move's evaluator. */
@@ -97,7 +116,7 @@ export class TopicMoveService {
 
   /**
    * The default topic evaluation while it still exists and is enabled: the project's topics come
-   * from it, and the daily clustering writes none. Deleted or paused, the daily clustering resumes.
+   * from it. Deleted or paused, the project gets no new topics until another one reports.
    */
   async findActiveDefaultEvaluations({
     projectId,
@@ -118,13 +137,13 @@ export class TopicMoveService {
   }: MigrateTenantArgs): Promise<TenantMigrationOutcome> {
     const organizationId = await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return { status: "finalized", report: { skipped: "project_not_found" } };
-    const scope = { projectId, organizationId };
-    const editorHold = await this.editorFlagHold(scope);
-    if (editorHold) return editorHold;
     const existing = await this.deps.defaults.find({ projectId });
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
     }
+    if (!this.deps.nlpServiceUrl) return NLP_SERVICE_HOLD;
+    const isCreated = existing?.monitorCreated === true;
+    if (isCreated && (await this.deps.pace.isPassSpent())) return PASS_TIME_HOLD;
     const topics = await this.deps.clustering.findSeedTopicRows(projectId);
     const saved = await this.deps.provisioning.provision({ projectId, existing });
     if ("status" in saved) return saved;
@@ -133,6 +152,10 @@ export class TopicMoveService {
     const { row, monitorId } = saved;
     const seeded = await this.seed({ projectId, monitorId, topics });
     const reported = { monitorId, evaluatorId: row.evaluatorId, seeded };
+    if (!isCreated) {
+      const report = { ...reported, reason: HISTORY_WAITS };
+      return { status: "migrated", heldReason: "pending", report };
+    }
     return this.backfill({
       row,
       monitorId,
@@ -221,33 +244,6 @@ export class TopicMoveService {
     const finished = await this.deps.provisioning.finish({ row, monitorId: null });
     if (!finished) return TOPIC_MOVE_TAKEN_OVER;
     return { status: "finalized", report: { skipped: GONE_REASON[state] } };
-  }
-
-  /** The hold while the editor flag is off (a person turns it on) or unreadable; none when on. */
-  private async editorFlagHold({
-    projectId,
-    organizationId,
-  }: {
-    projectId: string;
-    organizationId: string;
-  }): Promise<FlagHold | undefined> {
-    const state = await this.deps.flags.resolveEnabledState(EDITOR_FLAG, {
-      kind: "project",
-      projectId,
-      organizationId,
-    });
-    if (state === "on") return undefined;
-    return state === "off"
-      ? {
-          status: "migrated",
-          heldReason: "person",
-          report: { reason: "online_evaluations_editor_off" },
-        }
-      : {
-          status: "migrated",
-          heldReason: "pending",
-          report: { reason: "flag_unreadable", flag: EDITOR_FLAG },
-        };
   }
 
   /** Carries the old top-level topics over, only into an evaluation that keeps none yet. */

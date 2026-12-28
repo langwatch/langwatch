@@ -3,7 +3,7 @@ Feature: An LLM judge reads the images and audio it is asked about
   I want an LLM judge to look at the image and listen to the audio in a trace
   So that its verdict is about what my agent received and answered
 
-  While a project has release_online_evaluations_editor on, an LLM judge gets the images and audio
+  An LLM judge gets the images and audio
   of the content it reads as parts of its request, next to the text (ADR-238 decision 9). They come
   from a stored file, a data URI or a public address. The text names each one by a label. A judge
   that cannot read one says so by name, and is never asked as if it were not there. Decision
@@ -13,10 +13,9 @@ Feature: An LLM judge reads the images and audio it is asked about
 
   @unit
   Scenario: An input, output or context that is one image is sent as an image
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a judge is called with an input, output or context that is one image and nothing else
     Then the judge in the app reads that image as an image part, with a label the text names
-    And langevals is never called
     And an image address that ends in parameters after a ";" is still an image
     And a text that only mentions an image address stays text
 
@@ -59,7 +58,7 @@ Feature: An LLM judge reads the images and audio it is asked about
   @unit
   Scenario: JSON text nested too deep to write again is read as plain text
     Given JSON text that names a file and is nested thousands of levels deep
-    When a judge reads it, with the editor flag on or off
+    When a judge reads it
     Then the run is judged
 
   @unit
@@ -134,7 +133,6 @@ Feature: An LLM judge reads the images and audio it is asked about
     Given a judge model that reads no images
     When the content holds an image
     Then the judge refuses with model_input_unsupported naming the model
-    And langevals is never called
 
   @unit
   Scenario: A model that cannot hear reads the text that stands for the audio
@@ -223,12 +221,6 @@ Feature: An LLM judge reads the images and audio it is asked about
     Given a decision judge whose prompt names no variable, and content that is a conversation only
     When the conversation holds an image
     Then the image is handled like one in any other field
-
-  @unit
-  Scenario: With the flag off a decision judge reads the text as before
-    Given a project with release_online_evaluations_editor off
-    When a decision judge reads an output that is an image
-    Then the text is judged as it is and the result details say nothing of files
 
   @unit
   Scenario: A kept verdict is never reused for a call with files

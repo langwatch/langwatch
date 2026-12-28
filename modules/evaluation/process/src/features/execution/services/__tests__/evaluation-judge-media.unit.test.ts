@@ -18,7 +18,7 @@ import {
 } from "../../../../__tests__/support/judge-media.fixtures.ts";
 
 describe("Feature: An LLM judge reads the images and audio it is asked about", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     /** @scenario "An input, output or context that is one image is sent as an image" */
     it.each([
       ["an input as a data URI", { input: dataUriOf(CAT) }],
@@ -33,7 +33,7 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
         "https://acme.test/cat.png;size=2": CAT,
         "https://acme.test/a;b/cat.png": CAT,
       };
-      const { judge, calls, evaluate } = project({ links });
+      const { judge, calls } = project({ links });
 
       const result = await judge({ data });
 
@@ -41,7 +41,6 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
       expect(filesOf(calls[0])).toEqual([["image", base64Of(CAT)]]);
       expect(textOf(calls[0])).toContain("[image 1]");
       expect(textOf(calls[0])).not.toContain("acme.test");
-      expect(evaluate).not.toHaveBeenCalled();
     });
 
     /** @scenario "An input, output or context that is one image is sent as an image" */

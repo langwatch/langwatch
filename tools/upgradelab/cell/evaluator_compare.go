@@ -91,6 +91,9 @@ func compareEvaluator(each *seed.EvaluatorCase, releases evaluatorReleases) (sta
 		if judged := placesJudgedBefore(each.Type, places, releases.before); len(judged) > 0 {
 			return EvaluatorUnproven, "the old release judged it after all in " + strings.Join(judged, ", ") + ": remove its unjudged line from evaluators.json"
 		}
+		if blocked := blockedUnjudged(each.Type, releases); len(blocked) > 0 {
+			return EvaluatorChanged, "its guardrail let text through and now refuses it without judging it: " + strings.Join(blocked, "; ")
+		}
 		return EvaluatorUnjudged, strings.Join(append([]string{each.Unjudged}, evaluatorDifferences(each, places, releases)...), "; ")
 	}
 	if unproven := unprovenPlaces(each, places, releases.before); len(unproven) > 0 {
@@ -98,6 +101,22 @@ func compareEvaluator(each *seed.EvaluatorCase, releases evaluatorReleases) (sta
 	}
 	differences := evaluatorDifferences(each, places, releases)
 	return gapState(each.Gap, places, differences)
+}
+
+// blockedUnjudged are the guardrail samples the old release let through and the new one refuses with no judgment.
+func blockedUnjudged(evaluatorType string, releases evaluatorReleases) []string {
+	var blocked []string
+	for _, sample := range seed.EvaluatorSamples {
+		was, is := releases.before.outcome(evaluatorType, seed.PlaceGuardrail, sample), releases.after.outcome(evaluatorType, seed.PlaceGuardrail, sample)
+		if was.answered(true) && is.answered(false) && is.Status != statusProcessed {
+			blocked = append(blocked, fmt.Sprintf("%s sample was %s, is %s", sample, was, is))
+		}
+	}
+	return blocked
+}
+
+func (outcome EvaluatorOutcome) answered(passed bool) bool {
+	return outcome.Passed != nil && *outcome.Passed == passed
 }
 
 func gapState(gap *seed.EvaluatorGap, places, differences []string) (state, detail string) {
@@ -142,11 +161,24 @@ func unprovenPlaces(each *seed.EvaluatorCase, places []string, before EvaluatorF
 			unproven = append(unproven, "not judged before the upgrade: "+place+" pass sample "+pass.String())
 		case fail.Status != statusProcessed:
 			unproven = append(unproven, "not judged before the upgrade: "+place+" fail sample "+fail.String())
-		case pass.same(fail, each.Compared()):
+		case pass.same(fail, toldApartBy(each)):
 			unproven = append(unproven, "both samples got the same result in "+place+": "+pass.String())
 		}
 	}
 	return unproven
+}
+
+// toldApartBy are the fields that must tell the two samples apart on the old release.
+func toldApartBy(each *seed.EvaluatorCase) []string {
+	if each.AddsVerdict {
+		return []string{"score"}
+	}
+	return each.Compared()
+}
+
+// gainsVerdict answers whether only the new release gives this sample a verdict, and the right one.
+func gainsVerdict(sample string, was, is EvaluatorOutcome) bool {
+	return was.Passed == nil && is.Passed != nil && *is.Passed == (sample == seed.SamplePass)
 }
 
 func evaluatorDifferences(each *seed.EvaluatorCase, places []string, releases evaluatorReleases) []string {
@@ -154,7 +186,7 @@ func evaluatorDifferences(each *seed.EvaluatorCase, places []string, releases ev
 	for _, place := range places {
 		for _, sample := range seed.EvaluatorSamples {
 			was, is := releases.before.outcome(each.Type, place, sample), releases.after.outcome(each.Type, place, sample)
-			if !was.same(is, each.Compared()) {
+			if !was.same(is, each.Compared()) || (each.AddsVerdict && !gainsVerdict(sample, was, is)) {
 				differences = append(differences, fmt.Sprintf("%s %s sample: was %s, is %s", place, sample, was, is))
 			}
 		}

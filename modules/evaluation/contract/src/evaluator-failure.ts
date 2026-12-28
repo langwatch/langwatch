@@ -1,6 +1,8 @@
 import {
   CODE_ENGINE_ERROR_TYPES,
   CODE_EVALUATOR_ERROR_TYPE,
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
   WORKFLOW_ERROR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { z } from "zod";
@@ -46,6 +48,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_provider_unavailable",
   "evaluator_internal_error",
   "evaluator_busy",
+  "evaluator_cannot_run",
   "evaluator_not_found",
   "evaluator_trace_not_evaluatable",
   "evaluator_error",
@@ -116,6 +119,20 @@ const CAUSE_RULES: readonly CauseRule[] = [
     pattern: "too many code evaluators are running at once",
     hint: "Too many code evaluators are running at once. Try again in a moment.",
   },
+  {
+    // A judge's model call goes to the NLP service, whose name is unset or known nowhere (ADR-292).
+    cause: "evaluator_cannot_run",
+    kind: "evaluator_error",
+    pattern:
+      "nlp service is needed for llm judges|nlp-engine-not-configured|cannot connect to api: getaddrinfo enotfound",
+    hint: "The NLP service is needed for LLM judges, and this LangWatch server runs without it. Ask whoever runs the server to add the NLP service.",
+  },
+  ...Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS).map((hint): CauseRule => ({
+    cause: "evaluator_cannot_run",
+    kind: "evaluator_error",
+    pattern: escapedForPattern(hint.toLowerCase()),
+    hint,
+  })),
   {
     cause: "evaluator_input_too_large",
     kind: "evaluator_error",
@@ -360,6 +377,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   [CODE_ENGINE_ERROR_TYPES.timeout, "evaluator_timeout"],
   [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_busy"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
+  [EXACT_CHECK_ENGINE_UNAVAILABLE, "evaluator_cannot_run"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
   ["model_not_configured", "evaluator_model_disabled"],
   ["classifier_not_configured", "evaluator_model_disabled"],
@@ -411,7 +429,7 @@ type ErroredResult = Readonly<{
 }>;
 
 /**
- * The cause the place that failed set on a result. Undefined for langevals and provider errors,
+ * The cause the place that failed set on a result. Undefined for provider errors,
  * whose text is all there is to read a cause from.
  */
 export function deriveEvaluatorResultCause(
@@ -456,6 +474,18 @@ function deriveCauseRule(text: string): (typeof COMPILED_RULES)[number] | undefi
   return COMPILED_RULES.find(({ regex }) => regex.test(lowered));
 }
 
+/** The cause's rule, by the text where a cause has a hint for each thing that can be missing. */
+function deriveRuleOfCause({
+  cause,
+  message,
+}: {
+  cause: EvaluatorFailureCause;
+  message: string;
+}): (typeof COMPILED_RULES)[number] | undefined {
+  const rules = COMPILED_RULES.filter((rule) => rule.cause === cause);
+  return rules.find(({ regex }) => regex.test(message.toLowerCase())) ?? rules[0];
+}
+
 /** The named failure of an error message, with its message made safe. */
 export function evaluatorFailureOf(
   details: string | null | undefined,
@@ -463,7 +493,7 @@ export function evaluatorFailureOf(
 ): EvaluatorFailure {
   const message = redactSecretFragments(details?.trim() ?? "");
   const rule = known
-    ? COMPILED_RULES.find(({ cause }) => cause === known)
+    ? deriveRuleOfCause({ cause: known, message })
     : // The extracted line can name a cause the raw text hid (an escaped newline inside JSON).
       (deriveCauseRule(message) ?? deriveCauseRule(plainErrorLineOf(details)));
   if (!rule) {

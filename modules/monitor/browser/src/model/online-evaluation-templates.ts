@@ -15,6 +15,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import {
   ENGINE_CHOICES,
+  DEFAULT_JUDGE,
   engineTileOf,
   isExactCheck,
   type JudgeBase,
@@ -23,7 +24,7 @@ import {
   judgeOfEvaluator,
 } from "@langwatch/monitor-contract/draft";
 
-import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
+import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
 
 /** The use cases as the gallery names them. */
@@ -237,12 +238,32 @@ export type TemplateStart = Readonly<{
   origin: string;
   name: string;
   statement: string | undefined;
-  level: EvaluatorTemplate["level"] | undefined;
+  level: EvaluatorTemplate["level"] | "batch" | undefined;
   judge: JudgeDraft;
   /** Whether the template reads one tool span, so the editor offers the names to pick. */
   readsSpan: boolean;
   reuse?: Readonly<{ evaluatorId: string; base: JudgeBase }>;
 }>;
+
+/** The address that opens the topic clustering start; other pages link to it. */
+export const TOPIC_CLUSTERING_TEMPLATE_ID = "topic-clustering";
+
+/** Topic clustering, ready to save: a batch of traces, grouped by the project's topic models. */
+export const TOPIC_CLUSTERING_START: TemplateStart = {
+  ref: void 0,
+  origin: "From template: Topic clustering",
+  name: "Topics",
+  statement: [
+    "SELECT TraceId,",
+    "  CapturedInput AS input",
+    "FROM traces",
+    "WHERE OccurredAt >= {dashboard_context_period_start:DateTime64(3)}",
+    "  AND OccurredAt < {dashboard_context_period_end:DateTime64(3)}",
+  ].join("\n"),
+  level: "batch",
+  judge: { ...DEFAULT_JUDGE, engine: "topics" },
+  readsSpan: false,
+};
 
 export function templateStartOf({
   template,
@@ -422,8 +443,14 @@ export function withSpanFilled({ statement, span }: { statement: string; span: s
   return filled.kind === "filled" ? filled.query : statement;
 }
 
-/** The decision model a template's judge starts on: LangWatch's hosted one, else the first. */
-export function templateDecisionModelOf(models: readonly Readonly<{ value: string }>[]): string {
+/**
+ * The decision model a template's judge starts on: LangWatch's hosted one, else the first that
+ * may be chosen for a person. Empty when every model is only for a pick, so Save asks for one.
+ */
+export function templateDecisionModelOf(
+  models: readonly Pick<DecisionModelOption, "value" | "onlyIfPicked">[],
+): string {
+  if (models.length === 0) return HOSTED_DECISION_MODEL.value;
   const hosted = models.find((model) => model.value === HOSTED_DECISION_MODEL.value);
-  return (hosted ?? models[0])?.value ?? HOSTED_DECISION_MODEL.value;
+  return (hosted ?? models.find((model) => !model.onlyIfPicked))?.value ?? "";
 }

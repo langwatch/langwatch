@@ -333,6 +333,8 @@ export function buildExecutionDeps(
         resolveDecisionModel: async () => ({ kind: "langwatch" }),
         listDecisionModelsForProject: async () => [],
       },
+      azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+      environment: { read: () => ({}) },
       isSaas: options.selfHostedModel === undefined,
     }),
     confirmedOrganization: { allowsUnattendedSpend: async () => true },

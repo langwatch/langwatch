@@ -6,7 +6,7 @@ Feature: Edit with Langy in the online evaluation editor
   member keeps it. ADR-235.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   # ─── The rewrite ────────────────────────────────────────────────────────
 
@@ -78,13 +78,6 @@ Feature: Edit with Langy in the online evaluation editor
   Scenario: A failure of LangWatch's own while editing with Langy is not blamed on the model
     When the project's evaluations cannot be read from the database
     Then the failure is passed on as it is
-
-  @unit
-  Scenario: Edit with Langy is refused without the online evaluations editor
-    Given a project with release_online_evaluations_editor off
-    When Langy is asked to change a statement
-    Then the answer is refused with query_fields_unavailable
-    And the project's model is never called
 
   @unit
   Scenario: Edit with Langy needs the permission to manage evaluations

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/langwatch/langwatch/tools/upgradelab/seed"
@@ -15,7 +16,14 @@ const (
 	experimentWithin  = 5 * time.Minute
 	connectionTries   = 3
 	connectionDropped = "Evaluator cannot be reached" // the product's own words
+	serverBusy        = "main thread did not answer"
+	busyPause         = 2 * time.Second
 )
+
+// isNoJudgment answers whether the machine, not the evaluator, gave this answer.
+func isNoJudgment(outcome EvaluatorOutcome) bool {
+	return outcome.Detail == connectionDropped || strings.Contains(outcome.Detail, serverBusy)
+}
 
 // placedCase is a case in one of the places it runs.
 type placedCase struct {
@@ -66,19 +74,26 @@ func (answer evaluateAnswer) outcome() EvaluatorOutcome {
 	return EvaluatorOutcome{Status: answer.Status, Passed: answer.Passed, Score: answer.Score, Label: answer.Label, Detail: answer.Details}
 }
 
-// evaluate asks one door, again when the evaluator service dropped the connection: that is no judgment.
+// evaluate asks one door, again when the evaluator service dropped the connection or the API was too busy to answer.
 func (product *evaluatorProduct) evaluate(ctx context.Context, path string, data map[string]any) EvaluatorOutcome {
 	var outcome EvaluatorOutcome
 	for range connectionTries {
-		var answer evaluateAnswer
-		if err := product.rest(ctx, restCall{http.MethodPost, path, map[string]any{"data": data}, &answer}); err != nil && answer.Status == "" {
-			return EvaluatorOutcome{Status: "error", Detail: err.Error()}
+		if outcome = product.evaluateOnce(ctx, path, data); !isNoJudgment(outcome) {
+			break
 		}
-		if outcome = answer.outcome(); outcome.Detail != connectionDropped {
-			return outcome
+		if outcome.Detail != connectionDropped {
+			time.Sleep(busyPause)
 		}
 	}
 	return outcome
+}
+
+func (product *evaluatorProduct) evaluateOnce(ctx context.Context, path string, data map[string]any) EvaluatorOutcome {
+	var answer evaluateAnswer
+	if err := product.rest(ctx, restCall{http.MethodPost, path, map[string]any{"data": data}, &answer}); err != nil && answer.Status == "" {
+		return EvaluatorOutcome{Status: "error", Detail: err.Error()}
+	}
+	return answer.outcome()
 }
 
 // judgeExperiment runs the workbench, again when the evaluator service dropped a row's connection.
@@ -86,7 +101,7 @@ func (product *evaluatorProduct) judgeExperiment(ctx context.Context, slug strin
 	var rows []EvaluatorOutcome
 	for range connectionTries {
 		rows = product.runExperiment(ctx, slug)
-		if !slices.ContainsFunc(rows, func(row EvaluatorOutcome) bool { return row.Detail == connectionDropped }) {
+		if !slices.ContainsFunc(rows, isNoJudgment) {
 			break
 		}
 	}

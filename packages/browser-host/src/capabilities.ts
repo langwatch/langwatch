@@ -332,7 +332,6 @@ export type UiDeployment = {
   /** Where a licence is bought, when this deployment sells one. */
   licensePaymentUrl?: string;
   hasNlpService: boolean;
-  hasLangevals: boolean;
   /**
    * Whether this deployment can actually send mail. Required, not optional: a
    * host answering `false` where mail works tells an administrator their invite
@@ -365,7 +364,6 @@ const PRODUCTION_UI_DEPLOYMENT: UiDeployment = {
   // the document's own origin is the one answer that is never a guess.
   appBaseUrl: typeof window === "undefined" ? "" : window.location.origin,
   hasNlpService: true,
-  hasLangevals: true,
   hasEmailProvider: false,
   hasCloudOps: false,
 };

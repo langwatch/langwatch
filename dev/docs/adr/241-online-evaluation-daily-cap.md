@@ -4,7 +4,7 @@
 
 **Status:** Superseded by [ADR-275](./275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md). `Monitor.dailyCapUsd`, the `online_evaluation_capped` fact and `cappedUntil` stay, and the Redis counter and its holds are gone. Three points below changed with it: a run skipped as `budget_exceeded` counts as capped too, a stop can be recorded again while the evaluation is not marked, and an `online_evaluation_resumed` fact clears the mark before its time.
 
-> One line: behind `release_online_evaluations_editor`, a monitor with `dailyCapUsd` holds the
+> One line: a monitor with `dailyCapUsd` holds the
 > mean cost of the day's calls in a Redis counter per monitor and UTC day before each judge call,
 > skips the run as `daily_cap_reached` when the hold would pass the cap, counts a settled cost
 > once by its cost id, and records one `online_evaluation_capped` fact per day and cap, which
@@ -69,8 +69,8 @@ day, not a switch someone has to turn back on.
    a seed counts each call toward the same day its settle did. A run with no cap carries the day
    it started, so a cap set at noon seeds from the morning's runs. Cost rows written before this
    release carry no day and are not seeded.
-8. **Flag.** Only with `release_online_evaluations_editor` on, read once per capped run through
-   the same reader the trace matching uses. Off or unreadable, a cap is not enforced.
+8. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
+   14), so it holds for every project.
 
 ## Rationale / Trade-offs
 

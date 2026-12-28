@@ -143,7 +143,6 @@ const SAAS_DEPLOYMENT: UiDeployment = {
   hasCloudOps: false,
   appBaseUrl: "https://app.langwatch.ai",
   hasNlpService: true,
-  hasLangevals: true,
   hasEmailProvider: true,
 };
 

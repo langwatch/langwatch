@@ -9,7 +9,6 @@ import {
   TriggerAction,
   TriggerFiltersRequiredError,
   TriggerKindImmutableError,
-  TriggerQueryUnavailableError,
   type AutomationAction,
   type AutomationApiUpsertInput,
   type AutomationAuthor,
@@ -61,8 +60,7 @@ interface AutomationUpsertCollaborators {
   slackConnections: AutomationSlackConnectionService;
   traceFilters: AutomationTraceFilterCompiler;
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
-  /** Plans a save's query; absent, a save that states one is refused as unavailable. */
-  queries?: TriggerQueryPlanner;
+  queries: TriggerQueryPlanner;
 }
 
 /** A save with a query, refused for nothing left but its writes (follow-up-actions.feature). */
@@ -187,8 +185,6 @@ export class AutomationUpsertService {
     batch?: TriggerQueryBatch;
     replacedActionParams?: unknown;
   }): Promise<PlannedQuerySave> {
-    const { queries } = this.collaborators;
-    if (!queries) throw new TriggerQueryUnavailableError();
     assertQueryStandsAlone({
       filterQuery: input.filterQuery,
       filters: input.filters,
@@ -200,7 +196,7 @@ export class AutomationUpsertService {
       isGraphAlert: false,
       isReport: false,
     });
-    const columns = await queries.planFor({
+    const columns = await this.collaborators.queries.planFor({
       projectId: input.projectId,
       query,
       monitorId: input.monitorId ?? null,

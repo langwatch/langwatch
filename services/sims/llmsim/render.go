@@ -184,7 +184,7 @@ func writeEmbeddings(w http.ResponseWriter, body map[string]json.RawMessage) {
 	data := make([]map[string]any, 0, len(items))
 	total := 0
 	for i, item := range items {
-		vec := embedding(model+"\x00"+item, dims)
+		vec := embedding(model+"\x00"+unscripted(item), dims)
 		var out any = vec
 		if encode {
 			out = base64Floats(vec)

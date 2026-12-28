@@ -7,6 +7,7 @@ import { effectiveEvaluatorMappings, type MappingState } from "@langwatch/datase
 import {
   findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
+  optionalPromptVariablesOf,
   promptVariablesOf,
 } from "@langwatch/evaluator-contract";
 import {
@@ -67,8 +68,8 @@ export function ownInputsOf({
 
 /**
  * The own inputs a run may leave out, as a backtest does for a field the dataset has no column
- * for: all but the ones the judge's prompt or check names. Code is called with every input it
- * declares.
+ * for: all but the ones the judge's prompt or check cannot do without. Code is called
+ * with every input it declares.
  */
 export function optionalInputsOf({
   ownInputs,
@@ -79,17 +80,21 @@ export function optionalInputsOf({
 }): string[] {
   const judge = judgeRunOf(draft);
   if (!ownInputs || judge.engine === "code") return [];
-  const named = namedInputsOf(judge);
-  return ownInputs.variables.filter((name) => !named.includes(name));
+  const { named, optional } = namedInputsOf(judge);
+  return ownInputs.variables.filter((name) => !named.includes(name) || optional.includes(name));
 }
 
-/** The inputs a judge names: in its prompt, or in the check it runs. */
-function namedInputsOf(judge: JudgeDraft): readonly string[] {
+/** The inputs a judge names, in its prompt or in the check it runs, and those a prompt can miss. */
+function namedInputsOf(judge: JudgeDraft): {
+  named: readonly string[];
+  optional: readonly string[];
+} {
   if (isExactCheck(judge.engine)) {
-    return exactCheckReadsOf({ check: judge.engine, checks: judge.exact });
+    return { named: exactCheckReadsOf({ check: judge.engine, checks: judge.exact }), optional: [] };
   }
   const isPrompted = judge.engine === "llm_judge" || judge.engine === "decision";
-  return isPrompted ? promptVariablesOf(judgePromptText(judge)) : [];
+  const prompt = isPrompted ? judgePromptText(judge) : "";
+  return { named: promptVariablesOf(prompt), optional: optionalPromptVariablesOf(prompt) };
 }
 
 /** Each mapped field the evaluator takes, over the mappings a run of it would use. */

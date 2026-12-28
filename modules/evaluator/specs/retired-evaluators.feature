@@ -5,8 +5,14 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   ADR-286. A retired evaluator is not in the catalogue. One table, old id and settings to judge, says
   what it means: the upgrade writes that judge for a saved one, and a call by the old id through the
-  API, an SDK, an experiment, a workflow or a guardrail runs it. "lingua/language_detection" is the
-  first row: the question of the "Replies in the right language" template.
+  API, an SDK, an experiment, a workflow or a guardrail runs it. "lingua/language_detection" is
+  one row: the question of the "Replies in the right language" template. "ragas/bleu_score" and
+  "ragas/rouge_score" counted shared words, and are now one question: do the two texts say the same?
+
+  ADR-288 adds the checks a Python service, Azure Content Safety or OpenAI's moderation API answered:
+  "azure/content_safety", "azure/jailbreak", "azure/prompt_injection", "openai/moderation" and, under
+  "langevals/", "off_topic", "competitor_llm", "competitor_llm_function_call", "query_resolution",
+  "sentiment", "similarity" and "llm_answer_match".
 
   @unit
   Scenario: A retired evaluator is not in the catalogue
@@ -29,6 +35,60 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When the judge is read from the table
     Then its question asks whether the reply is in Dutch and reads the output only
     And set to "input matches output" its question asks whether both are in Dutch
+
+  @unit
+  Scenario: Each check of a retired service asks what its settings said
+    Given a saved check of one of the ids ADR-288 retires, with settings of its own
+    When the judge is read from the table
+    Then content safety and moderation ask about the categories that are switched on
+    And off topic offers each allowed topic and "other", and "other" fails
+    And settings under which nothing could fail, or everything did, keep that result
+    And the competitor checks name the company and its competitors
+    And similarity fails a text that breaks its rule, whichever way the rule goes
+    And answer match keeps the prompt it was saved with
+    And sentiment answers positive, negative or neutral, and neither passes nor fails
+    And a text in the settings that looks like a variable is not read as one
+
+  @unit
+  Scenario: A category check answers with one of its labels
+    Given a call that names "langevals/off_topic" with two allowed topics
+    When it is evaluated
+    Then the decision model is offered both topics and "other"
+    And an answer of "other" does not pass, and an answer of a topic does
+
+  @unit
+  Scenario: A check whose service was never set up still judges nothing
+    Given a project with no Azure Safety keys
+    When a call by one of the "azure/" ids is evaluated
+    Then the result is skipped with the message that names the Azure Safety provider
+    And no model is asked
+    And "openai/moderation" is skipped the same way on the hosted product, and on a self-hosted install with no OpenAI key
+    And where the keys are there its judge answers
+
+  @unit
+  Scenario: A guardrail whose service was never set up still lets the text through
+    Given a guardrail by one of the "azure/" ids in a project with no Azure Safety keys
+    When a text is checked, with the new online evaluation editor on or off
+    Then the guardrail answers passed, as it did before
+    And a guardrail of a retired id that skipped for any other reason answers not passed
+    And one that has its keys and whose judge fails answers not passed
+
+  @unit
+  Scenario: A moved check needs only the texts it needed before
+    Given a content safety, moderation or competitor check the upgrade moved
+    When a guardrail call sends only the input, or only the output
+    Then the judge is asked about that text alone, and nothing is reported as missing
+    And a call with neither text is refused
+    And a prompt injection check needs no contexts
+    And an answer match needs no input
+    And a gateway guardrail on one may leave the same variables out
+
+  @unit
+  Scenario: An answer match the upgrade has not moved asks its question once
+    Given an online evaluation that still names "langevals/llm_answer_match" with a prompt of its own
+    When it is evaluated
+    Then the run is handed the prompt as it was saved
+    And the judge's question holds it once, with the texts named once
 
   @unit
   Scenario: The settings no question reads are accepted
@@ -57,6 +117,21 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When it is evaluated on a trace that carries the agent's system instructions
     Then the normal model is sent the input and the output
     And the system instructions are not sent
+
+  @unit
+  Scenario: A moved online check still reads the fields it was given
+    Given an online evaluation of "ragas/bleu_score", "langevals/llm_answer_match" or "langevals/query_resolution" the upgrade moved
+    And its mappings fill the expected output or the conversation, which an LLM judge does not declare
+    When it is evaluated on a trace
+    Then its question is sent the mapped expected output or conversation
+    And a trace that has none is skipped, and the skip names the field
+
+  @unit
+  Scenario: A conversation alone is enough for a check that reads one
+    Given a self-hosted install whose project has a normal model and no decision model
+    When a conversation is evaluated as "langevals/query_resolution" or by the judge the upgrade wrote for it
+    Then the normal model is sent the conversation
+    And a call with an empty conversation is skipped
 
   @unit
   Scenario: With no model at all the result says what to set up
@@ -118,6 +193,32 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And a query that does not select a field the question names records an error naming the field
 
   @unit
+  Scenario: The BLEU and ROUGE scores ask whether the two texts say the same
+    Given a call that names "ragas/bleu_score" or "ragas/rouge_score"
+    When it is evaluated
+    Then LangWatch Instant is asked whether the output says the same as the expected output
+    And one that does answers passed with a score of 1, and one that does not a score of 0
+
+  @unit
+  Scenario: BLEU and ROUGE ask the project's normal model where there is no decision model
+    Given a self-hosted install with a normal model and no decision model
+    When "ragas/bleu_score", "ragas/rouge_score" or the judge the upgrade saved for one is evaluated
+    Then the normal model is asked in our own process, not in langevals
+    And it is sent the expected output
+
+  @unit
+  Scenario: With no expected output there is nothing to compare
+    Given a run that names "ragas/bleu_score" and has no expected output
+    When it is evaluated
+    Then the result is skipped, says why, and no model is asked
+    But the evaluate API refuses such a call before it runs, naming the missing field
+
+  @unit
+  Scenario: A retired evaluator with no template says to create a judge
+    When a new evaluator that names "ragas/bleu_score" is created
+    Then it is refused and the message says to create an LLM judge with a question of its own
+
+  @unit
   Scenario: A retired evaluator cannot be saved as a new one
     When a new evaluator that names "lingua/language_detection" is created in the app or over REST
     Then it is refused and the message names the template to use
@@ -135,15 +236,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When a person opens it in the evaluator drawer
     Then the form shows that language
 
-  @integration
-  Scenario: The old edit page still shows a check the upgrade has not moved
-    Given an online evaluation that still names "lingua/language_detection"
-    When a person opens its old edit page
-    Then the page shows its settings and does not call the evaluator unavailable
-
   @unit
   Scenario: A check the upgrade has not moved can be tried out
-    Given the old edit page of an online evaluation that still names "lingua/language_detection"
+    Given an online evaluation that still names "lingua/language_detection"
     When it asks for matching traces or runs the check on one
     Then the id is accepted, and an id the product never had is still refused
 

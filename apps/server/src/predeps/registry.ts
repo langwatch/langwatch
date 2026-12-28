@@ -10,7 +10,6 @@ import { pnpmPredep } from "./pnpm.ts";
 import { makePostgresPredep } from "./postgres.ts";
 import { redisPredep } from "./redis.ts";
 import type { Predep } from "./types.ts";
-import { uvPredep } from "./uv.ts";
 
 export function predepRegistry({
   version,
@@ -25,7 +24,6 @@ export function predepRegistry({
   return [
     pnpmPredep,
     makeAppPredep({ version, development }),
-    uvPredep,
     makePostgresPredep(development),
     redisPredep,
     clickhousePredep,

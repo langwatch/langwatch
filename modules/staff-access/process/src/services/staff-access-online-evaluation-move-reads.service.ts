@@ -41,17 +41,10 @@ export class StaffAccessOnlineEvaluationMoveReadsService {
     organizationId: string;
   }): Promise<Output> {
     const report = await this.deps.monitors.moveToQueries({ organizationId, dryRun: true });
-    const rows: Row[] = [
-      ...report.held.map((held): Row => ({
-        kind: "held_project",
-        projectId: held.projectId,
-        reason: held.reason,
-      })),
-      ...report.items.map(rowOf),
-    ];
+    const rows = report.items.map(rowOf);
     return pageOf({
       rows,
-      keyOf: (row) => `${row.projectId}:${row.kind === "evaluation" ? row.monitorId : ""}`,
+      keyOf: (row) => `${row.projectId}:${row.monitorId}`,
       name: "org.online_evaluations_move",
       ...pageInputOf(input),
     });

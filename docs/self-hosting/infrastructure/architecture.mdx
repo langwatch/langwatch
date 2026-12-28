@@ -3,7 +3,7 @@ title: Architecture & Infrastructure
 description: "How LangWatch components fit together, what you're deploying and how data flows through the system"
 ---
 
-A self-hosted LangWatch deployment runs the app, the workers, the AI Gateway, the Langy agent, PostgreSQL, Redis, ClickHouse with S3 storage, and the NLP and evaluation services, connected by an event-sourcing pipeline. The `langwatch` Helm chart deploys all of them; the AI Gateway and the Langy agent come from its `gateway` and `langyagent` subcharts.
+A self-hosted LangWatch deployment runs the app, the workers, the AI Gateway, the Langy agent, PostgreSQL, Redis, ClickHouse with S3 storage, and the NLP service, connected by an event-sourcing pipeline. The `langwatch` Helm chart deploys all of them; the AI Gateway and the Langy agent come from its `gateway` and `langyagent` subcharts.
 
 ## System Overview
 
@@ -25,9 +25,9 @@ Event sourcing pipeline via BullMQ, span ingestion, trace summarisation, cost en
 
 </Card>
 <Card title="Services" icon="flask">
-**LangWatch NLP** (:5561) and **LangEvals** (:5562)
+**LangWatch NLP** (:5561)
 
-Workflow execution and built-in evaluators, guardrails. Call external LLMs for model-based operations.
+Workflow execution, code evaluators and the playground's model calls. Calls external LLMs for model-based operations.
 </Card>
 <Card title="AI Gateway" icon="route">
 **AI Gateway** (:5563)
@@ -91,20 +91,10 @@ Go service (`services/nlpgo`, shipped as the `langwatch_nlp` image) for:
 
 - Optimization Studio workflow execution, synchronous and streamed
 - The prompt playground's model calls, proxied to the configured provider
+- LLM judge online evaluations, proxied to the configured provider
+- Evaluators and guardrails that run Python code
 
-Topic clustering is not in this service: the Workers schedule it and send the clustering batches to LangEvals.
-
-### LangEvals (port 5562)
-
-Built-in evaluator library (Python):
-
-- LLM-as-a-Judge (boolean, categorical, scored)
-- Safety (content safety, jailbreak detection, prompt shield)
-- Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context precision, context recall, context relevancy)
-- Format (exact match, BLEU, ROUGE, semantic similarity)
-
-Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
+Topic clustering runs in the Workers as a daily online evaluation, which makes its model calls through this service.
 
 ### AI Gateway (port 5563)
 
@@ -219,7 +209,7 @@ The pipeline produces three types of output:
 | Evaluations    | EvaluationCompleted            | Quality scores, monitors  |
 | ExperimentRuns | ExperimentResultRecorded       | Experiment result tables  |
 | Analytics      | All events                     | Dashboard aggregations    |
-| Topics         | TraceSummarised + clustering   | Conversation topic groups |
+| Topics         | Topic clustering evaluation    | Conversation topic groups |
 
 **Reactions**: side effects triggered during processing.
 
@@ -237,19 +227,19 @@ The pipeline produces three types of output:
 ## Data Flow
 
 <Frame caption="The path of one trace. PII redaction runs on the Workers before the trace is written to ClickHouse.">
-  <img src="/images/self-hosting/self-hosting-trace-flow-light.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with LangEvals and the model provider below" className="block dark:hidden" />
-  <img src="/images/self-hosting/self-hosting-trace-flow-dark.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with LangEvals and the model provider below" className="hidden dark:block" />
+  <img src="/images/self-hosting/self-hosting-trace-flow-light.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with the evaluators and the model provider below" className="block dark:hidden" />
+  <img src="/images/self-hosting/self-hosting-trace-flow-dark.svg" alt="The path of one trace: agent, App, Redis queue, Workers, ClickHouse and object storage, with the evaluators and the model provider below" className="hidden dark:block" />
 </Frame>
 
 1. Your application sends spans to the App over OTLP or REST.
 2. The App enqueues a span ingestion job in Redis (BullMQ).
 3. A Worker picks up the job.
 4. The Worker runs the pipeline steps (enrichment, PII redaction) and writes events and projections to ClickHouse.
-5. When evaluators are configured, the Worker requests the evaluation from LangEvals and writes the scores to ClickHouse.
+5. When evaluators are configured, the Worker runs them and writes the scores to ClickHouse. LLM judges and evaluators that run code go through the NLP service.
 6. The Worker broadcasts the change. The App reads ClickHouse and pushes the update to connected browsers over SSE.
 7. After the hot-storage TTL, ClickHouse moves data to object storage.
 
-Periodic work (topic clustering, alert triggers, webhook delivery log pruning) is scheduled on the Workers. The chart ships no Kubernetes CronJobs; `cronjobs.jobs` stays empty unless you add your own.
+Periodic work (online evaluations that run on a schedule, alert triggers, webhook delivery log pruning) is scheduled on the Workers. The chart ships no Kubernetes CronJobs; `cronjobs.jobs` stays empty unless you add your own.
 
 ## Network Topology
 
@@ -260,7 +250,6 @@ The App is exposed externally. The AI Gateway is exposed only when you set `ingr
 | App | ClusterIP (`app.service.type`), plus an Ingress when `ingress.enabled` is set | Yes |
 | Workers | None (no Service needed) | No |
 | NLP | ClusterIP | No |
-| LangEvals | ClusterIP | No |
 | AI Gateway | ClusterIP, plus an Ingress when `ingress.gateway.host` is set | Optional, for clients outside the cluster |
 | Langy Agent | ClusterIP | No |
 | PostgreSQL | ClusterIP | No |
@@ -268,7 +257,7 @@ The App is exposed externally. The AI Gateway is exposed only when you set `ingr
 | Redis | ClusterIP | No |
 
 <Note>
-LangEvals, NLP and the AI Gateway make outbound calls to external LLM providers (OpenAI, Azure, etc.). Ensure these pods have network egress to the relevant endpoints. For the full list of outbound hosts, see [Data and telemetry](/self-hosting/data-and-telemetry#every-outbound-connection).
+The App, the Workers, NLP and the AI Gateway make outbound calls to external LLM providers (OpenAI, Azure, etc.). Ensure these pods have network egress to the relevant endpoints. For the full list of outbound hosts, see [Data and telemetry](/self-hosting/data-and-telemetry#every-outbound-connection).
 </Note>
 
 ### Connected agents
@@ -292,7 +281,6 @@ Without Redis, a mismatch fails in one of two ways. If `app.replicaCount` is abo
 |-------|------|---------|
 | `langwatch/langwatch` | 5560 | App + Workers (same image, different entrypoint) |
 | `langwatch/langwatch_nlp` | 5561 | NLP engine (Go): workflows, playground proxy |
-| `langwatch/langevals` | 5562 | Evaluators, guardrails |
 | `langwatch/ai-gateway` | 5563 | AI Gateway |
 | `langwatch/langyagent` | 8080 | Langy assistant agent |
 
@@ -324,6 +312,6 @@ LangWatch manages the control plane in a dedicated, single-tenant environment. E
 
 ### Hybrid (Bring Your Own Storage)
 
-LangWatch manages compute (App, Workers, NLP, LangEvals, AI Gateway). You bring your own ClickHouse + S3 in your VPC.
+LangWatch manages compute (App, Workers, NLP, AI Gateway). You bring your own ClickHouse + S3 in your VPC.
 
 For Cloud Enterprise or Hybrid, [contact the LangWatch team](https://langwatch.ai/get-a-demo).

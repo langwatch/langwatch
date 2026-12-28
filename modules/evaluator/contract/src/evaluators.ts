@@ -5,7 +5,11 @@ import type { Named } from "@langwatch/module";
  */
 import { z } from "zod";
 
-import type { EvaluatorJudgeEngine } from "./evaluator-engine.ts";
+import {
+  type EvaluatorJudgeEngine,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+} from "./evaluator-engine.ts";
 import type { EvaluatorCategory, EvaluatorDefinition } from "./evaluator.ts";
 import {
   AVAILABLE_EVALUATORS as CATALOGUE_EVALUATORS,
@@ -16,6 +20,13 @@ import {
   NATIVE_EVALUATOR_DEFINITIONS,
   nativeEvaluatorsSchemaShape,
 } from "./evaluators.native.ts";
+import { LANGEVALS_RETIRED_EVALUATORS } from "./retired-evaluators.langevals.ts";
+import { RETIRED_RAGAS_EVALUATORS } from "./retired-evaluators.ragas.ts";
+import type {
+  RetiredEvaluator,
+  RetiredEvaluatorCategory,
+  RetiredEvaluatorService,
+} from "./retired-evaluators.row.ts";
 
 const evaluatorsSchemaDefinition = z.object({
   ...catalogueEvaluatorsSchema.shape,
@@ -25,7 +36,7 @@ export interface EvaluatorsSchema extends Named<typeof evaluatorsSchemaDefinitio
 export const evaluatorsSchema: EvaluatorsSchema = evaluatorsSchemaDefinition;
 export type Evaluators = z.infer<typeof evaluatorsSchema>;
 export type EvaluatorTypes = keyof Evaluators;
-export type { EvaluatorDefinition, EvaluatorCategory };
+export type { EvaluatorDefinition, EvaluatorCategory, RetiredEvaluatorService };
 
 const nativeEvaluatorDefinitions = {
   [API_KEYS_AND_SECRETS_DETECTION]: {
@@ -121,13 +132,20 @@ export const PLAIN_CHECK_TYPES: ReadonlySet<string> = new Set([
   "langevals/basic",
 ]);
 
-/** Whether a saved evaluator is edited on its own page, and not in the drawer. */
+/** The evaluators besides LLM judges, code and plain checks that are edited on their own page. */
+const PAGE_EVALUATOR_TYPES: readonly string[] = [
+  PII_DETECTION_EVALUATOR,
+  QUERY_EVALUATOR_TYPE,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
+];
+
+/** Whether a saved evaluator is edited on its own page, as the page can write what it runs. */
 export function hasEvaluatorPage({ type, config }: { type?: string; config: unknown }): boolean {
   if (type === "code") return true;
   const evaluatorType = (config as { evaluatorType?: unknown } | null)?.evaluatorType;
   if (typeof evaluatorType !== "string") return false;
-  if (isLlmJudgeEvaluator(evaluatorType)) return true;
-  return evaluatorType === PII_DETECTION_EVALUATOR || PLAIN_CHECK_TYPES.has(evaluatorType);
+  if (isLlmJudgeEvaluator(evaluatorType) || PLAIN_CHECK_TYPES.has(evaluatorType)) return true;
+  return PAGE_EVALUATOR_TYPES.includes(evaluatorType);
 }
 
 /*
@@ -216,18 +234,6 @@ const languageDetectionSettingsSchema = z.object({
   threshold: z.number().describe(LANGUAGE_DETECTION_SETTINGS.threshold.description).default(0.25),
 });
 
-type RetiredEvaluator = Readonly<{
-  /** What a row or a call still naming the id is called, and the fields it sends. */
-  definition: EvaluatorDefinition;
-  /** What its settings may hold, for a call that sends them and the editor of a row not moved. */
-  settingsSchema: z.ZodType<Record<string, unknown>, Record<string, unknown>>;
-  evaluatorType: "langevals/llm_boolean";
-  verdict: Pick<EvaluatorJudgeEngine, "resultType" | "failOn">;
-  promptOf: (settings: unknown) => string;
-  /** The template a new evaluator starts from in its place. */
-  templateName: string;
-}>;
-
 const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
   [LANGUAGE_DETECTION]: {
     definition: {
@@ -251,12 +257,14 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     promptOf: languageDetectionPromptOf,
     templateName: "Replies in the right language",
   },
+  ...RETIRED_RAGAS_EVALUATORS,
+  ...LANGEVALS_RETIRED_EVALUATORS,
 };
 
 /** A judge as an evaluator stores it: its type, its settings and its engine. */
 export type RetiredEvaluatorJudge = Readonly<{
   evaluatorType: string;
-  settings: { model: string; prompt: string };
+  settings: { model: string; prompt: string; categories?: RetiredEvaluatorCategory[] };
   engine: EvaluatorJudgeEngine;
 }>;
 
@@ -265,6 +273,10 @@ export type RetiredEvaluatorReading =
   | Readonly<{
       kind: "retired";
       prompt: string;
+      /** The labels its question offers, on a category judge. */
+      categories?: RetiredEvaluatorCategory[];
+      /** The service without which the id judged nothing, and its judge does not either. */
+      neededService?: RetiredEvaluatorService;
       /** The question asked of a model: a decision model, or any other as an LLM judge. */
       judgeOn: (judge: {
         model: string;
@@ -282,14 +294,17 @@ export function readRetiredEvaluator({
 }): RetiredEvaluatorReading {
   const [retired] = retiredRows(evaluatorType);
   if (!retired) return { kind: "current" };
-  const { verdict, promptOf } = retired;
-  const prompt = promptOf(settings);
+  const { verdict, neededService } = retired;
+  const prompt = retired.promptOf(settings);
+  const offered = retired.categoriesOf ? { categories: retired.categoriesOf(settings) } : {};
   return {
     kind: "retired",
     prompt,
+    ...offered,
+    ...(neededService ? { neededService } : {}),
     judgeOn: ({ model, kind }) => ({
       evaluatorType: retired.evaluatorType,
-      settings: { model, prompt },
+      settings: { model, prompt, ...offered },
       engine: { kind, ...verdict },
     }),
   };
@@ -302,9 +317,13 @@ export function isRetiredEvaluatorType(evaluatorType: string): boolean {
 /** Why no new evaluator may name this id: it was retired, or it is not in the catalogue. */
 export function refusedEvaluatorTypeMessage(evaluatorType: string): string {
   const [retired] = retiredRows(evaluatorType);
-  return retired
-    ? `${evaluatorType} is no longer an evaluator. Create one from the "${retired.templateName}" template instead.`
-    : `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`;
+  if (retired) {
+    const instead = retired.templateName
+      ? `Create one from the "${retired.templateName}" template instead.`
+      : "Create an LLM judge with your own question instead.";
+    return `${evaluatorType} is no longer an evaluator. ${instead}`;
+  }
+  return `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`;
 }
 
 /** The definition a retired id had: one, or none for an id that is not retired. */

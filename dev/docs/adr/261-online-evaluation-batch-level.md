@@ -9,7 +9,7 @@
 [ADR-246](246-online-evaluation-microbatch.md) (the one-minute clock and its page passes),
 [ADR-260](260-online-evaluation-conversation-level.md) (the `conversations` view).
 
-> One line: behind `release_online_evaluations_editor`, a one-minute clock finds each batch-level
+> One line: a one-minute clock finds each batch-level
 > evaluation's windows that closed, and one command per evaluation and window counts the matching
 > items, pages them with `keys` passes bound to the window, reads their variables with `page`
 > passes and sends each to the judge as an online run on its trace; the daily cap stops the paging
@@ -99,7 +99,8 @@ level, customer copy says traces or conversations, never "runs".
    `evaluation_runs` on its trace like any online run, so the list and the Results tab read it.
 9. **Test it.** At batch level Test it binds the latest closed window of the draft's schedule (a
    day when the draft has none) and reads a few of its items, as at the other levels.
-10. **Flag.** Everything above reads `release_online_evaluations_editor`.
+10. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
+    14), so it holds for every project.
 11. **Late traces.** A window is read once, just after it closes, so a trace that reaches us later
     was in no batch. Each window stores up to when its late traces were judged (`lateReadAt`), its own
     claim at first. When a window is due, and is claimed, the run first takes the recorded windows

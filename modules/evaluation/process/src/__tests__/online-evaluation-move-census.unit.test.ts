@@ -32,10 +32,9 @@ const ownMappings = {
 /** One command prepared for a monitor; the run it hands the judge and its events, ids dropped. */
 async function prepareCommand(input: {
   monitor: ReturnType<typeof buildMonitor>;
-  editorFlag: boolean;
   data: Partial<ExecuteEvaluationCommandData>;
 }) {
-  const harness = matchHarness({ flag: input.editorFlag, withMicrobatch: true });
+  const harness = matchHarness();
   const { deps, events } = await prepare({
     monitor: input.monitor,
     harness,
@@ -91,7 +90,7 @@ describe("a trace-level monitor the move gives the every-trace query, its precon
     });
   };
 
-  describe.each([true, false])("given release_online_evaluations_editor is %s", (editorFlag) => {
+  describe("when the census traces settle", () => {
     describe.each([1, 0.5])("given a sample of %s", (sample) => {
       /** @scenario "A trace-level monitor moved with its preconditions decides as before" */
       it.each(CENSUS_PRECONDITIONS.map((rules, index) => ({ index, rules })))(
@@ -102,12 +101,10 @@ describe("a trace-level monitor the move gives the every-trace query, its precon
             const data = { traceId, ...fields };
             const before = await prepareCommand({
               monitor: traceMonitor({ preconditions: rules, sample, moved: false }),
-              editorFlag,
               data,
             });
             const after = await prepareCommand({
               monitor: traceMonitor({ preconditions: rules, sample, moved: true }),
-              editorFlag,
               data,
             });
             expect({ traceId, run: after.run, events: after.events }).toEqual({
@@ -225,12 +222,10 @@ describe("a conversation-level monitor the move gives the conversation statement
       for (const run of CENSUS_RUNS) {
         const before = await prepareCommand({
           monitor: conversationMonitor({ preconditions: rules, sample: 1, moved: false }),
-          editorFlag: true,
           data: threadCommand(run),
         });
         const after = await prepareCommand({
           monitor: conversationMonitor({ preconditions: rules, sample: 1, moved: true }),
-          editorFlag: true,
           data: matchedEnd(run),
         });
         expect({ traceId: run.traceId, ready: after.run !== null, events: after.events }).toEqual({
@@ -251,39 +246,11 @@ describe("a conversation-level monitor the move gives the conversation statement
     const [run] = CENSUS_RUNS;
     const after = await prepareCommand({
       monitor: conversationMonitor({ preconditions: [], sample: 1, moved: true }),
-      editorFlag: true,
       data: threadCommand(run!),
     });
 
     expect(after.run).toBeNull();
     expect(after.queued).toHaveLength(1);
-  });
-
-  describe.each([1, 0.5])("given the editor flag is off and a sample of %s", (sample) => {
-    /** @scenario "A conversation-level monitor moved with its preconditions decides each end as the thread path did" */
-    it.each(CENSUS_PRECONDITIONS.map((rules, index) => ({ index, rules })))(
-      "takes the thread path, sampled by trace id (set $index)",
-      async ({ rules }) => {
-        for (const run of CENSUS_RUNS) {
-          const data = threadCommand(run);
-          const before = await prepareCommand({
-            monitor: conversationMonitor({ preconditions: rules, sample, moved: false }),
-            editorFlag: false,
-            data,
-          });
-          const after = await prepareCommand({
-            monitor: conversationMonitor({ preconditions: rules, sample, moved: true }),
-            editorFlag: false,
-            data,
-          });
-          expect({ run: after.run, events: after.events, queued: after.queued }).toEqual({
-            run: before.run,
-            events: before.events,
-            queued: [],
-          });
-        }
-      },
-    );
   });
 
   /** @scenario "A conversation-level monitor moved with its preconditions decides each end as the thread path did" */

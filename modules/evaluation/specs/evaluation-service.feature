@@ -77,20 +77,10 @@ Feature: Evaluation service boundary
     And its outcome is counted apart from the other outcomes
 
   @unit
-  Scenario: Every request to langevals is counted by kind and evaluator
-    Given a process that sent no request to langevals yet reports 0 for each kind and evaluator
-    When an evaluation, a retry of it and a topic clustering page are sent
-    Then "langevals_requests" goes up by two for the evaluation under its evaluator
-    And by one for the topic clustering
-    And an evaluator type outside the catalogue is counted as "other"
-    And a request refused as too large, or skipped for want of an address, is not counted
-
-  @unit
   Scenario: The evaluator inventory names what this install and this project lack
-    Given an organization that may not run PII detection and a project with no Azure Safety provider
+    Given an organization that may not run PII detection
     When a caller lists the evaluators
-    Then each Azure evaluator names both Azure credentials as missing
-    And PII detection says what it needs, apart from being unconfigured
+    Then PII detection says what it needs, apart from being unconfigured
     And every other evaluator's missing variables come from this install's environment
 
   @unit
@@ -150,7 +140,7 @@ Feature: Evaluation service boundary
     Then the answer is 200 with status "error" and kind "evaluator_credential_invalid"
     And it carries a hint pointing at the model provider settings
     And neither the answer nor the recorded evaluation holds any part of the key
-    And a guardrail call still answers passed true, as the guardrail door documents
+    And a guardrail call answers passed false (guardrail-api.feature)
 
   @unit
   Scenario: An evaluator failure message never carries key text
@@ -563,71 +553,6 @@ Feature: Evaluation service boundary
     Then the filter does not match
 
   @unit
-  Scenario: Topic clustering sends nothing when the deployment names no langevals endpoint
-    Given a deployment with no langevals endpoint configured
-    When topic clustering asks evaluation for a batch clustering
-    Then the answer is not configured
-    And nothing is posted to langevals
-
-  @unit
-  Scenario: Topic clustering posts a batch to langevals and returns its checked answer
-    Given a deployment with a langevals endpoint
-    When topic clustering asks evaluation for a batch clustering
-    Then the params are posted to the batch clustering route as a topic clustering batch call
-    And the answer carries the topics langevals returned
-
-  @unit
-  Scenario: A langevals clustering failure is refused with its status and body
-    Given langevals answers a clustering call with a server error
-    When topic clustering asks evaluation for an incremental clustering
-    Then it is refused naming the incremental clustering, the status text and the body
-
-  @unit
-  Scenario: A langevals clustering refusal keeps its status and failure code
-    Given langevals refuses a clustering call with a failure code in its error detail
-    When topic clustering asks evaluation for a batch clustering
-    Then the refusal carries the HTTP status and that failure code
-
-  @unit
-  Scenario: A clustering call aborted by its caller does not reach langevals
-    Given topic clustering's deadline has already fired
-    When it asks evaluation for a batch clustering
-    Then the call rejects with the abort and nothing is posted
-
-  @unit
-  Scenario: An evaluator result whose unset fields langevals sends as null is accepted as sent
-    Given langevals answers an evaluation with a processed result whose label and cost are null
-    When an evaluator is run over the data
-    Then the result carries its score, passed and details
-    And its label and cost are null
-
-  @unit
-  Scenario: A skipped evaluator result whose unset fields langevals sends as null is accepted as sent
-    Given langevals answers an evaluation with a skipped result whose cost is null
-    When an evaluator is run over the data
-    Then the result is skipped with its details and a null cost
-
-  @unit
-  Scenario: An evaluator's declared extra fields reach langevals as sent
-    Given a comparison evaluator run over data carrying its candidates and a field it does not declare
-    When the evaluator is run over the data
-    Then langevals receives the candidates and the row index as sent
-    And the undeclared field is not sent
-
-  @unit
-  Scenario: A langevals answer that is not an evaluation result fails the run naming the evaluator
-    Given langevals answers an evaluation with a result whose score is not a number
-    When an evaluator is run over the data
-    Then the run fails with an evaluator execution error for an unexpected response
-    And the failure names the evaluator and carries the validation issues as its reason
-
-  @unit
-  Scenario: A tenantless PII batch over the staging threshold posts inline
-    Given a deployment that stages langevals payloads over a threshold
-    When a PII batch that names no project and is over the threshold is posted
-    Then it is posted inline and nothing is staged
-
-  @unit
   Scenario: A trace's online evaluation is queued with the trace trigger's dedup
     Given evaluation_processing's senders are connected
     When trace queues an evaluation for a trace-level monitor
@@ -666,18 +591,11 @@ Feature: Evaluation service boundary
     Then the call is refused naming the missing executeEvaluation sender
 
   @unit
-  Scenario: RAG contexts reach langevals as the chunks' text
+  Scenario: RAG contexts reach the judge as the chunks' text
     Given a monitor whose contexts mapping carries RAG chunk objects, JSON-encoded or not
-    When the evaluator request is built for langevals
+    When the run reads its contexts
     Then each context is the chunk's content, not the JSON envelope around it
     And an unmapped or empty contexts field is sent as no contexts rather than one empty string
-
-  @unit
-  Scenario: A conversation mapping that resolves to nothing reaches langevals as no turns
-    Given a monitor whose conversation mapping resolves to an empty string
-    When the evaluator request is built for langevals
-    Then the conversation is sent as an empty list, not as one empty turn
-    And an empty turn beside real ones is dropped
 
   @unit
   Scenario: Invalid evaluator settings are refused even when generation parameters ride along

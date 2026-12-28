@@ -47,7 +47,8 @@ gets the same answer, at no cost. Code: `services/sims/llmsim`, console `apps/si
 - A `/json <object>` line in the last user message is the exact answer to a JSON request;
   settings `nextJson` queues one exact answer for the next JSON request (PUT replaces all settings).
 - A `/fields <object>` script anywhere in a user message fills the properties it names in a JSON
-  answer or a forced tool call, and leaves the rest to the model: `/fields {"passed":false}`.
+  answer or a forced tool call, and leaves the rest to the model: `/fields {"passed":false}`. A list where the schema takes none
+  gives the first value that fits. Embeddings leave the script out of the text.
 - `POST /v1/systemone` answers TypeSafe's System One classify call (the sign-up AI judge, through the
   gateway): each choice question gets settings `systemOneRefuse` (default 0.1) as its refuse
   probability. The seed adds a TypeSafe row at llmsim offering `sign-up-screening`.
@@ -72,7 +73,7 @@ GET|PUT /_sim/api/settings      {"forcedError": 0|4xx|5xx, "seed": ""|"random"|"
   recorded request; larger bodies keep a size and a head).
 - A load run should hit the loopback port. By default the sim shares the `go` lane (one process) with the gateway, so a load run on it is gateway load too; `LANGWATCH_DEV_ONE_PROCESS=0` splits them (see `sims`).
 - SDK experiment runs on llmsim: `dev/scripts/dogfood/experiments/run.sh log_steps` (a small GEPA run, steps via
-  `/api/dspy/log_steps`) or `run.sh compare` (SDK comparison; the judge needs langevals). Each prints the experiment URL.
+  `/api/dspy/log_steps`) or `run.sh compare` (SDK comparison). Each prints the experiment URL.
 
 ## From a terminal or agent
 

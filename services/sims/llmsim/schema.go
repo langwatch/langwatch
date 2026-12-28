@@ -99,7 +99,7 @@ func (g *schemaGen) object(s map[string]any, depth int) map[string]any {
 	slices.Sort(keys)
 	for _, k := range keys {
 		sub, _ := props[k].(map[string]any)
-		if scripted, ok := g.fields[k]; ok && g.fits(sub, scripted, 0) {
+		if scripted, ok := g.scripted(sub, k); ok {
 			out[k] = scripted
 			continue
 		}

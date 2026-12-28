@@ -4,8 +4,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   stored check type follow the evaluator type of the version the monitor runs, and writes the
   every-trace query (trace level) or the conversation statement with a quiet end (conversation
   level). The preconditions stay and the runtime checks them after the query matches, so they never
-  block a move. What has no exact move stays with a reason. It switches paid PII detection off once
-  and otherwise never changes enabled, preconditions, mappings, sample or parameters. ADR-274 (dev/docs/adr/274-online-evaluations-move-to-engines-and-queries.md).
+  block a move. What has no exact move stays with a reason. It never changes
+  enabled, preconditions, mappings, sample or parameters, also for paid PII detection. ADR-274 (dev/docs/adr/274-online-evaluations-move-to-engines-and-queries.md).
 
   Background:
     Given an organization with a project holding online evaluations
@@ -96,33 +96,6 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And the first stays enabled and the second stays disabled
 
   @unit
-  Scenario: On Cloud a project waits for the editor flag
-    Given LangWatch Cloud
-    And a project with release_online_evaluations_editor off
-    When the move runs for the organization
-    Then no evaluator in that project moves and no evaluation there gets a query
-    And the query-only precondition is the only thing the move writes there
-    And the report lists the project as held with "editor_flag_off"
-    And the step holds the organization for a person
-
-  @unit
-  Scenario: On Cloud an unreadable editor flag keeps the organization pending
-    Given LangWatch Cloud
-    And a project whose release_online_evaluations_editor cannot be read
-    When the move runs for the organization
-    Then no evaluator in that project moves and no evaluation there gets a query
-    And the query-only precondition is the only thing the move writes there
-    And the report lists the project as held with "editor_flag_unreadable"
-    And the step keeps the organization pending, so the next pass asks again
-
-  @unit
-  Scenario: Self-hosted moves whatever the editor flag says
-    Given a self-hosted install with release_online_evaluations_editor off
-    When the move runs for the organization
-    Then the every-trace query is written
-    And the step finalizes the organization
-
-  @unit
   Scenario: Running the move twice is running it once
     Given the move ran for the organization
     When it runs again
@@ -152,7 +125,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
 
   @unit
   Scenario: An edit made while the move waits is carried over
-    Given evaluations not moved yet, with the editor flag on
+    Given evaluations not moved yet
     When a member changes one's name, sample, conditions and mappings, and another's idle timeout
     And the move runs after that
     Then each moves with the values last saved, and its query and quiet end follow them
@@ -161,9 +134,8 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   Scenario: Editing a moved evaluation so the move would not map it clears the moved query
     Given a moved trace-level and a moved conversation-level evaluation
     When a write without a query sets preconditions the runtime cannot read, or changes the idle timeout
-    Then the query, its end rule and its match plan are cleared, with the editor flag on or off
+    Then the query, its end rule and its match plan are cleared
     And the idle timeout stays as written, so it runs on its preconditions on the thread path
-    And a write that sends an end rule of its own still needs the editor flag
 
   @unit
   Scenario: A write that keeps the preconditions keeps the moved query
@@ -184,7 +156,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given an online evaluation saved with a query that is not the move's mapping of its preconditions
     When it is created, updated or patched
     Then its stored preconditions end with "traces.error is query_only", which no trace meets on any release from 3.18.1
-    And the old path, on an older release or with release_online_evaluations_editor off, judges nothing for it
+    And the old path, on an older release, judges nothing for it
     And a reader never sees that precondition, and a later write keeps it once
     And a query match never reads it
     And a monitor without a query, or with the move's own mapping, never stores it
@@ -194,14 +166,14 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The move marks an editor-saved query that predates the query-only precondition
     Given an online evaluation the editor saved with its own query and empty preconditions, without the query-only precondition
-    When the move runs, on a project held for its editor flag too
+    When the move runs,
     Then its stored preconditions become "traces.error is query_only" alone, its updatedAt kept
     And the report notes "query_only_marked" for it, and a dry run reports it without writing
     And a moved evaluation, or one with its own preconditions, is left as it is
     And a second pass changes nothing
 
   @unit
-  Scenario: A moved query runs as its preconditions while the editor flag is off
+  Scenario: A moved query is recognised as its preconditions
     Given a monitor whose query and end rule are the move's mapping of its level, preconditions and idle timeout, with no daily cap
     Then queryRunsAsPreconditions is true for it
     And it is false for a query the editor saved with a daily cap or other conditions, or an end rule the idle timeout does not give
@@ -228,8 +200,71 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     And a write that read the check type before another pass moved it is refused, query or not
 
   @unit
+  Scenario: A guardrail without a saved evaluator is given one with its settings
+    Given a guardrail online evaluation that names a check and settings and no saved evaluator
+    When the step that gives guardrails an evaluator runs for the organization
+    Then it runs a saved evaluator of the same check and settings, named after it
+    And its switch, settings and updatedAt stay as they were
+    And online evaluations and guardrails that have an evaluator are left as they are
+    And a second pass finds nothing to do
+
+  @unit
+  Scenario: A guardrail saved while it is given an evaluator is taken by the next pass
+    Given a guardrail without a saved evaluator that a member saves during the step
+    When the step links the evaluator
+    Then the guardrail keeps what the member saved and the organization stays pending
+
+  @unit
+  Scenario: Settings a member changes between two passes are the ones the evaluator holds
+    Given a pass that made an evaluator for a guardrail and did not link it
+    And a member who then changes the settings of the guardrail
+    When the next pass runs
+    Then the guardrail is linked to the evaluator the first pass made
+    And that is its only evaluator and it holds the new settings
+
+  @unit
+  Scenario: A half-made evaluator a member deleted stays deleted
+    Given a pass that made an evaluator for a guardrail and did not link it
+    And a member who then deletes that evaluator
+    When the next pass runs
+    Then the guardrail is linked to a new evaluator with another id
+    And the deleted evaluator stays deleted
+
+  @unit
+  Scenario: A guardrail that cannot be given an evaluator does not stop the others
+    Given two guardrails without a saved evaluator, one of which cannot be saved
+    When the step runs
+    Then the other guardrail is given its evaluator
+    And the report says which one failed and the organization stays pending
+
+  @unit
+  Scenario: A guardrail of a retired check is given the judge that check means
+    Given a guardrail without a saved evaluator whose check is language detection
+    When the step runs
+    Then its evaluator asks a judge for the language its settings name
+
+  @unit
+  Scenario: A pass after one that ended early finishes a retired check
+    Given a pass that linked a language detection guardrail and ended before its check moved
+    When the next pass runs
+    Then the guardrail asks a judge for the language its settings name
+
+  @unit
+  Scenario: A guardrail of a check LangWatch does not know is reported and left
+    Given a guardrail without a saved evaluator whose check is not in the catalogue
+    When the step runs
+    Then it has no evaluator and the report says its check is unknown
+
+  @integration
+  Scenario: A guardrail is linked to its new evaluator only when it still has none
+    Given a monitor row without an evaluator
+    When the move links one at the row's revision
+    Then only its evaluator changes and updatedAt stays
+    And a second link is refused
+
+  @unit
   Scenario: The monitor module declares the move as an organization tenant step
     When the worker collects the installed migration steps
-    Then monitor:move-to-queries is a background tenant step on the organization axis
-    And it runs automatically on self-hosted and is enrolled by an operator on Cloud
-    And it waits until no process of an older release is running
+    Then monitor:move-to-queries, monitor:move-retired-evaluators, monitor:move-dropped-evaluators and monitor:give-guardrails-an-evaluator are background tenant steps on the organization axis
+    And each runs automatically for every organization, on self-hosted and on Cloud
+    And each waits until no process of an older release is running

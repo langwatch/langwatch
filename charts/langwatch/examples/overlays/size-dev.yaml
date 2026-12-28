@@ -36,16 +36,6 @@ langwatch_nlp:
     requests: { cpu: 100m, memory: 512Mi }
     limits: { cpu: 1, memory: 1Gi }
 
-langevals:
-  replicaCount: 1
-  # One worker holding every local model needs ~2.6Gi. The limit is a ceiling,
-  # not a reservation, so it costs nothing until an evaluator loads a model.
-  resources:
-    requests: { cpu: 100m, memory: 768Mi }
-    limits: { cpu: 500m, memory: 4Gi }
-  extraEnvs:
-    - { name: DISABLE_EVALUATORS_PRELOAD, value: "true" }
-
 clickhouse:
   chartManaged: true
   replicas: 1

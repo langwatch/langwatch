@@ -88,10 +88,10 @@ const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
   throw new Error(`no description for ${sql}`);
 };
 
-const ON: RigQuery = { flagOn: true, describe: describeStatement, monitorIds: [] };
+const ON: RigQuery = { describe: describeStatement, monitorIds: [] };
 
 describe("Feature: dataset rows and labels from a query, written over the API", () => {
-  describe("given release_online_evaluations_editor is on", () => {
+  describe("given a dataset or label automation", () => {
     /** @scenario "The REST door refuses a dataset trigger with neither a mapping nor a rows query" */
     it("refuses a dataset automation with no mapping and no query", async () => {
       const rig = createPublicApiRig({ query: ON });

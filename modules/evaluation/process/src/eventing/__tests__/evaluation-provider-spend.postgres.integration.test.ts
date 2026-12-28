@@ -20,7 +20,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
   type Answer,
-  evaluationCalls,
+  handedOffUsage,
   REQUEST_ID,
 } from "./fixtures/evaluation-provider-spend.fixtures.ts";
 
@@ -30,7 +30,7 @@ describe.skipIf(!DB_URL)("the evaluation-spend retry against a real Postgres", (
   let connection: PrismaConnection;
   let prisma: PrismaClient;
   const projectIds: string[] = [];
-  const open: ReturnType<typeof evaluationCalls>[] = [];
+  const open: ReturnType<typeof handedOffUsage>[] = [];
 
   beforeAll(() => {
     connection = PrismaConnectionService.create({
@@ -53,7 +53,7 @@ describe.skipIf(!DB_URL)("the evaluation-spend retry against a real Postgres", (
   function lane(ledgerAnswers: readonly Answer[]) {
     const projectId = `project-${randomUUID()}`;
     projectIds.push(projectId);
-    const opened = evaluationCalls({
+    const opened = handedOffUsage({
       ledgerAnswers,
       store: PrismaProcessStore.create({ database: prisma }),
       projectId,
@@ -62,13 +62,13 @@ describe.skipIf(!DB_URL)("the evaluation-spend retry against a real Postgres", (
     return opened;
   }
 
-  /** @scenario "A langevals usage write that keeps failing ends dead in the outbox, not dropped" */
+  /** @scenario "Handed-off usage whose write keeps failing ends dead in the outbox, not dropped" */
   it("leaves a write that keeps failing dead after every attempt, then writes it on redrive", async () => {
     const spend = lane([
-      ...Array<Answer>(1 + PROVIDER_USAGE_RETRY_MAX_ATTEMPTS).fill("throw"),
+      ...Array<Answer>(PROVIDER_USAGE_RETRY_MAX_ATTEMPTS).fill("throw"),
       "recorded",
     ]);
-    await spend.evaluate();
+    await spend.handOver();
     expect(await spend.firstAttempt()).toMatchObject({ status: "pending", attempts: 1 });
     await spend.stop();
 
@@ -87,14 +87,14 @@ describe.skipIf(!DB_URL)("the evaluation-spend retry against a real Postgres", (
     expect(messages.map((message) => message.status)).toEqual(["dispatched"]);
   });
 
-  it("records a write that failed once exactly once, however often the hand-off arrives", async () => {
+  it("records a write that failed once exactly once, however often it was handed over", async () => {
     const spend = lane(["throw", "recorded"]);
-    await spend.evaluate();
+    await spend.handOver();
     await spend.firstAttempt();
 
-    await spend.handOffAgain();
-    await spend.handOffAgain();
+    await spend.handOver();
     await spend.stop();
+    await spend.drain();
 
     expect(spend.ledger.recorded.map((entry) => entry.requestId)).toEqual([REQUEST_ID, REQUEST_ID]);
     const messages = await spend.messages();

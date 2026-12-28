@@ -28,12 +28,12 @@ daily clustering and langevals can be removed later (row 9.3).
 1. **Two releases.** The first release added the step, the default mark, the seeded topics and
    the backfill. The second switches the readers and stops the daily clustering (decision 10).
    Between the two, a moved project ran both.
-2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs
-   only when the project's organization has `release_online_evaluations_editor` on; otherwise the
-   project is held (`person`) and the hourly passes move it once the flag turns on. An unreadable
-   flag holds it as `pending`. Cloud and self-hosted both run it automatically from the second
-   release; a self-hosted project stays held, on the daily clustering, until an operator turns the
-   flag on (`FEATURE_FLAG_FORCE_ENABLE`) or the release that removes the daily clustering does.
+2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs for
+   every project: the flag `release_online_evaluations_editor` is gone (ADR-274 decision 14).
+   Cloud and self-hosted both run it automatically from the second release, so every project with
+   topics moves after the upgrade. A project of an install with no NLP service configured
+   (`nlp_service_not_configured`) stays held, with the topics it has: the evaluation's embeddings
+   and names go through that service.
 3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
    `topics-from-daily-clustering`) is created through `EvaluatorApi` as the `system` caller, which
    the plan's custom-evaluator cap does not count against. The evaluation is created through
@@ -133,11 +133,27 @@ daily clustering and langevals can be removed later (row 9.3).
    The move finishes once every result is accepted by the queue; evaluation's report jobs carry
    their own retries. A result's id is a hash of the evaluation and the trace, so a page
    sent twice records each result once.
+   An installation sends at most 1,500 results a minute, whatever the number of projects and
+   workers (`TOPIC_MOVE_RESULTS_PER_MINUTE`): each page first claims one shared Redis key, which
+   expires after the time its results take at that rate. Passes do overlap: every worker runs one
+   after it starts, and the hourly wake can reach a second worker while a long pass runs. The
+   runner already holds a pass while more than 5,000 of its own jobs wait, but that bounds the
+   depth, not the rate, and those jobs run ahead of the backlog. A result costs about 9 queue
+   jobs and 4 ClickHouse rows (event, run, analytics row, rollup), so the history adds about 225
+   jobs a second and 6,000 rows a minute. A pass sends for 5 minutes
+   (`TOPIC_MOVE_HISTORY_MS_PER_PASS`), all projects together, then each project keeps its position
+   and waits (`pending`), because one pass walks the projects before the steps of every user and a
+   long history would hold those for hours. A project left waiting starts the next pass about a
+   minute later, so the pass that sends also claims a second Redis key for an hour
+   (`TOPIC_MOVE_HISTORY_ROUND_SECONDS`): the passes in between, on any worker, send no history.
+   That is about 7,500 results an hour, so a million labelled traces take 5 to 6 days.
    The history is best effort over the assignments that exist when a page is read: the daily
    clustering keeps writing until the release that removes it, and a trace labelled after the
    scan gets its result from the evaluation's own daily run instead.
-   The backfill runs in the same pass that creates and seeds the evaluation, behind the same
-   `release_online_evaluations_editor` flag: there is no second switch. A project an earlier pass
+   A pass creates and seeds the evaluation and leaves its history for the next one
+   (`history_waits`), so no long history holds back another project's evaluation. The runner starts
+   that next pass at once, since the project advanced. There is no
+   switch for either. A project an earlier pass
    left created and seeded but without history (cut short, or held by a release that still had a
    separate backfill flag) gets it on its next pass from the saved window; a finished move is
    never backfilled again.
@@ -148,8 +164,8 @@ daily clustering and langevals can be removed later (row 9.3).
    guards in rule 8 may roll back to the release before it, which has no guards. On LangWatch
    Cloud the guards were serving before the first backfill result was written, so the editor flag
    alone gates the writes. A self-hosted install gets the guards and the writes in one release,
-   but `release_online_evaluations_editor` is off by default there: nothing moves until an
-   operator turns it on, after the release serves. The backfill calls no model, so it costs
+   so the step sets `needsOldWritersGone`: it runs only once every live process ships it, and no
+   older worker meets a backfill result during the upgrade. The backfill calls no model, so it costs
    nothing on any install; it only reports topics the daily clustering already assigned.
 
 10. **The readers switch by projection, not by rewrite.** Every topic reader (the topics page, the
@@ -181,7 +197,7 @@ daily clustering and langevals can be removed later (row 9.3).
       evaluation created and that evaluation still exists, enabled, as the move's kind, its run
       intent and the manual clustering task run no page and record no run event. A member who
       deletes or disables the evaluation brings the daily clustering back at its next slot, so
-      topics never stop silently. A project not moved yet (its organization's flag off, or no
+      topics never stop silently. A project not moved yet (held, or no
       topics) keeps the daily clustering and its readers read it as before.
     - **Run topic clustering** on such a project starts nothing. It answers
       `topics_from_evaluation` with the evaluation's id, and the settings page shows that the
@@ -191,6 +207,28 @@ daily clustering and langevals can be removed later (row 9.3).
     readers across trace, analytics, automation, evaluation preconditions and LWQL, each needing
     a fallback to `TopicId` for history before the switch, and a previous release that could not
     read any of it. The projection keeps one owned path and leaves every reader unchanged.
+
+11. **The daily clustering is gone.** The run, its schedule, the manual trigger, the clustering task
+    and the clustering calls to langevals are removed. This amends decision 10: a deleted or paused
+    evaluation leaves the project without new topics, and nothing brings the daily run back.
+    - **What an earlier release left drains.** A stored daily schedule ends at its next wake, a queued
+      clustering page is accepted without a run, and the pipeline's removed commands and trace
+      subscribers are acknowledged. The events stay readable: the topic model, the run status and the
+      run history are still projected from them, and the settings page lists the earlier runs. A
+      rollback is safe: the previous release schedules a project again on its next trace.
+    - **A member's own evaluation becomes the project's.** A project whose default evaluation is
+      missing, deleted or paused takes its topics from the next enabled topic clustering evaluation
+      that reports a result (`TopicDefaultEvaluation` then names it). It never happens to a project
+      that still waits for its move, so the move is not pre-empted, and never while the default
+      evaluation is enabled.
+    - **A project without topics gets none by itself.** The settings page and the topics widgets
+      offer the topic clustering template instead.
+    - **An installation may skip every release with the daily clustering.** The move needs nothing
+      this decision removes: it reads the `Topic` table, the traces' `TopicId` and the recorded
+      spend. A project the move holds (flag off, no NLP service) keeps its topics and gets no new ones.
+    - **When this can ship.** Once every project with topics has its evaluation or is held for a
+      named reason. The history may still be on its way for days: it is sent from the saved window
+      and position, and needs neither the daily run nor langevals.
 
 ## Rollback
 
@@ -206,8 +244,8 @@ this release is upgraded to again, the clock sees the earliest recorded window s
 release does not know `origin: backfill` is
 history, so it must never meet one: on LangWatch Cloud backfill results were first written after
 a release with the guards served everywhere, so a rollback lands on a release that has the
-guards. A self-hosted operator who turns the editor flag on and then rolls back past the guards
-release may see report jobs still queued at the rollback handled as ordinary results; results
+guards. A self-hosted operator who rolls back past the guards release after the move started
+may see report jobs still queued at the rollback handled as ordinary results; results
 already handled stay history.
 
 After the second release ran, the previous release (the first) sees the same read model: every
@@ -236,6 +274,6 @@ its centroid, so the previous release's incremental clustering can use it.
   the evaluator itself into another engine bills too. The marked results still reach alerts, automations and dependent evaluations.
 - Old centroids were embedded from trace input text. Conversation-level items embed the whole
   transcript, so carried-over topics may match fewer conversations at first and new topics appear.
-- Nothing is deleted. `Topic`, `TopicId` and the daily clustering code remain until row 9.3.
+- No data is deleted: `Topic` and `TopicId` stay.
 - Each topic result costs one Postgres read of the move's row and the project's topics and one
   ClickHouse anchor read; a window holds at most 5,000 results a day per project.

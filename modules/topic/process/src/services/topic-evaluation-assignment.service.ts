@@ -21,9 +21,11 @@ import {
 } from "../rules/topic-evaluation-assignment.rules.ts";
 import { isSameTopicName } from "../rules/topic-hierarchy.rules.ts";
 import type { EventingTopicClusteringCommandsService } from "./topic-clustering-commands.service.ts";
+import type { TopicDefaultAdoptionService } from "./topic-default-adoption.service.ts";
 
 type TopicEvaluationAssignmentDeps = Readonly<{
   defaults: Pick<TopicDefaultEvaluationRepository, "find">;
+  adoption: Pick<TopicDefaultAdoptionService, "adopt">;
   topics: { findAll(input: { projectId: string }): Promise<Topic[]> };
   evaluationTopics: Pick<EvaluationTopicRepository, "findForEvaluation">;
   /** Puts the project's pre-ownership topics on its stream before anything merges into it. */
@@ -38,7 +40,13 @@ type TopicEvaluationAssignmentDeps = Readonly<{
 export const TOPIC_ASSIGNMENT_CACHE_MS = 60_000;
 
 /** What a window's results share: the project's move row and topics, read once. */
-type ProjectTopics = { readAtMs: number; row: TopicDefaultEvaluationRow | null; topics: Topic[] };
+type ProjectTopics = {
+  readAtMs: number;
+  row: TopicDefaultEvaluationRow | null;
+  topics: Topic[];
+  /** Topic evaluations found not to be the project's default since the read. */
+  others: Set<string>;
+};
 
 /** The evaluation event a result arrived on. */
 export type TopicResultEvent = Readonly<{
@@ -61,9 +69,9 @@ export class TopicEvaluationAssignmentService {
     const label = topicResultLabelOf(result);
     if (label.kind === "none") return;
     const project = await this.projectTopics({ projectId });
-    const { row, topics } = project;
-    if (!readsEvaluationTopics(row) || row.monitorId !== result.evaluatorId) return;
-    const monitorId = row.monitorId;
+    const monitorId = result.evaluatorId;
+    if (!(await this.isDefault({ projectId, monitorId, project }))) return;
+    const { topics } = project;
 
     const { id, carriedOver } = evaluationTopicIdOf({
       name: label.name,
@@ -88,6 +96,29 @@ export class TopicEvaluationAssignmentService {
     });
   }
 
+  /** Whether the project's topics come from this evaluation, adopted when no other gives them. */
+  private async isDefault({
+    projectId,
+    monitorId,
+    project,
+  }: {
+    projectId: string;
+    monitorId: string;
+    project: ProjectTopics;
+  }): Promise<boolean> {
+    if (readsEvaluationTopics(project.row) && project.row.monitorId === monitorId) return true;
+    if (project.others.has(monitorId)) return false;
+    const adoption = await this.deps.adoption.adopt({
+      projectId,
+      monitorId,
+      row: project.row,
+      hasTopics: project.topics.length > 0,
+    });
+    if (adoption.adopted) project.row = adoption.row;
+    else project.others.add(monitorId);
+    return adoption.adopted;
+  }
+
   /** The project's move row and topics, read again once they are older than the cache. */
   private async projectTopics({ projectId }: { projectId: string }): Promise<ProjectTopics> {
     const nowMs = this.deps.now();
@@ -100,7 +131,7 @@ export class TopicEvaluationAssignmentService {
     for (const [key, entry] of this.projects) {
       if (nowMs - entry.readAtMs >= TOPIC_ASSIGNMENT_CACHE_MS) this.projects.delete(key);
     }
-    const read = { readAtMs: nowMs, row, topics };
+    const read = { readAtMs: nowMs, row, topics, others: new Set<string>() };
     this.projects.set(projectId, read);
     return read;
   }

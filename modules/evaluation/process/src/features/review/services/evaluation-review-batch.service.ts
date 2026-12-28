@@ -5,7 +5,6 @@
  */
 import type { AnnotationApi } from "@langwatch/annotation-contract";
 import {
-  OnlineEvaluationsEditorNotEnabledError,
   REVIEW_BATCH_DAYS,
   REVIEW_BATCH_SIZE,
   ReviewBatchClosedError,
@@ -44,7 +43,6 @@ import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import { correctionsBy, reviewCountsOf } from "../../../rules/evaluation-review.rules.ts";
 import type { EvaluationService } from "../../../services/evaluation.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationExampleFollowService } from "./evaluation-example-follow.service.ts";
 import { ReviewedEvaluatorService } from "./reviewed-evaluator.service.ts";
 
@@ -71,7 +69,6 @@ type EvaluationReviewBatchDeps = Readonly<{
   traces: Pick<TraceApi, "resolveViewerProtections">;
   annotations: Pick<AnnotationApi, "list" | "delete">;
   examples: Pick<EvaluationExampleFollowService, "followAtOnce">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
 }>;
 
@@ -90,7 +87,6 @@ export class EvaluationReviewBatchService {
     { projectId, monitorId }: EvaluationReviewsInput,
     by: By,
   ): Promise<EvaluationReviews> {
-    await this.assertEditorOn(projectId);
     const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
     const [standing, [open], finished, protections] = await Promise.all([
       this.reviewed.standingOf(monitor),
@@ -123,7 +119,6 @@ export class EvaluationReviewBatchService {
   /** Two people starting one at the same moment share the batch that was written first. */
   async startBatch(input: EvaluationReviewsInput, by: By): Promise<StartedReviewBatch> {
     const { projectId, monitorId } = input;
-    await this.assertEditorOn(projectId);
     const monitor = await this.deps.monitors.getById({ projectId, id: monitorId });
     const [open] = await this.deps.batches.findOpen(input);
     if (open) return startedOf(open);
@@ -168,7 +163,6 @@ export class EvaluationReviewBatchService {
    */
   async agree(input: AgreeWithResultInput, by: By): Promise<ReviewCounts> {
     const { projectId, batchId, evaluationId, ownCorrectionId, otherCorrectionId } = input;
-    await this.assertEditorOn(projectId);
     const batch = await this.openBatch({ projectId, batchId });
     const item = batch.items.find((held) => held.evaluationId === evaluationId);
     if (!item) throw new ReviewBatchNotFoundError(batchId);
@@ -198,7 +192,6 @@ export class EvaluationReviewBatchService {
   }
 
   async finishBatch({ projectId, batchId }: ReviewBatchInput): Promise<ReviewCounts> {
-    await this.assertEditorOn(projectId);
     const batch = await this.openBatch({ projectId, batchId });
     const waited = reviewCountsOf(batch);
     const goneIds =
@@ -315,12 +308,6 @@ export class EvaluationReviewBatchService {
     if (userIds.length === 0) return new Map();
     const profiles = await this.deps.users.getProfiles({ userIds });
     return new Map(profiles.flatMap(({ id, name }) => (name ? [[id, name] as const] : [])));
-  }
-
-  private async assertEditorOn(projectId: string): Promise<void> {
-    if (!(await this.deps.editorFlag.isOnStrictly(projectId))) {
-      throw new OnlineEvaluationsEditorNotEnabledError();
-    }
   }
 
   private nowMs(): number {

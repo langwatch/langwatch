@@ -1,7 +1,6 @@
 /** The evaluator engine move over the memory twin, shared by its unit suites. */
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import {
   type DecisionModelResolution,
   EvaluatorConfigError,
@@ -11,6 +10,7 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
+import { executionProviders } from "../../__tests__/support/evaluator-over-memory.test-fakes.ts";
 import { MemoryEvaluatorRepository } from "../../repositories/memory/memory.evaluator.repository.ts";
 import { EvaluatorEngineMoveService } from "../evaluator-engine-move.service.ts";
 
@@ -21,16 +21,16 @@ export const PROJECT_MODEL = "openai/gpt-5-mini";
 /** One move service over the memory twin, with the install answers a test may change. */
 export function setup({
   isSaas = false,
-  flag = "off",
   projectIds = [projectId],
   piiAccess = { kind: "available" },
   decisionModels = [],
   column = { kind: "langwatch" },
+  azureSafety = false,
+  isOpenAiKeySet = false,
   projectModel = PROJECT_MODEL,
   projectModelRuns = true,
 }: {
   isSaas?: boolean;
-  flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
   projectIds?: string[];
   /** Whether a project may run the PII model, or a read that fails. */
   piiAccess?: PiiEvaluationAccess | Error;
@@ -38,6 +38,9 @@ export function setup({
   decisionModels?: string[];
   /** What the project's Instant Evals run on. */
   column?: DecisionModelResolution;
+  /** Whether the projects have their Azure Safety keys. */
+  azureSafety?: boolean;
+  isOpenAiKeySet?: boolean;
   /** The project's normal evaluator model, or null where it has none. */
   projectModel?: string | null;
   /** Whether a provider that is on can run that model. */
@@ -61,6 +64,7 @@ export function setup({
       resolveDecisionModel: async () => column,
       listDecisionModelsForProject: async () =>
         decisionModels.map((value) => ({ value, label: value })),
+      getExecutionProviders: async () => executionProviders({ azureSafety }),
       resolveModelForFeature: async ({ projectId: askedFor, featureKey }) => {
         const role = "DEFAULT" as const;
         const displayName = "New evaluator model";
@@ -85,11 +89,8 @@ export function setup({
       },
     }),
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
-    flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async (_flag, target) =>
-        typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,
-    }),
     isSaas,
+    isOpenAiKeySet,
   });
   const create = ({
     id,

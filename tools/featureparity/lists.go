@@ -70,7 +70,6 @@ var (
 		"tools/ecrtag",
 		"tools/docsdeploy",
 		"tools/chartheap",
-		"tools/lambdaboot",
 		"tools/charts3region",
 		"tools/chartdeps",
 		"tools/newestimage",
@@ -86,8 +85,8 @@ var (
 		"infra/clickhouse-serverless",
 	}
 	pythonTestRoots = []string{
-		"services/langevals",
 		"sdks/python",
+		"services/nlpgo",
 	}
 	legacyUnbound = []string{
 		"specs/home/home-views.feature",
@@ -287,7 +286,6 @@ var (
 		"specs/monitors/new-evaluation-menu.feature",
 		"specs/monitors/replicate-monitor-to-project.feature",
 		"specs/monitors/workflow-evaluator-checktype.feature",
-		"specs/monitors/workflow-evaluator-mappings.feature",
 		"specs/nlp-go/dataset-block.feature",
 		"specs/nlp-go/python-removal.feature",
 		"specs/nlp-go/remove-execute-evaluation.feature",
@@ -305,7 +303,6 @@ var (
 		"specs/otlp/canonical-log-ingestion.feature",
 		"specs/projects/project-list-refresh.feature",
 		"specs/prompts/custom-prompt-tags.feature",
-		"specs/prompts/liquid-template-support.feature",
 		"specs/prompts/open-existing-prompt-from-trace.feature",
 		"specs/prompts/open-trace-in-playground.feature",
 		"specs/prompts/prompt-selection-drawer.feature",
@@ -476,7 +473,6 @@ var (
 		"specs/features/dataset-cli.feature",
 		"specs/features/scenario-cli.feature",
 		"specs/features/simulation-runs-cli.feature",
-		"specs/langevals-staging/staged-payload.feature",
 		"specs/langy/langy-card-taxonomy.feature",
 		"specs/langy/langy-choice-questions.feature",
 		"specs/langy/langy-composer-feedback-and-cards.feature",
@@ -513,7 +509,6 @@ var (
 		"specs/scenarios/scenario-infra-error-surfacing.feature",
 		"specs/skills/skills-testing.feature",
 		"specs/suites/suite-model-selection.feature",
-		"modules/topic/specs/event-sourced-scheduling.feature",
 		"specs/traces-v2/onboarding-empty-state.feature",
 		"specs/traces-v2/annotations.feature",
 		"specs/traces-v2/bulk-actions.feature",

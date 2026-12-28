@@ -5,9 +5,8 @@ Feature: Category evaluators show their label distribution in the list
 
   An online evaluation that classifies rather than scores writes a label on
   every result and leaves both the score and the pass flag empty. Its period
-  is a distribution, not an average, so the performance column shows a strip
-  of the labels it produced, sized by share, with the leading label and its
-  change in share named next to it.
+  is a distribution, not an average, so the list shows a strip of the
+  labels it produced, sized by share, with the leading label named next to it.
 
   Background:
     Given a project with online evaluations
@@ -77,32 +76,13 @@ Feature: Category evaluators show their label distribution in the list
 
     @integration
     Scenario: The row shows the labels instead of an empty state
-      Given a row whose performance is a label distribution
+      Given a row whose week is a label distribution
       When the online evaluations list is rendered
       Then the row shows a strip of the labels with their shares
-      And the row names the leading label and its change in share
-      And the row does not say there is no data
+      And the row names the leading label
 
     @integration
     Scenario: The distribution names every label it drew
-      Given a row whose performance is a label distribution
+      Given a row whose week is a label distribution
       When the online evaluations list is rendered
       Then every label in the distribution is named with its share
-
-    @integration
-    Scenario: With nothing to compare, the row gives the leading label's share
-      Given a row whose label distribution has no previous share
-      When the online evaluations list is rendered
-      Then the row says the leading label's share of the results
-
-    @integration
-    Scenario: A scoring row is unchanged
-      Given a row whose performance is a score
-      When the online evaluations list is rendered
-      Then the row shows the score and its trend
-
-    @integration
-    Scenario: A row with no results still says there is no data
-      Given a row whose performance has no value
-      When the online evaluations list is rendered
-      Then the row says there is no data yet

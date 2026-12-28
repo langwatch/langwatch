@@ -97,6 +97,7 @@ export function buildInstantEvalMonitor({
       ...(level === "thread" ? { threadId: "thread-evaluation-test" } : {}),
     });
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
     runs: { findTraceEvaluations: async () => [] },
@@ -113,16 +114,8 @@ export function buildInstantEvalMonitor({
       format: vi.fn(async () => ""),
       formatThread: vi.fn(async () => "user: where is my order?\nassistant: it ships tomorrow"),
     },
-    modelEnvResolver: {
-      resolveForEvaluator: () => {
-        throw new Error("a judge on Instant Evals looks up no model provider");
-      },
-    },
-    langevalsClient: {
-      evaluate: () => {
-        throw new Error("a judge on Instant Evals never reaches the evaluator service");
-      },
-    },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: {
       run: () => {

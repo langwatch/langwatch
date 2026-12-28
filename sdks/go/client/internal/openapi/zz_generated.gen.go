@@ -18003,21 +18003,6 @@ func (e PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() b
 	}
 }
 
-// Defines values for PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassedFalse PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassedFalse:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
 const (
 	PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
@@ -18126,21 +18111,6 @@ func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) 
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse:
 		return true
 	default:
 		return false
@@ -25743,21 +25713,6 @@ func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault) Valid() bo
 	}
 }
 
-// Defines values for PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassedFalse PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassedFalse:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status.
 const (
 	PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0StatusProcessed PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody0Status = "processed"
@@ -25866,21 +25821,6 @@ func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault) V
 	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultPresumedPlatform:
 		return true
 	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFaultProvider:
-		return true
-	default:
-		return false
-	}
-}
-
-// Defines values for PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed.
-const (
-	PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed = false
-)
-
-// Valid indicates whether the value is a known member of the PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed enum.
-func (e PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed) Valid() bool {
-	switch e {
-	case PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassedFalse:
 		return true
 	default:
 		return false
@@ -62187,7 +62127,7 @@ type PostApiDatasetEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62215,7 +62155,7 @@ type PostApiDatasetEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, always false, since no text was judged
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -62548,7 +62488,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type struct {
 
 // PostApiEvaluationsByEvaluatorEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -62613,7 +62553,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62641,7 +62581,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, always false, since no text was judged
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -62663,12 +62603,9 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody struct {
 // PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault string
 
-// PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
-type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed bool
-
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -62733,7 +62670,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62761,7 +62698,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, always false, since no text was judged
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -62782,9 +62719,6 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
-
-// PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
-type PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed bool
 
 // GetApiEvaluators200JSONResponseBodyCreatedBy0 defines parameters for GetApiEvaluators.
 type GetApiEvaluators200JSONResponseBodyCreatedBy0 struct {
@@ -65356,10 +65290,10 @@ type PostApiGroupsByIdMembersJSONBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
-	// Data The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.
+	// Data The evaluator's variables. They can be top-level keys instead, and a call that sends `thread_id` may send none.
 	Data *map[string]interface{} `json:"data,omitempty"`
 
 	// EvaluationId Supply your own id to make the call idempotent
@@ -65421,7 +65355,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -65449,7 +65383,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, always false, since no text was judged
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -65471,15 +65405,12 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody struct {
 // PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
 
-// PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
-type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed bool
-
 // PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A failed PII detection answers `passed: false`, and so does every guardrail that judged nothing while online evaluations run on the new editor. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
-	// Data The evaluator's variables. While online evaluations run on the new editor they can be top-level keys instead, and a call that sends `thread_id` may send none; before it, this field is required.
+	// Data The evaluator's variables. They can be top-level keys instead, and a call that sends `thread_id` may send none.
 	Data *map[string]interface{} `json:"data,omitempty"`
 
 	// EvaluationId Supply your own id to make the call idempotent
@@ -65541,7 +65472,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor, since nothing was judged; true before it and for a guardrail that is switched off
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                                   `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -65569,7 +65500,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2 struct {
 	// Meta What the code needs to be acted on, such as the missing field
 	Meta *map[string]interface{} `json:"meta,omitempty"`
 
-	// Passed In guardrail mode, false while online evaluations run on the new editor and always for PII detection; true otherwise, so a failure does not block
+	// Passed In guardrail mode, always false, since no text was judged
 	Passed *bool                                                                   `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody2Status `json:"status"`
 }
@@ -65590,9 +65521,6 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody struct {
 
 // PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault string
-
-// PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
-type PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed bool
 
 // GetApiInsights200JSONResponseBodyAudience defines parameters for GetApiInsights.
 type GetApiInsights200JSONResponseBodyAudience string
@@ -67147,7 +67075,7 @@ type PostApiMonitorsJSONBody struct {
 	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
 	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
 
-	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds.
 	Query  *PostApiMonitorsJSONBody_Query `json:"query,omitempty"`
 	Sample *float32                       `json:"sample,omitempty"`
 
@@ -67881,7 +67809,7 @@ type PatchApiMonitorsByIdJSONBody struct {
 	Parameters    *map[string]*JsonValue `json:"parameters,omitempty"`
 	Preconditions *[]interface{}         `json:"preconditions,omitempty"`
 
-	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. Needs release_online_evaluations_editor on the project.
+	// Query The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds.
 	Query  *PatchApiMonitorsByIdJSONBody_Query `json:"query,omitempty"`
 	Sample *float32                            `json:"sample,omitempty"`
 
@@ -75632,7 +75560,7 @@ type PostApiTriggersJSONBody0 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody0NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -75810,7 +75738,7 @@ type PostApiTriggersJSONBody1 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody1NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -76006,7 +75934,7 @@ type PostApiTriggersJSONBody2 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody2NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -76202,7 +76130,7 @@ type PostApiTriggersJSONBody3 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody3NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -76389,7 +76317,7 @@ type PostApiTriggersJSONBody4 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody4NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -76570,7 +76498,7 @@ type PostApiTriggersJSONBody5 struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PostApiTriggersJSONBody5NotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What a scheduled report renders and when it sends.
@@ -77020,7 +76948,7 @@ type PatchApiTriggersByIdJSONBody struct {
 	// NotificationCadence How often a notification automation is allowed to send. A new one starts on a five-minute digest, which is what keeps a broad condition from sending a message per matching trace.
 	NotificationCadence *PatchApiTriggersByIdJSONBodyNotificationCadence `json:"notificationCadence,omitempty"`
 
-	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it. Available with the online evaluations editor.
+	// Query One LangWatchQL statement this automation matches by, such as `SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0`. It reads FROM traces or FROM evaluations and selects TraceId; each matching row fires once. On evaluations only online and guardrail results match. A statement that selects a value `AS value` (and optionally a count `AS n`, and GROUP BY columns) is an alert on that value: send `valueAlert` with it. When set it is the whole condition: send no `filters` or `filterQuery` with it.
 	Query *string `json:"query,omitempty"`
 
 	// Report What this report renders and when. Only for one that is a report.
@@ -208634,18 +208562,15 @@ type PostApiEvaluationsByEvaluatorEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                         `json:"code"`
-		DocsUrl *string                                                        `json:"docs_url,omitempty"`
-		Fault   *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                         `json:"message"`
-		Meta    *map[string]interface{}                                        `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                  `json:"reasons,omitempty"`
-		Retryable bool                                                            `json:"retryable"`
-		SpanId    *string                                                         `json:"span_id,omitempty"`
-		Tips      *[]string                                                       `json:"tips,omitempty"`
+		Code      string                                                         `json:"code"`
+		DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                         `json:"message"`
+		Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+		Retryable bool                                                           `json:"retryable"`
+		SpanId    *string                                                        `json:"span_id,omitempty"`
+		Tips      *[]string                                                      `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -208766,18 +208691,15 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                                  `json:"code"`
-		DocsUrl *string                                                                 `json:"docs_url,omitempty"`
-		Fault   *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                                  `json:"message"`
-		Meta    *map[string]interface{}                                                 `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                           `json:"reasons,omitempty"`
-		Retryable bool                                                                     `json:"retryable"`
-		SpanId    *string                                                                  `json:"span_id,omitempty"`
-		Tips      *[]string                                                                `json:"tips,omitempty"`
+		Code      string                                                                  `json:"code"`
+		DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+		Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                  `json:"message"`
+		Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+		Retryable bool                                                                    `json:"retryable"`
+		SpanId    *string                                                                 `json:"span_id,omitempty"`
+		Tips      *[]string                                                               `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -215942,18 +215864,15 @@ type PostApiGuardrailsByEvaluatorEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                        `json:"code"`
-		DocsUrl *string                                                       `json:"docs_url,omitempty"`
-		Fault   *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                        `json:"message"`
-		Meta    *map[string]interface{}                                       `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
-		Retryable bool                                                           `json:"retryable"`
-		SpanId    *string                                                        `json:"span_id,omitempty"`
-		Tips      *[]string                                                      `json:"tips,omitempty"`
+		Code      string                                                        `json:"code"`
+		DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                        `json:"message"`
+		Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+		Retryable bool                                                          `json:"retryable"`
+		SpanId    *string                                                       `json:"span_id,omitempty"`
+		Tips      *[]string                                                     `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -216074,18 +215993,15 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluateResponse struct {
 		Retryable *bool `json:"retryable,omitempty"`
 	}
 	JSON504 *struct {
-		Code    string                                                                 `json:"code"`
-		DocsUrl *string                                                                `json:"docs_url,omitempty"`
-		Fault   *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-		Message string                                                                 `json:"message"`
-		Meta    *map[string]interface{}                                                `json:"meta,omitempty"`
-
-		// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-		Passed    *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-		Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
-		Retryable bool                                                                    `json:"retryable"`
-		SpanId    *string                                                                 `json:"span_id,omitempty"`
-		Tips      *[]string                                                               `json:"tips,omitempty"`
+		Code      string                                                                 `json:"code"`
+		DocsUrl   *string                                                                `json:"docs_url,omitempty"`
+		Fault     *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+		Message   string                                                                 `json:"message"`
+		Meta      *map[string]interface{}                                                `json:"meta,omitempty"`
+		Reasons   *[]interface{}                                                         `json:"reasons,omitempty"`
+		Retryable bool                                                                   `json:"retryable"`
+		SpanId    *string                                                                `json:"span_id,omitempty"`
+		Tips      *[]string                                                              `json:"tips,omitempty"`
 		Trace     *struct {
 			LogsUrl  *string `json:"logsUrl,omitempty"`
 			SpanId   *string `json:"spanId,omitempty"`
@@ -218505,7 +218421,7 @@ type GetApiMonitorsDefaultsResponse struct {
 		// Evaluator What the evaluator asked about reads from a query; null when none was asked.
 		Evaluator *GetApiMonitorsDefaults200JSONResponseBody_Evaluator `json:"evaluator"`
 
-		// IsAvailable Whether online evaluations on this project can carry a query yet.
+		// IsAvailable Always true: every online evaluation can carry a query.
 		IsAvailable bool                                           `json:"isAvailable"`
 		Level       GetApiMonitorsDefaults200JSONResponseBodyLevel `json:"level"`
 
@@ -250380,18 +250296,15 @@ func ParsePostApiEvaluationsByEvaluatorEvaluateResponse(rsp *http.Response) (*Po
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                         `json:"code"`
-			DocsUrl *string                                                        `json:"docs_url,omitempty"`
-			Fault   *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                         `json:"message"`
-			Meta    *map[string]interface{}                                        `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                  `json:"reasons,omitempty"`
-			Retryable bool                                                            `json:"retryable"`
-			SpanId    *string                                                         `json:"span_id,omitempty"`
-			Tips      *[]string                                                       `json:"tips,omitempty"`
+			Code      string                                                         `json:"code"`
+			DocsUrl   *string                                                        `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                         `json:"message"`
+			Meta      *map[string]interface{}                                        `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
+			Retryable bool                                                           `json:"retryable"`
+			SpanId    *string                                                        `json:"span_id,omitempty"`
+			Tips      *[]string                                                      `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -250547,18 +250460,15 @@ func ParsePostApiEvaluationsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respo
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                                  `json:"code"`
-			DocsUrl *string                                                                 `json:"docs_url,omitempty"`
-			Fault   *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                                  `json:"message"`
-			Meta    *map[string]interface{}                                                 `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                           `json:"reasons,omitempty"`
-			Retryable bool                                                                     `json:"retryable"`
-			SpanId    *string                                                                  `json:"span_id,omitempty"`
-			Tips      *[]string                                                                `json:"tips,omitempty"`
+			Code      string                                                                  `json:"code"`
+			DocsUrl   *string                                                                 `json:"docs_url,omitempty"`
+			Fault     *PostApiEvaluationsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                  `json:"message"`
+			Meta      *map[string]interface{}                                                 `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
+			Retryable bool                                                                    `json:"retryable"`
+			SpanId    *string                                                                 `json:"span_id,omitempty"`
+			Tips      *[]string                                                               `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -258534,18 +258444,15 @@ func ParsePostApiGuardrailsByEvaluatorEvaluateResponse(rsp *http.Response) (*Pos
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                        `json:"code"`
-			DocsUrl *string                                                       `json:"docs_url,omitempty"`
-			Fault   *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                        `json:"message"`
-			Meta    *map[string]interface{}                                       `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                 `json:"reasons,omitempty"`
-			Retryable bool                                                           `json:"retryable"`
-			SpanId    *string                                                        `json:"span_id,omitempty"`
-			Tips      *[]string                                                      `json:"tips,omitempty"`
+			Code      string                                                        `json:"code"`
+			DocsUrl   *string                                                       `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                        `json:"message"`
+			Meta      *map[string]interface{}                                       `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                `json:"reasons,omitempty"`
+			Retryable bool                                                          `json:"retryable"`
+			SpanId    *string                                                       `json:"span_id,omitempty"`
+			Tips      *[]string                                                     `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -258701,18 +258608,15 @@ func ParsePostApiGuardrailsByEvaluatorBySubpathEvaluateResponse(rsp *http.Respon
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 504:
 		var dest struct {
-			Code    string                                                                 `json:"code"`
-			DocsUrl *string                                                                `json:"docs_url,omitempty"`
-			Fault   *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
-			Message string                                                                 `json:"message"`
-			Meta    *map[string]interface{}                                                `json:"meta,omitempty"`
-
-			// Passed Guardrail calls only: false, as for any guardrail whose evaluator ran out of time
-			Passed    *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyPassed `json:"passed,omitempty"`
-			Reasons   *[]interface{}                                                          `json:"reasons,omitempty"`
-			Retryable bool                                                                    `json:"retryable"`
-			SpanId    *string                                                                 `json:"span_id,omitempty"`
-			Tips      *[]string                                                               `json:"tips,omitempty"`
+			Code      string                                                                 `json:"code"`
+			DocsUrl   *string                                                                `json:"docs_url,omitempty"`
+			Fault     *PostApiGuardrailsByEvaluatorBySubpathEvaluate504JSONResponseBodyFault `json:"fault,omitempty"`
+			Message   string                                                                 `json:"message"`
+			Meta      *map[string]interface{}                                                `json:"meta,omitempty"`
+			Reasons   *[]interface{}                                                         `json:"reasons,omitempty"`
+			Retryable bool                                                                   `json:"retryable"`
+			SpanId    *string                                                                `json:"span_id,omitempty"`
+			Tips      *[]string                                                              `json:"tips,omitempty"`
 			Trace     *struct {
 				LogsUrl  *string `json:"logsUrl,omitempty"`
 				SpanId   *string `json:"spanId,omitempty"`
@@ -261217,7 +261121,7 @@ func ParseGetApiMonitorsDefaultsResponse(rsp *http.Response) (*GetApiMonitorsDef
 			// Evaluator What the evaluator asked about reads from a query; null when none was asked.
 			Evaluator *GetApiMonitorsDefaults200JSONResponseBody_Evaluator `json:"evaluator"`
 
-			// IsAvailable Whether online evaluations on this project can carry a query yet.
+			// IsAvailable Always true: every online evaluation can carry a query.
 			IsAvailable bool                                           `json:"isAvailable"`
 			Level       GetApiMonitorsDefaults200JSONResponseBodyLevel `json:"level"`
 

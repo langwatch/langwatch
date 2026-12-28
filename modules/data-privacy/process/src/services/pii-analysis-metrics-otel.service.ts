@@ -1,4 +1,8 @@
-import type { PiiEvaluationFailure, PiiRedactionUse } from "@langwatch/data-privacy-contract";
+import {
+  PII_LEVELS,
+  type PiiEvaluationFailure,
+  type PiiRedactionUse,
+} from "@langwatch/data-privacy-contract";
 import {
   counter,
   histogram,
@@ -43,6 +47,8 @@ export const PII_REDACTION_MODEL_SLOT_WAIT_METRIC_NAME =
 export const PII_MODEL_PIECE_ANSWERS_METRIC_NAME = "pii_model_piece_answers";
 /** Redaction batches Presidio analysed, by the level in force: alerted on (ADR-213). */
 export const PII_PRESIDIO_CALLS_METRIC_NAME = "pii_presidio_calls";
+/** The levels a batch can carry; each starts at 0, so no calls reads apart from not measured. */
+const PRESIDIO_CALL_LEVELS = [...PII_LEVELS.filter((level) => level !== "disabled"), "unresolved"];
 
 /** Which analysis service answered a batch; each keeps its own label on the shared series. */
 export type PiiAnalysisMethod = "presidio" | "pii_redaction_model";
@@ -165,6 +171,7 @@ export class PiiAnalysisMetricsOtelService {
       presidioCalls: counter({
         name: PII_PRESIDIO_CALLS_METRIC_NAME,
         description: "PII redaction batches analysed by Presidio, by the PII level in force",
+        zeroSeries: PRESIDIO_CALL_LEVELS.map((level) => ({ level })),
       }),
       modelPressure: counter({
         name: PII_REDACTION_MODEL_PRESSURE_METRIC_NAME,

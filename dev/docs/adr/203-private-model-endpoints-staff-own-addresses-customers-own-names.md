@@ -141,7 +141,7 @@ has expired, drop the old public key and roll again. A malformed entry fails
 nlpgo's start-up rather than being skipped.
 
 The envelope is signed, not encrypted, so its registered addresses are readable
-wherever it travels: a Lambda event, langevals' environment and request body.
+wherever it travels, such as a Lambda event.
 They are our own VPC-internal endpoint addresses, not secrets; the organization
 UI hides them for clarity, not confidentiality.
 
@@ -151,30 +151,9 @@ one envelope for every turn. So removing a binding reaches a run already under
 way only when its envelope expires; a shorter scenario envelope would need the
 child to re-sign per turn.
 
-**langevals never dials a bound host; nlpgo does.** langevals (LLM-as-judge and
-ragas evaluators, and topic clustering) calls models through litellm, which
-resolves the name through DNS. For a call whose base URL host is bound in the
-project's organization, `ModelProviderApi.prepareLangevalsExecution` rewrites
-the litellm parameters to an OpenAI-shape call to nlpgo's `/go/proxy/v1`: the
-original parameters ride as `x-litellm-*` headers in `extra_headers`, next to
-the signed envelope (valid for 30 minutes, which covers a clustering page). An
-unbound call keeps its parameters exactly. nlpgo then verifies the envelope and
-pins the call as it does for the playground, so there is no third
-implementation of the address gate or the pinned dial.
-
-The proxy wants the internal secret. The app sends it to langevals as a request
-header, with the proxy's URL in `X-LangWatch-Engine-Proxy`, and only on a
-request that has a proxied call. It never goes in the body: a large body is
-staged in the project's object storage, which can be a customer's bucket.
-The proxy langevals routes through comes from its own configuration:
-`LANGWATCH_NLP_SERVICE` plus `/go/proxy/v1`, the URL the app derives from the
-same setting. A request whose header names any other proxy, or a langevals with
-no NLP service configured, gets no route, so its call is judged like any other.
-langevals adds the secret to a call's extra headers only when that call goes to
-exactly that proxy (scheme, host, port and path). langevals runs no tenant
-code, reads no bindings and chooses no address. A deployment where langevals
-cannot reach the app's NLP service URL fails closed: the call errors, and
-nothing is resolved through DNS.
+**Judges and topic clustering go through nlpgo.** They call a bound host through
+nlpgo's `/go/proxy/v1` with the signed envelope, as the playground does, so there
+is no third implementation of the address gate or the pinned dial.
 
 An agent test turn signs the bindings in the parent and carries them on the
 child's job, as a scenario run does. A workflow agent's turn sends them when it
@@ -193,7 +172,7 @@ custom model endpoint:
 - model discovery;
 - nlpgo's playground proxy (playground and prompts);
 - nlpgo workflow LLM and evaluator blocks;
-- langevals evaluators and topic clustering, through nlpgo's proxy;
+- LLM judges and topic clustering, through nlpgo's proxy;
 - the scenario child (simulator, judge, prompt and workflow targets, and agent
   test turns);
 - AI gateway virtual-key traffic.
@@ -280,12 +259,6 @@ applies to it.
 
 nlpgo credentials carry no provenance, so nlpgo refuses `langwatch.ai`
 bindings instead of skipping platform credentials as the gateway does.
-
-langevals reaches a bound host only through nlpgo, so it needs a route to the
-app's NLP service URL. The Helm chart runs langevals in the same namespace as
-nlpgo with no network policy between them, so it has one. A deployment that
-runs langevals where it cannot reach nlpgo (a Lambda outside the cluster, for
-example) fails closed for bound calls.
 
 ## Rolling back
 

@@ -44,8 +44,7 @@ type Inputs struct {
 
 // Hash is the image's inputs hash: the blob ids of its input files, its row
 // of the build table (the image name, and what the workflow passes the build,
-// such as the evaluator one Dockerfile builds every evaluator image for) and
-// inputsVersion.
+// such as its target) and inputsVersion.
 func (in Inputs) Hash(ctx context.Context, img ImageSpec) (string, error) {
 	// go list reads for linux/arm64; another platform compiles other files.
 	if img.Platform != "" && img.Platform != "linux/arm64" && !strings.HasPrefix(img.Platform, "linux/arm64/") {

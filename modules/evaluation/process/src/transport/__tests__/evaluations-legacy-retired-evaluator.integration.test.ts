@@ -17,7 +17,11 @@ import { EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract"
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi, instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
-import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  ModelNotConfiguredError,
+  ModelProviderApi,
+  type ModelProviderExecution,
+} from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -61,12 +65,15 @@ async function doorOver({
   parameters = {},
   isModelSetUp = true,
   isSaas = true,
+  hasAzureKeys = false,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
   isModelSetUp?: boolean;
   /** Self-hosted has no LangWatch Instant: only the project's normal model can judge there. */
   isSaas?: boolean;
+  /** The project has an Azure Safety provider with its keys. */
+  hasAzureKeys?: boolean;
 } = {}) {
   const asked: string[] = [];
   const evaluators = evaluatorOverMemory({ isSaas });
@@ -108,7 +115,9 @@ async function doorOver({
   const process = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
-    config: { evaluation: { ...EVALUATION_TEST_CONFIG, isSaas } },
+    config: {
+      evaluation: { ...EVALUATION_TEST_CONFIG, isSaas },
+    },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
@@ -127,6 +136,19 @@ async function doorOver({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
           findResolvedDefault: async () => null,
+          getExecutionProviders: async () =>
+            hasAzureKeys
+              ? {
+                  azure_safety: createApiFixture<ModelProviderExecution>({
+                    provider: "azure_safety",
+                    enabled: true,
+                    customKeys: {
+                      AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.test",
+                      AZURE_CONTENT_SAFETY_KEY: "test",
+                    },
+                  }),
+                }
+              : ({} as Record<string, ModelProviderExecution>),
           resolveModelForFeature: async ({ featureKey, projectId }) => {
             const role = "DEFAULT" as const;
             const displayName = "New evaluator model";
@@ -143,7 +165,9 @@ async function doorOver({
       }),
       testPeer({
         token: FeatureFlagApi,
-        instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => !isSaas }),
+        instance: createApiFixture<FeatureFlagApi>({
+          isEnabled: async () => !isSaas,
+        }),
       }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
       testPeer({ token: MonitorApi, instance: monitors }),
@@ -288,6 +312,29 @@ describe("a guardrail call by the old id", () => {
       details: expect.stringContaining("no expected language"),
     });
     expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  it("passes with no keys", async () => {
+    const { call, asked } = await doorOver();
+
+    expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+      status: "skipped",
+      passed: true,
+      details: expect.stringContaining("Azure Safety provider not configured"),
+    });
+    expect(asked).toEqual([]);
+  });
+
+  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  it("does not pass when it has its keys and its judge fails", async () => {
+    const { call, asked } = await doorOver({ hasAzureKeys: true, isModelSetUp: false });
+
+    expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+      status: "error",
+      passed: false,
+    });
+    expect(asked).toHaveLength(1);
   });
 
   /** @scenario "With no model at all the result says what to set up" */

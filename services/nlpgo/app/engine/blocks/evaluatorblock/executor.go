@@ -4,7 +4,7 @@
 //
 // Why HTTP and not in-process: the LangWatch app runs in a separate
 // pod/process and owns the evaluator dispatch logic (saved evaluators,
-// monitors, workflow evaluators, langevals routing). Mirroring the
+// monitors, workflow evaluators). Mirroring the
 // Python SDK's `langwatch.evaluations.evaluate(...)` keeps wire-shape
 // parity with today's behavior; only the caller (Go vs Python) changes.
 //
@@ -179,9 +179,8 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 		return nil, err
 	}
 
-	// Coercion is scoped to the default services/langevals/* string-input path,
-	// where the receiving Pydantic schema declares every field as `str`
-	// and would reject a raw bool/number with "Expected string, received
+	// Coercion is scoped to the built-in langevals/* evaluators, whose text
+	// fields refuse a raw bool/number with "Expected string, received
 	// boolean". Saved (`evaluators/*`) and workflow (`custom/*`)
 	// evaluators carry their own typed field definitions
 	// (bool/float/int/dict/json_schema) and the app side resolves them

@@ -67,7 +67,8 @@ outcomes exist only as events and log lines).
      redelivery; a sustained rate is exactly how the lost-day scheduling
      bug hid (ADR-051).
 
-4. **Substrate domains get one outcome metric each.** Topic clustering:
+4. **Substrate domains get one outcome metric each.** Topic clustering (gone since ADR-266
+   decision 11, and its metrics with it):
    `topic_clustering_page_total{outcome}` (completed | skipped |
    failed_retryable | failed_final | failed_customer) and
    `topic_clustering_page_duration_milliseconds{mode}` from the intent

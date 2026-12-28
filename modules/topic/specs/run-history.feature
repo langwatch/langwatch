@@ -2,11 +2,11 @@
 # the source of truth; history is a rebuildable read model over them.
 Feature: Topic clustering run history
 
-  The topic clustering settings page shows the project's recent run
-  history, not just the latest outcome: when each run happened, what
-  triggered it, whether it completed, was skipped, or failed, and how
-  much work it did. History is an audit read model folded from the run
-  events; losing it loses nothing that a replay cannot rebuild.
+  The daily clustering is gone (daily-clustering-retired.feature), but the
+  topic settings page still shows the runs it recorded: when each run
+  happened, what triggered it, whether it completed, was skipped, or
+  failed, and how much work it did. History is an audit read model folded
+  from the run events; losing it loses nothing that a replay cannot rebuild.
 
   Background:
     Given a project whose clustering process has recorded runs
@@ -31,6 +31,13 @@ Feature: Topic clustering run history
     When the user views the run history
     Then the failed run shows the same guidance as the status card
     And the raw error text is not part of the history read model
+
+  @unit
+  Scenario: A run suspended between pages reads as skipped and keeps what it found
+    Given a clustering walk that sorted traces on its first page
+    When the organization was suspended before the second page
+    Then the run reads as skipped for a suspended organization in its history and its status
+    And the history keeps the traces and topics the first page found
 
   @unit
   Scenario: A run that is still working appears as running

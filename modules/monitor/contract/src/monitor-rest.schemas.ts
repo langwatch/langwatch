@@ -33,8 +33,7 @@ const monitorRestQueryWriteFields = {
     .nullable()
     .optional()
     .describe(
-      "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds. " +
-        "Needs release_online_evaluations_editor on the project.",
+      "The LangWatchQL statement the online evaluation runs on, with no LIMIT or time bounds.",
     ),
   endRule: monitorEndRuleSchema
     .nullable()

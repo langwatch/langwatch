@@ -46,6 +46,18 @@ import {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const ENGINE_LEFT_REASONS: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
+
+/** A RAGAS check keeps its id, which LangWatch answers itself: there is no move to report. */
+function isEngineExplained({
+  engine,
+  checkTypeBefore,
+}: MonitorMoveReport["items"][number]): boolean {
+  if (engine === null) return checkTypeBefore.startsWith("ragas/");
+  if (engine.outcome === "left") return ENGINE_LEFT_REASONS.includes(engine.reason ?? "");
+  return Boolean(engine.after?.engineKind);
+}
+
 describe.skipIf(!liveStoresConfigured)(
   "given a self-hosted install upgrading from the previous release",
   () => {
@@ -85,34 +97,30 @@ describe.skipIf(!liveStoresConfigured)(
         expect(waits).toBe(true);
         expect(first.status).toBe("migrated");
         expect(first.record.heldReason).toBeUndefined();
-        expect(first.report.held).toEqual([]);
         const checks = Object.values(seeded.languageChecks).map(({ monitorId }) => monitorId);
         expect(first.report.items).toHaveLength(seeded.types.length + 4 + checks.length);
         const others = first.report.items.filter(({ monitorId }) => !checks.includes(monitorId));
         expect(new Set(others.map((item) => item.checkTypeBefore))).toEqual(new Set(seeded.types));
-        const engineLeftReasons: readonly string[] = EVALUATOR_ENGINE_MOVE_LEFT_REASONS;
         const queryLeftReasons: readonly string[] = MONITOR_QUERY_MOVE_LEFT_REASONS;
         const unexplained = first.report.items.filter((item) => {
-          const engine = item.engine;
-          const engineExplained =
-            engine !== null &&
-            (engine.outcome === "left"
-              ? engineLeftReasons.includes(engine.reason ?? "")
-              : Boolean(engine.after?.engineKind));
           const queryExplained =
             item.query.outcome === "left"
               ? queryLeftReasons.includes(item.query.reason ?? "")
               : ["mapped", "already_has_query"].includes(item.query.outcome);
-          const keepsState = item.enabled || item.checkTypeBefore === PII_TYPE;
-          return !engineExplained || !queryExplained || !keepsState;
+          return !isEngineExplained(item) || !queryExplained || !item.enabled;
         });
         expect(unexplained.map((item) => item.checkTypeBefore)).toEqual([]);
-        const switchedOff = await worker?.application
+        const ragas = others.filter((item) => item.checkTypeBefore.startsWith("ragas/"));
+        expect(ragas.map((item) => item.engine)).toEqual(ragas.map(() => null));
+        expect(ragas.map((item) => item.checkTypeAfter)).toEqual(
+          ragas.map((item) => item.checkTypeBefore),
+        );
+        expect(ragas).toHaveLength(11);
+        const stored = await worker?.application
           .service(MonitorApi)
           .list({ projectId: seeded.projectId });
-        expect(
-          switchedOff?.filter(({ enabled }) => !enabled).map(({ checkType }) => checkType),
-        ).toEqual([PII_TYPE]);
+        expect(stored?.map(({ checkType }) => checkType)).toContain(PII_TYPE);
+        expect(stored?.filter(({ enabled }) => !enabled)).toEqual([]);
         const judges = others.filter((item) => item.checkTypeBefore === "langevals/llm_boolean");
         expect(
           judges.filter((item) => item.query.outcome === "left").map((item) => item.query.reason),

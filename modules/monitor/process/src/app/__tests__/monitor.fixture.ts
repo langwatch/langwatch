@@ -127,21 +127,13 @@ export class FakeMonitorEvaluators {
   }
 }
 
-/**
- * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
- * and release_online_evaluations_editor, off until a test turns it on.
- */
+/** The operator's settings-recovery rollback switch, off until a test turns it on or breaks it. */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
-  onlineEvaluationsEditor = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
-    if (flagKey === "release_online_evaluations_editor") {
-      return this.onlineEvaluationsEditor;
-    }
-
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
   }
 }
@@ -192,8 +184,6 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
-    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
-    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
@@ -204,8 +194,6 @@ export function createMonitorTestApp(
     estimates?: MonitorChannels["estimates"];
     /** Whether the plan includes PII detection; absent, it does. */
     piiAccess?: () => PiiEvaluationAccess;
-    /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
-    piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
     /** The terms its PII checks run under; absent, the price is accepted. */
     piiTerms?: () => PiiCheckTerms["terms"];
     /** Replaces the reads above for what a test asks data privacy itself. */
@@ -224,7 +212,6 @@ export function createMonitorTestApp(
     },
     config: {
       publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
-      isSaas: input.isSaas ?? false,
     },
     dependencies: {
       permissions:
@@ -241,11 +228,6 @@ export function createMonitorTestApp(
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
-        resolveEnabledState: async (flagKey) =>
-          recoverySwitch.isEnabled(flagKey).then(
-            (on) => (on ? "on" : "off"),
-            () => "unreadable",
-          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),
@@ -259,7 +241,6 @@ export function createMonitorTestApp(
       modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
-        isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
         getPiiCheckTerms: async () => ({
           terms: input.piiTerms?.() ?? { kind: "charged", by: "checks_price", since: 0 },
           monthlyMaximumNanoUsd: null,

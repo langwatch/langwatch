@@ -1,6 +1,6 @@
 /**
  * The move of langevals evaluators onto LangWatch engines:
- * the organization pass, its editor flag and its automatic waits.
+ * the organization pass and its automatic waits.
  * @see modules/evaluator/specs/evaluator-move-to-engines.feature
  */
 import { describe, expect, it } from "vitest";
@@ -70,42 +70,15 @@ describe("EvaluatorEngineMoveService", () => {
   });
 
   describe("when the organization pass runs", () => {
-    /** @scenario "Cloud holds a project until its editor flag is on" */
-    it.each([
-      ["off", "editor_flag_off", "person"],
-      ["unreadable", "editor_flag_unreadable", "pending"],
-    ] as const)(
-      "holds a Cloud project whose flag is %s and writes nothing there",
-      async (state, reason, heldReason) => {
-        const { repository, service, create } = setup({
-          isSaas: true,
-          projectIds: [projectId, "project-2"],
-          flag: (id) => (id === projectId ? state : "on"),
-        });
-        await create({ id: "held", config: judge("langevals/llm_boolean") });
-        await create({ id: "moved", project: "project-2", config: judge("langevals/llm_boolean") });
-
-        const outcome = await service.migrateOrganization({ tenantId: organizationId });
-
-        expect(outcome).toMatchObject({
-          status: "migrated",
-          heldReason,
-          report: { held: [{ projectId, reason }] },
-        });
-        expect(outcome.report.items.map((item) => item.evaluatorId)).toEqual(["moved"]);
-        expect(await repository.findVersions({ projectId, evaluatorId: "held" })).toHaveLength(1);
-      },
-    );
-
-    /** @scenario "Self-hosted moves every project whatever the flag says" */
-    it("moves every project on self-hosted with the flag off", async () => {
-      const { service, create } = setup({ isSaas: false, flag: "off" });
+    /** @scenario "Self-hosted moves every project" */
+    it("moves every project on self-hosted", async () => {
+      const { service, create } = setup({ isSaas: false });
       await create({ id: "judge", config: judge("langevals/llm_boolean") });
 
       const outcome = await service.migrateOrganization({ tenantId: organizationId });
 
       expect(outcome.status).toBe("finalized");
-      expect(outcome.report).toMatchObject({ held: [], items: [{ outcome: "moved" }] });
+      expect(outcome.report).toMatchObject({ items: [{ outcome: "moved" }] });
     });
 
     /** @scenario "An evaluator waiting on the install never holds the organization for a person" */
@@ -128,32 +101,6 @@ describe("EvaluatorEngineMoveService", () => {
           { evaluatorId: "exact", reason: "no_exact_engine" },
         ]),
       );
-    });
-
-    /** @scenario "An evaluator waiting on the install never holds the organization for a person" */
-    it("still holds for a person on Cloud when a project's flag is off", async () => {
-      const { service, create } = setup({
-        isSaas: true,
-        projectIds: [projectId, "project-2"],
-        flag: (id) => (id === projectId ? "off" : "on"),
-        piiAccess: { kind: "not_configured" },
-      });
-      await create({
-        id: "pii",
-        project: "project-2",
-        config: { evaluatorType: "presidio/pii_detection" },
-      });
-
-      const outcome = await service.migrateOrganization({ tenantId: organizationId });
-
-      expect(outcome).toMatchObject({
-        status: "migrated",
-        heldReason: "person",
-        report: {
-          held: [{ projectId, reason: "editor_flag_off" }],
-          items: [{ evaluatorId: "pii", reason: "pii_model_unavailable" }],
-        },
-      });
     });
   });
 });

@@ -34,13 +34,6 @@ describe("servicePaths", () => {
     });
   });
 
-  describe("when deriving venv paths", () => {
-    it("returns one venv per python service under <root>/venvs", () => {
-      const sp = servicePaths(fakePaths);
-      expect(sp.venv("langevals")).toBe("/tmp/.langwatch-test/venvs/langevals");
-    });
-  });
-
   describe("when reading the redis conf path", () => {
     it("places it under data/redis so a data-dir wipe takes the conf with it", () => {
       const sp = servicePaths(fakePaths);

@@ -58,7 +58,7 @@ export interface NlpLambdaStreamInvoke {
 
 /**
  * The header the receiver reads the presigned URL from. Its readers are
- * langevals (`langevals/staged_payload.py`), the Go engine
+ * the Go engine
  * (`services/nlpgo/adapters/httpapi/staged_payload.go`) and this module.
  */
 export const STAGED_PAYLOAD_HEADER = "X-Payload-S3-URL";
