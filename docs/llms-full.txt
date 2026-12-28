@@ -8985,6 +8985,8 @@ Before a budget close the client receives one text frame, after any response tha
 {"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded","message":"The budget on this key is exhausted, so the gateway is closing this session."}}
 ```
 
+The client has two seconds to take these frames and answer the close. After that the gateway drops the connection, and frames the client has not taken yet are lost.
+
 On a deploy the instance stops taking upgrades and answers `503 voice_broker_unavailable` with `Retry-After`. Open sockets keep running for `LW_GATEWAY_VOICE_DRAIN_SECONDS`, then close with `1012`. A voice session does not carry over to another instance, so the client starts a new one and resends its session configuration.
 
 Relayed sockets count toward `LW_GATEWAY_VOICE_MAX_SUPERVISED_SESSIONS` and toward the key's max open sessions.

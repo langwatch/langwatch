@@ -39,9 +39,9 @@ const (
 	relayWriteTimeout = 30 * time.Second
 	// relayStreamTimeout bounds one message too large to relay inline.
 	relayStreamTimeout = 2 * time.Minute
-	// relayLastFrameWait is how long a close waits for the frame on its way to
-	// the client.
-	relayLastFrameWait = 2 * time.Second
+	// relayClientCloseWait is how long the client may take over the frame on its
+	// way, the error frame and the close before its connection is dropped.
+	relayClientCloseWait = 2 * time.Second
 )
 
 const relayBudgetFrame = `{"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded",` +
@@ -75,6 +75,9 @@ type RelayCall struct {
 	// Interaction is set on a Google Live Interactions socket, which names
 	// its events and ends its sessions its own way.
 	Interaction *InteractionCall
+
+	// clientTurnTaken tells a test that a vendor frame is on its way to the client.
+	clientTurnTaken func()
 }
 
 // EventRewrite changes the client events of one type, for a vendor that knows
@@ -297,6 +300,10 @@ type relay struct {
 	// clientTurn is held by the one goroutine that may send to the client. The
 	// vendor pump holds it from reading a frame's usage until the frame is sent.
 	clientTurn chan struct{}
+	// clientCtx carries every read and write on the client's socket. Ending it
+	// with dropClient closes the connection, also under a write that is stuck.
+	clientCtx  context.Context
+	dropClient context.CancelFunc
 	// clientGone stops frames to a client that is being closed.
 	clientGone atomic.Bool
 	// units is what the client frames counted so far.
@@ -318,6 +325,7 @@ type relay struct {
 // newRelay takes the two sockets as client, then vendor.
 func newRelay(s *session, call RelayCall, conns [2]*websocket.Conn) *relay {
 	ctx, cancel := context.WithCancel(context.Background())
+	clientCtx, dropClient := context.WithCancel(ctx)
 	return &relay{
 		s: s, call: call, conns: conns,
 		ctx: ctx, cancel: cancel,
@@ -327,6 +335,8 @@ func newRelay(s *session, call RelayCall, conns [2]*websocket.Conn) *relay {
 		vendorUp: true,
 
 		clientTurn: make(chan struct{}, 1),
+		clientCtx:  clientCtx,
+		dropClient: dropClient,
 	}
 }
 
@@ -433,7 +443,9 @@ func (r *relay) close(reason string, end pumpEnd) {
 		code, text := closeOf(end.err, websocket.StatusNormalClosure, "")
 		r.endVendor(code, text)
 	default:
-		r.stopClientFrames(relayLastFrameWait)
+		overdue := time.AfterFunc(relayClientCloseWait, r.dropClient)
+		defer overdue.Stop()
+		r.stopClientFrames()
 		dismissed := make(chan struct{})
 		go func() {
 			defer close(dismissed)
@@ -447,10 +459,8 @@ func (r *relay) close(reason string, end pumpEnd) {
 // stopClientFrames lets the frame on its way to the client through and stops
 // every one after it, so what dismiss sends is last. That frame can be the one
 // that spent the budget. The pump may wait on the events, so they are recorded.
-func (r *relay) stopClientFrames(wait time.Duration) {
+func (r *relay) stopClientFrames() {
 	defer r.clientGone.Store(true)
-	timer := time.NewTimer(wait)
-	defer timer.Stop()
 	for {
 		select {
 		case r.clientTurn <- struct{}{}:
@@ -459,7 +469,7 @@ func (r *relay) stopClientFrames(wait time.Duration) {
 			return
 		case event := <-r.events:
 			r.record(event)
-		case <-timer.C:
+		case <-r.clientCtx.Done():
 			return
 		}
 	}
@@ -471,7 +481,7 @@ func (r *relay) dismiss(reason string) {
 	code := websocket.StatusCode(domain.RelayClosePolicy)
 	switch reason {
 	case ReasonBudgetExceeded:
-		ctx, cancel := context.WithTimeout(r.ctx, r.s.manager.timing.CallTimeout)
+		ctx, cancel := context.WithTimeout(r.clientCtx, r.s.manager.timing.CallTimeout)
 		_ = client.Write(ctx, websocket.MessageText, []byte(r.budgetFrame()))
 		cancel()
 	case ReasonDrain:
@@ -580,7 +590,7 @@ func (r *relay) pump(from relaySide) {
 	var buf bytes.Buffer
 	first := true
 	for {
-		kind, reader, err := src.Reader(r.ctx)
+		kind, reader, err := src.Reader(r.sideCtx(from))
 		if err != nil {
 			r.ended <- pumpEnd{pump: from, side: from, err: err}
 			return
@@ -636,6 +646,9 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 	if from == sideVendor {
 		r.clientTurn <- struct{}{}
 		defer func() { <-r.clientTurn }()
+		if r.call.clientTurnTaken != nil {
+			r.call.clientTurnTaken()
+		}
 	}
 	if buf.Len() > relayInlineBytes {
 		if !r.reads(message, buf.Bytes()) {
@@ -720,11 +733,19 @@ func (r *relay) observe(frame []byte) {
 	}
 }
 
+// sideCtx is the context a read or write on that side's socket runs under.
+func (r *relay) sideCtx(side relaySide) context.Context {
+	if side == sideClient {
+		return r.clientCtx
+	}
+	return r.ctx
+}
+
 func (r *relay) write(to relaySide, kind websocket.MessageType, frame []byte) error {
 	if to == sideClient && r.clientGone.Load() {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, relayWriteTimeout)
+	ctx, cancel := context.WithTimeout(r.sideCtx(to), relayWriteTimeout)
 	defer cancel()
 	return r.conns[to].Write(ctx, kind, frame)
 }
@@ -736,7 +757,7 @@ func (r *relay) stream(message relayMessage, head []byte, reader io.Reader) (rel
 		_, err := io.Copy(io.Discard, reader)
 		return from, err
 	}
-	ctx, cancel := context.WithTimeout(r.ctx, relayStreamTimeout)
+	ctx, cancel := context.WithTimeout(r.sideCtx(to), relayStreamTimeout)
 	defer cancel()
 	writer, err := r.conns[to].Writer(ctx, message.kind)
 	if err != nil {

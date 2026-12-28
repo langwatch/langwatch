@@ -1033,6 +1033,13 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       Given the relay has a response from the provider that the client has not got yet
       When the receipt of an earlier response says a budget is exceeded
       Then the client gets that response, then the error frame, then the close
+      And it has two seconds to take them
+
+    @unit
+    Scenario: A client that stopped reading holds a budget close up for two seconds at most
+      Given the client of a relayed socket takes no more frames
+      When a usage receipt says a budget is exceeded
+      Then the gateway drops the client's connection after two seconds, without what it had not taken yet
 
     @unit
     Scenario: A relayed socket closes when its key is revoked
