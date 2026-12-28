@@ -13,6 +13,7 @@ import {
   APP_READER_NAMES,
   APP_WRITER_NAMES,
   type AppWriterInput,
+  type BusyWait,
   parseConnectionUrl,
   renderAppReaderDdl,
 } from "@langwatch/clickhouse-migrations";
@@ -98,6 +99,7 @@ import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-
 import {
   assertRenderedPrivateServer,
   LwqlPrivateReplicasUnreachableError,
+  PRIVATE_BUSY_WAIT_MS,
   provisionLwqlPrivateTargets,
   readPushedKeyMapTable,
 } from "./lwql-private-targets.task.ts";
@@ -1506,6 +1508,9 @@ export function appWriterInputOf(target: AppReaderTarget): { appWriter?: AppWrit
     : {};
 }
 
+/** Opens one server's admin connection, with how long its statements wait for a query slot. */
+type OpenAppReaderServer = (url: string, busy: BusyWait) => LangWatchQLProvisioningRepository;
+
 /** The reader's DDL on one server, in shadow unless its switch is on (ADR-272 Decided 4). */
 async function convergeAppReaderTarget({
   target,
@@ -1514,7 +1519,7 @@ async function convergeAppReaderTarget({
 }: {
   target: AppReaderTarget;
   source: Readonly<Record<string, string | undefined>>;
-  open: (url: string) => LangWatchQLProvisioningRepository;
+  open: OpenAppReaderServer;
 }): Promise<void> {
   if (target.mode === "rendered") {
     logger.info({ target: target.target }, "app reader is delivered by the rendered access config");
@@ -1531,7 +1536,7 @@ async function convergeAppReaderTarget({
     ...appWriterInputOf(target),
   });
   await withProvisioningRepository({
-    open: () => open(target.adminUrl),
+    open: () => open(target.adminUrl, shared ? {} : { busyWaitMs: PRIVATE_BUSY_WAIT_MS }),
     fn: async (repository) => {
       // The single-node bypass is the shared server's; a private route is judged by its topology.
       await clusterGuard.assertSafe({
@@ -1586,10 +1591,10 @@ function logUnprovisioned(entry: UnprovisionedAppReader): void {
  */
 export async function convergeAppReaders({
   source,
-  open = (url) => ClickHouseLangWatchQLProvisioningRepository.open({ url }),
+  open = (url, busy) => ClickHouseLangWatchQLProvisioningRepository.open({ url, busy }),
 }: {
   source: Readonly<Record<string, string | undefined>>;
-  open?: (url: string) => LangWatchQLProvisioningRepository;
+  open?: OpenAppReaderServer;
 }): Promise<readonly string[]> {
   const walk = planAppReaderWalk({ source });
   const failed: string[] = [];

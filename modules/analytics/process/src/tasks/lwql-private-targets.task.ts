@@ -194,7 +194,7 @@ export async function readPushedKeyMapTable({
 /** Bounds each request, not each target, so one unresponsive server cannot hold the deploy. */
 const PRIVATE_REQUEST_TIMEOUT_MS = 15_000;
 /** A busy private server is asked again this long, so it does not hold the others' upgrade. */
-const PRIVATE_BUSY_WAIT_MS = 5_000;
+export const PRIVATE_BUSY_WAIT_MS = 5_000;
 
 const SINGLE_NODE_BYPASS = "LWQL_ACCESS_MODEL_SQL_SINGLE_NODE";
 
