@@ -112,8 +112,9 @@ Feature: An online evaluation runs inline code as its code engine, with named va
   @unit
   Scenario: A failure of the engine itself is not blamed on the code
     Given a code engine run
-    When the sandbox reports a failure with no Python exception, or the code runner is unavailable
+    When the sandbox reports a failure with no Python exception
     Then the run records an error of type CodeEngineFailed with the sandbox's message
+    And a server that cannot run code at all is named instead: see exact-checks-on-code-engine.feature
 
   @unit
   Scenario: Code that got no turn in the sandbox answers that it was busy

@@ -2,14 +2,10 @@
  * The conditions in a judge's prompt, settled on the values that judge is given.
  * @see modules/evaluation/specs/judge-prompt-conditions.feature
  */
-import { AVAILABLE_EVALUATORS, type EvaluatorApi } from "@langwatch/evaluator-contract";
 import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { project } from "../../../../__tests__/support/judge-media.fixtures.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
-import { EvaluationLangevalsRunService } from "../evaluation-langevals-run.service.ts";
 
 const PROMPT = "Judge {{output}}.{% if policy %} Follow {{policy}}.{% endif %}";
 const TALK = "Read {% if conversation %}{{conversation}}{% else %}{{output}}{% endif %}.";
@@ -63,34 +59,6 @@ describe("a condition on a variable no evaluator declares", () => {
     expect(decisions).toHaveLength(1);
     expect(asked).not.toContain("Follow");
     expect(asked).not.toContain("{%");
-  });
-
-  /** @scenario "A condition is settled on every value the judge is given" */
-  it("sends langevals the settled prompt", async () => {
-    const evaluate = vi
-      .fn<LangevalsEvaluatorService["evaluate"]>()
-      .mockResolvedValue({ status: "processed", passed: true });
-    const service = EvaluationLangevalsRunService.create({
-      modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-      langevalsClient: { evaluate },
-      evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
-    });
-
-    await service.run({
-      projectId: "project-1",
-      evaluatorType: "langevals/llm_boolean",
-      evaluator: AVAILABLE_EVALUATORS["langevals/llm_boolean"]!,
-      data: OUTPUT,
-      settings: { prompt: PROMPT },
-      idempotencyKey: undefined,
-      signal: undefined,
-      droppedCategories: [],
-      onlineEvaluation: undefined,
-    });
-
-    expect(evaluate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: OUTPUT, settings: { prompt: "Judge {{output}}." } }),
-    );
   });
 });
 

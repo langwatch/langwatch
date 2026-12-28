@@ -8,8 +8,16 @@ import {
   canonicalErrorResponse,
   createRestRuntime,
 } from "@langwatch/api/rest";
-import { EvaluatorExecutionError, type EvaluationApi } from "@langwatch/evaluation-contract";
-import type { SingleEvaluationResult } from "@langwatch/evaluator-contract";
+import {
+  EvaluatorExecutionError,
+  type EvaluationApi,
+  WORKFLOW_CANNOT_RUN_TEXT,
+} from "@langwatch/evaluation-contract";
+import {
+  EXACT_CHECK_ENGINE_UNAVAILABLE,
+  EXACT_CHECK_UNAVAILABLE_TEXTS,
+  type SingleEvaluationResult,
+} from "@langwatch/evaluator-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type * as observabilityModule from "@langwatch/observability";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -39,10 +47,13 @@ function mountWith({
   runEvaluator,
   reportEvaluation = vi.fn(() => Promise.resolve()),
   recordEvaluationCost = () => Promise.resolve({ id: "cost-1" }),
+  isFailingClosed = false,
 }: {
   runEvaluator: EvaluationApi["runEvaluator"];
   reportEvaluation?: EvaluationApi["reportEvaluation"];
   recordEvaluationCost?: EvaluationApi["recordEvaluationCost"];
+  /** Whether the project has release_online_evaluations_editor on. */
+  isFailingClosed?: boolean;
 }) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -61,7 +72,7 @@ function mountWith({
     app: () =>
       createApiFixture<EvaluationApi>({
         ...lateEvaluateCallsOverMemory(),
-        guardrailCallsFailClosed: async () => false,
+        guardrailCallsFailClosed: async () => isFailingClosed,
         findMonitorBySlug: ({ slug }) =>
           Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
         listCustomEvaluators: () => Promise.resolve([]),
@@ -224,6 +235,74 @@ describe("given a code evaluator that raises an error naming order 401", () => {
         reason: "evaluator_error",
       }),
     );
+  });
+});
+
+describe("given an exact check this server cannot run", () => {
+  const texts = Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS);
+
+  /** @scenario "A guardrail call whose check cannot run on this server does not pass" */
+  it.each(texts.flatMap((details) => [false, true].map((isOn) => [isOn, details] as const)))(
+    "answers passed false, with the flag on: %s, and says: %s",
+    async (isFailingClosed, details) => {
+      const reportEvaluation = vi.fn(() => Promise.resolve());
+      const runEvaluator = () =>
+        Promise.resolve({
+          status: "error" as const,
+          error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+          details,
+          traceback: [],
+        });
+      const send = mountWith({ runEvaluator, reportEvaluation, isFailingClosed });
+
+      const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toMatchObject({
+        status: "error",
+        kind: "evaluator_error",
+        hint: details,
+        passed: false,
+      });
+      expect(reportEvaluation).toHaveBeenCalledWith(
+        expect.objectContaining({ error: details, reason: "evaluator_cannot_run" }),
+      );
+    },
+  );
+});
+
+describe("given a code evaluator or a workflow as a guardrail, on a flag that is off", () => {
+  const answerTo = async (error: { error_type: string; details: string; reason?: string }) => {
+    const send = mountWith({
+      runEvaluator: () => Promise.resolve({ status: "error", traceback: [], ...error }),
+    });
+    const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+    return response.json();
+  };
+  const noEngine = EXACT_CHECK_UNAVAILABLE_TEXTS.engine_not_configured;
+
+  /** @scenario "A guardrail on a code evaluator or a workflow that cannot run blocks" */
+  it.each([
+    { error_type: EXACT_CHECK_ENGINE_UNAVAILABLE, details: noEngine },
+    {
+      error_type: "WORKFLOW_ERROR",
+      details: WORKFLOW_CANNOT_RUN_TEXT,
+      reason: "evaluator_cannot_run",
+    },
+  ])("answers passed false where the server cannot run it: $error_type", async (error) => {
+    expect(await answerTo(error)).toMatchObject({
+      kind: "evaluator_error",
+      passed: false,
+      hint: error.details,
+    });
+  });
+
+  /** @scenario "A guardrail on a code evaluator or a workflow that cannot run blocks" */
+  it.each([
+    { error_type: "CODE_EVALUATOR_ERROR", details: "ValueError: order has no items" },
+    { error_type: "WORKFLOW_ERROR", details: "Workflow execution failed" },
+  ])("keeps passed true where it ran and failed: $error_type", async (error) => {
+    expect(await answerTo(error)).toMatchObject({ status: "error", passed: true });
   });
 });
 

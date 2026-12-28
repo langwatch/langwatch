@@ -5,7 +5,7 @@ import { estimatedEngineOf } from "../../features/estimate/rules/online-evaluati
 import { usuallyFilledOf } from "../../features/estimate/rules/online-evaluation-estimate.rules.ts";
 import { llmJudgeRequestOf, llmJudgeSettingsOf } from "../evaluation-llm-judge.rules.ts";
 import { judgeVariablesCheckOf } from "../evaluation-missing-variables.rules.ts";
-import { settledCallOf, settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
+import { settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
 import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
 import { hasPromptValue, settledJudgePromptOf } from "../judge-prompt-conditions.rules.ts";
 
@@ -165,18 +165,16 @@ describe("the content of a settled run", () => {
       settings: { prompt: "Grade {{expected_output}}" },
     });
     expect(settledJudgeRunOf({ settings, data }).data).toEqual(kept);
-    expect(settledCallOf({ settings: { prompt }, data })).toEqual({
-      settings: { prompt: "Grade {{expected_output}}" },
-      data: kept,
-    });
   });
 
   /** @scenario "Content that only the side left out names is not sent" */
   it("keeps a call whose prompt holds no condition as it is", () => {
-    const call = { settings: { prompt: "Is {{output}} polite?" }, data };
+    const settings = llmJudgeSettingsOf({
+      resultType: "pass_fail",
+      settings: { prompt: "Is {{output}} polite?" },
+    });
 
-    expect(settledCallOf(call)).toEqual(call);
-    expect(settledCallOf({ settings: {}, data })).toEqual({ settings: {}, data });
+    expect(settledJudgeRunOf({ settings, data })).toEqual({ settings, data });
   });
 });
 

@@ -21,7 +21,9 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, an evaluator this server cannot run, and a retired evaluator answer `passed: false`.
+
+A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule, or a format or context check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
 
 With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
 

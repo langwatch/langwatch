@@ -25,6 +25,12 @@ const failed = (type: string, message: string): WorkflowRunAnswer => ({
   error: { type, message },
 });
 
+/** What fetch throws for a host name that does not resolve, or a service that is down. */
+const unreachable = (code: "ENOTFOUND" | "ECONNREFUSED") => (): never => {
+  const cause = Object.assign(new Error(`connect ${code} acme-nlp`), { code });
+  throw new TypeError("fetch failed", { cause });
+};
+
 async function check({
   answer = () => PASSED,
   evaluatorType = "langevals/basic",
@@ -177,47 +183,48 @@ describe("given a check this process can judge itself", () => {
     });
   });
 
-  /** @scenario "A streamed chunk is judged in our process, or stays on langevals" */
+  /** @scenario "A streamed chunk is judged in our process, or gets no verdict" */
   it("starts no code for a chunk whose check needs the sandbox", async () => {
     const { result, events, programs } = await check({ isGuardrail: true, isDirectOnly: true });
 
     expect([...events, ...programs]).toEqual([]);
     expect(result).toMatchObject({
       error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-      details: "no_time_for_the_sandbox",
+      details: expect.stringContaining("Turn streaming off"),
     });
   });
 });
 
 describe("given a server that cannot run the program", () => {
   describe("when an exact check runs", () => {
-    /** @scenario "A server that cannot run the program uses langevals" */
+    /** @scenario "A server that cannot run the program says what it misses" */
     it.each([
       [
-        "engine_not_configured",
+        "no NLP service",
         () => {
           throw new WorkflowEngineNotConfiguredError("no engine");
         },
       ],
+      ["no NLP service", unreachable("ENOTFOUND")],
       [
-        "code_blocks_disabled",
+        "running code is switched off",
         () => failed("code_runner_error", "code blocks are disabled: the interpreter is readable"),
       ],
-      ["code_runner_missing", () => failed("code_runner_unavailable", "no code runner configured")],
+      ["no Python to run it", () => failed("code_runner_unavailable", "no code runner configured")],
       [
-        "code_runner_missing",
+        "no Python to run it",
         () => failed("code_runner_error", 'exec: "python3": executable file not found in $PATH'),
       ],
       [
-        "code_runner_missing",
+        "no Python to run it",
         () => failed("code_runner_error", "fork/exec /opt/python3: no such file or directory"),
       ],
       [
-        "code_runner_missing",
+        "no Python to run it",
         () => failed("code_runner_error", "fork/exec /opt/python3: permission denied"),
       ],
       [
-        "library_missing",
+        "no library it needs",
         () => failed("code_runner_error", "ModuleNotFoundError: No module named 'sqlglot'"),
       ],
     ])("answers that the engine is unavailable: %s", async (reason, answer) => {
@@ -226,19 +233,36 @@ describe("given a server that cannot run the program", () => {
       expect(result).toMatchObject({
         status: "error",
         error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-        details: reason,
+        details: expect.stringContaining(reason),
       });
     });
 
-    /** @scenario "Settings the check does not accept go to langevals" */
+    /** @scenario "Settings the check does not accept are an error that says so" */
     it("runs nothing for settings the check does not accept", async () => {
       const { result, events } = await check({ settings: { rules: "refund" } });
 
       expect(events).toEqual([]);
       expect(result).toMatchObject({
         error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-        details: "settings_not_accepted",
+        details: expect.stringContaining("correct its settings"),
       });
+    });
+  });
+});
+
+describe("given an NLP service that cannot be reached", () => {
+  /** @scenario "An NLP service that is only down fails the run" */
+  it("throws while the service is down, so the run is tried again", async () => {
+    await expect(check({ answer: unreachable("ECONNREFUSED") })).rejects.toThrow("fetch failed");
+  });
+
+  /** @scenario "An NLP service that is only down fails the run" */
+  it("throws a name that does not resolve only for a queued run", async () => {
+    const answer = unreachable("ENOTFOUND");
+
+    await expect(check({ answer, isBackground: true })).rejects.toThrow("fetch failed");
+    expect((await check({ answer, isGuardrail: true })).result).toMatchObject({
+      error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
     });
   });
 });
@@ -253,7 +277,7 @@ describe("given a run that fails in another way", () => {
     expect(result).not.toMatchObject({ error_type: EXACT_CHECK_ENGINE_UNAVAILABLE });
   });
 
-  /** @scenario "Another failure of the code engine does not move the check to langevals" */
+  /** @scenario "A failure of the code engine fails the evaluation" */
   it.each([
     "fork/exec /opt/python3: resource temporarily unavailable",
     "fork/exec /opt/python3: cannot allocate memory",
@@ -271,7 +295,7 @@ describe("given a run that fails in another way", () => {
     expect(result).toMatchObject({ status: "error", error_type: "CodeRunnerBusy" });
   });
 
-  /** @scenario "Another failure of the code engine does not move the check to langevals" */
+  /** @scenario "A failure of the code engine fails the evaluation" */
   it("lets an engine that did not answer in time throw", async () => {
     const answer = () => {
       throw new WorkflowExecutionTimedOutError({ timeoutMs: 1 });

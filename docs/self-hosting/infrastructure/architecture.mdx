@@ -98,10 +98,10 @@ Topic clustering is not in this service: the Workers schedule it and send the cl
 
 Built-in evaluator library (Python):
 
-- LLM-as-a-Judge (boolean, categorical, scored)
 - Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context precision, context recall, context relevancy)
-- Format (exact match)
+- RAG (context relevancy)
+
+This service does not run LLM judges, exact match, basic rules, the competitor blocklist, or the format, context precision, context recall and context F1 checks. The App and the Workers run them, with the NLP service for each LLM judge's model call and for the checks that run as code.
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 

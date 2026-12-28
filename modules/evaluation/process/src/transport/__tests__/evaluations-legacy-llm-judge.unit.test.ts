@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
- * The evaluate door over the real execution service: an LLM judge answers the same body from
- * langevals and from the judge in the app. Only the model call and langevals are stood in.
+ * The evaluate door over the real execution service: what an LLM judge is asked, and the body its
+ * callers parse. Only the model call and langevals are stood in.
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
@@ -11,11 +11,7 @@ import {
   type EvaluationMonitorSummary,
   evaluatorFailureHintOf,
 } from "@langwatch/evaluation-contract";
-import {
-  AVAILABLE_EVALUATORS,
-  type EvaluatorApi,
-  type SingleEvaluationResult,
-} from "@langwatch/evaluator-contract";
+import { AVAILABLE_EVALUATORS, type EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   AiCallFailedError,
@@ -43,21 +39,21 @@ const REASONING = "The output answers the question.";
 type JudgeStructured = ModelProviderApi["judgeStructured"];
 type JudgeCall = Parameters<JudgeStructured>[0];
 
-/** Each judge's settings, the verdict the model gives, and langevals' body for that verdict. */
+/** Each judge's settings, the verdict the model gives, and the body's fields for that verdict. */
 const JUDGES = [
   {
     type: "langevals/llm_boolean",
     settings: { model: MODEL, prompt: "Return false when the output is rude" },
     verdict: { reasoning: REASONING, result: false },
-    langevals: { score: 0, passed: false, label: null },
-    sameAs: [false, true],
+    answered: { score: 0, passed: false, label: null },
+    asGuardrail: [false, true],
   },
   {
     type: "langevals/llm_score",
     settings: { model: MODEL, prompt: "Score the answer", min: 0, max: 1 },
     verdict: { reasoning: REASONING, score: 0.5 },
-    langevals: { score: 0.5, passed: null, label: null },
-    sameAs: [false, true],
+    answered: { score: 0.5, passed: null, label: null },
+    asGuardrail: [false, true],
   },
   {
     type: "langevals/llm_category",
@@ -70,23 +66,15 @@ const JUDGES = [
       ],
     },
     verdict: { reasoning: REASONING, label: "billing" },
-    langevals: { score: null, passed: null, label: "billing" },
+    answered: { score: null, passed: null, label: "billing" },
     // A label alone is no verdict for a guardrail while the flag is on.
-    sameAs: [false],
+    asGuardrail: [false],
   },
 ] as const;
 
 function projectWith({
   flag,
   verdict = async () => JUDGES[0].verdict,
-  langevals = {
-    status: "processed",
-    score: 1,
-    passed: true,
-    label: null,
-    details: "langevals",
-    cost: null,
-  },
   modelCheck = async () => {},
   monitor = null,
   savedSettings,
@@ -97,8 +85,7 @@ function projectWith({
   /** The settings of the saved evaluator an `evaluators/<id>` slug names. */
   savedSettings?: Record<string, unknown> | undefined;
   verdict?: (input: JudgeCall) => Promise<unknown>;
-  langevals?: SingleEvaluationResult;
-  /** The one check of the project's models both paths ask before a call. */
+  /** The one check of the project's models, asked before a call. */
   modelCheck?: (input?: { model: string }) => Promise<void>;
 }) {
   const judged: JudgeCall[] = [];
@@ -114,7 +101,10 @@ function projectWith({
     };
     return { object, model: MODEL, usage, costUsd: COST.amount } as never;
   };
-  const evaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>().mockResolvedValue(langevals);
+  const evaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>().mockResolvedValue({
+    status: "processed",
+    details: "langevals",
+  });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const unused = () => {
@@ -214,31 +204,61 @@ const OFF = async () => false;
 const UNREADABLE = async () => {
   throw new Error("flag store down");
 };
+/** The provider refuses the judge's call. */
+const rateLimited = async () => {
+  throw new AiCallFailedError({
+    featureKey: "evaluator.create_default",
+    role: "DEFAULT",
+    featureDisplayName: "New evaluator model",
+    originalErrorMessage: "429 rate limit reached",
+    retryable: true,
+  });
+};
+/** The server has no NLP service, which every judge's call goes through. */
+const noNlpService = async () => {
+  throw new AiCallFailedError({
+    featureKey: "evaluator.create_default",
+    role: "DEFAULT",
+    featureDisplayName: "New evaluator model",
+    originalErrorMessage:
+      "Cannot connect to API: getaddrinfo ENOTFOUND nlp-engine-not-configured.invalid",
+    retryable: true,
+  });
+};
+/** The judge is refused before its call, as this server has no NLP service. */
+const judgeRefusedWithoutNlpService = async () => {
+  throw new EvaluatorConfigError(evaluatorFailureHintOf("evaluator_cannot_run"));
+};
 const BOOLEAN = JUDGES[0];
 /** The guardrail route and the evaluate route. */
 const BOTH_DOORS = [
   `guardrails/${encodeURIComponent(BOOLEAN.type)}`,
   `evaluations/${BOOLEAN.type}`,
 ];
+const IMAGE = "data:image/png;base64,AAAA";
 const data = { input: "Where is my order?", output: "It ships tomorrow." };
 
 describe("Feature: The evaluate API and guardrails run the same LLM judge as online evaluations", () => {
+  /** @scenario "An evaluate call runs the LLM judge in the app" */
+  it.each([
+    ["on", ON],
+    ["off", OFF],
+    ["unreadable", UNREADABLE],
+  ])("asks each judge through judgeStructured with the flag %s", async (_name, flag) => {
+    for (const { type, settings, verdict } of JUDGES) {
+      const { call, judged, evaluate } = projectWith({ flag, verdict: async () => verdict });
+
+      const answered = await call(type, { data, settings });
+
+      expect(answered.status).toBe(200);
+      expect(judged).toEqual([
+        expect.objectContaining({ projectId: "project-1", model: MODEL, deterministic: true }),
+      ]);
+      expect(evaluate).not.toHaveBeenCalled();
+    }
+  });
+
   describe("given a project with release_online_evaluations_editor on", () => {
-    /** @scenario "An evaluate call runs the LLM judge in the app while the flag is on" */
-    it("asks each judge through judgeStructured with the evaluator's own model", async () => {
-      for (const { type, settings, verdict } of JUDGES) {
-        const { call, judged, evaluate } = projectWith({ flag: ON, verdict: async () => verdict });
-
-        const answered = await call(type, { data, settings });
-
-        expect(answered.status).toBe(200);
-        expect(judged).toEqual([
-          expect.objectContaining({ projectId: "project-1", model: MODEL, deterministic: true }),
-        ]);
-        expect(evaluate).not.toHaveBeenCalled();
-      }
-    });
-
     /** @scenario "Only an LLM judge call moves" */
     it("leaves every other evaluator on langevals", async () => {
       const { call, judged, evaluate } = projectWith({ flag: ON });
@@ -254,14 +274,9 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
     });
 
     /** @scenario "An input, output or context that is one image is sent as an image" */
-    it("judges a whole image in the app and never asks langevals", async () => {
-      const image = "data:image/png;base64,AAAA";
-      const fields = [
-        { input: image },
-        { output: ` ![a cat](${image}) ` },
-        { contexts: ["", image] },
-      ];
-      for (const field of fields) {
+    it.each([{ input: IMAGE }, { output: ` ![a cat](${IMAGE}) ` }, { contexts: ["", IMAGE] }])(
+      "judges a whole image in the app and never asks langevals: %j",
+      async (field) => {
         const { call, judged, evaluate } = projectWith({ flag: ON });
 
         await call(BOOLEAN.type, { data: { ...data, ...field }, settings: BOOLEAN.settings });
@@ -271,8 +286,8 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
           messages.flatMap(({ content }) => [content].flat()),
         );
         expect(parts).toContainEqual({ type: "image", data: "AAAA", mediaType: "image/png" });
-      }
-    });
+      },
+    );
 
     /** @scenario "The variables a caller sends fill the judge's prompt" */
     it("fills a variable sent beside the output", async () => {
@@ -430,15 +445,7 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       async (door) => {
         const { call } = projectWith({
           flag: ON,
-          verdict: async () => {
-            throw new AiCallFailedError({
-              featureKey: "evaluator.create_default",
-              role: "DEFAULT",
-              featureDisplayName: "New evaluator model",
-              originalErrorMessage: "429 rate limit reached",
-              retryable: true,
-            });
-          },
+          verdict: rateLimited,
         });
 
         const request = { data, settings: BOOLEAN.settings, as_guardrail: true };
@@ -522,14 +529,8 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       [OFF, BOTH_DOORS[1]],
       [UNREADABLE, BOTH_DOORS[0]],
       [UNREADABLE, BOTH_DOORS[1]],
-    ] as const)("answers a failed langevals judge as a pass, with no code", async (flag, door) => {
-      const langevals: SingleEvaluationResult = {
-        status: "error",
-        error_type: "EvaluatorException",
-        details: "429 rate limit reached",
-        traceback: [],
-      };
-      const { call, judged } = projectWith({ flag, langevals });
+    ] as const)("answers a failed judge as a pass, with no code", async (flag, door) => {
+      const { call } = projectWith({ flag, verdict: rateLimited });
       const request = { data, settings: BOOLEAN.settings, as_guardrail: true };
 
       const { status, body } = await call(BOOLEAN.type, request, door);
@@ -543,49 +544,56 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
         details: expect.any(String),
         passed: true,
       });
-      expect(judged).toEqual([]);
     });
 
-    /** @scenario "With the flag off a judge outside the app is handed what it always was" */
-    it.each(BOTH_DOORS)("sends langevals only the judge's own fields on %s", async (door) => {
-      const { call, evaluate } = projectWith({ flag: OFF });
+    /** @scenario "A judge guardrail on a server with no NLP service does not pass" */
+    it.each(
+      [noNlpService, judgeRefusedWithoutNlpService].flatMap((verdict) =>
+        [ON, OFF].flatMap((flag) => BOTH_DOORS.map((door) => ({ verdict, flag, door }))),
+      ),
+    )("blocks and names the NLP service on $door", async ({ verdict, flag, door }) => {
+      const { call, evaluate } = projectWith({ flag, verdict });
+      const request = { data, settings: BOOLEAN.settings, as_guardrail: true };
+
+      const { status, body } = await call(BOOLEAN.type, request, door);
+
+      expect(status).toBe(200);
+      expect(body).toMatchObject({
+        status: "error",
+        kind: "evaluator_error",
+        hint: expect.stringMatching(/^The NLP service is needed for LLM judges, /),
+        passed: false,
+      });
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "With the flag off a judge still reads the variables its prompt names" */
+    it.each(BOTH_DOORS)("fills the variable the prompt names on %s", async (door) => {
+      const { call, judged } = projectWith({ flag: OFF });
       const settings = { model: MODEL, prompt: "Return false when it breaks {{policy}}" };
 
       await call(BOOLEAN.type, { data: { ...data, policy: "5 days" }, settings }, door);
 
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(JSON.stringify(evaluate.mock.calls)).not.toContain("5 days");
-    });
-
-    /** @scenario "The flag off or unreadable keeps an evaluate call on langevals" */
-    it("sends the call to langevals", async () => {
-      const unreadable = async () => {
-        throw new Error("flag store down");
-      };
-      for (const flag of [OFF, unreadable]) {
-        const { call, judged, evaluate } = projectWith({ flag });
-        const { body } = await call(BOOLEAN.type, { data, settings: BOOLEAN.settings });
-        expect(body).toMatchObject({ details: "langevals" });
-        expect(evaluate).toHaveBeenCalledTimes(1);
-        expect(judged).toEqual([]);
-      }
+      expect(JSON.stringify(judged[0]?.messages)).toContain("breaks 5 days");
     });
   });
 
-  describe("given the same verdict from langevals and from the judge in the app", () => {
-    /** @scenario "The response keeps the fields langevals answers with" */
-    it("answers one body, as an evaluation and as a guardrail", async () => {
-      for (const { type, settings, verdict, langevals, sameAs } of JUDGES) {
-        const result = { status: "processed", ...langevals, details: REASONING, cost: COST };
-        const answers = { verdict: async () => verdict, langevals: result as never };
-        for (const as_guardrail of sameAs) {
-          const request = { data, settings, as_guardrail };
-          const before = await projectWith({ flag: OFF, ...answers }).call(type, request);
-          const after = await projectWith({ flag: ON, ...answers }).call(type, request);
+  describe("given a verdict the judge's model gave", () => {
+    /** @scenario "The response keeps the fields callers parse" */
+    it("answers every field, as an evaluation and as a guardrail", async () => {
+      for (const { type, settings, verdict, answered, asGuardrail } of JUDGES) {
+        for (const as_guardrail of asGuardrail) {
+          const { call } = projectWith({ flag: ON, verdict: async () => verdict });
 
-          expect(before.body).toMatchObject({ status: "processed", details: REASONING });
-          expect(after).toStrictEqual(before);
-          expect(JSON.stringify(after.body)).toBe(JSON.stringify(before.body));
+          const { body } = await call(type, { data, settings, as_guardrail });
+
+          expect(body).toStrictEqual({
+            status: "processed",
+            ...answered,
+            passed: as_guardrail ? (answered.passed ?? true) : answered.passed,
+            details: REASONING,
+            cost: COST,
+          });
         }
       }
     });
@@ -608,20 +616,19 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       };
       for (const as_guardrail of [false, true]) {
         const request = { data, settings: BOOLEAN.settings, as_guardrail };
-        const before = await projectWith({ flag: OFF, modelCheck }).call(BOOLEAN.type, request);
-        const on = projectWith({ flag: ON, modelCheck });
-        const after = await on.call(BOOLEAN.type, request);
+        for (const flag of [ON, OFF]) {
+          const { call, judged, evaluate } = projectWith({ flag, modelCheck });
 
-        expect(before.body).toMatchObject({
-          hint: evaluatorFailureHintOf("evaluator_model_disabled"),
-        });
-        const verdict = as_guardrail ? { passed: false, code: "evaluator_error" } : {};
-        expect(after).toStrictEqual({
-          ...before,
-          body: { ...(before.body as Record<string, unknown>), ...verdict },
-        });
-        expect(on.judged).toEqual([]);
-        expect(on.evaluate).not.toHaveBeenCalled();
+          const { body } = await call(BOOLEAN.type, request);
+
+          const verdict = as_guardrail ? { passed: flag === OFF } : {};
+          expect(body).toMatchObject({
+            hint: evaluatorFailureHintOf("evaluator_model_disabled"),
+            ...verdict,
+          });
+          expect(judged).toEqual([]);
+          expect(evaluate).not.toHaveBeenCalled();
+        }
       }
     });
 
@@ -663,26 +670,21 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
 
     /** @scenario "A judge call with nothing to judge is skipped as before" */
     it("skips a call with no content, even when its prompt names another field sent", async () => {
-      const langevals: SingleEvaluationResult = {
-        status: "skipped",
-        details: "No content to evaluate",
-      };
       const named = { model: MODEL, prompt: "Return false when {{policy}} is unclear" };
       const calls = [
         { data: {}, settings: BOOLEAN.settings },
         { data: { input: "", contexts: [], policy: "Refunds take 5 days" }, settings: named },
       ];
       for (const sent of calls) {
-        const before = await projectWith({ flag: OFF, langevals }).call(BOOLEAN.type, sent);
-        const on = projectWith({ flag: ON, langevals });
+        const { call, judged } = projectWith({ flag: OFF });
 
-        expect(before.body).toMatchObject({ status: "skipped" });
-        expect(await on.call(BOOLEAN.type, sent)).toStrictEqual(before);
-        expect(on.judged).toEqual([]);
-
-        const off = projectWith({ flag: OFF, langevals });
-        const guardrail = await off.call(BOOLEAN.type, { ...sent, as_guardrail: true });
+        expect((await call(BOOLEAN.type, sent)).body).toMatchObject({
+          status: "skipped",
+          details: "No content to evaluate",
+        });
+        const guardrail = await call(BOOLEAN.type, { ...sent, as_guardrail: true });
         expect(guardrail.body).toMatchObject({ status: "skipped", passed: true });
+        expect(judged).toEqual([]);
       }
     });
   });
@@ -720,13 +722,17 @@ describe("Feature: The evaluate API and guardrails send a judge written as messa
   const SLUG_DOORS = ["evaluations/polite-answers", "guardrails/polite-answers"];
 
   /** @scenario "A judge written as messages sends its turns over the evaluate API and as a guardrail" */
-  it("sends the system message and each turn in order, as an evaluation and as a guardrail", async () => {
+  it.each([
+    ["on", ON],
+    ["off", OFF],
+  ])("sends the system message and each turn in order with the flag %s", async (_name, flag) => {
     for (const door of SLUG_DOORS) {
-      const on = projectWith({ flag: ON, monitor: judgeMonitor({ messages: TURNS }) });
+      const on = projectWith({ flag, monitor: judgeMonitor({ messages: TURNS }) });
 
       const answered = await on.call(BOOLEAN.type, { data }, door);
 
       expect(answered.status).toBe(200);
+      expect(on.evaluate).not.toHaveBeenCalled();
       const [sent] = on.judged;
       expect(sent?.system).toContain("You grade support answers.");
       expect(sent?.system).not.toContain("Read the manual.");
@@ -802,34 +808,5 @@ describe("Feature: The evaluate API and guardrails send a judge written as messa
     const sent = JSON.stringify(on.judged[0]);
     expect(sent).toContain(`Return false when ${data.output} is late`);
     expect(sent).not.toContain("Read the manual.");
-  });
-
-  /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
-  it("hands langevals the joined prompt and never the messages", async () => {
-    for (const door of SLUG_DOORS) {
-      const off = projectWith({ flag: OFF, monitor: judgeMonitor({ messages: TURNS }) });
-
-      await off.call(BOOLEAN.type, { data }, door);
-
-      expect(off.judged).toEqual([]);
-      const [langevals] = off.evaluate.mock.calls.map(([call]) => call.settings);
-      expect(langevals).toMatchObject({ prompt: JOINED });
-      expect(langevals).not.toHaveProperty("messages");
-    }
-  });
-
-  /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
-  it("hands langevals no messages from an online run's saved settings either", async () => {
-    const off = projectWith({ flag: OFF });
-
-    await off.runner.runEvaluation({
-      projectId: "project-1",
-      evaluatorType: BOOLEAN.type,
-      data: { type: "default" as const, data },
-      settings: { model: MODEL, prompt: JOINED, messages: TURNS },
-    });
-
-    const [langevals] = off.evaluate.mock.calls.map(([call]) => call.settings);
-    expect(langevals).toEqual({ model: MODEL, prompt: JOINED });
   });
 });

@@ -5,7 +5,12 @@ import type {
   SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { exactCheckProgramOf } from "@langwatch/evaluator-contract/exact-checks";
-import type { WorkflowApi, WorkflowRunAnswer } from "@langwatch/workflow-contract";
+import {
+  isWorkflowEngineMissing,
+  type WorkflowApi,
+  WorkflowEngineNotConfiguredError,
+  type WorkflowRunAnswer,
+} from "@langwatch/workflow-contract";
 import { fixedProgramEventOf } from "@langwatch/workflow-contract/code-evaluator-run";
 
 import { codeEngineFailureOf, codeEngineResultOf } from "../rules/evaluator-code-engine.rules.ts";
@@ -13,7 +18,6 @@ import { directAnswerOf } from "../rules/evaluator-direct-check.rules.ts";
 import {
   exactCheckFailureKindOf,
   exactCheckUnavailableResultOf,
-  isEngineNotConfigured,
 } from "../rules/evaluator-exact-check.rules.ts";
 import type { EvaluatorCodeExecution } from "./evaluator-code-execution.service.ts";
 
@@ -54,7 +58,9 @@ export class EvaluatorExactCheckService {
     try {
       answer = await this.#run({ input, config: program.config });
     } catch (error) {
-      if (!isEngineNotConfigured(error)) throw error;
+      if (!isWorkflowEngineMissing(error)) throw error;
+      // A name that did not resolve may resolve in a moment, so a queued run tries it again.
+      if (input.isBackground && !(error instanceof WorkflowEngineNotConfiguredError)) throw error;
       return exactCheckUnavailableResultOf("engine_not_configured");
     }
     if (answer.status === "success") return codeEngineResultOf(answer.result ?? {});

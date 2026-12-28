@@ -4,61 +4,58 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   the answers I mark as bad
   So that a judge's verdict follows what I mean, and each run records what it cost
 
-  While a project has release_online_evaluations_editor on, an online evaluation whose
-  evaluator version resolves to the LLM judge engine is judged in the evaluation module through
-  `ModelProviderApi.judgeStructured` (ADR-236), not by the langevals service (ADR-238). The
-  variables are the trace data the monitor maps today. Off, a judge runs on langevals, unless its
-  prompt or messages name {{expected_output}} or {{conversation}}: langevals is not sent those, so
-  such a judge runs here whatever the flag says. A model the project did not enable is refused in
-  both cases.
+  An online evaluation whose evaluator version resolves to the LLM judge engine is judged in the
+  evaluation module through `ModelProviderApi.judgeStructured` (ADR-236, ADR-238), whatever the
+  project's release_online_evaluations_editor says (ADR-292). The variables are the trace data
+  the monitor maps today.
 
   # --- Routing ---
 
   @unit
-  Scenario: An LLM judge engine runs in TypeScript while the flag is on
-    Given a project with release_online_evaluations_editor on
-    And a monitor whose evaluator version is the LLM judge engine with a pass/fail result
+  Scenario: An LLM judge engine runs in TypeScript
+    Given a monitor whose evaluator version is the LLM judge engine with a pass/fail result
     When an evaluation runs for a trace
     Then the judge is asked through judgeStructured with the evaluator's model
     And langevals is never called
 
   @unit
-  Scenario: The flag off keeps the LLM judge on langevals
-    Given a project with release_online_evaluations_editor off
+  Scenario: The editor flag does not decide where an LLM judge runs
+    Given a project with release_online_evaluations_editor off, or one whose flag read fails
     When an LLM judge evaluation runs for a trace
-    Then langevals answers it as before and judgeStructured is never called
-
-  @unit
-  Scenario: A judge that names the expected output or the conversation runs here with the flag off
-    Given a project with release_online_evaluations_editor off
-    And an LLM judge whose prompt or messages name {{expected_output}} or {{conversation}}
-    When an evaluation runs for a trace that has the field
-    Then the judge is asked through judgeStructured with that field
-    And langevals is never called
+    Then the judge is asked through judgeStructured and langevals is never called
+    And it reads the corrections saved with its evaluator
 
   @unit
   Scenario: A judge written as messages reads the fields its messages name
     Given an LLM judge whose user message names {{expected_output}}, which its mapping fills
-    When an evaluation runs for a trace that has no expected output
-    Then the run is skipped, the skip names the field and no model is asked
+    When an evaluation runs for a trace, whatever the editor flag says
+    Then the judge is asked with that field
+    And a trace that has no expected output is skipped, the skip names the field and no model is asked
 
   @unit
   Scenario: A judge model the project did not enable is refused online too
     Given an online evaluation whose judge model is not enabled for the project
-    When it runs with the flag on, or with the flag off and a prompt that names the expected output
+    When it runs with the editor flag on or off
     Then the run is refused before any model is asked
 
   @unit
-  Scenario: A flag that cannot be read keeps the LLM judge on langevals
-    Given a project whose release_online_evaluations_editor flag read fails
-    When an LLM judge evaluation runs for a trace
-    Then langevals answers it and the run is not held up
+  Scenario: A judge saved with no engine runs as the judge its settings name
+    Given an online evaluation of an earlier release whose saved version names no engine
+    When it runs an LLM judge for a trace
+    Then the judge is asked through judgeStructured with the model its settings name
 
   @unit
-  Scenario: Only the LLM judge engine moves; a decision model and other engines do not
-    Given a project with release_online_evaluations_editor on
-    When a judge on a decision model, a specialised check or a run with no engine evaluates a trace
-    Then each runs on the path it ran on before
+  Scenario: A judge on a decision model and a specialised check do not run as an LLM judge
+    When a judge on a decision model, or a specialised check, evaluates a trace
+    Then judgeStructured is never called
+
+  @unit
+  Scenario: An LLM judge on a server with no NLP service says so
+    Given a server that names no NLP service, or one whose name does not resolve
+    When an LLM judge evaluates a trace
+    Then the evaluation is an error that says LLM judges need the NLP service
+    And it names no model provider, and langevals is not asked
+    And a queued run is tried again, and ends with the same text
 
   @unit
   Scenario: The online run hands the execution the engine of the version it resolved

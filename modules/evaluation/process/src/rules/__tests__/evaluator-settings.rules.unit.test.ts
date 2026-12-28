@@ -176,7 +176,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a call sends messages and no prompt", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge's prompt is its messages joined, for a model that reads only the prompt" */
     it("makes its messages the prompt too, joined as the editor saves them", () => {
       const messages = [
         { role: "system", content: "Grade it." },
@@ -192,7 +192,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a saved judge's prompt is not its messages joined", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge's prompt is its messages joined, for a model that reads only the prompt" */
     it("reads the saved messages joined as the prompt, as an online run reads them", () => {
       const turns = [
         { role: "system", content: "Grade it." },

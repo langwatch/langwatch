@@ -24116,7 +24116,9 @@ The `{evaluator}` segment takes any of three things:
 
 `POST /api/v1/guardrails/{evaluator}/evaluate` is the same call in gating mode. Every evaluator outcome carries `passed`, including a skip, an evaluator error and a timeout. A refused request, such as a bad API key or invalid input, carries none. Let the request through only when `passed` is true.
 
-What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, and a retired evaluator answer `passed: false`.
+What a guard that could not run answers depends on the project. On a project without the new online evaluations editor, a skipped or failed evaluator usually answers `passed: true`, so a judge outage does not block your traffic. PII detection that failed, an evaluator that ran out of time, an evaluator whose code found no free slot to run, an evaluator this server cannot run, and a retired evaluator answer `passed: false`.
+
+A server cannot run an LLM judge without the NLP service. It cannot run a code or workflow evaluator, a regex rule, or a format or context check without the NLP service either, or where running code is switched off. An NLP service that is only down for a moment counts as a failed evaluator.
 
 With the new online evaluations editor, the call answers within 30 seconds, and an evaluator that skips, fails or runs out of time answers HTTP 200 with `passed: false` and a `code`, such as `evaluator_timeout`. When LangWatch cannot read that setting within 2 seconds, the call is answered as on a project without the editor.
 
@@ -39149,7 +39151,7 @@ What changes in the results:
 - **Length:** up to 1,000,000 characters per check, counting the input, the output and the two line breaks that join them, after whitespace at the start and end is removed. Characters are counted in UTF-16 code units, so most emoji count as two. A longer check returns an error result that names the limit, and is not billed.
 - **Speed:** on LangWatch Cloud, about 2 seconds for prose or chat messages of up to 8,000 characters, and 5 to 7 seconds for that much JSON with tool definitions. There, a check is read in parts of up to 1,000 characters, up to 10 at the same time, so longer texts take longer. A self-hosted model behind a URL reads up to 8,000 characters in one call, and the parts of a longer check one after another.
 - **When the model fails:** an error, a timeout or a missing endpoint returns a result with `status: "error"`, and is not billed. A gateway guardrail then follows its [failure mode](/ai-gateway/guardrails#failure-modes).
-- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout, which returns `passed: false`.
+- **Guardrail calls to the evaluate API:** with `as_guardrail`, a PII check that could not run, for a missing endpoint or a model failure, returns `status: "error"` with `passed: false`. One without the paid plan or licence returns `status: "skipped"` with `passed: true`, and its text goes through unchecked. Other evaluators that error return `passed: true`, except on a timeout or when the server cannot run them, which return `passed: false`.
 - **Guardrail calls that outlast the plain JSON wait:** a judge still working after 95 seconds answers HTTP 504 `evaluation_response_timeout` with `passed: false`. Check the HTTP status before you read `passed`.
 - **Guardrail requests that fail in an SDK:** the TypeScript SDK throws. The Python SDK returns `passed=False` on a timeout, also when its retry then fails with another error, and on any failure of `presidio/pii_detection`. On a network error or a server error of another slug, also a saved PII evaluator or monitor, it returns `passed=True`, so check `status` there.
 - **Off after an upgrade:** the upgrade that moves online evaluations to the new editor switches off, once, every PII evaluation and guardrail still on from before. One you switched on since then stays on. A project without the new editor keeps its own as they are until it moves.
@@ -43572,9 +43574,10 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
 <Note>
   This section describes the new online evaluations editor. If your project does not have it yet, or
   LangWatch fails to look up the feature flag that turns it on, a guardrail that could not run
-  answers `passed: true`. Three answer `passed: false`: a `presidio/pii_detection` check that failed,
-  any evaluator that ran out of time, and a code or workflow evaluator that found too many code
-  runs in progress.
+  answers `passed: true`. Four answer `passed: false`: a `presidio/pii_detection` check that failed,
+  any evaluator that ran out of time, a code or workflow evaluator that found too many code
+  runs in progress, and an evaluator the server cannot run, such as an LLM judge on a self-hosted
+  server without the NLP service.
 </Note>
 
 ### Variables
@@ -43649,7 +43652,7 @@ A guardrail answers within 30 seconds. It answers `passed: false` with a `code` 
 | `evaluator_not_found`     | No evaluator has this address.                                                                                                      |
 | `engine_not_realtime`     | The evaluation is Deterministic, or runs on a batch of traces. It reads stored results, so it cannot judge a request while it waits. |
 
-A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`.
+A guardrail whose judge fails answers `passed: false` too, with the code of the failure, such as `evaluator_rate_limited`. So does an evaluator the server cannot run, with `evaluator_error`; its `hint` says what is missing.
 
 An evaluator that ran and answered with only a score, and no pass or fail, answers `passed: true`. To block on the score, compare `score` with your own limit.
 
@@ -83587,15 +83590,17 @@ Workers can slow their background work down while PostgreSQL is busy. By default
 | ClickHouse queries are slow, trace summaries lag    | ClickHouse         | Increase `clickhouse.cpu` and `clickhouse.memory`                    |
 | Traces wait while the workers' CPU is low           | ClickHouse         | Check `clickhouse.asyncInsertBusyTimeoutMs`; see [How long a write waits](#how-long-a-write-waits) |
 | Evaluations are slow                                | LangEvals          | Increase `langevals.replicaCount`                                    |
-| Code, regex rule, blocklist, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
+| Code, regex rule, format or context (precision, recall, F1) evaluations are slow, or the NLP service restarts with `OOMKilled` | LangWatch NLP | Increase `langwatch_nlp.replicaCount`. Each of these runs starts a Python process of about 14 MB; see [Code runs at once](#code-runs-at-once) |
 | Topic clustering is slow                            | LangEvals          | Increase `langevals.replicaCount`                                    |
 | `pii_redaction_model_fallbacks` grows with `reason="timeout"` or `"breaker_open"` | PII redaction model | Increase `piiRedactionModel.replicaCount` (7Gi each; about 250 to 300 characters per second each, measured on Lambda) |
 
 ### Code runs at once
 
-Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, blocklist, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
+Everything that runs Python code starts a Python process in the NLP service: code evaluators, code blocks and Python conditions in workflows, code agents and connector code in scenarios, and regex rule, format and context evaluations, also as guardrails. Each replica starts a limited number of them at once, and the rest wait their turn.
 
-Exact match evaluations and basic rules without a regular expression run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, and many rules on a long text. Guardrails with a regex rule, blocklist, format or context check on streamed chunks run on LangEvals and do not count here.
+Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
+
+A guardrail cannot judge a streamed chunk with a check that needs Python (a regex rule with a pattern, a format or context check, or one of the exceptions above): the gateway lets the chunk through. Run such a check on the whole response, and with streaming off, as the gateway checks a whole response only then.
 
 - The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
@@ -83609,7 +83614,9 @@ Exact match evaluations and basic rules without a regular expression run in the 
 
 ### Exact checks used as guardrails
 
-A guardrail that runs a regex rule, blocklist, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, LangEvals runs these checks: the numbers and the limit below do not apply, and `langevals.replicaCount` is the setting to raise.
+A guardrail that runs a regex rule, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
+
+LLM judges need the NLP service too: each model call goes through it. A server without one answers with an error that says so, and the guardrail blocks in the same way.
 
 The more code runs at once, the longer a check waits. On one CPU and 1 GiB:
 
@@ -86404,10 +86411,10 @@ Topic clustering is not in this service: the Workers schedule it and send the cl
 
 Built-in evaluator library (Python):
 
-- LLM-as-a-Judge (boolean, categorical, scored)
 - Quality (faithfulness, relevancy, correctness, summarization)
-- RAG (context precision, context recall, context relevancy)
-- Format (exact match)
+- RAG (context relevancy)
+
+This service does not run LLM judges, exact match, basic rules, the competitor blocklist, or the format, context precision, context recall and context F1 checks. The App and the Workers run them, with the NLP service for each LLM judge's model call and for the checks that run as code.
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 
@@ -89482,7 +89489,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without LangEvals or NLP?
 
-Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes. These services are optional. If you don't need built-in evaluators or NLP features, you can leave them out. Comparison and LLM judge evaluators call their model through the NLP service, so keep `langwatch_nlp` on if you use them. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -89490,6 +89497,10 @@ langwatch_nlp:
 langevals:
   enabled: false
 ```
+
+Without an NLP service, LLM judges, comparisons, code evaluators, regex rules, and format and context checks answer with an error and give no verdict. For a guardrail of the AI Gateway, the [failure mode](/ai-gateway/guardrails#failure-modes) then decides: fail closed blocks the request, and fail open lets it through. For a guardrail call to the API, see [Guardrails](/api-reference/evaluations/overview#guardrails).
+
+If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it. The app and the workers send `LANGWATCH_NLP_INTERNAL_SECRET` from the app Secret on every call. Set the same value on your NLP service, or it refuses the calls. With no value set, it accepts calls without the secret.
 
 ### How do I disable telemetry?
 

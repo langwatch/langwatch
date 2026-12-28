@@ -64,20 +64,3 @@ export function settledJudgeRunOf({
     }),
   };
 }
-
-/** The settings and the data langevals is sent, which fills a prompt from those fields alone. */
-export function settledCallOf({
-  settings,
-  data,
-}: {
-  settings: Record<string, unknown>;
-  data: Record<string, unknown>;
-}): { settings: Record<string, unknown>; data: Record<string, unknown> } {
-  const { prompt: saved } = settings;
-  if (typeof saved !== "string") return { settings, data };
-  const prompt = settledJudgePromptOf({ prompt: saved, data });
-  return {
-    settings: { ...settings, prompt },
-    data: settledContentOf({ saved, settled: prompt, data }),
-  };
-}

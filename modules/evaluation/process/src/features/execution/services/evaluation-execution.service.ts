@@ -236,8 +236,7 @@ export class EvaluationExecutionService {
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);
-    const { langevalsRun } = this;
-    this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
+    this.exactChecks = EvaluationExactCheckService.create(deps);
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
     this.readerAccess = EvaluationReaderAccessService.create({ traceLoading: this.traceLoading });
   }
