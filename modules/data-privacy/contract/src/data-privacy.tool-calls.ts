@@ -10,8 +10,12 @@ type UnknownRecord = Record<string, unknown>;
 const TOOL_CALL_LOCATIONS = {
   /** A message with one of these roles is a tool's result, so it goes whole. */
   toolRoles: new Set(["tool", "function"]),
-  /** LangChain names a message's role in its `type`, read so only on an entry with these fields. */
-  langChainFields: ["content", "tool_call_id", "kwargs"],
+  /**
+   * LangChain names a message's role in its `type`, read so only on an entry with these fields; a
+   * tool or function `type` asks for the ids LangChain's own tool messages carry, not text.
+   */
+  langChainFields: ["content", "tool_call_id", "additional_kwargs", "kwargs"],
+  langChainToolFields: ["tool_call_id", "additional_kwargs", "kwargs"],
   langChainRoles: new Map([
     ["human", "user"],
     ["ai", "assistant"],
@@ -19,8 +23,10 @@ const TOOL_CALL_LOCATIONS = {
     ["tool", "tool"],
     ["function", "function"],
   ]),
-  /** Fields of a message that hold its tool calls: OpenAI, LangChain and the legacy one. */
-  messageFields: ["tool_calls", "function_call"],
+  /** Fields of a message that hold its tool calls: OpenAI, LangChain, the legacy one, Vercel v4. */
+  messageFields: ["tool_calls", "function_call", "toolInvocations"],
+  /** Where LangChain and LlamaIndex keep the provider's raw tool calls of a message. */
+  extraFields: "additional_kwargs",
   /** Fields of a message that hold its parts or blocks. */
   partLists: ["content", "parts"],
   /** Part types that are a tool call or its result: OpenTelemetry, Anthropic, Vercel, OpenAI. */
@@ -36,9 +42,12 @@ const TOOL_CALL_LOCATIONS = {
     "function_call_output",
     "dynamic-tool",
   ]),
-  /** Vercel's `tool-call`, `tool-result`, `tool-error`, UI `tool-<name>`; hosted tool results. */
-  partTypePrefix: "tool-",
-  partTypeSuffix: "_tool_result",
+  /**
+   * Vercel's `tool-call`, `tool-result`, `tool-error` and UI `tool-<name>`, with a `toolCallId`,
+   * and v4's `tool-invocation`, with its `toolInvocation`; hosted tool results, with `tool_use_id`.
+   */
+  partTypePrefix: { prefix: "tool-", ids: ["toolCallId", "toolInvocation"] },
+  partTypeSuffix: { suffix: "_tool_result", id: "tool_use_id" },
   /** Keys of an untyped part that hold a call or a result: Bedrock, Gemini. */
   partKeys: ["toolUse", "toolResult", "functionCall", "functionResponse"],
   /** OpenAI Responses items, which carry no role, that are tool calls or results. */
@@ -76,7 +85,15 @@ const TOOL_CALL_LOCATIONS = {
     "ai",
   ]),
   /** The fields of a chat message, one of which every entry of a chat list carries. */
-  chatContentFields: ["content", "parts", "tool_calls", "function_call", "refusal", "tool_call_id"],
+  chatContentFields: [
+    "content",
+    "parts",
+    "blocks",
+    "tool_calls",
+    "function_call",
+    "refusal",
+    "tool_call_id",
+  ],
 } as const;
 
 const L = TOOL_CALL_LOCATIONS;
@@ -97,16 +114,21 @@ function isRecord(value: unknown): value is UnknownRecord {
 /** A message's role: its `role`, or the role LangChain spells as a message's `type`; "" if none. */
 function roleOf(entry: UnknownRecord): string {
   if (typeof entry.role === "string") return entry.role;
-  const isLangChainMessage = L.langChainFields.some((field) => Object.hasOwn(entry, field));
+  const role = (typeof entry.type === "string" && L.langChainRoles.get(entry.type)) || "";
+  const fields = L.toolRoles.has(role) ? L.langChainToolFields : L.langChainFields;
 
-  return (
-    (isLangChainMessage && typeof entry.type === "string" && L.langChainRoles.get(entry.type)) || ""
-  );
+  return fields.some((field) => Object.hasOwn(entry, field)) ? role : "";
 }
 
-function isToolPartType(type: string): boolean {
+/** A typed part that is a tool's: a known type, or a prefixed or suffixed one with its id. */
+function isToolPart(part: UnknownRecord, type: string): boolean {
+  const { prefix, ids } = L.partTypePrefix;
+  const { suffix, id: useId } = L.partTypeSuffix;
+
   return (
-    L.partTypes.has(type) || type.startsWith(L.partTypePrefix) || type.endsWith(L.partTypeSuffix)
+    L.partTypes.has(type) ||
+    (type.startsWith(prefix) && ids.some((id) => Object.hasOwn(part, id))) ||
+    (type.endsWith(suffix) && Object.hasOwn(part, useId))
   );
 }
 
@@ -114,7 +136,9 @@ function isToolPartType(type: string): boolean {
 function stripPart(part: unknown): Stripped {
   if (!isRecord(part)) return { next: part, removed: 0 };
   if (typeof part.type === "string") {
-    return isToolPartType(part.type) ? { next: undefined, removed: 1 } : { next: part, removed: 0 };
+    return isToolPart(part, part.type)
+      ? { next: undefined, removed: 1 }
+      : { next: part, removed: 0 };
   }
   const kept = Object.entries(part).filter(([key]) => !L.partKeys.includes(key as never));
   const removed = Object.keys(part).length - kept.length;
@@ -132,6 +156,17 @@ function stripEach(items: readonly unknown[], strip: (item: unknown) => Stripped
   };
 }
 
+/** One field of a message: a list of parts loses its tool parts, extra fields their tool calls. */
+function stripMessageField(field: string, value: unknown): Stripped {
+  if (L.partLists.includes(field as never) && Array.isArray(value)) {
+    return stripEach(value, stripPart);
+  }
+
+  return field === L.extraFields && isRecord(value)
+    ? stripCallFields(value)
+    : { next: value, removed: 0 };
+}
+
 /** A message without its tool calls and tool parts; its text and every other field stay. */
 function stripMessageFields(message: UnknownRecord): Stripped {
   let removed = 0;
@@ -141,8 +176,7 @@ function stripMessageFields(message: UnknownRecord): Stripped {
       removed++;
       continue;
     }
-    const isPartList = L.partLists.includes(field as never) && Array.isArray(value);
-    const parts = isPartList ? stripEach(value, stripPart) : { next: value, removed: 0 };
+    const parts = stripMessageField(field, value);
     removed += parts.removed;
     kept.push([field, parts.next]);
   }
@@ -170,6 +204,16 @@ function hasMessageFields(entry: UnknownRecord): boolean {
   return L.chatContentFields.some((field) => Object.hasOwn(entry, field));
 }
 
+/** A message's tool call fields only, as main removed them; its parts stay. */
+function stripCallFields(entry: UnknownRecord): Stripped {
+  const kept = Object.entries(entry).filter(
+    ([field, value]) => !(L.messageFields.includes(field as never) && value != null),
+  );
+  const removed = Object.keys(entry).length - kept.length;
+
+  return removed === 0 ? { next: entry, removed } : { next: Object.fromEntries(kept), removed };
+}
+
 /**
  * One entry of a conversation a convention names: a message (its role may be left out), a
  * wrapped `{message}`, a Responses item, or any other value, which stays.
@@ -184,12 +228,13 @@ function stripEntry(entry: unknown): Stripped {
     return hasMessageFields(entry) ? stripToolPartsOfMessage(entry) : { next: entry, removed: 0 };
   }
   const inner = stripToolPartsOfMessage(entry.message);
-  if (inner.removed === 0) return { next: entry, removed: 0 };
+  if (inner.next === undefined) return { next: undefined, removed: inner.removed };
+  // Tool calls kept beside the wrapped message go too, as main removed them.
+  const outer = stripCallFields(
+    inner.removed === 0 ? entry : withField(entry, "message", inner.next),
+  );
 
-  return {
-    next: inner.next === undefined ? undefined : withField(entry, "message", inner.next),
-    removed: inner.removed,
-  };
+  return { next: outer.next, removed: inner.removed + outer.removed };
 }
 
 function stripConversation(list: readonly unknown[]): Stripped {
@@ -301,19 +346,15 @@ function isChatList(list: unknown, declared: boolean): list is unknown[] {
   return declared || (list.some(isChatTurn) && list.every(isChatEntry));
 }
 
-/** A tool or function turn that carries a message's field: removed from any list, as on main. */
-function isToolTurn(entry: unknown): boolean {
-  return isRecord(entry) && L.toolRoles.has(roleOf(entry)) && hasMessageFields(entry);
-}
+/**
+ * A tool or function turn, removed from any list as on main: it carries a message's field, or a
+ * chat turn stands beside it. A tool row in a list with no chat turn is a project's own row.
+ */
+function isToolTurn(entry: unknown, besideChatTurn: boolean): boolean {
+  if (!isRecord(entry)) return false;
+  const isToolRole = L.toolRoles.has(roleOf(entry));
 
-/** A message's tool call fields only, as main removed them; its parts stay. */
-function stripCallFields(entry: UnknownRecord): Stripped {
-  const kept = Object.entries(entry).filter(
-    ([field, value]) => !(L.messageFields.includes(field as never) && value != null),
-  );
-  const removed = Object.keys(entry).length - kept.length;
-
-  return removed === 0 ? { next: entry, removed } : { next: Object.fromEntries(kept), removed };
+  return isToolRole && (besideChatTurn || hasMessageFields(entry));
 }
 
 /** Whether an entry names what it is, by a `role` or a `type`; one that names neither is a row. */
@@ -326,8 +367,10 @@ function namesItself(entry: UnknownRecord): boolean {
  * of entries that name a role or a type. An entry that names neither is a project's own row.
  */
 function stripToolTurns(list: readonly unknown[]): Stripped {
+  const besideChatTurn = list.some(isChatTurn);
+
   return stripEach(list, (entry) => {
-    if (isToolTurn(entry)) return { next: undefined, removed: 1 };
+    if (isToolTurn(entry, besideChatTurn)) return { next: undefined, removed: 1 };
 
     return isRecord(entry) && namesItself(entry)
       ? stripCallFields(entry)

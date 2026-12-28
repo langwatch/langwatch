@@ -81,6 +81,48 @@ const MAIN_SHAPES: readonly ToolCallFormat[] = [
     hasText: true,
   },
   {
+    name: "A tool turn without a message field beside a user turn (input.value)",
+    spanName: "agent",
+    attributes: {
+      "langwatch.span.type": "agent",
+      "input.value": json([
+        { role: "user", content: `ask ${TEXT_MARKER}` },
+        { role: "tool", name: "lookup_order", output: RESULT_MARKER },
+      ]),
+    },
+    hasText: true,
+  },
+  {
+    name: "LlamaIndex messages with blocks (input.value)",
+    spanName: "agent",
+    attributes: {
+      "langwatch.span.type": "agent",
+      "input.value": json([
+        { role: "user", blocks: [{ block_type: "text", text: `ask ${TEXT_MARKER}` }] },
+        {
+          role: "tool",
+          additional_kwargs: { tool_call_id: "c1" },
+          blocks: [{ block_type: "text", text: RESULT_MARKER }],
+        },
+      ]),
+    },
+    hasText: true,
+  },
+  {
+    name: "Tool calls beside a wrapped message (gen_ai.output.messages)",
+    spanName: "chat gpt-5",
+    attributes: {
+      "gen_ai.request.model": "gpt-5",
+      "gen_ai.output.messages": json([
+        {
+          message: { role: "assistant", content: `ok ${TEXT_MARKER}` },
+          tool_calls: [{ id: "c1", function: { name: "f", arguments: RESULT_MARKER } }],
+        },
+      ]),
+    },
+    hasText: true,
+  },
+  {
     name: "A value wrapper without a type (gen_ai.input.messages)",
     spanName: "chat gpt-5",
     attributes: {

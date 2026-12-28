@@ -54,7 +54,7 @@ LangWatch removes tool content by where it sits, never by what a value looks lik
 |-------|--------------|
 | A step stored as a tool step, for example with `langwatch.span.type` set to `tool` | Its input, its output and the content of its message events are removed |
 | `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.prompt`, `gen_ai.completion`, `llm.input_messages`, `llm.output_messages`, `ai.prompt`, `ai.prompt.messages`, `pydantic_ai.all_messages`, and a model step's own input and output | The shapes below are removed from them |
-| Any other step's input or output | The shapes below are removed from a list of chat messages or a LangWatch `chat_messages` value. From any other list, only tool and function messages and the `tool_calls` and `function_call` of entries that name a `role` or a `type` are removed |
+| Any other step's input or output | The shapes below are removed from a list of chat messages or a LangWatch `chat_messages` value. From any other list, only tool and function messages and the `tool_calls`, `function_call` and `toolInvocations` of entries that name a `role` or a `type` are removed. A tool row there with no message field stays when no chat message stands beside it |
 | The message events `gen_ai.user.message`, `gen_ai.assistant.message`, `gen_ai.system.message` and `gen_ai.choice` | Their `tool_calls` are removed, and the shapes below from a list of parts in `content`, or from the message in `message` or `gen_ai.event.content` |
 | `gen_ai.tool.message` events | Their content is removed |
 | `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `ai.toolCall`, `ai.toolCall.args`, `ai.toolCall.result`, `ai.response.toolCalls`, `anthropic.tool_result.content`, `gcp.vertex.agent.tool_call_args` and `gcp.vertex.agent.tool_response` | The whole attribute is removed |
@@ -63,16 +63,16 @@ In those values, these shapes are removed and the text beside them stays:
 
 | Shape | Example |
 |-------|---------|
-| A message in a list whose role is `tool` or `function`, or whose LangChain `type` is `tool` or `function` on an entry with `content`, `tool_call_id` or `kwargs` | `{"role": "tool", "content": "..."}` |
-| A message's `tool_calls` and `function_call` fields | `{"role": "assistant", "tool_calls": [...]}` |
-| A part in `content` or `parts` of type `tool_call`, `tool_call_response`, `tool_use`, `tool_result`, `server_tool_use`, `mcp_tool_use`, `mcp_tool_result`, `function_call`, `function_call_output` or `dynamic-tool`, or a type that starts with `tool-` or ends with `_tool_result` | `{"type": "tool_use", "input": {...}}` |
+| A message in a list whose role is `tool` or `function`, or whose LangChain `type` is `tool` or `function` on an entry with `tool_call_id`, `additional_kwargs` or `kwargs` | `{"role": "tool", "content": "..."}` |
+| A message's `tool_calls`, `function_call` and `toolInvocations` fields, and `tool_calls` and `function_call` inside its `additional_kwargs` | `{"role": "assistant", "tool_calls": [...]}` |
+| A part in `content` or `parts` of type `tool_call`, `tool_call_response`, `tool_use`, `tool_result`, `server_tool_use`, `mcp_tool_use`, `mcp_tool_result`, `function_call`, `function_call_output` or `dynamic-tool`, a type that starts with `tool-` on a part with a `toolCallId` or a `toolInvocation`, or a type that ends with `_tool_result` on a part with a `tool_use_id` | `{"type": "tool_use", "input": {...}}` |
 | The `toolUse`, `toolResult`, `functionCall` and `functionResponse` keys of a part | `{"toolUse": {...}}` |
 | An item without a role of type `function_call`, `function_call_output`, `custom_tool_call`, `custom_tool_call_output`, `mcp_call`, `computer_call`, `computer_call_output`, `web_search_call`, `file_search_call` or `code_interpreter_call` | `{"type": "function_call", "arguments": "..."}` |
 | A turn spelled out one attribute at a time whose role is `tool` or `function`, and the `tool_calls` and `function_call` attributes of any turn | `input.value.1.role` = `tool` |
 
 The same shapes are read inside a request or answer object: in its `messages`, `contents` and `input` lists, in `choices[].message`, in `candidates[].content`, in `output`, and in a `{"value": [...]}` wrapper. The value itself always stays: an object at the top keeps its own fields and loses only its tool fields and parts.
 
-A list of chat messages is one where every entry carries a message field (`content`, `parts`, `tool_calls`, `function_call`, `refusal` or `tool_call_id`) and at least one names its role. Every role it names is one of `user`, `assistant`, `system`, `developer`, `model`, `tool`, `function`, `human` or `ai`.
+A list of chat messages is one where every entry carries a message field (`content`, `parts`, `blocks`, `tool_calls`, `function_call`, `refusal` or `tool_call_id`) and at least one names its role. Every role it names is one of `user`, `assistant`, `system`, `developer`, `model`, `tool`, `function`, `human` or `ai`.
 
 Other shapes can still keep tool values. Any other object under a step that is neither a tool nor a model step, such as a LangGraph state or an MCP request body, is kept as sent, and so is any value under an attribute no convention names, even when it looks like a tool call. Use a **Dropped** custom attribute for those.
 

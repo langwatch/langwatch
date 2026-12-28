@@ -19,8 +19,8 @@ const KEEP = "keep";
 /** Text inside a tool turn, a tool part or a tool call; it may go. */
 const TOOL = "tool";
 /**
- * Text of a project's own row, which main removes and this keeps: a tool or function row without
- * a message field, or the tool calls of a row naming no role or type; checked by neither rule.
+ * Text of a project's own row, which main removes and this keeps: a tool row in a list with no
+ * chat turn and no message field, or the tool calls of a row naming no role or type.
  */
 const OWN_ROW = "row";
 const TOOL_ROLES = new Set(["tool", "function"]);
@@ -109,20 +109,32 @@ function ownAnswer(random: Random): Json {
   ])();
 }
 
-/** An entry of a list that is no chat message: a project's row, a plain text or a number. */
-function otherEntry(random: Random): Json {
-  return random.pick([
-    () => ({ role: random.pick(["tool", "function"]), name: text(OWN_ROW) }),
+/**
+ * An entry that is no chat message beside a user turn: a tool row without a message field (a tool
+ * result, since a chat turn stands beside it), a plain text or a number.
+ */
+function otherEntries(random: Random): Json[] {
+  const entry = random.pick([
+    () => ({ role: random.pick(["tool", "function"]), name: "f", output: text(TOOL) }),
     () => text(KEEP),
     () => 42,
   ])();
+  return [{ role: "user", content: text(KEEP) }, entry];
+}
+
+/** A project's own rows with a role field and no message field: no chat turn among them. */
+function ownRows(): Json {
+  return [
+    { role: "tool", name: text(OWN_ROW) },
+    { role: "user", name: text(OWN_ROW) },
+  ];
 }
 
 function conversationValue(random: Random): Json {
   const turns = Array.from({ length: 1 + Math.floor(random.chance(0.6) ? 3 : 1) }, () =>
     turn(random),
   );
-  if (random.chance(0.25)) turns.push(otherEntry(random));
+  if (random.chance(0.25)) turns.push(...otherEntries(random));
   return random.pick([
     () => turns,
     () => ({ type: "chat_messages", value: turns }),
@@ -130,6 +142,7 @@ function conversationValue(random: Random): Json {
     () => ({ value: turns }),
     () => turns[0]!,
     () => ownAnswer(random),
+    () => ownRows(),
   ])();
 }
 

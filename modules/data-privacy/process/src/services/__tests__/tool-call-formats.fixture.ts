@@ -253,6 +253,28 @@ export const TOOL_CALL_FORMATS: readonly ToolCallFormat[] = [
     hasText: true,
   },
   {
+    name: "Vercel AI SDK v4 UI messages (langwatch.input)",
+    spanName: "ai.generateText",
+    attributes: {
+      ...llmStep,
+      "langwatch.input": json([
+        { role: "user", content: `ask ${TEXT_MARKER}`, parts: [{ type: "text", text: "ask" }] },
+        {
+          role: "assistant",
+          content: "",
+          toolInvocations: [{ toolCallId: "c1", toolName: "search", args, result: RESULT_MARKER }],
+          parts: [
+            {
+              type: "tool-invocation",
+              toolInvocation: { toolCallId: "c1", toolName: "search", args, result: RESULT_MARKER },
+            },
+          ],
+        },
+      ]),
+    },
+    hasText: true,
+  },
+  {
     name: "LangChain messages (langwatch.input)",
     spanName: "ChatOpenAI",
     attributes: { ...llmStep, "langwatch.input": json(langChainMessages) },
@@ -618,6 +640,40 @@ export const OWN_DATA_SPANS: readonly ToolCallFormat[] = [
       {
         name: "gen_ai.user.message",
         attributes: { content: json({ question: OWN_DATA_MARKER, tool_calls: [1] }) },
+      },
+    ],
+    hasText: false,
+  },
+  {
+    name: "Own code rows on a retriever step (output.value)",
+    spanName: "code search",
+    attributes: {
+      "langwatch.span.type": "rag",
+      "output.value": json([
+        {
+          type: "function",
+          name: "calculateTax",
+          content: `def calculateTax(): ${OWN_DATA_MARKER}`,
+        },
+        { type: "class", name: "Invoice", content: "class Invoice: ..." },
+      ]),
+      "langwatch.output": json([{ type: "function", name: "f", content: OWN_DATA_MARKER }]),
+    },
+    hasText: false,
+  },
+  {
+    name: "A person's JSON parts in a message event (content)",
+    spanName: "chat gpt-5",
+    attributes: { "gen_ai.request.model": "gpt-5" },
+    events: [
+      {
+        name: "gen_ai.user.message",
+        attributes: {
+          content: json([
+            { type: "tool-box", name: OWN_DATA_MARKER, price: 12 },
+            { type: "saw", price: 3 },
+          ]),
+        },
       },
     ],
     hasText: false,

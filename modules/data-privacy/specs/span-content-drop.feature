@@ -91,6 +91,7 @@ Feature: Dropping span content a project asked never to store
     When a span carries tool arguments and results in a covered format, beside ordinary text
     Then the arguments and the results are gone from the span and its events
     And the ordinary text beside them stays
+    And every type, key, field and event the docs tables name is removed when it holds a value
 
   @unit
   Scenario: A step marked as a tool loses its input and output
@@ -113,6 +114,7 @@ Feature: Dropping span content a project asked never to store
     Then the object is stored exactly as it arrived
     And a model step's own structured answer or tool definitions are stored exactly as they arrived
     And JSON a person typed in a message event's text is stored exactly as it arrived
+    And rows of code typed function or class with their content are stored exactly as they arrived
 
   @unit
   Scenario: Entries without a role are read as tool items only in a model conversation
