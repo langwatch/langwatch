@@ -134,6 +134,18 @@ Feature: Experiment records the SDK's batch result log
     And the run holds every row and is ended
     And the rows and scores saved the first time are counted once
 
+  @integration
+  Scenario: A batch refused over a full queue backlog is saved once when it is sent again
+    Given a project whose queue backlog is full
+    And the refused results cannot be recorded for a later hand-off either
+    When the SDK sends a batch
+    Then the batch is refused as "experiment_results_not_saved"
+    And the queue remembers none of the refused results
+    When the backlog clears and the SDK sends the same batch again
+    Then the batch is accepted
+    And every row and evaluator result is stored and counted once
+    And sending it a third time changes no count
+
   @unit
   Scenario: A row reported again with another value is still recorded
     Given a run that recorded a row
