@@ -341,6 +341,7 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Given "org_1" and "org_2" are routed to the same managed server
     When both send more statements than the process's share at once
     Then together they send the share, and the limit is read once
+    And when the login of "org_1" may not read the limit, the next try reads it as "org_2"
 
   @integration
   Scenario: A managed server whose limit cannot be read is sent few statements at once

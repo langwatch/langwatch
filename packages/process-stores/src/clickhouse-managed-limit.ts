@@ -61,20 +61,20 @@ async function readStatementLimits(
 
 /**
  * Reads how many statements a managed server runs at once and raises `bound` to this process's
- * share. Until it answers the bound stays small, so no statement waits for it. Returns what ends
- * the retries.
+ * share. Until it answers the bound stays small, so no statement waits for it. Each try asks
+ * through the next of `targets`, so one refused login holds back no other. Returns what ends it.
  */
 function raiseToManagedLimit({
-  instance,
+  targets,
   hostname,
   client,
   bound,
   configured,
   fleet,
 }: {
-  instance: string;
+  targets: ReadonlySet<string>;
   hostname: string | undefined;
-  client: () => Pick<ClickHouseClient, "query">;
+  client: (target: string) => Pick<ClickHouseClient, "query">;
   bound: ClickHouseStatementAdmission;
   configured: number;
   fleet: ClickHouseConfig["poolSizing"];
@@ -82,9 +82,14 @@ function raiseToManagedLimit({
   const logger = createLogger("langwatch:clickhouse:statement-limit");
   let isClosed = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let tries = 0;
   const attempt = async (): Promise<void> => {
+    const instance = [...targets][tries++ % targets.size]!;
     try {
-      const [limits, nodes] = await Promise.all([readStatementLimits(client()), nodesOf(hostname)]);
+      const [limits, nodes] = await Promise.all([
+        readStatementLimits(client(instance)),
+        nodesOf(hostname),
+      ]);
       if (isClosed) return;
       const share = managedStatementShare({ configured, limits, nodes, fleet });
       bound.raiseTo(share.total, share);
@@ -125,7 +130,10 @@ export interface ManagedStatementBoundsOptions {
  */
 export class ManagedStatementBounds {
   private readonly hosts: ReturnType<typeof serverHostsOf>;
-  private readonly bounds = new Map<string, ClickHouseStatementAdmission>();
+  private readonly servers = new Map<
+    string,
+    { bound: ClickHouseStatementAdmission; targets: Set<string> }
+  >();
   private readonly limitReads: (() => void)[] = [];
 
   constructor(private readonly options: ManagedStatementBoundsOptions) {
@@ -136,15 +144,19 @@ export class ManagedStatementBounds {
     const { open, client, configured, fleet } = this.options;
     const server = this.hosts.get(target);
     const key = server?.host ?? target;
-    const known = this.bounds.get(key);
-    if (known !== undefined) return known;
+    const known = this.servers.get(key);
+    if (known !== undefined) {
+      known.targets.add(target);
+      return known.bound;
+    }
     const bound = open(target);
-    this.bounds.set(key, bound);
+    const targets = new Set([target]);
+    this.servers.set(key, { bound, targets });
     this.limitReads.push(
       raiseToManagedLimit({
-        instance: target,
+        targets,
         hostname: server?.hostname,
-        client: () => client(target),
+        client,
         bound,
         configured,
         fleet,

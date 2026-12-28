@@ -44,6 +44,8 @@ describe("given an organisation's own server that runs 20 statements at once", (
   let refused: number;
   let limitReads: number;
   let answersLimit: boolean;
+  /** The database whose login may not read the limit. */
+  let refusedDatabase: string | undefined;
   let serverLimits: Record<string, string>;
   const members: ReturnType<typeof buildClickHouse>[] = [];
 
@@ -53,6 +55,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
     refused = 0;
     limitReads = 0;
     answersLimit = true;
+    refusedDatabase = undefined;
     serverLimits = {};
     dns.addresses = ["127.0.0.1"];
     server = createServer((request, response) => {
@@ -62,9 +65,13 @@ describe("given an organisation's own server that runs 20 statements at once", (
         response.setHeader("Content-Type", "application/x-ndjson");
         if (body.includes("max_concurrent_queries_for_all_users")) {
           limitReads += 1;
-          response.statusCode = answersLimit ? 200 : 500;
+          const database = new URL(request.url ?? "/", "http://server").searchParams.get(
+            "database",
+          );
+          const isAnswered = answersLimit && database !== refusedDatabase;
+          response.statusCode = isAnswered ? 200 : 500;
           response.end(
-            answersLimit
+            isAnswered
               ? '{"name":"max_concurrent_queries_for_all_users","max":"20"}\n'
               : "Code: 497. (ACCESS_DENIED)",
           );
@@ -97,7 +104,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     if (address === null || typeof address === "string") throw new Error("No port was bound.");
-    url = `http://127.0.0.1:${address.port}/acme`;
+    url = `http://127.0.0.1:${address.port}`;
   });
 
   afterEach(async () => {
@@ -117,7 +124,7 @@ describe("given an organisation's own server that runs 20 statements at once", (
         url: SHARED_URL,
         privateRoutes: [ORGANIZATION, OTHER_ORGANIZATION].map((organizationId) => ({
           organizationId,
-          url,
+          url: `${url}/${organizationId}`,
           ...(isManaged ? { isManaged } : {}),
         })),
         ...(poolSizing === undefined ? {} : { poolSizing }),
@@ -272,6 +279,25 @@ describe("given an organisation's own server that runs 20 statements at once", (
       retry?.();
       await vi.waitFor(() => expect(limitReads).toBe(2));
       await burst(60);
+
+      expect(peak).toBe(10);
+    });
+
+    /** @scenario "Organizations on one managed server share one bound" */
+    it("reads the limit through another organization when the first may not", async () => {
+      refusedDatabase = ORGANIZATION;
+      const timers = vi.spyOn(globalThis, "setTimeout");
+      const retryOf = () => timers.mock.calls.find(([, delay]) => delay === 30_000)?.[0];
+      const burst = open({ isManaged: true });
+      await burst(1);
+      await burst(1, "project-2");
+      await vi.waitFor(() => expect(retryOf()).toBeDefined());
+      const retry = retryOf();
+      timers.mockRestore();
+
+      retry?.();
+      await vi.waitFor(() => expect(limitReads).toBe(2));
+      await burst(60, "project-2");
 
       expect(peak).toBe(10);
     });
