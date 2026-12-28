@@ -108,6 +108,18 @@ describe("given the shipped catalogue", () => {
       expect([...new Set(unlisted)].filter((name) => !NOT_FROM_AN_ATTRIBUTE.has(name))).toEqual([]);
       expect([...NOT_FROM_AN_ATTRIBUTE].filter((name) => !unlisted.includes(name))).toEqual([]);
     });
+
+    it("withholds a prompt's version with the attribute that names it", () => {
+      const withheld = (...hiddenAttributes: string[]) =>
+        (LWQL_VIEW_CATALOG.find(({ name }) => name === "traces")?.columns ?? [])
+          .filter((column) => isAttributeColumnWithheld({ column, hiddenAttributes }))
+          .map(({ name }) => name)
+          .filter((name) => name.startsWith("LastUsedPrompt"));
+
+      expect(withheld("langwatch.prompt.version.id")).toEqual(["LastUsedPromptVersionId"]);
+      expect(withheld("langwatch.prompt.version.number")).toEqual(["LastUsedPromptVersionNumber"]);
+      expect(withheld("langwatch.prompt.handle")).toHaveLength(3);
+    });
   });
 });
 
