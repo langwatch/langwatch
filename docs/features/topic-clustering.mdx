@@ -54,6 +54,6 @@ The daily clustering stops for your project at the same moment. The topic cluste
 
 Until the move reaches your project, the daily clustering keeps running as before. A project with no topics in the last 30 days gets no **Topics** evaluation from the move. It moves later, once its traces get topics, or you can add **Topics** from the templates yourself.
 
-An earlier version also created a **Topics** evaluation for projects that never used topics. LangWatch removes it when it never gave a result and nobody changed it.
+An earlier version also created a **Topics** evaluation for projects that never used topics. LangWatch removes it when it never gave a result, nobody changed it, and the project's traces show that topics were not in use. It stays when the project has no traces of the last 30 days, or when older traces may have been deleted by its data retention.
 
 On self-hosted, projects move in the hours after the upgrade, once every process runs the new version. To keep the daily clustering for now, set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` before you upgrade.

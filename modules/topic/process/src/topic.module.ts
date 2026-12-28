@@ -65,7 +65,7 @@ export const topicProcessModule: PublishedProcessModule<"topic", TopicApi, Topic
         tenants: "project",
         title: "Topics evaluations that never had topics are removed",
         description:
-          "Removes the Topics online evaluation and its evaluator that the upgrade created for a project whose traces got no topic in the last 30 days, only when it never gave a result and no member changed it. Such a project gets a new one once its traces get topics.",
+          "Removes the Topics online evaluation and its evaluator that the upgrade created for a project whose topics were not in use, only when it never gave a result and no member changed it. One in a project without recent traces, or whose older traces may have been deleted, stays. A project gets a new one once its traces get topics.",
         // An older worker would create the evaluation again.
         needsOldWritersGone: true,
         requiresOperatorConfirmation: false,

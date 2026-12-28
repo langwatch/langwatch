@@ -27,7 +27,7 @@ const logger = createLogger("langwatch:topic:unused-removal");
 type TopicUnusedRemovalDeps = Readonly<{
   defaults: Pick<TopicDefaultEvaluationRepository, "find" | "save" | "findProjectIdsPage">;
   evaluationTopics: Pick<EvaluationTopicRepository, "replaceForEvaluation">;
-  recentUse: Pick<TopicRecentUseService, "read">;
+  recentUse: Pick<TopicRecentUseService, "read" | "readSince">;
   evaluators: Pick<EvaluatorApi, "findById" | "listVersions" | "archive">;
   monitors: Pick<MonitorApi, "findById" | "findByEvaluator" | "delete">;
   evaluations: Pick<EvaluationApi, "getMonitorPerformance">;
@@ -55,7 +55,8 @@ const kept = (reason: string): TenantMigrationOutcome => ({
 
 /**
  * Removes the online evaluation the move gave a project whose topics were never in use, while no
- * member touched it and it never gave a result. ADR-266, decision 12.
+ * member touched it and it never gave a result. One whose traces or results may have been deleted
+ * since is kept. ADR-266, decision 12.
  * @see modules/topic/specs/topic-move-to-evaluation.feature
  */
 export class TopicUnusedRemovalService {
@@ -89,6 +90,8 @@ export class TopicUnusedRemovalService {
       return row.movedAtMs === null ? this.deps.move.migrateTenant(args) : kept("topics_in_use");
     }
     if (row.backfillAfter === TOPIC_MOVE_REMOVED) return REMOVED;
+    // With no traces to judge by, the project may only be paused, and its evaluation costs nothing.
+    if (use === "idle") return kept("project_idle");
 
     const refusal = await this.refusalOf(row);
     if (refusal) return refusal;
@@ -115,7 +118,24 @@ export class TopicUnusedRemovalService {
     if (monitor && !isTopicMoveMonitor({ monitor, evaluatorId })) return kept("evaluation_changed");
     if (monitor && !isUntouchedSystemMonitor(monitor)) return kept("evaluation_edited");
     if (await this.isEvaluatorTouched(row)) return kept("evaluator_edited");
-    return monitor ? this.resultRefusalOf(monitor) : undefined;
+    if (!monitor) return undefined;
+    // One day more, as the history ends up to a day before the evaluation was created.
+    const sinceMs = monitor.createdAt.getTime() - (TOPIC_MOVE_BACKFILL_DAYS + 2) * DAY_MS;
+    return (
+      (await this.resultRefusalOf({ monitor, sinceMs })) ??
+      (await this.earlierUseRefusalOf({ projectId, sinceMs }))
+    );
+  }
+
+  /** Kept unless it is sure that no trace had a topic since its history starts. */
+  private async earlierUseRefusalOf(input: {
+    projectId: string;
+    sinceMs: number;
+  }): Promise<TenantMigrationOutcome | undefined> {
+    const use = await this.deps.recentUse.readSince(input);
+    if (use === "unreadable") return waiting("earlier_topics_unreadable");
+    if (use === "used") return kept("topics_were_in_use");
+    return use === "unknown" ? kept("history_may_be_deleted") : undefined;
   }
 
   /** Whether anyone but the system wrote a version, labelled one, or runs the evaluator. */
@@ -135,18 +155,19 @@ export class TopicUnusedRemovalService {
   }
 
   /** Kept once it gave a result since 30 days before its creation, where its history starts. */
-  private async resultRefusalOf(
-    monitor: Pick<Monitor, "id" | "projectId" | "createdAt">,
-  ): Promise<TenantMigrationOutcome | undefined> {
-    const { id, projectId } = monitor;
-    // One day more, as the history ends up to a day before the evaluation was created.
-    const startMs = monitor.createdAt.getTime() - (TOPIC_MOVE_BACKFILL_DAYS + 2) * DAY_MS;
+  private async resultRefusalOf({
+    monitor: { id, projectId },
+    sinceMs,
+  }: {
+    monitor: Pick<Monitor, "id" | "projectId">;
+    sinceMs: number;
+  }): Promise<TenantMigrationOutcome | undefined> {
     try {
       const performance = await this.deps.evaluations.getMonitorPerformance({
         tenantId: projectId,
         monitors: [{ id, isGuardrail: false }],
-        previousStartMs: startMs,
-        currentStartMs: startMs,
+        previousStartMs: sinceMs,
+        currentStartMs: sinceMs,
         endMs: this.deps.now(),
         timeZone: "UTC",
       });

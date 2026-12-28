@@ -205,7 +205,7 @@ export class TopicMoveService {
     if (existing?.backfillAfter === TOPIC_MOVE_REMOVING) return TOPIC_MOVE_TAKEN_OVER;
     const use = await this.deps.recentUse.read({ projectId });
     if (use === "used") return undefined;
-    return use === "unused" ? NO_RECENT_TOPICS : RECENT_TOPICS_UNREADABLE;
+    return use === "unreadable" ? RECENT_TOPICS_UNREADABLE : NO_RECENT_TOPICS;
   }
 
   /** Sends the history, then finishes the move, or holds it when cut short or taken over. */

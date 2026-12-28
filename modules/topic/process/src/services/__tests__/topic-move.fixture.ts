@@ -2,6 +2,7 @@
  * The move's harness: the memory repositories and scripted peers its suites share.
  * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
+import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
 import {
   EvaluatorIdTakenError,
@@ -155,6 +156,12 @@ type HarnessState = {
   failReports: boolean;
   /** The traces of the last 30 days cannot be read while set. */
   failTopicReads: boolean;
+  /** The project's retention cannot be read while set. */
+  failRetentionReads: boolean;
+  /** The project's trace retention in days; 0 keeps them forever. */
+  retentionDays: number;
+  /** The ages in days of the project's traces without a topic, seen from the clock. */
+  unlabelledAges: number[];
   /** Results cannot be read while set. */
   failResultReads: boolean;
   /** The online evaluations with a live result. */
@@ -245,12 +252,19 @@ function tracesOf(
 function recentUseOf(setup: Setup, state: HarnessState, now: () => number) {
   return TopicRecentUseService.create({
     traces: createApiFixture<TraceApi>({
-      readTopicAssignmentPage: async ({ occurredSinceMs, occurredBeforeMs, limit }) => {
+      readTopicPresence: async ({ occurredSinceMs, occurredBeforeMs }) => {
         if (state.failTopicReads) throw new Error("ClickHouse is not answering");
-        const recent = (setup.traces ?? [assigned("trace_today", "topic_billing", 0)]).filter(
-          ({ occurredAtMs }) => occurredAtMs >= occurredSinceMs && occurredAtMs < occurredBeforeMs,
-        );
-        return { assignments: recent.slice(0, limit), next: undefined };
+        const inWindow = (atMs: number) => atMs >= occurredSinceMs && atMs < occurredBeforeMs;
+        const labelled = setup.traces ?? [assigned("trace_today", "topic_billing", 0)];
+        const hasTopics = labelled.some(({ occurredAtMs }) => inWindow(occurredAtMs));
+        const hasUnlabelled = state.unlabelledAges.some((age) => inWindow(now() - age * DAY));
+        return { hasTraces: hasTopics || hasUnlabelled, hasTopics };
+      },
+    }),
+    retention: createApiFixture<DataRetentionApi>({
+      getResolvedForProject: async () => {
+        if (state.failRetentionReads) throw new Error("Postgres is not answering");
+        return { traces: state.retentionDays, scenarios: 49, experiments: 49 };
       },
     }),
     now,
@@ -459,6 +473,9 @@ export function harness(setup: Setup = {}) {
     refuseMonitor: setup.refuseMonitor ?? false,
     failReports: false,
     failTopicReads: false,
+    failRetentionReads: false,
+    retentionDays: 49,
+    unlabelledAges: [1, 40],
     failResultReads: false,
     judged: new Set(),
     now: NOW,

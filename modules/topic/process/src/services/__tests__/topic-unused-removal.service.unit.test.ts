@@ -273,9 +273,62 @@ describe("TopicUnusedRemovalService", () => {
     });
   });
 
+  describe("given the system cannot tell unused from expired", () => {
+    const expectKept = async (h: TopicMoveHarness, reason: string) => {
+      await expect(h.cleanUp()).resolves.toEqual({ status: "finalized", report: { kept: reason } });
+      expect(h.liveMonitorIds).toEqual([MOVE_MONITOR]);
+      expect(liveEvaluators(h)).toEqual([moveObjectId("evaluator")]);
+    };
+
+    /** @scenario "A Topics evaluation of a project that went idle stays" */
+    it.each([
+      ["with no trace left", []],
+      ["with only older traces", [31, 40]],
+    ])("keeps one of a project without traces for 30 days, %s", async (_case, ages) => {
+      const { h } = await movedForNothing();
+      h.state.unlabelledAges = ages;
+
+      await expectKept(h, "project_idle");
+    });
+
+    /** @scenario "A Topics evaluation whose project had topics when it was made stays" */
+    it("keeps one whose topics stopped more than 30 days ago", async () => {
+      const { h, traces } = await movedForNothing();
+      traces.push(assigned("trace_then", "topic_billing", 5));
+      h.state.now = NOW + 40 * DAY;
+      h.state.retentionDays = 365;
+
+      await expectKept(h, "topics_were_in_use");
+    });
+
+    /** @scenario "A Topics evaluation whose traces or results may have been deleted stays" */
+    it.each([
+      ["retention is shorter than its history", { retentionDays: 30 }],
+      ["no trace from before its history is left", { unlabelledAges: [1, 20] }],
+      ["the evaluation is older than retention", { now: NOW + 20 * DAY, unlabelledAges: [1, 60] }],
+    ])("keeps one when %s", async (_case, state) => {
+      const { h } = await movedForNothing();
+      Object.assign(h.state, state);
+
+      await expectKept(h, "history_may_be_deleted");
+    });
+
+    /** @scenario "A Topics evaluation the move created and nothing used is removed" */
+    it("removes one of a project that keeps its traces forever, however old it is", async () => {
+      const { h } = await movedForNothing();
+      Object.assign(h.state, { retentionDays: 0, now: NOW + 60 * DAY, unlabelledAges: [1, 100] });
+
+      await expect(h.cleanUp()).resolves.toMatchObject({
+        report: { reason: "unused_evaluation_removed" },
+      });
+      expect(h.liveMonitorIds).toEqual([]);
+    });
+  });
+
   /** @scenario "A Topics evaluation whose use cannot be read waits" */
   it.each([
     ["failTopicReads", "recent_topics_unreadable"],
+    ["failRetentionReads", "earlier_topics_unreadable"],
     ["failResultReads", "results_unreadable"],
   ] as const)("waits while %s is set", async (failing, reason) => {
     const { h } = await movedForNothing();

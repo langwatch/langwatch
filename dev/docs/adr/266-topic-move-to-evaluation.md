@@ -217,13 +217,17 @@ daily clustering and langevals can be removed later (row 9.3).
 11. **Only a project whose topics are in use gets an evaluation.** `Topic` rows never expire, so a
     row alone says a project was clustered once, perhaps a year ago. The first release moved on that
     alone and gave an evaluation to projects with no traces, no topics or no working model. Now a
-    project moves only when a trace of the last 30 days has a topic (`readTopicAssignmentPage`, one
-    row), which only a clustering run that succeeded writes. The check comes before the flag and the
+    project moves only when a trace of the last 30 days has a topic (`readTopicPresence`),
+    which only a clustering run that succeeded writes. The check comes before the flag and the
     NLP service, so a project with nothing to move is never reported as waiting on a person.
     - With no such trace the step creates nothing and settles the project as `migrated` with
       `no_recent_topics` (`migratedIsSteady`), which each hourly pass reads again. Its daily
       clustering stays exactly as it was: with too few traces a run ends without an error, and once
       traces come it gives them topics, after which the next pass moves the project.
+    - The read runs each hour for each project not moved, so it never groups the project's traces. It
+      takes the first 100 traces with a topic in some version and checks only those at their latest
+      one; all 100 cleared is the one case that reads the rest. A project with 1,000,000 traces and
+      no topic costs 8.6 MiB read and 4 MiB of memory, against 63 MiB and 153 MiB for the paged read.
     - When the read fails the project waits (`pending`, `recent_topics_unreadable`).
     - A project whose evaluation exists already is not asked again: its move finishes.
     - The release that removes the daily clustering (langwatch/langwatch#11370) ends this road for a
@@ -233,7 +237,10 @@ daily clustering and langevals can be removed later (row 9.3).
 12. **Evaluations made for projects that never used topics are removed.** The tenant step
     `topic:remove-unused-topic-evaluations` walks the projects with a `TopicDefaultEvaluation` row.
     It removes an evaluation only when all of this holds, read in the same pass:
-    - no trace of the last 30 days has a topic;
+    - the project has traces of the last 30 days, and none has a topic;
+    - no trace since 32 days before the evaluation was created has a topic, and it is sure that none
+      was deleted: the project's trace retention, which its results share, reaches back that far, and
+      a trace from before it is still there. The second part shows a shorter retention in between;
     - the evaluation has no labelled or scored result, and the row's history cursor, which a
       history longer than one page saves, names no sent result. Errors and skips are not results;
     - the online evaluation still is the move's, is marked `systemCreated`, names no member, and was
@@ -242,8 +249,8 @@ daily clustering and langevals can be removed later (row 9.3).
     - its evaluator has only versions the system wrote, no label, and runs in no other online
       evaluation.
 
-    Anything else ends the project as kept, with the reason. A failed read of topics or results
-    leaves it waiting. A member's own Topics evaluation is never read, as the step starts from the
+    Anything else ends the project as kept, with the reason. A failed read of topics,
+    retention or results leaves it waiting. A member's own Topics evaluation is never read, as the step starts from the
     move's row.
 
     The row is the checkpoint. The step marks it `removing` on the version it read, deletes the
@@ -260,15 +267,14 @@ daily clustering and langevals can be removed later (row 9.3).
     generated slug and counts against the plan's custom-evaluator cap.
 
     Accepted: a member's edit in the moment between the checks and the delete is lost with an
-    evaluation that never gave a result. Results that retention already deleted cannot be read, so an
-    evaluation whose results are all past retention, in a project with no topics for 30 days,
-    reads as unused.
+    evaluation that never gave a result. The proof also keeps evaluations nothing ever used: with
+    retention of 32 days or less, in a project whose first trace is younger than the evaluation's
+    history, or once the evaluation is older than retention less 32 days (17 days at the default 49).
 
 ## Rollback
 
 A release without decision 11 moves the projects this one left alone, and one without decision 12
 reads a `removed` row as an unfinished move; the next upgrade cleans both up again.
-
 
 The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The evaluator's engine is
 the `specialised` kind it already parses, and the evaluation is a batch-level monitor it already

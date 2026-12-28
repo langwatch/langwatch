@@ -49,6 +49,8 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   Scenario: A Topics evaluation the move created and nothing used is removed
     Given the move created a Topics evaluation for a project with no topics in the last 30 days
     And the evaluation has no result and no member changed it or its evaluator
+    And the project has traces of the last 30 days
+    And it is sure that no trace since 30 days before the evaluation was made had a topic
     When the clean-up runs for the project
     Then the online evaluation is deleted, its evaluator is archived and the project has no default topic evaluation
     And the project's Topic rows are untouched and its daily clustering may run again
@@ -67,6 +69,39 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     And a move that had not finished goes on
 
   @unit
+  Scenario: A Topics evaluation of a project that went idle stays
+    Given the move created a Topics evaluation with no result
+    And the project has no traces of the last 30 days
+    When the clean-up runs for the project
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation whose project had topics when it was made stays
+    Given the project's traces got topics until after the evaluation was made, and none in the last 30 days
+    When the clean-up runs for the project
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation whose traces or results may have been deleted stays
+    Given a Topics evaluation with no result in a project with traces and no topics in the last 30 days
+    When the project's retention does not reach back to 30 days before the evaluation was made
+    Or no trace from before that time is left, so a shorter retention may have deleted later ones
+    Then the clean-up changes nothing
+
+  @integration
+  Scenario: Whether a project's topics are in use is read from its traces at their latest version
+    Given projects with a topic in the last 30 days, with only older ones, with no traces, and with topics a later version of the trace removed
+    When the step reads whether their topics are in use
+    Then only the first is read as in use
+    And a trace that was archived counts neither as a trace nor as a topic
+
+  @integration
+  Scenario: Errors and skips of a Topics evaluation are not results
+    Given an online evaluation with only failed and skipped runs, and one with a label
+    When the clean-up reads their results
+    Then only the second one has a result
+
+  @unit
   Scenario: A Topics evaluation a member touched stays
     Given the move created a Topics evaluation with no result
     When a member edited, paused or switched on the evaluation, repurposed it, gave its evaluator a version or a label, or runs that evaluator in another online evaluation
@@ -80,7 +115,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
 
   @unit
   Scenario: A Topics evaluation whose use cannot be read waits
-    Given the project's topics or the evaluation's results cannot be read
+    Given the project's topics, its retention or the evaluation's results cannot be read
     When the clean-up runs for the project
     Then nothing is removed and the project waits for the next pass
 
