@@ -5,8 +5,6 @@
  * @vitest-environment node
  * @see modules/instant-eval-judge/specs/instant-eval-judge-hosted-switches.feature
  */
-import { randomBytes } from "node:crypto";
-
 import { DataPrivacyApi, type PiiLevel } from "@langwatch/data-privacy-contract";
 import { MODEL_CREDITS_FLAG, STRICT_CREDITS_FLAG } from "@langwatch/enterprise-billing-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
@@ -18,12 +16,8 @@ import {
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
 } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
-import { LogApi } from "@langwatch/log-contract";
 import { OrganizationApi } from "@langwatch/organization-contract";
-import { parseOtlpTraces } from "@langwatch/otlp";
 import { ProjectApi } from "@langwatch/project-contract";
-import { mintTestAuthorization } from "@langwatch/test-harness/trpc-members";
-import { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import {
@@ -35,6 +29,11 @@ import {
   startPiiService,
 } from "./worker-hosted-switches-redaction.fixture.ts";
 import {
+  newReference,
+  storedSignals,
+  type Tenant,
+} from "./worker-hosted-switches-signals.fixture.ts";
+import {
   bootIsolatedLiveWorker,
   type LiveWorker,
   liveStoresConfigured,
@@ -44,7 +43,6 @@ import {
 const REDIS_DB_INDEX = "15";
 /** The boot migrates an empty Postgres database and an empty ClickHouse one. */
 const BOOT_TIMEOUT_MS = 1_200_000;
-const POLL = { timeout: 180_000, interval: 500 };
 const live = { skip: !liveStoresConfigured, timeout: 400_000 };
 
 const USER_ID = "user-hosted-switches";
@@ -67,7 +65,6 @@ const SWITCHES = [
 /** One organization per case, as what PII routing reads is kept a minute per organization. */
 const KINDS = ["detector", "model", "first", "firstOnModel", "payer"] as const;
 type Kind = (typeof KINDS)[number];
-type Tenant = Readonly<{ organizationId: string; teamId: string; projectId: string }>;
 
 const FLAGS_OF: Readonly<Record<Kind, readonly string[]>> = {
   detector: [],
@@ -76,14 +73,6 @@ const FLAGS_OF: Readonly<Record<Kind, readonly string[]>> = {
   firstOnModel: PII_MODEL_FLAGS,
   payer: ["release_pii_redaction_model_enabled", ...PAYER_FLAGS],
 };
-
-let references = 0;
-
-/** Plain enough that secrets redaction leaves it in the text. */
-function newReference(): string {
-  references += 1;
-  return `case-${String(references).padStart(4, "0")}`;
-}
 
 async function newTenant({ application }: LiveWorker): Promise<Tenant> {
   const { organization, team } = await application
@@ -198,103 +187,6 @@ describe("given an organization's hosted judge models are switched off or restri
     await Promise.all([detector?.close(), model?.close()]);
   });
 
-  /** Sends one span holding personal data and reads back the span as stored. */
-  async function storedSpan({
-    projectId,
-    references: [input = "", output = ""],
-  }: {
-    projectId: string;
-    references: string[];
-  }) {
-    const traceId = randomBytes(16).toString("hex");
-    const now = Date.now();
-    const span = {
-      traceId,
-      spanId: randomBytes(8).toString("hex"),
-      name: "chat",
-      kind: 3,
-      startTimeUnixNano: `${now - 1000}000000`,
-      endTimeUnixNano: `${now}000000`,
-      attributes: [
-        { key: "langwatch.input", value: { stringValue: personalText(input) } },
-        {
-          key: "langwatch.output",
-          value: { stringValue: `Hello ${NAME}, about ${output}` },
-        },
-      ],
-    };
-    const body = JSON.stringify({ resourceSpans: [{ scopeSpans: [{ spans: [span] }] }] });
-    const parsed = parseOtlpTraces(new TextEncoder().encode(body).buffer, "application/json");
-    if (!parsed.ok) throw new Error(parsed.error);
-    const traces = worker.application.service(TraceApi);
-    await traces.otlpTraces({ tenantId: projectId, traceRequest: parsed.request });
-
-    const authorization = await mintTestAuthorization({
-      actor: { type: "internal", codePath: "worker-hosted-switches-redaction.test" },
-      permission: "traces:view",
-      projectId,
-      purpose: { kind: "operator", entry: "worker-hosted-switches-redaction.test" },
-    });
-    const stored = () => traces.findNormalizedSpansByTraceId({ authorization, traceId });
-    await expect.poll(async () => (await stored()).length, POLL).toBe(1);
-    return JSON.stringify((await stored())[0]?.spanAttributes);
-  }
-
-  /** Sends one log record holding personal data and reads back the record as stored. */
-  async function storedLog({
-    tenant,
-    references: [body = "", note = ""],
-  }: {
-    tenant: Tenant;
-    references: string[];
-  }) {
-    const { projectId, teamId, organizationId } = tenant;
-    const traceId = randomBytes(16).toString("hex");
-    const logRecord = {
-      traceId,
-      spanId: randomBytes(8).toString("hex"),
-      timeUnixNano: `${Date.now()}000000`,
-      body: { stringValue: personalText(body) },
-      attributes: [{ key: "customer.note", value: { stringValue: `From ${NAME}, about ${note}` } }],
-    };
-    const answer = await worker.application.service(LogApi).receiveOtlpLogs({
-      request: {
-        method: "POST",
-        path: "/api/otel/v1/logs",
-        headers: { "content-type": "application/json" },
-        body: new TextEncoder().encode(
-          JSON.stringify({ resourceLogs: [{ scopeLogs: [{ logRecords: [logRecord] }] }] }),
-        ),
-      },
-      credential: {
-        project: { id: projectId, teamId, organizationId },
-        identity: {
-          apiKeyId: null,
-          organizationId,
-          ingestSourceType: null,
-          ingestionTemplateId: null,
-        },
-      },
-    });
-    expect(answer).toMatchObject({ outcome: "collected", acceptedLogRecords: 1 });
-    const stored = () =>
-      worker.application.service(TraceApi).readTraceLogRecords({ projectId, traceId });
-    await expect.poll(async () => (await stored()).length, POLL).toBe(1);
-    return JSON.stringify((await stored())[0]);
-  }
-
-  /** Both signals of one organization, each text under its own reference. */
-  async function storedSignals(tenant: Tenant) {
-    const ofSpan = [newReference(), newReference()];
-    const ofLog = [newReference(), newReference()];
-    const span = await storedSpan({ projectId: tenant.projectId, references: ofSpan });
-    const log = await storedLog({ tenant, references: ofLog });
-    return [
-      { references: ofSpan, stored: span },
-      { references: ofLog, stored: log },
-    ];
-  }
-
   /** Names, emails and cards all masked, and the rest of every text kept. */
   function expectMasked({ references, stored }: { references: string[]; stored: string }) {
     for (const reference of references) expect(stored).toContain(reference);
@@ -368,7 +260,10 @@ describe("given an organization's hosted judge models are switched off or restri
 
     /** @scenario "Strict keeps masking spans and logs with the detector it uses by default" */
     it("stores a span and a log masked by the default detector", async () => {
-      for (const signal of await storedSignals(tenantOf({ switched, kind: "detector" }))) {
+      for (const signal of await storedSignals({
+        worker,
+        tenant: tenantOf({ switched, kind: "detector" }),
+      })) {
         expectMasked(signal);
         expectSentOnly({ references: signal.references, to: detector, never: model });
       }
@@ -376,7 +271,10 @@ describe("given an organization's hosted judge models are switched off or restri
 
     /** @scenario "Strict keeps masking spans and logs with LangWatch's own PII model" */
     it("stores a span and a log masked by the PII model", async () => {
-      for (const signal of await storedSignals(tenantOf({ switched, kind: "model" }))) {
+      for (const signal of await storedSignals({
+        worker,
+        tenant: tenantOf({ switched, kind: "model" }),
+      })) {
         expectMasked(signal);
         expectSentOnly({ references: signal.references, to: model, never: detector });
       }
@@ -387,14 +285,14 @@ describe("given an organization's hosted judge models are switched off or restri
       "masks names from the moment Strict is turned on ($kind)",
       async ({ kind }) => {
         const tenant = tenantOf({ switched, kind });
-        for (const { stored } of await storedSignals(tenant)) {
+        for (const { stored } of await storedSignals({ worker, tenant })) {
           expect(stored).toContain(NAME);
           expect(stored).not.toContain(EMAIL);
         }
 
         await setLevel({ worker, organizationId: tenant.organizationId, level: "strict" });
 
-        for (const signal of await storedSignals(tenant)) expectMasked(signal);
+        for (const signal of await storedSignals({ worker, tenant })) expectMasked(signal);
       },
     );
 
@@ -417,7 +315,7 @@ describe("given an organization's hosted judge models are switched off or restri
       const tenant = tenantOf({ switched, kind: "payer" });
       const withoutSwitch = tenantOf({ switched: "no switch", kind: "payer" });
 
-      for (const signal of await storedSignals(tenant)) {
+      for (const signal of await storedSignals({ worker, tenant })) {
         expectMasked(signal);
         expectSentOnly({ references: signal.references, to: detector, never: model });
       }
