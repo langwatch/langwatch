@@ -141,6 +141,30 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     });
   }
 
+  async countUnmarkedByUserId({
+    tenantId,
+    userId,
+    seenBy,
+  }: {
+    tenantId: string;
+    userId: string;
+    seenBy: number;
+  }): Promise<number> {
+    const marked = new Set(
+      this.rows
+        .filter((row) => row.tenantId === tenantId && row.state === "deleted")
+        .map((row) => row.traceId),
+    );
+    const left = this.traces.filter(
+      (trace) =>
+        trace.tenantId === tenantId &&
+        trace.userId === userId &&
+        trace.occurredAt <= seenBy &&
+        !marked.has(trace.traceId),
+    );
+    return new Set(left.map((trace) => trace.traceId)).size;
+  }
+
   async findTraceIdsByUserId({
     tenantId,
     userId,

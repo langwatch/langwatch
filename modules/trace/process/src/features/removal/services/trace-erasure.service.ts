@@ -21,7 +21,7 @@ import type {
   TraceErasureRequestReader,
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
-import { erasureProgressPercent } from "../rules/trace-erasure-request.rules.ts";
+import { erasureProgressPercent, filedTraceCountOf } from "../rules/trace-erasure-request.rules.ts";
 import {
   chunkTraceIds,
   erasureFloorOf,
@@ -164,14 +164,19 @@ export class TraceErasureService {
       counts.filter(({ count }) => count > 0).map((entry) => [entry.tenantId, entry.count]),
     );
     if (holding.size === 0) throw new NoMatchingTracesError();
+    const holdingIds = kept.map((project) => project.id).filter((id) => holding.has(id));
     return this.file({
       organizationId,
       requestedByUserId: callerUserId,
       reference: reference ?? null,
       subject: { kind: "user_id", userId },
       source: "settings",
-      projectIds: kept.map((project) => project.id).filter((id) => holding.has(id)),
+      projectIds: holdingIds,
       traceCount: [...holding.values()].reduce((sum, count) => sum + count, 0),
+      filed: holdingIds.map((projectId) => ({
+        projectId,
+        traceCount: holding.get(projectId) ?? 0,
+      })),
       selected: [],
     });
   }
@@ -306,6 +311,7 @@ export class TraceErasureService {
     const names = new Map(projects.map((project) => [project.id, project.name]));
     return records.map((record) => {
       const person = people.get(record.requestedByUserId);
+      const filed = filedTraceCountOf(record);
       return {
         id: record.requestId,
         requestedAt: record.requestedAt,
@@ -317,6 +323,8 @@ export class TraceErasureService {
         subject: { kind: record.subjectKind, userId: record.subjectUserId, source: record.source },
         reference: record.reference,
         traceCount: record.traceCount,
+        filedTraceCount: filed.recorded ? filed.traceCount : null,
+        erasedTraceCount: record.erasedTraceCount,
         status: record.status,
         progressPercent: erasureProgressPercent(record),
         finishedAt: record.finishedAt,

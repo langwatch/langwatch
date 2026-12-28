@@ -249,7 +249,11 @@ const erasureRequestRowSchemaDefinition = z.object({
     source: z.enum(traceErasureSources),
   }),
   reference: z.string().nullable(),
+  /** The traces marked once marking finished; the count filing made until then. */
   traceCount: z.number().int().nonnegative(),
+  /** What filing counted, kept as it was; null on a request filed before it was recorded. */
+  filedTraceCount: z.number().int().nonnegative().nullable(),
+  erasedTraceCount: z.number().int().nonnegative(),
   status: z.enum(traceErasureStatuses),
   progressPercent: z.number().min(0).max(100),
   finishedAt: z.number().int().nullable(),
@@ -409,6 +413,13 @@ export const traceRestoredEventDataSchema: TraceRestoredEventDataSchema =
   traceRestoredEventDataSchemaDefinition;
 export type TraceRestoredEventData = z.infer<typeof traceRestoredEventDataSchema>;
 
+/** One project's traces of the person as filing counted them. */
+const filedProjectSchema = z.object({
+  projectId: z.string().min(1),
+  traceCount: z.number().int().nonnegative(),
+});
+export type FiledProject = z.infer<typeof filedProjectSchema>;
+
 /** The record of an erasure request: who asked, for whom, where; never any trace content. */
 const traceErasureRequestedEventDataSchemaDefinition = z.object({
   requestId: z.string().min(1),
@@ -423,6 +434,8 @@ const traceErasureRequestedEventDataSchemaDefinition = z.object({
   source: z.enum(traceErasureSources),
   projectIds: z.array(z.string().min(1)).min(1),
   traceCount: z.number().int().nonnegative(),
+  /** What filing counted in each project, for marking to check against; absent before #11118. */
+  filed: z.array(filedProjectSchema).optional(),
 });
 export interface TraceErasureRequestedEventDataSchema extends Named<
   typeof traceErasureRequestedEventDataSchemaDefinition

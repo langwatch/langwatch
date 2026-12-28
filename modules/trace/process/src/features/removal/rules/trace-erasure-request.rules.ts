@@ -16,6 +16,7 @@ import {
   TRACE_ERASURE_TRACES_MARKED_EVENT_TYPE,
   ERASURE_MARKING_STEP,
   type ErasureTimelineEntry,
+  type FiledProject,
   type TraceErasureMarkingCursor,
   type TraceErasureSource,
   type TraceErasureStatus,
@@ -44,6 +45,8 @@ const erasureProjectProgressSchema = z.object({
   chunkCount: z.number().int().nonnegative().nullable(),
   chunks: z.record(z.string(), erasureChunkProgressSchema),
   erasedLogged: z.boolean(),
+  /** What filing counted here (#11118); absent on a request filed before it was recorded. */
+  filed: z.object({ traceCount: z.number().int().nonnegative() }).optional(),
   /** Where marking stopped after its retries, so a retry goes on from there. */
   markingFailure: z
     .object({ nextChunkIndex: z.number().int().nonnegative(), afterTraceId: z.string() })
@@ -140,9 +143,26 @@ function applyRequested(
     source: data.source,
     projectIds: [...data.projectIds],
     traceCount: data.traceCount,
+    progress: withFiled({ progress: state.progress, filed: data.filed ?? [] }),
     requestedAt: at,
     timeline: withEntry(state.timeline, { at, kind: "requested" }),
   };
+}
+
+function withFiled({
+  progress,
+  filed,
+}: {
+  progress: ErasureProgress;
+  filed: readonly FiledProject[];
+}): ErasureProgress {
+  return filed.reduce(
+    (next, { projectId, traceCount }) => ({
+      ...next,
+      [projectId]: { ...projectProgress(next, projectId), filed: { traceCount } },
+    }),
+    progress,
+  );
 }
 
 function applyMarked(
@@ -470,6 +490,37 @@ export function failedMarkings({
 /** The number the next retry of this request carries: one more than the retries recorded. */
 export function nextRetryNumber({ timeline }: { timeline: ErasureTimelineEntry[] }): number {
   return timeline.filter((entry) => entry.kind === "retried").length + 1;
+}
+
+/** What filing counted over every project, when each project's count was recorded. */
+export type FiledTraceCount = { recorded: false } | { recorded: true; traceCount: number };
+
+export function filedTraceCountOf(
+  state: Pick<TraceErasureRequestState, "projectIds" | "progress">,
+): FiledTraceCount {
+  let traceCount = 0;
+  for (const projectId of state.projectIds) {
+    const filed = state.progress[projectId]?.filed;
+    if (!filed) return { recorded: false };
+    traceCount += filed.traceCount;
+  }
+  return { recorded: true, traceCount };
+}
+
+/** The traces one project marked in the chunks before `beforeChunk` that the record has seen. */
+export function markedTraceCountOf({
+  state,
+  projectId,
+  beforeChunk,
+}: {
+  state: Pick<TraceErasureRequestState, "progress">;
+  projectId: string;
+  beforeChunk: number;
+}): number {
+  const chunks = state.progress[projectId]?.chunks ?? {};
+  return Object.entries(chunks)
+    .filter(([index]) => Number(index) < beforeChunk)
+    .reduce((sum, [, chunk]) => sum + chunk.traceCount, 0);
 }
 
 export function erasureProgressPercent(state: TraceErasureRequestState): number {

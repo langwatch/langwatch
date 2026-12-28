@@ -49,13 +49,23 @@ type TraceRemovalStores = {
 type TraceRemovalFaults = {
   storageErase: number;
   userPage: number;
+  /** Reads of a person's first page that find nothing, as a read missing the rows would. */
+  emptyFirstPage: number;
+  /** Traces the next read of a person's first page leaves out, from its start. */
+  missedOnFirstPage: number;
   owners: Partial<Record<PeerTraceErasureOwner, number>>;
 };
 
 export function traceRemovalHarness({ removals, requests, storage }: TraceRemovalStores) {
   const eventing = MemoryEventing.createStepped();
   const media = traceMediaOverMemory();
-  const faults: TraceRemovalFaults = { storageErase: 0, userPage: 0, owners: {} };
+  const faults: TraceRemovalFaults = {
+    storageErase: 0,
+    userPage: 0,
+    emptyFirstPage: 0,
+    missedOnFirstPage: 0,
+    owners: {},
+  };
   /** Trace's own deletes that went through, and the owners each marking asked. */
   const erasedByTrace: (readonly string[])[] = [];
   const askedOwners: PeerTraceErasureOwner[] = [];
@@ -88,8 +98,19 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
           faults.userPage -= 1;
           throw new Error("ClickHouse refused the read");
         }
-        return removals.findTraceIdsByUserId(query);
+        if (faults.emptyFirstPage > 0 && query.afterTraceId === "") {
+          faults.emptyFirstPage -= 1;
+          return [];
+        }
+        const page = await removals.findTraceIdsByUserId(query);
+        if (faults.missedOnFirstPage > 0 && query.afterTraceId === "") {
+          const missed = faults.missedOnFirstPage;
+          faults.missedOnFirstPage = 0;
+          return page.slice(missed);
+        }
+        return page;
       },
+      countUnmarkedByUserId: (query) => removals.countUnmarkedByUserId(query),
     },
     requests,
     commands,

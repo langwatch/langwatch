@@ -264,6 +264,38 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
     }));
   }
 
+  async countUnmarkedByUserId({
+    tenantId,
+    userId,
+    seenBy,
+  }: {
+    tenantId: string;
+    userId: string;
+    seenBy: number;
+  }): Promise<number> {
+    const result = await this.#clickhouse.query<{ total: string | number }>({
+      tenantId,
+      table: SUMMARIES,
+      sql: `
+        SELECT toString(count()) AS total
+        FROM (
+          SELECT TraceId
+          FROM ${SUMMARIES}
+          WHERE TenantId = {tenantId:String}
+            AND Attributes['langwatch.user_id'] = {userId:String}
+            AND TraceId NOT IN (
+              SELECT TraceId FROM ${TABLE}
+              WHERE TenantId = {tenantId:String} AND State = 'deleted'
+            )
+          GROUP BY TraceId
+          HAVING least(min(OccurredAt), min(CreatedAt)) <= {seenBy:DateTime64(3)}
+        )
+      `,
+      params: { tenantId, userId, seenBy: chDateTime(seenBy) },
+    });
+    return Number(result.rows[0]?.total ?? 0);
+  }
+
   async findTraceIdsByUserId({
     tenantId,
     userId,

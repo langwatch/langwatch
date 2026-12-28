@@ -17,6 +17,7 @@ import {
 } from "@langwatch/prisma-client";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import {
+  type FiledProject,
   TRACE_ERASURE_CHUNK_ATTEMPTS,
   TRACE_ERASURE_OWNERS,
   TRACE_REMOVAL_EVENT_CHUNK_SIZE,
@@ -39,6 +40,7 @@ import type {
   TraceErasureRequestRepository,
 } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
+import { filedTraceCountOf } from "../rules/trace-erasure-request.rules.ts";
 import { chunkTraceIds, TRACE_ERASURE_KSUID_RESOURCE } from "../rules/trace-removal.rules.ts";
 import { TraceErasedWriteService } from "../services/trace-erased-write.service.ts";
 import { TraceErasureFailedService } from "../services/trace-erasure-failed.service.ts";
@@ -153,10 +155,13 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
           userId,
           projectIds,
           traceCount,
+          filed,
         }: {
           userId: string;
           projectIds: string[];
           traceCount: number;
+          /** What filing counted per project; absent as on a request filed before #11118. */
+          filed?: FiledProject[];
         }): Promise<string> => {
           const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
           await commands.erasure.requestErasure.send({
@@ -169,6 +174,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
             source: "settings",
             projectIds,
             traceCount,
+            ...(filed && { filed }),
             selected: [],
           });
           return requestId;
@@ -935,6 +941,125 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await recordOf(requestId)).toMatchObject({ status: "done", traceCount: 1 });
         expect(await summariesLeft(traceIds)).toBe(0);
       });
+    });
+
+    describe("given a person's erasure filed with 5 traces in support-agent", () => {
+      async function filePerson() {
+        const userId = `Cust_${nanoid(6)}`;
+        const traceIds = Array.from({ length: 5 }, () => trace("filed")).toSorted();
+        await storage.seedTraces({ projectId: SUPPORT, traceIds, userId });
+        const filing = {
+          userId,
+          projectIds: [SUPPORT],
+          traceCount: 5,
+          filed: [{ projectId: SUPPORT, traceCount: 5 }],
+        };
+        return { filing, traceIds };
+      }
+      const filed5 = { recorded: true, traceCount: 5 };
+
+      /** @scenario A person's first marking read that finds nothing is read again, and every trace is erased */
+      it("reads again after an empty first read, and marks and erases all 5", async () => {
+        const { deletePerson, settle, recordOf, faults } = compose();
+        const { filing, traceIds } = await filePerson();
+        faults.emptyFirstPage = 1;
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        const record = await recordOf(requestId);
+        expect(record).toMatchObject({ status: "done", traceCount: 5, erasedTraceCount: 5 });
+        expect(filedTraceCountOf(record)).toEqual(filed5);
+        expect(await summariesLeft(traceIds)).toBe(0);
+      }, 60_000);
+
+      /** @scenario Marking that keeps finding fewer traces than were filed reads Failed with the difference */
+      it("reads failed with filed 5 and erased 0 when every read stays empty, and Retry marks them", async () => {
+        const { deletePerson, settle, recordOf, faults, retry } = compose();
+        const { filing, traceIds } = await filePerson();
+        faults.emptyFirstPage = TRACE_ERASURE_CHUNK_ATTEMPTS;
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        const failed = await recordOf(requestId);
+        expect(failed).toMatchObject({ status: "failed", erasedTraceCount: 0 });
+        expect(filedTraceCountOf(failed)).toEqual(filed5);
+        expect(failed.timeline.at(-1)).toMatchObject({
+          kind: "failed",
+          owner: "marking",
+          projectId: SUPPORT,
+          detail: "Marking found 0 of the 5 traces filed in this project",
+        });
+        expect(await storage.readable(inSupport(traceIds))).toHaveLength(5);
+
+        expect((await retry(requestId)).retriedChunkCount).toBe(1);
+        await settle();
+
+        expect(await recordOf(requestId)).toMatchObject({
+          status: "done",
+          traceCount: 5,
+          erasedTraceCount: 5,
+        });
+        expect(await summariesLeft(traceIds)).toBe(0);
+      }, 60_000);
+
+      /** @scenario Marking that keeps finding fewer traces than were filed reads Failed with the difference */
+      it("reads failed when a page left traces out, and Retry reads the project from its start", async () => {
+        const { deletePerson, settle, recordOf, faults, retry } = compose();
+        const { filing, traceIds } = await filePerson();
+        faults.missedOnFirstPage = 2;
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        const failed = await recordOf(requestId);
+        expect(failed).toMatchObject({ status: "failed", traceCount: 5, erasedTraceCount: 3 });
+        expect(failed.timeline.at(-1)).toMatchObject({
+          detail: "Marking found 3 of the 5 traces filed in this project",
+        });
+        expect(await storage.readable(inSupport(traceIds))).toEqual(traceIds.slice(0, 2));
+
+        await retry(requestId);
+        await settle();
+
+        expect(await recordOf(requestId)).toMatchObject({ status: "done", erasedTraceCount: 5 });
+        expect(await summariesLeft(traceIds)).toBe(0);
+      }, 60_000);
+
+      /** @scenario Traces another request for the same person erased in between are not missing */
+      it("finishes when an earlier request for the person erased them after this one counted", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const { filing, traceIds } = await filePerson();
+        const earlier = await deletePerson(filing);
+
+        const requestId = await deletePerson(filing);
+        await settle();
+
+        expect((await recordOf(earlier)).status).toBe("done");
+        const record = await recordOf(requestId);
+        expect(record.status).toBe("done");
+        expect(filedTraceCountOf(record)).toEqual(filed5);
+        expect(await summariesLeft(traceIds)).toBe(0);
+      }, 60_000);
+
+      /** @scenario Traces retention erased in between are not missing */
+      it("finishes when the traces left the store after filing, as retention erases them", async () => {
+        const { deletePerson, settle, recordOf } = compose();
+        const { filing, traceIds } = await filePerson();
+        const requestId = await deletePerson(filing);
+        await ch.command({
+          query:
+            "DELETE FROM trace_summaries WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}",
+          query_params: { tenantId: SUPPORT, traceIds },
+        });
+
+        await settle();
+
+        const record = await recordOf(requestId);
+        expect(record).toMatchObject({ status: "done", traceCount: 0, erasedTraceCount: 0 });
+        expect(filedTraceCountOf(record)).toEqual(filed5);
+      }, 60_000);
     });
 
     describe("given a finished erasure request for a person", () => {

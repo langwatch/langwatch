@@ -1,5 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 import {
+  type FiledProject,
   isErasureRetried,
   TRACE_REMOVAL_EVENT_CHUNK_SIZE,
   type TraceErasureMarkingCursor,
@@ -11,13 +12,22 @@ import {
 
 import type { TraceErasureRequestReader } from "../repositories/trace-erasure-request.repository.ts";
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
+import {
+  checkMarking,
+  type MarkingCheck,
+  markingShortfallReason,
+} from "../rules/trace-erasure-marking.rules.ts";
+import { markedTraceCountOf } from "../rules/trace-erasure-request.rules.ts";
 import { erasureFloorOf } from "../rules/trace-removal.rules.ts";
 import type { TraceRemovalCommandsService } from "./trace-removal-commands.service.ts";
 
 const logger = createLogger("langwatch:trace:erasure-marking");
 
 type TraceErasureMarkingServiceDeps = {
-  removals: Pick<TraceRemovalRepository, "findTraceIdsByUserId" | "findFirstSeen">;
+  removals: Pick<
+    TraceRemovalRepository,
+    "findTraceIdsByUserId" | "findFirstSeen" | "countUnmarkedByUserId"
+  >;
   requests: TraceErasureRequestReader;
   commands: TraceRemovalCommandsService;
 };
@@ -30,6 +40,8 @@ type MarkingSubject = {
   organizationId: string;
   requestedByUserId: string;
   userId: string;
+  /** What filing counted per project, when the step was woken by the request itself. */
+  filed?: readonly FiledProject[] | undefined;
 };
 
 /**
@@ -117,7 +129,7 @@ export class TraceErasureMarkingService {
     const failures: unknown[] = [];
     for (const cursor of cursors) {
       try {
-        await this.markPage({ subject, cursor });
+        await this.markPage({ subject, cursor, delivery });
       } catch (error) {
         if (isErasureRetried({ error, ...delivery })) failures.push(error);
         else await this.recordFailed({ subject, cursor, error, delivery });
@@ -127,12 +139,16 @@ export class TraceErasureMarkingService {
   }
 
   private async markPage({
-    subject: { requestId, organizationId, requestedByUserId, userId },
-    cursor: { projectId, nextChunkIndex, afterTraceId },
+    subject,
+    cursor,
+    delivery,
   }: {
     subject: MarkingSubject;
     cursor: TraceErasureMarkingCursor;
+    delivery: MarkingDelivery;
   }): Promise<void> {
+    const { requestId, organizationId, requestedByUserId, userId } = subject;
+    const { projectId, nextChunkIndex, afterTraceId } = cursor;
     const { removals, commands } = this.deps;
     const traceIds = await removals.findTraceIdsByUserId({
       tenantId: projectId,
@@ -141,12 +157,7 @@ export class TraceErasureMarkingService {
       limit: TRACE_REMOVAL_EVENT_CHUNK_SIZE,
     });
     if (traceIds.length === 0) {
-      await commands.erasure.finishMarking.send({
-        tenantId: organizationId,
-        requestId,
-        projectId,
-        chunkCount: nextChunkIndex,
-      });
+      await this.finish({ subject, cursor, delivery });
       return;
     }
     // Read before the mark: the erase deletes the rows that hold these times.
@@ -162,6 +173,75 @@ export class TraceErasureMarkingService {
       forUserId: userId,
       ...erasureFloorOf({ traceIds, firstSeen }),
     });
+  }
+
+  /**
+   * The project's end. Short of what filing counted, the queue reads again; its last delivery
+   * finishes only when nothing filing saw is left unmarked (retention or another erasure took the
+   * rest), else records failed with the difference and a Retry reads again from the first trace.
+   */
+  private async finish({
+    subject,
+    cursor,
+    delivery,
+  }: {
+    subject: MarkingSubject;
+    cursor: TraceErasureMarkingCursor;
+    delivery: MarkingDelivery;
+  }): Promise<void> {
+    const { requestId, organizationId, userId } = subject;
+    const { projectId, nextChunkIndex } = cursor;
+    const check = await this.checkOf({ subject, cursor });
+    if (check.outcome === "short") {
+      const error = new Error(markingShortfallReason(check.shortfall));
+      if (isErasureRetried({ error, ...delivery })) throw error;
+      const record = await this.deps.requests.findById({ organizationId, requestId });
+      const left = record
+        ? await this.deps.removals.countUnmarkedByUserId({
+            tenantId: projectId,
+            userId,
+            seenBy: record.requestedAt,
+          })
+        : check.shortfall.filed;
+      if (left > 0) {
+        await this.recordFailed({
+          subject,
+          cursor: { ...cursor, afterTraceId: "" },
+          error,
+          delivery,
+        });
+        return;
+      }
+      logger.warn(
+        { requestId, projectId, ...check.shortfall },
+        "finished marking with fewer traces than filed: none filing saw is left unmarked",
+      );
+    }
+    await this.deps.commands.erasure.finishMarking.send({
+      tenantId: organizationId,
+      requestId,
+      projectId,
+      chunkCount: nextChunkIndex,
+    });
+  }
+
+  /** What filing counted against what the request marked here; null for a request without it. */
+  private async checkOf({
+    subject: { requestId, organizationId, filed },
+    cursor: { projectId, nextChunkIndex },
+  }: {
+    subject: MarkingSubject;
+    cursor: TraceErasureMarkingCursor;
+  }): Promise<MarkingCheck> {
+    const fromEvent = filed?.find((project) => project.projectId === projectId);
+    if (fromEvent && nextChunkIndex === 0) {
+      return checkMarking({ filed: fromEvent, marked: 0 });
+    }
+    const record = await this.deps.requests.findById({ organizationId, requestId });
+    const marked = record
+      ? markedTraceCountOf({ state: record, projectId, beforeChunk: nextChunkIndex })
+      : 0;
+    return checkMarking({ filed: fromEvent ?? record?.progress[projectId]?.filed, marked });
   }
 
   private async recordFailed({

@@ -409,6 +409,47 @@ Feature: Archive traces and delete them forever (GDPR)
     And once Ana retries it, the rest is marked and the request is "Done"
 
   @integration
+  Scenario: A person's first marking read that finds nothing is read again, and every trace is erased
+    Given a person's erasure filed with 5 traces in "support-agent"
+    And the first read of that person's traces there finds nothing once
+    When the worker marks them
+    Then it reads them again after a pause, marks all 5 and erases them
+    And the record reads "Done", with 5 traces filed and 5 erased
+
+  @integration
+  Scenario: Marking that keeps finding fewer traces than were filed reads Failed with the difference
+    Given a person's erasure filed with 5 traces in "support-agent"
+    And every read of that person's traces there finds nothing
+    When the worker has read them again its stated number of times
+    Then the request's status is "Failed" and the record says marking found 0 of the 5 traces filed
+    And the record shows 5 traces filed and 0 erased, and Retry marks them again
+
+  @integration
+  Scenario: Traces another request for the same person erased in between are not missing
+    Given a person's erasure filed with 5 traces in "support-agent"
+    And an earlier request for that person erased them before this one marked any
+    When the worker marks this request and finds none of them
+    Then this request reads "Done", with 5 traces filed and 0 erased
+
+  @integration
+  Scenario: Traces retention erased in between are not missing
+    Given a person's erasure filed for traces whose newest started longer ago than the project keeps traces
+    When the worker finds none of them
+    Then the request reads "Done"
+
+  @unit
+  Scenario: A request filed before the filed count was recorded reads as it did
+    Given an erasure request whose filing recorded no count per project
+    When its marking finds fewer traces than it counted
+    Then it finishes as it did before, and its record has no filed count of its own
+
+  @integration
+  Scenario: The record of a request names how many traces were filed and how many were erased
+    Given a request filed with 5 traces of which 3 are erased so far
+    When Ana opens Data deletion and the request's record
+    Then the history reads "3 of 5 erased" and the record reads 5 traces filed and 3 erased
+
+  @integration
   Scenario: Projects the requester cannot remove traces from are left out
     Given Ana is an Admin of "support-agent" but only a Member of "triage"
     When Ana deletes the data of user ID "cust_8812" forever (GDPR)

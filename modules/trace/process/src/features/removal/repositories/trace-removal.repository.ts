@@ -61,6 +61,13 @@ export abstract class TraceRemovalRepository {
     userId: string;
   }): Promise<TraceUserCount[]>;
 
+  /** Traces carrying `userId` first seen by `seenBy` (epoch ms) that no erasure has marked. */
+  abstract countUnmarkedByUserId(params: {
+    tenantId: string;
+    userId: string;
+    seenBy: number;
+  }): Promise<number>;
+
   /** One page of a project's trace ids carrying `userId`, in id order after `afterTraceId`. */
   abstract findTraceIdsByUserId(params: {
     tenantId: string;
