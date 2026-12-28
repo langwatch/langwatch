@@ -9495,7 +9495,9 @@ keywords: spend events, billing events, rebilling, reconciliation, nano USD, set
 
 A spend event is the record of one gateway request: the tokens by class, the cost, the virtual key, the end user and the metadata the request carried. LangWatch delivers spend events to your [webhook endpoints](/features/webhooks) and serves the same events over REST.
 
-Every request that reaches the gateway pipeline produces an event, including requests the gateway itself rejected for a budget breach, a guardrail, a rate limit, a routing policy rule or a missing end-user id. Those have `status: "error"` and a zero cost, except an answer a response guardrail refused: the provider had already generated it, so the tokens the provider reported and their cost are recorded. A chat stream with `stream_options.include_usage` set to `false` reports none. A request rejected at authentication, for a disabled, revoked or unknown key, produces no event.
+Every request that reaches the gateway pipeline produces an event, including requests the gateway itself rejected for a budget breach, a guardrail, a rate limit, a routing policy rule or a missing end-user id. Those have `status: "error"` and a zero cost, except an answer a response guardrail refused: the provider had already generated it, so the tokens the provider reported and their cost are recorded.
+
+A chat stream with `stream_options.include_usage` set to `false` reports no tokens. A request rejected at authentication, for a disabled, revoked or unknown key, produces no event.
 
 Spend events, spend summaries and the webhook endpoints are an Enterprise capability. The routes need an organization API key with `gatewaySpend:view`; replay needs `gatewaySpend:manage`. A project API key on these routes gets HTTP 401 `credential_class_mismatch`. See [RBAC](/ai-gateway/rbac).
 
@@ -12937,7 +12939,9 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
 
-- **Fail closed** refuses the request. This is the default. The answer is `503 guardrail_upstream_unavailable`; `403 guardrail_blocked` is only for a guardrail that judged the call and failed it. When an evaluator returns an error, skips the call or gives no pass, fail or score, the message names the guardrail and why. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the message is `guardrail could not be evaluated`.
+- **Fail closed** refuses the request. This is the default. The answer is `503 guardrail_upstream_unavailable`; `403 guardrail_blocked` is only for a guardrail that judged the call and failed it.
+
+  When an evaluator returns an error, skips the call or gives no pass, fail or score, the message names the guardrail and why. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the message is `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
 
 The `503` with `guardrail could not be evaluated` carries `"retryable": true`: the same request can pass when you send it again. One that names the guardrail does not, since the evaluator mostly gives the same error again. Many client SDKs retry every `503` on their own. After a check on the response, a retry calls the model again and is billed again.
@@ -17794,7 +17798,9 @@ A key with a [response guardrail](/ai-gateway/guardrails#directions), or a saved
 
 After 45 seconds without a result the gateway sends `200 OK`, the `text/event-stream` headers and a keep-alive every 15 seconds. The keep-alive is an SSE comment, or an empty line on the `/v1beta` routes, which the provider SDKs skip. A block after that point arrives as an `event: error` frame with `error.type` set to `guardrail_blocked`; on the `/v1beta` routes it is a JSON error line, which the Google SDKs raise as an error.
 
-The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. It counts the frames as the provider sends them, not only their text. A chat frame carries a few characters of text in 200 to 400 bytes of JSON, so 8 MiB is about 20,000 to 40,000 tokens. An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. A refused answer is read to its end first, so that its tokens are recorded. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
+The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. It counts the frames as the provider sends them, not only their text. A chat frame carries a few characters of text in 200 to 400 bytes of JSON, so 8 MiB is about 20,000 to 40,000 tokens.
+
+An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. A refused answer is read to its end first, so that its tokens are recorded. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
 
 ## When a guardrail stops a stream
 

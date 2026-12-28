@@ -114,7 +114,9 @@ A key with a [response guardrail](/ai-gateway/guardrails#directions), or a saved
 
 After 45 seconds without a result the gateway sends `200 OK`, the `text/event-stream` headers and a keep-alive every 15 seconds. The keep-alive is an SSE comment, or an empty line on the `/v1beta` routes, which the provider SDKs skip. A block after that point arrives as an `event: error` frame with `error.type` set to `guardrail_blocked`; on the `/v1beta` routes it is a JSON error line, which the Google SDKs raise as an error.
 
-The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. It counts the frames as the provider sends them, not only their text. A chat frame carries a few characters of text in 200 to 400 bytes of JSON, so 8 MiB is about 20,000 to 40,000 tokens. An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. A refused answer is read to its end first, so that its tokens are recorded. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
+The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. It counts the frames as the provider sends them, not only their text. A chat frame carries a few characters of text in 200 to 400 bytes of JSON, so 8 MiB is about 20,000 to 40,000 tokens.
+
+An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. A refused answer is read to its end first, so that its tokens are recorded. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
 
 ## When a guardrail stops a stream
 
