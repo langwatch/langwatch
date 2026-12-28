@@ -178,7 +178,7 @@ With a license that names hosted services, the install also runs the daily licen
 | How to stop it | Do not configure them |
 
 
-Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It stays in the cluster unless `piiRedactionModel.externalEndpoint` names a model outside it, or the Google DLP fallback above is set up.
+Strict PII redaction runs inside the app and the workers, or on the PII redaction model in the cluster. It stays in the cluster unless `piiRedactionModel.externalEndpoint` names a model outside it, or an operator turned on the Presidio fallback and LangEvals runs outside the cluster or the Google DLP fallback above is set up.
 
 ### Third-party calls that are off by default
 

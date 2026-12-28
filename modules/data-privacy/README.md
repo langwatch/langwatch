@@ -100,19 +100,20 @@ Presidio, then Google DLP, instead: read "goes to Presidio" below as that check 
   it exactly when it sets the endpoint. Self-hosted, the model needs an Enterprise license as well:
   licensed with the flag, the page offers it as included with the license, as the ledger records
   it; licensed without the flag, the drawer says to ask for it to be turned on; unlicensed, the
-  server keeps Strict on Presidio and the drawer advertises the license
+  server keeps Strict on the check in this process and the drawer advertises the license
   (`specs/pii-redaction-level-picker.feature`, `specs/span-pii-redaction.feature`).
 
 - **Strict only.** Only a batch whose effective PII level is `strict` can reach the model: the
   project's policy is `strict`, or it is `essential` and the request asks for `STRICT`. A custom
   level, even one that selects every analysis-service entity, and a batch whose policy could not
-  be loaded stay on Presidio exactly as today, without reading the flag. The request's own level
+  be loaded stay on the check in this process, without reading the flag. The request's own level
   is not enough on its own: both of those send `STRICT` batches too.
 
 - **Time cap.** A model call is aborted after 50 s (`PII_REDACTION_MODEL_TIMEOUT_MS`), then the
-  batch goes to Presidio, where each request gets its own 60 s; only the timeout that opens the
-  breaker (below) is tried once more first. So a batch of 8,000 characters or less that is not
-  throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
+  batch goes to the check in this process, which has no time cap; only the timeout that opens the
+  breaker (below) is tried once more first, so that check starts after 50 s, or 100 s when it was retried. With the Presidio
+  fallback on, each request to Presidio gets its own 60 s: a batch of 8,000 characters or less that
+  is not throttled reaches Google DLP after 110 s, or 160 s when it was retried. When the
   model is full (below), up to 2 minutes of waits are added, plus the time of each refused call,
   which the 2 minutes do not count. A longer one that splits has its own deadline (below).
   The abort cancels the invoke request; the function itself may run on until its own timeout.
@@ -124,7 +125,7 @@ Presidio, then Google DLP, instead: read "goes to Presidio" below as that check 
   `busy`, `unplaceable`, `not_licensed`, `not_accepted`; `routing_error` when a routing flag,
   the split flag, the plan, the free list, the acceptance or the project could not be read;
   `level_unresolved` when a project with the model flag on had a policy
-  that could not be resolved, so its batch stayed on Presidio; that count is made on the side
+  that could not be resolved, so its batch was not sent to the model; that count is made on the side
   and never delays the batch). Each fallback also carries
   `size` (`8k_or_less`, `8k_to_32k`, `32k_to_110k`, `over_110k`, from the characters on its
   usage line) and, for `error` and `unplaceable`, a `detail`, also on the usage line:
