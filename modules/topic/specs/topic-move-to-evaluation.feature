@@ -1,6 +1,6 @@
 Feature: Projects on the daily topic clustering move to a topic clustering online evaluation
-  The upgrade step topic:move-daily-to-evaluation moves each project that has topics from the
-  daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
+  The upgrade step topic:move-daily-to-evaluation moves each project whose traces got a topic in
+  the last 30 days from the daily topic clustering (ADR-051) to a batch-level online evaluation that runs the topic
   clustering engine (ADR-262). It is a tenant step per project, behind
   release_online_evaluations_editor. It creates the evaluator and the online evaluation through
   their owners' APIs, marks the evaluation as the project's default topic evaluation, carries the
@@ -10,8 +10,108 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   (topic-readers-switch.feature).
 
   Background:
-    Given a project with topics from the daily topic clustering
+    Given a project with topics from the daily topic clustering, some given to traces of the last 30 days
     And its organization has release_online_evaluations_editor on
+
+  # --- Which projects move ---
+
+  @unit
+  Scenario: A project whose traces got no topic in the last 30 days gets no evaluation
+    Given a project with topics whose newest trace with a topic is older than 30 days
+    Or a project with topics and no trace with a topic at all
+    When the step runs for the project
+    Then no evaluator, online evaluation or default topic evaluation is created
+    And the project counts as done, and no person is asked to do anything
+    And it is so with the editor flag off or with no NLP service configured
+
+  @unit
+  Scenario: A project that starts getting topics later is moved then
+    Given the step left a project with no topics in the last 30 days as it was
+    When the daily clustering gives a trace a topic and the step runs again
+    Then the project is moved with its history
+
+  @unit
+  Scenario: A project whose recent topics cannot be read waits
+    Given the traces of the last 30 days cannot be read
+    When the step runs for the project
+    Then nothing is created and the project waits for the next pass
+
+  @unit
+  Scenario: A move that already created its evaluation goes on without recent topics
+    Given an earlier pass created the evaluation and the project has no topics in the last 30 days since
+    When the step runs again
+    Then the move finishes on the evaluation it created
+
+  # --- Topics evaluations created for projects that never used topics ---
+  # The step topic:remove-unused-topic-evaluations, over the projects an earlier release moved.
+
+  @unit
+  Scenario: A Topics evaluation the move created and nothing used is removed
+    Given the move created a Topics evaluation for a project with no topics in the last 30 days
+    And the evaluation has no result and no member changed it or its evaluator
+    When the clean-up runs for the project
+    Then the online evaluation is deleted, its evaluator is archived and the project has no default topic evaluation
+    And the project's Topic rows are untouched and its daily clustering may run again
+
+  @unit
+  Scenario: A Topics evaluation with a result stays
+    Given the move created a Topics evaluation for a project with no topics in the last 30 days
+    When the evaluation has a live result, or the move sent a result of its history
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation of a project whose traces still get topics stays
+    Given the project's traces got a topic in the last 30 days
+    When the clean-up runs for the project
+    Then it changes nothing
+    And a move that had not finished goes on
+
+  @unit
+  Scenario: A Topics evaluation a member touched stays
+    Given the move created a Topics evaluation with no result
+    When a member edited, paused or switched on the evaluation, repurposed it, gave its evaluator a version or a label, or runs that evaluator in another online evaluation
+    Then the clean-up changes nothing
+
+  @unit
+  Scenario: A Topics evaluation a member created is never touched
+    Given a member added a Topics evaluation from the templates
+    When the clean-up runs for the project
+    Then the member's evaluation and its evaluator stay
+
+  @unit
+  Scenario: A Topics evaluation whose use cannot be read waits
+    Given the project's topics or the evaluation's results cannot be read
+    When the clean-up runs for the project
+    Then nothing is removed and the project waits for the next pass
+
+  @unit
+  Scenario: A clean-up that stopped halfway goes on where it stopped
+    Given the clean-up stopped after any of its writes
+    When it runs again
+    Then the evaluation is gone, its evaluator is archived and a further run changes nothing
+
+  @unit
+  Scenario: A project whose evaluation was removed is moved again once its traces get topics
+    Given the clean-up removed the project's Topics evaluation
+    When the daily clustering gives a trace a topic and the clean-up runs again
+    Then the project gets a new evaluator and online evaluation under new ids, with its history
+
+  @unit
+  Scenario: The clean-up waits until every process of the previous release is gone
+    Given an older worker would create the evaluation again
+    Then the clean-up is declared to run only once every serving process ships it, on Cloud and self-hosted
+
+  @integration
+  Scenario: The clean-up walks the projects the move wrote a row for
+    Given projects with and without a row of the move
+    When the clean-up reads its projects a page at a time
+    Then it reads each project with a row once and no other
+
+  @integration
+  Scenario: A removed evaluation and the one that takes its place are kept on the project's one row
+    Given the move created an unused Topics evaluation in Postgres
+    When the clean-up removes it and the project's traces get topics later
+    Then the project's one row names the new evaluator and online evaluation
 
   # --- The evaluation it creates ---
 

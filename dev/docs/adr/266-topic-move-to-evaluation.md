@@ -9,8 +9,8 @@
 [ADR-261](261-online-evaluation-batch-level.md) (the batch level),
 [ADR-262](262-online-evaluation-topic-clustering.md) (the topic clustering engine).
 
-> One line: the tenant step `topic:move-daily-to-evaluation` gives each project with topics an
-> enabled, daily, batch-level topic clustering online evaluation, marks it as the project's
+> One line: the tenant step `topic:move-daily-to-evaluation` gives each project whose traces got a
+> topic in the last 30 days an enabled, daily, batch-level topic clustering online evaluation, marks it as the project's
 > default topic evaluation, carries the top-level topic names over and writes the last 30 days of
 > topic labels as backfill results. Once a project's evaluation exists, its live results land in
 > the topic read model the readers already use (the `Topic` table and `TopicId`), and the daily
@@ -28,11 +28,11 @@ daily clustering and langevals can be removed later (row 9.3).
 1. **Two releases.** The first release added the step, the default mark, the seeded topics and
    the backfill. The second switches the readers and stops the daily clustering (decision 10).
    Between the two, a moved project ran both.
-2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs
-   only when the project's organization has `release_online_evaluations_editor` on; otherwise the
+2. **A tenant step per project.** Candidates are projects with any `Topic` row, and only one
+   whose topics are in use moves (decision 11). The step runs only when the project's organization has `release_online_evaluations_editor` on; otherwise the
    project is held (`person`) and the hourly passes move it once the flag turns on. An unreadable
    flag holds it as `pending`. Cloud and self-hosted both run it automatically from the second
-   release. The flag is on by default, so every project with topics moves after the upgrade; one
+   release. The flag is on by default, so every project with topics in use moves after the upgrade; one
    whose flag an operator turned off stays held, on the daily clustering. So does every project of
    an install with no NLP service configured (`nlp_service_not_configured`): the daily clustering
    runs on langevals, while the evaluation's embeddings and names go through the NLP service.
@@ -80,7 +80,7 @@ daily clustering and langevals can be removed later (row 9.3).
    `evaluator_id_taken` and no such evaluator of this project holds it. Any other refusal fails
    the pass. Every pass walks the same ids and first looks the evaluator up by its slug, so every
    pass lands on the same id; when all five are taken the move finishes with
-   `evaluator_id_taken` and creates nothing. The online evaluation id needs no walk: no monitor
+   `evaluator_id_taken` and creates nothing. The online evaluation takes the index its evaluator got and needs no walk of its own: no monitor
    create, before or after this release, takes a caller's id.
    A member who archives the evaluator after the row is written but before the online evaluation
    exists makes its create refuse the evaluator (`evaluator_not_found`) on every pass, so the move
@@ -214,7 +214,61 @@ daily clustering and langevals can be removed later (row 9.3).
     a fallback to `TopicId` for history before the switch, and a previous release that could not
     read any of it. The projection keeps one owned path and leaves every reader unchanged.
 
+11. **Only a project whose topics are in use gets an evaluation.** `Topic` rows never expire, so a
+    row alone says a project was clustered once, perhaps a year ago. The first release moved on that
+    alone and gave an evaluation to projects with no traces, no topics or no working model. Now a
+    project moves only when a trace of the last 30 days has a topic (`readTopicAssignmentPage`, one
+    row), which only a clustering run that succeeded writes. The check comes before the flag and the
+    NLP service, so a project with nothing to move is never reported as waiting on a person.
+    - With no such trace the step creates nothing and settles the project as `migrated` with
+      `no_recent_topics` (`migratedIsSteady`), which each hourly pass reads again. Its daily
+      clustering stays exactly as it was: with too few traces a run ends without an error, and once
+      traces come it gives them topics, after which the next pass moves the project.
+    - When the read fails the project waits (`pending`, `recent_topics_unreadable`).
+    - A project whose evaluation exists already is not asked again: its move finishes.
+    - The release that removes the daily clustering (langwatch/langwatch#11370) ends this road for a
+      project with no topics in use. It has nothing to lose then, and a member adds **Topics** from
+      the templates.
+
+12. **Evaluations made for projects that never used topics are removed.** The tenant step
+    `topic:remove-unused-topic-evaluations` walks the projects with a `TopicDefaultEvaluation` row.
+    It removes an evaluation only when all of this holds, read in the same pass:
+    - no trace of the last 30 days has a topic;
+    - the evaluation has no labelled or scored result, and the row's history cursor, which a
+      history longer than one page saves, names no sent result. Errors and skips are not results;
+    - the online evaluation still is the move's, is marked `systemCreated`, names no member, and was
+      not written since it was created. Any write counts, so one that paused itself after errors
+      stays too: its row cannot tell that from a member switching it on first;
+    - its evaluator has only versions the system wrote, no label, and runs in no other online
+      evaluation.
+
+    Anything else ends the project as kept, with the reason. A failed read of topics or results
+    leaves it waiting. A member's own Topics evaluation is never read, as the step starts from the
+    move's row.
+
+    The row is the checkpoint. The step marks it `removing` on the version it read, deletes the
+    online evaluation, drops its `EvaluationTopic` rows, archives the evaluator and marks the row
+    `removed`; a pass that stopped anywhere goes on from the mark, and the move leaves a row marked
+    `removing` alone. From the first mark the project has no default topic evaluation, so its daily
+    clustering runs again at its next slot. The marks live in `backfillAfter`, which holds no
+    history position then, so no column is added.
+
+    A `removed` project stays settled and is read again each hour. Once its traces get topics, the
+    step hands it to the move, which gives the row a new evaluator and online evaluation. Both take
+    the next index of the derived ids (decision 5), so no window, topic or result of the removed one
+    is read as the new one's. The archived evaluator keeps the system slug, so the new one gets a
+    generated slug and counts against the plan's custom-evaluator cap.
+
+    Accepted: a member's edit in the moment between the checks and the delete is lost with an
+    evaluation that never gave a result. Results that retention already deleted cannot be read, so an
+    evaluation whose results are all past retention, in a project with no topics for 30 days,
+    reads as unused.
+
 ## Rollback
+
+A release without decision 11 moves the projects this one left alone, and one without decision 12
+reads a `removed` row as an unfinished move; the next upgrade cleans both up again.
+
 
 The previous release keeps serving. It ignores `TopicDefaultEvaluation`. The evaluator's engine is
 the `specialised` kind it already parses, and the evaluation is a batch-level monitor it already

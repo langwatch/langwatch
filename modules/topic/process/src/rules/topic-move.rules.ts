@@ -10,6 +10,7 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 import { derive } from "@langwatch/ksuid";
+import type { Monitor } from "@langwatch/monitor-contract";
 import { TOPIC_CONVERSATION_STATEMENT, TOPIC_TRACE_STATEMENT } from "@langwatch/topic-contract";
 
 import type { TopicClusteringSeedTopicRow } from "../repositories/topic-clustering.repository.ts";
@@ -72,6 +73,34 @@ export const TOPIC_MOVE_TAKEN_OVER = {
   heldReason: "pending",
   report: { reason: "move_taken_over" },
 } as const;
+
+/**
+ * What the row's `backfillAfter` holds while its unused evaluation is being removed, and after; a
+ * removed row gets a new evaluation once the project's traces get topics (ADR-266, decision 12).
+ */
+export const TOPIC_MOVE_REMOVING = "removing";
+export const TOPIC_MOVE_REMOVED = "removed";
+
+/** How far apart the two times of a monitor's first write are read as that one write. */
+const FIRST_WRITE_MS = 10_000;
+
+type WrittenMonitor = Pick<
+  Monitor,
+  "systemCreated" | "createdById" | "updatedById" | "createdAt" | "updatedAt"
+>;
+
+/**
+ * Whether no write reached the monitor since the system created it. A toggle and a key's edit name
+ * no member, so the write time answers for them; a cap stop keeps that time.
+ */
+export function isUntouchedSystemMonitor(monitor: WrittenMonitor): boolean {
+  return (
+    monitor.systemCreated === true &&
+    !monitor.createdById &&
+    !monitor.updatedById &&
+    monitor.updatedAt.getTime() - monitor.createdAt.getTime() <= FIRST_WRITE_MS
+  );
+}
 
 export type TopicMoveLevel = "trace" | "conversation";
 

@@ -19,6 +19,7 @@ import {
   TOPIC_MOVE_BACKFILL_DAYS,
   TOPIC_MOVE_EVALUATION_NAME,
   TOPIC_MOVE_EVALUATOR_SLUG,
+  TOPIC_MOVE_REMOVED,
   TOPIC_MOVE_SPEND_DAYS,
   TOPIC_MOVE_TAKEN_OVER,
   topicMoveBackfillWindow,
@@ -106,21 +107,30 @@ export class TopicMoveProvisioningService {
     if (existing?.monitorId && existing.monitorCreated) {
       return { row: existing, monitorId: existing.monitorId };
     }
-    const monitorId = topicMoveObjectId({ resource: "monitor", projectId, ...this.ids() });
-    if (!existing) {
-      const evaluatorId = await this.evaluatorFor(projectId);
-      if (typeof evaluatorId !== "string") return evaluatorId;
-      await this.deps.defaults.create({
-        projectId,
-        evaluatorId,
-        monitorId,
-        monitorCreated: false,
-        backfillAfter: null,
-        movedAtMs: null,
-      });
+    const isRemoved = existing?.backfillAfter === TOPIC_MOVE_REMOVED;
+    if (existing && !isRemoved) {
+      const monitorId = existing.monitorId ?? this.monitorIdOf({ projectId, index: 0 });
+      return this.createAndMark({ projectId, monitorId });
     }
+    const evaluator = await this.evaluatorFor(projectId);
+    if ("status" in evaluator) return evaluator;
+    const monitorId = this.monitorIdOf({ projectId, index: evaluator.index });
+    const draft = {
+      projectId,
+      evaluatorId: evaluator.id,
+      monitorId,
+      monitorCreated: false,
+      backfillAfter: null,
+      movedAtMs: null,
+    };
+    if (existing) await this.deps.defaults.save({ ...draft, version: existing.version });
+    else await this.deps.defaults.create(draft);
     // Read back: another pass may have created the row, or marked its evaluation, first.
     return this.createAndMark({ projectId, monitorId });
+  }
+
+  private monitorIdOf(input: { projectId: string; index: number }): string {
+    return topicMoveObjectId({ resource: "monitor", ...input, ...this.ids() });
   }
 
   /** Creates the evaluation while the row is unmarked and marks it, adopting what is saved. */
@@ -268,15 +278,20 @@ export class TopicMoveProvisioningService {
    * this project's evaluator under that slug or is free to create. Every pass walks the same ids,
    * so two passes land on one evaluator (ADR-266, decision 5).
    */
-  private async evaluatorFor(projectId: string): Promise<string | TenantMigrationOutcome> {
+  private async evaluatorFor(
+    projectId: string,
+  ): Promise<{ id: string; index: number } | TenantMigrationOutcome> {
     const found = await this.deps.evaluators.findBySlug({
       slug: TOPIC_MOVE_EVALUATOR_SLUG,
       projectId,
     });
-    if (found) return found.id;
-    for (let index = 0; index < TOPIC_MOVE_EVALUATOR_ID_ATTEMPTS; index++) {
-      const id = topicMoveObjectId({ resource: "evaluator", projectId, index, ...this.ids() });
-      if (await this.claimsEvaluatorId({ projectId, id })) return id;
+    const walk = Array.from({ length: TOPIC_MOVE_EVALUATOR_ID_ATTEMPTS }, (_, index) => ({
+      id: topicMoveObjectId({ resource: "evaluator", projectId, index, ...this.ids() }),
+      index,
+    }));
+    if (found) return walk.find(({ id }) => id === found.id) ?? { id: found.id, index: 0 };
+    for (const step of walk) {
+      if (await this.claimsEvaluatorId({ projectId, id: step.id })) return step;
     }
     return { status: "finalized", report: { skipped: "evaluator_id_taken" } };
   }

@@ -65,6 +65,26 @@ describe("topic app installation", () => {
         needsOldWritersGone: true,
         runsAutomaticallyOnSelfHosted: true,
         enrolledAutomatically: true,
+        migratedIsSteady: true,
+      });
+    } finally {
+      await runtime.stop();
+    }
+  });
+
+  /** @scenario "The clean-up waits until every process of the previous release is gone" */
+  it("declares the clean-up of unused topic evaluations as a step that waits for older workers", async () => {
+    const runtime = await process("worker");
+    try {
+      const step = runtime
+        .migrationSteps(isDeclaredMigrationStep)
+        .find(({ id }) => id === "topic:remove-unused-topic-evaluations");
+      expect(step).toMatchObject({
+        kind: "tenant",
+        needsOldWritersGone: true,
+        runsAutomaticallyOnSelfHosted: true,
+        enrolledAutomatically: true,
+        migratedIsSteady: true,
       });
     } finally {
       await runtime.stop();

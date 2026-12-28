@@ -847,7 +847,15 @@
     "kind": "tenant",
     "mode": "background",
     "owner": "topic",
-    "description": "Gives each project with topics an enabled daily topic clustering online evaluation, carries its topic names over and writes the last 30 days of topics as its history.",
+    "description": "Gives each project whose traces got a topic in the last 30 days an enabled daily topic clustering online evaluation, carries its topic names over and writes those 30 days of topics as its history. Any other project keeps its daily clustering and moves once it gets topics.",
+    "needsOldWritersGone": true
+  },
+  {
+    "id": "topic:remove-unused-topic-evaluations",
+    "kind": "tenant",
+    "mode": "background",
+    "owner": "topic",
+    "description": "Removes the Topics online evaluation and its evaluator that the upgrade created for a project whose traces got no topic in the last 30 days, only when it never gave a result and no member changed it. Such a project gets a new one once its traces get topics.",
     "needsOldWritersGone": true
   },
   {

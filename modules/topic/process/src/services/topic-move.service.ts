@@ -15,6 +15,7 @@ import type {
 import {
   parseBackfillCheckpoint,
   TOPIC_MOVE_EVALUATION_NAME,
+  TOPIC_MOVE_REMOVING,
   TOPIC_MOVE_TAKEN_OVER,
   topLevelTopicsOf,
 } from "../rules/topic-move.rules.ts";
@@ -24,6 +25,7 @@ import type {
   TopicMoveMonitorState,
   TopicMoveProvisioningService,
 } from "./topic-move-provisioning.service.ts";
+import type { TopicRecentUseService } from "./topic-recent-use.service.ts";
 
 const EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
@@ -38,6 +40,8 @@ type TopicMoveDeps = Readonly<{
   flags: Pick<FeatureFlagApi, "resolveEnabledState">;
   projects: Pick<ProjectApi, "findOrganizationId">;
   backfill: Pick<TopicMoveBackfillService, "run">;
+  /** Whether the project's topics are in use, which a project not moved yet must show. */
+  recentUse: Pick<TopicRecentUseService, "read">;
   /** The sending time of one pass, which every project it walks shares. */
   pace: Pick<TopicMovePaceService, "startPass" | "isPassSpent">;
   /** The NLP service the new clustering's model calls need; absent, the project is not moved. */
@@ -67,7 +71,19 @@ const PASS_TIME_HOLD: MoveHold = {
   report: { reason: "history_pass_time_used" },
 };
 
-type MigrateTenantArgs = Readonly<{
+/** Nothing to move: settled, and read again by each pass, so topics that start later move it. */
+const NO_RECENT_TOPICS: TenantMigrationOutcome = {
+  status: "migrated",
+  report: { reason: "no_recent_topics" },
+};
+
+const RECENT_TOPICS_UNREADABLE: MoveHold = {
+  status: "migrated",
+  heldReason: "pending",
+  report: { reason: "recent_topics_unreadable" },
+};
+
+export type MigrateTenantArgs = Readonly<{
   tenantId: string;
   signal?: AbortSignal;
   waitForRoom?: () => Promise<void>;
@@ -90,7 +106,7 @@ export class TopicMoveService {
 
   private constructor(private readonly deps: TopicMoveDeps) {}
 
-  /** Projects with any Topic row, the only ones the move concerns; a pass reads the first page. */
+  /** Projects with any Topic row, which only those with recent topics leave moved. */
   readonly candidateTenants = {
     findTenantIdsAfter: async ({
       cursor,
@@ -143,10 +159,11 @@ export class TopicMoveService {
   }: MigrateTenantArgs): Promise<TenantMigrationOutcome> {
     const organizationId = await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return { status: "finalized", report: { skipped: "project_not_found" } };
-    const scope = { projectId, organizationId };
-    const editorHold = await this.editorFlagHold(scope);
-    if (editorHold) return editorHold;
     const existing = await this.deps.defaults.find({ projectId });
+    const unused = await this.unusedOutcome({ projectId, existing });
+    if (unused) return unused;
+    const editorHold = await this.editorFlagHold({ projectId, organizationId });
+    if (editorHold) return editorHold;
     if (existing?.movedAtMs != null) {
       return { status: "finalized", report: { monitorId: existing.monitorId, alreadyMoved: true } };
     }
@@ -173,6 +190,22 @@ export class TopicMoveService {
       ...(signal ? { signal } : {}),
       ...(waitForRoom ? { waitForRoom } : {}),
     });
+  }
+
+  /** The outcome of a project with no evaluation yet and no topics in use, or no answer to that. */
+  private async unusedOutcome({
+    projectId,
+    existing,
+  }: {
+    projectId: string;
+    existing: TopicDefaultEvaluationRow | null;
+  }): Promise<TenantMigrationOutcome | undefined> {
+    if (existing?.monitorCreated || existing?.movedAtMs != null) return undefined;
+    // The clean-up finishes its removal first; it hands the project back once topics are in use.
+    if (existing?.backfillAfter === TOPIC_MOVE_REMOVING) return TOPIC_MOVE_TAKEN_OVER;
+    const use = await this.deps.recentUse.read({ projectId });
+    if (use === "used") return undefined;
+    return use === "unused" ? NO_RECENT_TOPICS : RECENT_TOPICS_UNREADABLE;
   }
 
   /** Sends the history, then finishes the move, or holds it when cut short or taken over. */
