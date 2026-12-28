@@ -51,7 +51,7 @@ const ATTRIBUTE_RECORD_COLUMNS: ReadonlySet<string> = new Set([
 const CONVERSATION = ["gen_ai.conversation.id", "session.id"];
 const USER = ["langwatch.user_id", "user.id", "enduser.id"];
 const MODEL = ["metadata.model", "model"];
-const PROMPT = ["langwatch.prompt.id", "langwatch.prompt.selected.id"];
+const PROMPT = ["langwatch.prompt.id", "langwatch.prompt.handle", "langwatch.prompt.selected.id"];
 const TOOL = ["tool.name", "tool_name", "gen_ai.tool.name"];
 const REPOSITORY = ["project.repo"];
 const BRANCH = ["vcs.ref.head.name"];
@@ -85,7 +85,8 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   ErrorType: ["error.type", "exception.type", "error_type"],
   SelectedPromptId: PROMPT,
   LastUsedPromptId: PROMPT,
-  LastUsedPromptVersionId: PROMPT,
+  LastUsedPromptVersionId: [...PROMPT, "langwatch.prompt.version.id"],
+  LastUsedPromptVersionNumber: [...PROMPT, "langwatch.prompt.version.number"],
   PromptId: ["prompt.id"],
   ProviderPromptId: ["prompt.id"],
   EventName: ["event.name"],
@@ -123,6 +124,10 @@ const COPIED_ATTRIBUTES: Readonly<Record<string, readonly string[]>> = {
   AccountName: ["langwatch.account.name"],
   AccountSource: ["langwatch.account.source"],
   AccountUsageWindow: ["langwatch.account.usage.window"],
+  AccountUsagePercent: ["langwatch.account.usage.percent"],
+  AccountUsageResetsAt: ["langwatch.account.usage.resets_at"],
+  AccountUsageReadAt: ["langwatch.account.usage.read_at"],
+  AccountLimitedUntil: ["langwatch.account.limited_until"],
   RepositoryHost: [...REPOSITORY, "vcs.repository.host"],
   RepositoryOwner: [...REPOSITORY, "vcs.repository.owner"],
   RepositoryName: [...REPOSITORY, "vcs.repository.name"],
