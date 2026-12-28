@@ -1523,10 +1523,14 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 // Anthropic's usage.server_tool_use.web_search_requests, or the queries Gemini
 // lists in each candidate's groundingMetadata. ok is false when it states none.
 func statedWebSearches(body []byte) (int, bool) {
-	if n := gjson.GetBytes(body, "usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
+	return statedWebSearchesIn(func(path string) gjson.Result { return gjson.GetBytes(body, path) })
+}
+
+func statedWebSearchesIn(get func(path string) gjson.Result) (int, bool) {
+	if n := get("usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
 		return max(int(n.Int()), 0), true
 	}
-	if candidates := gjson.GetBytes(body, "candidates"); candidates.IsArray() {
+	if candidates := get("candidates"); candidates.IsArray() {
 		queries := 0
 		for _, candidate := range candidates.Array() {
 			queries += len(candidate.Get("groundingMetadata.webSearchQueries").Array())
@@ -1544,10 +1548,23 @@ type searchTally struct {
 }
 
 func (s *searchTally) read(raw []byte, held bool) {
-	if !held {
+	if held {
+		s.take(statedWebSearches(raw))
+	}
+}
+
+// readEvent reads one stream event's raw payload. Bifrost holds a streamed
+// event as a string, which is read in place rather than copied per chunk.
+func (s *searchTally) readEvent(raw any) {
+	if event, ok := raw.(string); ok {
+		s.take(statedWebSearchesIn(func(path string) gjson.Result { return gjson.Get(event, path) }))
 		return
 	}
-	if n, ok := statedWebSearches(raw); ok {
+	s.read(extractRawResponseBytes(raw))
+}
+
+func (s *searchTally) take(n int, ok bool) {
+	if ok {
 		s.count, s.stated = max(s.count, n), true
 	}
 }
@@ -2577,8 +2594,7 @@ func extractResponsesUsage(resp *bfschemas.BifrostResponsesResponse) domain.Usag
 	if d := resp.Usage.OutputTokensDetails; d != nil {
 		u.ReasoningTokens = d.ReasoningTokens
 		if d.NumSearchQueries != nil {
-			// The stated count wins over the items: an errored search is an item
-			// the provider does not bill.
+			// A stated count wins over the items, as in webSearchRequestsFromRawJSON.
 			u.WebSearchRequests = *d.NumSearchQueries
 		}
 		split.OutputAudio = d.AudioTokens
@@ -2758,7 +2774,7 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 			data = injectParamsDropped(data, it.paramsDropped)
 		}
 		it.current = data
-		it.searches.read(rawResponseBytes(chunk.BifrostChatResponse))
+		it.searches.readEvent(chunk.BifrostChatResponse.ExtraFields.RawResponse)
 		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostResponsesStreamResponse != nil {
 		// Responses API stream frames (response.created /
@@ -2772,7 +2788,7 @@ func (it *bifrostStreamIterator) show(chunk *bfschemas.BifrostStreamChunk) bool 
 		if resp := chunk.BifrostResponsesStreamResponse.Response; resp != nil && resp.Usage != nil {
 			it.usage = extractResponsesUsage(resp)
 		}
-		it.searches.read(extractRawResponseBytes(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse))
+		it.searches.readEvent(chunk.BifrostResponsesStreamResponse.ExtraFields.RawResponse)
 		it.usage = it.searches.settle(it.usage)
 	} else if chunk.BifrostPassthroughResponse != nil {
 		//nolint:staticcheck // explicit embedded-field reference matches the parallel branches above for readability.
@@ -2874,21 +2890,38 @@ func passthroughUsageTail(scan []byte) []byte {
 }
 
 // parseGeminiPassthroughUsage extracts Gemini's `usageMetadata` block from a
-// raw streamGenerateContent SSE chunk body. Lines have the form
+// raw generateContent body or streamGenerateContent SSE chunk. Lines have the form
 //
 //	data: {"candidates":[…],"usageMetadata":{…},"modelVersion":"…"}\n\n
 //
-// gjson tolerates the `data: ` prefix because we strip leading non-JSON
-// bytes before searching. Returns (Usage{}, false) when the chunk doesn't
-// carry usageMetadata (intermediate chunks); the iterator keeps its prior
-// last-seen value so the FINAL chunk's totals win.
+// One socket read may hold several frames; each is read, the last usage wins
+// and the largest stated search count is kept. Returns (Usage{}, false) when
+// no frame carries usageMetadata, so the iterator keeps what it has read.
 func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
-	if len(body) == 0 {
-		return domain.Usage{}, false
+	if !bytes.Contains(body, []byte("data:")) {
+		return geminiFrameUsage(body)
 	}
-	// Strip leading `data: ` framing if present so gjson can parse the
-	// embedded JSON object directly.
+	var usage domain.Usage
+	var matched bool
 	scan := body
+	for {
+		i := bytes.Index(scan, []byte("data:"))
+		if i < 0 {
+			break
+		}
+		scan = scan[i+len("data:"):]
+		if u, ok := geminiFrameUsage(scan); ok {
+			u.WebSearchRequests = max(u.WebSearchRequests, usage.WebSearchRequests)
+			usage, matched = u, true
+		}
+	}
+	return usage, matched
+}
+
+// geminiFrameUsage reads the usage of the one JSON object a Gemini frame
+// starts with; gjson parses a leading object regardless of what follows it.
+func geminiFrameUsage(frame []byte) (domain.Usage, bool) {
+	scan := frame
 	if i := bytes.IndexByte(scan, '{'); i > 0 {
 		scan = scan[i:]
 	}
@@ -2899,10 +2932,8 @@ func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 	prompt := int(usage.Get("promptTokenCount").Int())
 	// Gemini reports its thinking tokens OUTSIDE candidatesTokenCount
 	// (totalTokenCount = promptTokenCount + candidatesTokenCount +
-	// thoughtsTokenCount), unlike OpenAI, whose completion total already
-	// contains them. Google bills thoughts at the output rate, so the
-	// completion total has to carry them or every thinking call under-bills:
-	// a 47-token answer with 196 thinking tokens billed for 47.
+	// thoughtsTokenCount); Google bills them at the output rate, so the
+	// completion total carries them or every thinking call under-bills.
 	thoughts := int(usage.Get("thoughtsTokenCount").Int())
 	completion := int(usage.Get("candidatesTokenCount").Int()) + thoughts
 	total := int(usage.Get("totalTokenCount").Int())

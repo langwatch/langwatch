@@ -205,7 +205,11 @@ func TestExtractResponsesUsage_StatedCountWinsOverItems(t *testing.T) {
 		},
 	}
 
-	assert.Equal(t, 1, extractResponsesUsage(resp).WebSearchRequests)
+	assert.Equal(t, 1, extractResponsesUsage(resp).WebSearchRequests, "the errored search is not billed")
+
+	same := 2
+	resp.Usage.OutputTokensDetails.NumSearchQueries = &same
+	assert.Equal(t, 2, extractResponsesUsage(resp).WebSearchRequests, "items and count are the same searches, not added")
 }
 
 const geminiGrounded = `{"candidates":[{"content":{"parts":[{"text":"ok"}]},"finishReason":"STOP",` +
@@ -238,6 +242,27 @@ func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
 	assert.Equal(t, 3, extractResponsesUsage(responses).WebSearchRequests, "Responses lane, not streamed")
 	responses.ExtraFields.RawResponse = geminiGroundedNoQuery
 	assert.Equal(t, 0, extractResponsesUsage(responses).WebSearchRequests, "grounded with no query")
+
+	twoCandidates := `{"candidates":[{"groundingMetadata":{"webSearchQueries":["a","b"]}},` +
+		`{"groundingMetadata":{"webSearchQueries":["c"]}}]}`
+	assert.Equal(t, 3, webSearchRequestsFromRawJSON([]byte(twoCandidates)), "each candidate ran its own searches")
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
+func TestGemini_PassthroughReadsEveryFrameOfOneRead(t *testing.T) {
+	early := `{"candidates":[{"content":{"parts":[{"text":"o"}]}}],"usageMetadata":{"promptTokenCount":30,"candidatesTokenCount":5}}`
+	read := []byte("data: " + early + "\r\n\r\ndata: " + geminiGrounded + "\r\n\r\n")
+
+	u, ok := parseGeminiPassthroughUsage(read)
+
+	require.True(t, ok)
+	assert.Equal(t, 3, u.WebSearchRequests, "the grounded frame after another in the same read")
+	assert.Equal(t, 12, u.CompletionTokens, "the last frame's usage wins")
+
+	it := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	it.takePassthrough(read)
+	it.takePassthrough([]byte("data: " + early + "\r\n\r\n"))
+	assert.Equal(t, 3, it.Usage().WebSearchRequests, "a later frame without grounding keeps the count")
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"

@@ -210,7 +210,7 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 		}
 		it.framer.setUsage(bfanthropic.ConvertBifrostUsageToAnthropicUsage(resp.Response.Usage))
 	}
-	it.searches.read(extractRawResponseBytes(resp.ExtraFields.RawResponse))
+	it.searches.readEvent(resp.ExtraFields.RawResponse)
 	it.usage = it.searches.settle(it.usage)
 
 	if madeUpFinal(resp, finalCheck{wantsUsage: it.wantsUsage, stopless: it.gemini, gemini: it.gemini, wrote: it.framer.nextDense > 0}) {

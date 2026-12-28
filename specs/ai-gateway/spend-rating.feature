@@ -63,16 +63,19 @@ Feature: The spend wire rates every billed quantity and marks what it cannot pri
 
     @unit
     Scenario: A Responses answer counts each search once
-      Given a Responses answer whose output holds web search calls and whose usage states the same searches
+      Given a Responses answer whose output holds web search calls and whose usage states a search count
       When its usage is read
-      Then the searches are counted once, not twice
+      Then the stated count is recorded, never the two added together
+      And an errored search the provider does not bill is not counted
 
     @unit
     Scenario: A Gemini answer counts the search queries it lists
       Given a Gemini answer whose grounding lists three search queries
       When it is read on the chat, Responses and native lanes, streamed or not
       Then the usage records three web searches
+      And each candidate's queries count, since each candidate ran its own
       And a grounded answer that lists no query records zero
+      And a stream whose frames arrive in one read keeps the count
 
     @unit
     Scenario: A translated streamed Messages answer keeps its web search count
