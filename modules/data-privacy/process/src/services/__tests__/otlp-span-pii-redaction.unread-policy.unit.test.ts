@@ -106,6 +106,7 @@ describe("given a project whose privacy policy cannot be read", () => {
       const attributes = () => ({ "db.password": "correct horse", "app.note": token });
       const masked = { "db.password": "[SECRET]", "app.note": "Authorization: Bearer [SECRET]" };
       const span = spanWith(token);
+      span.attributes.push({ key: "db.password", value: { stringValue: "correct horse" } });
       const log = { body: token, attributes: attributes(), resourceAttributes: {} };
       const metric = { attributes: attributes(), resourceAttributes: {} };
 
@@ -118,7 +119,11 @@ describe("given a project whose privacy policy cannot be read", () => {
       await service.redactLog(log, "ESSENTIAL", TENANT);
       await service.redactMetricAttributes(metric, "ESSENTIAL", TENANT);
 
-      expect(span.attributes[0]?.value.stringValue).toBe(masked["app.note"]);
+      const [note, password] = span.attributes;
+      expect([note?.value.stringValue, password?.value.stringValue]).toEqual([
+        masked["app.note"],
+        masked["db.password"],
+      ]);
       expect(log).toMatchObject({ body: masked["app.note"], attributes: masked });
       expect(metric.attributes).toEqual(masked);
     });

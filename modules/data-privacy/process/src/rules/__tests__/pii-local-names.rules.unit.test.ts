@@ -155,6 +155,7 @@ describe("given a text checked for names and places in this process", () => {
     '{"Prénom Julia": 1, "Julia Brandt": 2}',
     '{"The full name of the person who placed the order Julia Brandt": 1}',
     '{"Julia Brandt"          : 2}',
+    `{${" ".repeat(300)}"Julia Brandt": 2}`,
     '{\n    "Julia O\'Brien": 2,\n    "Julia Brandt/Berlin": 3}',
     String.raw`{"answer": "{\"Julia Brandt\": 2}"}`,
     '{"दिल्ली": 1}',
