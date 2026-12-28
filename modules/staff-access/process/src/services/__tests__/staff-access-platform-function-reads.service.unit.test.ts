@@ -58,6 +58,8 @@ function readsOver({
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    logs: createApiFixture({}),
+    metrics: createApiFixture({}),
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
@@ -96,7 +98,9 @@ function retentionStore({ count }: { count: number }) {
         return rewrites.track([]);
       },
     }),
-    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">>({
+    traces: createApiFixture<
+      Pick<TraceApi, "countIngestionByProject" | "countStoredSpanContent" | "findTraceStartTimes">
+    >({
       countIngestionByProject: async (input) => {
         counted.push(input.projectIds);
         return input.projectIds.map((projectId) => ({
@@ -113,6 +117,8 @@ function retentionStore({ count }: { count: number }) {
     entitlements: createApiFixture({}),
     auth: createApiFixture({}),
     dataPrivacy: createApiFixture({}),
+    logs: createApiFixture({}),
+    metrics: createApiFixture({}),
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),
@@ -179,7 +185,9 @@ function typeStore({
       },
     }),
     dataRetention: createApiFixture({}),
-    traces: createApiFixture<Pick<TraceApi, "countIngestionByProject" | "findTraceStartTimes">>({
+    traces: createApiFixture<
+      Pick<TraceApi, "countIngestionByProject" | "countStoredSpanContent" | "findTraceStartTimes">
+    >({
       countIngestionByProject: async ({ projectIds }) => {
         read.projects.push(...projectIds.map((id) => `traces:${id}`));
         read.traceReads.push([...projectIds]);
@@ -206,6 +214,7 @@ function typeStore({
         | "findPlusAddressDomains"
         | "getAllMembers"
         | "findProvisioningSummary"
+        | "listAllIds"
       >
     >({
       getAllMembers: async ({ organizationId }) => {
@@ -238,6 +247,8 @@ function typeStore({
       findSessionUsersSince: async ({ userIds }) => [...userIds],
     }),
     dataPrivacy: createApiFixture({}),
+    logs: createApiFixture({}),
+    metrics: createApiFixture({}),
     gateway: createApiFixture({}),
     billing: createApiFixture({}),
     automations: createApiFixture({}),

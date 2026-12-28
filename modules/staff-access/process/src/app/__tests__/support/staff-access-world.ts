@@ -37,6 +37,8 @@ import {
   type LangyTurnOutcomeCount,
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
+import type { LogApi } from "@langwatch/log-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -605,7 +607,10 @@ export function staffAccessWorld({
               ]
             : [],
         ...platformPeers.traceStarts(state.platform),
+        ...platformPeers.storedSpans(state.platform),
       }),
+      logs: createApiFixture<LogApi>(platformPeers.storedLogs(state.platform)),
+      metrics: createApiFixture<MetricApi>(platformPeers.storedMetrics(state.platform)),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async ({ organizationId }) => peoplePlan({ organizationId }) as never,
         getUsageLimits: async () => ({
@@ -638,6 +643,7 @@ export function staffAccessWorld({
       digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         ...platformPeers.piiOutcomes(state.platform),
+        ...platformPeers.contentDrops(state.platform),
         ...privacyPeer({ state: state.privacy, audit: state.audit }),
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),

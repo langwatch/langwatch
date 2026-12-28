@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`TraceApi`)
 
-Peers call these through the token, declared at `../contract/src/trace.api.ts:248`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/trace.api.ts:253`; nothing else in this package is public.
 It extends `TraceOtlpIngestApi`, `TraceRemovalApi`, `TraceRemovalReadsApi`, `TraceErasureRepeatApi`, `FailedTraceErasureApi`.
 
 #### `extractInlineMediaFromEvent`
@@ -1339,6 +1339,14 @@ A staff investigation's ingestion figures (ADR-202): one row per asked project, 
 
 ```typescript
 countIngestionByProject(input: { projectIds: string[]; since: number; until: number; }): Promise<TraceIngestionCount[]>;
+```
+
+#### `countStoredSpanContent`
+
+One project's stored Claude Code spans that hold a field of a dropped category under a name of Claude Code's own, for staff (ADR-202). Reads attribute names, never a value.
+
+```typescript
+countStoredSpanContent(input: StoredSpanContentQuery): Promise<StoredSpanContentCount>;
 ```
 
 #### `findTracePresence`
