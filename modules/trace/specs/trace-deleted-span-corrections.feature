@@ -36,6 +36,15 @@ Feature: A deleted span keeps its corrections until it is restored
     When they delete the span and save
     Then the deletion is saved without that change
     And a change that can be stored, and the span's stored corrections, are kept
+    And stored attributes wholly hidden from the reviewer are kept exactly
+    And the same change on a span that isn't deleted is still refused
+
+  @unit
+  Scenario: A deleted span saves without an input or output change that can't be stored
+    Given the reviewer changed the LLM span's input or output beside a tool result hidden from them
+    When they delete the span and save
+    Then the deletion is saved without that change, and what was stored for it is kept
+    And their other changes to the span are kept
     And the same change on a span that isn't deleted is still refused
 
   @unit
@@ -64,6 +73,13 @@ Feature: A deleted span keeps its corrections until it is restored
     When someone else saves a correction just before the restore is saved
     Then the restore is refused, saying someone else changed the correction
     And the other person's correction stays stored
+
+  @unit
+  Scenario: Two people restoring the only deleted span at once both succeed
+    Given a saved correction whose only change is deleting the LLM span
+    When someone else restores the span just before the same restore is saved
+    Then both saves succeed with the same answer
+    And no correction is stored for the trace
 
   @unit
   Scenario: A save that corrects nothing on an uncorrected trace is still refused

@@ -355,7 +355,7 @@ export class TraceEditChangedMeanwhileError extends HandledError {
   constructor() {
     super(
       "trace_edit_changed_meanwhile",
-      "Someone else changed this correction while you were saving, so nothing was saved. Reload the trace and try again.",
+      "Someone else changed this correction while you were saving, so nothing was saved. Your change is still here: press Save again.",
       { httpStatus: 409, fault: "customer" },
     );
     this.name = "TraceEditChangedMeanwhileError";

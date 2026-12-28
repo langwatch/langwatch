@@ -1898,6 +1898,36 @@ describe("given a span whose correction the drawer deletes and restores", () => 
     });
   });
 
+  describe("when someone else restores the only deletion while it is being restored", () => {
+    /** @scenario "Two people restoring the only deleted span at once both succeed" */
+    it("answers both saves alike and stores nothing", async () => {
+      const { app, editOverlay } = twoSpans();
+      const onlyDeletion = { version: 1 as const, spans: [], deletedSpanIds: [SPAN_ID] };
+      await editOverlay.upsert({ ...TARGET, userId: "admin", patch: onlyDeletion });
+      const upsert = vi.spyOn(editOverlay, "upsert");
+      const restoreAs = (viewerUserId: Viewer) =>
+        app.saveTraceEditOverlayAsViewer({
+          ...TARGET,
+          viewerUserId,
+          patch: { ...onlyDeletion, deletedSpanIds: [] },
+        });
+      const read = editOverlay.findByTraceId.bind(editOverlay);
+      let first: unknown;
+      vi.spyOn(editOverlay, "findByTraceId").mockImplementationOnce(async (target) => {
+        const stored = await read(target);
+        first = await restoreAs("member");
+        return stored;
+      });
+
+      const second = await restoreAs("admin").catch((error: unknown) => error);
+
+      expect(first).toMatchObject({ patch: { spans: [], deletedSpanIds: [] } });
+      expect(second).toEqual(first);
+      expect(upsert).not.toHaveBeenCalled();
+      expect(await read(TARGET)).toBeNull();
+    });
+  });
+
   describe("when the corrected trace is read while the span is deleted", () => {
     /** @scenario "Nothing of a deleted span's correction shows while it is deleted" */
     it("leaves the span out and shows none of its corrected values", async () => {

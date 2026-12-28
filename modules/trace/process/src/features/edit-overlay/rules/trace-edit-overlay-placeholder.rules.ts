@@ -310,24 +310,60 @@ function contentSides({
     sent: patch.trace?.[side]?.value,
     kept: (stored?.trace?.[side] ?? original?.[side])?.value,
   }));
-  const spans = patch.spans.flatMap((spanPatch) => {
-    const storedSpan = index.stored.get(spanPatch.spanId);
-    const originalSpan = index.original.get(spanPatch.spanId);
-    return CONTENT_SIDES.map((side) => ({
-      field: side,
-      sent: spanPatch[side],
-      kept: storedSpan && storedSpan[side] !== undefined ? storedSpan[side] : originalSpan?.[side],
-    }));
-  });
-  return [...trace, ...spans];
+  return [...trace, ...patch.spans.flatMap((spanPatch) => spanContentSides({ spanPatch, index }))];
+}
+
+function spanContentSides({
+  spanPatch,
+  index,
+}: {
+  spanPatch: TraceEditSpanPatch;
+  index: SpanIndex;
+}): ContentSide[] {
+  const storedSpan = index.stored.get(spanPatch.spanId);
+  const originalSpan = index.original.get(spanPatch.spanId);
+  return CONTENT_SIDES.map((side) => ({
+    field: side,
+    sent: spanPatch[side],
+    kept: storedSpan && storedSpan[side] !== undefined ? storedSpan[side] : originalSpan?.[side],
+  }));
 }
 
 /** Tool calls the saver may not read are placeholders in input and output: kept only unchanged. */
+function isChangedContent({ sent, kept }: ContentSide): boolean {
+  return placeholderPaths(sent, [], holdsPlaceholderText).length > 0 && !sameValue(sent, kept);
+}
+
 function refuseChangedContent(sides: ContentSide[]): void {
-  for (const { field, sent, kept } of sides) {
-    if (placeholderPaths(sent, [], holdsPlaceholderText).length === 0) continue;
-    if (!sameValue(sent, kept)) throw new TraceEditHiddenValueUnclearError({ field });
-  }
+  const changed = sides.find(isChangedContent);
+  if (changed) throw new TraceEditHiddenValueUnclearError({ field: changed.field });
+}
+
+function touchesSpan(spanPatch: TraceEditSpanPatch): boolean {
+  return Object.entries(spanPatch).some(([key, value]) => key !== "spanId" && value !== undefined);
+}
+
+/**
+ * A deleted span's input or output change that can't be stored is left out, so deleting it still
+ * saves; the stored one stays as it is. Spec: trace-deleted-span-corrections.feature
+ */
+function withDeletedSpanContent({
+  patch,
+  index,
+}: {
+  patch: TraceEditOverlayPatch;
+  index: SpanIndex;
+}): TraceEditOverlayPatch {
+  const deleted = new Set(patch.deletedSpanIds);
+  const spans = patch.spans.flatMap((spanPatch) => {
+    if (!deleted.has(spanPatch.spanId)) return [spanPatch];
+    const changed = spanContentSides({ spanPatch, index }).filter(isChangedContent);
+    if (changed.length === 0) return [spanPatch];
+    const kept = { ...spanPatch };
+    for (const { field } of changed) kept[field] = index.stored.get(spanPatch.spanId)?.[field];
+    return touchesSpan(kept) ? [kept] : [];
+  });
+  return { ...patch, spans };
 }
 
 /** Metadata as the saver reads it: hidden by its attribute key, as the read does. */
@@ -387,10 +423,7 @@ function withDeletedSpanParams({
   } catch (error) {
     if (!(error instanceof TraceEditHiddenValueUnclearError)) throw error;
     const kept = { ...spanPatch, params: storedParams };
-    const touches = Object.entries(kept).some(
-      ([key, value]) => key !== "spanId" && value !== undefined,
-    );
-    return touches ? [kept] : [];
+    return touchesSpan(kept) ? [kept] : [];
   }
 }
 
@@ -400,7 +433,7 @@ function withDeletedSpanParams({
  * the stored correction as the saver read it.
  */
 export function withPlaceholdersResolved({
-  patch,
+  patch: sent,
   stored,
   shown,
   original,
@@ -415,6 +448,7 @@ export function withPlaceholdersResolved({
   toolsHidden?: boolean;
 }): TraceEditOverlayPatch {
   const index = indexSpans({ stored, original, shown });
+  const patch = toolsHidden ? withDeletedSpanContent({ patch: sent, index }) : sent;
   if (toolsHidden) refuseChangedContent(contentSides({ patch, stored, original, index }));
   const hide = createAttributeRedactor({ hidden: hiddenAttributes }) as Hide;
   const captured = original ? capturedContentOf(original) : new Set<string>();
