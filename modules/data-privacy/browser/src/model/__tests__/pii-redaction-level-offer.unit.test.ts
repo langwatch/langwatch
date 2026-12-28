@@ -554,6 +554,21 @@ describe("given a rule saved from the drawer", () => {
     });
   });
 
+  /** @scenario "Under a rule that hides names already no price is asked" */
+  it.each([
+    { config: { pii: { level: "strict" as const } } },
+    { config: { pii: { level: "custom" as const, entities: ["PERSON"] } } },
+  ])("asks no price for $config.pii.level where Strict already applies", ({ config }) => {
+    const step = ruleSaveStep({
+      offer: model,
+      acceptance: "can-accept",
+      before: undefined,
+      wider: { level: "strict" },
+      after: config,
+    });
+    expect(step).toEqual({ kind: "save" });
+  });
+
   describe("when it turns Strict on before the subscription's currency is read", () => {
     /** @scenario "A Strict rule save waits for the subscription's currency" */
     it("waits rather than saving unasked, and its message quotes no price", () => {

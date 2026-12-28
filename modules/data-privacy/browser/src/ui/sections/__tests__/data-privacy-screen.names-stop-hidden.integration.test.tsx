@@ -11,6 +11,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   NAMES_BACK_NEEDS_CREDITS,
+  NAMES_BACK_NEEDS_PLAN,
   NAMES_BACK_NEEDS_PRICE,
 } from "../../../model/names-stop-hidden.ts";
 import DataPrivacyScreen from "../data-privacy-screen.tsx";
@@ -50,9 +51,9 @@ async function pickInDrawer(level: RegExp) {
 const saveDrawer = async () =>
   userEvent.setup().click(screen.getByRole("button", { name: "Save" }));
 
-async function askToDelete() {
+async function askToDelete(name = "Web App") {
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: "Actions for Web App privacy rule" }));
+  await user.click(screen.getByRole("button", { name: `Actions for ${name} privacy rule` }));
   await user.click(await screen.findByRole("menuitem", { name: "Delete" }));
   return screen.findByRole("alertdialog", { name: /^Delete privacy rule/ });
 }
@@ -113,6 +114,49 @@ describe("given an organization on Strict whose price no admin accepted", () => 
   });
 });
 
+describe("given an organization on Strict with a stricter rule for personal projects", () => {
+  /** @scenario "Deleting a rule that hides names warns when no wider rule hides them" */
+  it("warns of nothing when that rule is deleted", async () => {
+    const personal = { ...organizationRuleWith(STRICT), name: "Personal", personalOnly: true };
+    api.snapshot = snapshotWith({ level: "strict", rules: [personal], accepted: false });
+    page();
+
+    expect(await askToDelete("Personal")).not.toHaveTextContent(NAMES_BACK_NEEDS_PRICE);
+  });
+});
+
+describe("given an admin adding a rule to a project", () => {
+  /** @scenario "Under a rule that hides names already no price is asked" */
+  it("saves names under Custom unasked where the organization is on Strict", async () => {
+    api.snapshot = snapshotWith({
+      level: "strict",
+      rules: [organizationRuleWith(STRICT)],
+      accepted: false,
+    });
+    page({ query: { rule: "new" } });
+
+    await pickInDrawer(/^Custom/);
+    const names = screen.getByRole("checkbox", { name: "Person names" });
+    if (!(names as HTMLInputElement).checked) await userEvent.setup().click(names);
+    await saveDrawer();
+
+    await waitFor(() => expect(api.setForScope).toHaveBeenCalledTimes(1));
+    expect(api.acceptPiiRedactionModel).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A rule edited so that it stops hiding names warns first" */
+  it("warns before the new rule replaces a stored one that hides names", async () => {
+    api.snapshot = snapshotWith({ rules: [projectRuleWith(STRICT)], accepted: false });
+    page({ query: { rule: "new" } });
+
+    await pickInDrawer(/^Essential/);
+    await saveDrawer();
+
+    expect(await warning()).toHaveTextContent(NAMES_BACK_NEEDS_PRICE);
+    expect(api.setForScope).not.toHaveBeenCalled();
+  });
+});
+
 describe("given a project rule that hides names under an Essential organization", () => {
   const under = (config: Parameters<typeof projectRuleWith>[0], accepted: boolean) =>
     snapshotWith({ rules: [projectRuleWith(config)], accepted, canWriteOrganization: accepted });
@@ -155,6 +199,16 @@ describe("given a project rule that hides names under an Essential organization"
       page();
 
       expect(await askToDelete()).toHaveTextContent(NAMES_BACK_NEEDS_PRICE);
+    });
+  });
+
+  describe("when the organization is on a free plan without the model", () => {
+    /** @scenario "Deleting a rule that hides names warns when no wider rule hides them" */
+    it("says a paid plan is needed for the way back", async () => {
+      api.snapshot = under(STRICT, false);
+      page({ flagOn: false, strictCredits: { kind: "empty" } });
+
+      expect(await askToDelete()).toHaveTextContent(NAMES_BACK_NEEDS_PLAN);
     });
   });
 

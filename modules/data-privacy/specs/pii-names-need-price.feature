@@ -140,6 +140,12 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       And confirming records the acceptance, then saves the rule
 
     @integration
+    Scenario: Under a rule that hides names already no price is asked
+      Given an organization on Strict from before, and no accepted price
+      When an organization admin adds a Strict rule, or a Custom rule that ticks names, to a project with no rule of its own
+      Then it is saved without the price, and no acceptance is recorded
+
+    @integration
     Scenario: An admin without credits is not asked to accept a price that would not be enough
       Given prepaid credits are released to an organization with no credits and no monthly bill
       When an organization admin saves a new Strict rule, or ticks names under Custom, in the rule drawer
@@ -158,7 +164,7 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
     @integration
     Scenario: A rule edited so that it stops hiding names warns first
       Given a project with a Strict rule from before, and no accepted price
-      When a member sets it to Essential, or unticks names under Custom, in the rule drawer
+      When a member sets it to Essential, or unticks names under Custom, in the rule drawer, or adds a rule that replaces it
       Then the same warning is shown before the save
 
     @integration

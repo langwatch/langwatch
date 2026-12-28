@@ -437,6 +437,13 @@ export function switchToModelStep(model: PiiRedactionModel): PiiLevelStep {
   return { kind: "ask", confirmation: switchToModelConfirmation(model.currency) };
 }
 
+/** A Custom rule that starts hiding names asks for the model's price, once its currency is read. */
+function customNamesStep(model: PiiRedactionModel): PiiLevelStep {
+  if (model.free) return { kind: "save" };
+  if (model.currency === "unknown") return { kind: "wait" };
+  return { kind: "ask", confirmation: customNamesConfirmation(model.currency) };
+}
+
 /**
  * A rule turned to Strict asks first, quoting the model's price, and waits while its currency is
  * unread; a Custom rule asks only for the acceptance. A reader who cannot accept, or whose
@@ -448,6 +455,7 @@ export function ruleSaveStep({
   credits = NOT_SHOWN_CREDITS,
   leavingNote = null,
   before,
+  wider,
   after,
 }: {
   offer: PiiRedactionModelOffer;
@@ -456,6 +464,8 @@ export function ruleSaveStep({
   /** Set when the save stops hiding names and hiding them again would need something first. */
   leavingNote?: string | null;
   before: DataPrivacyConfig | undefined;
+  /** The PII settings already in force around the rule, under which the server asks no price. */
+  wider?: DataPrivacyConfig["pii"];
   after: DataPrivacyConfig;
 }): PiiLevelStep {
   if (leavingNote) {
@@ -465,12 +475,12 @@ export function ruleSaveStep({
   if (offer?.kind !== "model" || acceptance === "awaiting-admin") return { kind: "save" };
   if (!offer.free && credits.kind === "empty") return { kind: "save" };
   if (after.pii?.level === "custom") {
-    const asks = acceptance === "can-accept" && hidesNames(after.pii) && !hidesNames(before?.pii);
-    if (!asks || offer.free) return { kind: "save" };
-    if (offer.currency === "unknown") return { kind: "wait" };
-    return { kind: "ask", confirmation: customNamesConfirmation(offer.currency) };
+    const isAlreadyHiding = hidesNames(before?.pii) || hidesNames(wider);
+    const asks = acceptance === "can-accept" && hidesNames(after.pii) && !isAlreadyHiding;
+    return asks ? customNamesStep(offer) : { kind: "save" };
   }
-  if (after.pii?.level !== "strict" || before?.pii?.level === "strict") return { kind: "save" };
+  const isAlreadyStrict = before?.pii?.level === "strict" || wider?.level === "strict";
+  if (after.pii?.level !== "strict" || isAlreadyStrict) return { kind: "save" };
   return levelChangeStep({ from: "essential", to: "strict", model: offer, acceptance });
 }
 
