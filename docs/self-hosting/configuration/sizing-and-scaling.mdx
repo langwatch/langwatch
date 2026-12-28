@@ -304,7 +304,7 @@ Everything that runs Python code starts a Python process in the NLP service: cod
 
 Exact match evaluations, basic rules without a regular expression and competitor blocklists run in the App and the Workers and start no Python process. The exceptions are an exact match on over 30,000 characters, basic rules on over 250,000, more than 200 rules, many rules or names on a long text, and names in other alphabets than Latin.
 
-A guardrail cannot judge a streamed chunk with a check that needs Python (a regex rule with a pattern, a format or context check, or one of the exceptions above): the gateway lets the chunk through. Run such a check on the whole response, and with streaming off, as the gateway checks a whole response only then.
+A guardrail cannot judge a streamed chunk with a check that needs Python (a regex rule with a pattern, a format check, a context check on long texts, or one of the exceptions above): the gateway lets the chunk through. Run such a check on the whole response, and with streaming off, as the gateway checks a whole response only then.
 
 - The limit is 4 for each CPU of the container's CPU limit, and at least 2. A replica with the chart's 1 CPU limit runs 4 at once, and one with 2 CPUs runs 8. Without a CPU limit, and on AWS Lambda, it is 8 for each CPU the service may use (`GOMAXPROCS`), counting at least 2 CPUs, so never below 16.
 - A short run is nearly all CPU, so a higher limit does not complete more of them and makes each one slower. With 1 CPU and 360 traces to evaluate at once, a code check called over the API took 1.7 s (slowest 5%: 2.4 s) at 4 runs at once, and 3.5 s (4.4 s) at 8. On an idle service it took 0.3 s.
@@ -318,7 +318,7 @@ A guardrail cannot judge a streamed chunk with a check that needs Python (a rege
 
 ### Exact checks used as guardrails
 
-A guardrail that runs a regex rule, format or context check starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
+A guardrail that runs a regex rule, a format check, or a context check on long texts starts a Python process in the NLP service, and the request it guards waits for it. This needs an NLP service with code blocks on. Without one, these checks answer with an error that says what is missing, and the guardrail blocks, unless you set it to fail open in the gateway.
 
 LLM judges need the NLP service too: each model call goes through it. A server without one answers with an error that says so, and the guardrail blocks in the same way.
 

@@ -23,9 +23,9 @@
 
 ## Consequences
 
-- A gateway guardrail on streamed chunks that runs a check which needs the sandbox gives no verdict: a pattern our process does not match itself, a format check or a context check. A pattern it does match, such as a plain word, still blocks a chunk. The gateway lets the chunk through and names the guardrail as failed open, as it did when langevals did not answer within 50 ms.
+- A gateway guardrail on streamed chunks that runs a check which needs the sandbox gives no verdict: a pattern our process does not match itself, a format check, or a context check on long texts. A pattern it does match, such as a plain word, still blocks a chunk. The gateway lets the chunk through and names the guardrail as failed open, as it did when langevals did not answer within 50 ms.
 - A self-hosted installation with no NLP service, or with code switched off, no longer has those exact checks. Exact match, basic rules without a pattern and the competitor blocklist need neither, except for names in other alphabets than Latin and texts over the limits of our process.
-- An app newer than its NLP service gives an error for the format and context checks that need a library, until that service is updated.
+- An app newer than its NLP service gives an error for the format checks, and the context checks on long texts, that need a library, until that service is updated.
 - A judge's result on a project with the flag off comes from the same prompt and model, through our own call. It can differ where the evaluator holds corrections or the trace holds files, which langevals was not given.
 - The judge gets the saved temperature and token budget, as with the flag on. The saved reasoning effort reaches only the OpenAI models that always reason, such as `gpt-5-mini`. `top_p`, `seed` and the two penalties are not sent.
 - A self-hosted installation needs the NLP service for LLM judges, whose model calls go through its proxy.

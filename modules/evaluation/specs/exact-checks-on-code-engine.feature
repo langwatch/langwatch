@@ -7,15 +7,15 @@ Feature: Exact checks run on the code engine
   ADR-287. `langevals/exact_match`, `langevals/basic`, `langevals/competitor_blocklist`,
   `langevals/valid_format`, `ragas/context_precision`, `ragas/context_recall` and
   `ragas/context_f1` keep their type, settings and results. Each is a short Python program
-  written from its settings. Our own process answers exact match, plain basic rules and the
-  competitor blocklist, with the program's own verdict. The code sandbox of the NLP service runs
-  the others, guardrails included. No other service answers one (ADR-292).
+  written from its settings. Our own process answers exact match, plain basic rules, the
+  competitor blocklist and the context checks, with the program's own verdict. The code sandbox of
+  the NLP service runs the others, guardrails included. No other service answers one (ADR-292).
 
   Rule: our own process answers the checks it can judge as their program does
 
     @unit
     Scenario: A check answered in our process starts no code
-      Given an exact match, or basic rules that only look for text
+      Given an exact match, basic rules that only look for text, or a context check
       When it runs from an evaluation, a guardrail or a streamed chunk
       Then it has its verdict, and the code engine is not asked
       And a code evaluator that holds the same program is answered the same way
@@ -53,6 +53,27 @@ Feature: Exact checks run on the code engine
       Then it leaves the check to the sandbox
 
     @unit
+    Scenario: A context check answered in our process has the recorded verdict
+      Given the recorded cases of context precision, recall and F1, for every distance measure
+      When our process compares the contexts
+      Then the score and the details are the ones langevals gave
+      And five contexts of 1,500 characters on each side are answered in our process
+      And a very small precision is written as Python writes it, such as 9.999999999e-05
+
+    @unit
+    Scenario: Contexts that take long to compare run in the sandbox
+      Given long contexts, very many of them, or one with half of a character
+      When a context check runs
+      Then the sandbox runs the program
+
+    @unit
+    Scenario: A context check too large for our process is left at once
+      Given very many short or empty contexts, or long ones with many different characters
+      When our process works out what comparing them takes
+      Then it stops counting at its limit, before it compares or stores anything
+      And a long text with many different characters is still compared with a short one
+
+    @unit
     Scenario: A pattern a member wrote runs in the sandbox
       Given a basic rule with a regular expression
       When our process reaches that rule
@@ -74,8 +95,8 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A check with changed code runs in the sandbox
-      Given a code evaluator that holds the program of an exact match or of basic rules
-      When a member changes any of its code, or the inputs it reads
+      Given a code evaluator that holds the program of an exact match, basic rules or a context check
+      When a member changes any of its code, or the name or type of an input it reads
       Then the sandbox runs their code
       And our process answers it again once the change is undone
 

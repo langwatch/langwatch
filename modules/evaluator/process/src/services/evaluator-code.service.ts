@@ -52,6 +52,25 @@ function formatInputValue(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** What this process judges a program on: the sandbox's texts, with each list still a list. */
+function directDataOf({
+  config,
+  data,
+  inputs,
+}: {
+  config: CodeEvaluatorConfig;
+  data: Record<string, unknown>;
+  inputs: Record<string, string>;
+}): Record<string, unknown> {
+  const lists = config.inputs.filter(
+    ({ identifier, type }) => type === "list[str]" && Array.isArray(data[identifier]),
+  );
+  return {
+    ...inputs,
+    ...Object.fromEntries(lists.map(({ identifier }) => [identifier, data[identifier]])),
+  };
+}
+
 /** A pending run key is a wait, not a verdict, where the caller retries it itself. */
 function isRetriedByCaller({
   input,
@@ -138,7 +157,10 @@ export class EvaluatorCodeService {
         ]),
       );
       // A fixed program nobody changed needs no sandbox (ADR-287).
-      const direct = directAnswerOf({ config, data: inputs });
+      const direct = directAnswerOf({
+        config,
+        data: directDataOf({ config, data: input.data, inputs }),
+      });
       const answer: WorkflowRunAnswer =
         direct.kind === "answered"
           ? { status: "success", result: direct.answer }

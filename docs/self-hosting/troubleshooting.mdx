@@ -355,7 +355,7 @@ langevals:
   enabled: false
 ```
 
-Without an NLP service, LLM judges, comparisons, code evaluators, regex rules, and format and context checks answer with an error and give no verdict. For a guardrail of the AI Gateway, the [failure mode](/ai-gateway/guardrails#failure-modes) then decides: fail closed blocks the request, and fail open lets it through. For a guardrail call to the API, see [Guardrails](/api-reference/evaluations/overview#guardrails).
+Without an NLP service, LLM judges, comparisons, code evaluators, regex rules, format checks, and context checks on long texts answer with an error and give no verdict. For a guardrail of the AI Gateway, the [failure mode](/ai-gateway/guardrails#failure-modes) then decides: fail closed blocks the request, and fail open lets it through. For a guardrail call to the API, see [Guardrails](/api-reference/evaluations/overview#guardrails).
 
 If you run the NLP service outside this chart, set `langwatch_nlp.enabled: false` and point `app.upstreams.nlp` at it. The app and the workers send `LANGWATCH_NLP_INTERNAL_SECRET` from the app Secret on every call. Set the same value on your NLP service, or it refuses the calls. With no value set, it accepts calls without the secret.
 

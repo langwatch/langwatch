@@ -229,6 +229,33 @@ describe("Feature: An online evaluation runs inline code as its code engine", ()
     });
   });
 
+  describe("given code that is the untouched program of a context check", () => {
+    const program = exactCheckProgramOf({ evaluatorType: "ragas/context_recall", settings: {} });
+    if (program.kind !== "code") throw new Error("the settings were refused");
+    const unsaved = program.config;
+
+    /** @scenario "A check answered in our process starts no code" */
+    it("answers from the lists it is given, with no run", async () => {
+      const { service, started } = buildService();
+      const data = { contexts: ["Paris"], expected_contexts: ["Paris", "Rome"] };
+      const run = { projectId: PROJECT_ID, evaluatorId: "", unsaved, data };
+
+      expect(await service.execute(run)).toMatchObject({ status: "processed", score: 0.5 });
+      expect(started).toEqual([]);
+    });
+
+    /** @scenario "Contexts that take long to compare run in the sandbox" */
+    it("hands lists that take long to compare to the sandbox as JSON text", async () => {
+      const { service, started } = buildService();
+      const contexts = Array.from({ length: 400 }, () => "a");
+      const data = { contexts, expected_contexts: contexts };
+      await service.execute({ projectId: PROJECT_ID, evaluatorId: "", unsaved, data });
+
+      const text = JSON.stringify(contexts);
+      expect(payloadOf(started[0]).inputs).toEqual([{ contexts: text, expected_contexts: text }]);
+    });
+  });
+
   describe("given a code evaluator run without the code engine's checks", () => {
     /** @scenario Outside the code engine a missing variable still reads as empty text */
     it("runs the code with expected as empty text and no time limit of its own", async () => {
