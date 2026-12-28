@@ -442,7 +442,7 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ### Caller addresses and internal routes
 
-The app used to see its own loopback address, `127.0.0.1`, as the source of every request. It now sees the address that connected to it. That changes two checks, so compare both with your network before you upgrade. A default Helm install whose pods and ingress controller use private addresses needs no change.
+The app used to see its own loopback address, `127.0.0.1`, as the source of every request. It now sees the address that connected to it. That changes two checks, so compare both with your network before you upgrade. A default Helm install needs no change if its pods and ingress controller use addresses in `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` or `fc00::/7`.
 
 **Internal routes.** `/api/internal/*`, which the AI gateway and the Langy agent call, now checks the address of the pod that calls. If your pods use addresses outside the private ranges, such as EKS IPv6, GKE dual-stack or a privately used public IPv4 range, add the pod range to `INTERNAL_ROUTES_EXTRA_NETWORKS` (Helm: `app.internalRoutesExtraNetworks`).
 
@@ -450,7 +450,9 @@ If you set `INTERNAL_ROUTES_NETWORKS` (Helm: `app.internalRoutesNetworks`), chec
 
 A call from an address outside these ranges gets a 403, and the app logs `internal route refused: internal_route_public_peer`.
 
-**Trusted proxies.** The app reads a visitor's address from a forwarding header only when the proxy that connects to it is in `TRUSTED_PROXY_ADDRESSES` (Helm: `app.trustedProxyAddresses`). `127.0.0.1` in that list no longer stands for every caller: list the addresses your ingress controller, load balancer or CDN connects from. If they are missing, the app counts everyone behind that proxy as one caller, and they share the limits on sign-in and password resets.
+**Trusted proxies.** The app reads a visitor's address from a forwarding header only when the proxy that connects to it is in `TRUSTED_PROXY_ADDRESSES` (Helm: `app.trustedProxyAddresses`). `127.0.0.1` in that list no longer stands for every caller: list the addresses your ingress controller, load balancer or CDN connects from.
+
+The chart's default leaves out `100.64.0.0/10`, which some clusters use for pods. If your ingress controller has an address there, add that range. If a proxy is missing from the list, the app counts everyone behind that proxy as one caller, and they share the limits on sign-in and password resets.
 
 Both are described in [Environment variables](/self-hosting/configuration/environment-variables).
 
