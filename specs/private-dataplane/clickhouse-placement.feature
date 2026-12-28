@@ -78,6 +78,31 @@ Feature: Many organizations share one placement on a managed ClickHouse server
       Then it is refused
       And deleting the rows of one leaves the rows of the other
 
+  Rule: organizations that sign up on a placement read their traces beside their PostgreSQL rows
+
+    @integration
+    Scenario: A sign-up on a placement reads its traces beside its PostgreSQL rows
+      Given a placement that the upgrade prepared, with a PostgreSQL login of its own
+      And two organizations that signed up on it afterwards
+      When the app stores a trace of each and each project joins its traces with its annotations
+      Then each trace is on the placement
+      And each project reads its own trace and its own annotations
+
+    @integration
+    Scenario: Sign-ups on one placement are refused each other's rows
+      Given two organizations that signed up on one placement, and a third one elsewhere
+      When a project names the other organization's project in a query over traces or annotations
+      Then it reads no row
+      And a statement of the app that names projects of both is refused
+      And the third organization reads no row on the placement
+
+    @integration
+    Scenario: An organization that leaves a placement is no longer read there
+      Given an organization on a placement with traces and annotations
+      When it is served elsewhere
+      Then its project reads no annotation and no trace on the placement, though its traces are still stored there
+      And the organization that stayed reads its own as before
+
   Rule: a read over every organization counts each on the server that serves it
 
     @unit
