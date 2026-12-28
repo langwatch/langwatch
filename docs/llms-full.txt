@@ -75237,7 +75237,7 @@ Log records from coding agents, GenAI message events and Spring AI prompt logs l
 
 A raw body that has to be cut but cannot be parsed is removed whole. An ordinary application log line keeps its message and its plain `input` and `output` fields, so use a **Dropped** custom attribute for text your own logs carry.
 
-Metrics lose matching attributes and keep their values. When two points of one request differ only by a dropped attribute, the later one is numbered with `langwatch.privacy.point`. Points sent in separate requests cannot be told apart that way and become one series.
+Metrics lose matching attributes and keep their values. When two series of one request differ only by a dropped attribute, the points of the later one are numbered with `langwatch.privacy.point`. The number follows the order in the request, so series that arrive in separate requests or in another order can mix.
 
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 

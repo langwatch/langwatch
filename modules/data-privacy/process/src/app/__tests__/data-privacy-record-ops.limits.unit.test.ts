@@ -32,17 +32,22 @@ import {
 const config = dropping(EVERY_CATEGORY);
 
 /** One metric's points after a rule that drops input and `app.internal.*`. */
-async function pointsAfterDrop(points: readonly Record<string, unknown>[], scopeName: string) {
+/** The points' attributes after the drop; `later` are sent as a second entry of the metric. */
+async function pointsAfterDrop(
+  points: readonly Record<string, unknown>[],
+  scopeName: string,
+  later: readonly Record<string, unknown>[] = [],
+) {
   const app = await bootApp();
   await setProjectRule(app, dropping(["input"], ["app.internal.*"]));
-  const dataPoints = structuredClone(points) as { attributes: { key: string }[] }[];
-  const metrics = [{ name: "failures", sum: { dataPoints } }];
+  const entries = structuredClone([points, later]) as { attributes: { key: string }[] }[][];
+  const metrics = entries.map((dataPoints) => ({ name: "failures", sum: { dataPoints } }));
   await app.dropMetricContent({
     resourceMetrics: [{ scopeMetrics: [{ scope: { name: scopeName }, metrics }] }],
     projectId,
   });
 
-  return dataPoints.map(({ attributes }) => attributes);
+  return entries.flat().map(({ attributes }) => attributes);
 }
 
 describe("given an application whose names resemble a coding agent's", () => {
@@ -205,9 +210,48 @@ describe("given a conversation in an unusual shape", () => {
       records: [{ attributes: attributesOf(conversation) }],
     });
 
-    expect(JSON.parse(String(valueOf(kept, "gen_ai.input.messages")))).toEqual([turns[1]]);
+    expect(kept?.attributes[0]).toEqual({ key: "gen_ai.input.messages", value: otlp([turns[1]]) });
     expect(JSON.stringify(cut)).not.toContain(PROMPT);
     expect(JSON.stringify(cut)).not.toContain(SYSTEM);
+  });
+
+  /** @scenario "A role is read before a rule removes it" */
+  it("drops the system turn of a conversation whose roles a custom rule removes", async () => {
+    const turns = [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: ANSWER },
+    ];
+    const [record] = await afterDrop({
+      config: dropping(["system"], ["gen_ai.input.messages.*.role"]),
+      scopeName: "made-up.scope",
+      records: [{ attributes: attributesOf({ "gen_ai.input.messages": turns }) }],
+    });
+
+    expect(record?.attributes[0]?.value).toEqual(otlp([{ content: ANSWER }]));
+  });
+
+  /** @scenario "Numbered turns are dropped by their role" */
+  it("removes a system turn numbered inside an object", async () => {
+    const [record] = await afterDrop({
+      config: dropping(["system"]),
+      scopeName: "made-up.scope",
+      records: [
+        {
+          attributes: attributesOf({
+            gen_ai: {
+              "prompt.0.role": "system",
+              "prompt.0.content": SYSTEM,
+              prompt: { "1": { role: "system", content: SYSTEM } },
+              "prompt.2.role": "user",
+            },
+          }),
+        },
+      ],
+    });
+
+    expect(record?.attributes[0]?.value).toEqual(
+      otlp({ prompt: { "1": {} }, "prompt.2.role": "user" }),
+    );
   });
 
   /** @scenario "Numbered turns are dropped by their role" */
@@ -292,6 +336,32 @@ describe("given metric points that only a dropped attribute told apart", () => {
       [...model, ...attributesOf({ "langwatch.privacy.point": "2" })],
       model,
     ]);
+  });
+
+  /** @scenario "Points that only dropped text told apart stay separate" */
+  it("gives a series one number at every time and in every entry of its metric", async () => {
+    const noted = (note: string, time: string) => ({ ...point(note), timeUnixNano: time });
+    const points = await pointsAfterDrop(
+      [noted("a", "1"), noted("b", "2"), noted("a", "3"), noted("b", "4")],
+      "checkout",
+      [noted("b", "5"), noted("a", "6")],
+    );
+
+    const model = attributesOf({ model: "m" });
+    const second = [...model, ...attributesOf({ "langwatch.privacy.point": "2" })];
+    expect(points).toEqual([model, second, model, second, second, model]);
+  });
+
+  /** @scenario "Points that only dropped text told apart stay separate" */
+  it("takes the same attributes written in another order for one series", async () => {
+    const { attributes, ...rest } = point("a");
+    const reordered = attributes.toReversed().map(({ key, value }) => ({ value, key }));
+    const points = await pointsAfterDrop(
+      [point("a"), { ...rest, attributes: reordered }],
+      "checkout",
+    );
+
+    expect(points).toEqual([attributesOf({ model: "m" }), [reordered[1]]]);
   });
 
   /** @scenario "A logger named after an AI library is not a coding agent" */

@@ -65,6 +65,13 @@ Feature: Dropping content from log records and metrics
     And numbers and booleans beside them keep their type
 
   @unit
+  Scenario: A role is read before a rule removes it
+    Given a project that drops system prompts and the role of every message by a custom rule
+    When a record carries a conversation as a list
+    Then its system turn is gone
+    And no role is left on the other turns
+
+  @unit
   Scenario: An application's own log line keeps its text
     Given a project that drops every content category
     When a service that is not a coding agent sends a log line
@@ -125,8 +132,8 @@ Feature: Dropping content from log records and metrics
   @unit
   Scenario: Points that only dropped text told apart stay separate
     Given a project whose rule drops an attribute
-    When a request carries two points that differ only by that attribute
-    Then both are kept, the later one with a number
+    When a request carries two series that differ only by that attribute
+    Then the later series carries one number on all its points
     And the same point sent twice still counts once
 
   @unit

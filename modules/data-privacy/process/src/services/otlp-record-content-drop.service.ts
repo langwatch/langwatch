@@ -17,7 +17,11 @@ import {
   GEN_AI_TOOL_CALL_PATHS,
   logContentDrop,
 } from "../rules/log-content-keys.rules.ts";
-import { keepPointsApart, pointIdentities } from "../rules/metric-point-identity.rules.ts";
+import {
+  keepSeriesApart,
+  pointIdentities,
+  type SeriesNumbers,
+} from "../rules/metric-point-identity.rules.ts";
 import {
   type ContentStripRules,
   emptyTally,
@@ -124,8 +128,9 @@ export class OtlpRecordContentDropService {
       stripAttributesOf({ owner: resourceMetric.resource, rules, tally: emptyTally() });
       for (const scopeMetric of recordsOf(resourceMetric, "scopeMetrics")) {
         stripAttributesOf({ owner: scopeMetric.scope, rules, tally: emptyTally() });
+        const numbers: SeriesNumbers = new Map();
         for (const metric of recordsOf(scopeMetric, "metrics")) {
-          this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan });
+          this.stripMetric({ metric, scopeName: scopeNameOf(scopeMetric), plan, numbers });
         }
       }
     }
@@ -237,10 +242,12 @@ export class OtlpRecordContentDropService {
     metric,
     scopeName,
     plan,
+    numbers,
   }: {
     metric: Record<string, unknown>;
     scopeName: string;
     plan: DropPlan;
+    numbers: SeriesNumbers;
   }): void {
     const name = typeof metric.name === "string" ? metric.name : "";
     const isAgentMetric = isCodingAgentRecord({ scopeName, recordName: name });
@@ -259,7 +266,7 @@ export class OtlpRecordContentDropService {
           stripAttributesOf({ owner: exemplar, rules, tally, field: "filteredAttributes" });
         }
       }
-      if (tally.droppedCount > 0) keepPointsApart({ points, identities });
+      keepSeriesApart({ metricName: name, points, identities, numbers });
     }
   }
 
