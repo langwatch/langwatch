@@ -8,6 +8,8 @@ import type { IncomingMessage } from "node:http";
 
 /** Carries `<secret> <address>` over loopback; a caller's own copy never passes the thread. */
 export const DOOR_PEER_HEADER = "x-langwatch-door-peer";
+/** Room for that header on the listener behind, so what the thread accepts fits there too. */
+export const DOOR_PEER_HEADER_ROOM = 1024;
 
 export class DoorPeer {
   static create(): DoorPeer {
@@ -24,7 +26,7 @@ export class DoorPeer {
    */
   restore(request: IncomingMessage): void {
     const value = request.headers[DOOR_PEER_HEADER];
-    if (value === undefined) return;
+    if (value === void 0) return;
     delete request.headers[DOOR_PEER_HEADER];
     removeRawHeader({ request, name: DOOR_PEER_HEADER });
 
@@ -32,7 +34,7 @@ export class DoorPeer {
     if (!this.matches(secret)) return;
     // A caller already gone has no address: unknown, never the thread's loopback.
     Object.defineProperty(request.socket, "remoteAddress", {
-      value: address === "" ? undefined : address,
+      value: address === "" ? void 0 : address,
       configurable: true,
     });
   }

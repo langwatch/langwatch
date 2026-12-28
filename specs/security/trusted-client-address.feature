@@ -118,11 +118,12 @@ Feature: The client address comes only from hops the operator declared
       When the request carries X-Real-IP and True-Client-IP but no X-Forwarded-For
       Then the resolved client address is the socket address
 
-  Rule: the thread that owns the public port is never the peer
+  Rule: a process's own thread on the public port is never the peer
 
     A process may answer its liveness probe from a thread that owns the public
     port and passes every other request to the main listener over loopback. The
-    peer every rule here reads is whoever dialled the public port.
+    peer every rule here reads is whoever dialled that thread. The npx launcher's
+    boot door is another process, so behind it the peer is still loopback.
 
     @unit
     Scenario: The address survives the thread that owns the public port
@@ -149,6 +150,18 @@ Feature: The client address comes only from hops the operator declared
       Given the liveness thread owns the public port
       When a caller upgrades to a WebSocket
       Then the upgrade router reads the caller's address, not the thread's
+
+    @unit
+    Scenario: A request the thread accepts is not refused for the room the address takes
+      Given the liveness thread owns the public port
+      When a caller's headers come close to the size limit
+      Then the main listener serves the request
+
+    @unit
+    Scenario: The secret the thread proves itself with stays out of the log
+      Given a request carrying the header the thread hands the peer over in
+      When the main listener cannot parse it and logs its first lines
+      Then the header is named without its value
 
   Rule: the trusted set accepts IPv6 ranges
 

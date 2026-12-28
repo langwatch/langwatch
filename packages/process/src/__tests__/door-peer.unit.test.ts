@@ -9,6 +9,7 @@ import { HttpMux } from "@langwatch/api/hosting/mux";
 import { ClientAddress } from "@langwatch/api/policy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { redactedRequestHead } from "../lifecycle/client-error.ts";
 import { DOOR_PEER_HEADER, DoorPeer } from "../lifecycle/door-peer.ts";
 import { Server } from "../server.ts";
 
@@ -87,6 +88,29 @@ describe("given the liveness thread owns the public port", () => {
     });
   });
 
+  describe("when a caller's headers come close to the size limit", () => {
+    /** @scenario A request the thread accepts is not refused for the room the address takes */
+    it("serves every size the thread itself accepts", async () => {
+      const port = await serveBehindThread({ trusted: THREAD });
+      const sizes = Array.from({ length: 13 }, (_, step) => http.maxHeaderSize - 600 + step * 40);
+
+      logger.warn.mockClear();
+
+      const statuses = await Promise.all(
+        sizes.map(async (size) => {
+          const headers = { "x-filler": "a".repeat(size) };
+          return (await fetch(`http://[${CALLER}]:${port}/whoami`, { headers })).status;
+        }),
+      );
+
+      // Sizes on both sides of the limit, and only the thread's own door refuses any.
+      expect(new Set(statuses)).toEqual(new Set([200, 431]));
+      await vi.waitFor(() => expect(logger.warn).toHaveBeenCalled());
+      const doors = logger.warn.mock.calls.map(([fields]) => (fields as { door: string }).door);
+      expect(new Set(doors)).toEqual(new Set(["public"]));
+    });
+  });
+
   describe("when a caller upgrades and sends the thread's header itself", () => {
     /** @scenario An upgraded connection keeps its caller's address too */
     it("hands the router the caller's address without the header", async () => {
@@ -128,6 +152,22 @@ describe("given the liveness thread owns the public port", () => {
       });
 
       expect(seen).toHaveBeenCalledExactlyOnceWith({ address: CALLER, raw: false });
+    });
+  });
+});
+
+describe("given a request carrying the thread's header that the listener cannot parse", () => {
+  describe("when its first lines are logged", () => {
+    /** @scenario The secret the thread proves itself with stays out of the log */
+    it("names the header without its value", () => {
+      const { secret } = DoorPeer.create();
+
+      const head = redactedRequestHead(
+        `GET / HTTP/1.1\r\n${DOOR_PEER_HEADER}: ${secret} ${VISITOR}\r\nBad Header\r\n\r\n`,
+      );
+
+      expect(head).toContain(`${DOOR_PEER_HEADER}: <redacted>`);
+      expect(head).not.toContain(secret);
     });
   });
 });

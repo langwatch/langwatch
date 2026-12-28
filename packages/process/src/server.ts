@@ -10,7 +10,7 @@ import {
   redactedRequestHead,
   REFUSED_BEFORE_ROUTING,
 } from "./lifecycle/client-error.ts";
-import { DoorPeer } from "./lifecycle/door-peer.ts";
+import { DOOR_PEER_HEADER_ROOM, DoorPeer } from "./lifecycle/door-peer.ts";
 import { GracefulShutdown } from "./lifecycle/graceful-shutdown.ts";
 import { drainHttpServer } from "./lifecycle/http-drain.ts";
 import {
@@ -321,7 +321,8 @@ export class Server {
     return {
       name: `${this.name} health`,
       start: async () => {
-        const listener = http.createServer((request, response) => {
+        const maxHeaderSize = http.maxHeaderSize + DOOR_PEER_HEADER_ROOM;
+        const listener = http.createServer({ maxHeaderSize }, (request, response) => {
           this.doorPeer.restore(request);
           this.handleHealthRequest(request, response);
         });

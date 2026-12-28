@@ -401,6 +401,8 @@ server.on("upgrade", (req, socket, head) => {
     socket.end("HTTP/1.1 503 Service Unavailable\\r\\nRetry-After: " + workerData.retryAfterSeconds + "\\r\\nConnection: close\\r\\nContent-Length: 0\\r\\n\\r\\n");
     return;
   }
+  // Read now: a caller gone by the time the connection opens no longer has an address.
+  const peer = peerOf(req);
   const upstream = net.connect(target, () => {
     let lines = req.method + " " + req.url + " HTTP/" + req.httpVersion + "\\r\\n";
     for (let i = 0; i < req.rawHeaders.length; i += 2) {
@@ -408,7 +410,7 @@ server.on("upgrade", (req, socket, head) => {
       lines += req.rawHeaders[i] + ": " + req.rawHeaders[i + 1] + "\\r\\n";
     }
     if (workerData.peerSecret !== undefined) {
-      lines += workerData.peerHeader + ": " + peerOf(req) + "\\r\\n";
+      lines += workerData.peerHeader + ": " + peer + "\\r\\n";
     }
     upstream.write(lines + "\\r\\n");
     if (head.length > 0) upstream.write(head);
