@@ -16,6 +16,12 @@ import {
   NATIVE_EVALUATOR_DEFINITIONS,
   nativeEvaluatorsSchemaShape,
 } from "./evaluators.native.ts";
+import { RETIRED_RAGAS_EVALUATORS } from "./retired-evaluators.ragas.ts";
+import type {
+  RetiredEvaluator,
+  RetiredEvaluatorCategory,
+  RetiredEvaluatorService,
+} from "./retired-evaluators.row.ts";
 
 const evaluatorsSchemaDefinition = z.object({
   ...catalogueEvaluatorsSchema.shape,
@@ -216,18 +222,6 @@ const languageDetectionSettingsSchema = z.object({
   threshold: z.number().describe(LANGUAGE_DETECTION_SETTINGS.threshold.description).default(0.25),
 });
 
-type RetiredEvaluator = Readonly<{
-  /** What a row or a call still naming the id is called, and the fields it sends. */
-  definition: EvaluatorDefinition;
-  /** What its settings may hold, for a call that sends them and the editor of a row not moved. */
-  settingsSchema: z.ZodType<Record<string, unknown>, Record<string, unknown>>;
-  evaluatorType: "langevals/llm_boolean";
-  verdict: Pick<EvaluatorJudgeEngine, "resultType" | "failOn">;
-  promptOf: (settings: unknown) => string;
-  /** The template a new evaluator starts from in its place. */
-  templateName: string;
-}>;
-
 const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
   [LANGUAGE_DETECTION]: {
     definition: {
@@ -251,12 +245,13 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     promptOf: languageDetectionPromptOf,
     templateName: "Replies in the right language",
   },
+  ...RETIRED_RAGAS_EVALUATORS,
 };
 
 /** A judge as an evaluator stores it: its type, its settings and its engine. */
 export type RetiredEvaluatorJudge = Readonly<{
   evaluatorType: string;
-  settings: { model: string; prompt: string };
+  settings: { model: string; prompt: string; categories?: RetiredEvaluatorCategory[] };
   engine: EvaluatorJudgeEngine;
 }>;
 
@@ -265,6 +260,10 @@ export type RetiredEvaluatorReading =
   | Readonly<{
       kind: "retired";
       prompt: string;
+      /** The labels its question offers, on a category judge. */
+      categories?: RetiredEvaluatorCategory[];
+      /** The service without which the id judged nothing, and its judge does not either. */
+      neededService?: RetiredEvaluatorService;
       /** The question asked of a model: a decision model, or any other as an LLM judge. */
       judgeOn: (judge: {
         model: string;
@@ -282,14 +281,17 @@ export function readRetiredEvaluator({
 }): RetiredEvaluatorReading {
   const [retired] = retiredRows(evaluatorType);
   if (!retired) return { kind: "current" };
-  const { verdict, promptOf } = retired;
-  const prompt = promptOf(settings);
+  const { verdict, neededService } = retired;
+  const prompt = retired.promptOf(settings);
+  const offered = retired.categoriesOf ? { categories: retired.categoriesOf(settings) } : {};
   return {
     kind: "retired",
     prompt,
+    ...offered,
+    ...(neededService ? { neededService } : {}),
     judgeOn: ({ model, kind }) => ({
       evaluatorType: retired.evaluatorType,
-      settings: { model, prompt },
+      settings: { model, prompt, ...offered },
       engine: { kind, ...verdict },
     }),
   };
@@ -302,9 +304,13 @@ export function isRetiredEvaluatorType(evaluatorType: string): boolean {
 /** Why no new evaluator may name this id: it was retired, or it is not in the catalogue. */
 export function refusedEvaluatorTypeMessage(evaluatorType: string): string {
   const [retired] = retiredRows(evaluatorType);
-  return retired
-    ? `${evaluatorType} is no longer an evaluator. Create one from the "${retired.templateName}" template instead.`
-    : `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`;
+  if (retired) {
+    const instead = retired.templateName
+      ? `Create one from the "${retired.templateName}" template instead.`
+      : "Create an LLM judge with your own question instead.";
+    return `${evaluatorType} is no longer an evaluator. ${instead}`;
+  }
+  return `Unknown evaluatorType "${evaluatorType}". Pick one of the types in this error's expected list and retry.`;
 }
 
 /** The definition a retired id had: one, or none for an id that is not retired. */

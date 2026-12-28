@@ -44,14 +44,15 @@ every row the move writes, and so does this release with the editor flag turned 
    config names a langevals-run type, or language detection. Native, code, workflow,
    `langwatch/query` and topic clustering evaluators are not candidates and are not reported.
 
-   | Type                                                                                        | Outcome                                                                       | Written version                                                                                                                |
-   | ------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-   | `langevals/llm_boolean`, `llm_score`, `llm_category`                                        | moved                                                                         | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model) |
-   | `presidio/pii_detection`                                                                    | moved when PII model access is `available`, else left `pii_model_unavailable` | same config and entity selection; stored engine `specialised` naming the type                                                  |
-   | `ragas/*` except `ragas/bleu_score` and `ragas/rouge_score` (left `no_exact_engine`, below) | left `ragas_port_pending`                                                     |                                                                                                                                |
-   | `azure/*`, `openai/moderation`                                                              | left `billing_would_change`                                                   |                                                                                                                                |
-   | `langevals/exact_match`, `basic`, `valid_format`, `ragas/bleu_score`, `ragas/rouge_score`   | left `no_exact_engine`                                                        |                                                                                                                                |
-   | any other langevals type                                                                    | left `no_move_defined`                                                        |                                                                                                                                |
+   | Type                                                 | Outcome                                                                                | Written version                                                                                                                |
+   | ---------------------------------------------------- | -------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+   | `langevals/llm_boolean`, `llm_score`, `llm_category` | moved                                                                                  | same config; stored engine from `deriveEvaluatorEngine` (`llm_judge`, or `decision` when `settings.model` is a decision model) |
+   | `presidio/pii_detection`                             | moved when PII model access is `available`, else left `pii_model_unavailable`          | same config and entity selection; stored engine `specialised` naming the type                                                  |
+   | `ragas/*` that ask a model                           | not candidates: they keep their type, and every run is answered by the LangWatch judge |                                                                                                                                |
+   | `azure/*`, `openai/moderation`                       | left `billing_would_change`                                                            |                                                                                                                                |
+   | `langevals/exact_match`, `basic`, `valid_format`     | left `no_exact_engine`                                                                 |                                                                                                                                |
+   | `ragas/bleu_score`, `ragas/rouge_score`              | moved like language detection, below                                                   | `langevals/llm_boolean` that asks whether the output says the same as the expected output                                      |
+   | any other langevals type                             | left `no_move_defined`                                                                 |                                                                                                                                |
 
    PII moves only when `DataPrivacyApi.getPiiEvaluationAccess` (the picker's check: Enterprise
    licence and PII model configured) answers `available`. A read that fails or answers `unknown`
@@ -274,7 +275,7 @@ never touched.
 
 ## Consequences
 
-- After the move on Cloud, langevals still serves `ragas/*`, `azure/*`, `openai/moderation`,
+- After the move on Cloud, langevals still serves `azure/*`, `openai/moderation`,
   the exact string checks and unknown types. Each evaluator and monitor left is listed with its reason,
   so the remaining work before row 9.3 is a list, not a search.
 - Preconditions stay a second filter behind every moved query. The editor's "Only when" block shows

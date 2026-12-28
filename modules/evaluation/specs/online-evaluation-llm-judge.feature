@@ -83,6 +83,13 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Then the system turn holds no {{input}}, and the output is sent as it is
 
   @unit
+  Scenario: A missing value is sent empty
+    Given a judge whose prompt names {{output}}, {{expected_output}} and {{my_template}}
+    When it judges a trace with an input and no value for any of them
+    Then the user turn holds the first two empty, and no braces for them
+    And {{my_template}}, which the evaluation does not declare, stays as it was typed
+
+  @unit
   Scenario: The judge's schema and deadline survive the model provider's call
     When a pass/fail, a score and a category judge each run
     Then the schema handed to judgeStructured names the boolean, the number or the category labels as an enum

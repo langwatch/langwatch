@@ -1198,8 +1198,6 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
     "exact-match-evaluator",
     "llm-answer-match",
     "llm-factual-match",
-    "bleu-score",
-    "rouge-score",
     "sql-query-equivalence",
     "semantic-similarity-evaluator",
   ],

@@ -1,6 +1,7 @@
 import {
   isLlmJudgeEvaluator,
   PII_DETECTION_EVALUATOR,
+  pickJudgeOptions,
   piiEntitySwitchesOf,
 } from "@langwatch/evaluator-contract";
 import type { z } from "zod";
@@ -49,8 +50,8 @@ function pickJudgeMessages({
 }
 
 /**
- * Settings parsed by the evaluator's own schema, with the generation parameters and an LLM
- * judge's messages the parse would drop put back. Throws the schema's error when invalid.
+ * Settings parsed by the evaluator's own schema, with the generation parameters, the judge
+ * options and an LLM judge's messages the parse would drop put back. Throws when invalid.
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
 export function parseDispatchSettings({
@@ -65,6 +66,7 @@ export function parseDispatchSettings({
   if (!schema) return undefined;
   return {
     ...pickGenerationParams(settings),
+    ...pickJudgeOptions(settings),
     ...pickJudgeMessages({ checkType, settings }),
     ...schema.parse(settings),
   };

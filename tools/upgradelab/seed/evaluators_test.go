@@ -20,6 +20,9 @@ var (
 	evaluatorEntry  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": \{$`)
 	retiredEntry    = regexp.MustCompile(`^  \[([A-Z_]+)\]: \{$`)
 	retiredTypeID   = regexp.MustCompile(`^export const ([A-Z_]+) = "([a-z_]+/[a-z_0-9]+)";$`)
+	retiredRow      = regexp.MustCompile(`^const ([a-zA-Z]+): RetiredEvaluator = \{$`)
+	retiredRowBase  = regexp.MustCompile(`^  \.\.\.([a-zA-Z]+),$`)
+	retiredRowType  = regexp.MustCompile(`^  "([a-z_]+/[a-z_0-9]+)": ([a-zA-Z]+),$`)
 	guardrailLine   = regexp.MustCompile(`^ {4,6}isGuardrail: (true|false),`)
 	requiredLine    = regexp.MustCompile(`^ {4,6}requiredFields: \[(.*)$`)
 	quotedFieldName = regexp.MustCompile(`"([a-z_]+)"`)
@@ -103,6 +106,37 @@ func retiredEvaluators(t *testing.T) map[string]*productEvaluator {
 	return retired
 }
 
+// retiredRows reads one of RetiredRowsFiles; a row that spreads another starts from what that one says.
+func retiredRows(t *testing.T, file string) map[string]*productEvaluator {
+	t.Helper()
+	lines := sourceLines(t, file)
+	rows := readEvaluators(lines, func(line string) (string, bool) {
+		match := retiredRow.FindStringSubmatch(line)
+		if match == nil {
+			return "", false
+		}
+		return match[1], true
+	})
+	retired := map[string]*productEvaluator{}
+	name := ""
+	for _, line := range lines {
+		if match := retiredRow.FindStringSubmatch(line); match != nil {
+			name = match[1]
+		}
+		if match := retiredRowBase.FindStringSubmatch(line); len(match) > 1 && rows[name] != nil && rows[match[1]] != nil {
+			rows[name].guardrail = rows[name].guardrail || rows[match[1]].guardrail
+			rows[name].required = append(rows[name].required, rows[match[1]].required...)
+		}
+		if match := retiredRowType.FindStringSubmatch(line); len(match) > 2 && rows[match[2]] != nil {
+			retired[match[1]] = rows[match[2]]
+		}
+	}
+	if len(retired) == 0 {
+		t.Fatalf("read no retired evaluator from %s: its shape changed", file)
+	}
+	return retired
+}
+
 // @scenario "Every evaluator type the product lists or has retired has a case"
 func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	cases, err := EvaluatorCases()
@@ -111,6 +145,9 @@ func TestEveryEvaluatorTypeHasACase(t *testing.T) {
 	}
 	listed := productEvaluators(t)
 	maps.Copy(listed, retiredEvaluators(t))
+	for _, file := range RetiredRowsFiles {
+		maps.Copy(listed, retiredRows(t, file))
+	}
 	for index := range cases {
 		each := &cases[index]
 		product, ok := listed[each.Type]

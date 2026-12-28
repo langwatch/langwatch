@@ -6,23 +6,20 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   A pass/fail, score or category LLM judge called over the evaluate API, the SDKs, a guardrail, a
   scenario or an experiment runs on the judge in the evaluation module (ADR-238), with the
   evaluator's own model and the project's own provider key. The request and the response keep the
-  shape callers parse today. The project's release_online_evaluations_editor decides only whether
-  a guardrail call that got no verdict passes (ADR-282, ADR-292).
+  shape callers parse today. A guardrail call that got no verdict does not pass (ADR-282).
 
   # --- Routing ---
 
   @unit
   Scenario: An evaluate call runs the LLM judge in the app
-    Given a project with release_online_evaluations_editor on, off, or one whose flag read fails
+    Given a project
     When a pass/fail, a score and a category judge are each called over the evaluate API
     Then each is asked through judgeStructured with the model the evaluator names
-    And langevals is never called
 
   @unit
-  Scenario: Only an LLM judge call moves
-    Given a project with release_online_evaluations_editor on
-    When a moderation check, or an evaluator that is not an LLM judge, is called over the evaluate API
-    Then langevals answers it as before
+  Scenario: A call of a check that is no LLM judge asks no judge
+    When a check that runs without a model is called over the evaluate API
+    Then the caller reads its verdict and no judge is asked
 
   # --- What the caller reads ---
 
@@ -31,11 +28,11 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     When a pass/fail, a score and a category judge are each called over the evaluate API
     Then each response holds the score, passed, label, details and cost, the empty ones as null
     And no token count reaches the caller
-    But with the flag on a category judge that answers only a label does not pass as a guardrail
+    But a category judge that answers only a label does not pass as a guardrail
 
   @unit
   Scenario: A judge call that names no model runs on the catalogue's model
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a judge is called with settings that name no model, as a dataset evaluation does
     Then it is asked on the model its evaluator lists by default, not the project's default one
     And it is refused when the project did not enable that model
@@ -43,42 +40,39 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
 
   @unit
   Scenario: A judge call with nothing to judge is skipped as before
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a judge is called with no input, output or context, as an evaluation and as a guardrail
     And one such call sends a policy field its prompt names
     Then the evaluation is skipped with "No content to evaluate" and no model is called
-    And with the flag off the guardrail is skipped and passes
-    And with the flag on it does not pass (guardrail-api.feature)
+    And a guardrail does not pass (guardrail-api.feature)
 
   @unit
   Scenario: A judge model the project did not enable is refused as before
     Given a judge whose model is outside the enabled and custom models of its provider
     When it is called over the evaluate API
     Then the response's hint says the model is not enabled
-    And as a guardrail it says passed false with the flag on, and passed true with it off
+    And as a guardrail it says passed false
     And no judge call is made
 
   @unit
-  Scenario: A guardrail whose judge fails does not pass while the flag is on
-    Given a project with release_online_evaluations_editor on
+  Scenario: A guardrail whose judge fails does not pass
+    Given a project
     When a guardrail's judge call is refused by the provider, on the guardrail or the evaluate route
     Then the response is an error with the kind and hint the caller reads today, and a code
     And it says passed false, so the request is blocked (ADR-282)
 
   @unit
-  Scenario: A guardrail whose judge fails lets the request through as before while the flag is off
-    Given a project with release_online_evaluations_editor off, or one whose flag read fails
-    When a guardrail's judge call is refused by the provider
-    Then the response is an error with the kind and hint the caller reads today and no code
-    And it says passed true, so the request is not blocked
+  Scenario: A guardrail whose judge has no NLP service blocks and says so
+    Given a self-hosted server that names no NLP service
+    When a caller runs an LLM judge as a guardrail
+    Then the answer is an error with passed false whose details say the NLP service is needed
 
   @unit
   Scenario: A judge guardrail on a server with no NLP service does not pass
-    Given a project with release_online_evaluations_editor on, or off
-    And a server that names no NLP service, or one whose name does not resolve
+    Given a server that names no NLP service, or one whose name does not resolve
     When a guardrail's judge is called
     Then the response is an error whose hint says that LLM judges need the NLP service
-    And it says passed false, and langevals is not asked
+    And it says passed false
 
   # --- What the judge is asked ---
 
@@ -89,10 +83,11 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the judge reads the prompt with the policy filled in
 
   @unit
-  Scenario: A field the caller did not send stays unfilled in the judge's prompt
+  Scenario: A field the caller did not send is read as empty in the judge's prompt
     Given a judge whose prompt names {{conversation}}, {{expected_output}} and {{policy}}
     When it is called over the evaluate API with only an input and an output
-    Then the judge reads those three names as they are written
+    Then the conversation and the expected output are sent empty
+    And the policy, which is no field of the evaluator, stays as it is written
 
   @unit
   Scenario: A caller's variable over the token budget is cut and the output is judged
@@ -125,9 +120,8 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   @unit
   Scenario: A re-score reads the trace's system instructions as an online run does
     Given a trace whose agent span carries its system instructions
-    When a member re-scores it with an LLM judge while the flag is on
+    When a member re-scores it with an LLM judge
     Then the judge in the app reads the same request an online run sends, those instructions included
-    And langevals is never called
 
   @unit
   Scenario: A judge keeps the temperature and reasoning effort its evaluator names
@@ -146,7 +140,7 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
 
   @unit
   Scenario: A judge written as messages sends its turns over the evaluate API and as a guardrail
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And an online evaluation whose LLM judge is a system message, a user example, an assistant answer and a user message reading {{output}}
     When it is called by its slug over the evaluate API, then as a guardrail
     Then the judge gets the system message as its instructions
@@ -171,14 +165,8 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Then the judge is asked with the prompt the call sent, and none of the saved messages
 
   @unit
-  Scenario: A call that stays on langevals sends the joined prompt and no messages
-    Given a project with release_online_evaluations_editor off
-    And an online evaluation whose LLM judge is written as messages
-    When it is called over the evaluate API or as a guardrail
-    Then langevals gets the saved prompt, the messages joined as one text, and no messages field
-
-  @unit
   Scenario: A judge on a decision model keeps reading its prompt, not its messages
     Given an LLM judge written as messages whose model is a decision model
     When it is called over the evaluate API or as a guardrail
     Then its settings keep the prompt and no messages, so the variables checked are the prompt's
+    And that prompt is the call's messages, or the saved ones, joined when the call sends no prompt

@@ -5,8 +5,9 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   ADR-286. A retired evaluator is not in the catalogue. One table, old id and settings to judge, says
   what it means: the upgrade writes that judge for a saved one, and a call by the old id through the
-  API, an SDK, an experiment, a workflow or a guardrail runs it. "lingua/language_detection" is the
-  first row: the question of the "Replies in the right language" template.
+  API, an SDK, an experiment, a workflow or a guardrail runs it. "lingua/language_detection" is
+  one row: the question of the "Replies in the right language" template. "ragas/bleu_score" and
+  "ragas/rouge_score" counted shared words, and are now one question: do the two texts say the same?
 
   @unit
   Scenario: A retired evaluator is not in the catalogue
@@ -57,6 +58,21 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When it is evaluated on a trace that carries the agent's system instructions
     Then the normal model is sent the input and the output
     And the system instructions are not sent
+
+  @unit
+  Scenario: A moved online check still reads the fields it was given
+    Given an online evaluation of "ragas/bleu_score" or "ragas/rouge_score" the upgrade moved
+    And its mappings fill the expected output, which an LLM judge does not declare
+    When it is evaluated on a trace
+    Then its question is sent the mapped expected output
+    And a trace that has none is skipped, and the skip names the field
+
+  @unit
+  Scenario: A conversation alone is enough for a check that reads one
+    Given a self-hosted install whose project has a normal model and no decision model
+    When a conversation is evaluated by an LLM judge whose question names only the conversation
+    Then the normal model is sent the conversation
+    And a call with an empty conversation is skipped
 
   @unit
   Scenario: With no model at all the result says what to set up
@@ -116,6 +132,33 @@ Feature: A retired evaluator is a judge with a prompt you can read
     When it is evaluated
     Then its budgets are asked for the model that will answer, a decision model or the project's normal model
     And a query that does not select a field the question names records an error naming the field
+
+  @unit
+  Scenario: The BLEU and ROUGE scores ask whether the two texts say the same
+    Given a call that names "ragas/bleu_score" or "ragas/rouge_score"
+    When it is evaluated
+    Then LangWatch Instant is asked whether the output says the same as the expected output
+    And one that does answers passed with a score of 1, and one that does not a score of 0
+
+  @unit
+  Scenario: BLEU and ROUGE ask the project's normal model whatever the editor flag says
+    Given a self-hosted install with a normal model and no decision model
+    And release_online_evaluations_editor is off
+    When "ragas/bleu_score", "ragas/rouge_score" or the judge the upgrade saved for one is evaluated
+    Then the normal model is asked in our own process, not in langevals
+    And it is sent the expected output
+
+  @unit
+  Scenario: With no expected output there is nothing to compare
+    Given a run that names "ragas/bleu_score" and has no expected output
+    When it is evaluated
+    Then the result is skipped, says why, and no model is asked
+    But the evaluate API refuses such a call before it runs, naming the missing field
+
+  @unit
+  Scenario: A retired evaluator with no template says to create a judge
+    When a new evaluator that names "ragas/bleu_score" is created
+    Then it is refused and the message says to create an LLM judge with a question of its own
 
   @unit
   Scenario: A retired evaluator cannot be saved as a new one

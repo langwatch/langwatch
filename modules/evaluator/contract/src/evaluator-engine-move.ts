@@ -9,6 +9,7 @@ import { z } from "zod";
 import { evaluatorEngineKindSchema } from "./evaluator-engine.ts";
 
 export const EVALUATOR_ENGINE_MOVE_LEFT_REASONS = [
+  /** Written by a release before RAGAS checks ran on LangWatch; stored reports still hold it. */
   "ragas_port_pending",
   "billing_would_change",
   "no_exact_engine",
