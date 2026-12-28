@@ -6,6 +6,7 @@ import { compilePiiExceptPatterns } from "@langwatch/redaction/pii";
 import { describe, expect, it } from "vitest";
 
 import { type LocalCheckScope, locallyMaskedText } from "../pii-local-check.rules.ts";
+import { nestedJsonAround } from "./nested-json.fixture.ts";
 
 const masked = (text: string, scope: Partial<LocalCheckScope> = {}): Promise<string> =>
   locallyMaskedText({
@@ -43,6 +44,16 @@ describe("given a text checked in this process", () => {
 
     expect(cleared).toContain("[PERSON]");
     expect(() => void JSON.parse(cleared)).not.toThrow();
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it("masks a person in nested JSON whose other values hold brackets and quotes", async () => {
+    const texts = Array.from({ length: 300 }, (_, seed) =>
+      nestedJsonAround({ name: "Julia Brandt", seed }),
+    );
+    const cleared = await Promise.all(texts.map((text) => masked(text)));
+
+    expect(texts.filter((_, index) => /Julia|Brandt/.test(cleared[index] ?? ""))).toEqual([]);
   });
 
   /** @scenario "A number straight after the words that name it is hidden" */
