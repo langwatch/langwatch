@@ -18,6 +18,8 @@ const logger = createLogger("langwatch:gateway-spend:settlement");
 /** One entry per configured ClickHouse instance: the shared one and every private org. */
 export interface GatewayClickHouseInstance {
   target: string;
+  /** A private server's; the shared one has none. */
+  url?: string | undefined;
   client: GatewayClickHouseClient;
   /** What the routes alone say of the organizations this server serves. */
   served: ServedOrganizations;

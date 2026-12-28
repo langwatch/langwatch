@@ -83,6 +83,7 @@ export function routedTestQueryClient({
     privateRoutes: table.routes,
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
+    servingServerOf: (organizationId) => connection.servingServerOf(organizationId),
   });
   return { client, close: () => connection.closeOnce() };
 }

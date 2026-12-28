@@ -151,6 +151,7 @@ export type {
 } from "./retry.ts";
 export { RetryPolicy, runWithRetry } from "./retry.ts";
 export type {
+  ClickHouseServingServer,
   PrivateClickHouseServer,
   PrivateRouteProblem,
   PrivateRouteRefusal,
@@ -169,6 +170,7 @@ export {
   DuplicateRouteError,
   PLATFORM_TENANT,
   isPlacementId,
+  isServedBy,
   PLACEMENT_ID_PREFIX,
   placementIdsOf,
   privateServersOf,

@@ -1,3 +1,5 @@
+import type { ClickHouseServingServer } from "@langwatch/clickhouse-client";
+
 export interface EventingClickHouseQueryResult {
   json<Row>(): Promise<Row[]>;
 }
@@ -59,4 +61,8 @@ export interface EventingClickHouseReplayClient {
   command(request: EventingClickHouseReplayStatement): Promise<void>;
   /** Each routed organization or placement and its server's URL; absent, there is none. */
   privateRoutes?(): ReadonlyMap<string, string>;
+  /** The server that serves each tenant now; needed once a private route exists. */
+  servingServersOfTenants?(input: {
+    tenantIds: Iterable<string>;
+  }): Promise<ReadonlyMap<string, ClickHouseServingServer>>;
 }

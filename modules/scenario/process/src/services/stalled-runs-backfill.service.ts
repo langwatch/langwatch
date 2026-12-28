@@ -22,7 +22,7 @@ const logger = createLogger("langwatch:scenario:closeStalledRuns");
 /**
  * The `scenario:close-stalled-runs` step: closes historical runs with no terminal event (newer
  * runs are the ADR-094 watchdog's). A failed close or an unread ClickHouse server does not stop
- * the rest, but throws at the end, so the step retries. A dry run only counts.
+ * the rest, but throws at the end, so the step retries. A dry run counts, by the same rule.
  */
 export class StalledRunsBackfillService {
   private constructor(
@@ -75,6 +75,11 @@ async function closeStalledRuns({
       { found: runs.length, sample: runs.slice(0, 10) },
       "Dry run: stalled historical runs that would be closed",
     );
+    if (!everyServerRead) {
+      throw new Error(
+        `A ClickHouse server could not be read for stalled runs (${runs.length} found on the others)`,
+      );
+    }
     return { found: runs.length, closed: 0, failed: 0, dryRun };
   }
 

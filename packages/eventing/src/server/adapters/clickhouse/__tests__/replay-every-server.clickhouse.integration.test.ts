@@ -93,7 +93,7 @@ beforeAll(async () => {
     tenantId: sharedTenant,
     events: [{ aggregateId: "only-shared", eventType: STARTED }],
   });
-  // An organization that moved: the start it left on the shared server, its end on the placement.
+  // An organization that moved: a copy of its first event stays on the shared server.
   await store({
     database: shared,
     tenantId: placedTenant,
@@ -103,6 +103,7 @@ beforeAll(async () => {
     database: placement,
     tenantId: placedTenant,
     events: [
+      { aggregateId: "moved", eventType: STARTED },
       { aggregateId: "moved", eventType: ENDED },
       { aggregateId: "only-placed", eventType: STARTED },
     ],
@@ -110,7 +111,14 @@ beforeAll(async () => {
   const routed = routedTestQueryClient({
     sharedUrl: sharedEndpoint.url,
     privateUrls: { [PLACEMENT]: placementEndpoint.url },
-    directory: { organizationForTenant: async () => PLACEMENT },
+    directory: {
+      organizationForTenant: async (tenantId) =>
+        tenantId === placedTenant ? "org-placed" : "org-shared",
+      recordedPrivateDataplaneOf: async (organizationId) => ({
+        clickhouseLabel: organizationId === "org-placed" ? PLACEMENT : null,
+        s3Label: null,
+      }),
+    },
   });
   closeRouted = routed.close;
   source = new EventingClickHouseReplayEventSource({
@@ -152,6 +160,12 @@ describe("given tenants with events on the shared server and on a placement's da
         [`${placedTenant}/only-placed`]: [STARTED],
         [`${placedTenant}/moved`]: [ENDED, STARTED],
       });
+    });
+
+    it("counts the whole history of an aggregate that only its later events make affected", async () => {
+      const sinceEnded = { ...LISTING, sinceMs: 1_700_000_000_001 };
+
+      expect(await source.countEventsForAggregates(sinceEnded)).toBe(3);
     });
   });
 });
