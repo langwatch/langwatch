@@ -73,8 +73,17 @@ export const activityPeers = {
         ]);
       },
     }),
-  scenarios: (asks: ActivityAsk[], ranIn: readonly string[]): ScenarioApi =>
+  scenarios: ({
+    asks,
+    ranIn,
+    storedErrors,
+  }: {
+    asks: ActivityAsk[];
+    ranIn: readonly string[];
+    storedErrors: Pick<ScenarioApi, "listStoredErrorLeftovers">;
+  }): ScenarioApi =>
     createApiFixture<ScenarioApi>({
+      ...storedErrors,
       findRunCountsByProject: async ({ projectIds }) => {
         asks.push({ read: "scenarios", projectIds });
         return projectIds

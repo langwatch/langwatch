@@ -649,11 +649,13 @@ export function defaultJudgeModelOf({
   isSaas: boolean;
   /** What the project's Instant Evals run on. */
   column: Readonly<{ kind: "langwatch" }> | Readonly<{ kind: string; model: string }>;
-  available: readonly { value: string }[];
+  available: readonly { value: string; onlyIfPicked?: true }[];
 }): DefaultJudgeModel {
   if ("model" in column) return { kind: "decision", model: column.model };
   if (isSaas) return { kind: "decision", model: LANGWATCH_WRITTEN_MODEL_ID };
-  const own = available.find(({ value }) => isOwnDecisionModelId(value));
+  const own = available.find(
+    ({ value, onlyIfPicked }) => isOwnDecisionModelId(value) && !onlyIfPicked,
+  );
   return own ? { kind: "decision", model: own.value } : { kind: "project_model" };
 }
 
