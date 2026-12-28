@@ -697,17 +697,19 @@ export class ModelProviderModule implements ModelProviderApi {
       execution,
       aiCallFailures: this.#aiCallFailures,
     });
+    const isNlpServiceMissing = executionProxyBaseUrl === UNCONFIGURED_EXECUTION_PROXY;
     this.#embedding = ModelProviderEmbeddingService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
       costRules: this.#modelProviders,
       metering,
+      isNlpServiceMissing,
     });
     this.#judgeStructured = ModelProviderJudgeStructuredService.create({
       execution,
       aiCallFailures: this.#aiCallFailures,
       costRules: this.#modelProviders,
-      isNlpServiceMissing: executionProxyBaseUrl === UNCONFIGURED_EXECUTION_PROXY,
+      isNlpServiceMissing,
     });
   }
 
