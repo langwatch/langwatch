@@ -2,7 +2,7 @@
  * The JSON keys of a text, which say what the value after them is.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
+import { asFieldName, isFileKey, isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
 
 /** A key stands first in its object or line, or after a comma; other quotes are a value's. */
 const JSON_KEY =
@@ -21,6 +21,8 @@ export type JsonPlace = Readonly<{
   isIdentifier: boolean;
   /** Whether it names a model, a tool or a package, which are written with capitals too. */
   isProduct: boolean;
+  /** Whether it names a file or a host, which can hold a full name. */
+  isFile: boolean;
 }>;
 
 /** The JSON key before each place of a text, asked in order. */
@@ -29,22 +31,25 @@ export function jsonKeysOf(text: string): (at: number) => JsonPlace {
     start: match.index,
     end: match.index + match[0].length,
     key: match[0].toLowerCase(),
+    field: asFieldName(match[0]),
   }));
   let next = 0;
   let key = "";
   let keyEnd = 0;
   let isIdentifier = false;
   let isProduct = false;
+  let isFile = false;
   return (at) => {
     for (let found = keys[next]; found && found.end <= at; found = keys[next]) {
       key = found.key;
       const before = text.slice(Math.max(0, found.start - KEY_REACH), found.start);
       keyEnd = found.end;
-      isIdentifier = isIdentifierKey({ key, before });
-      isProduct = isProductKey({ key, before });
+      isIdentifier = isIdentifierKey({ key: found.field, before });
+      isProduct = isProductKey({ key: found.field, before });
+      isFile = isFileKey(found.field);
       next += 1;
     }
     const isKey = (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at;
-    return { isKey, key, keyEnd, isIdentifier, isProduct };
+    return { isKey, key, keyEnd, isIdentifier, isProduct, isFile };
   };
 }

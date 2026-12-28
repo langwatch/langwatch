@@ -30,6 +30,7 @@ import {
   windowEndOf,
 } from "./pii-analysis.rules.ts";
 import { readEscapedCharacters } from "./pii-escaped-letters.rules.ts";
+import { isProductAttribute } from "./pii-identifiers.rules.ts";
 import { namesOfAttribute } from "./pii-keyed-names.rules.ts";
 import { type LocalName, localNamesIn, withoutOverlaps } from "./pii-local-names.rules.ts";
 import { maskRanges } from "./pii-redaction-split.rules.ts";
@@ -64,6 +65,9 @@ const FIXED_WORDS: ReadonlySet<string> = new Set(
     "GET HEAD POST PUT PATCH DELETE OPTIONS CONNECT TRACE"
   ).split(" "),
 );
+
+/** A value that can be the name of a product or a company, and is no message or JSON. */
+const SHORT_VALUE = /^[^"\n{]{1,64}$/;
 
 /** Whether the scope asks for names or places, which this check only finds by their shape. */
 export function asksForNames({ level, entities }: LocalCheckScope): boolean {
@@ -124,6 +128,7 @@ async function likelyFindingsIn({
   segmenter: Intl.Segmenter;
 }): Promise<PresidioFinding[]> {
   if (!asksForNames(scope) || FIXED_WORDS.has(text)) return [];
+  if (SHORT_VALUE.test(text) && isProductAttribute(attributeName)) return [];
   const entities = presidioEntitiesFor(scope.level, scope.entities);
   const whole = namesOfAttribute({ text, attributeName }).map((range) => ({
     ...range,

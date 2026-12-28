@@ -87,8 +87,10 @@ export function localNamesIn({
     const isTitled = token.cue === "title" || evidence.includes(`cue ${token.kind} title`);
     return isTitled ? { ...score, entity: "PERSON" as const } : score;
   });
+  const whole = wholeNamesIn({ text, tokens });
   const found = foundWords({ text, words, scores });
-  const names = joinedNames({ text, words, found, scores }).map((name) =>
+  const nameEnds = new Set(whole.map(({ end }) => end));
+  const names = joinedNames({ text, words, found, scores, nameEnds }).map((name) =>
     name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
   );
   const chinese = chineseNamesIn({ text, segmenter }).map((range) => ({
@@ -99,14 +101,14 @@ export function localNamesIn({
   const keyAt = jsonKeysOf(text);
   const others = [...uncasedNamesIn(text), ...chinese]
     .toSorted((a, b) => a.start - b.start)
-    .filter(({ start }) => !keyAt(start).isKey);
+    .filter(({ start }) => !isKeyOrTool({ text, place: keyAt(start), start, isSmall: false }));
   const keyed = keyedNamesIn(text).map((range) => ({
     ...range,
     entity: "PERSON" as const,
     isSure: true,
   }));
   const isInKeyed = overlappingIn(keyed);
-  const read = [...names, ...others, ...wholeNamesIn({ text, tokens })];
+  const read = [...names, ...others, ...whole];
   const kept = read.filter((name) => isInKeyed(name).length === 0);
   return withoutOverlaps([...kept, ...keyed].toSorted((a, b) => a.start - b.start));
 }
@@ -120,11 +122,15 @@ function wholeNamesIn({
   tokens: readonly NameToken[];
 }): LocalName[] {
   const keyAt = jsonKeysOf(text);
-  const rows = fullNamesIn({ tokens, isIntroduced: (at) => isIntroduced({ tokens, at }) });
+  const rows = fullNamesIn({
+    tokens,
+    isIntroduced: (at) => !isAfterFileName({ tokens, at }) && isIntroduced({ tokens, at }),
+  });
   return rows.flatMap(({ first, last }) => {
     const { start = 0 } = tokens[first] ?? {};
     const { end = start } = tokens[last] ?? {};
-    if (isKeyOrTool({ text, place: keyAt(start), start })) return [];
+    const isSmall = tokens[first]?.shape === "small";
+    if (isKeyOrTool({ text, place: keyAt(start), start, isSmall })) return [];
     // The "j" of "j.k. rowan" is no name in code.
     const isInitial = tokens[first]?.word.length === 1;
     const ends = isInitial ? [last] : [first, last];
@@ -133,18 +139,28 @@ function wholeNamesIn({
   });
 }
 
+/** "mark-laptop" of "file_name":"mark-laptop": the "name" before it introduces no person. */
+function isAfterFileName({ tokens, at }: { tokens: readonly NameToken[]; at: number }): boolean {
+  const [thing, name] = [tokens[at - 2], tokens[at - 1]];
+  if (!thing || name?.lower !== "name" || !/^[ _-]$/.test(name.gap)) return false;
+  return ["file", "host", "server"].includes(thing.lower);
+}
+
 /** Whether a place is inside a JSON key, or in the value of one that names a model or a tool. */
 function isKeyOrTool({
   text,
   place: { isKey, keyEnd, isIdentifier, isProduct },
   start,
+  isSmall,
 }: {
   text: string;
   place: JsonPlace;
   start: number;
+  /** Whether the word is written as an identifier can be, without a capital. */
+  isSmall: boolean;
 }): boolean {
   if (isKey) return true;
-  return (isIdentifier || isProduct) && isInValueOf({ text, keyEnd, start });
+  return (isProduct || (isSmall && isIdentifier)) && isInValueOf({ text, keyEnd, start });
 }
 
 /** Names in order, with two that share a character as one: the house number of two streets. */
@@ -289,11 +305,14 @@ function joinedNames({
   words,
   found,
   scores,
+  nameEnds,
 }: {
   text: string;
   words: readonly WordEvidence[];
   found: readonly (LocalName["entity"] | undefined)[];
   scores: readonly Score[];
+  /** Where the names end whose form gives them away. */
+  nameEnds: ReadonlySet<number>;
 }): LocalName[] {
   const names: LocalName[] = [];
   let surest = 0;
@@ -307,7 +326,9 @@ function joinedNames({
     const last = names.at(-1);
     const left = lastAt === at - 1 ? words[at - 1] : undefined;
     const gap = left ? gapAfter({ text, words, at: at - 1 }) : text.slice(last?.end, start);
-    const isJoined = isOneName({ gap, isBeside: !!left, isSameKind: last?.entity === entity });
+    // The "Berg" of "Jan van der Berg in Rotterdam" ends a name, whatever kind it was found as.
+    const isSameKind = last?.entity === entity && !nameEnds.has(last.end);
+    const isJoined = isOneName({ gap, isBeside: !!left, isSameKind });
     const pair = pairOf({ left: isJoined ? left : undefined, right: word });
     const name = {
       entity,

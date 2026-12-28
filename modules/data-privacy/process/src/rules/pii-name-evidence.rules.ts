@@ -80,14 +80,31 @@ export function nameEvidenceIn({
     if (token.shape === "small") smallCue = smallNameCue({ reading, at, cues, before: smallCue });
     else smallCue = "no name";
     const canBeName = token.shape === "small" ? smallCue !== "no name" : isWrittenAsName(token);
-    if (place.isKey || !canBeName || isInCode({ text, tokens, at })) return;
-    const isIdentifier = isPartOfIdentifier({ text, token, place });
-    if (isIdentifier && !isFullName({ tokens, at })) return;
+    if (!canBeName || isNoName({ text, tokens, at, token, place })) return;
     const runCue = smallCue === "no name" ? runCueOf({ reading, at }) : smallCue;
     if (isKnownOtherwise({ reading, at, runCue })) return;
     words.push({ token, evidence: evidenceOf({ reading, at, key: place.key, cues, runCue }) });
   });
   return words;
+}
+
+/** Whether a word is in a key, in code, in the name of a product or in an identifier. */
+function isNoName({
+  token,
+  place,
+  ...of
+}: {
+  text: string;
+  tokens: readonly NameToken[];
+  at: number;
+  token: NameToken;
+  place: JsonPlace;
+}): boolean {
+  const { text } = of;
+  if (place.isKey || isInCode(of)) return true;
+  if (place.isProduct && isInValueOf({ text, keyEnd: place.keyEnd, start: token.start }))
+    return true;
+  return isPartOfIdentifier({ text, token, place }) && !isFullName(of);
 }
 
 function isPartOfIdentifier({
@@ -101,7 +118,7 @@ function isPartOfIdentifier({
   place: JsonPlace;
 }): boolean {
   const isSmall = shape === "small";
-  if (place.isProduct && isInValueOf({ text, keyEnd: place.keyEnd, start })) return true;
+  if (place.isFile && isInValueOf({ text, keyEnd: place.keyEnd, start })) return true;
   if (isSmall && place.isIdentifier && isWholeValue({ text, start, end })) return true;
   return isInIdentifier({ text, start, end, isSmall });
 }

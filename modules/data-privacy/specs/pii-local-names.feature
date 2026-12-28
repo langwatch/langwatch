@@ -51,9 +51,10 @@ Feature: Finding names and places inside the process
 
   @unit
   Scenario: A field for the name of a thing keeps its value
-    Given a field for the name of a product, a company, a file or a model, an empty name field or a list of columns
+    Given a field for the name of a product, a company or a model, an empty name field or a list of columns
     When the process looks for names and places
-    Then nothing is found under it, such as "Claude Sonnet 4.5" under "model"
+    Then nothing is found under it, such as "Claude Sonnet 4.5" under "model" or "Morgan Stanley" under "company_name"
+    And one name alone stays under the name of a file or a host, but a full name there is found
 
   @unit
   Scenario: Ordinary words with a capital stay readable
@@ -118,6 +119,7 @@ Feature: Finding names and places inside the process
     Given an IBAN written in groups of four, or a Dutch citizen service number near "BSN"
     When its check digits are right
     Then it is hidden under Strict and under a custom rule that lists it
+    And one right after a number with wrong check digits is hidden too
     And a number with wrong check digits, or nine digits with no such word near them, stays
 
   @unit

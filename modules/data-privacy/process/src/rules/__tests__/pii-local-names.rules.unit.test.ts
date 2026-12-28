@@ -190,6 +190,28 @@ describe("given a text checked for names and places in this process", () => {
     expect(hidden("我昨天见到了王小明。")).toBe("我昨天见到了王小明。");
   });
 
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it("finds the name before a title where the word before it is a surname too", () => {
+    expect(hidden("向王小明先生问好")).toBe("向[PERSON]先生问好");
+    expect(hidden("高级经理")).toBe("高级经理");
+  });
+
+  /** @scenario "A person and a place beside each other are two findings" */
+  it.each([
+    ["Jan van der Berg in Rotterdam", "[PERSON] in [LOCATION]"],
+    ["I met Jan van der Berg in Rotterdam.", "I met [PERSON] in [LOCATION]."],
+  ])("keeps the place apart from a surname that is a place too in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
+  });
+
+  /** @scenario "Names and places in a sentence are hidden" */
+  it.each(["Name: राहुल शर्मा", "NAME: రాహుల్ శర్మ", "Customer: 王小明"])(
+    "finds the name after a label with a capital in %s",
+    (text) => {
+      expect(hidden(text)).toMatch(/^\w+: \[PERSON\]$/);
+    },
+  );
+
   /** @scenario "Names in Japanese, Korean and Thai are not looked for" */
   it.each(["私の名前は田中太郎です。", "제 이름은 김민수입니다.", "ผมชื่อสมชาย ใจดี"])(
     "finds nothing in %s",

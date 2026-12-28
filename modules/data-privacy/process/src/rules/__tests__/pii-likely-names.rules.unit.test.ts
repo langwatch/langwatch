@@ -55,6 +55,10 @@ describe("likelyNamesIn", () => {
     expect(namesIn("Ada Short. The invoice is due")).toEqual(["Ada Short"]);
   });
 
+  it("finds a name without capitals after a label with one", () => {
+    expect(namesIn("Name: राहुल शर्मा")).toEqual(["राहुल", "शर्मा"]);
+  });
+
   it("finds only what starts inside the given parts", () => {
     const text = "Lorna Bickerstaff wrote. Much later Colm Garrity answered.";
     const start = text.indexOf("Colm");

@@ -67,6 +67,13 @@ const UNCASED = /^[\p{Lo}\p{M}]{1,30}(?:['’׳-][\p{Lo}\p{M}]{1,30}){0,4}$/u;
 const GENITIVE = /['’][sS]$/u;
 const JOINED = /[\p{L}\p{M}]['’׳-]\p{L}/u;
 
+/** The widest space between two words of one surname; more stands between two columns. */
+const WIDEST_SPACE = 8;
+
+function isApart({ word, next }: { word: Word; next: Word }): boolean {
+  return next.start - word.end > WIDEST_SPACE;
+}
+
 type SurnamePlace = Readonly<{ text: string; comma: number; end: number }>;
 type Word = TextRange & Readonly<{ word: string; small: string; opensValue: boolean }>;
 
@@ -118,7 +125,7 @@ function chainOf(words: readonly Word[]): Word[] {
   const chain = [last];
   for (const word of words.slice(0, -1).toReversed()) {
     const next = chain[0];
-    if (!next || next.opensValue || chain.length === MOST_WORDS || next.start - word.end > 2) break;
+    if (!next || next.opensValue || chain.length === MOST_WORDS || isApart({ word, next })) break;
     const isParticle = INNER_PARTICLES.has(word.small);
     if (UNCASED.test(word.word)) break;
     const isSameWriting = ALL_CAPITALS.test(word.word) === isCapitals;

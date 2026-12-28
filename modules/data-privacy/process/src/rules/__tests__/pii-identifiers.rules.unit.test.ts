@@ -68,6 +68,32 @@ describe("given the identifiers a trace holds", () => {
     expect(foundIn(text)).toEqual([]);
   });
 
+  /** @scenario "A field for the name of a thing keeps its value" */
+  it.each([
+    '{"company_name":"Morgan Stanley"}',
+    '{"companyName":"Charles Schwab"}',
+    '{"parentCompanyName":"Morgan Stanley"}',
+    '{"company_full_name":"April"}',
+    '{"product_name":"राहुल शर्मा"}',
+    '{"brand_name":"王小明"}',
+    '{"company":{"name":"Morgan Stanley"}}',
+    '{"file_name":"April"}',
+    '{"file_name":"mark-laptop"}',
+    '{"host_name":"grace"}',
+    '{"serverName":"Grace"}',
+  ])("leaves %s as it is, though a person can have that name", (text) => {
+    expect(foundIn(text)).toEqual([]);
+  });
+
+  /** @scenario "A full name inside a file name, a path or an address is found" */
+  it.each([
+    ['{"file_name":"Julia Brandt CV.pdf"}', "Julia Brandt"],
+    ['{"provider":"Julia Brandt"}', "Julia Brandt"],
+    ['{"provider":"王小明医生"}', "王小明"],
+  ])("finds the person in %s", (text, name) => {
+    expect(foundIn(text).join(" ")).toContain(name);
+  });
+
   /** @scenario "Identifiers are kept" */
   it("leaves the name of a tool in JSON written over several lines", () => {
     const tool = { type: "function", function: { name: "jasmine" } };

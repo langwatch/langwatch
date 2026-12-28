@@ -105,6 +105,19 @@ describe("given a text checked in this process", () => {
     expect(cleared).toBe("[PERSON]");
   });
 
+  /** @scenario "A field for the name of a thing keeps its value" */
+  it("keeps the name of a company under an attribute for it, and names in a message", async () => {
+    const masked = (text: string) =>
+      locallyMaskedText({
+        item: { text, isNameExempt: false, attributeName: "customer.company_name" },
+        scope: { level: "STRICT" },
+        hasNativeFloor: true,
+        segmenter: new Intl.Segmenter("zh", { granularity: "word" }),
+      });
+    expect(await masked("Morgan Stanley")).toBe("Morgan Stanley");
+    expect(await masked('{"by":"Julia Brandt"}')).toBe('{"by":"[PERSON]"}');
+  });
+
   /** @scenario "The check in the process keeps what is not a name or must not be hidden" */
   it("keeps people under a custom rule with only places", async () => {
     const text = "my name is Julia Brandt and I live in Rotterdam";

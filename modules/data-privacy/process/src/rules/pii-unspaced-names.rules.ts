@@ -25,6 +25,10 @@ const WHOLE_NAME = 3;
 const INTRODUCED =
   /(?:我叫|名字是|名字叫|名叫|姓名[:：]\s?|联系人[:：]\s?)(\p{Script=Han}{2,3})(?!\p{Script=Han})/gu;
 
+/** "Name: 王小明" and `"name":"王小明"`: a surname first, as such a label can name a thing too. */
+const LABELLED =
+  /(?<![\p{L}_-] ?)(?:full name|name|customer|contact(?: person)?|client|patient)\\*"?\s?[:：]\s?(?:\\*")?(\p{Script=Han}{2,3})(?!\p{Script=Han})/giu;
+
 export function chineseNamesIn({
   text,
   segmenter,
@@ -33,10 +37,15 @@ export function chineseNamesIn({
   /** Splits Chinese into words. */
   segmenter: Intl.Segmenter;
 }): TextRange[] {
-  const introduced = Array.from(text.matchAll(INTRODUCED), ({ 0: whole, 1: name = "", index }) => ({
-    start: index + whole.length - name.length,
-    end: index + whole.length,
-  }));
+  const labelled = Array.from(text.matchAll(LABELLED)).filter(({ 1: [surname = ""] = "" }) =>
+    SURNAMES.has(surname),
+  );
+  const introduced = [...text.matchAll(INTRODUCED), ...labelled].map(
+    ({ 0: whole, 1: name = "", index }) => ({
+      start: index + whole.length - name.length,
+      end: index + whole.length,
+    }),
+  );
   const listed = Array.from(text.matchAll(HAN_RUN)).flatMap((run) =>
     namesInRun({ run: run[0], segmenter }).map(({ start, end }) => ({
       start: run.index + start,
@@ -57,8 +66,11 @@ function namesInRun({ run, segmenter }: { run: string; segmenter: Intl.Segmenter
     next += 1;
     let end = start + part.length;
     if (isWholeNameBeforeTitle({ part, after: run.slice(end) })) names.push({ start, end });
-    if (SURNAMES.has(part)) {
-      const single = givenNameOf(parts.slice(next, next + LONGEST_GIVEN_NAME));
+    const following = parts.slice(next, next + LONGEST_GIVEN_NAME);
+    // "向" of "向王小明先生" is a word of its own: the name starts at the next character.
+    const isWord = opensTitledName({ parts: following, after: run.slice(end) });
+    if (SURNAMES.has(part) && !isWord) {
+      const single = givenNameOf(following);
       const given = single || givenNameBeforeTitle({ part: parts[next], after: run.slice(end) });
       end += given.length;
       next += single.length || (given ? 1 : 0);
@@ -67,6 +79,13 @@ function namesInRun({ run, segmenter }: { run: string; segmenter: Intl.Segmenter
     start = end;
   }
   return names;
+}
+
+/** Whether the parts start with a surname, a given name kept as one word, and a title. */
+function opensTitledName({ parts, after }: { parts: readonly string[]; after: string }): boolean {
+  const [surname = "", part] = parts;
+  if (!SURNAMES.has(surname)) return false;
+  return givenNameBeforeTitle({ part, after: after.slice(surname.length) }) !== "";
 }
 
 function isWholeNameBeforeTitle({ part, after }: { part: string; after: string }): boolean {

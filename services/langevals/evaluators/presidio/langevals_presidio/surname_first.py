@@ -67,6 +67,10 @@ _JOINED = re.compile(r"[Aaom]['-][Aao]")
 _TWO_WORDS = re.compile(r"[Aaom][ \t]+[Aao]")
 
 
+# The widest space between two words of one surname; more stands between two columns.
+_WIDEST_SPACE = 8
+
+
 class _Word(NamedTuple):
     text: str
     small: str
@@ -162,7 +166,9 @@ def _has_own_particle(words: list[_Word]) -> bool:
 
 def _goes_before(*, word: _Word, chain: list[_Word], is_capitals: bool) -> bool:
     first = chain[0]
-    if first.opens_value or len(chain) == _MOST_WORDS or first.start - word.end > 2:
+    if first.opens_value or len(chain) == _MOST_WORDS:
+        return False
+    if first.start - word.end > _WIDEST_SPACE:
         return False
     if _UNCASED.match(word.shape):
         return False

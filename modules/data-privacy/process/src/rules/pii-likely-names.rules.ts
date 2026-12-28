@@ -258,9 +258,7 @@ export function likelyNamesIn({
     const words = wordsOf({ text: read, ...part });
     return [
       ...namesAmong({ reading, words }),
-      ...(words.some(({ word }) => CAPITAL.test(word))
-        ? []
-        : uncasedNamesIn({ text: read, ...part })),
+      ...uncasedNamesIn({ text: read, ...part }),
       ...introducedNamesIn({ text: read, ...part }),
     ];
   });
