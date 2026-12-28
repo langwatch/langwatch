@@ -12,7 +12,7 @@ import { Banner } from "@langwatch/design-system/banner";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
 import { Button, Skeleton, Text, VStack } from "@langwatch/design-system/primitives";
-import { CloudOff, KeyRound } from "lucide-react";
+import { Cloud, CloudOff, KeyRound } from "lucide-react";
 
 import { connectApi } from "../../behavior/connect-api.ts";
 import { useLicensingHost } from "../../model/licensing-host.ts";
@@ -22,7 +22,25 @@ import type { ConnectEnabledStatus } from "./connect-status.ts";
 import { ConnectSyncSection } from "./connect-sync-section.tsx";
 
 export default function ConnectScreen() {
-  const organizationId = useLicensingHost().organizationId();
+  const host = useLicensingHost();
+  const organizationId = host.organizationId();
+  // On LangWatch Cloud the hosted services are part of the product: there is no license to
+  // activate and no install to connect, so the self-hosted page has nothing true to say.
+  if (host.isDeploymentSettled() && host.isSaaS()) {
+    return (
+      <>
+        <PageLayout.Header>
+          <PageLayout.Heading>Connect</PageLayout.Heading>
+        </PageLayout.Header>
+        <NoDataInfoBlock
+          testId="connect-cloud"
+          icon={<Cloud />}
+          title="You are on LangWatch Cloud"
+          description="Hosted services are built in here, so there is nothing to connect or activate. This page is for self-hosted installs."
+        />
+      </>
+    );
+  }
   return (
     <>
       <PageLayout.Header>

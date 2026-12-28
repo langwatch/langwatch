@@ -13,6 +13,7 @@ import {
   APP_READER_NAMES,
   APP_WRITER_NAMES,
   type AppWriterInput,
+  type BusyWait,
   parseConnectionUrl,
   renderAppReaderDdl,
 } from "@langwatch/clickhouse-migrations";
@@ -43,6 +44,10 @@ import {
   type LwqlCollectionProbe,
 } from "../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
 import { LangWatchQLFilledJoinsService } from "../features/provisioning/services/langwatch-ql-filled-joins.service.ts";
+import {
+  LangWatchQLKeyMapStatementsService,
+  type LwqlLocalKeyMapTable,
+} from "../features/provisioning/services/langwatch-ql-key-map-statements.service.ts";
 import { LangWatchQLManagedPostgresLoginService } from "../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLPostgresGapsService,
@@ -60,6 +65,7 @@ import {
   type LwqlSelfProvisionRequest,
   LwqlPrivateCollectionAbsentError,
 } from "../features/provisioning/services/langwatch-ql-self-provisioning.service.ts";
+import { LwqlLocalKeyMapClickHouseRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-local-key-map.repository.ts";
 import { ClickHouseLangWatchQLProvisioningRepository } from "../repositories/clickhouse/clickhouse.langwatch-ql-provisioning.repository.ts";
 import type { LwqlProvisioningDatabase } from "../repositories/langwatch-ql-postgres.repository.ts";
 import type {
@@ -100,6 +106,7 @@ import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-
 import {
   assertRenderedPrivateServer,
   LwqlPrivateReplicasUnreachableError,
+  PRIVATE_BUSY_WAIT_MS,
   provisionLwqlPrivateTargets,
   readPushedKeyMapTable,
 } from "./lwql-private-targets.task.ts";
@@ -115,6 +122,7 @@ const managedReader = LangWatchQLManagedReaderService.create();
 const managedGuard = LangWatchQLManagedServerGuardService.create();
 const managedPostgresLogin = LangWatchQLManagedPostgresLoginService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
+const keyMapStatements = LangWatchQLKeyMapStatementsService.create();
 const removalsGrant = LangWatchQLRemovalsGrantService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
 const collectionBinding = LangWatchQLCollectionBindingService.create();
@@ -1513,6 +1521,9 @@ export function appWriterInputOf(target: AppReaderTarget): { appWriter?: AppWrit
     : {};
 }
 
+/** Opens one server's admin connection, with how long its statements wait for a query slot. */
+type OpenAppReaderServer = (url: string, busy: BusyWait) => LangWatchQLProvisioningRepository;
+
 /** The reader's DDL on one server, in shadow unless its switch is on (ADR-272 Decided 4). */
 async function convergeAppReaderTarget({
   target,
@@ -1521,7 +1532,7 @@ async function convergeAppReaderTarget({
 }: {
   target: AppReaderTarget;
   source: Readonly<Record<string, string | undefined>>;
-  open: (url: string) => LangWatchQLProvisioningRepository;
+  open: OpenAppReaderServer;
 }): Promise<void> {
   if (target.mode === "rendered") {
     logger.info({ target: target.target }, "app reader is delivered by the rendered access config");
@@ -1538,7 +1549,7 @@ async function convergeAppReaderTarget({
     ...appWriterInputOf(target),
   });
   await withProvisioningRepository({
-    open: () => open(target.adminUrl),
+    open: () => open(target.adminUrl, shared ? {} : { busyWaitMs: PRIVATE_BUSY_WAIT_MS }),
     fn: async (repository) => {
       // The single-node bypass is the shared server's; a private route is judged by its topology.
       await clusterGuard.assertSafe({
@@ -1593,10 +1604,10 @@ function logUnprovisioned(entry: UnprovisionedAppReader): void {
  */
 export async function convergeAppReaders({
   source,
-  open = (url) => ClickHouseLangWatchQLProvisioningRepository.open({ url }),
+  open = (url, busy) => ClickHouseLangWatchQLProvisioningRepository.open({ url, busy }),
 }: {
   source: Readonly<Record<string, string | undefined>>;
-  open?: (url: string) => LangWatchQLProvisioningRepository;
+  open?: OpenAppReaderServer;
 }): Promise<readonly string[]> {
   const walk = planAppReaderWalk({ source });
   const failed: string[] = [];
@@ -1858,6 +1869,58 @@ async function privatePostgresSourceOf({
   return { collection, install: () => Promise.resolve() };
 }
 
+/** The key map's half of the statements: pushed, PostgreSQL-engine, or with a local copy of it. */
+async function keyMapOn({
+  repository,
+  plan: { names, keyMapMode },
+  collection,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  plan: LwqlConvergencePlan;
+  /** The collection the PostgreSQL-engine tables bind to; none on a pushed server. */
+  collection: string | undefined;
+}) {
+  if (collection === undefined) {
+    return { pushedKeyMap: await readPushedKeyMapTable({ repository, names }) };
+  }
+  const postgres = { externalCollection: collection, postgresKeyMap: true };
+  if (keyMapMode !== "local") return postgres;
+  const { databaseEngine } = await readPushedKeyMapTable({ repository, names });
+  return { ...postgres, localKeyMap: { databaseEngine } };
+}
+
+/**
+ * Makes the local key map equal to PostgreSQL's before a view or a row policy reads it, so a mode
+ * change shows no run an empty key map. A PostgreSQL that does not answer stops the server's run.
+ */
+async function fillLocalKeyMap({
+  repository,
+  plan,
+  keyMap,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  plan: LwqlConvergencePlan;
+  keyMap: { externalCollection: string; localKeyMap: LwqlLocalKeyMapTable };
+}): Promise<void> {
+  const database = plan.sourceDatabase();
+  const statements = keyMapStatements.separateStatements({
+    names: plan.names,
+    sourceDatabase: database,
+    schema: LWQL_SCOPED_SCHEMA,
+    ...keyMap,
+  });
+  await repository.runStatements({ statements, failureLevel: "error" });
+  const statementsOf = managedStatementsOf(repository);
+  const localKeys = LwqlLocalKeyMapClickHouseRepository.create({
+    statements: {
+      rows: (sql) => statementsOf.queryRows(sql),
+      command: (sql) => statementsOf.command(sql),
+    },
+  });
+  const { removed } = await localKeys.reconcile({ database });
+  if (removed > 0) logger.info({ removed }, "lwql removed the local key rows of gone projects");
+}
+
 /**
  * In pushed mode the server reads no PostgreSQL: its collection is neither sought nor proven, and
  * its key map is a local table on the database's own engine, swapped where it holds another.
@@ -1880,10 +1943,7 @@ export async function convergeLwqlPrivateRepository({
   const sourceDatabase = plan.sourceDatabase();
   const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
   const filledTables = await filledTablesOn({ repository, sourceDatabase });
-  const keyMap =
-    postgres === undefined
-      ? { pushedKeyMap: await readPushedKeyMapTable({ repository, names }) }
-      : { externalCollection: postgres.collection, postgresKeyMap: true };
+  const keyMap = await keyMapOn({ repository, plan, collection: postgres?.collection });
   const render = ({
     only,
     traceRemovalsGranted,
@@ -1909,6 +1969,7 @@ export async function convergeLwqlPrivateRepository({
   const run = async (statements: readonly string[]) =>
     (await repository.runStatements({ configStoreEntities, failureLevel: "error", statements }))
       .skipped;
+  if ("localKeyMap" in keyMap) await fillLocalKeyMap({ repository, plan, keyMap });
   await run(render({ traceRemovalsGranted: granted }));
   await upgradeOnceGranted({
     repository,

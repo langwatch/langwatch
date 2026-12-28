@@ -716,7 +716,7 @@ describe("given an organisation whose own server holds a pushed key map", () => 
     });
 
   describe("when a statement over its projects is routed and run", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     it("names the organisation's capability domain and hands the driver the cross-joined check", async () => {
       const executor = routedWith("pushed");
 
@@ -746,7 +746,7 @@ describe("given an organisation whose own server holds a pushed key map", () => 
   });
 
   describe("when the same organisation is in postgres mode, or the run is on the shared server", () => {
-    /** @scenario "The key-map check is added in one place, and only for a pushed placement" */
+    /** @scenario "The key-map check is added in one place, and only where the server holds key rows" */
     /** @scenario "Shared and postgres-mode runs are unchanged" */
     it("names the plain domain and hands no driver the check", async () => {
       const postgres = routedWith("postgres");
@@ -772,6 +772,53 @@ describe("given an organisation whose own server holds a pushed key map", () => 
       );
       expect(sent).toHaveLength(2);
       for (const query of sent) expect(query).not.toContain("CROSS JOIN");
+    });
+  });
+
+  describe("when it has a local key map", () => {
+    const localWith = (
+      serverKind: "managed" | "self-run",
+      localKeyMap?: Parameters<typeof RoutedLangWatchQLExecutorRepository.create>[0]["localKeyMap"],
+    ) =>
+      RoutedLangWatchQLExecutorRepository.create({
+        privateReader: TEST_READER,
+        connection: SHARED,
+        route: routeOf,
+        createExecutor: (input) => ClickHouseLangWatchQLExecutorRepository.create(input),
+        keyMapModeOf: () => ({ kind: "mode", mode: "local" }),
+        serverKindOf: () => serverKind,
+        localKeyMap,
+      });
+
+    /** @scenario "A run on a local key map carries the plain hashes and the key-map check" */
+    it("names the plain domain, checks the local copy with FINAL, and hands the run over", async () => {
+      const handed: string[][] = [];
+      const executor = localWith("managed", {
+        run: (input) => {
+          handed.push([input.organizationId, input.database, ...input.projectIds]);
+          return input.send();
+        },
+      });
+
+      const route = await executor.resolveRoute({ tenantIds: ["project-private"] });
+      await route.executor.execute({
+        sql: "SELECT 1",
+        tenantCapability: "ab12",
+        projectIds: ["project-private"],
+      });
+
+      expect(route.capabilityDomain).toEqual({ kind: "plain" });
+      expect(handed).toEqual([["org-private", "acme_db", "project-private"]]);
+      const [sent] = privateDrivers().flatMap(({ query }) => query.mock.calls);
+      expect(JSON.stringify(sent)).toContain("FROM acme_db.lwql_project_keys_local FINAL");
+    });
+
+    /** @scenario "A local key map is for a managed server only" */
+    it("refuses the route lwql_unavailable on a self-run server", async () => {
+      await expect(
+        localWith("self-run").resolveRoute({ tenantIds: ["project-private"] }),
+      ).rejects.toMatchObject({ code: "lwql_unavailable", retryable: false });
+      expect(privateDrivers()).toEqual([]);
     });
   });
 

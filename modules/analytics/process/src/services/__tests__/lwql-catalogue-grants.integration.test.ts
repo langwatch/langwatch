@@ -267,14 +267,15 @@ describe("given a data-privacy policy that cannot be read", () => {
       lwql.describeSchema({ protections }).views.find((view) => view.name === "traces")?.columns ??
       [];
     const unavailable = columns.filter((column) => !column.available).map((column) => column.name);
-    expect(unavailable).toEqual(expect.arrayContaining(["CapturedInput", "CapturedOutput", "UserId", "Labels"]));
-    expect(
-      unavailable.every((name) =>
-        columns
-          .find((column) => column.name === name)
-          ?.gates.some((gate) => ["input", "output", "attributes"].includes(gate)),
-      ),
-    ).toBe(true);
+    expect(unavailable.toSorted()).toEqual([
+      "CapturedInput",
+      "CapturedOutput",
+      "LastUsedPromptId",
+      "LastUsedPromptVersionId",
+      "Models",
+      "SelectedPromptId",
+      "UnpricedModels",
+    ]);
     accepts(protections, "SELECT TraceId, TotalCost FROM analytics.traces");
   });
 });

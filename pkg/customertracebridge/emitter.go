@@ -333,6 +333,9 @@ func endSpanAttributes(ctx context.Context, params aitrace.Params) []attribute.K
 	}
 	attrs = append(attrs, usageAttributes(params)...)
 	attrs = append(attrs, attributionAttributes(ctx, params)...)
+	if params.UnreportedSessions > 0 {
+		attrs = append(attrs, attribute.Int(AttrUnreportedSessions, params.UnreportedSessions))
+	}
 	if params.UpstreamStatusCode >= 400 {
 		attrs = append(attrs, semconv.HTTPResponseStatusCodeKey.Int(params.UpstreamStatusCode))
 	}
@@ -543,6 +546,19 @@ func formatTraceparent(sc trace.SpanContext) string {
 		flags = "01"
 	}
 	return fmt.Sprintf("00-%s-%s-%s", sc.TraceID().String(), sc.SpanID().String(), flags)
+}
+
+// TraceIDOf returns the trace id a W3C traceparent names, or empty when
+// BeginSpan would not nest under it: an id the request does not land in must
+// never pass as a join key.
+func TraceIDOf(traceparent string) string {
+	carrier := propagation.MapCarrier{"traceparent": traceparent}
+	ctx := propagation.TraceContext{}.Extract(context.Background(), carrier)
+	sc := trace.SpanContextFromContext(ctx)
+	if !sc.IsValid() {
+		return ""
+	}
+	return sc.TraceID().String()
 }
 
 // parseTraceparent extracts trace ID and parent span ID from a W3C traceparent

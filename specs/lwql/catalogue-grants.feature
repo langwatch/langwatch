@@ -137,5 +137,5 @@ Feature: The LangWatchQL catalogue declares who reads each table and column, res
       Given the data-privacy policy cannot be read
       When a member holding every table permission queries traces
       Then CapturedInput and CapturedOutput are listed unavailable
-      And so is every column filled from an attribute, such as UserId
+      And so is every column filled from an attribute, such as Models
       And every other traces column returns rows
