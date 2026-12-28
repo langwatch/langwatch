@@ -99,11 +99,14 @@ const systemOne = (questions: unknown[], model = "langwatch/instant-preview") =>
 });
 
 /** A routed search judgement on one yes or no question, answered as `routing` says. */
-function judgedVia(routing: Partial<InstantEvalJudgeRouting>): InstantEvalJudgeAnswer {
+function judgedVia(
+  routing: Partial<InstantEvalJudgeRouting>,
+  questionId = "q1",
+): InstantEvalJudgeAnswer {
   return {
     outcome: "judged",
     judgement: {
-      verdicts: [{ questionId: "q1", probability: 0.8 }],
+      verdicts: [{ questionId, probability: 0.8 }],
       inputTokens: 637,
       outputTokens: 89,
       isTextTruncated: false,
@@ -114,6 +117,7 @@ function judgedVia(routing: Partial<InstantEvalJudgeRouting>): InstantEvalJudgeA
         slot: "search",
         inputView: "text",
         flags: [],
+        isLlmAnswered: false,
         legMs: { decisions: 640 },
         ...routing,
       },
@@ -153,18 +157,25 @@ describe("the LangWatch models door with routed Instant", () => {
     it("answers escalated when an unsure question went on to an LLM", async () => {
       const logged = vi.fn();
       const { call } = doorOver({
-        answer: judgedVia({
-          answeredBy: { llm_high: 1 },
-          escalated: 1,
-          legMs: { decisions: 650, llm_high: 1700 },
-        }),
+        answer: judgedVia(
+          {
+            answeredBy: { llm_high: 1 },
+            escalated: 1,
+            isLlmAnswered: true,
+            legMs: { decisions: 650, llm_high: 1700 },
+          },
+          "backs_it",
+        ),
         logged,
       });
 
       const answered = await call("decisions", decisions([PREDICATE]));
 
       expect(answered.headers?.["x-langwatch-route"]).toBe("escalated");
-      expect(answered.body).toMatchObject({ usage: { escalated: true, fallback: false } });
+      expect(answered.body).toMatchObject({
+        answers: [{ type: "predicate", name: "backs_it", probability: 0.8 }],
+        usage: { escalated: true, fallback: false },
+      });
       expect(JSON.stringify(answered.body)).not.toMatch(BACKEND_NAMES);
       expect(logged.mock.calls[0]?.[0]).toMatchObject({
         operation: "decisions",
@@ -181,6 +192,7 @@ describe("the LangWatch models door with routed Instant", () => {
         answer: judgedVia({
           answeredBy: { llm_fallback: 1 },
           escalated: 1,
+          isLlmAnswered: true,
           flags: [
             "llm_high_failed:classifier_provider_unavailable",
             "fallback:llm_high->llm_fallback",
@@ -207,6 +219,49 @@ describe("the LangWatch models door with routed Instant", () => {
       });
       expect(JSON.stringify(fields)).not.toContain("Thanks, have a great day!");
       expect(JSON.stringify(fields)).not.toContain("vk-1");
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers escalated when a gate's hard branch sent the question straight to an LLM", async () => {
+      const { call } = doorOver({
+        answer: judgedVia({
+          answeredBy: { llm_high: 1 },
+          escalated: 0,
+          isLlmAnswered: true,
+          flags: ["gate:hard"],
+        }),
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.headers?.["x-langwatch-route"]).toBe("escalated");
+      expect(answered.body).toMatchObject({ usage: { escalated: true, fallback: false } });
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("answers decision when a second decision model, not an LLM, settled the question", async () => {
+      const { call } = doorOver({
+        answer: judgedVia({ answeredBy: { decisions_b: 1 }, escalated: 1, isLlmAnswered: false }),
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.headers?.["x-langwatch-route"]).toBe("decision");
+      expect(answered.body).toMatchObject({ usage: { escalated: false, fallback: false } });
+    });
+
+    /** @scenario "A routed Instant call says how it was answered" */
+    it("logs no route for a call refused with no answer", async () => {
+      const logged = vi.fn();
+      const { call } = doorOver({
+        answer: { outcome: "refused", code: "classifier_not_configured" },
+        logged,
+      });
+
+      const answered = await call("systemone", systemOne([YES_NO]));
+
+      expect(answered.status).not.toBe(200);
+      expect(logged.mock.calls[0]?.[0]).toMatchObject({ route: null, status: answered.status });
     });
   });
 

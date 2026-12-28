@@ -60,7 +60,8 @@ export function doorCallLogOf({
     model: model.id,
     status,
     elapsedMs,
-    route: routeHeaderOf({ model, answered }),
+    // A refused call sent no route header, so its line names none.
+    route: status === 200 ? routeHeaderOf({ model, answered }) : null,
     isRouted: routing !== undefined,
     escalated: routing?.escalated ?? 0,
     fallback: answered.fallback,

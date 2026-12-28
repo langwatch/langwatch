@@ -917,6 +917,11 @@ export interface InstantEvalJudgeRouting {
   readonly inputView: InstantEvalJudgeInputView;
   /** e.g. `escalation_failed`, `fallback:decisions->jev`, `tools_view_refused`, `gate:hard`. */
   readonly flags: readonly string[];
+  /**
+   * An LLM backend supplied at least one returned verdict, read from `answeredBy` against the
+   * table's backend kinds, as the completion door's route is. Absent on routings built before it.
+   */
+  readonly isLlmAnswered?: boolean;
   /** Wall time each backend's sends took, in ms, by backend name: for logs, never the wire. */
   readonly legMs?: Readonly<Record<string, number>>;
   /** Backends a send gave up on at their time limit, by backend name: for logs, never the wire. */

@@ -44,12 +44,14 @@ Feature: The gateway's System One endpoint answers questions about a text with L
     Then the response has the header "x-langwatch-route" set to "<route>"
     And its usage has "escalated" <escalated> and "fallback" <fallback>
     And no usage field names a backend or a provider model
-    And the door logs one line with the routing flags, each leg's time and any time limit hit, never the text or a key
+    And the door logs one line for the judged call with the routing flags, each leg's time and any time limit hit, never the text or a key
 
     Examples:
       | how                                                          | route     | escalated | fallback |
       | with the decision model alone                                | decision  | false     | false    |
+      | with a second decision model and no LLM                      | decision  | false     | false    |
       | after escalating an unsure question to an LLM                | escalated | true      | false    |
+      | on a gate's hard branch, straight to an LLM                  | escalated | true      | false    |
       | after an escalation timed out and its fallback answered      | fallback  | true      | true     |
 
   @unit

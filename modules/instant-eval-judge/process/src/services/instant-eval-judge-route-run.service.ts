@@ -9,6 +9,7 @@ import {
   InstantEvalJudgeStoppedError,
   instantEvalJudgeStepsOf,
   instantEvalSkipped,
+  isInstantEvalJudgeLlmBackend,
   isInstantEvalJudgeLlmKind,
   type InstantEvalClassification,
   type InstantEvalJudgeCostCeiling,
@@ -349,7 +350,8 @@ export class InstantEvalJudgeRouteRunService {
     const startedAt = performance.now();
     try {
       const leg = await this.sendOne(input);
-      if (leg.outcome === "failed" && leg.isTimedOut === true) this.timedOut.add(input.backend);
+      // A leg that answered some questions and ran out of time on the rest counts too.
+      if (leg.isTimedOut === true) this.timedOut.add(input.backend);
       return leg;
     } finally {
       const ms = Math.round(performance.now() - startedAt);
@@ -486,6 +488,9 @@ export class InstantEvalJudgeRouteRunService {
       slot,
       inputView,
       flags: [...this.flags],
+      isLlmAnswered: Object.keys(answeredBy).some((backend) =>
+        isInstantEvalJudgeLlmBackend({ backend, table: this.deps.table }),
+      ),
       legMs: { ...this.legMs },
       ...(this.timedOut.size > 0 ? { timedOut: [...this.timedOut] } : {}),
     };

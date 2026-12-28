@@ -148,6 +148,7 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
   const flags: string[] = [];
   const legMs: Record<string, number> = {};
   const timedOut = new Set<string>();
+  let isLlmAnswered = false;
   for (const { kind, judgement } of parts) {
     if (judgement.skippedReason) flags.push(`${kind}:skipped:${judgement.skippedReason}`);
     const routing = judgement.routing;
@@ -161,6 +162,7 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
       legMs[backend] = (legMs[backend] ?? 0) + ms;
     }
     for (const backend of routing.timedOut ?? []) timedOut.add(backend);
+    isLlmAnswered ||= routing.isLlmAnswered === true;
   }
   const { mode, slot, inputView } = first;
   return {
@@ -171,6 +173,9 @@ function routingOf(parts: readonly InstantEvalJudgeKindPart[]): {
       answeredBy,
       escalated,
       flags,
+      ...(parts.some((part) => part.judgement.routing?.isLlmAnswered !== undefined)
+        ? { isLlmAnswered }
+        : {}),
       ...(Object.keys(legMs).length > 0 ? { legMs } : {}),
       ...(timedOut.size > 0 ? { timedOut: [...timedOut] } : {}),
     },

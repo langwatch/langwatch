@@ -6920,8 +6920,8 @@ How it differs from an OpenAI model:
 
 - **Questions:** `predicate` and `choice`. A `choice` value may be a string, a number or a boolean and comes back as you typed it; two values that read the same as text (`true` and `"true"`, `1` and `"1"`) are refused. `score` questions are refused with `400 operation_unsupported`.
 - **Answers:** no `confidence`. A question the model could not settle comes back as `{ "type": "refusal", "name": ... }`.
-- **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`. `usage.escalated` is `true` when an unsure question was passed on to an LLM, and `usage.fallback` is `true` when a step did not answer and its fallback did.
-- **Route header:** `X-Langwatch-Route` says how the call was answered. On Instant it is `decision` when the decision model answered alone, `escalated` when a question was passed on to an LLM, and `fallback` when a fallback answered. On Evals it is `llm`.
+- **Usage:** `usage.cost_usd` is what the call was charged. There is no `input_tokens_details`. `usage.escalated` is `true` when an LLM wrote an answer you got back, and `usage.fallback` is `true` when a step did not answer and a backup did. Both come on a `200` only.
+- **Route header:** `X-Langwatch-Route` says how the call was answered. On Instant it is `decision` when no LLM answered, `escalated` when an LLM answered, and `fallback` when a backup answered. On Evals it is `llm`.
 - **Evals:** `langwatch/evals-preview` takes at most 20 questions per call.
 - **Refused before any charge** (`400`): a field the route does not take (`unsupported_parameter`, naming the field), `safety_identifier` or an `X-LangWatch-End-User-Id` or `X-Litellm-End-User-Id` header (`unsupported_parameter`: LangWatch models do not attribute calls to an end user yet), `"stream": true` (`operation_unsupported`; `false` is accepted), and any other LangWatch model (`model_not_allowed`).
 - **Switched off for your organization** (`403`, not charged): `hosted_models_disabled` when LangWatch switched its Instant, Evals and Judge models off for it, and `hosted_model_restricted` when it is kept on `langwatch/instant-preview` and that model cannot answer the call. Use a model of your own, or contact support@langwatch.ai.
@@ -9275,9 +9275,9 @@ X-Langwatch-Route: decision
 
 `verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
 
-`usage.escalated` is `true` when a question the decision model was unsure of was passed on to an LLM, and `usage.fallback` is `true` when a step did not answer and its fallback did. Either one usually means a slower call that also bills output tokens.
+`usage.escalated` is `true` when an LLM wrote an answer you got back, and `usage.fallback` is `true` when a step did not answer and a backup did. Either one usually means a slower call that also bills output tokens. They come on a `200` only. On Evals an LLM always answers, so the route stays `llm` and only `usage.fallback` tells you more.
 
-`X-Langwatch-Route` says how the call was answered. On Instant: `decision` when the decision model answered alone, `escalated` when a question was passed on to an LLM, `fallback` when a fallback answered. On Evals: `llm`.
+`X-Langwatch-Route` says how the call was answered. On Instant: `decision` when no LLM answered, `escalated` when an LLM answered, `fallback` when a backup answered. An unsure question passed to an LLM that then failed keeps its decision, so it reads `decision`. On Evals: `llm`.
 
 ### What a call is charged
 
@@ -13206,7 +13206,7 @@ answer = client.chat.completions.create(
 )
 ```
 
-System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`.
+System and developer messages are the instructions; every other message is the conversation being judged. A schema one decision can answer, such as a yes or no or a choice, is answered by a decision; on Evals and Judge an unsure decision can be passed to an LLM. Any other schema is written by an LLM on Evals and Judge; Instant refuses it with `400 schema_needs_llm`. The `x-langwatch-route` header says which answered: `decision` or `llm`. These are the chat and Responses values; [System One](/ai-gateway/api/systemone) and [Decisions](/ai-gateway/api/decisions) on Instant answer `decision`, `escalated` or `fallback`.
 
 The answer is checked against your schema before it is sent, with two limits: a `pattern` is passed to the model but not checked, and `format` is not checked. A schema with `patternProperties` is refused with `400 schema_unusable`. Check those constraints yourself if you rely on them.
 

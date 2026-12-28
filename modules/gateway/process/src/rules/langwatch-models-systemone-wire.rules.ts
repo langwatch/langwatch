@@ -57,18 +57,20 @@ export type AnsweredRoute = Readonly<{ escalated: boolean; fallback: boolean }>;
 /** A fallback flag, also under a merged judgement's kind prefix (`score:fallback:a->b`). */
 const FALLBACK_FLAG = /(^|:)fallback:/;
 
-/** What the routing says answered: an escalation past the decision, a fallback, or neither. */
+/**
+ * `escalated` when an LLM leg supplied a returned verdict, `fallback` when a backup leg answered.
+ * Not the router's escalation count: a gate's hard branch counts 0, a second decision step 1.
+ */
 export function answeredRouteOf(routing: InstantEvalJudgeRouting | undefined): AnsweredRoute {
   return {
-    escalated: (routing?.escalated ?? 0) > 0,
+    escalated: routing?.isLlmAnswered === true,
     fallback: routing?.flags.some((flag) => FALLBACK_FLAG.test(flag)) ?? false,
   };
 }
 
 /**
- * The x-langwatch-route header: `llm` for Evals; for Instant `decision` when the decision model
- * answered alone, `escalated` when an unsure question went on to an LLM, `fallback` when a step
- * failed and its fallback answered. Unrouted Instant is always `decision`.
+ * The x-langwatch-route header: `llm` for Evals; for Instant `decision` when no LLM answered,
+ * `escalated` when an LLM answered, `fallback` when a backup answered.
  */
 export function routeHeaderOf({
   model,
