@@ -75334,7 +75334,7 @@ On LangWatch Cloud, an organization that has the model turned on sees an **Essen
 - **Already on Strict:** where Strict is not included, an organization on it without a recorded acceptance, including one that confirmed the price before this change, keeps rule-based detection at no charge until an organization admin accepts again. This holds however Strict was set: on the organization, a team or a project, through the API or by a member who is not an organization admin.
 - **New rules that hide names:** where Strict is priced, a rule that starts hiding names, at Strict or at Custom with names or locations ticked, is saved only after an organization admin accepted the price. Until then the save is refused, in the app and with `409 pii_names_price_not_accepted` in the API. An API key cannot accept the price.
 - **Credits for new rules that hide names:** where prepaid credits are on, the organization also needs credits or a monthly plan; without either the save is refused with `409 pii_names_payment_required`, as it is on a free plan where the model is not offered. A Custom rule never uses the model and is not billed.
-- **Existing rules that hide names:** a rule that already hides names can still be edited, but once it is set to Essential or removed, hiding names again needs the accepted price and the credits or plan, and the page warns first.
+- **Existing rules that hide names:** a rule that already hides names can still be edited, but once it is set to Essential or removed, hiding names again needs the accepted price and the credits or plan, and the page warns first. Where the whole organization already hides names, there is no such condition and no warning.
 - **Switching to the model:** the page shows Strict as "Currently on rule-based, no charge", also when only a team or project rule sets it. An organization admin can press **Switch to the PII Redaction Model** and accept the price; billing starts from that moment.
 
 On a self-hosted deployment the model is part of the Enterprise license and is not priced; see [PII redaction model](/self-hosting/configuration/sizing-and-scaling#pii-redaction-model).
@@ -83535,13 +83535,14 @@ It is off by default in every profile; `size-prod` and `size-ha` run 2 replicas 
 | Peak memory, one request at a time (measured) | 4.4 to 4.9 GB; 5.3 GB on a 100,000-character text |
 | Throughput (measured on AWS Lambda at about 4 vCPU, not on a pod) | about 250 to 300 characters per second |
 
+- With the [Presidio fallback](/self-hosting/security#pii-redaction) on, text that these points send to the rule-based check inside LangWatch goes to Presidio instead.
 - Each replica analyzes one batch at a time. Another batch waits for it; the model gives each batch 45 s, waiting included, and fails one it cannot finish in that time; that batch falls back to the rule-based check inside LangWatch without pausing the model for other batches.
 - At that rate a 1,000-character span takes 3 to 4 seconds, so one replica handles roughly 15 such spans a minute. Add replicas for more Strict traffic.
 - A batch over 8,000 characters, or one the model does not answer within 50 s, goes to the rule-based check inside LangWatch instead.
 - After three timeouts in a row, the batch of the third tries the model once more. If the model answers, Strict batches go to it again at once. Otherwise, for 1 minute, that process sends every Strict batch of up to 8,000 characters with lines still to send to the rule-based check inside LangWatch. A batch whose lines all have kept answers is cleared from them, with no call.
 - The model needs an Enterprise license: an organization without one stays on the rule-based check inside LangWatch, whatever the chart sets. It is not priced per character here; the price on LangWatch Cloud does not apply to a self-hosted deployment.
 - With neither `piiRedactionModel.enabled` nor `piiRedactionModel.externalEndpoint` set, Strict stays on the rule-based check inside LangWatch. An `externalEndpoint` sends a licensed organization's Strict analysis to that model even when `enabled` is `false`.
-- If the model is down, Strict falls back to the rule-based check inside LangWatch, so turning it off or losing a pod does not stop redaction. With the [Presidio fallback](/self-hosting/security#pii-redaction) on, that text goes to Presidio instead.
+- If the model is down, Strict falls back to the rule-based check inside LangWatch, so turning it off or losing a pod does not stop redaction.
 
 ## Throughput by size
 
