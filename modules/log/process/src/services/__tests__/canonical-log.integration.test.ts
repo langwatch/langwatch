@@ -18,6 +18,7 @@ import {
 } from "../canonical-log.service.ts";
 
 const noRedaction: LogRedaction = {
+  dropLogContent: async () => undefined,
   redactLog: async () => undefined,
 };
 
@@ -213,6 +214,7 @@ describe("canonical log preparation", () => {
         acceptedAt: 1_700_000_000_000,
       },
       {
+        dropLogContent: async () => undefined,
         redactLog: async (log) => {
           for (const key of Object.keys(log.attributes)) {
             log.attributes[key] = "[REDACTED]";
@@ -247,6 +249,7 @@ describe("canonical log preparation", () => {
         acceptedAt: 1_700_000_000_000,
       },
       {
+        dropLogContent: async () => undefined,
         redactLog: async (log) => {
           seen = log.attributeNames;
         },
