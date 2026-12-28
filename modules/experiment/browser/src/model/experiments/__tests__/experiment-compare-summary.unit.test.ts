@@ -58,6 +58,26 @@ describe("compareSummaryOf", () => {
     expect(summary.reasons.filter((reason) => reason.startsWith("Nothing was scored"))).toEqual([]);
   });
 
+  /** @scenario When every runs read fails the notice says so */
+  it("names the picks that could not be read instead of asking for more picks", () => {
+    const failed = (id: string, state: "failed" | "setup-failed") => ({
+      ...columnOf({ id }),
+      state,
+    });
+    const summary = compareSummaryOf({
+      ready: [],
+      failed: [failed("a", "failed"), failed("b", "failed"), failed("c", "setup-failed")],
+      rows: compareRowsOf([]),
+    });
+    expect(summary.tone).toBe("blocked");
+    expect(summary.title).toBe("Could not load enough to compare");
+    expect(summary.reasons).toEqual([
+      "Could not load the runs of Experiment a and Experiment b.",
+      "Could not load the setup of Experiment c.",
+      "Retry in a failed column reads it again.",
+    ]);
+  });
+
   it("asks for a second experiment when only one is ready", () => {
     expect(summaryOf([rated({ id: "a", rate: 90 })]).title).toBe("Nothing to compare yet");
   });

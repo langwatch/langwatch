@@ -132,6 +132,52 @@ describe("given a comparison whose picks, projects or reads change", () => {
     expect(within(table).queryByText("70.0%")).toBeNull();
   });
 
+  /** @scenario When every runs read fails the notice says so */
+  it("says the runs could not be loaded when every runs read fails", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+    ]);
+    server.failing.add("e1");
+    server.failing.add("e2");
+    renderWithDesignSystem(<Page />);
+    await compare(user(), ["e1", "e2"]);
+    expect(screen.getByText("Could not load enough to compare")).toBeTruthy();
+    expect(
+      screen.getByText("Could not load the runs of Experiment e1 and Experiment e2."),
+    ).toBeTruthy();
+    expect(screen.queryByText("Nothing to compare yet")).toBeNull();
+    expect(screen.queryByText(/Pick at least two experiments/)).toBeNull();
+  });
+
+  /** @scenario Cells of a column not read yet say why they are empty */
+  it("reads out a failed column as failed and a loading one as loading, never as not recorded", async () => {
+    serve([
+      { id: "e1", passed: 0.9 },
+      { id: "e2", passed: 0.7 },
+      { id: "e3", passed: 0.6 },
+    ]);
+    server.rows = server.rows.map((row, at) =>
+      at === 1
+        ? { ...(row as object), type: "EVALUATIONS_V3", dataset: undefined, workbenchState: {} }
+        : row,
+    );
+    server.failing.add("e1");
+    server.heldSetups.add("slug-e2");
+    renderWithDesignSystem(<Page />);
+    await compare(user(), ["e1", "e2", "e3"]);
+    const table = screen.getByRole("table", { name: "Experiments side by side" });
+    const cellsOf = (column: number) =>
+      within(table)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[column]!.textContent);
+    // One cell per row: the score, cost, latency, items and dataset.
+    expect(new Set(cellsOf(0))).toEqual(new Set(["—Failed to load"]));
+    expect(new Set(cellsOf(1))).toEqual(new Set(["—Loading"]));
+    expect(within(table).queryByText("Not recorded")).toBeNull();
+  });
+
   /** @scenario No Best badge while a column is loading */
   it("crowns nobody while a third experiment is still loading, and keeps the numbers", async () => {
     serve([

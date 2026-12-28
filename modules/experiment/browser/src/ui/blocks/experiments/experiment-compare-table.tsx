@@ -30,6 +30,16 @@ const COLUMN_MIN_WIDTH = 150;
 const NOT_REPORTED = "Not reported";
 
 /**
+ * What a screen reader hears for an empty cell of a column that shows no run: the page has not
+ * read it (still loading, or the read failed), or there is no run to say it.
+ */
+const unreadLabelOf = (column: CompareColumn) => {
+  if (column.state === "loading") return "Loading";
+  if (column.state === "failed" || column.state === "setup-failed") return "Failed to load";
+  return "Not recorded";
+};
+
+/**
  * The panel table's look, but every cell keeps its own left padding (the panel's first-cell rule
  * would pull the first column's values left of its heading) and labels share the values' size.
  */
@@ -74,7 +84,7 @@ function Value({ children }: { children: ReactNode }) {
 function ScoreCell({ row, column }: { row: CompareScoreRow; column: CompareColumn }) {
   const value = row.values[column.id];
   if (value === undefined) {
-    return <EmptyValue label={column.state === "ready" ? NOT_REPORTED : "Not recorded"} />;
+    return <EmptyValue label={column.state === "ready" ? NOT_REPORTED : unreadLabelOf(column)} />;
   }
   const best = row.verdict?.status === "best" && row.verdict.bestIds.includes(column.id);
   return (
@@ -124,7 +134,14 @@ function FactRow({
         {label}
       </Table.ColumnHeader>
       {columns.map((column) => {
-        const content = column.state === "ready" ? render(column) : undefined;
+        if (column.state !== "ready") {
+          return (
+            <Table.Cell key={column.id}>
+              <EmptyValue label={unreadLabelOf(column)} />
+            </Table.Cell>
+          );
+        }
+        const content = render(column);
         return (
           <Table.Cell key={column.id}>
             {content === undefined ? <EmptyValue label="Not recorded" /> : content}

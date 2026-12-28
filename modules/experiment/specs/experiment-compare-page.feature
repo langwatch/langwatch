@@ -282,3 +282,21 @@ Feature: The experiments list compares several experiments side by side
     Given experiments with a dataset not recorded for one and different datasets for others
     When the verdict is read
     Then each reason is its own short line
+
+  @integration
+  Scenario: When every runs read fails the notice says so
+    Given two ticked experiments whose runs both fail to load
+    When I open the comparison
+    Then the notice says the runs of both could not be loaded, not that nothing can be compared
+
+  @integration
+  Scenario: Cells of a column not read yet say why they are empty
+    Given one ticked experiment whose runs fail to load and one still loading
+    When I open the comparison
+    Then a screen reader hears "Failed to load" and "Loading" in their cells, never "Not recorded"
+
+  @integration
+  Scenario: The comparison's reads run through the real query layer
+    Given three ticked experiments, one whose runs fail to load
+    When the columns are read over the real transport
+    Then the reads run at once, the failed column is failed, the others are ready, and Retry reads it again

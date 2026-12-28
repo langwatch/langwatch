@@ -24,15 +24,38 @@ function noScorerReasons(ready: CompareColumn[]): string[] {
   ];
 }
 
+/** Which picks could not be read, by what failed: their runs or their setup. */
+function failureReasons(failed: CompareColumn[]): string[] {
+  const names = (state: CompareColumn["state"]) =>
+    failed.filter((column) => column.state === state).map((column) => column.name);
+  const runs = names("failed");
+  const setups = names("setup-failed");
+  return [
+    ...(runs.length > 0 ? [`Could not load the runs of ${joined(runs)}.`] : []),
+    ...(setups.length > 0 ? [`Could not load the setup of ${joined(setups)}.`] : []),
+    "Retry in a failed column reads it again.",
+  ];
+}
+
 /** What a comparison says: who leads, that nobody does, or why nothing can be ranked. */
 export function compareSummaryOf({
   ready,
+  failed = [],
   rows,
 }: {
   ready: CompareColumn[];
+  /** The picks whose runs or setup could not be read. */
+  failed?: CompareColumn[];
   rows: CompareRows;
 }): CompareSummary {
   const { primary } = rows;
+  if (ready.length < 2 && failed.length > 0) {
+    return {
+      tone: "blocked",
+      title: "Could not load enough to compare",
+      reasons: failureReasons(failed),
+    };
+  }
   if (ready.length < 2) {
     return {
       tone: "blocked",

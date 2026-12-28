@@ -37,6 +37,9 @@ export function ExperimentCompareView({
   // Opening moves focus here, so the keyboard lands on the comparison, not on the list behind it.
   useEffect(() => heading.current?.focus(), []);
   const ready = columns.filter((column) => column.state === "ready");
+  const failed = columns.filter(
+    (column) => column.state === "failed" || column.state === "setup-failed",
+  );
   const loading = columns.some((column) => column.state === "loading");
   // While a column is still on its way a verdict could change: the numbers show, nobody is crowned.
   const rows = compareRowsOf(ready, { rank: !loading });
@@ -57,7 +60,9 @@ export function ExperimentCompareView({
               Back to experiments
             </Button>
           </HStack>
-          {loading ? null : <ExperimentCompareNotice summary={compareSummaryOf({ ready, rows })} />}
+          {loading ? null : (
+            <ExperimentCompareNotice summary={compareSummaryOf({ ready, failed, rows })} />
+          )}
           <ExperimentCompareTable
             columns={columns}
             rows={rows}
