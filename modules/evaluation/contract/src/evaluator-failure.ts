@@ -383,6 +383,7 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
+  ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
   ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "evaluator_input_too_large"],

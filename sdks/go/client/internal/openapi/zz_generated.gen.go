@@ -54529,8 +54529,11 @@ type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential0Kind string
 
 // PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 defines parameters for PostApiGatewayV1VirtualKeys.
 type PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1 struct {
-	ApiKey string                                                     `json:"api_key"`
-	Kind   PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind `json:"kind"`
+	ApiKey string `json:"api_key"`
+
+	// BaseUrl The OpenAI address to call, for example https://eu.api.openai.com/v1. Left out, https://api.openai.com.
+	BaseUrl *string                                                    `json:"base_url,omitempty"`
+	Kind    PostApiGatewayV1VirtualKeysJSONBodyProviderCredential1Kind `json:"kind"`
 
 	// Models Models this credential serves. They become the key's allowed models when its config names none.
 	Models *[]string `json:"models,omitempty"`
@@ -54837,8 +54840,11 @@ type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential00Kind string
 
 // PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 defines parameters for PatchApiGatewayV1VirtualKeysById.
 type PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01 struct {
-	ApiKey string                                                           `json:"api_key"`
-	Kind   PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind `json:"kind"`
+	ApiKey string `json:"api_key"`
+
+	// BaseUrl The OpenAI address to call, for example https://eu.api.openai.com/v1. Left out, https://api.openai.com.
+	BaseUrl *string                                                          `json:"base_url,omitempty"`
+	Kind    PatchApiGatewayV1VirtualKeysByIdJSONBodyProviderCredential01Kind `json:"kind"`
 
 	// Models Models this credential serves. They become the key's allowed models when its config names none.
 	Models *[]string `json:"models,omitempty"`

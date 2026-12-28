@@ -997,6 +997,8 @@ type bedrockStreamIterator struct {
 	// index so multi-tool streams keep stable per-call indices in the deltas.
 	toolIndex map[int32]uint16
 	nextTool  uint16
+	// stopped marks that messageStop arrived (stream_end.go).
+	stopped bool
 }
 
 func (it *bedrockStreamIterator) Next(ctx context.Context) bool {
@@ -1028,6 +1030,7 @@ func (it *bedrockStreamIterator) nextTyped(ctx context.Context) (*bfschemas.Bifr
 			return nil, false
 		case event, ok := <-it.stream.Events():
 			if !ok {
+				it.err = endedEarly(ctx, it.stopped)
 				if err := it.stream.Err(); err != nil {
 					it.err = bedrockStreamError(err)
 				}
@@ -1093,6 +1096,7 @@ func (it *bedrockStreamIterator) mapEvent(event brtypes.ConverseStreamOutput) (*
 		}
 
 	case *brtypes.ConverseStreamOutputMemberMessageStop:
+		it.stopped = true
 		finish := mapStopReason(e.Value.StopReason)
 		return it.chunkWithFinish(finish), true
 

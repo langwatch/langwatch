@@ -373,6 +373,35 @@ describe("given a run page of two traces, one already kept", () => {
   });
 });
 
+describe("given a run page where a passing refusal left one text unsent", () => {
+  /** @scenario "A page asks again for the rows a passing refusal left unsent" */
+  it("asks for it again and writes every row judged", async () => {
+    vi.useFakeTimers();
+    try {
+      const { service, judge, judgments } = await judging({
+        keyPage: { keys: [rowKey("t1"), rowKey("t2")], hasMore: false },
+        rows: [
+          { TraceId: "t1", annoyed: "the first" },
+          { TraceId: "t2", annoyed: "the second" },
+        ],
+        answer: async ({ index }) =>
+          index === 1
+            ? { ...instantEvalSkipped("classifier_provider_unavailable"), isUnsent: true }
+            : judged(0.9),
+      });
+
+      const page = service.judgePage(INPUT);
+      await vi.advanceTimersByTimeAsync(1_000);
+
+      expect(await page).toMatchObject({ rows: 2, skipped: 0, requests: 2 });
+      expect(judge.requests).toHaveLength(3);
+      expect(judgments.written[0]?.map((row) => row.Status)).toEqual(["judged", "judged"]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("given a page of rows whose texts were extracted", () => {
   describe("when it is judged", () => {
     it("writes one judgement per row and question, and reports the page's keys", async () => {
