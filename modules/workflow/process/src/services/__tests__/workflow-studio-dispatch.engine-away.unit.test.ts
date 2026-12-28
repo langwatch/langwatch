@@ -60,6 +60,7 @@ const refused = () =>
 async function dispatched(
   open: WorkflowStudioStream["open"],
   isAborted?: () => Promise<boolean>,
+  waitForEngine?: boolean,
 ): Promise<{ events: StudioServerEvent[]; failure: unknown }> {
   const events: StudioServerEvent[] = [];
   const service = WorkflowStudioDispatchService.create({
@@ -72,6 +73,7 @@ async function dispatched(
       event: cell,
       onEvent: (event) => events.push(event),
       ...(isAborted ? { isAborted } : {}),
+      ...(waitForEngine === undefined ? {} : { waitForEngine }),
     })
     .catch((error: unknown) => error);
   await vi.advanceTimersByTimeAsync(60_000);
@@ -119,6 +121,16 @@ describe("given an engine that goes away under a studio run", () => {
     const { failure } = await dispatched(open);
 
     expect(open).toHaveBeenCalledTimes(8);
+    expect(failure).toMatchObject({ code: "workflow_execution_failed" });
+  });
+
+  /** @scenario "A prompt run in the playground does not wait for an engine that is away" */
+  it("fails after one refusal when its caller does not wait for the engine", async () => {
+    const open = vi.fn<WorkflowStudioStream["open"]>().mockRejectedValue(refused());
+
+    const { failure } = await dispatched(open, undefined, false);
+
+    expect(open).toHaveBeenCalledTimes(1);
     expect(failure).toMatchObject({ code: "workflow_execution_failed" });
   });
 

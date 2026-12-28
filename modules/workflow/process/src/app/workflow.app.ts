@@ -1174,6 +1174,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     onEvent: (event: StudioServerEvent) => void;
     isAborted?: () => Promise<boolean>;
     origin?: WorkflowRunOrigin;
+    waitForEngine?: boolean;
   }): Promise<void> {
     return this.#infrastructure.studioRuns.postEvent(
       await this.#infrastructure.evaluationStops.armed(input),

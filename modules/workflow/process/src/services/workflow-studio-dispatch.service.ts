@@ -49,6 +49,8 @@ type WorkflowStudioDispatchInput = Readonly<{
   /** Asked before and during every read; absent means the run cannot be stopped. */
   isAborted?: () => Promise<boolean>;
   origin?: WorkflowRunOrigin;
+  /** False sends the run once, so a refusal reaches a waiting page at once; true when absent. */
+  waitForEngine?: boolean;
 }>;
 
 export class WorkflowStudioDispatchService {
@@ -117,8 +119,9 @@ export class WorkflowStudioDispatchService {
     input: WorkflowStudioDispatchInput;
     isAborted: WorkflowStudioDispatchInput["isAborted"];
   }): Promise<ReadableStreamDefaultReader<Uint8Array> | "aborted"> {
+    const maxAttempts = input.waitForEngine === false ? 1 : NLP_CONNECT_MAX_ATTEMPTS;
     let refusal: unknown;
-    for (let attempt = 1; attempt <= NLP_CONNECT_MAX_ATTEMPTS; attempt++) {
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
       // A run stopped while it was prepared, or while the engine was away, never reaches it.
       if (isAborted && (await isAborted())) {
         logger.info("Execution aborted before dispatch, not opening the stream");
@@ -134,7 +137,7 @@ export class WorkflowStudioDispatchService {
         if (!connectionNeverMade(error)) throw asDispatchFailure(error);
         refusal = error;
       }
-      if (attempt === NLP_CONNECT_MAX_ATTEMPTS) break;
+      if (attempt === maxAttempts) break;
       logger.warn({ error: refusal, attempt }, "The engine did not answer, sending the run again");
       await new Promise((resolve) => setTimeout(resolve, invokeRetryDelayMs(attempt)));
     }

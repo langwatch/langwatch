@@ -105,6 +105,13 @@ Feature: Optimization studio execution on a per-project Lambda
     When every attempt to send the run was refused
     Then the run fails as a workflow execution failure
 
+  # The page is waiting for the first word of the answer, with nothing else to show meanwhile.
+  @unit
+  Scenario: A prompt run in the playground does not wait for an engine that is away
+    Given an engine that refuses connections
+    When a member runs a prompt in the playground
+    Then the run is sent once and the page is told at once that it failed
+
   # Sending it again could run the member's code twice and pay the model twice.
   @unit
   Scenario: A run whose connection is lost while it runs is not sent again and says so plainly
