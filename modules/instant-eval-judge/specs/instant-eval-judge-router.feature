@@ -961,6 +961,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And the customer is billed nothing for that call until its usage is known
 
   @unit
+  Scenario: A classifier answer whose usage was lost keeps its hold on the ceiling
+    Given a routed call that carries a cost ceiling and is answered by the hosted classifier
+    When a send is answered 200 and its body or its usage is lost
+    Then the send settles on the ceiling at its whole hold, even where a later attempt answers
+    And one whose every answer was read settles at its cost
+
+  @unit
   Scenario: A send given up on is left to finish and its tokens are reported late
     Given an LLM or Decisions call that passed its time limit, or whose caller stopped
     When the provider's answer lands while the send is still open

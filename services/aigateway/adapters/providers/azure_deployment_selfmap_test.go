@@ -70,7 +70,7 @@ func newAzureUpstream(t *testing.T) *azureUpstream {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`data: {"id":"chatcmpl-azure1","object":"chat.completion.chunk",` +
 				`"created":1730000000,"model":"gpt-5-mini","choices":[{"index":0,` +
-				`"delta":{"role":"assistant","content":"ok"},"finish_reason":null}]}` + "\n\n" +
+				`"delta":{"role":"assistant","content":"ok"},"finish_reason":"stop"}]}` + "\n\n" +
 				"data: [DONE]\n\n"))
 			if f, ok := w.(http.Flusher); ok {
 				f.Flush()

@@ -37,6 +37,8 @@ export interface InstantEvalClassifyRequest {
   readonly costCeiling?: InstantEvalJudgeCostCeiling;
   /** Told what a routed send cost when its usage came only after the request gave it up. */
   readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
+  /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
+  readonly onUsageUnread?: () => void;
 }
 
 export interface InstantEvalJudgeChannel {

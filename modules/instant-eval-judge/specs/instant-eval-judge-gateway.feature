@@ -95,6 +95,14 @@ Feature: Routing the judge's backend calls through the LangWatch gateway
     Then an error naming the gateway key is logged, not only the leg's warning
 
   @unit
+  Scenario: LangWatch's own spent gateway budget is told apart from a busy model
+    Given the gateway is configured
+    When the gateway answers a leg with 402 "budget_exceeded"
+    Then the leg is skipped as "classifier_hosted_limit_reached", never as a rate limit
+    And an error naming the spent budget is logged for the operator
+    And an evaluation on it is an error that says the fault is LangWatch's, filed under evaluator_internal_error
+
+  @unit
   Scenario: A gateway failure is a skip, and the leg timeout still applies
     Given the gateway is configured
     When the gateway answers with an error or does not answer in time
