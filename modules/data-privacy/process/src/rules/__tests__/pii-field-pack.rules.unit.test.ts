@@ -42,8 +42,8 @@ describe("modelTextsOf", () => {
 
       expect(modelTexts.map((modelText) => modelTextOf({ texts, modelText }))).toEqual([
         escaped,
-        "free text",
         "counterparty: Jan de Vries",
+        "free text",
       ]);
     });
   });
