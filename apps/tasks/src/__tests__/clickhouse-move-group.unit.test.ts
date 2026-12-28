@@ -28,6 +28,7 @@ describe("given the flags of an operator", () => {
     });
     expect(parse("--undo").action).toBe("undo");
     expect(parse("--prepare").action).toBe("prepare");
+    expect(parse("--check").action).toBe("check");
   });
 
   /** @scenario "The group task runs only what its flags say" */
@@ -39,6 +40,7 @@ describe("given the flags of an operator", () => {
     ["an empty list", () => parse("--orgs=,"), /--orgs names no organization/],
     ["an undo that is dry", () => parse("--undo", "--dry-run=true"), /--undo has no dry run/],
     ["a preparation that is dry", () => parse("--prepare", "--dry-run=true"), /no dry run/],
+    ["a check that is dry", () => parse("--check", "--dry-run=true"), /--check has no dry run/],
     ["two runs in one", () => parse("--prepare", "--undo"), /are two runs/],
     ["an unknown answer", () => parse("--dry-run=no"), /--dry-run takes true or false/],
   ])("refuses %s", (_case, read, reason) => {

@@ -299,7 +299,7 @@ export class OrganizationMoveLedger {
         number: preparedNumber,
         goneAfterMs,
       });
-      const notFollowing = unableToFollow({ followers });
+      const notFollowing = followers.filter(({ state }) => state !== "follows");
       if (notFollowing.length > 0) return { heldForMs, notFollowing };
       await recordLabel(client);
       const changed = await client.$executeRaw(Prisma.sql`
@@ -345,20 +345,6 @@ export class OrganizationMoveLedger {
   private lost({ number }: { number: number }): OrganizationMoveLostError {
     return new OrganizationMoveLostError({ organizationId: this.options.organizationId, number });
   }
-}
-
-/**
- * The processes that may write to the old server. One that started after the move was prepared,
- * from an image and a role that others follow with, reads the record before its first write.
- */
-function unableToFollow({
-  followers,
-}: {
-  followers: readonly MoveFollower[];
-}): readonly MoveFollower[] {
-  const kindOf = ({ image, role }: MoveFollower) => `${role} ${image}`;
-  const able = new Set(followers.filter(({ state }) => state === "follows").map(kindOf));
-  return followers.filter((each) => each.state !== "follows" && !able.has(kindOf(each)));
 }
 
 /** The database's clock is no tenant's, and an organization's own row is found by its `id`. */

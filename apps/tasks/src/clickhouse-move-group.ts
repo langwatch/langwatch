@@ -12,6 +12,7 @@ import {
 import {
   alignShapes,
   CopyBeginning,
+  countedByRole,
   describeEstimate,
   fenceLabelOf,
   type MoveStep,
@@ -39,10 +40,17 @@ import {
   type MoveGroupArguments,
   parseMoveGroupArguments,
 } from "./clickhouse-move-group.arguments.ts";
-import { type MoveOrganizationInput, runMove } from "./clickhouse-move-organization.ts";
+import {
+  MissingRowsError,
+  type MoveOrganizationInput,
+  runMove,
+} from "./clickhouse-move-organization.ts";
 import { type OpenSides, openMoveDriver, withMoveSides } from "./clickhouse-move-servers.ts";
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
+
+/** A process says each 15 s that it serves. */
+const SERVES_NOW_MS = 60_000;
 
 /** Why one that a variable names a server for, or that this run gave up, is in no group. */
 const ROUTED = "a variable names a server of its own, or its move failed in this run";
@@ -100,8 +108,9 @@ export async function clickhouseMoveGroup({
   const parsed = parseMoveGroupArguments(args);
   const { hold } = leasedDatabaseOf(input);
   const task = { input, parsed, timing, afterStep };
-  // A plan writes nothing, so it runs beside a deploy.
+  // A plan and a check write nothing, so they run beside a deploy.
   if (parsed.action === "plan") await planGroup(task);
+  else if (parsed.action === "check") await checkGroup(task);
   else if (parsed.action === "prepare") await hold(() => preparePlacement(task));
   else if (parsed.action === "undo") await hold(() => undoGroup(task));
   else await runGroups(task);
@@ -202,10 +211,51 @@ async function planGroup(task: GroupTask): Promise<void> {
     task,
     members,
     use: async (group) => {
+      const serving = await group.ledger.followers({ number: 0, goneAfterMs: SERVES_NOW_MS });
+      say(`Processes on the serving list: ${countedByRole(serving)}. As many pods have to run`);
       say(describeEstimate(await (await driverOf({ task, group, isPlan: true })).estimate()));
     },
   });
   say(`dry run: nothing was written; ${parsed.groups} groups would run`);
+}
+
+/**
+ * Looks for rows that reached the server a group left after its move ended, which a process that
+ * followed no move can have written. Without names it looks at the group that moved last.
+ */
+async function checkGroup(task: GroupTask): Promise<void> {
+  const { organizationIds } = task.parsed;
+  const members = organizationIds.length > 0 ? organizationIds : await lastGroup(task);
+  if (members.length === 0) throw new Error("No group has moved yet: there is nothing to check");
+  say(`Checking ${members.length} organizations: ${members.join(", ")}`);
+  await withGroup({
+    task,
+    members,
+    use: async (group) => {
+      const driver = await driverOf({ task, group, isPlan: true });
+      const { switchedAt, missing, unchecked } = await driver.check();
+      say(`They switched at ${switchedAt.toString()}. Nothing was written`);
+      if (unchecked.length > 0)
+        say(`Not known for sure, or deleted there: ${unchecked.join(", ")}`);
+      if (missing.length > 0) {
+        say("Find the process that wrote to the server that was left before you move them again");
+        throw new MissingRowsError(missing);
+      }
+      say("No row is on the server they left that the new one lacks");
+    },
+  });
+}
+
+async function lastGroup({ input, parsed }: GroupTask): Promise<readonly string[]> {
+  const { client, sql } = leasedDatabaseOf(input);
+  const { roster: rosterTable } = await ledgerTables({ postgres: sql });
+  const { placementId } = parsed;
+  return PlacementMoveLedger.forGroup({
+    prisma: client,
+    placementId,
+    members: [],
+    rosterTable,
+  }).lastMembers();
 }
 
 /** What a run of the task has done, and the parts of a failed group it still has to try. */

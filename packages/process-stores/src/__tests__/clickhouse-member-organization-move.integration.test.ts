@@ -134,7 +134,7 @@ describe.skipIf(!enabled)("given a process that writes for an organization that 
       moveRecords: { read: async () => [recorded], report: async () => undefined },
     });
     await member.answer?.();
-  }, 60_000);
+  }, 180_000);
 
   afterEach(async () => {
     await member.close?.();

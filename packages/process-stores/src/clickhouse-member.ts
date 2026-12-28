@@ -43,7 +43,9 @@ import {
   type VendorLogSink,
   type WindowedReadMetrics,
   type ClickHouseClientCreationInput,
+  type ClickHouseConnection,
   type ClickHouseLaneStats,
+  type ClickHouseQueryClientOptions,
   type ClickHouseStatementOperation,
   type IdentityOperation,
   type MovingOrganizations,
@@ -757,6 +759,30 @@ function movingMemberOf({
   };
 }
 
+/** Where an organization is, for a caller that asks: never the server a move may have left. */
+function serversKnownBy({
+  moves,
+  connection,
+}: {
+  moves: OrganizationMoves | undefined;
+  connection: Pick<
+    ClickHouseConnection<ClickHouseClient>,
+    "organizationOf" | "placementOf" | "servingServerOf"
+  >;
+}): Required<Pick<ClickHouseQueryClientOptions, "placementOf" | "servingServerOf">> {
+  return {
+    servingServerOf: async (organizationId) => {
+      if (moves?.isUnread({ organizationId }) === true) return { kind: "unavailable" };
+      return connection.servingServerOf(organizationId);
+    },
+    placementOf: async (tenantId) => {
+      const organizationOf = (id: string) => connection.organizationOf(id);
+      await moves?.assertReadable({ request: { tenantId }, organizationOf });
+      return connection.placementOf(tenantId);
+    },
+  };
+}
+
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
@@ -898,10 +924,9 @@ export function buildClickHouse(options: {
     privateRouteVariables: routeVariablesOf({ routes, malformedRoutes }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
-    servingServerOf: (organizationId) => connection.servingServerOf(organizationId),
+    ...serversKnownBy({ moves: moving?.moves, connection }),
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
-    placementOf: (tenantId) => connection.placementOf(tenantId),
     clusterOf: (target) => clusterNameOf({ config, instance: target }),
     onClusterUnknown: warnClusterUnknown,
   });

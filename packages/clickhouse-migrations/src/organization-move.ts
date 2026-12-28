@@ -248,6 +248,14 @@ export interface FinishedChanges extends LateChanges {
   readonly missing: readonly MissingRows[];
 }
 
+/** What a server that was left has and the new one lacks, some time after the move ended. */
+export interface LeftBehind {
+  readonly switchedAt: Instant;
+  readonly missing: readonly MissingRows[];
+  /** Tables that a delete changed on the server that was left, or where that is not known. */
+  readonly unchecked: readonly string[];
+}
+
 export interface MoveOutcome extends FinishedChanges {
   readonly heldForMs: number;
 }
@@ -500,6 +508,25 @@ export class OrganizationMove {
     return { ...this.estimateOf({ choice, ...times }), leavesOut };
   }
 
+  /**
+   * The last look of a move once more, any time after it: a process that followed no move can have
+   * written to the server that was left since. It reads both servers and writes nothing.
+   */
+  async check(): Promise<LeftBehind> {
+    await this.assertReadable();
+    await this.readTenants();
+    const record = await this.options.ledger.read();
+    const { switchedAt } = record;
+    if (switchedAt === null || !this.isSwitched(record)) {
+      throw new OrganizationMoveStoppedError(
+        "no switch to that server is recorded that this could check",
+      );
+    }
+    const { missing, unsure } = await this.missingRows({ switchedAt });
+    const changed = await this.changedLate({ switchedAt });
+    return { switchedAt, missing, unchecked: [...new Set([...unsure, ...changed])] };
+  }
+
   /** Whatever a server does not let the move read stops it here, before anything is changed. */
   private async assertReadable(): Promise<void> {
     const { source, target } = this.options;
@@ -668,10 +695,12 @@ export class OrganizationMove {
     let saidSilent = "";
     for (;;) {
       this.assertLeased();
-      const waiting = (await ledger.followers({ number, goneAfterMs })).filter(
-        ({ state }) => state !== "follows",
-      );
-      if (waiting.length === 0) return;
+      const serving = await ledger.followers({ number, goneAfterMs });
+      const waiting = serving.filter(({ state }) => state !== "follows");
+      if (waiting.length === 0) {
+        this.say(`Processes that follow the move: ${countedByRole(serving)}`);
+        return;
+      }
       saidSilent = this.saySilent({ waiting, said: saidSilent });
       const never = this.behindTooLong({ waiting, behindSince });
       if (never.length > 0) throw notFollowed(never);
@@ -1147,7 +1176,8 @@ export class OrganizationMove {
         label: this.destinationLabel(),
         goneAfterMs: this.goneAfterMs,
       });
-      if (notFollowing.length > 0) throw notFollowed(notFollowing);
+      // One that began to serve since: the next preparation waits for it, or stops and names it.
+      if (notFollowing.length > 0) throw new HoldAgainError(notFollowed(notFollowing).message);
       this.hasSwitched = true;
       this.say(`Switched. Writes waited ${seconds(heldForMs)}`);
       return { heldForMs };
@@ -1325,7 +1355,7 @@ export class OrganizationMove {
   private async missingRows({ switchedAt }: { switchedAt: Instant }) {
     const { contents, target, copyOf } = this.options;
     const tenantIds = [...this.tenants];
-    this.say("Both servers are compared a last time, for rows the new one lacks");
+    this.say("Both servers are compared, for rows the new one lacks");
     const { missing, deleted, unsure } = await this.whileLeased(async (signal) =>
       missingRowsOf({
         target,
@@ -1575,6 +1605,14 @@ function describeNamed(partitions: PartitionsByTable): string {
 
 function describeRows(found: readonly MissingRows[]): string {
   return found.map(({ table, rows }) => `${table} ${rows}`).join(", ");
+}
+
+/** Processes by role, to compare with the pods that run: `api 2, worker 3`. */
+export function countedByRole(processes: readonly Pick<Follower, "role">[]): string {
+  const counts = new Map<string, number>();
+  for (const { role } of processes) counts.set(role, (counts.get(role) ?? 0) + 1);
+  const each = [...counts].map(([role, count]) => `${role} ${count}`);
+  return each.toSorted().join(", ") || "none";
 }
 
 function notFollowed(processes: readonly Follower[]): OrganizationMoveStoppedError {

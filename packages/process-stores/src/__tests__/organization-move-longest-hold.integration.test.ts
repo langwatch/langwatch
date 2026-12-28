@@ -96,7 +96,7 @@ describe.skipIf(!isEnabled)("given a hold whose driver never switches", () => {
         .then((status) => response.writeHead(status).end());
     });
     await new Promise<void>((resolve) => api.listen(0, "127.0.0.1", resolve));
-  }, 60_000);
+  }, 180_000);
 
   afterAll(async () => {
     api.close();

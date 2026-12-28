@@ -114,6 +114,43 @@ describe("given a process with a route to a placement", () => {
     ]);
   });
 
+  /** @scenario "A process that cannot read the record refuses reads that a move can have changed" */
+  it("refuses a read once the record is older than 5 minutes, and takes it when it is read", async () => {
+    const read = (organizationId: string) =>
+      moves
+        .assertReadable({
+          request: { tenantId: `project_${organizationId}`, organizationId },
+          organizationOf: async (tenantId) => tenantId,
+        })
+        .then(
+          () => "read",
+          (error: Error) => error.name,
+        );
+    const reads = () => Promise.all(["org_1", "org_shared", "org_private"].map(read));
+    moves.follow({ states: [state({ number: 1 })] });
+    vi.advanceTimersByTime(5 * 60_000);
+    const trusted = await reads();
+    vi.advanceTimersByTime(1);
+    const late = await reads();
+    moves.follow({ states: [state({ number: 2 })] });
+
+    expect(trusted).toEqual(["read", "read", "read"]);
+    expect(late).toEqual(["OrganizationMoveUnknownError", "OrganizationMoveUnknownError", "read"]);
+    expect(await reads()).toEqual(["read", "read", "read"]);
+  });
+
+  /** @scenario "A process that cannot read the record refuses reads that a move can have changed" */
+  it("keeps a read that comes before the first look at the record until that ends", async () => {
+    const waiting = moves.assertReadable({
+      request: { tenantId: "project_1", organizationId: "org_1" },
+      organizationOf: async (tenantId) => tenantId,
+    });
+    await vi.advanceTimersByTimeAsync(1_000);
+    moves.follow({ states: [state({ number: 1 })] });
+
+    await expect(waiting).resolves.toBeUndefined();
+  });
+
   /** @scenario "Only the writes of a group's members wait for the hold" */
   it("keeps a member's insert until the group switched, and no other one", async () => {
     moves.follow({ states: [state({ ...out, number: 2, phase: "held" })] });

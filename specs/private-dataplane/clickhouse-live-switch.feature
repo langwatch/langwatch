@@ -604,6 +604,14 @@ Feature: Moving an organization between ClickHouse servers while the platform ru
     Then the flip is refused and names that process
     And no label is recorded for "org_1"
 
+  @integration
+  Scenario: A process that begins to serve during the hold is waited for
+    Given the move of "org_1" is held
+    When a process of the same release begins to serve, with or without the staged route
+    Then the flip is refused and names that process, and writes run again on the old server
+    And the move is held again only once that process says that it follows
+    And the move stops, and names the process, when it never says so
+
   # An upgrade provisions LangWatchQL, and it waits for the lease a move holds until the move ends.
   @integration
   Scenario: LangWatchQL answers on the staged server from the switch on

@@ -338,6 +338,20 @@ describe("given an organization the organization module recorded as private", ()
       });
     });
 
+    /** @scenario "A process that follows no placement asks again where an organization is" */
+    it("asks for an organization on the shared server again after 5 minutes", async () => {
+      const { postgres, clock, recordOf } = await knownBefore();
+      postgres.isUp = true;
+
+      clock.now = 299_000;
+      await recordOf("org_shared");
+      const before = postgres.asked;
+      clock.now = 300_000;
+      await recordOf("org_shared");
+
+      expect([before, postgres.asked]).toEqual([2, 3]);
+    });
+
     /** @scenario "A short Postgres outage stops no organization a process knows" */
     it("refuses an organization it never read, and reads each again once Postgres answers", async () => {
       const { postgres, clock, recordOf } = await knownBefore();
@@ -356,7 +370,7 @@ describe("given an organization the organization module recorded as private", ()
 
   describe("when the copy back to shared releases its record", () => {
     /** @scenario "The flip back releases the recorded label so shared serves the organization" */
-    it("answers nothing recorded within a minute, then keeps that answer", async () => {
+    it("answers nothing recorded within a minute, then keeps that answer for 5 minutes", async () => {
       const recorded: Record<string, { clickhouse?: string }> = { org_1: { clickhouse: "acme" } };
       const { directory, asked } = directoryOver({ organizations: ["org_1"], recorded });
       let clock = 0;
@@ -368,7 +382,7 @@ describe("given an organization the organization module recorded as private", ()
       const within = await cached.recordedPrivateDataplaneOf?.("org_1");
       clock = 61_000;
       const after = await cached.recordedPrivateDataplaneOf?.("org_1");
-      clock = 10_000_000;
+      clock = 360_000;
       await cached.recordedPrivateDataplaneOf?.("org_1");
 
       expect(within?.clickhouseLabel).toBe("acme");

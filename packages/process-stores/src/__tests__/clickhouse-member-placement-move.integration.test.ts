@@ -8,7 +8,7 @@
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import type { OrganizationMoveState } from "@langwatch/clickhouse-client";
 import { startTestClickHouseEndpoints } from "@langwatch/clickhouse-client/testing";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { buildClickHouse } from "../clickhouse-member.ts";
 import { cachedTenantDirectory } from "../tenant-directory.ts";
@@ -16,6 +16,9 @@ import { cachedTenantDirectory } from "../tenant-directory.ts";
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 const PLACEMENT = "placement_free1";
 const HELD_FOR_MS = 1_500;
+/** Longer than a process trusts the record it last read. */
+const TOO_LONG_MS = 5 * 60_000 + 1;
+const NO_ROUTE = /its own ClickHouse, which this deployment cannot reach/;
 
 describe.skipIf(!enabled)("given a process that serves a group that moves", () => {
   let admin: ClickHouseClient;
@@ -24,6 +27,63 @@ describe.skipIf(!enabled)("given a process that serves a group that moves", () =
   /** The label Postgres has of `org_acme`. */
   let label: string | null;
   let member: ReturnType<typeof buildClickHouse>;
+  /** Whether Postgres answers the processes. */
+  let isReached: boolean;
+  /** The numbers of the move that processes said they follow. */
+  let reported: number[];
+  let urls: { shared: string; placement: string };
+
+  const fromPostgres = async <Answer>(answer: () => Answer): Promise<Answer> => {
+    if (!isReached) throw new Error("Postgres is away");
+    return answer();
+  };
+
+  /** A process with or without the variable of the placement's route. */
+  const processOf = ({ hasRoute }: { hasRoute: boolean }) =>
+    buildClickHouse({
+      config: {
+        url: urls.shared,
+        privateRoutes: hasRoute
+          ? [{ organizationId: PLACEMENT, label: "free1", url: urls.placement }]
+          : [],
+      },
+      directory: cachedTenantDirectory({
+        organizationForTenant: async (tenantId) =>
+          tenantId === "project_acme" ? "org_acme" : "org_globex",
+        recordedPrivateDataplaneOf: (organizationId) =>
+          fromPostgres(() => ({
+            clickhouseLabel: organizationId === "org_acme" ? label : null,
+            s3Label: null,
+          })),
+      }),
+      role: "api",
+      moveRecords: {
+        read: () => fromPostgres(() => [recorded]),
+        report: async ({ report }) => void reported.push(report.number),
+      },
+    });
+
+  /** The notes this process reads of a tenant, or why it refuses to. */
+  const readBy = async (reader: typeof member, tenant: string) => {
+    try {
+      const { rows } = await reader.value.query<{ Id: string }>({
+        sql: "SELECT Id FROM notes WHERE TenantId = {tenantId:String} ORDER BY Id",
+        params: { tenantId: tenant },
+        tenantId: tenant,
+        table: "notes",
+      });
+      return rows.map(({ Id }) => Id);
+    } catch (error) {
+      return error instanceof Error ? error.message : String(error);
+    }
+  };
+
+  /** Moves the clock of the processes alone: the servers and the timers keep theirs. */
+  const passes = (ms: number) => {
+    const now = performance.now.bind(performance);
+    const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + ms);
+    onTestFinished(() => clock.mockRestore());
+  };
 
   const run = (query: string) => admin.command({ query });
   const write = ({ tenant, id }: { tenant: string; id: string }) =>
@@ -96,24 +156,12 @@ describe.skipIf(!enabled)("given a process that serves a group that moves", () =
       recordedLabel: null,
     };
     server.pathname = `/${databases.placement}`;
-    member = buildClickHouse({
-      config: {
-        url: endpoint.url,
-        privateRoutes: [{ organizationId: PLACEMENT, label: "free1", url: server.toString() }],
-      },
-      directory: cachedTenantDirectory({
-        organizationForTenant: async (tenantId) =>
-          tenantId === "project_acme" ? "org_acme" : "org_globex",
-        recordedPrivateDataplaneOf: async (organizationId) => ({
-          clickhouseLabel: organizationId === "org_acme" ? label : null,
-          s3Label: null,
-        }),
-      }),
-      role: "api",
-      moveRecords: { read: async () => [recorded], report: async () => undefined },
-    });
+    urls = { shared: endpoint.url, placement: server.toString() };
+    isReached = true;
+    reported = [];
+    member = processOf({ hasRoute: true });
     await member.answer?.();
-  }, 60_000);
+  }, 180_000);
 
   afterEach(async () => {
     await member.close?.();
@@ -140,5 +188,69 @@ describe.skipIf(!enabled)("given a process that serves a group that moves", () =
       "project_globex 2",
       "project_globex 4",
     ]);
+  }, 60_000);
+
+  /** @scenario "A process that heard nothing of a whole move serves no old rows" */
+  it("reads and writes nothing once it did not hear of a move out for too long", async () => {
+    record({ phase: "open", writeDatabase: null });
+    await vi.waitFor(() => expect(reported).toContain(recorded.number), { timeout: 5_000 });
+    await write({ tenant: "project_acme", id: "1" });
+    isReached = false;
+    label = PLACEMENT;
+    record({ phase: "open" });
+    await run(`INSERT INTO ${databases.placement}.notes VALUES ('project_acme', '2')`);
+    passes(TOO_LONG_MS);
+    const away = await readBy(member, "project_acme");
+    const written = write({ tenant: "project_acme", id: "3" });
+    await new Promise((resolve) => setTimeout(resolve, HELD_FOR_MS));
+    const storedWhileAway = await idsIn(databases.shared);
+    isReached = true;
+    await written;
+
+    expect(away).toEqual(expect.any(String));
+    expect(storedWhileAway).toEqual(["project_acme 1"]);
+    expect(await readBy(member, "project_acme")).toEqual(["2", "3"]);
+    expect(await idsIn(databases.shared)).toEqual(["project_acme 1"]);
+  }, 60_000);
+
+  /** @scenario "A process that heard nothing of a whole move serves no old rows" */
+  it("does the same for the way back", async () => {
+    label = PLACEMENT;
+    record({ phase: "open", writeDatabase: null });
+    await vi.waitFor(() => expect(reported).toContain(recorded.number), { timeout: 5_000 });
+    await write({ tenant: "project_acme", id: "1" });
+    isReached = false;
+    label = null;
+    record({ phase: "open" });
+    passes(TOO_LONG_MS);
+    const away = await readBy(member, "project_acme");
+    isReached = true;
+    await write({ tenant: "project_acme", id: "2" });
+
+    expect(away).toEqual(expect.any(String));
+    expect(await idsIn(databases.placement)).toEqual(["project_acme 1"]);
+    expect(await idsIn(databases.shared)).toEqual(["project_acme 2"]);
+  }, 60_000);
+
+  /** @scenario "A process without the placement's variable never uses the server that was left" */
+  it("never says that it follows without the variable, and refuses the organization", async () => {
+    const before = processOf({ hasRoute: false });
+    onTestFinished(async () => before.close?.());
+    await write({ tenant: "project_acme", id: "1" });
+    await vi.waitFor(() => expect(reported).toEqual([recorded.number]), { timeout: 5_000 });
+    const known = await readBy(before, "project_acme");
+    label = PLACEMENT;
+    record({ phase: "open", writeDatabase: null });
+    await vi.waitFor(() => expect(reported.at(-1)).toBe(recorded.number), { timeout: 5_000 });
+    const since = processOf({ hasRoute: false });
+    onTestFinished(async () => since.close?.());
+    const ofTheNewOne = await readBy(since, "project_acme");
+    passes(TOO_LONG_MS);
+
+    expect(known).toEqual(["1"]);
+    expect(reported, "one for each number, from the process with the route").toHaveLength(2);
+    expect(ofTheNewOne).toMatch(NO_ROUTE);
+    expect(await readBy(before, "project_acme")).toMatch(NO_ROUTE);
+    expect(await readBy(before, "project_globex")).toEqual([]);
   }, 60_000);
 });

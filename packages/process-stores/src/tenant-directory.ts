@@ -142,6 +142,12 @@ const DEFAULT_MAX_CACHE_ENTRIES = 10_000;
 /** How long a recorded label is kept before Postgres is asked again. */
 const RECORDED_LABEL_TTL_MS = 60_000;
 
+/**
+ * How long "no label" is kept. A process that follows no placement hears of no move, so it asks
+ * again before a move stops to look for late rows on the server that a group left (11 minutes).
+ */
+const NO_LABEL_TTL_MS = 5 * 60_000;
+
 /** How long after Postgres last gave a label it still counts while Postgres does not answer. */
 const LABEL_WITHOUT_POSTGRES_MS = 5 * 60_000;
 
@@ -171,9 +177,34 @@ function answerWithoutPostgres({
   return kept.answer;
 }
 
+/** An answer of Postgres, and for how long it holds with and without Postgres. */
+function recordedNow({
+  answer,
+  askedAt,
+  at,
+}: {
+  answer: RecordedPrivateDataplane;
+  askedAt: number;
+  at: number;
+}): RecordedAnswer {
+  if (answer.clickhouseLabel === null && answer.s3Label === null) {
+    return { answer, until: at + NO_LABEL_TTL_MS, usableUntil: Number.POSITIVE_INFINITY };
+  }
+  return {
+    answer,
+    until: at + RECORDED_LABEL_TTL_MS,
+    usableUntil: askedAt + LABEL_WITHOUT_POSTGRES_MS,
+  };
+}
+
+function dropOldest(kept: Map<string, unknown>): void {
+  const oldest = kept.keys().next();
+  if (!oldest.done) kept.delete(oldest.value);
+}
+
 /**
- * An organization's recorded private labels, bounded like the tenant cache. No record is kept for
- * the process, and a record for a minute: the copy back to shared releases it. `forget` drops them
+ * An organization's recorded private labels, bounded like the tenant cache. A label is kept for a
+ * minute, as the copy back to shared releases it, and "no label" for five. `forget` drops them
  * all, and what a read that already runs answers is not kept either.
  */
 function cachedRecords({
@@ -202,16 +233,8 @@ function cachedRecords({
       return answerWithoutPostgres({ kept: known, at: now(), error });
     }
     if (answer === NO_ROW_YET || before !== recorded) return answer;
-    if (recorded.size >= maxCacheEntries) {
-      const oldest = recorded.keys().next();
-      if (!oldest.done) recorded.delete(oldest.value);
-    }
-    const none = answer.clickhouseLabel === null && answer.s3Label === null;
-    recorded.set(organizationId, {
-      answer,
-      until: none ? Number.POSITIVE_INFINITY : now() + RECORDED_LABEL_TTL_MS,
-      usableUntil: askedAt + LABEL_WITHOUT_POSTGRES_MS,
-    });
+    if (recorded.size >= maxCacheEntries) dropOldest(recorded);
+    recorded.set(organizationId, recordedNow({ answer, askedAt, at: now() }));
     return answer;
   };
   return { of, forget };

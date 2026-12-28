@@ -8,6 +8,7 @@ import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { fenceLabelOf } from "@langwatch/clickhouse-migrations";
 import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
 import { PlacementMoveLedger } from "@langwatch/process-stores/placement-move-ledger";
+import { ledgerTables } from "@langwatch/upgrade";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { clickhouseMoveGroup, type GroupStep } from "../clickhouse-move-group.ts";
@@ -110,6 +111,12 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
 
   const prepare = () =>
     clickhouseMoveGroup({ input: input(), args: ["--placement", PLACEMENT, "--prepare"] });
+
+  const check = () =>
+    clickhouseMoveGroup({
+      input: input(),
+      args: ["--placement", PLACEMENT, "--check", "--max-server-memory-percent=0"],
+    });
 
   /** The column whose week cuts a server's evaluations. */
   const cutOf = async (server: ClickHouseClient): Promise<string> => {
@@ -246,6 +253,57 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     },
     TIMEOUT_MS,
   );
+
+  /** @scenario "A check finds rows that reached the server a group left after its move" */
+  it(
+    "says that nothing is left, and names the table once a process wrote there again",
+    async () => {
+      await addOrganizations("ab");
+      await expect(check()).rejects.toThrow("No group has moved yet");
+      await move();
+
+      await check();
+      const saidWhenClean = said.join("");
+      await write({ server: shared, tenantId: projectOf("a"), trace: "stray" });
+      const checking = check();
+
+      await expect(checking).rejects.toMatchObject({
+        code: "rows_missing_on_the_new_server",
+        message: expect.stringContaining("trace_summaries 1"),
+      });
+      expect(saidWhenClean).toContain("No row is on the server they left that the new one lacks");
+      expect(await tracesOn(placement)).not.toContain(`${projectOf("a")} stray`);
+      await move({ args: [`--orgs=${org("a")},${org("b")}`] });
+      expect(await tracesOn(placement)).toContain(`${projectOf("a")} stray`);
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "A plan says how many processes are on the serving list" */
+  it("counts the processes that serve, by role, and writes nothing", async () => {
+    await addOrganizations("a");
+    const { roster } = await ledgerTables({ postgres: postgres.pool });
+    for (const [id, role] of [
+      ["pod-1", "api"],
+      ["pod-2", "worker"],
+      ["pod-3", "worker"],
+    ]) {
+      await postgres.pool.query(
+        `INSERT INTO ${roster} ("process_id", "role", "image", "steps", "started_at", "heartbeat_at")
+         VALUES ($1, $2, 'one', '[]', now() AT TIME ZONE 'UTC', now() AT TIME ZONE 'UTC')`,
+        [id, role],
+      );
+    }
+
+    await clickhouseMoveGroup({
+      input: input(),
+      args: ["--placement", PLACEMENT, "--min-free-disk-percent=1"],
+    });
+    await postgres.pool.query(`TRUNCATE ${roster}`);
+
+    expect(said.join("")).toContain("Processes on the serving list: api 1, worker 2.");
+    expect(await postgres.labels()).toEqual({ [org("a")]: null });
+  }, 60_000);
 
   /** @scenario "A placement is prepared before the first sign-up starts there" */
   it(

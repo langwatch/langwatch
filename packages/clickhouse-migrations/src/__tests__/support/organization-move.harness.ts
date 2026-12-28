@@ -34,6 +34,8 @@ const TENANTS = ["org_acme", "project_a"];
 /** The move's record. Every process follows each change at once, but for the ones in `behind`. */
 export class MemoryLedger implements MoveLedger {
   behind: readonly Follower[] = [];
+  /** Processes that began to serve in a hold: the switch finds them, and they follow after it. */
+  began: readonly Follower[] = [];
   private record: MoveRecord = {
     number: 0,
     phase: "open",
@@ -61,6 +63,9 @@ export class MemoryLedger implements MoveLedger {
   hold: MoveLedger["hold"] = async () => this.change({ phase: "held" });
   renew: MoveLedger["renew"] = async () => undefined;
   flip: MoveLedger["flip"] = async ({ label }) => {
+    const notFollowing = this.began;
+    this.began = [];
+    if (notFollowing.length > 0) return { heldForMs: 1, notFollowing };
     this.change({
       phase: "open",
       writeDatabase: null,

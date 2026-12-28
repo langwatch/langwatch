@@ -11,7 +11,7 @@ import {
 
 const USAGE =
   "clickhouse-move-group --placement <placement id> [--to placement|shared] [--orgs <id,id>] " +
-  "[--group-size <n>] [--groups <n>] [--most-failures <n>] [--dry-run=false | --prepare | --undo] " +
+  "[--group-size <n>] [--groups <n>] [--most-failures <n>] [--dry-run=false | --prepare | --check | --undo] " +
   "[--gone-after-minutes <n>] [--max-threads <n>] [--max-read-mib-per-second <n>] " +
   "[--max-memory-mib <n>] [--max-server-memory-percent <n>] [--min-free-disk-percent <n>]";
 
@@ -25,9 +25,10 @@ export interface MoveGroupArguments extends ReadLimits {
   readonly direction: MoveDirection;
   /**
    * `plan` writes nothing: it names the next group and how long its writes would wait. `prepare`
-   * gives the placement's empty tables the shared server's shape, and moves nobody.
+   * gives the placement's empty tables the shared server's shape, and moves nobody. `check` reads
+   * whether the server a group left has rows that the new one lacks.
    */
-  readonly action: "plan" | "prepare" | "run" | "undo";
+  readonly action: "plan" | "prepare" | "check" | "run" | "undo";
   /** The one group to move; empty, and each group is read from Postgres. */
   readonly organizationIds: readonly string[];
   readonly groupSize: number;
@@ -52,11 +53,17 @@ function countOf({
   return count;
 }
 
-function actionOf(values: { prepare: boolean; undo: boolean; "dry-run"?: string | undefined }) {
-  const { prepare, undo, "dry-run": dryRun } = values;
-  if (prepare && undo) throw new Error(`--prepare and --undo are two runs. Usage: ${USAGE}`);
-  if (prepare || undo) {
-    const action = prepare ? ("prepare" as const) : ("undo" as const);
+const OWN_RUNS = ["prepare", "check", "undo"] as const;
+
+function actionOf(
+  values: Record<(typeof OWN_RUNS)[number], boolean> & { "dry-run"?: string | undefined },
+) {
+  const dryRun = values["dry-run"];
+  const [action, another] = OWN_RUNS.filter((each) => values[each]);
+  if (another !== undefined) {
+    throw new Error(`--${action} and --${another} are two runs. Usage: ${USAGE}`);
+  }
+  if (action !== undefined) {
     if (dryRun === undefined) return action;
     throw new Error(`--${action} has no dry run: leave --dry-run out. Usage: ${USAGE}`);
   }
@@ -78,6 +85,7 @@ export function parseMoveGroupArguments(args: readonly string[]): MoveGroupArgum
       "most-failures": { type: "string" },
       "dry-run": { type: "string" },
       prepare: { type: "boolean", default: false },
+      check: { type: "boolean", default: false },
       undo: { type: "boolean", default: false },
       "gone-after-minutes": { type: "string" },
       ...READ_LIMIT_FLAGS,

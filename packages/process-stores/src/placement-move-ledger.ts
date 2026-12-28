@@ -82,6 +82,11 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     return copiedSince !== null && direction === "out" ? members : [];
   }
 
+  /** The group that moved last, or that moves now. */
+  async lastMembers(): Promise<readonly string[]> {
+    return (await this.readRow()).members;
+  }
+
   /**
    * The move of this group. A copy that an earlier run recorded serves it where every member was
    * in that run's group, which is how a part of a group builds on the copy of the whole.

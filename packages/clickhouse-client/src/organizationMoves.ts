@@ -208,7 +208,7 @@ export class OrganizationMoves {
   unreadRecords(): readonly string[] {
     const now = this.now();
     return [...this.followed.values(), ...this.placements.values()]
-      .filter((entry) => entry.state === undefined || isStale({ entry, now }))
+      .filter((entry) => isUnreadAt({ entry, now }))
       .map(({ id }) => id);
   }
 
@@ -237,6 +237,36 @@ export class OrganizationMoves {
     });
   }
 
+  /** Whether this process may not know yet that the organization moved: never where it cannot. */
+  isUnread({ organizationId }: { organizationId: string }): boolean {
+    const now = this.now();
+    return this.entriesOf({ organizationId }).some((entry) => isUnreadAt({ entry, now }));
+  }
+
+  /**
+   * Refuses a read whose organization can have moved since the record was last read: the server it
+   * would go to can be the one that was left. A record on its first read is waited for.
+   */
+  async assertReadable({
+    request,
+    organizationOf,
+  }: {
+    request: StatementRouteKey & { signal?: AbortSignalLike | undefined };
+    organizationOf: (tenantId: string) => Promise<string>;
+  }): Promise<void> {
+    if (this.unreadRecords().length === 0) return;
+    const organizationId = await routedOrganizationOf({ request, organizationOf });
+    if (organizationId === undefined) return;
+    const { signal } = request;
+    const first = this.entriesOf({ organizationId }).filter(({ state }) => state === undefined);
+    await Promise.all(
+      first.map(({ readers }) => woken({ by: readers, withinMs: this.limits.waitMs, signal })),
+    );
+    if (!this.isUnread({ organizationId })) return;
+    if (this.whileHeld === "refuse") throw new ClickHouseWritesHeldError(organizationId);
+    throw new OrganizationMoveUnknownError(organizationId);
+  }
+
   /** Refuses an organization whose record this process never read: it cannot name its server. */
   assertKnown({ organizationId }: { organizationId: string }): void {
     const entry = this.followed.get(organizationId);
@@ -263,7 +293,7 @@ export class OrganizationMoves {
     run: (request: Request) => Promise<void>;
   }): Promise<void> {
     if (this.organizationIds().length === 0) return run(request);
-    const organizationId = await writtenOrganizationOf({ request, organizationOf });
+    const organizationId = await routedOrganizationOf({ request, organizationOf });
     const entries = organizationId === undefined ? [] : this.entriesOf({ organizationId });
     if (organizationId === undefined || entries.length === 0) return run(request);
 
@@ -409,6 +439,11 @@ function isStale({ entry, now }: { entry: Followed; now: number }): boolean {
   return now - entry.readAt > MOVE_RECORD_TRUSTED_MS;
 }
 
+/** Whether a move can have begun or ended that this process did not hear of. */
+function isUnreadAt({ entry, now }: { entry: Followed; now: number }): boolean {
+  return entry.state === undefined || isStale({ entry, now });
+}
+
 /** Whether no move is under way in a record: every write goes to its server directly. */
 function isAtRest({ state }: Followed): boolean {
   if (state === undefined || state.phase !== "open") return false;
@@ -513,10 +548,10 @@ function admitted({
 }
 
 /**
- * The organization a write belongs to, in the order the driver routes by; undefined for one that
- * names no tenant, which only an installation-wide sweep sends.
+ * The organization a statement belongs to, in the order the driver routes by; undefined for one
+ * that names no tenant, which only an installation-wide sweep sends.
  */
-async function writtenOrganizationOf({
+async function routedOrganizationOf({
   request,
   organizationOf,
 }: {

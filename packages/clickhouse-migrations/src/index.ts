@@ -47,6 +47,7 @@ export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
 export { CopyDoesNotFitError } from "./organization-copy.fit.ts";
 export { type MemoryGateServer, ServerMemoryGate } from "./organization-copy.memory.ts";
 export {
+  countedByRole,
   describeEstimate,
   MOVE_TIMING,
   OrganizationMove,

@@ -666,6 +666,7 @@ export class ClickHouseQueryClient {
     request: SentRequest;
     origin: StatementOrigin;
   }): Promise<QueryResult<Row>> {
+    await this.assertServerKnown(request);
     const bound = hasIdBound(request)
       ? idBoundOf({
           sql: request.sql,
@@ -706,7 +707,21 @@ export class ClickHouseQueryClient {
       yield (await this.query<Row>(request)).rows;
       return;
     }
+    await this.assertServerKnown(request);
     yield* sending.driver.stream<Row>(sending.request);
+  }
+
+  /** Refuses a read while this process cannot know which server serves its organization. */
+  private async assertServerKnown(request: SentRequest): Promise<void> {
+    const { moves, organizationOf } = this;
+    if (moves === undefined || organizationOf === undefined) return;
+    try {
+      await moves.assertReadable({ request, organizationOf });
+    } catch (error) {
+      const refuses = error instanceof OrganizationMoveUnknownError;
+      if (!refuses || this.unavailable === undefined) throw error;
+      throw this.unavailable.create({ cause: error });
+    }
   }
 
   /** The request a built statement leaves as, refused first when its proof has expired. */

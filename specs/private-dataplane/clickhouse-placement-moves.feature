@@ -56,6 +56,35 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Then its write waits until the record is read again
 
   @unit
+  Scenario: A process that cannot read the record refuses reads that a move can have changed
+    Given the record of the placement was not read for longer than 5 minutes
+    When an organization without a server of its own is read
+    Then the read is refused, as the server it would go to can be the one that was left
+    And it runs once the record is read again
+    And a read that comes before the first look at the record waits for it
+
+  @integration
+  Scenario: A process that heard nothing of a whole move serves no old rows
+    Given a process that Postgres does not reach while a group moves out, or back
+    When 5 minutes passed since it last read the record
+    Then it reads and writes nothing for "org_1"
+    And once Postgres answers, it reads and writes on the server that serves "org_1" now
+
+  @integration
+  Scenario: A process without the placement's variable never uses the server that was left
+    Given a process that began before the move and one that begins after it, both without the route
+    When the group with "org_1" is on the placement
+    Then neither said that it follows the move, so the driver counts them as behind
+    And the one that began after it refuses "org_1", as it has no route to its server
+    And the one that began before it does so at most 5 minutes after the switch
+
+  @unit
+  Scenario: A process that follows no placement asks again where an organization is
+    Given a process remembers that "org_1" is on the shared server
+    When 5 minutes have passed
+    Then the next statement reads the label of "org_1" from Postgres
+
+  @unit
   Scenario: Postgres away for less than 5 minutes changes nothing for writes
     Given a process with a route to a placement
     When Postgres does not answer for 4 minutes
@@ -238,6 +267,20 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Then the task stops and says how many it did not try again
 
   @integration
+  Scenario: A check finds rows that reached the server a group left after its move
+    Given a group moved to the placement some time ago
+    When the task checks the group that moved last
+    Then it writes nothing and says that no row is left behind
+    And when a process wrote to the shared server since, the check fails and names each table
+    And the same move, run again, brings the rows over
+
+  @integration
+  Scenario: A plan says how many processes are on the serving list
+    Given one api process and two worker processes serve
+    When the task plans a group
+    Then it says how many there are of each role, so an operator compares them with the pods
+
+  @integration
   Scenario: A part of a group builds on the copy of the whole
     Given the full copy of a group has ended and the group did not switch
     When a part of the group is read
@@ -281,7 +324,7 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When the task reads the flags of an operator
     Then it plans unless it is told to run, moves one group unless told how many
     And it refuses a group that is larger than a statement may name
-    And preparing a placement is a run of its own
+    And preparing a placement and checking a moved group are runs of their own
 
   # ---------------------------------------------------------------------------
   # The placement's tables have the shape of the shared server's
