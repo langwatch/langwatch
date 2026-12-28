@@ -55,6 +55,8 @@ test.describe("browser product journey", () => {
       // A haven stack serves https under a local certificate authority.
       ignoreHTTPSErrors: true,
     });
+    // The code editor's files come from the stack itself (specs/ui/code-editor-files.feature).
+    await context.route("https://cdn.jsdelivr.net/**", (route) => route.abort());
     page = await context.newPage();
     // A password sign-in is offered a passkey once; the walk declines it wherever it opens.
     const nudge = page.getByTestId("secure-account-nudge");
@@ -167,6 +169,7 @@ test.describe("browser product journey", () => {
   });
 
   // @scenario "Creating a custom code evaluator"
+  // @scenario "A code editor opens where the outside server cannot be reached"
   test("creates a Custom (Code) evaluator", async () => {
     await openProjectPage("evaluators", "Evaluators");
     await page

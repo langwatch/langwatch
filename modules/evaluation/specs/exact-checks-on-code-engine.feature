@@ -102,7 +102,7 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: The other exact checks run in the sandbox
-      When a format check or a context check runs
+      When a format check runs, or a context check on long texts
       Then our process leaves it to the sandbox
 
   Rule: the code engine answers, with nothing for the customer to set up
@@ -245,7 +245,7 @@ Feature: Exact checks run on the code engine
     Scenario: A streamed chunk is judged in our process, or gets no verdict
       Given a gateway guardrail that reads each chunk of a streamed answer, and has 50 ms for it
       When an exact check runs on a chunk
-      Then our process answers an exact match, plain basic rules or a competitor blocklist
+      Then our process answers an exact match, plain basic rules, a blocklist or a context check
       And any other is an error that says to turn streaming off, and no code starts
       And the gateway lets the chunk through and names the guardrail as failed open
 
