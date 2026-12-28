@@ -9000,7 +9000,7 @@ A mint over the cap answers `429 realtime_session_limit`, and the refusal is rec
 
 - **It does not proxy the voice socket of a minted or WebRTC session.** Only the [WebSocket relay](#websocket-relay) carries frames, and it records usage, not content. There is no frame-level tracing. A session minted as a client secret, signed URL or single-use token cannot be ended in progress; a call created on `/v1/live/sessions` or `/v1/realtime/calls` can.
 - **It does not enforce the session's tools.** A hosted agent's tools live at the vendor, and an OpenAI session declares its own.
-- **Guardrails do not run on a mint.** The body is a session declaration, not a prompt, and the conversation never reaches the gateway. The response says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` instead of reporting a check that could not mean anything.
+- **Guardrails do not run on a voice session.** On a key with guardrails, every voice route says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (a socket, on its `101`) and on the span. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists the routes and why.
 
 Turn-level transcripts and latency reach LangWatch through the SDK in your own application.
 
@@ -12994,7 +12994,25 @@ The message is the evaluator's own reason when it returns one, otherwise `<guard
 
 ## Requests that skip guardrails
 
-A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/conversation/get-signed-url`) carries a session declaration, not a prompt, and the conversation itself never passes through the gateway. The gateway skips every guardrail on it and sets `X-LangWatch-Guardrails-Not-Applied: realtime_session` on the response, so a skipped guardrail is visible instead of silent.
+Guardrails do not run on a voice session. A mint or a WebRTC call setup carries a session declaration, not a prompt, and its conversation goes from the client to the vendor. On a socket the gateway relays, the conversation is audio and live events that no guardrail can judge. When the key has guardrails, the gateway skips them on every voice route below and says so, so a skipped guardrail is visible instead of silent:
+
+- the response carries `X-LangWatch-Guardrails-Not-Applied: realtime_session`. On a socket it is on the `101 Switching Protocols` answer, before the first event.
+- the session's span carries `langwatch.guardrail.not_applied: realtime_session`, so the skip is on the trace for anyone reviewing sessions in Trace Explorer. A browser's WebSocket cannot read the upgrade answer's headers; a page that must know whether its own session was checked has to learn it from your server, which can read the header.
+
+A key without guardrails gets neither.
+
+| Route | Kind |
+| --- | --- |
+| `POST /v1/realtime/client_secrets` | Mint (OpenAI) |
+| `GET /v1/convai/conversation/get-signed-url` | Mint (ElevenLabs) |
+| `POST /v1/single-use-token/{token_type}` | Mint (ElevenLabs) |
+| `POST /v1/live/sessions`, `POST /v1/realtime/calls` | WebRTC call setup (OpenAI) |
+| `GET /v1/realtime` | Relayed socket (OpenAI Realtime) |
+| `GET /v1/live/sessions` | Relayed socket (OpenAI Live) |
+| `GET /v1beta/interactions/live` | Relayed socket (Gemini Live Interactions) |
+| `GET /v1/text-to-speech/{voice_id}/stream-input`, `.../multi-stream-input`, `/v1/text-to-dialogue/stream-input`, `/v1/speech-to-text/realtime` | Relayed socket (ElevenLabs) |
+
+`POST /v1/realtime/sessions/{session_id}/usage` and `/close` report a session's usage and end it, and run no guardrail. A usage report can be a whole vendor event, such as a transcription event with its `transcript`: the gateway reads only the ids and usage counts, and any conversation content in these bodies is not evaluated.
 
 ## Set up a guardrail
 
@@ -13567,6 +13585,7 @@ The table lists every attribute the gateway sets. An attribute whose value the g
 | `langwatch.labels`                            | The virtual key's tags. Trace Explorer filters on them as **Label**                                                                                                |
 | `langwatch.end_user_id`                       | End-user id from `X-LangWatch-End-User-Id`, its LiteLLM alias, or the `user` body field                                                                            |
 | `langwatch.reserved.request_metadata`         | The `X-LangWatch-Metadata` JSON object, echoed back verbatim                                                                                                       |
+| `langwatch.guardrail.not_applied`             | Why the key's guardrails did not run, for example `realtime_session` on a voice session. Same value as `X-LangWatch-Guardrails-Not-Applied`                        |
 | `http.response.status_code`                   | Upstream status, set when the provider answered 400 or above                                                                                                       |
 | `error.type`                                  | Error class on a failed request: `rate_limited`, `provider_timeout`, `provider_error`, `not_found`, `bad_request`, or the gateway error code that refused the call |
 
