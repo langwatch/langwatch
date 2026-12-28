@@ -92,7 +92,8 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
         { key, error },
         "feature flag store read failed, resolving without the stored row",
       );
-      const kept = invalidations === this.invalidations ? this.local.get(key) : undefined;
+      if (invalidations !== this.invalidations) return UNREADABLE_ROW;
+      const kept = this.local.get(key);
       const paused = { row: null, readAt: undefined, ...kept, pausedUntil: now + LOCAL_TTL_MS };
       this.remember({ key, entry: paused, now });
       return this.keptRowOf({ entry: paused, now, isKeptRowAccepted });

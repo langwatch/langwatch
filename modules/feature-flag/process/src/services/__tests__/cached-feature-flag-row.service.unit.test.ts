@@ -193,23 +193,27 @@ describe("CachedFeatureFlagRowService", () => {
   it.each([
     ["fails", (settle: Deferred) => settle.reject(new Error("offline"))],
     ["answers the row from before the write", (settle: Deferred) => settle.resolve(OLD_ROW)],
-  ])("keeps nothing from a read in flight across an invalidate that %s", async (_, settle) => {
-    const harness = createHarness();
-    await writeRow(harness.repository, "flag", false);
-    await harness.find("flag");
-    harness.cache.values.clear();
-    harness.advanceBy(5_000);
-    const inFlight = deferred();
-    const find = vi.spyOn(harness.repository, "findByKey").mockReturnValueOnce(inFlight.promise);
-    const read = harness.find("flag");
+  ])(
+    "reads the operator write after a read in flight across its invalidate %s",
+    async (_, settle) => {
+      const harness = createHarness();
+      await writeRow(harness.repository, "flag", false);
+      await harness.find("flag");
+      harness.cache.values.clear();
+      harness.advanceBy(5_000);
+      const inFlight = deferred();
+      const find = vi.spyOn(harness.repository, "findByKey").mockReturnValueOnce(inFlight.promise);
+      const read = harness.find("flag");
 
-    await harness.store.invalidate("flag");
-    settle(inFlight);
-    await read;
-    find.mockRejectedValue(new Error("offline"));
+      await writeRow(harness.repository, "flag", true);
+      await harness.store.invalidate("flag");
+      settle(inFlight);
+      await read;
 
-    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
-  });
+      await expect(harness.find("flag")).resolves.toMatchObject({ enabled: true });
+      expect(find).toHaveBeenCalledTimes(2);
+    },
+  );
 
   it("prunes the oldest local row when the process cache exceeds its bound", async () => {
     const harness = createHarness();
