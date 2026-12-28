@@ -98,12 +98,19 @@ describe("the live nurturing channels", () => {
 
       const zeros = metrics.recorded.filter((write) => write.instrument === FAILURES);
       expect(zeros.every((write) => write.value === 0)).toBe(true);
-      expect(zeros.map((write) => write.attributes)).toEqual(
-        expect.arrayContaining([
-          { sink: "customer_io", path: "/batch", status: "401" },
-          { sink: "customer_io", path: "/api/v1/customers", status: "403" },
-          { sink: "posthog", path: "/batch/", status: "401" },
-        ]),
+      const paths = [
+        ["customer_io", "/identify"],
+        ["customer_io", "/track"],
+        ["customer_io", "/group"],
+        ["customer_io", "/batch"],
+        ["customer_io", "/api/v1/customers"],
+        ["posthog", "/batch/"],
+      ];
+      const expected = paths.flatMap(([sink, path]) =>
+        ["401", "403"].map((status) => JSON.stringify({ sink, path, status })),
+      );
+      expect(new Set(zeros.map((write) => JSON.stringify(write.attributes)))).toEqual(
+        new Set(expected),
       );
     });
   });
@@ -130,7 +137,11 @@ describe("the live nurturing channels", () => {
 
       await customerIo?.identifyUser({ userId: "u1", traits: { email: "u1@example.com" } });
 
-      expect(metrics.valueOf(FAILURES)).toBe(0);
+      // The series exist, so a reader can tell "nothing refused" from "nothing reported".
+      expect(metrics.recorded.some((write) => write.instrument === FAILURES)).toBe(true);
+      expect(
+        metrics.recorded.filter((write) => write.instrument === FAILURES && write.value > 0),
+      ).toEqual([]);
     });
   });
 
