@@ -10,12 +10,13 @@ Feature: Exact checks run on the code engine
   written from its settings. Our own process answers exact match, plain basic rules and the
   competitor blocklist, with the program's own verdict. The code sandbox of the NLP service runs
   the others, guardrails included. No other service answers one (ADR-292).
+  context checks answer here too.
 
   Rule: our own process answers the checks it can judge as their program does
 
     @unit
     Scenario: A check answered in our process starts no code
-      Given an exact match, or basic rules that only look for text
+      Given an exact match, basic rules that only look for text, or a context check
       When it runs from an evaluation, a guardrail or a streamed chunk
       Then it has its verdict, and the code engine is not asked
       And a code evaluator that holds the same program is answered the same way
@@ -24,7 +25,7 @@ Feature: Exact checks run on the code engine
     Scenario: Every path that judges answers these checks in our process
       Given an exact match, a rule that looks for text, or code that is the exact match program
       When it runs from the queue, the evaluate API, a guardrail, Test it or a backtest
-      Then the verdict is the program's own, and neither the code runner nor langevals is called
+      Then the verdict is the program's own, and the code runner is not called
       And an online evaluation of an earlier release, with no saved evaluator, is answered so too
 
     @unit
@@ -53,6 +54,27 @@ Feature: Exact checks run on the code engine
       Then it leaves the check to the sandbox
 
     @unit
+    Scenario: A context check answered in our process has the recorded verdict
+      Given the recorded cases of context precision, recall and F1, for every distance measure
+      When our process compares the contexts
+      Then the score and the details are the ones langevals gave
+      And five contexts of 1,500 characters on each side are answered in our process
+      And a very small precision is written as Python writes it, such as 9.999999999e-05
+
+    @unit
+    Scenario: Contexts that take long to compare run in the sandbox
+      Given long contexts, very many of them, or one with half of a character
+      When a context check runs
+      Then the sandbox runs the program
+
+    @unit
+    Scenario: A context check too large for our process is left at once
+      Given very many short or empty contexts, or long ones with many different characters
+      When our process works out what comparing them takes
+      Then it stops counting at its limit, before it compares or stores anything
+      And a long text with many different characters is still compared with a short one
+
+    @unit
     Scenario: A pattern a member wrote runs in the sandbox
       Given a basic rule with a regular expression
       When our process reaches that rule
@@ -74,8 +96,8 @@ Feature: Exact checks run on the code engine
 
     @unit
     Scenario: A check with changed code runs in the sandbox
-      Given a code evaluator that holds the program of an exact match or of basic rules
-      When a member changes any of its code, or the inputs it reads
+      Given a code evaluator that holds the program of an exact match, basic rules or a context check
+      When a member changes any of its code, or the name or type of an input it reads
       Then the sandbox runs their code
       And our process answers it again once the change is undone
 
@@ -90,7 +112,7 @@ Feature: Exact checks run on the code engine
     Scenario: An exact check runs on the code engine under its stored type
       Given an evaluation that runs an exact check our process does not answer
       When it judges an answer
-      Then the code engine runs the program for those settings, and langevals is not called
+      Then the code engine runs the program for those settings
       And the verdict and the score are the evaluation's result
 
     @unit
@@ -106,13 +128,13 @@ Feature: Exact checks run on the code engine
       And no code runs
 
     @unit
-    Scenario: Values that are not text reach the program as the text langevals reads
+    Scenario: Values that are not text reach the program as the text the check has always read
       Given the answer is the number 42 and the expected answer is true
       When "langevals/exact_match" runs
       Then the program reads "42" and "true"
 
     @unit
-    Scenario: Contexts reach the program as the list of texts langevals reads
+    Scenario: Contexts reach the program as the list of texts the check has always read
       Given retrieved contexts that are RAG chunks and expected contexts that are texts
       When "ragas/context_precision", "ragas/context_recall" or "ragas/context_f1" runs
       Then the program reads two lists of texts, with empty contexts left out
@@ -158,7 +180,7 @@ Feature: Exact checks run on the code engine
     Scenario: A guardrail runs on the code engine within its own time
       Given a guardrail on a request, on a response, or on an API call
       When it runs an exact check
-      Then the code engine runs the program, and langevals is not called
+      Then the code engine runs the program
       And the code is stopped after 10 seconds
 
     @unit
@@ -186,7 +208,7 @@ Feature: Exact checks run on the code engine
     Scenario: A guardrail whose check got no answer follows its failure mode
       Given a gateway guardrail that runs an exact check
       When the check is stopped at its time limit, or the code engine has no room for it
-      Then the check gives no verdict, and langevals is not called
+      Then the check gives no verdict
       And a guardrail that fails closed answers a retryable 503, not a block
       And one that fails open lets the call through, listed as failed open
       And the log names the project, the guardrail and why, and never the texts
@@ -199,14 +221,12 @@ Feature: Exact checks run on the code engine
 
     @integration
     Scenario: A guardrail call whose check found no room in the sandbox does not pass
-      Given a project whose guardrail calls fail closed (ADR-282)
-      When a guardrail call runs an exact check, and the code engine has no room for it
+      When a guardrail call (ADR-282) runs an exact check, and the code engine has no room for it
       Then the call answers 200 with passed false and a code
 
     @integration
     Scenario: A guardrail call whose check cannot run on this server does not pass
-      Given a project with release_online_evaluations_editor on, or off
-      And no NLP service, code blocks switched off, no Python, no library, or a refused setting
+      Given a server with no NLP service, code blocks switched off, no Python, no library, or a refused setting
       When a guardrail call over the evaluate API runs an exact check
       Then the call answers 200 with passed false
       And its hint says what is missing, and the evaluation is stored with that text
@@ -245,7 +265,6 @@ Feature: Exact checks run on the code engine
       Given the NLP service already runs as much code at once as it may
       When a queued exact check gets no turn in time, inside its retry window
       Then the evaluation fails with an error marked to be tried again after 5 seconds
-      And langevals is not called
 
     @unit
     Scenario: A text too large for the code engine is skipped
