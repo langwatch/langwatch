@@ -333,7 +333,12 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
   }
 
   async getProjectTarget({ projectId }: { projectId: string }): Promise<ClickHouseTarget> {
-    const target = await this.clickhouse.targetOf({ tenantId: projectId });
+    const { target, recordedPrivate } = await this.clickhouse.placementOf({
+      tenantId: projectId,
+    });
+    if (recordedPrivate && target === SHARED_CLICKHOUSE_TARGET) {
+      throw new Error("The project's own ClickHouse server has no route in this process");
+    }
     return target === SHARED_CLICKHOUSE_TARGET ? {} : { organizationId: target };
   }
 

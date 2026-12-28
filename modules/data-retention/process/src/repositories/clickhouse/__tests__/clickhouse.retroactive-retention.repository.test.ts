@@ -581,9 +581,10 @@ describe("ClickHouseRetroactiveRetentionRepository", () => {
 });
 
 describe("given one organization on its own ClickHouse server and one on the shared servers", () => {
-  const organizationOf = new Map([
-    ["project-own", "organization-own"],
-    ["project-shared", "organization-shared"],
+  const placements = new Map([
+    ["project-own", { target: "organization-own", recordedPrivate: true, origin: null }],
+    ["project-shared", { target: "shared", recordedPrivate: false, origin: null }],
+    ["project-unrouted", { target: "shared", recordedPrivate: true, origin: null }],
   ]);
   const repository = ClickHouseRetroactiveRetentionRepository.create({
     clickhouse: new ClickHouseQueryClient({
@@ -594,10 +595,11 @@ describe("given one organization on its own ClickHouse server and one on the sha
         command: async () => {},
       },
       privateRoutes: new Map([["organization-own", "http://own.example:8123"]]),
-      organizationOf: async (tenantId) => {
-        const organizationId = organizationOf.get(tenantId);
-        if (organizationId === undefined) throw new Error(`${tenantId} is unknown`);
-        return organizationId;
+      organizationOf: async (tenantId) => tenantId,
+      placementOf: async (tenantId) => {
+        const placement = placements.get(tenantId);
+        if (placement === undefined) throw new Error(`${tenantId} is unknown`);
+        return placement;
       },
     }),
   });
@@ -613,6 +615,13 @@ describe("given one organization on its own ClickHouse server and one on the sha
       );
       await expect(repository.getProjectTarget({ projectId: "project-gone" })).rejects.toThrow(
         "project-gone is unknown",
+      );
+    });
+
+    /** @scenario "A project recorded on its own server without a route is refused" */
+    it("refuses a project recorded on its own server that has no route here", async () => {
+      await expect(repository.getProjectTarget({ projectId: "project-unrouted" })).rejects.toThrow(
+        "has no route in this process",
       );
     });
   });

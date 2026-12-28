@@ -37,10 +37,10 @@ export interface FeatureFlagDefinition {
   envOverridable?: false;
   /**
    * What the flag resolves to while its operator row can't be read. Unset, the row the server
-   * last read answers for up to five minutes, then the registry default; `"off"` makes a kill
-   * switch fail closed and never answers from a last read row. Env overrides still win first.
+   * last read answers for up to five minutes, then the registry default; `"off"` or `"on"` makes
+   * a switch fail to that value and never answers from a last read row. Env overrides win first.
    */
-  whenUnreadable?: "off";
+  whenUnreadable?: "off" | "on";
   /**
    * Present when the flag is a user-selectable experiment. Its effective
    * value is then base availability combined with tenant policy and the
@@ -136,6 +136,7 @@ export const FEATURE_FLAGS = [
     description:
       "Holds the rewrites of stored rows to a new retention period on the shared ClickHouse servers (spec: modules/data-retention/specs/retention-rewrite-hold.feature). On, a longer period saved, a plan activation and an Apply on the data retention page are recorded and wait on the worker's queue; new data still follows the setting at once. An organization on its own ClickHouse server is never held. While a longer period waits, stored rows that reach their old, shorter date can still be deleted if automatic deletion is on, and turning the hold off does not bring them back, so turn it off as soon as the check is done. Off, the waiting rewrites run within ten minutes and new ones run at once; a waiting Apply never runs on a shorter period than it was asked with. A switch that cannot be read counts as on. On by default on LangWatch Cloud; off for self-hosted installs.",
     family: "Data retention",
+    whenUnreadable: "on",
   },
   // Per-span token estimation kill switches resolve locally on the hot path.
   {

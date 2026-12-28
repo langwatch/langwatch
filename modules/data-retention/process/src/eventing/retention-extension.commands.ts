@@ -144,7 +144,8 @@ export class RequestStoredRetentionApplyCommand implements CommandHandler<
   async handle(
     command: Command<RequestStoredRetentionApplyCommandData>,
   ): Promise<StoredRetentionApplyRequestedEvent[]> {
-    const { organizationId, requestId, scope, categories, requestedAt } = command.data;
+    const { organizationId, requestId, scope, categories, askedPeriods, requestedAt } =
+      command.data;
     return [
       EventUtils.createEvent<StoredRetentionApplyRequestedEvent>({
         aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
@@ -152,7 +153,14 @@ export class RequestStoredRetentionApplyCommand implements CommandHandler<
         tenantId: createTenantId(command.tenantId),
         type: STORED_RETENTION_APPLY_REQUESTED_EVENT_TYPE,
         version: RETENTION_EXTENSION_EVENT_VERSION,
-        data: { organizationId, requestId, scope, categories, requestedAt },
+        data: {
+          organizationId,
+          requestId,
+          scope,
+          categories,
+          ...(askedPeriods ? { askedPeriods } : {}),
+          requestedAt,
+        },
         metadata: {},
         occurredAt: requestedAt,
         idempotencyKey: `stored-retention-apply:${requestId}`,

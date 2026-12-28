@@ -203,6 +203,35 @@ describe("given an apply waited while the organization's period changed", () => 
     });
   });
 
+  describe("when the shorter period was saved before the ask reached the projects", () => {
+    /** @scenario "An apply names the periods in force when it was asked" */
+    it("still asks each project for the period in force at the ask", async () => {
+      const { app, commands, eventing, saveTraces } = harness("on");
+      await saveTraces(182);
+      const recorded = vi.spyOn(commands.requestStoredRetentionApply, "send").mockResolvedValue();
+      const queued = vi.spyOn(commands.applyRetentionExtension, "send").mockResolvedValue();
+      try {
+        await app.applyRetentionToExistingData({ projectId, category: "traces", ...caller });
+        const ask = recorded.mock.calls[0]?.[0];
+        if (!ask) throw new Error("the apply was not recorded");
+        expect(ask.askedPeriods).toEqual([
+          { retention: [{ category: "traces", retentionDays: 182 }], projectIds: [projectId] },
+        ]);
+
+        await saveTraces(91);
+        recorded.mockRestore();
+        await commands.requestStoredRetentionApply.send(ask);
+
+        await vi.waitFor(() => expect(queued).toHaveBeenCalledTimes(1), { timeout: 10_000 });
+        expect(queued).toHaveBeenCalledWith(
+          expect.objectContaining({ projectId, category: "traces", askedRetentionDays: 182 }),
+        );
+      } finally {
+        await eventing.close();
+      }
+    });
+  });
+
   describe("when a longer period was saved", () => {
     /** @scenario "A waiting apply runs on a longer period saved after it was asked" */
     it.each([

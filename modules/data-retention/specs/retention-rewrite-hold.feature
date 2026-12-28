@@ -55,8 +55,15 @@ Feature: An operator can hold rewrites of stored data to a new retention period
     Then the first answers its organization and the second the shared servers
 
   @unit
+  Scenario: A project recorded on its own server without a route is refused
+    Given a project recorded on its organization's own ClickHouse server
+    And the process has no route to that server
+    When the server of the project is resolved
+    Then it is refused rather than answered as the shared servers
+
+  @unit
   Scenario: A switch that cannot be read holds the rewrites
-    Given the switch cannot be read
+    Given the switch cannot be read, whatever it answered before
     When the command to raise a project's traces runs
     Then it waits, and no stored row is rewritten
 
@@ -81,6 +88,13 @@ Feature: An operator can hold rewrites of stored data to a new retention period
     And the hold is lifted
     Then the project's traces are rewritten to 182 days
     And the settings page still shows the organization as not applied to stored data
+
+  @unit
+  Scenario: An apply names the periods in force when it was asked
+    Given an admin applied a project's 182 days to stored data
+    And the traces are shortened to 91 days before the ask reaches the project
+    When the project's command is queued
+    Then it names 182 days
 
   @unit
   Scenario: A waiting apply runs on a longer period saved after it was asked
