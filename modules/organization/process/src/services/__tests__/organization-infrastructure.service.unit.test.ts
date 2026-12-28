@@ -124,6 +124,8 @@ class StubRepository extends OrganizationRepository {
 
   async recordInstantEvalsOptIn(): Promise<void> {}
 
+  async clearInstantEvalsOptIn(): Promise<void> {}
+
   async isPiiRedactionModelAccepted(): Promise<boolean> {
     return false;
   }

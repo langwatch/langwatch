@@ -1450,6 +1450,7 @@
               "api-reference/instant-evals/read-a-run-s-results",
               "api-reference/instant-evals/sample-a-run",
               "api-reference/instant-evals/cancel-a-run",
+              "api-reference/instant-evals/read-the-project-s-instant-evals-access",
               "api-reference/instant-evals/running-an-instant-eval"
             ]
           },

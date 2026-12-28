@@ -24,12 +24,22 @@ export type ModelProviderInstantEvalAccess = {
   hostedReleased: boolean;
   /** What a refused reader is offered: the switch, an admin, us, or a self-hosted reason. */
   offer: string;
+  /** The install judges through LangWatch, so its license decides. */
+  viaConnect: boolean;
 };
 
 type BorrowedProcedures = {
   instantEval: {
     access: {
       query: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
+    };
+    /** The organization's switch, the one the search bar's popover throws. */
+    enable: {
+      mutation: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
+    };
+    /** The same switch thrown back, from Settings only. */
+    disable: {
+      mutation: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
     };
   };
   organization: {

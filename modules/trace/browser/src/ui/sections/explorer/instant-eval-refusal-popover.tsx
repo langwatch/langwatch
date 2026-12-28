@@ -14,6 +14,10 @@ import {
   PopoverRoot,
 } from "@langwatch/design-system/popover";
 import { Box, Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  WHERE_THE_JUDGED_TEXT_GOES,
+  WHERE_THE_JUDGED_TEXT_GOES_HREF,
+} from "@langwatch/instant-eval-client";
 import type { ExplorerSelfHostedInstantEvalOffer } from "@langwatch/trace-contract";
 import { Sparkles } from "lucide-react";
 import type React from "react";
@@ -56,9 +60,8 @@ const INSTANT_EVALS_DESCRIPTION =
 export const CONTACT_US_HREF =
   "mailto:support@langwatch.ai?subject=Please%20enable%20Instant%20Evals";
 
-/** The docs paragraph that says where the judged text goes. */
-export const WHERE_THE_TEXT_GOES_HREF =
-  "https://langwatch.ai/docs/features/instant-evals/limits-and-cost#where-the-judged-text-goes";
+/** The docs paragraph that says where the judged text goes; Settings links the same one. */
+export const WHERE_THE_TEXT_GOES_HREF = WHERE_THE_JUDGED_TEXT_GOES_HREF;
 
 /** The docs section on how a self-hosted install judges through LangWatch. */
 export const SELF_HOSTED_INSTANT_EVALS_HREF =
@@ -219,8 +222,8 @@ function refusalCopyFor(
   if (isSelfHostedRefusal(refusal.kind)) {
     return SELF_HOSTED_REFUSAL_COPY[refusal.kind];
   }
-  const whereItGoes =
-    "Instant Evals send the text of your traces and your question to the model that judges them, under a data processing agreement. It is never used to train the model.";
+  // The same words Settings > Model providers shows beside the switch.
+  const whereItGoes = WHERE_THE_JUDGED_TEXT_GOES;
   if (refusal.kind === "opt_in") {
     return {
       title: "Turn on Instant Evals for your organization",

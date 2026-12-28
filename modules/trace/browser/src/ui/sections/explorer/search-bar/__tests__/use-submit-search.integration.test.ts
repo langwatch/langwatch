@@ -100,7 +100,7 @@ beforeEach(() => {
   toast.mockClear();
   project.current = { id: "project-1" };
   useFilterStore.getState().clearAll();
-  useFilterStore.setState({ searchNotice: null });
+  useFilterStore.setState({ searchNotice: null, instantEvalOffNotice: null });
   useFilterStore.setState({ activeLensId: "all-traces" });
   useInstantEvalRunStore.setState({ typedQuestions: {} });
   useFilterStore.setState({ projectId: "project-1" });
@@ -752,6 +752,61 @@ describe("given the reader pressed Skip on a refused judgement", () => {
     expect(lastCall().input).toMatchObject({
       text: "(service:api OR status:error) AND frustrated users",
       isInstantEvalAvailable: false,
+    });
+  });
+});
+
+describe("given Instant Evals are off and the router marks a sentence that would have been one", () => {
+  describe.each([
+    [
+      "a filter",
+      {
+        kind: "filter",
+        query: "status:error",
+        decidedBy: "classifier",
+        instantEvalOff: true,
+      } as RouteSearchResult,
+      "status:error",
+    ],
+    [
+      "a phrase",
+      {
+        kind: "free_text",
+        query: '"is the user annoyed"',
+        decidedBy: "classifier",
+        instantEvalOff: true,
+      } as RouteSearchResult,
+      '"is the user annoyed"',
+    ],
+  ])("when it answers %s", (_case, answer, applied) => {
+    /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
+    it("applies the search and records the strip against the query it is about", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() => lastCall().options.onSuccess?.(answer));
+
+      expect(useFilterStore.getState().queryText).toBe(applied);
+      expect(useFilterStore.getState().instantEvalOffNotice).toEqual({
+        projectId: "project-1",
+        query: applied,
+      });
+    });
+  });
+
+  describe("when the route carries no mark", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
+    it("records no strip", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("payment declined"));
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "free_text",
+          query: '"payment declined"',
+          decidedBy: "classifier",
+        }),
+      );
+
+      expect(useFilterStore.getState().instantEvalOffNotice).toBeNull();
     });
   });
 });

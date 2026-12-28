@@ -33,6 +33,12 @@ const logger = createLogger("langwatch:instant-eval:classify-search");
 interface InstantEvalClassifySearchPeers {
   /** Whether Instant Evals are released for the project (the flag alone). */
   isReleased(input: { projectId: string }): Promise<boolean>;
+  /**
+   * Whether the organization turns Instant Evals on by its own switch. Off but offered, the
+   * classifier is still asked whether the sentence is an Instant Eval, so the search bar can point
+   * at the switch rather than search the words without a word (bug B8).
+   */
+  offersSwitch(input: { projectId: string }): Promise<boolean>;
   /** The trace facets the known evaluator and event names are read from. */
   traces: Pick<TraceApi, "readFacetValues">;
   /** The asker's traces:view proof the facet reads carry (ruling TRACE-PROOF-EVAL-PERM). */
@@ -61,10 +67,13 @@ export class InstantEvalClassifySearchService {
     const { sentence, explicitQuery } = splitBareWords(input.text);
     const isInstantEvalAvailable = await this.#isReleased(input);
     if (!sentence) return { classified: null, isInstantEvalAvailable };
-    const known = await this.#knownSignals(input);
+    const [known, offersSwitch] = await Promise.all([
+      this.#knownSignals(input),
+      isInstantEvalAvailable ? Promise.resolve(false) : this.#offersSwitch(input),
+    ]);
     const question = buildRouteQuestion({
       isLangyAvailable: input.isLangyAvailable ?? true,
-      isInstantEvalAvailable,
+      isInstantEvalAvailable: isInstantEvalAvailable || offersSwitch,
     });
     try {
       const judgement = await this.classifications.classify({
@@ -103,6 +112,16 @@ export class InstantEvalClassifySearchService {
       return await this.peers.isReleased({ projectId });
     } catch (error) {
       logger.warn({ projectId, err: error }, "Instant Evals release could not be read");
+      return false;
+    }
+  }
+
+  /** The switch read, failing closed: an unreadable one routes as before, with no hint. */
+  async #offersSwitch({ projectId }: { projectId: string }): Promise<boolean> {
+    try {
+      return await this.peers.offersSwitch({ projectId });
+    } catch (error) {
+      logger.warn({ projectId, err: error }, "Instant Evals switch offer could not be read");
       return false;
     }
   }

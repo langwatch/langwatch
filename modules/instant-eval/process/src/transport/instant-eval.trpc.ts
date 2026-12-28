@@ -97,6 +97,14 @@ export const instantEvalTrpcTransport: TrpcRouterDeclaration<
     app.instantEvals().optIn({ projectId: input.projectId, userId: actor.id }),
   )
 
+  .procedure("disable")
+  // The same consent as enable, withdrawn: the same audit row and the same authority.
+  .withAudit({ target: "organization", via: "projectId" })
+  .withPermission({ kind: "permission", permission: "organization:manage", via: "projectId" })
+  .handle(({ app, input, actor }) =>
+    app.instantEvals().optOut({ projectId: input.projectId, userId: actor.id }),
+  )
+
   .procedure("classifySearch")
   .spends()
   .withPermission("analytics:view")

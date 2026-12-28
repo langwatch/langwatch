@@ -7,6 +7,7 @@
 
 import type { ConnectServiceState } from "@langwatch/enterprise-licensing-contract";
 import {
+  type InstantEvalAccessStatus,
   type InstantEvalOptInAccess,
   type InstantEvalOptInOffer,
   InstantEvalOptInNotOfferedError,
@@ -36,6 +37,8 @@ export interface InstantEvalOptInPeers
   isReleased(input: { projectId: string }): Promise<boolean>;
   isHostedReleased(input: { projectId: string }): Promise<boolean>;
   recordOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+  /** Withdraws the organization's consent, so its own switch reads off again. */
+  clearOptIn(input: { organizationId: string }): Promise<void>;
 }
 
 export class InstantEvalOptInService {
@@ -85,6 +88,62 @@ export class InstantEvalOptInService {
     await this.peers.recordOptIn({ organizationId, userId });
     // The switch is thrown on the hosted service only, which never judges through Connect.
     return { released: true, hostedReleased: true, offer: "enable", viaConnect: false };
+  }
+
+  /**
+   * The switch thrown back from Settings: the organization's consent is withdrawn, so LangWatch's
+   * model stops judging for it until a member switches it on again. Only the hosted service has the
+   * switch; a self-hosted install is refused and nothing is cleared. The answer is the access read
+   * again, so Settings shows what the member is now offered.
+   */
+  async optOut({
+    projectId,
+    userId,
+  }: {
+    projectId: string;
+    userId: string;
+  }): Promise<InstantEvalOptInAccess> {
+    const organizationId = await this.organizationOf(projectId);
+    if (!this.peers.isSaas()) {
+      throw new InstantEvalOptInNotOfferedError({ deployment: "self_hosted" });
+    }
+    await this.peers.clearOptIn({ organizationId });
+    return this.getAccess({ projectId, userId });
+  }
+
+  /**
+   * The status a credential reads, with no member to ask: released or not, and the organization's
+   * own switch, which applies only where the popover would offer it.
+   */
+  async getStatus({ projectId }: { projectId: string }): Promise<InstantEvalAccessStatus> {
+    const organizationId = await this.organizationOf(projectId);
+    const [released, hostedReleased, switchOffered] = await Promise.all([
+      this.peers.isReleased({ projectId }),
+      this.peers.isHostedReleased({ projectId }),
+      this.offersSwitchTo({ projectId, organizationId }),
+    ]);
+    // Where the switch is offered, LangWatch's model is released by the switch alone.
+    const organizationSwitch = !switchOffered ? "not_offered" : hostedReleased ? "on" : "off";
+    return { released, hostedReleased, organizationSwitch };
+  }
+
+  /**
+   * Whether the project's organization decides Instant Evals by its own switch: the hosted service,
+   * not an enterprise plan, and LangWatch's model not switched off for it. The search bar asks it
+   * to tell a sentence that would have been an Instant Eval from one that never could be.
+   */
+  async offersSwitch({ projectId }: { projectId: string }): Promise<boolean> {
+    const organizationId = await this.peers.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    return this.offersSwitchTo({ projectId, organizationId });
+  }
+
+  private async offersSwitchTo(input: {
+    projectId: string;
+    organizationId: string;
+  }): Promise<boolean> {
+    if (await this.isHostedOff(input)) return false;
+    return this.switchOffered(input.organizationId);
   }
 
   /** A self-hosted install judging through LangWatch: "can't run" then names its two hosts. */

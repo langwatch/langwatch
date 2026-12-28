@@ -63,6 +63,11 @@ export const instantEvalTrpc = defineTrpcContract("instantEval")
   .withInput(explorerInstantEvalProjectSchema)
   .withOutput(instantEvalOptInAccessSchema)
 
+  // The switch thrown back from Settings > Model providers.
+  .mutation("disable")
+  .withInput(explorerInstantEvalProjectSchema)
+  .withOutput(instantEvalOptInAccessSchema)
+
   .mutation("classifySearch")
   .withInput(explorerSearchClassificationInputSchema)
   .withOutput(explorerSearchClassificationSchema)

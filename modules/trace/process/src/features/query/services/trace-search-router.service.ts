@@ -138,6 +138,16 @@ function parses(query: string): boolean {
   }
 }
 
+/**
+ * A sentence that would have been an Instant Eval, searched another way because they are off: the
+ * browser points at the switch instead of leaving the search to stand for the judgement (bug B8).
+ */
+function withInstantEvalOff(result: RouteSearchResult): RouteSearchResult {
+  return result.kind === "filter" || result.kind === "free_text"
+    ? { ...result, instantEvalOff: true }
+    : result;
+}
+
 function phraseSearch({ sentence, explicitQuery }: RouteContext): string {
   return combineQueries({ base: explicitQuery, addition: quoteAsPhrase(sentence) });
 }
@@ -197,11 +207,11 @@ export class TraceSearchRouterService {
         // phrase on its own when the model cannot write one.
         return context.available.isInstantEvalAvailable
           ? this.buildInstantEvalRoute({ context, decidedBy })
-          : this.buildFilterRoute({ context, decidedBy });
+          : withInstantEvalOff(await this.buildFilterRoute({ context, decidedBy }));
       case "free_text":
         return this.judgesQuestion(context)
           ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
-          : this.freeText({ context, decidedBy });
+          : this.questionWhileOff(context, this.freeText({ context, decidedBy }));
       case "langy":
         return this.langy({ context, decidedBy });
     }
@@ -243,12 +253,10 @@ export class TraceSearchRouterService {
           failure,
         });
       }
-      return this.freeText({
+      return this.questionWhileOff(
         context,
-        decidedBy: "fallback",
-        failure,
-        fellBackFrom: "routing",
-      });
+        this.freeText({ context, decidedBy: "fallback", failure, fellBackFrom: "routing" }),
+      );
     }
     const decidedBy = "model";
     switch (decision.route) {
@@ -261,14 +269,21 @@ export class TraceSearchRouterService {
               question: { instructions: decision.instructions, criteria: decision.criteria },
               decidedBy,
             })
-          : this.freeText({ context, decidedBy });
+          : withInstantEvalOff(this.freeText({ context, decidedBy }));
       case "langy":
         return this.langy({ context, decidedBy });
       case "free_text":
         return this.judgesQuestion(context)
           ? this.buildInstantEvalRoute({ context, decidedBy: "fallback" })
-          : this.freeText({ context, decidedBy });
+          : this.questionWhileOff(context, this.freeText({ context, decidedBy }));
     }
+  }
+
+  /** A question matched as a phrase only because Instant Evals are off says so. */
+  private questionWhileOff(context: RouteContext, result: RouteSearchResult): RouteSearchResult {
+    return context.isQuestion && !context.available.isInstantEvalAvailable
+      ? withInstantEvalOff(result)
+      : result;
   }
 
   private freeText({

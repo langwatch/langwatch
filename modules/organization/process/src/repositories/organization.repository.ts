@@ -220,6 +220,8 @@ export abstract class OrganizationRepository {
     userId: string;
     at: Instant;
   }): Promise<void>;
+  /** Clears the record, so the organization reads as not opted in; an unknown one is a no-op. */
+  abstract clearInstantEvalsOptIn(input: { organizationId: string }): Promise<void>;
   /** An unknown organization reads as not accepted. */
   abstract isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
   /** First write wins: the moment and admin that accepted the price are kept. */

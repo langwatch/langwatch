@@ -359,6 +359,13 @@ export class MemoryOrganizationRepository extends OrganizationRepository {
     organization.instantEvalsEnabledByUserId = input.userId;
   }
 
+  async clearInstantEvalsOptIn({ organizationId }: { organizationId: string }): Promise<void> {
+    const organization = this.memory.organizations.get(organizationId);
+    if (!organization) return;
+    organization.instantEvalsEnabledAt = null;
+    organization.instantEvalsEnabledByUserId = null;
+  }
+
   async isPiiRedactionModelAccepted({
     organizationId,
   }: {

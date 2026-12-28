@@ -1457,6 +1457,10 @@ export class OrganizationModule implements OrganizationApi, TeamManagementApi {
     return this.#dependencies.organizations.recordInstantEvalsOptIn(input);
   }
 
+  clearInstantEvalsOptIn(input: { organizationId: string }): Promise<void> {
+    return this.#dependencies.organizations.clearInstantEvalsOptIn(input);
+  }
+
   isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean> {
     return this.#dependencies.piiPrice.isPiiRedactionModelAccepted(input);
   }

@@ -32,7 +32,12 @@ describe("given the browser passes Instant Eval's classification", () => {
         input({ classified: "instant_eval", isInstantEvalAvailable: false }),
       );
 
-      expect(result).toEqual({ kind: "filter", query: "status:error", decidedBy: "classifier" });
+      expect(result).toEqual({
+        kind: "filter",
+        query: "status:error",
+        decidedBy: "classifier",
+        instantEvalOff: true,
+      });
       expect(d.buildQuestion).not.toHaveBeenCalled();
     });
   });

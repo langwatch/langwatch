@@ -115269,6 +115269,67 @@
         }
       }
     },
+    "/api/v1/instant-evals/access": {
+      "get": {
+        "operationId": "getInstantEvalAccess",
+        "responses": {
+          "200": {
+            "description": "Success",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "released": {
+                      "type": "boolean",
+                      "description": "Whether a run may start for this project, on LangWatch's model or the project's own decision model."
+                    },
+                    "hostedReleased": {
+                      "type": "boolean",
+                      "description": "Whether LangWatch's own model may judge for this project."
+                    },
+                    "organizationSwitch": {
+                      "type": "string",
+                      "enum": [
+                        "on",
+                        "off",
+                        "not_offered"
+                      ],
+                      "description": "The organization's own Instant Evals switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the plan or the install decides instead, and the switch does not apply."
+                    }
+                  },
+                  "required": [
+                    "released",
+                    "hostedReleased",
+                    "organizationSwitch"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          }
+        },
+        "description": "Read whether Instant Evals may run for the project, and the state of the organization's own switch. On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them on in Settings > Model providers, after reading where the judged text goes. Switching them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is not_offered where the plan or a self-hosted install's license decides instead.",
+        "summary": "Read the project's Instant Evals access",
+        "tags": [
+          "Instant Evals"
+        ],
+        "security": [
+          {
+            "project_api_key": []
+          }
+        ],
+        "x-access-policy": {
+          "kind": "handlerManaged",
+          "credential": [
+            "project_api_key"
+          ],
+          "permissions": [
+            "analytics:view"
+          ]
+        }
+      }
+    },
     "/api/v1/instant-evals/{id}": {
       "get": {
         "operationId": "getInstantEvalRun",

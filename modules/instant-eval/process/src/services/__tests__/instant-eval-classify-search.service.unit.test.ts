@@ -47,12 +47,14 @@ function answering(label: string): InstantEvalJudgement {
 
 function harness({
   released = async () => true,
+  offersSwitch = async () => false,
   judgement = async () => answering("instant_eval"),
   readFacetValues = async ({ facetKey }) =>
     facetKey === "evaluator" ? facet("ragas/faithfulness") : facet("thumbs_up_down"),
   proof = async () => PROOF,
 }: {
   released?: () => Promise<boolean>;
+  offersSwitch?: () => Promise<boolean>;
   judgement?: () => Promise<InstantEvalJudgement>;
   readFacetValues?: TraceApi["readFacetValues"];
   proof?: InstantEvalTraceProofService["mint"];
@@ -64,6 +66,7 @@ function harness({
     classifications: createApiFixture<Pick<InstantEvalClassifyService, "classify">>({ classify }),
     peers: {
       isReleased: released,
+      offersSwitch,
       traces: createApiFixture<Pick<TraceApi, "readFacetValues">>({ readFacetValues: facets }),
       proofs: { mint: mints },
     },
@@ -145,6 +148,41 @@ describe("given Instant Evals are not released for the project", () => {
     /** @scenario "Instant Evals not released are neither offered nor reported available" */
     it("does not offer instant_eval and reports Instant Evals unavailable", async () => {
       const { service, asked } = harness({ released, judgement: async () => answering("filter") });
+
+      const answer = await service.classifySearch(INPUT);
+
+      expect(asked().options).not.toContain("instant_eval");
+      expect(answer).toEqual({ classified: "filter", isInstantEvalAvailable: false });
+    });
+  });
+});
+
+describe("given Instant Evals off for a self-serve organization that turns them on itself", () => {
+  describe("when the browser asks to classify a sentence that needs judging", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is still recognised while they are off" */
+    it("offers instant_eval to the classifier and still reports Instant Evals unavailable", async () => {
+      const { service, asked } = harness({
+        released: async () => false,
+        offersSwitch: async () => true,
+      });
+
+      const answer = await service.classifySearch(INPUT);
+
+      expect(asked().options).toContain("instant_eval");
+      expect(answer).toEqual({ classified: "instant_eval", isInstantEvalAvailable: false });
+    });
+  });
+
+  describe("when the switch offer cannot be read", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is still recognised while they are off" */
+    it("routes as before, without offering instant_eval", async () => {
+      const { service, asked } = harness({
+        released: async () => false,
+        offersSwitch: async () => {
+          throw new Error("plan store down");
+        },
+        judgement: async () => answering("filter"),
+      });
 
       const answer = await service.classifySearch(INPUT);
 

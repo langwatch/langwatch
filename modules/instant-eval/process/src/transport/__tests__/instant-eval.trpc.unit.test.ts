@@ -66,9 +66,10 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
     offer: "enable" as const,
     viaConnect: false,
   }));
+  const optOut = vi.fn(async () => OFFERED);
   const app = createApiFixture<InstantEvalBrowserApi>({
     instantEvals: () =>
-      createApiFixture<InstantEvalApi>({ getOptInAccess, getFreeAllowance, optIn }),
+      createApiFixture<InstantEvalApi>({ getOptInAccess, getFreeAllowance, optIn, optOut }),
     getExplorerRun,
     cancelExplorerRun,
     startExplorerRun,
@@ -112,6 +113,7 @@ function harness({ permitted = () => true }: { permitted?: (permission: string) 
     getOptInAccess,
     getFreeAllowance,
     optIn,
+    optOut,
     permissions,
     auditRows,
   };
@@ -149,6 +151,7 @@ describe("given the instantEval tRPC contract", () => {
         ["access", "query"],
         ["freeAllowance", "query"],
         ["enable", "mutation"],
+        ["disable", "mutation"],
         ["classifySearch", "mutation"],
       ]);
       expect([instantEvalTrpc.namespace, instantEvalTrpcTransport.namespace]).toEqual([
@@ -348,6 +351,39 @@ describe("given the opt-in procedures", () => {
           targetId: "organization-1",
         }),
       ]);
+    });
+  });
+
+  describe("when an organization manager switches Instant Evals off from Settings", () => {
+    /** @scenario "Switching Instant Evals off in Settings withdraws the organization's consent" */
+    it("switches it off under organization:manage, audited against the organization", async () => {
+      const { caller, optOut, permissions, auditRows } = harness();
+
+      await expect(caller.disable({ projectId: "project-1" })).resolves.toEqual(OFFERED);
+      expect(optOut).toHaveBeenCalledWith({ projectId: "project-1", userId: "reader-1" });
+      expect(permissions).toEqual(["organization:manage"]);
+      expect(auditRows).toEqual([
+        expect.objectContaining({
+          organizationId: "organization-1",
+          targetKind: "organization",
+          targetId: "organization-1",
+        }),
+      ]);
+    });
+  });
+
+  describe("when a member without organization:manage switches Instant Evals off", () => {
+    /** @scenario "Switching Instant Evals off in Settings withdraws the organization's consent" */
+    it("is refused before anything is cleared or audited", async () => {
+      const { caller, optOut, auditRows } = harness({
+        permitted: (permission) => permission !== "organization:manage",
+      });
+
+      await expect(caller.disable({ projectId: "project-1" })).rejects.toMatchObject({
+        code: "FORBIDDEN",
+      });
+      expect(optOut).not.toHaveBeenCalled();
+      expect(auditRows).toEqual([]);
     });
   });
 

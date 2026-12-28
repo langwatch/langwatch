@@ -227,6 +227,10 @@ export class OrganizationService {
     return this.repository.recordInstantEvalsOptIn({ ...input, at: nowInstant() });
   }
 
+  clearInstantEvalsOptIn(input: { organizationId: string }): Promise<void> {
+    return this.repository.clearInstantEvalsOptIn(input);
+  }
+
   /** The guided-onboarding record, where the organization keeps it. */
   readGuidedOnboardingState(input: { organizationId: string }): Promise<GuidedOnboardingRecord> {
     return this.repository.getGuidedOnboarding(input);

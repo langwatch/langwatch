@@ -50,6 +50,7 @@ import { ActiveSearchEditor } from "./active-search-editor.tsx";
 import { AiErrorDetails, hasAiErrorDetails } from "./error-banner-detail.tsx";
 import { FloatingAiBar } from "./floating-ai-bar.tsx";
 import { FloatingLangyBar } from "./floating-langy-bar.tsx";
+import { InstantEvalOffNotice } from "./instant-eval-off-notice.tsx";
 import { PlaceholderEditor } from "./placeholder-editor.tsx";
 import {
   ClearButton,
@@ -901,6 +902,7 @@ function StructuredSearchBar({
       </Flex>
       <SearchedAsNotice />
       <SearchFallbackNotice />
+      <InstantEvalOffNotice />
       {/* Unified error banner — handles both parse errors and AI errors.
           AI error takes priority when both are present (AI mode is the
           active flow). Rendered outside the Flex row so it spans the

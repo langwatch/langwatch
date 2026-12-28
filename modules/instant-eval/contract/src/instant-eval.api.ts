@@ -16,6 +16,7 @@ import type {
 } from "./instant-eval-judging.ts";
 import type { InstantEvalJudgmentStatus, InstantEvalTarget } from "./instant-eval-limits.ts";
 import type {
+  InstantEvalAccessStatus,
   InstantEvalEstimateWire,
   InstantEvalFreeAllowance,
   InstantEvalOptInAccess,
@@ -178,6 +179,12 @@ export interface InstantEvalApi {
 
   /** Throws the project's organization's switch; refused where the popover offers us instead. */
   optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+
+  /** Switches the organization's Instant Evals back off from Settings; the hosted service only. */
+  optOut(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+
+  /** Released or not, and the organization's own switch, as a credential reads it: no member. */
+  getAccessStatus(input: { projectId: string }): Promise<InstantEvalAccessStatus>;
 
   /**
    * Accepts a statement, holds its price against the free budget, records the

@@ -662,3 +662,27 @@ export interface InstantEvalOptInAccessSchema extends Named<
 export const instantEvalOptInAccessSchema: InstantEvalOptInAccessSchema =
   instantEvalOptInAccessSchemaDefinition;
 export type InstantEvalOptInAccess = z.infer<typeof instantEvalOptInAccessSchema>;
+
+/**
+ * The project's Instant Evals status as a credential reads it (`GET /api/v1/instant-evals/access`):
+ * no member is asked, so it names the organization's switch rather than what a member is offered.
+ */
+const instantEvalAccessStatusSchemaDefinition = z.object({
+  released: z
+    .boolean()
+    .describe(
+      "Whether a run may start for this project, on LangWatch's model or the project's own decision model.",
+    ),
+  hostedReleased: z.boolean().describe("Whether LangWatch's own model may judge for this project."),
+  organizationSwitch: z
+    .enum(["on", "off", "not_offered"])
+    .describe(
+      "The organization's own Instant Evals switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the plan or the install decides instead, and the switch does not apply.",
+    ),
+});
+export interface InstantEvalAccessStatusSchema extends Named<
+  typeof instantEvalAccessStatusSchemaDefinition
+> {}
+export const instantEvalAccessStatusSchema: InstantEvalAccessStatusSchema =
+  instantEvalAccessStatusSchemaDefinition;
+export type InstantEvalAccessStatus = z.infer<typeof instantEvalAccessStatusSchema>;

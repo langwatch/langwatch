@@ -100,5 +100,38 @@ describe("given a question and Instant Evals unavailable", () => {
 
       expect(result).toMatchObject({ kind: "free_text", query: `"${QUESTION}"` });
     });
+
+    /** @scenario "A sentence that would have been an Instant Eval is marked while they are off" */
+    it("marks it as one that would have been an Instant Eval", async () => {
+      const result = await TraceSearchRouterService.create(deps()).route(
+        input({ text: QUESTION, classified: "free_text", isInstantEvalAvailable: false }),
+      );
+
+      expect(result).toMatchObject({ kind: "free_text", instantEvalOff: true });
+    });
+  });
+
+  describe("when the classifier answers free_text for a sentence that is no question", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is marked while they are off" */
+    it("leaves the phrase search unmarked", async () => {
+      const result = await TraceSearchRouterService.create(deps()).route(
+        input({ text: "payment declined", classified: "free_text", isInstantEvalAvailable: false }),
+      );
+
+      expect(result).not.toHaveProperty("instantEvalOff");
+    });
+  });
+});
+
+describe("given Instant Evals available to the project", () => {
+  describe("when the classifier answers filter", () => {
+    /** @scenario "A sentence that would have been an Instant Eval is marked while they are off" */
+    it("never marks the route", async () => {
+      const result = await TraceSearchRouterService.create(deps()).route(
+        input({ classified: "filter", isInstantEvalAvailable: true }),
+      );
+
+      expect(result).not.toHaveProperty("instantEvalOff");
+    });
   });
 });

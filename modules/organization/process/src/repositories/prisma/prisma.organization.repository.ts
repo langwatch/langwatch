@@ -394,6 +394,20 @@ export class PrismaOrganizationRepository extends OrganizationRepository {
     `;
   }
 
+  async clearInstantEvalsOptIn({ organizationId }: { organizationId: string }): Promise<void> {
+    await this.database.$executeRaw`
+      ${skipTenantCheck({
+        // An organization is addressed by its own primary key.
+        SKIP_TENANT_CHECK: true,
+      })}
+      UPDATE "Organization"
+         SET "instantEvalsEnabledAt" = NULL,
+             "instantEvalsEnabledByUserId" = NULL,
+             "updatedAt" = now()
+       WHERE "id" = ${organizationId}
+    `;
+  }
+
   async isPiiRedactionModelAccepted({
     organizationId,
   }: {

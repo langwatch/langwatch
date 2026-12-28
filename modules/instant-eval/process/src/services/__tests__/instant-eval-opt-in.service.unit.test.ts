@@ -12,6 +12,7 @@ import {
 
 function service(overrides: Partial<InstantEvalOptInPeers> = {}) {
   const recorded: { organizationId: string; userId: string }[] = [];
+  const cleared: { organizationId: string }[] = [];
   const peers: InstantEvalOptInPeers = {
     findOrganizationId: async () => "organization-1",
     isSaas: () => true,
@@ -25,9 +26,12 @@ function service(overrides: Partial<InstantEvalOptInPeers> = {}) {
     recordOptIn: async (input) => {
       recorded.push(input);
     },
+    clearOptIn: async (input) => {
+      cleared.push(input);
+    },
     ...overrides,
   };
-  return { optIns: InstantEvalOptInService.create({ peers }), recorded };
+  return { optIns: InstantEvalOptInService.create({ peers }), recorded, cleared };
 }
 
 const asked = { projectId: "project-1", userId: "user-1" };
@@ -273,5 +277,81 @@ describe("given a self-hosted install the checkup asks about", () => {
       expect(await accessOf({ ...on, judgeRoute: async () => "own_key" })).toBe("ask_operator");
       expect(await accessOf({ ...on, judgeRoute: async () => "off" })).toBe("ask_operator");
     });
+  });
+});
+
+describe("given a self-serve organization that switched Instant Evals on", () => {
+  describe("when an organization admin switches them off in Settings", () => {
+    /** @scenario "Switching Instant Evals off in Settings withdraws the organization's consent" */
+    it("clears the organization's record and answers the access read again", async () => {
+      const { optIns, cleared } = service();
+      await expect(optIns.optOut(asked)).resolves.toEqual({
+        released: false,
+        hostedReleased: false,
+        offer: "enable",
+        viaConnect: false,
+      });
+      expect(cleared).toEqual([{ organizationId: "organization-1" }]);
+    });
+  });
+});
+
+describe("given a self-hosted install", () => {
+  describe("when a request tries to switch Instant Evals off", () => {
+    /** @scenario "Switching Instant Evals off in Settings withdraws the organization's consent" */
+    it("is refused as not offered, and nothing is cleared", async () => {
+      const { optIns, cleared } = service({ isSaas: () => false });
+      await expect(optIns.optOut(asked)).rejects.toMatchObject({
+        code: "instant_eval_opt_in_not_offered",
+      });
+      expect(cleared).toEqual([]);
+    });
+  });
+});
+
+describe("given a credential reads the project's Instant Evals status", () => {
+  describe.each([
+    ["a self-serve organization that switched them on", {}, true, "on"],
+    ["a self-serve organization that has not", {}, false, "off"],
+    ["an enterprise organization", { isEnterprisePlan: async () => true }, true, "not_offered"],
+    [
+      "an organization with LangWatch's hosted model switched off",
+      { isHostedOff: async () => true },
+      false,
+      "not_offered",
+    ],
+    ["a self-hosted install", { isSaas: () => false }, true, "not_offered"],
+  ] as const)("for %s", (_case, overrides, hostedReleased, organizationSwitch) => {
+    /** @scenario "The API reads the project's Instant Evals status without a member" */
+    it(`names the organization's switch ${organizationSwitch}, and never asks about a member`, async () => {
+      const mayManageOrganization = async () => {
+        throw new Error("a credential has no member to ask");
+      };
+      const { optIns } = service({
+        ...overrides,
+        mayManageOrganization,
+        isReleased: async () => hostedReleased,
+        isHostedReleased: async () => hostedReleased,
+      });
+      await expect(optIns.getStatus({ projectId: "project-1" })).resolves.toEqual({
+        released: hostedReleased,
+        hostedReleased,
+        organizationSwitch,
+      });
+    });
+  });
+});
+
+describe("given the search bar asks whether the organization turns Instant Evals on itself", () => {
+  /** @scenario "A sentence that would have been an Instant Eval is still recognised while they are off" */
+  it.each([
+    ["a self-serve organization on the hosted service", {}, true],
+    ["an enterprise organization", { isEnterprisePlan: async () => true }, false],
+    ["hosted switched off", { isHostedOff: async () => true }, false],
+    ["a self-hosted install", { isSaas: () => false }, false],
+    ["a project with no organization", { findOrganizationId: async () => undefined }, false],
+  ] as const)("answers for %s", async (_case, overrides, expected) => {
+    const { optIns } = service(overrides);
+    await expect(optIns.offersSwitch({ projectId: "project-1" })).resolves.toBe(expected);
   });
 });

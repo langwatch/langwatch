@@ -11,6 +11,7 @@ import {
 } from "@langwatch/api/rest";
 import {
   InstantEvalApi,
+  instantEvalAccessStatusSchema,
   instantEvalEstimateSchema,
   cancelInstantEvalRunBodySchema,
   instantEvalIdParamsSchema,
@@ -51,6 +52,9 @@ const RESULTS_DESCRIPTION =
 
 const SAMPLE_DESCRIPTION =
   "Read a few of the run's rows with the text that was judged beside the verdict it received. The text is re-read through the statement's own extraction functions, so nothing is judged again and reading a sample is free.";
+
+const ACCESS_DESCRIPTION =
+  "Read whether Instant Evals may run for the project, and the state of the organization's own switch. On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them on in Settings > Model providers, after reading where the judged text goes. Switching them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is not_offered where the plan or a self-hosted install's licence decides instead.";
 
 const RUN_NOT_FOUND = {
   status: 404,
@@ -119,6 +123,17 @@ export const instantEvalRest = defineRestRouter(InstantEvalApi)
       ...(input.beforeId === undefined ? {} : { beforeId: input.beforeId }),
     }),
   }))
+
+  // Before "/:id", so "access" is never read as a run id.
+  .get("/access", "getInstantEvalAccess")
+  .withPermission("analytics:view")
+  .withOutput(instantEvalAccessStatusSchema)
+  .withDocs({
+    summary: "Read the project's Instant Evals access",
+    tags: INSTANT_EVAL_TAGS,
+    description: ACCESS_DESCRIPTION,
+  })
+  .handle(({ app, scope }) => app.getAccessStatus({ projectId: scope.id }))
 
   .get("/:id", "getInstantEvalRun")
   .withPermission("analytics:view")

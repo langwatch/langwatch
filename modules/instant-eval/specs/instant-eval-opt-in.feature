@@ -185,6 +185,62 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Then the registry's words are shown as a warning
       And no estimate is requested and the popover stays open
 
+  Rule: An organization admin finds the switch in Settings, not only in the search bar
+
+    # Bug B8 (new-user test, 28 Dec): the popover was the only way to switch Instant Evals on,
+    # and only a typed eval chip opened it. The same switch now sits in Settings > Model providers,
+    # beside Default models, whose Instant Evals column lists LangWatch's model once it is on.
+
+    @unit @integration
+    Scenario: An organization admin turns Instant Evals on and off in Settings
+      Given an organization admin of a self-serve organization on the hosted service
+      When they open Settings > Model providers
+      Then an Instant Evals switch shows whether Instant Evals are on for the organization
+      When they switch it on
+      Then a dialog says, in the popover's words, where the judged text goes, under what agreement, and that it is never trained on
+      And it says turning them on costs nothing and each Instant Eval shows its estimated cost first and runs only once confirmed
+      And it links "Read more" to the docs paragraph the popover links
+      When they click "Enable"
+      Then the popover's own switch is thrown for the project's organization, and the access read is refreshed
+      When they switch it off and confirm
+      Then the organization's consent is withdrawn
+      And a refused switch is reported and the dialog stays open
+
+    @unit @integration
+    Scenario: A member who may not manage the organization sees the state and is told to ask an admin
+      Given a member of a self-serve organization who may not manage it
+      When they open Settings > Model providers
+      Then the Instant Evals switch shows the organization's state, and cannot be changed
+      And it says to ask an organization admin
+
+    @unit @integration
+    Scenario: Where the plan or the install decides, Settings shows the state and who decides
+      Given an enterprise organization, one with LangWatch's hosted model switched off, or a self-hosted install
+      When a member opens Settings > Model providers
+      Then the Instant Evals switch shows the state and cannot be changed
+      And it says who decides: the plan, with a word with us while they are off, or the install's license or operator
+
+    @unit
+    Scenario: Switching Instant Evals off in Settings withdraws the organization's consent
+      Given a self-serve organization that switched Instant Evals on
+      When an organization admin switches them off
+      Then the organization's record is cleared, under organization:manage and audited against the organization
+      And the access read is answered again, offering the switch
+      And a self-hosted install is refused as not offered, and nothing is cleared
+
+    @integration
+    Scenario: Switching off against the database clears the record, and a later switch-on records anew
+      Given an organization a member has switched Instant Evals on, stored in Postgres
+      When an admin switches them off, and another member on again later
+      Then the stored moment and member are the later member's
+
+    @unit
+    Scenario: The API reads the project's Instant Evals status without a member
+      Given a project credential
+      When it reads GET /api/v1/instant-evals/access
+      Then it answers whether a run may start, whether LangWatch's model may judge, and the organization's switch: on, off or not_offered
+      And no member is asked about, so a self-serve organization reads on or off and anyone else not_offered
+
   Rule: On the hosted service the plan decides whether the switch or the release flag releases a project
 
     @unit @integration

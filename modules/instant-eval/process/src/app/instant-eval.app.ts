@@ -21,6 +21,7 @@ import {
   type InstantEvalFreeAllowance,
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
+  type InstantEvalAccessStatus,
   type InstantEvalOptInAccess,
   type SelfHostedJudgeAccess,
   type InstantEvalQueryJudging,
@@ -430,6 +431,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         classifications: InstantEvalClassifyService.create({ judge: hosted }),
         peers: {
           isReleased: (input) => access.isReleased(input),
+          offersSwitch: (input) => optIns.offersSwitch(input),
           traces,
           proofs: InstantEvalTraceProofService.create({ authz: setup.dependencies.authz }),
         },
@@ -631,6 +633,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         isHostedReleased: (input) => access.isHostedReleased(input),
         isHostedOff: (input) => hostedSwitch.isHostedOff(input),
         recordOptIn: (input) => organizations.recordInstantEvalsOptIn(input),
+        clearOptIn: (input) => organizations.clearInstantEvalsOptIn(input),
       },
     });
   }
@@ -824,6 +827,14 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   optIn(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
     return this.optIns.optIn(input);
+  }
+
+  optOut(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
+    return this.optIns.optOut(input);
+  }
+
+  getAccessStatus(input: { projectId: string }): Promise<InstantEvalAccessStatus> {
+    return this.optIns.getStatus(input);
   }
 
   instantEvals(): InstantEvalApiContract {

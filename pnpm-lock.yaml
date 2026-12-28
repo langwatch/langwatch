@@ -12197,6 +12197,9 @@ importers:
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
+      '@langwatch/instant-eval-client':
+        specifier: workspace:*
+        version: link:../../instant-eval/client
       '@langwatch/model-provider-client':
         specifier: workspace:*
         version: link:../client
@@ -17270,6 +17273,9 @@ importers:
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error
+      '@langwatch/instant-eval-client':
+        specifier: workspace:*
+        version: link:../../instant-eval/client
       '@langwatch/instant-eval-contract':
         specifier: workspace:*
         version: link:../../instant-eval/contract

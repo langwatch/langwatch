@@ -284,7 +284,13 @@ describe("given Instant Evals are not available to the project", () => {
         input({ classified: "instant_eval", isInstantEvalAvailable: false }),
       );
 
-      expect(result).toEqual({ kind: "filter", query: "status:error", decidedBy: "classifier" });
+      // Marked, so the search bar points at the switch rather than let the filter stand in.
+      expect(result).toEqual({
+        kind: "filter",
+        query: "status:error",
+        decidedBy: "classifier",
+        instantEvalOff: true,
+      });
       expect(d.buildQuestion).not.toHaveBeenCalled();
     });
   });
@@ -312,6 +318,7 @@ describe("given Instant Evals are not available to the project", () => {
         kind: "free_text",
         query: '"annoyed users"',
         decidedBy: "model",
+        instantEvalOff: true,
       });
     });
   });

@@ -20,7 +20,7 @@ describe("given the Instant Evals REST family", () => {
   });
 
   describe("when its routes are read", () => {
-    it("publishes the seven endpoints a caller drives a run with, spending behind manage", () => {
+    it("publishes the endpoints a caller drives a run with, spending behind manage", () => {
       expect(
         declaration.routes.map((route) => ({
           method: route.method,
@@ -45,6 +45,12 @@ describe("given the Instant Evals REST family", () => {
           method: "get",
           path: "/",
           operation: "listInstantEvalRuns",
+          permission: "analytics:view",
+        },
+        {
+          method: "get",
+          path: "/access",
+          operation: "getInstantEvalAccess",
           permission: "analytics:view",
         },
         {
@@ -92,6 +98,7 @@ describe("given the Instant Evals REST family", () => {
         { operation: "createInstantEvalRun", middlewareContext: ["instantEvalRestCredential"] },
         { operation: "estimateInstantEvalRun", middlewareContext: ["instantEvalRestCredential"] },
         { operation: "listInstantEvalRuns", middlewareContext: [] },
+        { operation: "getInstantEvalAccess", middlewareContext: [] },
         { operation: "getInstantEvalRun", middlewareContext: [] },
         { operation: "cancelInstantEvalRun", middlewareContext: [] },
         { operation: "listInstantEvalRunResults", middlewareContext: [] },

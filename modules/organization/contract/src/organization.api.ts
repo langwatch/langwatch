@@ -589,6 +589,8 @@ export interface OrganizationApi {
   isInstantEvalsOptedIn(input: { organizationId: string }): Promise<boolean>;
   /** The organization's own Instant Evals consent; a second call keeps the first record. */
   recordInstantEvalsOptIn(input: { organizationId: string; userId: string }): Promise<void>;
+  /** An admin's withdrawal of that consent from Settings; a later switch-on records anew. */
+  clearInstantEvalsOptIn(input: { organizationId: string }): Promise<void>;
   /** Whether an organization admin accepted the PII Redaction Model's price (ADR-201). */
   isPiiRedactionModelAccepted(input: { organizationId: string }): Promise<boolean>;
   /** An admin's acceptance of that price (ADR-201); a second call keeps the first record. */

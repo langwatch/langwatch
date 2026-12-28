@@ -68,4 +68,21 @@ describe.skipIf(!DB_URL)("PrismaOrganizationRepository Instant Evals opt-in", ()
       expect(await repository.isInstantEvalsOptedIn({ organizationId })).toBe(true);
     });
   });
+
+  describe("when an admin switches Instant Evals off in Settings, then a member on again", () => {
+    /** @scenario "Switching off against the database clears the record, and a later switch-on records anew" */
+    it("clears the record, then keeps the new moment and member", async () => {
+      await repository.clearInstantEvalsOptIn({ organizationId });
+      expect(await repository.isInstantEvalsOptedIn({ organizationId })).toBe(false);
+
+      await repository.recordInstantEvalsOptIn({ organizationId, userId: laterUserId, at: later });
+
+      const row = await prisma.organization.findUniqueOrThrow({
+        where: { id: organizationId },
+        select: { instantEvalsEnabledAt: true, instantEvalsEnabledByUserId: true },
+      });
+      expect(row.instantEvalsEnabledAt?.toISOString()).toBe("2026-10-02T10:00:00.000Z");
+      expect(row.instantEvalsEnabledByUserId).toBe(laterUserId);
+    });
+  });
 });

@@ -620,3 +620,34 @@ Feature: Instant Evals inside the Trace Explorer
       Given instantEval.classifySearch fails
       When the user submits "frustrated users"
       Then traces.routeSearch is asked with no classification and no availability
+
+  Rule: A sentence that would have been an Instant Eval says Instant Evals are off, never silently searches
+
+    # Bug B8 (new-user test, 28 Dec): with Instant Evals off, a typed sentence went to a filter or
+    # a phrase search with no word that Instant Evals exist, and the opt-in popover opened only for
+    # a typed eval chip, so a new admin could not find the switch.
+
+    @unit
+    Scenario: A sentence that would have been an Instant Eval is still recognised while they are off
+      Given a self-serve organization on the hosted service that has not switched Instant Evals on
+      When the browser asks instantEval.classifySearch to classify "conversations where the user is annoyed"
+      Then the classifier is offered instant_eval, since one switch turns them on
+      And the answer still says Instant Evals are not available
+      And an enterprise organization, one with LangWatch's hosted model switched off, or a self-hosted install is not offered instant_eval
+
+    @unit
+    Scenario: A sentence that would have been an Instant Eval is marked while they are off
+      Given Instant Evals are not available to the project
+      When the classifier or the routing model answers instant_eval, or a question is searched as a phrase
+      Then the route is the filter or phrase search it was before, marked as one that would have been an Instant Eval
+      And a route while Instant Evals are available, or a phrase that is no question, is never marked
+
+    @integration
+    Scenario: A sentence that would have been an Instant Eval says Instant Evals are off
+      Given a route marked as one that would have been an Instant Eval
+      When the search lands
+      Then a strip under the bar says it reads like an Instant Eval and was searched rather than judged, because Instant Evals are off for the organization
+      And an organization admin is offered "Turn on Instant Evals", linking to the switch in Settings > Model providers
+      And a member who may not manage the organization is told to ask an organization admin, with no link
+      And the strip shows only while the bar holds the query it is about
+      And an organization whose plan or license decides sees no strip

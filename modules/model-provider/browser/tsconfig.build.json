@@ -33,6 +33,9 @@
       "path": "../client/tsconfig.build.json"
     },
     {
+      "path": "../../instant-eval/client/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/handled-error/tsconfig.build.json"
     },
     {

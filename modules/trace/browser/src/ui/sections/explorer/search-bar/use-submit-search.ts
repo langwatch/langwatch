@@ -119,6 +119,15 @@ function useApplyRoute({
   const applyQueryText = useFilterStore((s) => s.applyQueryText);
   const recordAiTranslation = useFilterStore((s) => s.recordAiTranslation);
   const recordSearchNotice = useFilterStore((s) => s.recordSearchNotice);
+  const recordInstantEvalOffNotice = useFilterStore((s) => s.recordInstantEvalOffNotice);
+  // After the apply, against the text the store settled on, as the other strips are.
+  const noteInstantEvalOff = useCallback(
+    ({ result, projectId }: { result: { instantEvalOff?: true }; projectId: string }) => {
+      if (!result.instantEvalOff) return;
+      recordInstantEvalOffNotice({ projectId, query: useFilterStore.getState().queryText });
+    },
+    [recordInstantEvalOffNotice],
+  );
   return useCallback(
     ({ result, text, projectId, timeRange }: RoutedSubmit) => {
       switch (result.kind) {
@@ -128,6 +137,7 @@ function useApplyRoute({
           // the notice under the bar reads this to say what was searched and
           // to offer the sentence back as a phrase.
           recordAiTranslation({ projectId, prompt: text, query: result.query });
+          noteInstantEvalOff({ result, projectId });
           return;
         case "free_text": {
           applyQueryText(result.query);
@@ -135,6 +145,7 @@ function useApplyRoute({
           // shows while the bar still holds the query it is about.
           const notice = phraseNotice({ result, projectId });
           if (notice) recordSearchNotice(notice);
+          noteInstantEvalOff({ result, projectId });
           return;
         }
         case "langy":
@@ -154,7 +165,14 @@ function useApplyRoute({
           return;
       }
     },
-    [applyQueryText, recordAiTranslation, recordSearchNotice, onInstantEval, onLangy],
+    [
+      applyQueryText,
+      recordAiTranslation,
+      recordSearchNotice,
+      noteInstantEvalOff,
+      onInstantEval,
+      onLangy,
+    ],
   );
 }
 

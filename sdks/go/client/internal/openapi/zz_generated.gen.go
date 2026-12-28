@@ -13592,22 +13592,22 @@ func (e PostApiCheckupRun200JSONResponseBodyRowsVerdict2Outcome) Valid() bool {
 
 // Defines values for GetApiCredits200JSONResponseBodyAutoTopUpStatus.
 const (
-	Never  GetApiCredits200JSONResponseBodyAutoTopUpStatus = "never"
-	Off    GetApiCredits200JSONResponseBodyAutoTopUpStatus = "off"
-	On     GetApiCredits200JSONResponseBodyAutoTopUpStatus = "on"
-	Paused GetApiCredits200JSONResponseBodyAutoTopUpStatus = "paused"
+	GetApiCredits200JSONResponseBodyAutoTopUpStatusNever  GetApiCredits200JSONResponseBodyAutoTopUpStatus = "never"
+	GetApiCredits200JSONResponseBodyAutoTopUpStatusOff    GetApiCredits200JSONResponseBodyAutoTopUpStatus = "off"
+	GetApiCredits200JSONResponseBodyAutoTopUpStatusOn     GetApiCredits200JSONResponseBodyAutoTopUpStatus = "on"
+	GetApiCredits200JSONResponseBodyAutoTopUpStatusPaused GetApiCredits200JSONResponseBodyAutoTopUpStatus = "paused"
 )
 
 // Valid indicates whether the value is a known member of the GetApiCredits200JSONResponseBodyAutoTopUpStatus enum.
 func (e GetApiCredits200JSONResponseBodyAutoTopUpStatus) Valid() bool {
 	switch e {
-	case Never:
+	case GetApiCredits200JSONResponseBodyAutoTopUpStatusNever:
 		return true
-	case Off:
+	case GetApiCredits200JSONResponseBodyAutoTopUpStatusOff:
 		return true
-	case On:
+	case GetApiCredits200JSONResponseBodyAutoTopUpStatusOn:
 		return true
-	case Paused:
+	case GetApiCredits200JSONResponseBodyAutoTopUpStatusPaused:
 		return true
 	default:
 		return false
@@ -26208,6 +26208,27 @@ func (e CreateInstantEvalRun202JSONResponseBodyStatus) Valid() bool {
 	case CreateInstantEvalRun202JSONResponseBodyStatusQueued:
 		return true
 	case CreateInstantEvalRun202JSONResponseBodyStatusRunning:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch.
+const (
+	GetInstantEvalAccess200JSONResponseBodyOrganizationSwitchNotOffered GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch = "not_offered"
+	GetInstantEvalAccess200JSONResponseBodyOrganizationSwitchOff        GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch = "off"
+	GetInstantEvalAccess200JSONResponseBodyOrganizationSwitchOn         GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch = "on"
+)
+
+// Valid indicates whether the value is a known member of the GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch enum.
+func (e GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch) Valid() bool {
+	switch e {
+	case GetInstantEvalAccess200JSONResponseBodyOrganizationSwitchNotOffered:
+		return true
+	case GetInstantEvalAccess200JSONResponseBodyOrganizationSwitchOff:
+		return true
+	case GetInstantEvalAccess200JSONResponseBodyOrganizationSwitchOn:
 		return true
 	default:
 		return false
@@ -65865,6 +65886,9 @@ type CreateInstantEvalRun202JSONResponseBodyTotal0 = int
 type CreateInstantEvalRun202JSONResponseBody_Total struct {
 	union json.RawMessage
 }
+
+// GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch defines parameters for GetInstantEvalAccess.
+type GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch string
 
 // EstimateInstantEvalRunJSONBody defines parameters for EstimateInstantEvalRun.
 type EstimateInstantEvalRunJSONBody struct {
@@ -162994,6 +163018,9 @@ type ClientInterface interface {
 
 	CreateInstantEvalRun(ctx context.Context, body CreateInstantEvalRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// GetInstantEvalAccess request
+	GetInstantEvalAccess(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// EstimateInstantEvalRunWithBody request with any body
 	EstimateInstantEvalRunWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -168267,6 +168294,18 @@ func (c *Client) CreateInstantEvalRunWithBody(ctx context.Context, contentType s
 
 func (c *Client) CreateInstantEvalRun(ctx context.Context, body CreateInstantEvalRunJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCreateInstantEvalRunRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetInstantEvalAccess(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetInstantEvalAccessRequest(c.Server)
 	if err != nil {
 		return nil, err
 	}
@@ -184196,6 +184235,33 @@ func NewCreateInstantEvalRunRequestWithBody(server string, contentType string, b
 	return req, nil
 }
 
+// NewGetInstantEvalAccessRequest generates requests for GetInstantEvalAccess
+func NewGetInstantEvalAccessRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api/v1/instant-evals/access")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewEstimateInstantEvalRunRequest calls the generic EstimateInstantEvalRun builder with application/json body
 func NewEstimateInstantEvalRunRequest(server string, body EstimateInstantEvalRunJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -195223,6 +195289,9 @@ type ClientWithResponsesInterface interface {
 	CreateInstantEvalRunWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateInstantEvalRunResponse, error)
 
 	CreateInstantEvalRunWithResponse(ctx context.Context, body CreateInstantEvalRunJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateInstantEvalRunResponse, error)
+
+	// GetInstantEvalAccessWithResponse request
+	GetInstantEvalAccessWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetInstantEvalAccessResponse, error)
 
 	// EstimateInstantEvalRunWithBodyWithResponse request with any body
 	EstimateInstantEvalRunWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*EstimateInstantEvalRunResponse, error)
@@ -216536,6 +216605,45 @@ func (r CreateInstantEvalRunResponse) ContentType() string {
 	return ""
 }
 
+type GetInstantEvalAccessResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *struct {
+		// HostedReleased Whether LangWatch's own model may judge for this project.
+		HostedReleased bool `json:"hostedReleased"`
+
+		// OrganizationSwitch The organization's own Instant Evals switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the plan or the install decides instead, and the switch does not apply.
+		OrganizationSwitch GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch `json:"organizationSwitch"`
+
+		// Released Whether a run may start for this project, on LangWatch's model or the project's own decision model.
+		Released bool `json:"released"`
+	}
+}
+
+// Status returns HTTPResponse.Status
+func (r GetInstantEvalAccessResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetInstantEvalAccessResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetInstantEvalAccessResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type EstimateInstantEvalRunResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -233601,6 +233709,15 @@ func (c *ClientWithResponses) CreateInstantEvalRunWithResponse(ctx context.Conte
 		return nil, err
 	}
 	return ParseCreateInstantEvalRunResponse(rsp)
+}
+
+// GetInstantEvalAccessWithResponse request returning *GetInstantEvalAccessResponse
+func (c *ClientWithResponses) GetInstantEvalAccessWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetInstantEvalAccessResponse, error) {
+	rsp, err := c.GetInstantEvalAccess(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetInstantEvalAccessResponse(rsp)
 }
 
 // EstimateInstantEvalRunWithBodyWithResponse request with arbitrary body returning *EstimateInstantEvalRunResponse
@@ -259124,6 +259241,41 @@ func ParseCreateInstantEvalRunResponse(rsp *http.Response) (*CreateInstantEvalRu
 			return nil, err
 		}
 		response.JSON202 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetInstantEvalAccessResponse parses an HTTP response from a GetInstantEvalAccessWithResponse call
+func ParseGetInstantEvalAccessResponse(rsp *http.Response) (*GetInstantEvalAccessResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetInstantEvalAccessResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest struct {
+			// HostedReleased Whether LangWatch's own model may judge for this project.
+			HostedReleased bool `json:"hostedReleased"`
+
+			// OrganizationSwitch The organization's own Instant Evals switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the plan or the install decides instead, and the switch does not apply.
+			OrganizationSwitch GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch `json:"organizationSwitch"`
+
+			// Released Whether a run may start for this project, on LangWatch's model or the project's own decision model.
+			Released bool `json:"released"`
+		}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	}
 

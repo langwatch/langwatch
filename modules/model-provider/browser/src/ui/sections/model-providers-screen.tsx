@@ -44,6 +44,7 @@ import {
 import { filterRowsByScope } from "../../model/provider-scope-filter.ts";
 import { CodexCodingDefaultsAskHost } from "./codex-coding-defaults-ask.tsx";
 import { DefaultModelsSection } from "./default-models-section.tsx";
+import { InstantEvalsSection } from "./instant-evals-section.tsx";
 
 type ProviderRowData = ReturnType<typeof useAllModelProvidersList>["providers"][number];
 
@@ -489,6 +490,10 @@ export default function ModelProvidersScreen() {
           configs; hides only when both are empty. An account that nuked its
           providers still sees the table to fix orphan defaults. Mounted
           unconditionally so its query fires in parallel, not waterfalled. */}
+        {/* Beside Default models, whose Instant Evals column lists LangWatch's model once the
+            organization has said yes here (bug B8). */}
+        {projectId && <InstantEvalsSection projectId={projectId} />}
+
         {projectId && (
           <DefaultModelsSection
             filter={scopeFilter}
