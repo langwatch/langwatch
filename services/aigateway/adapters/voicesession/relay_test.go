@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -384,6 +385,41 @@ func TestRelayBudgetBreachSendsTheErrorFrameThenCloses(t *testing.T) {
 	require.Error(t, r.vendor.closeError(), "the vendor socket is closed too")
 	assert.Equal(t, ReasonBudgetExceeded, r.metrics.awaitEnded(t))
 	assert.True(t, r.registry.awaitReports(t, 3)[2].Final)
+}
+
+// The first report is held until the pump has a response in hand that the client
+// has not got yet, which is where the close used to overtake it.
+//
+// @scenario "A response already on its way reaches the client before the budget error frame"
+func TestRelayBudgetBreachKeepsTheResponseOnItsWay(t *testing.T) {
+	t.Parallel()
+	r := newRelayRig(t, domain.RealtimeKindRealtime, nil)
+	breach := make(chan struct{})
+	r.registry.receipt = func(int, domain.RealtimeUsageReport) domain.RealtimeUsageReceipt {
+		<-breach
+		return domain.RealtimeUsageReceipt{
+			Status: domain.RealtimeReportRecorded, Budget: domain.RealtimeBudgetState{Exceeded: true},
+		}
+	}
+	client, vendor := r.dial()
+
+	// One response is being reported and 64 wait for it, so the last one is
+	// held between the vendor and the client.
+	const responses = 66
+	for i := range responses {
+		send(t, vendor, websocket.MessageText, []byte(responseDone(fmt.Sprintf("resp_%d", i))))
+	}
+	for i := range responses - 1 {
+		require.JSONEq(t, responseDone(fmt.Sprintf("resp_%d", i)), string(readFrame(t, client).data))
+	}
+	time.Sleep(100 * time.Millisecond)
+	close(breach)
+
+	assert.JSONEq(t, responseDone(fmt.Sprintf("resp_%d", responses-1)), string(readFrame(t, client).data))
+	assert.JSONEq(t, relayBudgetFrame, string(readFrame(t, client).data))
+	assert.Equal(t, websocket.StatusPolicyViolation, readClose(t, client).Code)
+	assert.Equal(t, ReasonBudgetExceeded, r.metrics.awaitEnded(t))
+	assert.Len(t, r.registry.snapshot(), responses+1, "every response is reported, then the close")
 }
 
 // @scenario "A relayed socket closes when its key is revoked"

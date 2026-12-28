@@ -39,6 +39,9 @@ const (
 	relayWriteTimeout = 30 * time.Second
 	// relayStreamTimeout bounds one message too large to relay inline.
 	relayStreamTimeout = 2 * time.Minute
+	// relayLastFrameWait is how long a close waits for the frame on its way to
+	// the client.
+	relayLastFrameWait = 2 * time.Second
 )
 
 const relayBudgetFrame = `{"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded",` +
@@ -291,6 +294,9 @@ type relay struct {
 	ended  chan pumpEnd
 	pumps  sync.WaitGroup
 
+	// clientTurn is held by the one goroutine that may send to the client. The
+	// vendor pump holds it from reading a frame's usage until the frame is sent.
+	clientTurn chan struct{}
 	// clientGone stops frames to a client that is being closed.
 	clientGone atomic.Bool
 	// units is what the client frames counted so far.
@@ -319,6 +325,8 @@ func newRelay(s *session, call RelayCall, conns [2]*websocket.Conn) *relay {
 		ended:    make(chan pumpEnd, 2),
 		counter:  newRelayCounter(s.Kind),
 		vendorUp: true,
+
+		clientTurn: make(chan struct{}, 1),
 	}
 }
 
@@ -425,7 +433,7 @@ func (r *relay) close(reason string, end pumpEnd) {
 		code, text := closeOf(end.err, websocket.StatusNormalClosure, "")
 		r.endVendor(code, text)
 	default:
-		r.clientGone.Store(true)
+		r.stopClientFrames(relayLastFrameWait)
 		dismissed := make(chan struct{})
 		go func() {
 			defer close(dismissed)
@@ -433,6 +441,27 @@ func (r *relay) close(reason string, end pumpEnd) {
 		}()
 		r.endVendor(websocket.StatusNormalClosure, "")
 		<-dismissed
+	}
+}
+
+// stopClientFrames lets the frame on its way to the client through and stops
+// every one after it, so what dismiss sends is last. That frame can be the one
+// that spent the budget. The pump may wait on the events, so they are recorded.
+func (r *relay) stopClientFrames(wait time.Duration) {
+	defer r.clientGone.Store(true)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	for {
+		select {
+		case r.clientTurn <- struct{}{}:
+			r.clientGone.Store(true)
+			<-r.clientTurn
+			return
+		case event := <-r.events:
+			r.record(event)
+		case <-timer.C:
+			return
+		}
 	}
 }
 
@@ -603,6 +632,10 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 	buf.Reset()
 	if _, err := buf.ReadFrom(io.LimitReader(reader, relayInlineBytes+1)); err != nil {
 		return from, err
+	}
+	if from == sideVendor {
+		r.clientTurn <- struct{}{}
+		defer func() { <-r.clientTurn }()
 	}
 	if buf.Len() > relayInlineBytes {
 		if !r.reads(message, buf.Bytes()) {

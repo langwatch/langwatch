@@ -8979,7 +8979,7 @@ A close from OpenAI reaches the client with OpenAI's code and reason, and a clos
 | `1012` | `service_restart` | The gateway instance is being replaced by a deploy. | Open a new socket at once. Another instance answers. |
 | `1011` | `provider_connection_lost` | The vendor socket dropped without a close frame. | Open a new socket. |
 
-Before a budget close the client receives one text frame:
+Before a budget close the client receives one text frame, after any response that was already on its way:
 
 ```json
 {"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded","message":"The budget on this key is exhausted, so the gateway is closing this session."}}
