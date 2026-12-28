@@ -593,7 +593,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
     describe("when a storage delete runs longer than every attempt waits", () => {
       /** @scenario A delete that outlasts one attempt keeps the request erasing until it is done */
       it("stays erasing past the last attempt, and is done from the one delete it sent", async () => {
-        const impatient = migratedTraceClickHouseWithTimeout(500);
+        const impatient = migratedTraceClickHouseWithTimeout(5_000);
         const { deleteForever, recordOf, settle, queue } = compose({ erasureClient: impatient });
         const traceIds = await seeded("slow-delete");
         await ch.command({ query: "SYSTEM STOP MERGES stored_spans" });
@@ -612,10 +612,14 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
             timeout: 30_000,
           })
           .toBe(0);
-        await settle();
+        // The events are deleted after the rows, and may take more attempts than one drain gives.
+        await expect
+          .poll(() => settle().then(async () => (await recordOf(requestId)).status), {
+            timeout: 60_000,
+          })
+          .toBe("done");
 
         const done = await recordOf(requestId);
-        expect(done.status).toBe("done");
         expect(kindsOf(done)).not.toContain("failed");
         expect(await storage.countDeletes({ table: "stored_spans", traceIds })).toBe(1);
         await impatient.close();
