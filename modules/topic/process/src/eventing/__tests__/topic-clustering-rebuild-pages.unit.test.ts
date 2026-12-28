@@ -1,3 +1,4 @@
+import { isCapacityRefusal } from "@langwatch/eventing";
 import { Temporal } from "@langwatch/time";
 import { CLUSTERING_ERROR_CODES, type TopicModelEntry } from "@langwatch/topic-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -5,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TopicClusteringManualRunService } from "../../services/topic-clustering-manual-run.service.ts";
 import {
   clusterTopicsForProject,
+  TOPIC_CLUSTERING_RUN_MODEL_PATIENCE_MS,
   TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS,
   TopicClusteringRunner,
 } from "../topic-clustering-runner.intent.ts";
@@ -142,6 +144,26 @@ describe("a rebuild that walks several pages, over the real topic-model fold", (
     expect(pipeline.clusteringCalls).toHaveLength(callsBefore);
     expect(pipeline.recorded).toHaveLength(recordsBefore);
     expect(pipeline.assignments).toHaveLength(assignmentsBefore);
+  });
+
+  /** @scenario "A worker backlog that delays storing the run's topics does not end the run" */
+  it.each([
+    ["is offered again without an attempt within 12 hours", 0, true],
+    ["fails as any other failure once 12 hours passed", TOPIC_CLUSTERING_RUN_MODEL_PATIENCE_MS, false],
+  ])("%s", async (_title, waitedMs, isWait) => {
+    vi.useFakeTimers({ now: NOW_MS });
+    const pipeline = topicPipelineOverMemory({ projectId: PROJECT_ID });
+    await foldOlderModel(pipeline, [{ id: "old", name: "Old" }]);
+
+    const failure = clusterTopicsForProject(pipeline.deps, {
+      projectId: PROJECT_ID,
+      searchAfter: [NOW_MS, "trace-20"],
+      runContext: { runId: "run-1", page: 2, recordedSinceMs: NOW_MS - waitedMs },
+    }).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(TOPIC_CLUSTERING_RUN_MODEL_WAIT_MS + 1_000);
+
+    expect(await failure).toMatchObject({ code: CLUSTERING_ERROR_CODES.INTERNAL });
+    expect(isCapacityRefusal(await failure)).toBe(isWait);
   });
 
   /** @scenario "A rebuild's later page waits for the run's topics to be stored" */

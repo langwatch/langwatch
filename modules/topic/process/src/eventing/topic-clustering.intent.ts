@@ -7,6 +7,7 @@ import { nowInstant } from "@langwatch/time";
 import {
   CLUSTERING_ERROR_CODES,
   ClusteringError,
+  ClusteringTopicsNotStoredError,
   type ClassifiedClusteringError,
   TOPIC_CLUSTERING_RUN_MODE,
   TOPIC_CLUSTERING_SKIP_REASON,
@@ -565,6 +566,11 @@ export function createTopicClusteringRunHandler(
       // configuration can. Record the durable, visible outcome immediately
       // instead of burning the retry budget re-asking the same question.
       const classified = deps.classifyError(error);
+      if (error instanceof ClusteringTopicsNotStoredError) {
+        // The outbox offers it again and spends no attempt, so a backlog cannot end the run.
+        logger.info({ ...context, error }, "Clustering page waits for its run's topics");
+        throw error;
+      }
       if (classified.isUserActionable) {
         deps.metrics.incrementPageTotal({ outcome: "failed_customer" });
         await recordClusteringFailure({

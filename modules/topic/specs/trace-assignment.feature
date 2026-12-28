@@ -96,6 +96,14 @@ Feature: Topic clustering writes trace assignments via the AssignTopic command q
     And when that never happens it fails without clustering or recording anything, so the page is retried
 
   @unit
+  Scenario: A worker backlog that delays storing the run's topics does not end the run
+    Given a run whose earlier page recorded topics that a worker backlog keeps from being stored
+    When a later page of the run finds them missing, however often
+    Then the page is offered again without spending one of its attempts, even its last
+    And no failed run is recorded
+    And after 12 hours without them the page fails as any other failure does
+
+  @unit
   Scenario: A rebuild's later page is not released by the seed of a project's first run
     Given a project whose topics predate event-sourced ownership and whose first run seeds them on page 1
     When a later page of that run starts while only the seed is stored
