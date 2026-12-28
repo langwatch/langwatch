@@ -1,4 +1,9 @@
-import { Config, type ConfigOf, telemetryExporterEndpoint } from "@langwatch/config";
+import {
+  Config,
+  type ConfigOf,
+  sessionBaseUrl,
+  telemetryExporterEndpoint,
+} from "@langwatch/config";
 import { defineBrowserConfig } from "@langwatch/config/public-app-config";
 import type { Named } from "@langwatch/module";
 import { Secret } from "@langwatch/secrets/secret";
@@ -32,6 +37,8 @@ export const rumConfig = Config.define((c) => ({
     z.preprocess(blankIsUnset, z.string().min(1).optional()),
   ),
   telemetryEndpoint: telemetryExporterEndpoint,
+  /** The pages browser telemetry is accepted from, the setting auth's origin rule reads. */
+  appBaseUrl: sessionBaseUrl,
 }));
 
 export type RumConfig = ConfigOf<typeof rumConfig>;

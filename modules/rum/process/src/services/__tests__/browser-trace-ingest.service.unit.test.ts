@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { RUM_MAX_BODY_BYTES } from "@langwatch/react-rum/constants";
+import { RUM_MAX_BODY_BYTES, RUM_MAX_SPANS } from "@langwatch/react-rum/constants";
 import { createTestLogger } from "@langwatch/test-harness";
 import { describe, expect, it } from "vitest";
 
@@ -8,9 +8,12 @@ import { MemoryRumRateLimitRepository } from "../../repositories/memory/memory.r
 import { RUM_GLOBAL_PER_MINUTE, RUM_PER_CALLER_PER_MINUTE } from "../../rules/rum-ingest.rules.ts";
 import { BrowserTraceIngestService } from "../browser-trace-ingest.service.ts";
 
+const APP = "https://langwatch.acme.example";
+
+const span = { traceId: "0af7651916cd43dd8448eb211c80319c", spanId: "b7ad6b7169203331" };
 const exportWith = (spanCount: number) =>
   JSON.stringify({
-    resourceSpans: [{ scopeSpans: [{ spans: Array.from({ length: spanCount }, () => ({})) }] }],
+    resourceSpans: [{ scopeSpans: [{ spans: Array.from({ length: spanCount }, () => span) }] }],
   });
 
 function ingestion({ collector = MemoryRumCollectorChannel.create() } = {}) {
@@ -19,10 +22,11 @@ function ingestion({ collector = MemoryRumCollectorChannel.create() } = {}) {
   const service = BrowserTraceIngestService.create({
     rateLimits,
     collector: { configured: true, channel: collector },
+    appBaseUrl: APP,
     logger,
   });
-  const report = (session: string, body = exportWith(1)) =>
-    service.ingest({ body, session, callerAddress: null });
+  const report = (callerAddress: string, body = exportWith(1), origin = APP) =>
+    service.ingest({ body, origin, referer: undefined, fetchSite: undefined, callerAddress });
   return { service, collector, rateLimits, lines, report };
 }
 
@@ -44,11 +48,17 @@ describe("ingesting a browser trace export", () => {
       const service = BrowserTraceIngestService.create({
         rateLimits,
         collector: { configured: false },
+        appBaseUrl: APP,
       });
+      const report = {
+        body: exportWith(1),
+        origin: APP,
+        referer: undefined,
+        fetchSite: undefined,
+        callerAddress: null,
+      };
 
-      expect(
-        await codeOf(service.ingest({ body: exportWith(1), session: "s", callerAddress: null })),
-      ).toBe("rum_ingest_disabled");
+      expect(await codeOf(service.ingest(report))).toBe("rum_ingest_disabled");
       expect(rateLimits.countKeys()).toBe(0);
     });
   });
@@ -57,10 +67,47 @@ describe("ingesting a browser trace export", () => {
     /** @scenario "A small report carrying too many spans is refused" */
     it("refuses it and forwards nothing", async () => {
       const { collector, report } = ingestion();
-      const many = exportWith(5_000);
+      const many = exportWith(513);
       expect(many.length).toBeLessThan(RUM_MAX_BODY_BYTES);
 
-      expect(await codeOf(report("spans", many))).toBe("rum_payload_too_large");
+      expect(await codeOf(report("203.0.113.1", many))).toBe("rum_payload_too_large");
+      expect(collector.sent()).toEqual([]);
+      expect(RUM_MAX_SPANS).toBe(512);
+    });
+  });
+
+  describe("when a report carries one full browser batch", () => {
+    /** @scenario "A report of one full browser batch is accepted" */
+    it("accepts it", async () => {
+      const { collector, report } = ingestion();
+
+      expect(await codeOf(report("203.0.113.1", exportWith(512)))).toBeUndefined();
+      await expect.poll(() => collector.sent().length).toBe(1);
+    });
+  });
+
+  describe("when a span carries a malformed id", () => {
+    /** @scenario "A report with a malformed trace or span id is refused as malformed" */
+    it("refuses the report and forwards nothing", async () => {
+      const { collector, report } = ingestion();
+      const body = JSON.stringify({
+        resourceSpans: [{ scopeSpans: [{ spans: [span, { ...span, traceId: "0".repeat(32) }] }] }],
+      });
+
+      expect(await codeOf(report("203.0.113.1", body))).toBe("rum_payload_invalid");
+      expect(collector.sent()).toEqual([]);
+    });
+  });
+
+  describe("when a report comes from another site", () => {
+    /** @scenario "A report refused for its origin spends no budget" */
+    it("refuses it without opening a bucket and forwards nothing", async () => {
+      const { collector, rateLimits, report } = ingestion();
+
+      expect(await codeOf(report("203.0.113.1", exportWith(1), "https://elsewhere.example"))).toBe(
+        "cross_origin_refused",
+      );
+      expect(rateLimits.countKeys()).toBe(0);
       expect(collector.sent()).toEqual([]);
     });
   });
@@ -74,40 +121,53 @@ describe("ingesting a browser trace export", () => {
     ])("refuses %s as malformed and forwards nothing", async (_case, body) => {
       const { collector, report } = ingestion();
 
-      expect(await codeOf(report(`invalid-${_case}`, body))).toBe("rum_payload_invalid");
+      expect(await codeOf(report("203.0.113.1", body))).toBe("rum_payload_invalid");
       expect(collector.sent()).toEqual([]);
     });
   });
 
-  describe("when one caller floods the door under one identity", () => {
-    /** @scenario "One caller flooding the door is throttled at its own budget" */
+  describe("when one address reports past its budget", () => {
+    /** @scenario "One address reporting past its budget is throttled at its own budget" */
     it("accepts exactly its budget and refuses the rest", async () => {
       const { report } = ingestion();
-      const attempts = RUM_PER_CALLER_PER_MINUTE + 5;
       const codes: (string | undefined)[] = [];
-      for (let i = 0; i < attempts; i++) codes.push(await codeOf(report("flood")));
+      for (let i = 0; i < 305; i++) codes.push(await codeOf(report("203.0.113.7")));
 
-      expect(codes.filter((code) => code === undefined)).toHaveLength(RUM_PER_CALLER_PER_MINUTE);
+      expect(codes.filter((code) => code === undefined)).toHaveLength(300);
       expect(codes.filter((code) => code === "rum_rate_limited")).toHaveLength(5);
+      expect(RUM_PER_CALLER_PER_MINUTE).toBe(300);
+    });
+
+    /** @scenario "The addresses of one IPv6 /64 share one budget" */
+    it("counts the addresses of one IPv6 /64 against one budget", async () => {
+      const { report } = ingestion();
+      for (let i = 0; i < 300; i++) {
+        await report(`2001:db8:1:2::${(i + 1).toString(16)}`);
+      }
+
+      expect(await codeOf(report("2001:db8:1:2:ffff::1"))).toBe("rum_rate_limited");
+      expect(await codeOf(report("2001:db8:1:3::1"))).toBeUndefined();
     });
   });
 
-  describe("when a flood rotates the identity it claims", () => {
-    /** @scenario "A flood rotating its claimed identity is bounded by the door's shared budget" */
-    it("refuses on the shared budget whatever identity is claimed", async () => {
-      const { report } = ingestion();
-      for (let i = 0; i < RUM_GLOBAL_PER_MINUTE; i++) await report(`rotating-${i}`);
+  describe("when many addresses together pass the shared budget", () => {
+    const addressOf = (i: number) => `10.${(i >> 16) & 255}.${(i >> 8) & 255}.${i & 255}`;
 
-      expect(await codeOf(report("rotating-one-more"))).toBe("rum_rate_limited");
+    /** @scenario "Many addresses together are bounded by the door's shared budget" */
+    it("refuses on the shared budget from any address", async () => {
+      const { report } = ingestion();
+      for (let i = 0; i < RUM_GLOBAL_PER_MINUTE; i++) await report(addressOf(i));
+
+      expect(await codeOf(report("198.51.100.1"))).toBe("rum_rate_limited");
     });
 
-    /** @scenario "A refused flood mints no bucket named by the caller" */
-    it("refuses before opening a bucket the caller names", async () => {
+    /** @scenario "A report refused on the shared budget opens no bucket for its address" */
+    it("refuses before opening a bucket for a new address", async () => {
       const { report, rateLimits } = ingestion();
-      for (let i = 0; i < RUM_GLOBAL_PER_MINUTE; i++) await report(`rotating-${i}`);
+      for (let i = 0; i < RUM_GLOBAL_PER_MINUTE; i++) await report(addressOf(i));
       const bucketsBefore = rateLimits.countKeys();
 
-      expect(await codeOf(report("an-identity-never-seen-before"))).toBe("rum_rate_limited");
+      expect(await codeOf(report("198.51.100.1"))).toBe("rum_rate_limited");
       expect(rateLimits.countKeys()).toBe(bucketsBefore);
     });
   });
@@ -121,7 +181,7 @@ describe("ingesting a browser trace export", () => {
         }),
       });
 
-      await expect(report("unreachable")).resolves.toBeUndefined();
+      await expect(report("203.0.113.1")).resolves.toBeUndefined();
       await expect
         .poll(() => lines.findLine("warn", "could not forward browser telemetry"))
         .toBeDefined();
@@ -136,7 +196,7 @@ describe("ingesting a browser trace export", () => {
         }),
       });
 
-      await expect(report("rejected")).resolves.toBeUndefined();
+      await expect(report("203.0.113.1")).resolves.toBeUndefined();
       await expect
         .poll(() => lines.findLine("warn", "collector rejected browser telemetry")?.status)
         .toBe(401);
