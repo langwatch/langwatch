@@ -272,6 +272,7 @@ describe("given a data-privacy policy that cannot be read", () => {
       "CapturedOutput",
       "LastUsedPromptId",
       "LastUsedPromptVersionId",
+      "LastUsedPromptVersionNumber",
       "Models",
       "SelectedPromptId",
       "UnpricedModels",
