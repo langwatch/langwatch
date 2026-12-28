@@ -944,10 +944,10 @@ export class ClickHouseQueryClient {
     request: Request;
     run: (request: Request) => Promise<void>;
   }): Promise<void> {
-    const { moves, organizationOf } = this;
+    const { moves, organizationOf, targetOfOrganization: targetOf } = this;
     if (moves === undefined || organizationOf === undefined) return run(request);
     try {
-      await moves.write({ request, organizationOf, run });
+      await moves.write({ request, organizationOf, targetOf, run });
     } catch (error) {
       const refusesCaller = error instanceof ClickHouseWritesHeldError && moves.waitsForCallers();
       if (!refusesCaller || this.overloaded === undefined) throw error;

@@ -6,6 +6,7 @@
 import {
   ADMIN_ROUTE_ENV_PREFIX,
   administeredRouteOf,
+  isPlacementId,
   parseRetiredRoutingTable,
   parseRoutingTable,
   parseStagedRoutingTable,
@@ -394,6 +395,56 @@ export function resolveOrganizationMoveEndpoints({
       `${out.targetVariable} is a live route, which only a restart changes: a move needs ${STAGED_ROUTE_ENV_PREFIX}${label}__${organizationId}`,
     );
   }
+  const endpoints = moveEndpointsOf({ source, organizationId, label, direction, out });
+  // Only a move there writes row policies. The routes of others keep no organization from leaving.
+  if (direction === "out" && !isUndo) {
+    const server = new URL(out.targetUrl);
+    assertOwnServer({ source, organizationId, variable: out.targetVariable, server });
+  }
+  return endpoints;
+}
+
+/** The two servers of a group's move: shared, and the placement by its live route. */
+export function resolvePlacementMoveEndpoints({
+  source,
+  placementId,
+  direction,
+  sharedPassword,
+}: {
+  source: Record<string, string | undefined>;
+  placementId: string;
+  direction: "out" | "back";
+  /** From `CLICKHOUSE_PASSWORD_FILE` when the shared URL carries no password. */
+  sharedPassword?: string | undefined;
+}): OrganizationMoveEndpoints {
+  const variable = parseRoutingTable(source).variables?.get(placementId);
+  if (!isPlacementId(placementId) || variable === undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `${placementId} is no placement this process has a ${PRIVATE_ROUTE_ENV_PREFIX} variable for`,
+    );
+  }
+  const { label } = privateRouteNameOf({ prefix: PRIVATE_ROUTE_ENV_PREFIX, variable });
+  const organizationId = placementId;
+  const out = resolveOrganizationCopyEndpoints({ source, organizationId, label, sharedPassword });
+  if (out.targetStaged) {
+    throw new OrganizationCopyConfigurationError(`${out.targetVariable} is not a live route`);
+  }
+  return moveEndpointsOf({ source, organizationId, label, direction, out });
+}
+
+function moveEndpointsOf({
+  source,
+  organizationId,
+  label,
+  direction,
+  out,
+}: {
+  source: Record<string, string | undefined>;
+  organizationId: string;
+  label: string;
+  direction: "out" | "back";
+  out: OrganizationCopyEndpoints;
+}): OrganizationMoveEndpoints {
   const isStagedManaged = out.targetKind === "managed";
   if (isStagedManaged && out.targetAppUrl === undefined) {
     throw new OrganizationCopyConfigurationError(
@@ -401,10 +452,6 @@ export function resolveOrganizationMoveEndpoints({
     );
   }
   const staged = new URL(out.targetUrl);
-  // Only a move there writes row policies. The routes of others keep no organization from leaving.
-  if (direction === "out" && !isUndo) {
-    assertOwnServer({ source, organizationId, variable: out.targetVariable, server: staged });
-  }
   // Shared dials a managed server either way, and a self-run one to take its rows back.
   const access =
     direction === "out" || isStagedManaged

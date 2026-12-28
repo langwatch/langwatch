@@ -1,0 +1,434 @@
+/**
+ * Moves organizations between the shared ClickHouse server and a placement, a group at a time,
+ * while the platform runs. Spec: specs/private-dataplane/clickhouse-placement-moves.feature
+ */
+import process from "node:process";
+
+import {
+  parseRetiredRoutingTable,
+  parseRoutingTable,
+  parseStagedRoutingTable,
+} from "@langwatch/clickhouse-client";
+import {
+  CopyBeginning,
+  describeEstimate,
+  fenceLabelOf,
+  type MoveStep,
+  type MoveTiming,
+  OrganizationMove,
+  type OrganizationMoveEndpoints,
+  resolvePlacementMoveEndpoints,
+} from "@langwatch/clickhouse-migrations";
+import {
+  countHeldOrganizations,
+  organizationsThatMayMove,
+  organizationsThatMovedTo,
+  refusedToMove,
+} from "@langwatch/process-stores/placement-group";
+import {
+  PlacementGroupChangedError,
+  PlacementMoveLedger,
+} from "@langwatch/process-stores/placement-move-ledger";
+import { ledgerTables } from "@langwatch/upgrade";
+
+import { databaseOf, sharedPasswordOf } from "./clickhouse-copy-organization.ts";
+import { type MoveGroupArguments, parseMoveGroupArguments } from "./clickhouse-move-group.arguments.ts";
+import { type MoveOrganizationInput, runMove } from "./clickhouse-move-organization.ts";
+import { type OpenSides, openMoveDriver, withMoveSides } from "./clickhouse-move-servers.ts";
+
+const say = (line: string) => void process.stdout.write(`${line}\n`);
+
+interface GroupTask {
+  readonly input: MoveOrganizationInput;
+  readonly parsed: MoveGroupArguments;
+  readonly timing: Partial<MoveTiming>;
+  readonly afterStep: ((input: GroupStep) => Promise<void>) | undefined;
+}
+
+/** One step of one group's move, as it ends. */
+export interface GroupStep {
+  readonly step: MoveStep;
+  readonly members: readonly string[];
+}
+
+/** The two servers and the ledger of one group. */
+interface Group {
+  readonly members: readonly string[];
+  readonly endpoints: OrganizationMoveEndpoints;
+  readonly ledger: PlacementMoveLedger;
+  readonly open: OpenSides;
+}
+
+type Outcome =
+  | { readonly state: "moved" }
+  /** Nothing was switched: every member is where it was. */
+  | { readonly state: "stayed"; readonly reason: string }
+  /** The members switched, and rows of the old server are left to bring over. */
+  | { readonly state: "unfinished"; readonly reason: string };
+
+/** Some organizations stayed, or moved with work left. Every other one of the run has moved. */
+export class PlacementMoveError extends Error {
+  readonly code = "placement_move_incomplete";
+
+  constructor(lines: readonly string[]) {
+    super(lines.join("\n"));
+    this.name = "PlacementMoveError";
+  }
+}
+
+/** The task, with the timing and the steps a test may change. */
+export async function clickhouseMoveGroup({
+  input,
+  args,
+  timing = {},
+  afterStep,
+}: {
+  input: MoveOrganizationInput;
+  args: readonly string[];
+  timing?: Partial<MoveTiming>;
+  afterStep?: (input: GroupStep) => Promise<void>;
+}): Promise<void> {
+  const parsed = parseMoveGroupArguments(args);
+  const { hold } = leasedDatabaseOf(input);
+  const task = { input, parsed, timing, afterStep };
+  // A plan writes nothing, so it runs beside a deploy.
+  if (parsed.action === "plan") await planGroup(task);
+  else if (parsed.action === "undo") await hold(() => undoGroup(task));
+  else await runGroups(task);
+}
+
+function leasedDatabaseOf(input: MoveOrganizationInput) {
+  const { database } = input.connections;
+  if (!database) throw new Error("This task needs DATABASE_URL to read and record the move");
+  return database;
+}
+
+/** Runs `use` with the servers of a placement and the ledger of one group. */
+async function withGroup({
+  task: { input, parsed },
+  members,
+  use,
+}: {
+  task: GroupTask;
+  members: readonly string[];
+  use: (group: Group) => Promise<void>;
+}): Promise<void> {
+  const { placementId, direction } = parsed;
+  const database = leasedDatabaseOf(input);
+  const environment = { ...input.environment };
+  const sharedPassword = await sharedPasswordOf({ environment });
+  const endpoints = resolvePlacementMoveEndpoints({
+    source: environment,
+    placementId,
+    direction,
+    sharedPassword,
+  });
+  const ledger = PlacementMoveLedger.create({
+    prisma: database.client,
+    placementId,
+    members,
+    rosterTable: (await ledgerTables({ postgres: database.sql })).roster,
+  });
+  await withMoveSides({
+    endpoints,
+    fenceLabel: fenceLabelOf({ label: placementId, organizationId: placementId }),
+    sharedPassword,
+    environment,
+    limits: parsed,
+    hasOthers: true,
+    use: (open) => use({ members, endpoints, ledger, open }),
+  });
+}
+
+/** Opens the placement and the shared server for every write, and drops what a move made there. */
+async function undoGroup(task: GroupTask): Promise<void> {
+  await withGroup({
+    task,
+    members: [],
+    use: async ({ ledger, open }) => {
+      const staged = await open.staged();
+      await OrganizationMove.reopen({
+        ledger,
+        serving: staged.fence,
+        note: "Undone by the operator",
+      });
+      say("Every organization is written where it is served now");
+      await OrganizationMove.dropWays({ fence: staged.fence });
+      await OrganizationMove.dropWays({ fence: (await open.shared()).fence });
+    },
+  });
+}
+
+async function planGroup(task: GroupTask): Promise<void> {
+  const { parsed } = task;
+  const members = await nextGroup({ task, except: [] });
+  if (members.length === 0) {
+    say("No organization is left to move");
+    return;
+  }
+  say(`The next group has ${members.length} organizations: ${members.join(", ")}`);
+  await withGroup({
+    task,
+    members,
+    use: async (group) => {
+      say(describeEstimate(await (await driverOf({ task, group, isPlan: true })).estimate()));
+    },
+  });
+  say(`dry run: nothing was written; ${parsed.groups} groups would run`);
+}
+
+/** Moves each group, and a group that failed in halves, until one organization alone fails. */
+async function runGroups(task: GroupTask): Promise<void> {
+  const { input, parsed } = task;
+  const { hold } = leasedDatabaseOf(input);
+  const run = { moved: 0, begun: 0, stayed: new Map<string, string>() };
+  const unfinished = new Map<string, string>();
+  const parts: (readonly string[])[] = [];
+  for (;;) {
+    const part = parts.shift();
+    const isOver = part === undefined && run.begun >= parsed.groups;
+    if (isOver || run.stayed.size >= parsed.mostFailures) break;
+    if (part === undefined) run.begun += 1;
+    let members: readonly string[] = [];
+    let outcome: Outcome = { state: "moved" };
+    // The lease is taken for each group, so a deploy runs between two of them.
+    await hold(async ({ signal }) => {
+      const except = [...run.stayed.keys(), ...unfinished.keys()];
+      members = await nextGroup({ task, except, part });
+      if (members.length > 0) outcome = await moveGroup({ task, members, signal });
+    });
+    if (members.length === 0 && part === undefined) break;
+    const { state, reason } = { reason: "", ...outcome };
+    if (state === "moved") run.moved += members.length;
+    else if (state === "unfinished") for (const id of members) unfinished.set(id, reason);
+    else if (members.length > 1) parts.unshift(...halvesOf(members));
+    else for (const id of members) run.stayed.set(id, reason);
+  }
+  say(`Moved ${run.moved} organizations`);
+  const lines = [
+    ...describeAll({ what: "stayed where it was", reasons: run.stayed }),
+    ...describeAll({
+      what: "moved, and needs another run that names it to bring late rows over",
+      reasons: unfinished,
+    }),
+    ...(parts.length === 0 ? [] : [`${parts.flat().length} organizations were not tried again`]),
+  ];
+  if (lines.length > 0) throw new PlacementMoveError(lines);
+}
+
+function halvesOf(members: readonly string[]): (readonly string[])[] {
+  const half = Math.ceil(members.length / 2);
+  return [members.slice(0, half), members.slice(half)];
+}
+
+function describeAll({
+  what,
+  reasons,
+}: {
+  what: string;
+  reasons: ReadonlyMap<string, string>;
+}): string[] {
+  return [...reasons].map(([id, reason]) => `${id} ${what}: ${reason}`);
+}
+
+/**
+ * The organizations to move now, read from Postgres right before they move. Out of the shared
+ * server none that may not leave is ever in it; one the operator named by hand is refused.
+ */
+async function nextGroup({
+  task: { input, parsed },
+  except,
+  part,
+}: {
+  task: GroupTask;
+  except: readonly string[];
+  /** A part of a group that failed. */
+  part?: readonly string[] | undefined;
+}): Promise<readonly string[]> {
+  const { placementId, direction, organizationIds, groupSize: limit } = parsed;
+  const { client } = leasedDatabaseOf(input);
+  if (direction === "back") {
+    if (part !== undefined) return part;
+    if (organizationIds.length > 0) return organizationIds.filter((id) => !except.includes(id));
+    return organizationsThatMovedTo({ client, placementId, limit, except });
+  }
+  if ((await countHeldOrganizations({ client })) === 0) {
+    throw new Error(
+      "The list of organizations that stay (ClickHousePlacementHold) is empty: fill it before a group moves",
+    );
+  }
+  const elsewhere = [...routedOrganizations(input.environment), ...except];
+  const mayMove = async (asked: readonly string[]) => {
+    const refused = new Set([
+      ...(await refusedToMove({ client, organizationIds: asked })),
+      ...elsewhere,
+    ]);
+    return asked.filter((id) => !refused.has(id));
+  };
+  if (part !== undefined) return mayMove(part);
+  if (organizationIds.length > 0) {
+    return namedGroup({ client, placementId, organizationIds, may: await mayMove(organizationIds) });
+  }
+  // A group whose copy ended in a run that then died goes on first: its rows are there already.
+  const begun = await mayMove(await copiedBefore({ input, placementId }));
+  return begun.length > 0 ? begun : organizationsThatMayMove({ client, limit, except: elsewhere });
+}
+
+/** What an operator named: all of them may move, or all have moved and only late rows are left. */
+async function namedGroup({
+  client,
+  placementId,
+  organizationIds,
+  may,
+}: {
+  client: ReturnType<typeof leasedDatabaseOf>["client"];
+  placementId: string;
+  organizationIds: readonly string[];
+  may: readonly string[];
+}): Promise<readonly string[]> {
+  if (may.length === organizationIds.length) return organizationIds;
+  const there = await client.organization.findMany({
+    where: { id: { in: [...organizationIds] }, privateClickHouseLabel: placementId },
+    select: { id: true },
+  });
+  if (there.length === organizationIds.length) return organizationIds;
+  throw new PlacementGroupChangedError({
+    reason: "these organizations may not move to a placement",
+    organizationIds: organizationIds.filter((id) => !may.includes(id)),
+  });
+}
+
+async function copiedBefore({
+  input,
+  placementId,
+}: {
+  input: MoveOrganizationInput;
+  placementId: string;
+}): Promise<readonly string[]> {
+  const { client, sql } = leasedDatabaseOf(input);
+  const { roster } = await ledgerTables({ postgres: sql });
+  const options = { prisma: client, placementId, members: [], rosterTable: roster };
+  return PlacementMoveLedger.create(options).copiedMembers();
+}
+
+/** Every organization a variable names a server of its own for, whatever its state. */
+function routedOrganizations(environment: MoveOrganizationInput["environment"]): string[] {
+  const source = { ...environment };
+  return [
+    parseRoutingTable(source),
+    parseStagedRoutingTable(source),
+    parseRetiredRoutingTable(source),
+  ].flatMap(({ variables, malformed }) => [
+    ...(variables?.keys() ?? []),
+    ...(malformed?.keys() ?? []),
+  ]);
+}
+
+async function moveGroup({
+  task,
+  members,
+  signal,
+}: {
+  task: GroupTask;
+  members: readonly string[];
+  signal: AbortSignal;
+}): Promise<Outcome> {
+  const { direction, placementId } = task.parsed;
+  const destination = direction === "out" ? placementId : null;
+  let outcome: Outcome = { state: "moved" };
+  say(`Moving ${members.length} organizations ${direction === "out" ? "to" : "back from"} ${placementId}`);
+  await withGroup({
+    task,
+    members,
+    use: async (group) => {
+      try {
+        await openForAll({ group, note: "Opened again by a new run of the move" });
+        const driver = await driverOf({ task, group, signal, isPlan: false });
+        await runMove({ driver, areKeysLate: () => false });
+      } catch (error) {
+        // Without the lease nothing may go on: an upgrade may change the same tables.
+        signal.throwIfAborted();
+        const reason = error instanceof Error ? error.message : String(error);
+        const isSwitched = (await labelOf(group)) === destination;
+        outcome = { state: isSwitched ? "unfinished" : "stayed", reason };
+        say(`${isSwitched ? "Moved with work left" : "Nothing was switched"}: ${reason}`);
+      }
+    },
+  });
+  return outcome;
+}
+
+/** Where the group is served; undefined where its members are not on one server. */
+async function labelOf({ ledger }: Group): Promise<string | null | undefined> {
+  try {
+    return (await ledger.read()).recordedLabel;
+  } catch (error) {
+    if (error instanceof PlacementGroupChangedError) return undefined;
+    throw error;
+  }
+}
+
+/** Gives the placement's server its writes back: others are written there, whoever moves. */
+async function openForAll({ group, note }: { group: Group; note: string }): Promise<void> {
+  const { ledger, open } = group;
+  await OrganizationMove.reopen({ ledger, serving: (await open.staged()).fence, note });
+}
+
+async function driverOf({
+  task: { input, parsed, timing, afterStep },
+  group,
+  isPlan,
+  signal,
+}: {
+  task: GroupTask;
+  group: Group;
+  isPlan: boolean;
+  signal?: AbortSignal;
+}): Promise<OrganizationMove> {
+  const { placementId, direction, goneAfterMs } = parsed;
+  const { members, endpoints, ledger, open } = group;
+  const sides = { shared: await open.shared(), staged: await open.staged() };
+  if (!isPlan && direction === "out") {
+    const { client, database } = sides.staged.server;
+    // An earlier group's copy says nothing of this one's rows.
+    await new CopyBeginning({ client, database, organizationId: placementId }).drop();
+  }
+  return openMoveDriver({
+    endpoints,
+    sides,
+    isPlan,
+    limits: parsed,
+    say,
+    ledger,
+    label: placementId,
+    tenantIds: () => tenantsOf({ input, placementId, members }),
+    timing: { ...timing, ...(goneAfterMs === undefined ? {} : { goneAfterMs }) },
+    signal,
+    afterStep: async (step) => {
+      if (step === "switched" && direction === "back") {
+        await openForAll({ group, note: "Opened for the others on the placement" });
+      }
+      await afterStep?.({ step, members });
+    },
+  });
+}
+
+/**
+ * The members and their projects, archived ones included. The placement's own id is no tenant
+ * and comes first: a copy names its helper tables and statements by the first one.
+ */
+async function tenantsOf({
+  input,
+  placementId,
+  members,
+}: {
+  input: MoveOrganizationInput;
+  placementId: string;
+  members: readonly string[];
+}): Promise<string[]> {
+  const projects = await databaseOf(input).client.project.findMany({
+    where: { team: { organizationId: { in: [...members] } } },
+    select: { id: true },
+  });
+  return [placementId, ...members, ...projects.map(({ id }) => id)];
+}

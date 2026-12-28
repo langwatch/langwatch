@@ -66,10 +66,13 @@ const COPY_ORGANIZATION_TASKS = new Map<string, CopyDirection>([
 
 /** Has flags of its own too, and takes the upgrade lease itself unless it only plans. */
 const MOVE_ORGANIZATION_TASK = "clickhouse-move-organization";
+/** The same for a group of organizations and a placement. */
+const MOVE_GROUP_TASK = "clickhouse-move-group";
+const MOVE_TASKS: ReadonlySet<string> = new Set([MOVE_ORGANIZATION_TASK, MOVE_GROUP_TASK]);
 
 /** A name this executable does not run itself goes to the module tasks. */
 export function isModuleTaskName(name: string): boolean {
-  return !tasks.has(name) && !COPY_ORGANIZATION_TASKS.has(name) && name !== MOVE_ORGANIZATION_TASK;
+  return !tasks.has(name) && !COPY_ORGANIZATION_TASKS.has(name) && !MOVE_TASKS.has(name);
 }
 
 /** Unknown names, or `upgrade` beside a leased task, which would wait on its own lease. */
@@ -78,7 +81,7 @@ function refuseUnrunnable(argv: readonly string[]): void {
     const available = [
       ...tasks.keys(),
       ...COPY_ORGANIZATION_TASKS.keys(),
-      MOVE_ORGANIZATION_TASK,
+      ...MOVE_TASKS,
     ].join(", ");
     throw new Error(`Pass task names in order. Available tasks: ${available}`);
   }
@@ -99,6 +102,11 @@ export async function runTasks(argv: readonly string[], input: TaskInput): Promi
   if (argv[0] === MOVE_ORGANIZATION_TASK) {
     const { clickhouseMoveOrganization } = await import("./clickhouse-move-organization.ts");
     await clickhouseMoveOrganization({ input, args: argv.slice(1) });
+    return;
+  }
+  if (argv[0] === MOVE_GROUP_TASK) {
+    const { clickhouseMoveGroup } = await import("./clickhouse-move-group.ts");
+    await clickhouseMoveGroup({ input, args: argv.slice(1) });
     return;
   }
   if (argv[0] === "upgrade" && argv.length > 1) {

@@ -42,6 +42,7 @@ export type { ClickHouseConfig, GooseOptions } from "./goose.migration-runner.ts
 
 export { shippedMigrationsDigest } from "./migrations-digest.ts";
 
+export { CopyBeginning } from "./organization-copy.began.ts";
 export { ClickHouseOrganizationCopy } from "./organization-copy.ts";
 export { CopyDoesNotFitError } from "./organization-copy.fit.ts";
 export { type MemoryGateServer, ServerMemoryGate } from "./organization-copy.memory.ts";
@@ -60,6 +61,7 @@ export type {
   MoveOutcome,
   MoveStep,
   MoveTiming,
+  OrganizationMoveOptions,
 } from "./organization-move.ts";
 export { OrganizationMoveContents } from "./organization-move.contents.ts";
 export { OrganizationMoveServer } from "./organization-move.server.ts";
@@ -88,6 +90,7 @@ export {
   resolveOrganizationCopyBackEndpoints,
   resolveOrganizationCopyEndpoints,
   resolveOrganizationMoveEndpoints,
+  resolvePlacementMoveEndpoints,
 } from "./organization-copy.config.ts";
 export type {
   OrganizationCopyBackEndpoints,

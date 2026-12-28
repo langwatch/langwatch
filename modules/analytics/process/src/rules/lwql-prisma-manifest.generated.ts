@@ -396,8 +396,14 @@ export interface LwqlPrismaRows {
     readonly direction: "String?";
     readonly note: "String?";
     readonly copiedSince: "DateTime?";
+    readonly members: "String[]";
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
+  };
+  readonly ClickHousePlacementHold: {
+    readonly organizationId: "String";
+    readonly reason: "String";
+    readonly createdAt: "DateTime";
   };
   readonly ClickHouseServerMoveReport: {
     readonly organizationId: "String";

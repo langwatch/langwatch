@@ -4022,7 +4022,7 @@
     {
       "name": "ClickHouseServerMove",
       "tableName": "ClickHouseServerMove",
-      "documentation": "An organization's move between ClickHouse servers, owned by process-stores: one row per\norganization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.\nSpec: specs/private-dataplane/clickhouse-live-switch.feature.",
+      "documentation": "An organization's move between ClickHouse servers, owned by process-stores: one row per\norganization that ever moved, and one per placement, by its reserved id, for the group of\norganizations that moves to it or back. Which server serves an organization is\n`Organization.privateClickHouseLabel`.\nSpec: specs/private-dataplane/clickhouse-live-switch.feature.",
       "primaryKey": [
         "organizationId"
       ],
@@ -4136,6 +4136,15 @@
           "documentation": "Every row written before this is on the other server; null until a full copy ended."
         },
         {
+          "name": "members",
+          "columnName": "members",
+          "type": "String",
+          "kind": "scalar",
+          "isList": true,
+          "isOptional": false,
+          "documentation": "Of a placement: the organizations of the group that moves now, or that moved last."
+        },
+        {
           "name": "createdAt",
           "columnName": "createdAt",
           "type": "DateTime",
@@ -4147,6 +4156,43 @@
         {
           "name": "updatedAt",
           "columnName": "updatedAt",
+          "type": "DateTime",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        }
+      ]
+    },
+    {
+      "name": "ClickHousePlacementHold",
+      "tableName": "ClickHousePlacementHold",
+      "documentation": "The organizations that stay where they are: no group that moves to a placement takes one of\nthese. Spec: specs/private-dataplane/clickhouse-placement-moves.feature.",
+      "primaryKey": [
+        "organizationId"
+      ],
+      "fields": [
+        {
+          "name": "organizationId",
+          "columnName": "organizationId",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": ""
+        },
+        {
+          "name": "reason",
+          "columnName": "reason",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "Why it stays, for the operator who reads the list."
+        },
+        {
+          "name": "createdAt",
+          "columnName": "createdAt",
           "type": "DateTime",
           "kind": "scalar",
           "isList": false,

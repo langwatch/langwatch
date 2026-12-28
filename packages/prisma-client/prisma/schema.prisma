@@ -1229,7 +1229,9 @@ model OrganizationSeatLease {
 }
 
 /// An organization's move between ClickHouse servers, owned by process-stores: one row per
-/// organization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.
+/// organization that ever moved, and one per placement, by its reserved id, for the group of
+/// organizations that moves to it or back. Which server serves an organization is
+/// `Organization.privateClickHouseLabel`.
 /// Spec: specs/private-dataplane/clickhouse-live-switch.feature.
 model ClickHouseServerMove {
   organizationId String   @id
@@ -1254,8 +1256,19 @@ model ClickHouseServerMove {
   note           String?
   /// Every row written before this is on the other server; null until a full copy ended.
   copiedSince    DateTime?
+  /// Of a placement: the organizations of the group that moves now, or that moved last.
+  members        String[]  @default([])
   createdAt      DateTime @default(now())
   updatedAt      DateTime @default(now())
+}
+
+/// The organizations that stay where they are: no group that moves to a placement takes one of
+/// these. Spec: specs/private-dataplane/clickhouse-placement-moves.feature.
+model ClickHousePlacementHold {
+  organizationId String   @id
+  /// Why it stays, for the operator who reads the list.
+  reason         String
+  createdAt      DateTime @default(now())
 }
 
 /// What each serving process follows of a move, stamped by the database's clock. A process that

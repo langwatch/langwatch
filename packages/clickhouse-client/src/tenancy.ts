@@ -276,6 +276,8 @@ export interface TenantDirectory {
    * (organization module). Absent: nothing is recorded, as before.
    */
   recordedPrivateDataplaneOf?(organizationId: string): Promise<RecordedPrivateDataplane>;
+  /** Drops every recorded label it remembers, so the next statement reads where its organization is. */
+  forgetRecorded?(): void;
 }
 
 /** An organization's recorded private ClickHouse and S3 labels; null where none was seen. */

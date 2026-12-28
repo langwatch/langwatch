@@ -59,6 +59,7 @@ export class RoleFence implements MoveFence {
       user: string;
       label: string;
       writer: string;
+      hasOthers: boolean;
     },
   ) {}
 
@@ -68,13 +69,17 @@ export class RoleFence implements MoveFence {
     app,
     user,
     label,
+    hasOthers = false,
   }: {
     server: OrganizationMoveServer;
     app: ClickHouseClient;
     user: string;
     label: string;
+    /** Whether organizations that do not move write on this server too, as on a placement. */
+    hasOthers?: boolean;
   }): RoleFence {
-    return new RoleFence({ server, app, user, label, writer: managedAppWriteRoleOf({ user }) });
+    const writer = managedAppWriteRoleOf({ user });
+    return new RoleFence({ server, app, user, label, writer, hasOthers });
   }
 
   /** Every right to write must be on the one role the move takes them from. */
@@ -181,7 +186,7 @@ export class RoleFence implements MoveFence {
   }
 
   async close({ way, timeoutMs }: { way: MoveWay; timeoutMs: number }): Promise<void> {
-    const { server, user } = this.options;
+    const { server, user, hasOthers } = this.options;
     const name = way.writeRole;
     if (name === null) throw new Error("The move has no role to close");
     const deadline = performance.now() + timeoutMs;
@@ -197,11 +202,17 @@ export class RoleFence implements MoveFence {
         timeoutMs: left(),
       });
       // A write that began before the drop runs on: it is waited for, and copied after it ended.
+      // Where others write too, theirs keep coming, so only those from before the drop count.
+      const goneAt = performance.now();
       await this.untilEveryReplica({
-        what: `no write of ${user} runs`,
+        what: `no write of ${user} from before runs`,
         from: "system.processes",
-        counted: "user = {user:String} AND query_kind NOT IN ('Select', 'Show', 'Describe')",
-        params: { user },
+        counted: `user = {user:String} AND query_kind NOT IN ('Select', 'Show', 'Describe')
+          AND elapsed >= {sinceGone:Float64}`,
+        params: () => ({
+          user,
+          sinceGone: hasOthers ? Math.max(0, performance.now() - goneAt) / 1_000 : 0,
+        }),
         accepts: (found) => found === 0,
         timeoutMs: left(),
       });
@@ -270,14 +281,16 @@ export class RoleFence implements MoveFence {
     what: string;
     from: string;
     counted: string;
-    params: Record<string, unknown>;
+    /** Asked again for each look where they depend on the time. */
+    params: Record<string, unknown> | (() => Record<string, unknown>);
     accepts: (found: number) => boolean;
     timeoutMs: number;
   }): Promise<void> {
     const { server } = this.options;
     const deadline = performance.now() + timeoutMs;
     for (;;) {
-      const counts = await server.countPerReplica({ from, counted, params });
+      const now = typeof params === "function" ? params() : params;
+      const counts = await server.countPerReplica({ from, counted, params: now });
       if (counts.length === server.replicas && counts.every(({ found }) => accepts(found))) return;
       if (performance.now() > deadline) {
         const said = counts.map(({ replica, found }) => `${replica} ${found}`).join(", ");

@@ -145,7 +145,8 @@ const RECORDED_LABEL_TTL_MS = 60_000;
 /**
  * An organization's recorded private labels, bounded like the tenant cache. No record is kept for
  * the process: one only appears while its route is present. A record is kept for a minute: the
- * copy back to shared releases it, and the organization is served from shared soon after.
+ * copy back to shared releases it, and the organization is served from shared soon after. `forget`
+ * drops them all, and what a read that already runs answers is not kept either.
  */
 function cachedRecords({
   read,
@@ -155,13 +156,17 @@ function cachedRecords({
   read: (organizationId: string) => Promise<RecordedPrivateDataplane>;
   maxCacheEntries: number;
   now: () => number;
-}): (organizationId: string) => Promise<RecordedPrivateDataplane> {
-  const recorded = new Map<string, { answer: RecordedPrivateDataplane; until: number }>();
-  return async (organizationId) => {
+}): { of: (organizationId: string) => Promise<RecordedPrivateDataplane>; forget: () => void } {
+  let recorded = new Map<string, { answer: RecordedPrivateDataplane; until: number }>();
+  const forget = () => {
+    recorded = new Map();
+  };
+  const of = async (organizationId: string) => {
     const kept = recorded.get(organizationId);
     if (kept !== undefined && kept.until > now()) return kept.answer;
+    const before = recorded;
     const answer = await read(organizationId);
-    if (answer === NO_ROW_YET) return answer;
+    if (answer === NO_ROW_YET || before !== recorded) return answer;
     if (recorded.size >= maxCacheEntries) {
       const oldest = recorded.keys().next();
       if (!oldest.done) recorded.delete(oldest.value);
@@ -173,6 +178,7 @@ function cachedRecords({
     });
     return answer;
   };
+  return { of, forget };
 }
 
 /**
@@ -191,11 +197,12 @@ export function cachedTenantDirectory(
 
   const cache = new Map<string, string>();
   const read = directory.recordedPrivateDataplaneOf?.bind(directory);
+  const records = read && cachedRecords({ read, maxCacheEntries, now });
 
   return {
-    ...(read === undefined
+    ...(records === undefined
       ? {}
-      : { recordedPrivateDataplaneOf: cachedRecords({ read, maxCacheEntries, now }) }),
+      : { recordedPrivateDataplaneOf: records.of, forgetRecorded: records.forget }),
     async organizationForTenant(tenantId: string): Promise<string | null> {
       const remembered = cache.get(tenantId);
       if (remembered !== undefined) return remembered;

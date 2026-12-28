@@ -58,10 +58,23 @@ export type OrganizationMoveClient = OrganizationMoveRows & {
   $transaction<Result>(run: (client: OrganizationMoveRows) => Promise<Result>): Promise<Result>;
 };
 
-/** The note of a move that ended, whose row nothing changes until the next one. */
-const SWITCHED = "Switched";
+/** What the driver asks of the switch: the hold's number, and the one every process must follow. */
+export interface FlipRequest {
+  readonly number: number;
+  readonly preparedNumber: number;
+  readonly label: string | null;
+  readonly goneAfterMs: number;
+}
 
-const recordSchema = z.object({
+export interface Flipped {
+  readonly heldForMs: number;
+  readonly notFollowing: readonly MoveFollower[];
+}
+
+/** The note of a move that ended, whose row nothing changes until the next one. */
+export const SWITCHED = "Switched";
+
+export const recordSchema = z.object({
   number: z.number().int(),
   phase: z.enum(["open", "held"]),
   writeDatabase: z.string().nullable(),
@@ -103,6 +116,7 @@ export class OrganizationMoveLedger {
       organizationId: string;
       label: string;
       rosterTable: string;
+      members: readonly string[];
     },
   ) {}
 
@@ -113,8 +127,10 @@ export class OrganizationMoveLedger {
     label: string;
     /** The serving roster's qualified, quoted name: it is in the upgrade ledger's own schema. */
     rosterTable: string;
+    /** Of a placement, whose id `organizationId` then is: the group that moves. */
+    members?: readonly string[];
   }): OrganizationMoveLedger {
-    return new OrganizationMoveLedger(options);
+    return new OrganizationMoveLedger({ ...options, members: options.members ?? [] });
   }
 
   async read(): Promise<OrganizationMoveRecord> {
@@ -149,7 +165,7 @@ export class OrganizationMoveLedger {
     direction: OrganizationMoveDirection;
     way: OrganizationMoveWay;
   }): Promise<number> {
-    const { organizationId, label } = this.options;
+    const { organizationId, label, members } = this.options;
     const number = from.number + 1;
     // A full copy serves one direction: the way back begins with a copy of its own.
     const continued = from.direction === direction ? from.copiedSince : null;
@@ -157,15 +173,16 @@ export class OrganizationMoveLedger {
     const changed = await this.options.prisma.$executeRaw(Prisma.sql`
       INSERT INTO "ClickHouseServerMove"
         ("organizationId", "label", "number", "phase", "writeDatabase", "writeRole", "returnRole",
-         "direction", "copiedSince", "createdAt", "updatedAt")
+         "direction", "copiedSince", "members", "createdAt", "updatedAt")
       VALUES (${organizationId}, ${label}, ${number}, 'open', ${writeDatabase}, ${writeRole},
-              ${returnRole}, ${direction}, ${copiedSince}, ${DATABASE_NOW}, ${DATABASE_NOW})
+              ${returnRole}, ${direction}, ${copiedSince}, ${[...members]}::text[], ${DATABASE_NOW},
+              ${DATABASE_NOW})
       ON CONFLICT ("organizationId") DO UPDATE
       SET "label" = EXCLUDED."label", "number" = EXCLUDED."number", "phase" = 'open',
           "writeDatabase" = EXCLUDED."writeDatabase", "writeRole" = EXCLUDED."writeRole",
           "returnRole" = EXCLUDED."returnRole", "direction" = EXCLUDED."direction",
-          "copiedSince" = EXCLUDED."copiedSince", "heldSince" = NULL, "heldUntil" = NULL,
-          "note" = NULL, "updatedAt" = ${DATABASE_NOW}
+          "copiedSince" = EXCLUDED."copiedSince", "members" = EXCLUDED."members",
+          "heldSince" = NULL, "heldUntil" = NULL, "note" = NULL, "updatedAt" = ${DATABASE_NOW}
       WHERE "ClickHouseServerMove"."number" = ${from.number}
         AND "ClickHouseServerMove"."phase" = 'open'
     `);
@@ -181,16 +198,16 @@ export class OrganizationMoveLedger {
     direction: OrganizationMoveDirection;
     since: Instant;
   }): Promise<void> {
-    const { organizationId, label } = this.options;
+    const { organizationId, label, members } = this.options;
     await this.options.prisma.$executeRaw(Prisma.sql`
       INSERT INTO "ClickHouseServerMove"
-        ("organizationId", "label", "number", "phase", "direction", "copiedSince", "createdAt",
-         "updatedAt")
-      VALUES (${organizationId}, ${label}, 0, 'open', ${direction}, ${toDate(since)}, ${DATABASE_NOW},
-              ${DATABASE_NOW})
+        ("organizationId", "label", "number", "phase", "direction", "copiedSince", "members",
+         "createdAt", "updatedAt")
+      VALUES (${organizationId}, ${label}, 0, 'open', ${direction}, ${toDate(since)},
+              ${[...members]}::text[], ${DATABASE_NOW}, ${DATABASE_NOW})
       ON CONFLICT ("organizationId") DO UPDATE
       SET "copiedSince" = EXCLUDED."copiedSince", "direction" = EXCLUDED."direction",
-          "updatedAt" = ${DATABASE_NOW}
+          "members" = EXCLUDED."members", "updatedAt" = ${DATABASE_NOW}
     `);
   }
 
@@ -232,17 +249,34 @@ export class OrganizationMoveLedger {
    * hold still in time, records the label and opens the writes, or changes nothing. A process
    * that starts later reads the switched record; one that only starts to serve is seen here.
    */
-  async flip({
+  flip({ label, ...asked }: FlipRequest): Promise<Flipped> {
+    const { organizationId } = this.options;
+    return this.flipWith({
+      ...asked,
+      othersKeepRole: false,
+      recordLabel: async (client) => {
+        await client.$executeRaw(Prisma.sql`
+          ${OWN_ROW}
+          UPDATE "Organization" SET "privateClickHouseLabel" = ${label} WHERE "id" = ${organizationId}
+        `);
+      },
+    });
+  }
+
+  /**
+   * The switch with labels of the caller's own. `othersKeepRole` leaves the role that organizations
+   * outside the move write with, until the server takes writes without one again.
+   */
+  async flipWith({
     number,
     preparedNumber,
-    label,
     goneAfterMs,
-  }: {
-    number: number;
-    preparedNumber: number;
-    label: string | null;
-    goneAfterMs: number;
-  }): Promise<{ heldForMs: number; notFollowing: readonly MoveFollower[] }> {
+    othersKeepRole,
+    recordLabel,
+  }: Omit<FlipRequest, "label"> & {
+    othersKeepRole: boolean;
+    recordLabel: (client: OrganizationMoveRows) => Promise<void>;
+  }): Promise<Flipped> {
     const { organizationId, rosterTable } = this.options;
     return this.options.prisma.$transaction(async (client) => {
       await client.$executeRaw(
@@ -267,13 +301,11 @@ export class OrganizationMoveLedger {
       });
       const notFollowing = unableToFollow({ followers });
       if (notFollowing.length > 0) return { heldForMs, notFollowing };
-      await client.$executeRaw(Prisma.sql`
-        ${OWN_ROW}
-        UPDATE "Organization" SET "privateClickHouseLabel" = ${label} WHERE "id" = ${organizationId}
-      `);
+      await recordLabel(client);
       const changed = await client.$executeRaw(Prisma.sql`
         UPDATE "ClickHouseServerMove"
-        SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL, "writeRole" = NULL,
+        SET "number" = "number" + 1, "phase" = 'open', "writeDatabase" = NULL,
+            "writeRole" = CASE WHEN ${othersKeepRole} THEN "returnRole" END,
             "returnRole" = NULL, "direction" = NULL, "copiedSince" = NULL, "heldSince" = NULL,
             "heldUntil" = NULL, "note" = ${SWITCHED}, "updatedAt" = ${DATABASE_NOW}
         WHERE "organizationId" = ${organizationId} AND "number" = ${number}
@@ -330,7 +362,7 @@ function unableToFollow({
 }
 
 /** The database's clock is no tenant's, and an organization's own row is found by its `id`. */
-const OWN_ROW = skipTenantCheck({ SKIP_TENANT_CHECK: true });
+export const OWN_ROW = skipTenantCheck({ SKIP_TENANT_CHECK: true });
 
 /** The time a statement runs at, where a transaction's own `now()` is when it began. */
 const DATABASE_CLOCK = Prisma.sql`(clock_timestamp() AT TIME ZONE 'UTC')`;

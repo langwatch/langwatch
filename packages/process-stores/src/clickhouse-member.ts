@@ -24,6 +24,7 @@ import {
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
   OrganizationMoves,
+  placementIdsOf,
   QUERY_LIMIT_QUERY,
   queryLimitOf,
   QueryTracer,
@@ -699,7 +700,8 @@ interface MovingMember {
 /**
  * Follows the staged routes of a process that holds the system identity alone. One that also
  * holds a reader or a writer has no staged credential for it, so it follows none and reports
- * nothing: the driver of a move then stops and names it.
+ * nothing: the driver of a move then stops and names it. Any organization may move to or from a
+ * placement, so a process with a route to one follows that placement's record.
  */
 function movingMemberOf({
   config,
@@ -720,11 +722,15 @@ function movingMemberOf({
     label: label ?? "",
     url,
   }));
-  if (moveRecords === undefined || staged.length === 0 || !isAlone || !config.url?.trim()) {
+  const placements = placementIdsOf({ routes });
+  const canMove = staged.length > 0 || placements.length > 0;
+  if (moveRecords === undefined || !canMove || !isAlone || !config.url?.trim()) {
     return undefined;
   }
   const moves = OrganizationMoves.create({
     staged,
+    placements,
+    forgetRecorded: () => directory.forgetRecorded?.(),
     routes,
     whileHeld: role === "worker" ? "refuse" : "wait",
   });
