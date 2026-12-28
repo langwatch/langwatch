@@ -161,6 +161,7 @@ describe("canonical metric identity", () => {
   describe("when the redaction policy rewrites nested values", () => {
     it("redacts nested AnyValue strings without flattening their types", async () => {
       const redactionService: MetricRedaction = {
+        dropMetricContent: async () => undefined,
         redactMetricAttributes: async (metric: { attributes: Record<string, string> }) => {
           for (const key of Object.keys(metric.attributes)) {
             if (metric.attributes[key] === "secret") {
@@ -221,6 +222,7 @@ describe("canonical metric identity", () => {
   describe("when the redaction policy is not idempotent", () => {
     it("isolates resource redaction across sibling points", async () => {
       const redactionService: MetricRedaction = {
+        dropMetricContent: async () => undefined,
         redactMetricAttributes: async (metric: { attributes: Record<string, string> }) => {
           for (const key of Object.keys(metric.attributes)) {
             metric.attributes[key] = `${metric.attributes[key]}-redacted`;

@@ -426,7 +426,7 @@ Feature: Billing spend events, one durable record per gateway request
     Scenario: A confirmation carries the attribution its admission carried
       Given a gateway request admitted against an organization and virtual key
       When the gateway emits its confirmation
-      Then the confirmation states the same organization, key, end user and trace
+      Then the confirmation states the same organization, key and end user
 
     @unit
     Scenario: A failure carries the attribution its admission carried
@@ -439,6 +439,34 @@ Feature: Billing spend events, one durable record per gateway request
       Given a request whose end user was resolved at admission
       When the outcome is built after the body was materialized
       Then it states the end user the admission stated
+
+    # The record opens before the request's trace does. The gateway's own trace
+    # is never named: the project cannot open it.
+    @unit
+    Scenario: A spend record names the trace the request landed in
+      Given a caller that sent no traceparent
+      When its request is answered, or fails at the provider
+      Then the admission names no trace
+      And the outcome names the trace the project sees the request in
+
+    @unit
+    Scenario: A refused request names no trace and is recorded as before
+      Given a caller that sent no traceparent
+      When a budget refuses its request
+      Then no trace is written for it and its spend record names none
+      And it is admitted once and fails once, with no usage
+
+    @unit
+    Scenario: A session mint's open record names the trace it was minted in
+      Given a caller that sent no traceparent
+      When it mints a realtime session
+      Then the admission names the trace of the mint
+
+    @unit
+    Scenario: A caller's own trace is named from the admission on
+      Given a caller that sent a traceparent
+      When its request is answered
+      Then the admission and the outcome name the caller's trace
 
     @integration
     Scenario: Ingest joins the control-plane attribution onto outcomes too

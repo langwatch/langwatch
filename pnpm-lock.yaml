@@ -245,6 +245,9 @@ catalogs:
     '@modelcontextprotocol/sdk':
       specifier: 1.32.0
       version: 1.32.0
+    '@monaco-editor/loader':
+      specifier: ^1.7.0
+      version: 1.7.0
     '@monaco-editor/react':
       specifier: ^4.7.0
       version: 4.7.0
@@ -2187,6 +2190,9 @@ importers:
       '@langwatch/workflow-browser':
         specifier: workspace:*
         version: link:../../modules/workflow/browser
+      '@monaco-editor/loader':
+        specifier: 'catalog:'
+        version: 1.7.0
       '@tanstack/react-query':
         specifier: 'catalog:'
         version: 5.101.4(react@19.2.8)
@@ -2317,6 +2323,9 @@ importers:
       modern-screenshot:
         specifier: ^4.7.0
         version: 4.7.0
+      monaco-editor:
+        specifier: 'catalog:'
+        version: 0.55.1
       nanoid:
         specifier: 'catalog:'
         version: 6.0.0
@@ -8051,6 +8060,9 @@ importers:
       '@langwatch/aws-client':
         specifier: workspace:*
         version: link:../../../packages/aws-client
+      '@langwatch/coding-agent-contract':
+        specifier: workspace:*
+        version: link:../../coding-agent/contract
       '@langwatch/config':
         specifier: workspace:*
         version: link:../../../packages/config
@@ -8120,6 +8132,9 @@ importers:
       '@langwatch/secrets':
         specifier: workspace:*
         version: link:../../../packages/secrets
+      '@langwatch/span-normalisation':
+        specifier: workspace:*
+        version: link:../../../packages/span-normalisation
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time

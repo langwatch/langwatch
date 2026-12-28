@@ -7,6 +7,7 @@ import { splitLeadingContextBlocks } from "../leading-context.ts";
 import { CODING_AGENT_ACCOUNT_KEYS } from "./coding-agent-account.ts";
 import type {
   CodingAgent,
+  CodingAgentDefinition,
   CodingAgentEvent,
   CodingAgentMetric,
   CodingAgentSignal,
@@ -36,6 +37,26 @@ export function detectCodingAgent({
     if (agent.matches(signal)) return agent.id;
   }
   return "unknown";
+}
+
+const AGENT_SCOPE_NAMES: ReadonlySet<string> = new Set(
+  CODING_AGENT_REGISTRY.flatMap((agent: CodingAgentDefinition) => agent.scopeNames ?? []),
+);
+
+/**
+ * Whether a record is certainly a coding agent's: it is named in an agent's own namespace or sent
+ * under a scope an agent is known to use. For removing text, where a wrong guess loses it.
+ */
+export function isCodingAgentRecord({
+  scopeName,
+  recordName,
+}: {
+  scopeName: string;
+  recordName: string;
+}): boolean {
+  return (
+    AGENT_SCOPE_NAMES.has(scopeName.toLowerCase()) || stripAgentPrefix(recordName) !== recordName
+  );
 }
 
 /** The sole session key every agent agrees on; varies by vendor under four different names. */
@@ -96,7 +117,7 @@ export function normalizeEventName(
   // underscores them, so both spellings land on the same fact.
   const canonical = bare.replace(/\./g, "_");
 
-  return EVENT_ALIASES[canonical] ?? null;
+  return Object.hasOwn(EVENT_ALIASES, canonical) ? (EVENT_ALIASES[canonical] ?? null) : null;
 }
 
 /**
@@ -482,7 +503,8 @@ export function extractCodingAgentLogFacts({
 }
 
 /** `claude_code.tool_result` → `tool_result`; `tool_result` → `tool_result`. */
-function stripAgentPrefix(name: string): string {
+/** A record name without its leading `<agent>.` namespace, when it has one. */
+export function stripAgentPrefix(name: string): string {
   for (const agent of CODING_AGENT_REGISTRY) {
     for (const prefix of agent.namePrefixes) {
       if (name.startsWith(prefix)) return name.slice(prefix.length);

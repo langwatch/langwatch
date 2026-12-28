@@ -9,6 +9,7 @@ export const grokAgent: CodingAgentDefinition = {
   id: "grok",
   matches: (signal) => signalSays(signal, "grok_code") || signal.service === "grok-cli",
   namePrefixes: ["grok_code."],
+  scopeNames: ["ai.xai.grok_code", "grok_code", "grok"],
 
   // Model calls and tool runs arrive only as log events, as Cowork's do.
   logsOnly: true,
