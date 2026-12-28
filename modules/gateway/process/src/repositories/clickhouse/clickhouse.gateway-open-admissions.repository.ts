@@ -94,7 +94,7 @@ export class ClickHouseGatewayOpenAdmissionsRepository extends GatewayOpenAdmiss
           AND OccurredAt >= fromUnixTimestamp64Milli({fromMs:Int64})
           AND OccurredAt < fromUnixTimestamp64Milli({openBeforeMs:Int64})
           AND Status = 'admitted'
-          -- isServedHere, before the cap: rows a moved organization left must not fill it.
+          -- Before the cap: rows a moved organization left must not fill it.
           AND (OrganizationId = ''
             OR has({organizationIds:Array(String)}, OrganizationId) = {onlyListed:Bool})
         ORDER BY OccurredAt ASC

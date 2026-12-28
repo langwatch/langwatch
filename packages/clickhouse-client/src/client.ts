@@ -72,10 +72,13 @@ import type { StatementOperation, StatementReporter } from "./statementReporting
 import { ID_BOUND_PARAM_PREFIX, StatementScopeError } from "./statementScopeError.ts";
 import { extractQueryType, extractTableName } from "./statementShape.ts";
 import {
+  type ClickHouseServingServer,
   type ClickHouseTenantPlacement,
+  isServedBy,
   placementIdsOf,
   type PrivateRouteVariable,
   type TenantRoute,
+  UnknownTenantError,
 } from "./tenancy.ts";
 import type { TenantGuard } from "./tenantGuard.ts";
 import type { QueryTracer, StatementPlace } from "./tracing.ts";
@@ -119,6 +122,8 @@ export interface ClickHouseQueryClientOptions {
   organizationOf?: ((tenantId: string) => Promise<string>) | undefined;
   /** The target an organisation's statements land on: its own route's or shared where absent. */
   targetOfOrganization?: ((organizationId: string) => Promise<string>) | undefined;
+  /** The server that serves an organisation now; its target's route where absent. */
+  servingServerOf?: ((organizationId: string) => Promise<ClickHouseServingServer>) | undefined;
   /** Where a declared tenant set is answered, refusing as the connection does; shared if absent. */
   routeTenantSet?: TenantSetRouting | undefined;
   /** The router's recorded placement and resolved server per tenant; none without a connection. */
@@ -281,6 +286,7 @@ export class ClickHouseQueryClient {
   private readonly serverAddresses: ReadonlyMap<string, string>;
   private readonly organizationOf: ((tenantId: string) => Promise<string>) | undefined;
   private readonly targetOfOrganization: (organizationId: string) => Promise<string>;
+  private readonly servingServerOf: (organizationId: string) => Promise<ClickHouseServingServer>;
   private readonly routeTenantSet: TenantSetRouting | undefined;
   private readonly placement:
     | ((tenantId: string) => Promise<ClickHouseTenantPlacement>)
@@ -315,6 +321,7 @@ export class ClickHouseQueryClient {
     serverAddresses,
     organizationOf,
     targetOfOrganization,
+    servingServerOf,
     routeTenantSet,
     placementOf,
     insertCoalesceMaxRows,
@@ -347,6 +354,12 @@ export class ClickHouseQueryClient {
       targetOfOrganization ??
       (async (organizationId) =>
         this.routes.has(organizationId) ? organizationId : SHARED_CLICKHOUSE_TARGET);
+    this.servingServerOf =
+      servingServerOf ??
+      (async (organizationId) => {
+        const url = this.routes.get(await this.organizationTarget(organizationId));
+        return url === undefined ? { kind: "shared" } : { kind: "private", url };
+      });
     this.routeTenantSet = routeTenantSet;
     this.placement = placementOf;
     this.moves = moves;
@@ -545,10 +558,53 @@ export class ClickHouseQueryClient {
   }
 
   /**
-   * Which of these organizations the server at `url`, or the shared one without it, does not
-   * serve now. Rows they left there by moving are not theirs any more: the one answer to "whose
-   * data is on this server" for a read that spans organizations.
+   * The server that serves each of these organizations now: the one answer to "whose data is on
+   * this server" for a read that spans organizations. Rows left elsewhere by moving do not count.
    */
+  async servingServersOf({
+    organizationIds,
+  }: {
+    organizationIds: Iterable<string>;
+  }): Promise<Map<string, ClickHouseServingServer>> {
+    const serving = [...new Set(organizationIds)].map(
+      async (id) => [id, await this.servingServerOf(id)] as const,
+    );
+    return new Map(await Promise.all(serving));
+  }
+
+  /** The same for tenants; one that names no project or organization any more is left out. */
+  async servingServersOfTenants({
+    tenantIds,
+  }: {
+    tenantIds: Iterable<string>;
+  }): Promise<Map<string, ClickHouseServingServer>> {
+    const { organizationOf } = this;
+    if (organizationOf === undefined) {
+      throw new Error("A client without a tenant directory cannot name the server of a tenant.");
+    }
+    const found = await Promise.all(
+      [...new Set(tenantIds)].map(async (tenantId) => {
+        try {
+          return [{ tenantId, organizationId: await organizationOf(tenantId) }];
+        } catch (error) {
+          if (error instanceof UnknownTenantError) return [];
+          throw error;
+        }
+      }),
+    );
+    const owners = found.flat();
+    const servers = await this.servingServersOf({
+      organizationIds: owners.map(({ organizationId }) => organizationId),
+    });
+    return new Map(
+      owners.flatMap(({ tenantId, organizationId }) => {
+        const server = servers.get(organizationId);
+        return server === undefined ? [] : [[tenantId, server] as const];
+      }),
+    );
+  }
+
+  /** Which of these organizations the server at `url`, or the shared one, does not serve now. */
   async organizationsElsewhere({
     organizationIds,
     url,
@@ -556,13 +612,8 @@ export class ClickHouseQueryClient {
     organizationIds: readonly string[];
     url: string | undefined;
   }): Promise<string[]> {
-    const serving = await Promise.all(
-      organizationIds.map(async (organizationId) => {
-        const target = await this.organizationTarget(organizationId);
-        return { organizationId, url: this.routes.get(target) };
-      }),
-    );
-    return serving.filter((each) => each.url !== url).map(({ organizationId }) => organizationId);
+    const servers = await this.servingServersOf({ organizationIds });
+    return organizationIds.filter((id) => !isServedBy({ server: servers.get(id), url }));
   }
 
   /** Each private route variable by name and label, and whether it parsed; never its value. */

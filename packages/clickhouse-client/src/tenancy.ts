@@ -93,6 +93,32 @@ export function privateServersOf({
   return [...idsByUrl].map(([url, routedIds]) => ({ url, routedIds }));
 }
 
+/**
+ * The server that serves an organization now. `unavailable` is a private one this process has no
+ * route to: its rows are on no server a read can reach, whatever a server it left still stores.
+ */
+export type ClickHouseServingServer =
+  | { readonly kind: "shared" }
+  | { readonly kind: "private"; readonly url: string }
+  | { readonly kind: "unavailable" };
+
+/**
+ * Whether a row counts on the server at `url`, or on the shared one without it. A row whose owner
+ * is not known counts where it is stored.
+ */
+export function isServedBy({
+  server,
+  url,
+}: {
+  server: ClickHouseServingServer | undefined;
+  url: string | undefined;
+}): boolean {
+  if (server === undefined) return true;
+  return server.kind === "private"
+    ? server.url === url
+    : server.kind === "shared" && url === undefined;
+}
+
 /** Why a recorded private organization is refused rather than served from the shared server. */
 export type PrivateRouteProblem = "missing" | "malformed";
 
@@ -408,7 +434,7 @@ function routeOnPlacement({
   });
   throw refusal.create({
     organizationId,
-    variable: malformed ?? variable,
+    variable: malformed ?? table.missing?.get(placementId) ?? variable,
     problem: malformed === undefined ? "missing" : "malformed",
   });
 }

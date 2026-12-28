@@ -76,6 +76,7 @@ Feature: Many organizations share one placement on a managed ClickHouse server
       Given organizations on the shared server, on a server of their own and on a placement
       When each server is asked which of them another server serves
       Then each organization belongs to exactly one server
+      And one on a placement this process cannot reach belongs to none, the shared one included
 
     @integration
     Scenario: The gateway counts the organizations of a placement once, on the placement
@@ -83,6 +84,18 @@ Feature: Many organizations share one placement on a managed ClickHouse server
       And a third organization on the shared server
       When open admissions and PII redaction usage are read over every server
       Then each organization is counted once, from the server that serves it
+
+    @unit
+    Scenario: An organization that moves during a read over every server counts once
+      Given an organization with a copy on two servers
+      When it moves between them while the usage of every server is read
+      Then it is counted once, on the server that serves it after the reads
+
+    @unit
+    Scenario: A lookup of the serving servers that hangs does not hold a read for ever
+      Given the lookup of which server serves an organization does not end
+      When the usage of every server is read
+      Then the read ends in time and reports its servers as unread
 
     @unit
     Scenario: A placement is not listed as a tenant to replay

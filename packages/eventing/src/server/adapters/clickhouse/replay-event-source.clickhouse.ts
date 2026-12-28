@@ -118,27 +118,8 @@ export async function discoverAffectedAggregates({
     SKIP_COLD_SCAN_CHECK: true,
   } as const;
   if (tenantId) return (await client.query<DiscoveredAggregateWithEventTypes>(request)).rows;
-  return mergeAggregates(
-    await rowsOfEveryServer<DiscoveredAggregateWithEventTypes>({ client, request }),
-  );
-}
-
-/**
- * Each server's aggregates as one list in tenant order. An organization that changed servers has
- * its older events on both, so an aggregate found twice is one, with the event types of both.
- */
-function mergeAggregates(
-  perServer: readonly DiscoveredAggregateWithEventTypes[][],
-): DiscoveredAggregateWithEventTypes[] {
-  const [only, ...others] = perServer;
-  if (only !== undefined && others.length === 0) return only;
-  const merged = new Map<string, DiscoveredAggregateWithEventTypes>();
-  for (const row of perServer.flat()) {
-    const key = JSON.stringify([row.tenantId, row.aggregateType, row.aggregateId]);
-    const eventTypes = new Set([...(merged.get(key)?.eventTypes ?? []), ...row.eventTypes]);
-    merged.set(key, { ...row, eventTypes: [...eventTypes] });
-  }
-  return [...merged.values()].toSorted((a, b) => compareOrdinal(a.tenantId, b.tenantId));
+  const found = await rowsOfEveryServer<DiscoveredAggregateWithEventTypes>({ client, request });
+  return found.toSorted((a, b) => compareOrdinal(a.tenantId, b.tenantId));
 }
 
 /**
@@ -171,14 +152,13 @@ export async function discoverTenants({
     // does not carry: a late event can have occurred any number of weeks before it was recorded.
     SKIP_COLD_SCAN_CHECK: true,
   } as const;
-  const perServer = await rowsOfEveryServer<{ tenantId: string }>({ client, request });
-  return [...new Set(perServer.flat().map((row) => row.tenantId))].toSorted(compareOrdinal);
+  const found = await rowsOfEveryServer<{ tenantId: string }>({ client, request });
+  return [...new Set(found.map((row) => row.tenantId))].toSorted(compareOrdinal);
 }
 
 /**
  * Count total events for discovered aggregates (ALL history, not just since window). Over every
- * tenant it adds up the servers, so events an organization left on a server it moved from count
- * until they are deleted there.
+ * tenant, each one's events count on the server that serves it, which has its whole history.
  */
 export async function countEventsForAggregates({
   client,
@@ -200,7 +180,7 @@ export async function countEventsForAggregates({
   const request = {
     tenantId: tenantId ?? REPLAY_ALL_TENANTS,
     sql: `
-      SELECT count() as totalEvents
+      SELECT count() as totalEvents, TenantId AS tenantId
       FROM event_log
       WHERE ${tenantId ? "TenantId = {tenantId:String} AND" : ""} EventType IN ({eventTypes:Array(String)})
         AND (AggregateType, AggregateId) IN (
@@ -209,6 +189,7 @@ export async function countEventsForAggregates({
           WHERE ${tenantId ? "TenantId = {tenantId:String} AND" : ""} EventType IN ({eventTypes:Array(String)})
             AND EventTimestamp >= {sinceMs:UInt64}
         )
+      GROUP BY TenantId
     `,
     params,
     // Replay discovery: a replay is asked for one tenant or for every tenant, and the tenant
@@ -217,12 +198,11 @@ export async function countEventsForAggregates({
     // Counts every event of the discovered aggregates across all history, as replay applies them.
     SKIP_COLD_SCAN_CHECK: true,
   } as const;
-  const perServer = tenantId
-    ? [(await client.query<{ totalEvents: string }>(request)).rows]
-    : await rowsOfEveryServer<{ totalEvents: string }>({ client, request });
-  return perServer
-    .map(([row]) => parseInt(row?.totalEvents ?? "0", 10))
-    .reduce((sum, count) => sum + count, 0);
+  type TenantCount = { tenantId: string; totalEvents: string };
+  const counts = tenantId
+    ? (await client.query<TenantCount>(request)).rows
+    : await rowsOfEveryServer<TenantCount>({ client, request });
+  return counts.reduce((sum, { totalEvents }) => sum + parseInt(totalEvents, 10), 0);
 }
 
 /**

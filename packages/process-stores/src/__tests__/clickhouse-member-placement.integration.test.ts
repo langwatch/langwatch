@@ -41,11 +41,11 @@ describe.skipIf(!enabled)("given two organizations on one placement and one on s
   let member: ReturnType<typeof buildClickHouse>;
   let shared: ClickHouseClient;
   let placement: ClickHouseClient;
-  const { client } = PrismaConnectionService.create({
+  const connection = PrismaConnectionService.create({
     guard: PrismaTenancyGuardService.create(),
     logger: createLogger("langwatch:process-stores:test:placement"),
   }).connect(PrismaConfigService.create().resolve({ databaseUrl: DB_URL ?? "", log: ["error"] }));
-  const prisma = client as PrismaClient;
+  const prisma = connection.client as PrismaClient;
 
   /** Who has rows in one database, asked around the application's client. */
   async function tenantsIn(database: ClickHouseClient): Promise<string[]> {
@@ -151,7 +151,7 @@ describe.skipIf(!enabled)("given two organizations on one placement and one on s
     });
     await prisma.team.deleteMany({ where: { organizationId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
-    await prisma.$disconnect();
+    await connection.closeOnce();
   }, 60_000);
 
   /** @scenario "Two organizations on one placement each read only their own rows" */

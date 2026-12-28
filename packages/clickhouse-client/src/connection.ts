@@ -2,8 +2,9 @@ import type { ClickHouseConfiguration } from "./config.ts";
 import { SHARED_CLICKHOUSE_TARGET } from "./idIndexFlags.ts";
 import type { OrganizationMoves, StagedServer } from "./organizationMoves.ts";
 import {
+  type ClickHouseServingServer,
   createTenantRouter,
-  placementIdsOf,
+  isPlacementId,
   type PrivateRouteRefusalFactory,
   type TenantDirectory,
   type TenantRoute,
@@ -76,7 +77,7 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
   private readonly moveUrls = new Set<string>();
   /** Private routes by organisation: the configured ones, or the moving ones in place of them. */
   private readonly routes: ReadonlyMap<string, string>;
-  /** Whether an organization with no route of its own can be on a placement. */
+  /** Whether a variable names a placement, usable or not, that an organization can be on. */
   private readonly hasPlacements: boolean;
   private state: "open" | "closing" | "closed" = "open";
 
@@ -103,7 +104,11 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
     this.routes =
       moving?.routes ??
       new Map([...configuration.privateRoutes].map(([id, { url }]) => [id, url] as const));
-    this.hasPlacements = placementIdsOf({ routes: this.routes }).length > 0;
+    this.hasPlacements = [
+      ...this.routes.keys(),
+      ...(configuration.malformedPrivateRoutes?.keys() ?? []),
+      ...(configuration.missingPrivateRoutes?.keys() ?? []),
+    ].some(isPlacementId);
     const shared = configuration.shared;
     if (shared !== undefined) {
       this.endpointByUrl.set(shared.url, {
@@ -232,6 +237,16 @@ export class ClickHouseConnection<Client extends ClickHouseCloseableClient> {
     if (!this.hasPlacements) return SHARED_CLICKHOUSE_TARGET;
     const { route } = await this.router.placementOfOrganization(organizationId);
     return route.kind === "shared" ? SHARED_CLICKHOUSE_TARGET : route.organizationId;
+  }
+
+  /** The server that serves an organisation now, unavailable where this process cannot reach it. */
+  async servingServerOf(organizationId: string): Promise<ClickHouseServingServer> {
+    const own = this.routes.get(organizationId);
+    if (own !== undefined) return { kind: "private", url: own };
+    if (!this.hasPlacements) return { kind: "shared" };
+    const { recordedPrivate, route } = await this.router.placementOfOrganization(organizationId);
+    if (route.kind === "private") return { kind: "private", url: route.url };
+    return { kind: recordedPrivate ? "unavailable" : "shared" };
   }
 
   /**

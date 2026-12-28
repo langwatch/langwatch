@@ -84,7 +84,7 @@ describe.skipIf(!DB_URL)("PrismaOrganizationMembershipRepository.createAndAssign
     await prisma.organizationUser.deleteMany({ where: { organizationId } });
     await prisma.organization.deleteMany({ where: { id: organizationId } });
     await prisma.user.deleteMany({ where: { id: userId } });
-    await prisma.$disconnect();
+    await connection.closeOnce();
   });
 
   describe("when an organization is created on a placement", () => {

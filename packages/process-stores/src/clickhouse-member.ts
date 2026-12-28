@@ -899,6 +899,7 @@ export function buildClickHouse(options: {
     privateRouteVariables: routeVariablesOf({ routes, malformedRoutes }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
+    servingServerOf: (organizationId) => connection.servingServerOf(organizationId),
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
     placementOf: (tenantId) => connection.placementOf(tenantId),

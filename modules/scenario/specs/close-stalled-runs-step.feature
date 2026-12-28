@@ -39,6 +39,19 @@ Feature: The scenario:close-stalled-runs upgrade step closes historical stalled 
     And a run stored on both servers is found once
 
   @integration
+  Scenario: The copy of a run that a move left behind is not closed
+    Given a run on a placement that finished after its organization moved there
+    And its older copy on the shared server is still in progress
+    When the stalled runs are swept
+    Then the run is not found
+
+  @unit
+  Scenario: A dry run that could not read a ClickHouse server fails
+    Given a private server that does not answer
+    When the scenario:close-stalled-runs step runs as a dry run
+    Then the step fails, so its count is never taken for the whole
+
+  @integration
   Scenario: A ClickHouse server that does not answer does not hide the others' stalled runs
     Given a stalled run on the shared server and a private server that does not answer
     When the stalled runs are swept

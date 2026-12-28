@@ -1,10 +1,10 @@
+import { type ClickHouseServingServer, isServedBy } from "@langwatch/clickhouse-client";
 import { PII_REDACTION_REQUEST_TYPE } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { GatewayPiiRedactionSpendDay } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import { summedPiiLedgerDays } from "../../rules/gateway-pii-redaction-ledger.rules.ts";
-import { isServedHere, servedAmong } from "../../rules/gateway-served-organizations.rules.ts";
 import {
   type GatewayPiiRedactionLedgerRead,
   GatewayPiiRedactionLedgerRepository,
@@ -19,6 +19,15 @@ const NANO_USD_PER_USD = 1_000_000_000;
 const SERVER_READ_MAX_EXECUTION_SECONDS = 45;
 /** Abandons a server that never answers (retries included), a little after its own limit. */
 const SERVER_READ_ABORT_MS = 50_000;
+/** How long the lookup of the serving servers, which reads Postgres, may take after the reads. */
+const SERVING_SERVERS_WAIT_MS = 15_000;
+
+/** The server that serves each organization now; one it leaves out counts where it is stored. */
+type ServingServersOf = (
+  organizationIds: Iterable<string>,
+) => Promise<ReadonlyMap<string, ClickHouseServingServer>>;
+
+type ServerDays = { url: string | undefined; days: GatewayPiiRedactionSpendDay[] };
 
 const count = z.union([z.string(), z.number()]).transform(Number);
 const dayRowsSchema = z.array(
@@ -42,11 +51,15 @@ const dayRowsSchema = z.array(
 export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRedactionLedgerRepository {
   static create(
     resolveInstances: GatewayClickHouseInstanceResolver,
+    servingServersOf: ServingServersOf = async () => new Map(),
   ): ClickHouseGatewayPiiRedactionLedgerRepository {
-    return new ClickHouseGatewayPiiRedactionLedgerRepository(resolveInstances);
+    return new ClickHouseGatewayPiiRedactionLedgerRepository(resolveInstances, servingServersOf);
   }
 
-  private constructor(private readonly resolveInstances: GatewayClickHouseInstanceResolver) {
+  private constructor(
+    private readonly resolveInstances: GatewayClickHouseInstanceResolver,
+    private readonly servingServersOf: ServingServersOf,
+  ) {
     super();
   }
 
@@ -54,31 +67,76 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
     if (input.toMs <= input.fromMs) return { days: [], unreadServers: 0 };
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(async (instance) => {
-        const signal = AbortSignal.timeout(SERVER_READ_ABORT_MS);
-        const found = await readDays({ client: instance.client, ...input, signal });
-        const served = await servedAmong({
-          ...instance,
-          organizationIds: () => [...new Set(found.map(({ organizationId }) => organizationId))],
-        });
-        return found.filter(({ organizationId }) => isServedHere({ served, organizationId }));
-      }),
+      instances.map(async ({ client, url }) => ({
+        url,
+        days: await readDays({
+          client,
+          ...input,
+          signal: AbortSignal.timeout(SERVER_READ_ABORT_MS),
+        }),
+      })),
     );
-    const days: GatewayPiiRedactionSpendDay[] = [];
-    let unreadServers = 0;
+    const read: ServerDays[] = [];
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        days.push(...result.value);
+        read.push(result.value);
         return;
       }
-      unreadServers += 1;
       logger.warn(
         { target: instances[index]?.target, errorName: errorNameOf(result.reason) },
         "PII redaction ledger read could not read one ClickHouse server",
       );
     });
-    return { days: summedPiiLedgerDays(days), unreadServers };
+    const { days, unreadServers } = await this.servedDays(read);
+    return {
+      days: summedPiiLedgerDays(days),
+      unreadServers: instances.length - read.length + unreadServers,
+    };
   }
+
+  /**
+   * Each organization's days from the server that serves it. That is asked once, after every read,
+   * so one that moves meanwhile still counts once. Without an answer no server's rows can count.
+   */
+  private async servedDays(read: readonly ServerDays[]): Promise<GatewayPiiRedactionLedgerRead> {
+    const found = read.flatMap(({ days }) => days.map(({ organizationId }) => organizationId));
+    try {
+      const serving = await withinMs({
+        ms: SERVING_SERVERS_WAIT_MS,
+        run: this.servingServersOf(new Set(found.filter((id) => id !== ""))),
+      });
+      const isAnyUnavailable = [...serving.values()].some(({ kind }) => kind === "unavailable");
+      return {
+        days: read.flatMap(({ url, days }) =>
+          days.filter(({ organizationId }) =>
+            isServedBy({ server: serving.get(organizationId), url }),
+          ),
+        ),
+        unreadServers: isAnyUnavailable ? 1 : 0,
+      };
+    } catch (error) {
+      logger.warn(
+        { errorName: errorNameOf(error) },
+        "PII redaction ledger read could not tell which server serves its organizations",
+      );
+      return { days: [], unreadServers: read.length };
+    }
+  }
+}
+
+/** Rejects once `ms` passed: a lookup that hangs must not hold the rows that were read. */
+async function withinMs<Result>({
+  ms,
+  run,
+}: {
+  ms: number;
+  run: Promise<Result>;
+}): Promise<Result> {
+  const signal = AbortSignal.timeout(ms);
+  const passed = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([run, passed]);
 }
 
 async function readDays({

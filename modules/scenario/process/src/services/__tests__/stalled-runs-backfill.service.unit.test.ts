@@ -138,6 +138,21 @@ describe("StalledRunsBackfillService", () => {
     });
   });
 
+  describe("when a dry run could not read a ClickHouse server", () => {
+    /** @scenario "A dry run that could not read a ClickHouse server fails" */
+    it("throws instead of reporting too few runs, and writes nothing", async () => {
+      const execution = new TestScenarioExecutionService();
+
+      await expect(
+        StalledRunsBackfillService.create({
+          finder: makeFinder([], { everyServerRead: false }),
+          execution,
+        }).backfill({ dryRun: true }),
+      ).rejects.toThrow("could not be read for stalled runs (0 found on the others)");
+      expect(execution.finishUnsuccessfulRun).not.toHaveBeenCalled();
+    });
+  });
+
   describe("when no stalled runs exist", () => {
     it("reports zero without emitting", async () => {
       const execution = new TestScenarioExecutionService();

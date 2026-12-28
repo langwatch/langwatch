@@ -164,7 +164,13 @@ Feature: Projection replay
     Given a tenant with events on the shared server and another with events on a placement's database
     When a replay lists its tenants, discovers its aggregates and counts their events
     Then both tenants are listed, with the aggregates and the events of both servers
-    And an aggregate with events on both servers is one aggregate with the event types of both
+    And an organization that moved is read on the server that serves it, never from the copy it left
+
+  @unit
+  Scenario: A replay counts each tenant's events once where two routes store them
+    Given a private route to the database the shared server's route names
+    When a replay counts the events of every tenant
+    Then the events of each tenant are counted once
 
   @unit
   Scenario: A replay across every tenant asks each server once

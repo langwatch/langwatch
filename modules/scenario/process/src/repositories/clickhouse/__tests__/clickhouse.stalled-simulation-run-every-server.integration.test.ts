@@ -29,7 +29,7 @@ async function storeStalledRuns({
   runs,
 }: {
   url: string;
-  runs: readonly { tenantId: string; scenarioRunId: string }[];
+  runs: readonly { tenantId: string; scenarioRunId: string; finishedAt?: string }[];
 }) {
   const client = createClient({
     url,
@@ -39,7 +39,7 @@ async function storeStalledRuns({
   await client.insert({
     table: "simulation_runs",
     format: "JSONEachRow",
-    values: runs.map(({ tenantId, scenarioRunId }) => ({
+    values: runs.map(({ tenantId, scenarioRunId, finishedAt = null }) => ({
       ProjectionId: scenarioRunId,
       TenantId: tenantId,
       ScenarioRunId: scenarioRunId,
@@ -47,10 +47,11 @@ async function storeStalledRuns({
       BatchRunId: "batch_1",
       ScenarioSetId: "set_1",
       Version: "v1",
-      Status: "IN_PROGRESS",
+      Status: finishedAt === null ? "IN_PROGRESS" : "SUCCESS",
       StartedAt: TWO_DAYS_AGO,
       CreatedAt: TWO_DAYS_AGO,
-      UpdatedAt: TWO_DAYS_AGO,
+      UpdatedAt: finishedAt ?? TWO_DAYS_AGO,
+      FinishedAt: finishedAt,
     })),
     clickhouse_settings: { async_insert: 0 },
   });
@@ -61,7 +62,14 @@ async function sweep({ placedAt }: { placedAt: string }): Promise<StalledRunsFou
   const { client, close } = routedTestQueryClient({
     sharedUrl,
     privateUrls: { [PLACEMENT]: placedAt },
-    directory: { organizationForTenant: async () => PLACEMENT },
+    directory: {
+      organizationForTenant: async (tenantId) =>
+        tenantId === placedTenant ? "org-placed" : "org-shared",
+      recordedPrivateDataplaneOf: async (organizationId) => ({
+        clickhouseLabel: organizationId === "org-placed" ? PLACEMENT : null,
+        s3Label: null,
+      }),
+    },
   });
   try {
     const { runs, everyServerRead } = await ClickHouseStalledSimulationRunRepository.create(
@@ -91,12 +99,18 @@ describe("given stalled runs on the shared server and on a placement's database"
       runs: [
         { tenantId: sharedTenant, scenarioRunId: "run_shared" },
         { tenantId: placedTenant, scenarioRunId: "run_on_both" },
+        { tenantId: placedTenant, scenarioRunId: "run_finished_there" },
       ],
     });
     await storeStalledRuns({
       url: placementUrl,
       runs: [
         { tenantId: placedTenant, scenarioRunId: "run_placed" },
+        {
+          tenantId: placedTenant,
+          scenarioRunId: "run_finished_there",
+          finishedAt: new Date(NOW).toISOString(),
+        },
         { tenantId: placedTenant, scenarioRunId: "run_on_both" },
       ],
     });
@@ -113,6 +127,7 @@ describe("given stalled runs on the shared server and on a placement's database"
   });
 
   /** @scenario "Stalled runs on a placement's database are found" */
+  /** @scenario "The copy of a run that a move left behind is not closed" */
   it("finds the runs of both, and a run stored on both once", async () => {
     const found = await sweep({ placedAt: placementUrl });
 
@@ -129,6 +144,6 @@ describe("given stalled runs on the shared server and on a placement's database"
     const found = await sweep({ placedAt: "http://127.0.0.1:1/placement" });
 
     expect(found.everyServerRead).toBe(false);
-    expect(idsOf(found)).toEqual([`${placedTenant}/run_on_both`, `${sharedTenant}/run_shared`]);
+    expect(idsOf(found)).toEqual([`${sharedTenant}/run_shared`]);
   });
 });

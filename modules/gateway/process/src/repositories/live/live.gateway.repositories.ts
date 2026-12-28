@@ -65,8 +65,9 @@ export class LiveGatewayRepositories {
       openAdmissions: ClickHouseGatewayOpenAdmissionsSweepRepository.create(() =>
         Promise.resolve(servers.all()),
       ),
-      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(() =>
-        Promise.resolve(servers.all()),
+      piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(
+        () => Promise.resolve(servers.all()),
+        (organizationIds) => servers.servingServersOf(organizationIds),
       ),
       langwatchModelsSpend:
         ClickHouseGatewayLangWatchModelsSpendRepository.create(resolveClickHouse),

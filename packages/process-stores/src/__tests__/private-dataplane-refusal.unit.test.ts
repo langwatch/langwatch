@@ -61,7 +61,12 @@ describe("the metric of refused private organizations", () => {
       metrics.valueOf("private_dataplane_refused_total", attributes);
     const missing = { kind: "clickhouse", problem: "missing" } as const;
 
-    expect(await valueOf(missing)).toBe(0);
+    for (const kind of ["clickhouse", "s3"]) {
+      for (const problem of ["missing", "malformed"]) {
+        const recorded = metrics.valuesOf("private_dataplane_refused_total", { kind, problem });
+        expect(recorded).toEqual([0]);
+      }
+    }
     const refusals = PrivateDataplaneRefusals.create({ logger: createTestLogger().logger });
     for (const organizationId of ["org_1", "org_1", "org_2"]) {
       refusals.refuse({

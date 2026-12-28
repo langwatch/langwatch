@@ -1,5 +1,6 @@
 import {
   type ClickHouseQueryClient,
+  type ClickHouseServingServer,
   isPlacementId,
   placementIdsOf,
   privateServersOf,
@@ -34,6 +35,7 @@ export class ClickHouseGatewayServers {
       },
       ...privateServersOf({ routes }).map(({ url, routedIds }): GatewayClickHouseInstance => ({
         target: routedIds[0],
+        url,
         client: ClickHouseGatewaySession.create({
           clickhouse,
           tenantId: "",
@@ -52,6 +54,13 @@ export class ClickHouseGatewayServers {
           : { served: { kind: "only", organizationIds: routedIds } }),
       })),
     ];
+  }
+
+  /** The server that serves each organization now, asked once for a whole read. */
+  servingServersOf(
+    organizationIds: Iterable<string>,
+  ): Promise<ReadonlyMap<string, ClickHouseServingServer>> {
+    return this.clickhouse.servingServersOf({ organizationIds });
   }
 
   private elsewhereFrom(url: string | undefined) {

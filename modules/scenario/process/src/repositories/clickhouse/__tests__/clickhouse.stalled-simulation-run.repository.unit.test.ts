@@ -21,6 +21,8 @@ function sweepOver({
     clickHouseQueryClientDouble({
       query,
       privateRoutes: () => new Map(Object.entries(privateRoutes)),
+      servingServersOfTenants: async ({ tenantIds }) =>
+        new Map([...tenantIds].map((tenantId) => [tenantId, { kind: "unavailable" }])),
     }),
   );
   return { repository, requests: () => query.mock.calls.map(([request]) => request) };
@@ -40,6 +42,19 @@ describe("ClickHouseStalledSimulationRunRepository", () => {
         undefined,
         "placement_free1",
       ]);
+    });
+  });
+
+  describe("given a tenant whose server this process cannot reach", () => {
+    /** @scenario "A ClickHouse server that does not answer does not hide the others' stalled runs" */
+    it("leaves out the copy on the server it left, and says not every server was read", async () => {
+      const { repository } = sweepOver({
+        privateRoutes: { placement_free2: MANAGED_URL },
+        answer: (organizationId) =>
+          organizationId === undefined ? [{ tenantId: "project_1", scenarioRunId: "run_1" }] : [],
+      });
+
+      expect(await repository.findStalledRuns(SWEEP)).toEqual({ runs: [], everyServerRead: false });
     });
   });
 

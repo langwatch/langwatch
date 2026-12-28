@@ -24,24 +24,12 @@ export async function servedAmong({
   organizationIds: () => Promise<readonly string[]> | readonly string[];
 }): Promise<ServedOrganizations> {
   if (elsewhere === undefined) return served;
-  const found = (await organizationIds()).filter((organizationId) => organizationId !== "");
-  const gone = await elsewhere(found);
-  return {
-    kind: served.kind,
-    organizationIds:
-      served.kind === "only"
-        ? served.organizationIds.filter((organizationId) => !gone.includes(organizationId))
-        : [...new Set([...served.organizationIds, ...gone])],
-  };
-}
-
-/** Whether a row counts here; one naming no organization counts on the server that holds it. */
-export function isServedHere({
-  served: { kind, organizationIds },
-  organizationId,
-}: {
-  served: ServedOrganizations;
-  organizationId: string;
-}): boolean {
-  return organizationId === "" || organizationIds.includes(organizationId) === (kind === "only");
+  const found = new Set((await organizationIds()).filter((id) => id !== ""));
+  const gone = new Set(await elsewhere([...found]));
+  if (served.kind === "only") {
+    return { kind: "only", organizationIds: served.organizationIds.filter((id) => !gone.has(id)) };
+  }
+  // An answer for an organization replaces the routes', which may be older than its last move.
+  const unasked = served.organizationIds.filter((id) => !found.has(id));
+  return { kind: "all_except", organizationIds: [...unasked, ...gone] };
 }

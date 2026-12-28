@@ -1,6 +1,7 @@
 import {
   ClickHouseNotConfiguredError,
   type ClickHouseQueryClient,
+  isServedBy,
   privateServersOf,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
@@ -25,14 +26,20 @@ const MAX_ROWS = 100_000;
 /** Statuses a run can be left in when no terminal event was ever written. */
 const NON_TERMINAL_STATUSES = ["QUEUED", "PENDING", "IN_PROGRESS"] as const;
 
-type StalledSimulationRunClickHouseClient = Pick<ClickHouseQueryClient, "query" | "privateRoutes">;
+type StalledSimulationRunClickHouseClient = Pick<
+  ClickHouseQueryClient,
+  "query" | "privateRoutes" | "servingServersOfTenants"
+>;
 
 type StalledRunsQuery = { now: number; thresholdMs: number };
 
+/** What one server stores as stalled; the shared one has no URL here. */
+type StalledRunsOnServer = { url: string | undefined; runs: StalledHistoricalRun[] };
+
 /**
- * Finds the latest version of every non-terminal run whose last activity is older than
- * `now - thresholdMs`, across all tenants, on the shared server and once on each private one. A
- * server that cannot be read is logged and reported, so the others' runs are still closed.
+ * The latest version of every non-terminal run quiet for longer than `thresholdMs`, over all
+ * tenants and every server. A run counts on the server that serves its tenant now: the copy a move
+ * left behind never changes. A server that cannot be read is reported, not fatal to the others.
  */
 export class ClickHouseStalledSimulationRunRepository implements StalledSimulationRunRepository {
   static create(
@@ -44,13 +51,13 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
   constructor(private readonly client: StalledSimulationRunClickHouseClient) {}
 
   async findStalledRuns(query: StalledRunsQuery): Promise<StalledRunsFound> {
-    const privateServers = privateServersOf({ routes: this.client.privateRoutes() }).map(
-      (server) => server.routedIds[0],
-    );
-    const onShared = this.findStalledRunsOn({ query, organizationId: undefined });
+    const privateServers = privateServersOf({ routes: this.client.privateRoutes() });
+    const onShared = this.findStalledRunsOn({ query });
     const results = await Promise.allSettled([
       privateServers.length === 0 ? onShared : onShared.catch(noRunsWhereNoSharedServer),
-      ...privateServers.map((organizationId) => this.findStalledRunsOn({ query, organizationId })),
+      ...privateServers.map(({ url, routedIds: [organizationId] }) =>
+        this.findStalledRunsOn({ query, server: { url, organizationId } }),
+      ),
     ]);
     const failures = results.filter((result) => result.status === "rejected");
     const [firstFailure] = failures;
@@ -62,27 +69,52 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
       );
     }
 
-    const runs = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
-    if (runs.length >= MAX_ROWS) {
+    const read = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
+    // Before the copies are left out: each server cuts its own answer at the cap.
+    if (read.reduce((sum, { runs }) => sum + runs.length, 0) >= MAX_ROWS) {
       throw new Error(
         `Stalled-run sweep hit the ${MAX_ROWS}-row sanity cap; refusing to mass-error what is probably a live population. Check the query and deploy ordering before re-running.`,
       );
     }
-    return { runs: onePerRun(runs), everyServerRead: failures.length === 0 };
+    const everyServerRead = failures.length === 0;
+    if (privateServers.length === 0)
+      return { runs: read.flatMap(({ runs }) => runs), everyServerRead };
+    return this.servedNow({ read, everyServerRead });
+  }
+
+  /** The runs on the server that serves their tenant, asked once every server was read. */
+  private async servedNow({
+    read,
+    everyServerRead,
+  }: {
+    read: readonly StalledRunsOnServer[];
+    everyServerRead: boolean;
+  }): Promise<StalledRunsFound> {
+    const serving = await this.client.servingServersOfTenants({
+      tenantIds: read.flatMap(({ runs }) => runs.map(({ tenantId }) => tenantId)),
+    });
+    const isAnyUnavailable = [...serving.values()].some(({ kind }) => kind === "unavailable");
+    return {
+      runs: read.flatMap(({ url, runs }) =>
+        runs.filter(({ tenantId }) => isServedBy({ server: serving.get(tenantId), url })),
+      ),
+      everyServerRead: everyServerRead && !isAnyUnavailable,
+    };
   }
 
   private async findStalledRunsOn({
     query: { now, thresholdMs },
-    organizationId,
+    server,
   }: {
     query: StalledRunsQuery;
-    organizationId: string | undefined;
-  }): Promise<StalledHistoricalRun[]> {
+    /** A private server and a routed id that reaches it; the shared one without it. */
+    server?: { url: string; organizationId: string };
+  }): Promise<StalledRunsOnServer> {
     const staleBeforeMs = now - thresholdMs;
 
     const { rows } = await this.client.query<StalledHistoricalRun>({
       tenantId: "",
-      ...(organizationId === undefined ? {} : { organizationId }),
+      ...(server === undefined ? {} : { organizationId: server.organizationId }),
       sql: `
         SELECT
           TenantId AS tenantId,
@@ -120,21 +152,12 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
       SKIP_COLD_SCAN_CHECK: true,
     });
 
-    return rows;
+    return { url: server?.url, runs: rows };
   }
 }
 
 /** An install where every tenant is private has no shared server to read. */
-function noRunsWhereNoSharedServer(error: unknown): StalledHistoricalRun[] {
-  if (error instanceof ClickHouseNotConfiguredError) return [];
+function noRunsWhereNoSharedServer(error: unknown): StalledRunsOnServer {
+  if (error instanceof ClickHouseNotConfiguredError) return { url: undefined, runs: [] };
   throw error;
-}
-
-/** An organization that changed servers can have a run on both: it is closed once. */
-function onePerRun(runs: readonly StalledHistoricalRun[]): StalledHistoricalRun[] {
-  return [
-    ...new Map(
-      runs.map((run) => [JSON.stringify([run.tenantId, run.scenarioRunId]), run] as const),
-    ).values(),
-  ];
 }

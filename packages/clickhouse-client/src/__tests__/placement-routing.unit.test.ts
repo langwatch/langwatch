@@ -54,6 +54,10 @@ function connect(environment: Readonly<Record<string, string>>) {
         url,
         cluster: "test",
       })),
+      malformedPrivateRoutes: [...(table.malformed ?? [])].map(([organizationId, variable]) => ({
+        organizationId,
+        variable,
+      })),
     }),
     router: createTenantRouter({
       table,
@@ -70,6 +74,7 @@ function connect(environment: Readonly<Record<string, string>>) {
     privateRoutes: table.routes,
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     targetOfOrganization: (organizationId) => connection.targetOfOrganization(organizationId),
+    servingServerOf: (organizationId) => connection.servingServerOf(organizationId),
   });
   return { connection, client, recordedPrivateDataplaneOf };
 }
@@ -155,6 +160,59 @@ describe("given organizations recorded on a placement whose route is set", () =>
 });
 
 describe("given an organization on a placement this process cannot reach", () => {
+  /** @scenario "One answer says which organizations another server serves" */
+  it.each([
+    { environment: { [VARIABLE]: "no url" } },
+    { environment: { CLICKHOUSE_URL__free2__placement_free2: "https://other.test:8443/free2" } },
+  ])("puts it on no server a read reaches", async ({ environment }) => {
+    const { client } = connect({ ...environment });
+    const tenantIds = ["project-acme", "project-other"];
+
+    expect(await client.servingServersOfTenants({ tenantIds })).toEqual(
+      new Map([
+        ["project-acme", { kind: "unavailable" }],
+        ["project-other", { kind: "shared" }],
+      ]),
+    );
+    expect(
+      await client.organizationsElsewhere({
+        organizationIds: ["org-acme", "org-other"],
+        url: undefined,
+      }),
+    ).toEqual(["org-acme"]);
+  });
+
+  /** @scenario "An organization on a placement this process cannot reach is refused" */
+  it("refuses a statement that names it where the placement's only variable is malformed", async () => {
+    const { connection } = connect({ [VARIABLE]: "no url" });
+
+    await expect(connection.resolveNamedOrganization("org-acme")).rejects.toMatchObject({
+      refusal: { organizationId: "org-acme", variable: VARIABLE, problem: "malformed" },
+    });
+    expect((await connection.resolveNamedOrganization("org-other")).url).toBe(SHARED_URL);
+  });
+
+  /** @scenario "An organization on a placement this process cannot reach is refused" */
+  it("names the variable of the identity that lacks the route", async () => {
+    const variable = "CLICKHOUSE_READER_URL__free1__placement_free1";
+    const router = createTenantRouter({
+      table: {
+        routes: new Map(),
+        skipped: [],
+        ambiguous: [],
+        missing: new Map([[PLACEMENT, variable]]),
+      },
+      directory: {
+        organizationForTenant: async (tenantId) => tenantId,
+        recordedPrivateDataplaneOf: async () => ({ clickhouseLabel: PLACEMENT, s3Label: null }),
+      },
+    });
+
+    await expect(router.route("org-acme")).rejects.toMatchObject({
+      refusal: { organizationId: "org-acme", variable, problem: "missing" },
+    });
+  });
+
   /** @scenario "An organization on a placement this process cannot reach is refused" */
   it.each([
     { problem: "missing", environment: {} },
