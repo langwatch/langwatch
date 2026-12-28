@@ -193,7 +193,11 @@ export class InstantEvalJudgeBackendSendService {
       paid: (spend) => paid({ backend, ...spend }),
       ...(onLateUsage ? { onLateUsage: (usage) => onLateUsage({ backend, ...usage }) } : {}),
     });
-    const { answers, reason, isTimedOut, textFitting } = await leg.ask({ call, questions, comparedIds });
+    const { answers, reason, isTimedOut, textFitting } = await leg.ask({
+      call,
+      questions,
+      comparedIds,
+    });
     if (answers.size === 0) {
       return { outcome: "failed", reason, ...(isTimedOut ? { isTimedOut } : {}) };
     }
