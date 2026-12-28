@@ -18,15 +18,16 @@
 1. **A group is one move.** The driver, the copy, the comparison and the times are those of a single organization's move. It gets the members and all of their projects as its tenants. The full comparison of every row stays.
 2. **One record names the members.** The move's row in Postgres has the placement's id and a `members` list, so each process learns who moves, how they write and when they are held in one read. Processes read the record of every placement they have a route to.
 3. **A group switches as a whole.** One transaction sets the label of every member. It changes nothing when one of them is no longer where the copy began, or may no longer move.
-4. **The list of those that stay is in Postgres.** `ClickHousePlacementHold` names them. The task does not start while the list is empty, refuses an organization on it by name, and the switch checks it again. A subscription that is not cancelled, a licence, a storage or a server of its own keep an organization out too. The task reads the next group right before it moves it.
+4. **An organization moves only once it is approved, and never while it is held.** `ClickHousePlacementDecision` in Postgres has a row for each of the two. One that is on neither list was not looked at yet, so it stays. Held wins over approved. The task does not start while no organization is held, refuses an organization by name with its reason, and the switch checks both lists again. A subscription that is not cancelled, a licence, a storage or a server of its own keep an approved organization out too. The task reads the next group right before it moves it. `clickhouse-placement-list` fills a list from a private file and prints numbers only. The way back asks for no approval.
 5. **One organization that fails stops only itself.** A group that fails is tried again in halves, down to the one organization that fails. That one stays on the shared server, takes writes there, and the task names it at its end. The task stops after `--most-failures` of them.
 6. **Nothing is deleted on the server a group leaves.** The rows there are what the way back starts from: only what changed since the switch is copied.
 7. **Others keep writing while a group leaves a placement.** Members name a role that the hold takes away. Every other organization on the placement names a second role that stays, until the server takes writes without a role again.
 8. **A label is read again at each step.** A process remembers where an organization is. It forgets that whenever the record of a placement changes, before a write that waited runs.
-9. **A process that cannot read the record holds writes after 5 minutes.** It cannot know which organizations were added to a group since. This holds for organizations without a server of their own, on processes with a route to a placement.
+9. **A process that cannot read the record holds writes after 5 minutes.** It cannot know which organizations were added to a group since. This holds for organizations without a server of their own, on processes with a route to a placement. A write to the wrong server would be worse than one that waits. The process logs one error that says why writes wait, and a line when they go on. A queued job goes back to the queue for as long as it takes, without using an attempt.
 
 ## Alternatives
 
+- **Only a list of those that stay.** An organization that signed up after the list was made, or that was left out of it by mistake, would move without anyone having decided it.
 - **One record for each member.** A process would read hundreds of rows each second, and could see half of a group held.
 - **A copy per organization, and one switch for many.** The copies would have to be kept in step with each other. One copy of a tenant list is what the driver has already.
 - **A script beside the task that calls the move for each organization.** The checks of the list, the failures and the way back would live where no test runs them.
@@ -34,7 +35,7 @@
 ## Consequences
 
 - Every process must run this release, with the placement's variables, before the first group moves. The driver sees one that does not follow and switches nothing.
-- With Postgres away for more than 5 minutes, a process with a route to a placement holds the writes of every organization without a server of its own. An API request then waits 18 seconds and answers 503, and a worker's job is tried again.
+- With Postgres away for more than 5 minutes, a process with a route to a placement holds the writes of every organization without a server of its own. An API request then waits 18 seconds and answers 503. A worker's job stays in the queue and runs by itself once Postgres answers. An outage of less than 5 minutes changes nothing, and neither does a longer one for a process without such a route.
 - A copy takes rows with it that expired and that the shared server has not deleted yet. The placement deletes them by the same rule.
 - The switch writes no LangWatchQL project keys. The placement has to read them from Postgres (`LWQL_PRIVATE_KEY_MAP` at `postgres`, its default).
 

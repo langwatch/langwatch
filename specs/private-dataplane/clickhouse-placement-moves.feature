@@ -9,7 +9,8 @@ Feature: Moving groups of organizations to a placement while the platform runs
   One record in Postgres, by the placement's reserved id, names the organizations of the group. So
   a process reads who moves and how in one moment. A group switches as a whole or not at all.
 
-  Organizations on the list of those that stay are never moved. The old server keeps every row.
+  A group takes only organizations that an operator approved. One on the list of those that stay is
+  never moved, approved or not. The old server keeps every row.
 
   Background:
     Given a shared ClickHouse configured via CLICKHOUSE_URL
@@ -55,6 +56,32 @@ Feature: Moving groups of organizations to a placement while the platform runs
     Then its write waits until the record is read again
 
   @unit
+  Scenario: Postgres away for less than 5 minutes changes nothing for writes
+    Given a process with a route to a placement
+    When Postgres does not answer for 4 minutes
+    Then every write is stored at once, and nothing says that writes wait
+
+  @unit
+  Scenario: A log line says once why writes wait
+    Given a process with a route to a placement
+    When Postgres does not answer for longer than 5 minutes
+    Then one error says that writes wait for Postgres
+    And once Postgres answers, the writes that waited are stored and a line says so
+
+  @integration
+  Scenario: Queued writes outlast Postgres and are stored once it answers
+    Given a worker with a route to a placement, and Postgres away for longer than 5 minutes
+    When jobs that write are taken from the queue
+    Then each goes back to the queue, however often it is taken, and none is given up
+    And each is stored once when Postgres answers, with no action of an operator
+
+  @unit
+  Scenario: A process without a route to a placement never reads the record
+    Given a process whose organizations all are on the shared server
+    When Postgres does not answer for longer than 5 minutes
+    Then it has read no record, and every write is stored at once
+
+  @unit
   Scenario: A process asks again where organizations are at each change of a group's move
     Given a process remembers that "org_1" is on the shared server
     When the record of the placement changes
@@ -75,10 +102,19 @@ Feature: Moving groups of organizations to a placement while the platform runs
   @integration
   Scenario: Only organizations that nothing keeps on the shared server are in a group
     Given organizations with a subscription, a licence, a storage or a server of their own
-    And one that is on the list of those that stay
-    And one whose only subscription is cancelled
+    And one that is approved and on the list of those that stay
+    And one that is on no list
+    And an approved one whose only subscription is cancelled
     When the next group is read
     Then it has the last one, and none of the others
+    And each of the others is refused with its own reason
+
+  @integration
+  Scenario: An organization that was not approved is refused with that reason
+    Given "org_1" has no agreement and is on no list
+    When the next group is read, and an operator names "org_1" for a group
+    Then the group is without "org_1"
+    And the task stops, says that "org_1" is not on the approved list, and moves nothing
 
   @integration
   Scenario: An organization on the list of those that stay is refused by name
@@ -90,6 +126,31 @@ Feature: Moving groups of organizations to a placement while the platform runs
   Scenario: No group moves while the list of those that stay is empty
     When a group is to move and the list has no organization
     Then the task stops and says that the list is empty
+
+  @integration
+  Scenario: A private file of ids fills a list, and only numbers are printed
+    Given a file with the ids of organizations, one of them twice, and one id of none
+    When an operator puts the file on the approved list
+    Then every organization of the file is approved
+    And the task prints how many there are, and no id
+
+  @integration
+  Scenario: Filling a list writes nothing until it is told to
+    When an operator fills a list without --dry-run=false
+    Then the task prints how many organizations it would add, and writes nothing
+
+  @integration
+  Scenario: An organization on both lists stays
+    Given an approved organization
+    When it is put on the list of those that stay too
+    Then no group may take it
+    And a group may once it is taken off that list
+
+  @unit
+  Scenario: A line of the file that is no id stops the task
+    Given a file with a line that has more than an id
+    When the task reads it
+    Then it names the number of the line, does not print it, and writes nothing
 
   @integration
   Scenario: The group is read again right before it moves

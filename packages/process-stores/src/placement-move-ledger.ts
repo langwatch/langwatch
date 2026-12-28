@@ -18,7 +18,7 @@ import {
   SWITCHED,
 } from "./organization-move-ledger.ts";
 import { DATABASE_NOW, type OrganizationMoveRows } from "./organization-move-records.ts";
-import { refusedToMove } from "./placement-group.ts";
+import { type RefusedOrganization, refusedToMove } from "./placement-group.ts";
 
 const servedSchema = z.array(z.object({ id: z.string(), label: z.string().nullable() }));
 const switchedSchema = z.tuple([
@@ -47,6 +47,18 @@ export class PlacementGroupChangedError extends Error {
   constructor({ reason, organizationIds }: { reason: string; organizationIds: readonly string[] }) {
     super(`${reason}: ${organizationIds.join(", ")}`);
     this.name = "PlacementGroupChangedError";
+  }
+
+  /** Each organization that may not leave the shared server, with the reason beside its id. */
+  static refused({
+    organizations,
+  }: {
+    organizations: readonly RefusedOrganization[];
+  }): PlacementGroupChangedError {
+    return new PlacementGroupChangedError({
+      reason: "these organizations may not move to a placement",
+      organizationIds: organizations.map(({ id, reason }) => `${id} (${reason})`),
+    });
   }
 }
 
@@ -173,11 +185,7 @@ export class PlacementMoveLedger extends OrganizationMoveLedger {
     }
     if (from !== null) return;
     const refused = await refusedToMove({ client, organizationIds: this.options.members });
-    if (refused.length === 0) return;
-    throw new PlacementGroupChangedError({
-      reason: "these organizations may not move to a placement",
-      organizationIds: refused,
-    });
+    if (refused.length > 0) throw PlacementGroupChangedError.refused({ organizations: refused });
   }
 
   /** Each member's label, and a row of its own with the time, which the way back starts from. */

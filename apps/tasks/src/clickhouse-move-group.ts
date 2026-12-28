@@ -20,9 +20,10 @@ import {
   resolvePlacementMoveEndpoints,
 } from "@langwatch/clickhouse-migrations";
 import {
-  countHeldOrganizations,
+  countPlacementDecisions,
   organizationsThatMayMove,
   organizationsThatMovedTo,
+  type RefusedOrganization,
   refusedToMove,
 } from "@langwatch/process-stores/placement-group";
 import {
@@ -40,6 +41,9 @@ import { type MoveOrganizationInput, runMove } from "./clickhouse-move-organizat
 import { type OpenSides, openMoveDriver, withMoveSides } from "./clickhouse-move-servers.ts";
 
 const say = (line: string) => void process.stdout.write(`${line}\n`);
+
+/** Why one that a variable names a server for, or that this run gave up, is in no group. */
+const ROUTED = "a variable names a server of its own, or its move failed in this run";
 
 interface GroupTask {
   readonly input: MoveOrganizationInput;
@@ -293,17 +297,18 @@ async function nextGroup({
     if (organizationIds.length > 0) return organizationIds.filter((id) => !except.includes(id));
     return organizationsThatMovedTo({ client, placementId, limit, except });
   }
-  if ((await countHeldOrganizations({ client })) === 0) {
+  if ((await countPlacementDecisions({ client })).held === 0) {
     throw new Error(
-      "The list of organizations that stay (ClickHousePlacementHold) is empty: fill it before a group moves",
+      "The list of organizations that stay is empty: fill it with clickhouse-placement-list first",
     );
   }
   const elsewhere = [...routedOrganizations(input.environment), ...except];
+  const refusedOf = async (asked: readonly string[]): Promise<readonly RefusedOrganization[]> => [
+    ...(await refusedToMove({ client, organizationIds: asked })),
+    ...elsewhere.filter((id) => asked.includes(id)).map((id) => ({ id, reason: ROUTED })),
+  ];
   const mayMove = async (asked: readonly string[]) => {
-    const refused = new Set([
-      ...(await refusedToMove({ client, organizationIds: asked })),
-      ...elsewhere,
-    ]);
+    const refused = new Set((await refusedOf(asked)).map(({ id }) => id));
     return asked.filter((id) => !refused.has(id));
   };
   if (part !== undefined) return mayMove(part);
@@ -312,7 +317,7 @@ async function nextGroup({
       client,
       placementId,
       organizationIds,
-      may: await mayMove(organizationIds),
+      refused: await refusedOf(organizationIds),
     });
   }
   // A group whose copy ended in a run that then died goes on first: its rows are there already.
@@ -325,23 +330,20 @@ async function namedGroup({
   client,
   placementId,
   organizationIds,
-  may,
+  refused,
 }: {
   client: ReturnType<typeof leasedDatabaseOf>["client"];
   placementId: string;
   organizationIds: readonly string[];
-  may: readonly string[];
+  refused: readonly RefusedOrganization[];
 }): Promise<readonly string[]> {
-  if (may.length === organizationIds.length) return organizationIds;
+  if (refused.length === 0) return organizationIds;
   const there = await client.organization.findMany({
     where: { id: { in: [...organizationIds] }, privateClickHouseLabel: placementId },
     select: { id: true },
   });
   if (there.length === organizationIds.length) return organizationIds;
-  throw new PlacementGroupChangedError({
-    reason: "these organizations may not move to a placement",
-    organizationIds: organizationIds.filter((id) => !may.includes(id)),
-  });
+  throw PlacementGroupChangedError.refused({ organizations: refused });
 }
 
 async function copiedBefore({

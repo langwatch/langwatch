@@ -177,6 +177,8 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       const left = await tracesOn(shared);
       // `n` signed up on the placement, and `a` wrote there since.
       await postgres.add({ [org("n")]: projectOf("n") });
+      // The way back takes what moved, approved or not.
+      await postgres.takeOff({ organizationId: org("a"), decision: "approved" });
       await postgres.client.organization.update({
         where: { id: org("n") },
         data: { privateClickHouseLabel: PLACEMENT },
@@ -257,9 +259,26 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
 
     await expect(moving).rejects.toMatchObject({
       code: "placement_group_changed",
-      message: `these organizations may not move to a placement: ${org("b")}`,
+      message: `these organizations may not move to a placement: ${org("b")} (it is on the list of those that stay)`,
     });
     expect(await postgres.labels()).toEqual({ [org("a")]: null, [org("b")]: null });
+    expect(await tracesOn(placement)).toEqual([]);
+  }, 60_000);
+
+  /** @scenario "An organization that was not approved is refused with that reason" */
+  it("moves no organization that is on no list, named or not", async () => {
+    await addOrganizations("a");
+    await postgres.takeOff({ organizationId: org("a"), decision: "approved" });
+
+    await move();
+    const named = move({ args: [`--orgs=${org("a")}`] });
+
+    await expect(named).rejects.toMatchObject({
+      code: "placement_group_changed",
+      message: `these organizations may not move to a placement: ${org("a")} (it is not on the approved list)`,
+    });
+    expect(said.join("")).toContain("Moved 0 organizations");
+    expect(await postgres.labels()).toEqual({ [org("a")]: null });
     expect(await tracesOn(placement)).toEqual([]);
   }, 60_000);
 
@@ -268,7 +287,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     await postgres.clear();
     await addOrganizations("a");
 
-    await expect(move()).rejects.toThrow(/list of organizations that stay .* is empty/);
+    await expect(move()).rejects.toThrow(/list of organizations that stay is empty/);
     expect(await postgres.labels()).toEqual({ [org("a")]: null });
   }, 60_000);
 
@@ -309,7 +328,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       });
 
       await expect(moving).rejects.toThrow(
-        `${org("a")} stayed where it was: these organizations may not move to a placement: ${org("a")}`,
+        `${org("a")} stayed where it was: these organizations may not move to a placement: ${org("a")} (it is on the list of those that stay)`,
       );
       expect(await postgres.labels()).toEqual({ [org("a")]: null });
       expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null });

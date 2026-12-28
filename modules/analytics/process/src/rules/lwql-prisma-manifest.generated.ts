@@ -400,8 +400,9 @@ export interface LwqlPrismaRows {
     readonly createdAt: "DateTime";
     readonly updatedAt: "DateTime";
   };
-  readonly ClickHousePlacementHold: {
+  readonly ClickHousePlacementDecision: {
     readonly organizationId: "String";
+    readonly decision: "String";
     readonly reason: "String";
     readonly createdAt: "DateTime";
   };

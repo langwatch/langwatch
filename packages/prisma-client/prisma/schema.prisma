@@ -1262,13 +1262,18 @@ model ClickHouseServerMove {
   updatedAt      DateTime @default(now())
 }
 
-/// The organizations that stay where they are: no group that moves to a placement takes one of
-/// these. Spec: specs/private-dataplane/clickhouse-placement-moves.feature.
-model ClickHousePlacementHold {
-  organizationId String   @id
-  /// Why it stays, for the operator who reads the list.
+/// What an operator decided of an organization and the placements: a group takes only one that is
+/// approved and not held. It can have a row of each kind, and held wins.
+/// Spec: specs/private-dataplane/clickhouse-placement-moves.feature.
+model ClickHousePlacementDecision {
+  organizationId String
+  /// approved | held
+  decision       String
+  /// Why, for the operator who reads the list.
   reason         String
   createdAt      DateTime @default(now())
+
+  @@id([organizationId, decision])
 }
 
 /// What each serving process follows of a move, stamped by the database's clock. A process that

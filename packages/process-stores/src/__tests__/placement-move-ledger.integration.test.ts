@@ -14,7 +14,11 @@ import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
 import { prismaOrganizationMoveRecords } from "../organization-move-records.ts";
-import { organizationsThatMayMove, refusedToMove } from "../placement-group.ts";
+import {
+  organizationsThatMayMove,
+  type PlacementDecision,
+  refusedToMove,
+} from "../placement-group.ts";
 import { PlacementMoveLedger } from "../placement-move-ledger.ts";
 
 const DB_URL = process.env.LANGWATCH_TEST_DATABASE_URL;
@@ -36,10 +40,13 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
     prisma.$executeRawUnsafe(`${statement} ${unguarded}`, ...values);
   const added: string[] = [];
 
+  const decide = (decision: { organizationId: string; decision: PlacementDecision }) =>
+    prisma.clickHousePlacementDecision.create({ data: { ...decision, reason: "a test" } });
   const add = async (data: Partial<Prisma.OrganizationCreateInput> = {}) => {
     const id = `org-group-${RUN}-${String(added.length).padStart(3, "0")}`;
     added.push(id);
     await prisma.organization.create({ data: { id, name: "ACME", slug: id, ...data } });
+    await decide({ organizationId: id, decision: "approved" });
     return id;
   };
   const ledgerOf = (members: readonly string[]) =>
@@ -99,7 +106,7 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
     await execute(`DROP TABLE IF EXISTS ${roster}`);
     await prisma.clickHouseServerMove.deleteMany({ where: { organizationId: PLACEMENT } });
     await prisma.clickHouseServerMove.deleteMany({ where: mine });
-    await prisma.clickHousePlacementHold.deleteMany({ where: mine });
+    await prisma.clickHousePlacementDecision.deleteMany({ where: mine });
     await prisma.organizationLicense.deleteMany({ where: mine });
     await prisma.subscription.deleteMany({ where: mine });
     await prisma.organization.deleteMany({ where: { id: { in: added } } });
@@ -107,7 +114,7 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
   });
 
   /** @scenario "Only organizations that nothing keeps on the shared server are in a group" */
-  it("takes only organizations with no agreement, no server of their own and no hold", async () => {
+  it("takes only approved organizations with no agreement, no server of their own and no hold", async () => {
     const free = await add();
     const cancelled = await add();
     const kept = {
@@ -120,6 +127,7 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
       ofTheInstall: await add({ kind: "system" }),
       selfHosted: await add({ selfHostedCustomer: true }),
       held: await add(),
+      notApproved: await add(),
     };
     for (const [organizationId, status] of [
       [cancelled, "CANCELLED"],
@@ -131,16 +139,22 @@ describe.skipIf(!DB_URL)("given a group of organizations that moves to a placeme
       });
     }
     await prisma.organizationLicense.create({ data: { organizationId: kept.licensedByRecord } });
-    await prisma.clickHousePlacementHold.create({
-      data: { organizationId: kept.held, reason: "in doubt" },
+    await decide({ organizationId: kept.held, decision: "held" });
+    await prisma.clickHousePlacementDecision.deleteMany({
+      where: { organizationId: kept.notApproved },
     });
 
     const may = await organizationsThatMayMove({ client: prisma, limit: EVERY, except: [] });
-    const all = [free, cancelled, ...Object.values(kept)];
+    const all = [free, cancelled, ...Object.values(kept), "org-group-none"];
     const refused = await refusedToMove({ client: prisma, organizationIds: all });
+    const reasons = new Map(refused.map(({ id, reason }) => [id, reason]));
 
     expect(all.filter((id) => may.includes(id))).toEqual([free, cancelled]);
-    expect(refused).toEqual(Object.values(kept).toSorted());
+    expect([...reasons.keys()]).toEqual([...Object.values(kept), "org-group-none"].toSorted());
+    expect(reasons.get(kept.held)).toBe("it is on the list of those that stay");
+    expect(reasons.get(kept.notApproved)).toBe("it is not on the approved list");
+    expect(reasons.get(kept.subscribed)).toContain("it has a plan");
+    expect(reasons.get("org-group-none")).toBe("there is no such organization");
   });
 
   /** @scenario "A part of a group builds on the copy of the whole" */

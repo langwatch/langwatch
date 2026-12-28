@@ -192,8 +192,8 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   // A move between ClickHouse servers and what each process follows of it, by organizationId.
   ClickHouseServerMove: {},
   ClickHouseServerMoveReport: {},
-  // The organizations no group move takes to a placement, by organizationId.
-  ClickHousePlacementHold: {},
+  // Which organizations a group move may take to a placement, and which stay, by organizationId.
+  ClickHousePlacementDecision: {},
   // A member's own sidebar order, read and written by its (userId, organizationId, product) key.
   DashboardSidebarOrder: {},
   // A member's own sidebar placements, read and written by their (userId, organizationId) key.

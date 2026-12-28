@@ -204,6 +204,14 @@ export class OrganizationMoves {
     else this.routes.delete(state.organizationId);
   }
 
+  /** The records without which direct writes wait now: never read, or read too long ago. */
+  unreadRecords(): readonly string[] {
+    const now = this.now();
+    return [...this.followed.values(), ...this.placements.values()]
+      .filter((entry) => entry.state === undefined || isStale({ entry, now }))
+      .map(({ id }) => id);
+  }
+
   /** What this process now follows; a record that was never read is left out. */
   reports(): readonly OrganizationMoveReport[] {
     return [...this.followed.values(), ...this.placements.values()].flatMap((entry) => {

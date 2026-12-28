@@ -32,7 +32,7 @@ export const prismaTableCatalogue = {
   "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
   "ClickHouseServerMove": "ClickHouseServerMove",
-  "ClickHousePlacementHold": "ClickHousePlacementHold",
+  "ClickHousePlacementDecision": "ClickHousePlacementDecision",
   "ClickHouseServerMoveReport": "ClickHouseServerMoveReport",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
@@ -732,8 +732,9 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
-  "ClickHousePlacementHold": [
+  "ClickHousePlacementDecision": [
     "organizationId",
+    "decision",
     "reason",
     "createdAt"
   ],
@@ -4441,7 +4442,7 @@ export const prismaRelationCatalogue = {
   "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
   "ClickHouseServerMove": {},
-  "ClickHousePlacementHold": {},
+  "ClickHousePlacementDecision": {},
   "ClickHouseServerMoveReport": {},
   "OrganizationAccessNotice": {},
   "Team": {

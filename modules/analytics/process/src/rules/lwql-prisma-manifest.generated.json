@@ -4165,11 +4165,12 @@
       ]
     },
     {
-      "name": "ClickHousePlacementHold",
-      "tableName": "ClickHousePlacementHold",
-      "documentation": "The organizations that stay where they are: no group that moves to a placement takes one of\nthese. Spec: specs/private-dataplane/clickhouse-placement-moves.feature.",
+      "name": "ClickHousePlacementDecision",
+      "tableName": "ClickHousePlacementDecision",
+      "documentation": "What an operator decided of an organization and the placements: a group takes only one that is\napproved and not held. It can have a row of each kind, and held wins.\nSpec: specs/private-dataplane/clickhouse-placement-moves.feature.",
       "primaryKey": [
-        "organizationId"
+        "organizationId",
+        "decision"
       ],
       "fields": [
         {
@@ -4182,13 +4183,22 @@
           "documentation": ""
         },
         {
+          "name": "decision",
+          "columnName": "decision",
+          "type": "String",
+          "kind": "scalar",
+          "isList": false,
+          "isOptional": false,
+          "documentation": "approved | held"
+        },
+        {
           "name": "reason",
           "columnName": "reason",
           "type": "String",
           "kind": "scalar",
           "isList": false,
           "isOptional": false,
-          "documentation": "Why it stays, for the operator who reads the list."
+          "documentation": "Why, for the operator who reads the list."
         },
         {
           "name": "createdAt",
