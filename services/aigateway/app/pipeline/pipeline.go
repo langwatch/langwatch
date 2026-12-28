@@ -94,6 +94,17 @@ func (a *MetaAccumulator) GatewayRequestID() string {
 	return a.meta.GatewayRequestID
 }
 
+// CustomerTraceparent reads the traceparent of the customer span, once the
+// trace interceptor has opened it. Nil-safe, like DispatchedProviderID.
+func (a *MetaAccumulator) CustomerTraceparent() string {
+	if a == nil {
+		return ""
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.meta.CustomerTraceparent
+}
+
 // DispatchedProviderID reads the ModelProvider row id the request was
 // dispatched to, once dispatch has recorded it. The trace interceptor reads
 // it when ending the customer span. Nil-safe so span teardown paths never
