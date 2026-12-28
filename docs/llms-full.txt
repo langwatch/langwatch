@@ -17739,6 +17739,19 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
+### When the provider's stream ends too early
+
+A provider stream that closes before its final event (a chat chunk with a `finish_reason`, `response.completed`, `response.incomplete`, `response.failed`, or `message_stop`) is not a whole answer. The gateway ends the caller's stream with an `event: error` frame whose message is `the provider's stream ended before its final event`, and records the call as failed with the tokens the provider reported so far.
+
+A chat stream counts as whole only when a chunk carries a `finish_reason`: a `data: [DONE]` line alone does not make it whole, so a server that never sends a `finish_reason` gets an error at the end of every stream.
+
+A stream the provider closes before its first event also ends with an error, and how depends on the lane:
+
+- On the lanes where the gateway learns it before sending anything, the caller gets `502` with `the provider closed the stream before its first event`. A fallback provider is tried first when the virtual key has one, and its stream is what the caller then gets.
+- On the codex lane, on a LangWatch provider, on Mistral and on every Bedrock model (OpenAI models on Bedrock included, with or without a private endpoint), the gateway reads the stream only once it has sent `200 OK`. The caller gets `200` and then the `event: error` frame above, and no fallback runs. This also happens on other lanes when the library the gateway uses to reach the provider turns the empty stream into an event of its own.
+
+The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
+
 ## When a guardrail stops a stream
 
 A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
@@ -18242,7 +18255,7 @@ curl -sS https://app.langwatch.ai/api/gateway/v1/virtual-keys \
 | `kind`                 | Fields                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------- |
 | `anthropic`            | `api_key`                                                                                    |
-| `openai`               | `api_key`                                                                                    |
+| `openai`               | `api_key`, optional `base_url`                                                               |
 | `gemini`               | `api_key`                                                                                    |
 | `openrouter`           | `api_key`                                                                                    |
 | `azure-openai`         | `api_key`, `endpoint`, `api_version`, optional `api_gateway_base_url`                         |
@@ -18277,6 +18290,25 @@ claude -p "hello"
 ```
 
 A key with an `openrouter` credential names models the OpenRouter way after the prefix, for example `openrouter/anthropic/claude-haiku-4.5`, and `GET /v1/models` lists them under that name.
+
+### Call OpenAI's EU address
+
+An `openai` credential calls `https://api.openai.com`. Set `base_url` to call another OpenAI address, for example OpenAI's EU endpoint with a key from an OpenAI project that has European data residency:
+
+```json
+{
+  "provider_credential": {
+    "kind": "openai",
+    "api_key": "sk-...",
+    "base_url": "https://eu.api.openai.com/v1",
+    "models": ["gpt-live-1", "gpt-realtime-2.1"]
+  }
+}
+```
+
+The address must be an `https` URL. It applies to every request the gateway makes with the key, [realtime and Live sessions](/ai-gateway/api/realtime) included. A client that opens its own Realtime socket with a client secret must use the same host, for example `wss://eu.api.openai.com/v1/realtime`. The [image endpoints](/ai-gateway/api/images) are not served on a credential with a `base_url`.
+
+To change the address, send the new `base_url` together with `api_key`: enter the key again when you change the address. Send `base_url` again when you replace the key as well. Without it, the credential calls `https://api.openai.com`.
 
 ## Manage keys over REST
 
@@ -82973,6 +83005,7 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
 | `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
+| `LWQL_PRIVATE_POSTGRES_URL__<label>__<organizationId>` | The PostgreSQL login that an organisation's managed ClickHouse reads LangWatch's datasets with: `postgresql://user:password@host:port/database`, with no parameters and special characters percent-encoded. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. It is used where `CLICKHOUSE_SERVER_KIND` is `managed` and `LWQL_PRIVATE_KEY_MAP` is `postgres`. The login must be a direct member of `lwql_scoped_reader` and of the role `lwql_org_<md5 of the organisation id>`, or it reads no row; give it a `CONNECTION LIMIT` of 15 too. The [upgrade runbook](https://github.com/langwatch/langwatch/blob/main/dev/docs/runbooks/upgrade-on-deploy.md) has the SQL, under "Organization roles for scoped logins". The upgrade tries the login on every replica before it writes anything, and refuses one that does not work or lacks its role by this variable's name. It sends the login only to a ClickHouse it reaches over `https://`. ClickHouse encrypts the connection when PostgreSQL requires TLS and does not verify the certificate, so use a private network path. After a password change, run the upgrade with the new value: until then the organisation's LangWatchQL queries are refused | unset: the upgrade keeps the login the server holds, and refuses where it holds none |
 | `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>` | Who runs an organisation's own ClickHouse, the one `CLICKHOUSE_URL__<label>__<organizationId>` names. `managed`: a managed service on ClickHouse 26.3.11 or newer (26.4.3 or newer on the 26.4 line) that takes no server configuration, so the upgrade leaves Keeper paths, the cluster name and the storage policy to the service, ignores `CLICKHOUSE_CLUSTER` and `CLICKHOUSE_COLD_STORAGE_ENABLED` for that server, and writes the LangWatchQL reader and its row policies through SQL. The LangWatchQL capability setting there is `SQL_api_key_hash`. Each process also reads how many statements that server runs at once and sends at most 70% of it divided by `CLICKHOUSE_CLIENT_REPLICAS`, so set that to the number of app and worker processes: unset, each process counts only itself and the server can refuse statements. The app reader (`CLICKHOUSE_READER_URL`) is not supported there: leave it unset while an organisation is on a managed server, or its reads are refused. `self-run`: a server you configure. Any other value, or two variables naming one organisation, stops the upgrade, and the app refuses that organisation's reads and writes until it is corrected | `self-run` |
 | `CLICKHOUSE_ADMIN_URL__<label>__<organizationId>` | The administrator's URL of an organisation's managed ClickHouse: the host, port and database of `CLICKHOUSE_URL__<label>__<organizationId>` with the administrator's user and password. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. The tasks then sign in as the administrator, and the upgrade creates the user and password that `CLICKHOUSE_URL__<label>__<organizationId>` names. That user can read and write rows in that database and cannot change the schema, users or rights. The upgrade stops with this variable's name when it is not set and the route's user cannot create tables. To change the password, name the new one in the route. The upgrade adds it beside the old one, so the running app keeps its reads and writes until its restart. The upgrade never removes a password: while more than one is valid, each upgrade logs a warning with the user's name. To stop an old or leaked password, restart the app and the workers on the new one, then run `ALTER USER <user> IDENTIFIED BY '<password>'` as the administrator, with the password in the route, decoded: the route has `%40` where the password has `@`, and `%2F` for `/`. That password is then the only one. It is also refused when the server is not `managed`, when one of the two URLs is not `https`, when they name another server or database, when they name the same user, or when another organisation's route signs in to that server as the same user with another database or password | unset: tasks sign in with `CLICKHOUSE_URL__<label>__<organizationId>` |
 | `CLICKHOUSE_STAGED_URL__<label>__<organizationId>` | A ClickHouse server that is prepared for an organisation and does not serve it yet. Set it on the app, the workers and the tasks before you move the organisation. Where the server is managed, also set `CLICKHOUSE_SERVER_KIND` for the same label on all of them, and on the tasks only `CLICKHOUSE_ADMIN_URL` for that label and `CLICKHOUSE_COPY_TARGET_ADDRESS`, the `host:port` of the managed server's native protocol as the shared server reaches it. A move back reads that server through `CLICKHOUSE_COPY_SOURCE_ADDRESS`. A move makes LangWatchQL ready on the new server before it copies, so give the task the app's own LangWatchQL settings and secrets, and set `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` where the server is managed. Then `pnpm task clickhouse-move-organization --org <organizationId> --label <label>` says how long writes would wait and changes no server. Add `--dry-run=false` to move the organisation while the platform runs, `--to shared --dry-run=false` to move it back, or `--undo` to end a move that stopped before the switch. The move and an upgrade never run at the same time: the move stops when an upgrade runs. Rename the variable to `CLICKHOUSE_URL__<label>__<organizationId>` at a later deploy, once the organisation stays there | unset |
@@ -90872,6 +90905,58 @@ Check your existing PVC name:
 ```bash
 kubectl -n langwatch get pvc
 ```
+
+## Find and remove keys in old error texts
+
+LangWatch removes keys and passwords from an error text before it stores it. An upgrade also cleans the error texts stored earlier, but it can't rewrite every row. Three commands count what is left in one project, and clean it:
+
+| Command | Error texts it covers |
+| --- | --- |
+| `evaluation-redact-stored-errors` | Evaluation runs |
+| `experiment-redact-stored-errors` | Experiment results |
+| `scenario-redact-stored-errors` | Scenario runs |
+
+Run them in a workers pod, or in any container of the LangWatch image with the app's environment. Without an option, a command only counts:
+
+```bash
+cd /app/apps/tasks
+pnpm task evaluation-redact-stored-errors <projectId>
+```
+
+It prints one JSON line for the project, with counts and never an error text. The counts are under `before`:
+
+| Count | Meaning |
+| --- | --- |
+| `keyLikeRows` | Rows whose error text still holds something that looks like a key |
+| `rewritable` | Rows `--apply` can clean |
+| `pastRetention` | Rows past their storage time. ClickHouse deletes them when it next merges their week, so a cleaned copy could be deleted first |
+| `weekEdge` | Rows at the very end of a week. A cleaned copy would land in the next week and leave the old row in place |
+| `tiedVersion` | Rows with another version in a second week that the cleaned copy would tie with |
+| `deletable` | Rows `--delete-expired` can delete |
+
+`keptByWeek` lists the rows `--apply` can't clean by week, as year and week number. Its `reason` is `past_retention`, `week_edge` or `tied_version`, for the counts `pastRetention`, `weekEdge` and `tiedVersion`.
+
+To clean the rows that can be rewritten, add `--apply`. You can name several projects:
+
+```bash
+pnpm task evaluation-redact-stored-errors --apply <projectId>
+```
+
+To delete rows that are past their storage time, use `--delete-expired`. It takes one project at a time and can't be combined with `--apply`:
+
+```bash
+pnpm task evaluation-redact-stored-errors --delete-expired <projectId>
+```
+
+<Warning>
+Deleted rows can't be restored. Run the command without an option first and check `deletable`.
+</Warning>
+
+It deletes only rows that hold a key and are past their storage time. A row counted under `weekEdge` or `tiedVersion` is deleted only when a newer version of it without a key is stored. The JSON line then has the counts from before and after, and `rowsDeleted`.
+
+A row can have older versions in the same week. They are deleted with it, once they are all past their storage time. An older version in another week stays, so an older result can show again until ClickHouse deletes that one too.
+
+If a delete fails, the line has a `failure` code, `rowsDeleted` counts the rows of the deletes that finished, and `after` counts what is left. Run the same command again to continue. While ClickHouse still works on a delete, the command waits for it.
 
 ## Known Issues
 

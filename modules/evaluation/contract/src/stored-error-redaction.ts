@@ -347,7 +347,13 @@ function positionAfter<Row extends StoredErrorRow>({
  * The router refused the tenant because its project, and so its organisation, is gone. Its rows
  * cannot be reached on any instance, so the sweep passes the tenant instead of failing forever.
  */
-function isUnroutableTenant({ error, tenantId }: { error: unknown; tenantId: string }): boolean {
+export function isUnroutableTenant({
+  error,
+  tenantId,
+}: {
+  error: unknown;
+  tenantId: string;
+}): boolean {
   for (let cause = error; cause instanceof Error; cause = cause.cause) {
     if (cause.name === "UnknownTenantError") {
       return !("tenantId" in cause) || cause.tenantId === tenantId;

@@ -72,6 +72,7 @@ import {
   type ModelProviderListProjectInput,
   type ModelProviderWithServedModels,
   type BuiltInModel,
+  type DecisionModelChoice,
   type DecisionModelResolution,
   type ModelProviderResolution,
   type ModelProviderSummary,
@@ -1201,7 +1202,9 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.resolveDecisionModel(input);
   }
 
-  listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]> {
+  listDecisionModelsForProject(input: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]> {
     return this.#modelProviders.listDecisionModelsForProject(input);
   }
 

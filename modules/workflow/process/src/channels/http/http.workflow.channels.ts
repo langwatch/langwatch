@@ -1,6 +1,7 @@
 import { CloudWatchLogsClient } from "@aws-sdk/client-cloudwatch-logs";
 import { LambdaClient } from "@aws-sdk/client-lambda";
 import { fromTokenFile } from "@aws-sdk/credential-providers";
+import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
 import type { BoundApis } from "@langwatch/process";
@@ -72,8 +73,8 @@ function sharedRuntimeAt({
  */
 export class HttpWorkflowChannels {
   static readonly requires = [] as const;
-  /** Bound to gateway, not a peer, so gateway may keep depending on workflow (record §5). */
-  static readonly binds = { spend: GatewayApi } as const;
+  /** Bound, not peers, so gateway and evaluator may keep depending on workflow (record §5). */
+  static readonly binds = { spend: GatewayApi, evaluators: EvaluatorApi } as const;
 
   static async create({
     config,
@@ -93,7 +94,7 @@ export class HttpWorkflowChannels {
       logger.error({ reason }, "the named NLP Lambda fleet is unusable; studio runs will refuse");
 
       return {
-        spend: bound.spend,
+        ...bound,
         engine: {
           kind: "single",
           stream: UnconfiguredWorkflowStudioStreamAdapter.create({ reason }),
@@ -139,7 +140,7 @@ export class HttpWorkflowChannels {
       const logs = new CloudWatchLogsClient({ region: lambdaConfig.region, credentials });
 
       return {
-        spend: bound.spend,
+        ...bound,
         engine: {
           kind: "lambda",
           resolver: AwsNlpLambdaArnResolverChannel.create({
@@ -174,7 +175,7 @@ export class HttpWorkflowChannels {
     const serviceUrl = config.nlpServiceUrl;
     if (!serviceUrl) {
       return {
-        spend: bound.spend,
+        ...bound,
         engine: {
           kind: "single",
           stream: UnconfiguredWorkflowStudioStreamAdapter.create(),
@@ -189,7 +190,7 @@ export class HttpWorkflowChannels {
     const internalSecret = await secrets.into(nlpInternalSecret, (secret) => secret);
 
     return {
-      spend: bound.spend,
+      ...bound,
       engine: {
         kind: "single",
         stream: HttpWorkflowStudioStreamAdapter.create({

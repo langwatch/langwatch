@@ -1,3 +1,4 @@
+import { deriveEvaluatorResultCause } from "@langwatch/evaluation-contract";
 import {
   instantEvalSkipped,
   type InstantEvalJudgement,
@@ -152,6 +153,22 @@ describe("instantEvalJudgeResult", () => {
       });
       expect(result.status).toBe(status);
       expect(result.details).toContain(reason);
+    });
+
+    /** @scenario "LangWatch's own spent gateway budget is told apart from a busy model" */
+    it("says a spent LangWatch limit is LangWatch's fault, never a rate limit", () => {
+      const result = instantEvalJudgeResult({
+        judge: booleanJudge,
+        judgement: instantEvalSkipped("classifier_hosted_limit_reached"),
+        priceUsd: 0,
+      });
+      expect(result).toMatchObject({
+        status: "error",
+        error_type: "classifier_hosted_limit_reached",
+        details: expect.stringContaining("This is on LangWatch's side"),
+      });
+      expect(result.details).not.toContain("rate limited");
+      expect(deriveEvaluatorResultCause(result)).toBe("evaluator_internal_error");
     });
 
     it.each(["classifier_not_configured", "classifier_rate_limited", "classifier_failed"] as const)(

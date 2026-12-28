@@ -23,7 +23,7 @@ import {
   judgeOfEvaluator,
 } from "@langwatch/monitor-contract/draft";
 
-import { HOSTED_DECISION_MODEL } from "./decision-models.ts";
+import { type DecisionModelOption, HOSTED_DECISION_MODEL } from "./decision-models.ts";
 import { engineBadgeOfKind, type EngineBadge } from "./online-evaluation-results-words.ts";
 
 /** The use cases as the gallery names them. */
@@ -422,8 +422,14 @@ export function withSpanFilled({ statement, span }: { statement: string; span: s
   return filled.kind === "filled" ? filled.query : statement;
 }
 
-/** The decision model a template's judge starts on: LangWatch's hosted one, else the first. */
-export function templateDecisionModelOf(models: readonly Readonly<{ value: string }>[]): string {
+/**
+ * The decision model a template's judge starts on: LangWatch's hosted one, else the first that
+ * may be chosen for a person. Empty when every model is only for a pick, so Save asks for one.
+ */
+export function templateDecisionModelOf(
+  models: readonly Pick<DecisionModelOption, "value" | "onlyIfPicked">[],
+): string {
+  if (models.length === 0) return HOSTED_DECISION_MODEL.value;
   const hosted = models.find((model) => model.value === HOSTED_DECISION_MODEL.value);
-  return (hosted ?? models[0])?.value ?? HOSTED_DECISION_MODEL.value;
+  return (hosted ?? models.find((model) => !model.onlyIfPicked))?.value ?? "";
 }

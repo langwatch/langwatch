@@ -48,6 +48,7 @@ import {
   isClickHouseObjectAccessDeniedError,
   isClickHouseObjectMissingError,
   isClickHousePostgresConnectionError,
+  isClickHousePostgresConnectionLimitError,
   isClickHousePostgresStatementTimeoutError,
   isClickHouseRequestTimeout,
   isClickHouseResultTooLargeError,
@@ -68,6 +69,51 @@ export const LWQL_REQUEST_TIMEOUT_MS =
  * Sockets this process may hold open against the LangWatchQL endpoint at once.
  */
 const LWQL_MAX_OPEN_CONNECTIONS = 10;
+
+/**
+ * How long a statement refused by PostgreSQL's connection limit is sent again: pauses that double
+ * from the first to the longest, each cut by up to half so refused statements do not return as one.
+ */
+export const LWQL_CONNECTION_LIMIT_RETRY = {
+  attempts: 8,
+  totalMs: 6_000,
+  firstPauseMs: 200,
+  longestPauseMs: 1_200,
+} as const;
+
+function pauseBefore({ attempt }: { attempt: number }): number {
+  const { firstPauseMs, longestPauseMs } = LWQL_CONNECTION_LIMIT_RETRY;
+  const pause = Math.min(longestPauseMs, firstPauseMs * 2 ** (attempt - 1));
+  return Math.round(pause * (0.5 + Math.random() / 2));
+}
+
+/**
+ * Sends the statement, and again while PostgreSQL's connection limit alone refuses it. No other
+ * failure is retried: a pool that gave no connection has already waited (analytics ADR-008).
+ */
+async function sentWithinConnectionLimit<T>({
+  send,
+  sleep,
+}: {
+  send: () => Promise<T>;
+  sleep: (ms: number) => Promise<void>;
+}): Promise<T> {
+  const { attempts, totalMs } = LWQL_CONNECTION_LIMIT_RETRY;
+  const startedAt = nowInstant().epochMilliseconds;
+  const hasTimeFor = (ms: number) => nowInstant().epochMilliseconds - startedAt + ms <= totalMs;
+  for (let attempt = 1; attempt < attempts; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      if (!isClickHousePostgresConnectionLimitError(error)) throw error;
+      const pause = pauseBefore({ attempt });
+      if (!hasTimeFor(pause)) throw error;
+      await sleep(pause);
+      if (!hasTimeFor(0)) throw error;
+    }
+  }
+  return send();
+}
 
 /**
  * A copy of the driver's error with the capability taken out of its message, stack and text
@@ -212,9 +258,9 @@ function statementRefusalFor({
     return new LangWatchQLResultTooLargeError(LWQL_MAX_RESULT_BYTES, { reasons: [toError(error)] });
   }
 
-  // The shared identity is at its concurrency ceiling: refused before running,
-  // and worth the caller's retry rather than an unknown 500.
-  if (isClickHouseTooManyQueriesError(error)) {
+  // The shared identity is at its concurrency ceiling, or PostgreSQL's login at its connection
+  // limit: refused before running, and worth the caller's retry rather than an unknown 500.
+  if (isClickHouseTooManyQueriesError(error) || isClickHousePostgresConnectionLimitError(error)) {
     return new LangWatchQLBusyError({ reasons: [toError(error)] });
   }
 
@@ -261,14 +307,15 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
   static create({
     connection,
     target = "shared",
+    sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   }: {
     connection: LangWatchQLConnection;
     target?: LangWatchQLTarget;
+    sleep?: (ms: number) => Promise<void>;
   }): ClickHouseLangWatchQLExecutorRepository {
-    return new ClickHouseLangWatchQLExecutorRepository(
-      connection,
-      target,
-      createClient({
+    return new ClickHouseLangWatchQLExecutorRepository(connection, target, {
+      sleep,
+      client: createClient({
         url: connection.url,
         username: connection.username,
         password: connection.password,
@@ -279,13 +326,16 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
         // a refusal reaches the app only through the scrubbed error.
         log: { level: ClickHouseLogLevel.OFF },
       }),
-    );
+    });
   }
 
   private constructor(
     private readonly connection: LangWatchQLConnection,
     override readonly target: LangWatchQLTarget,
-    private readonly client: ClickHouseClient,
+    private readonly io: Readonly<{
+      client: ClickHouseClient;
+      sleep: (ms: number) => Promise<void>;
+    }>,
   ) {
     super();
   }
@@ -326,14 +376,18 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
     const startedAt = nowInstant().epochMilliseconds;
 
     try {
-      const resultSet = await this.client.query({
-        // The statement the service handed down, the capability's clause and any key-map check;
-        // the driver adds only the `FORMAT` it reads the response in.
-        query: statement,
-        format: "JSON",
-        query_params: bound
-          ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
-          : undefined,
+      const resultSet = await sentWithinConnectionLimit({
+        sleep: this.io.sleep,
+        send: () =>
+          this.io.client.query({
+            // The statement the service handed down, the capability's clause and any key-map
+            // check; the driver adds only the `FORMAT` it reads the response in.
+            query: statement,
+            format: "JSON",
+            query_params: bound
+              ? { ...bindLangWatchQLInstantParameters({ sql: statement, parameters: bound }) }
+              : undefined,
+          }),
       });
       const response = await resultSet.json<Record<string, unknown>>();
       const rows = response.data;
@@ -360,6 +414,6 @@ export class ClickHouseLangWatchQLExecutorRepository extends LangWatchQLExecutor
   }
 
   override async close(): Promise<void> {
-    await this.client.close();
+    await this.io.client.close();
   }
 }

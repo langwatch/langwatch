@@ -460,6 +460,19 @@ Feature: Platform ops functions
     When the agent calls "pii.usage_by_org" over the last 7 days
     Then it answers the organizations it could read and counts one unread server
 
+  @unit
+  Scenario: pii.usage_by_org counts an organization that moved ClickHouse server once
+    Given ACME moved to its own ClickHouse server and its older rows stayed on the shared one
+    When the ledger is read over every server
+    Then ACME's figures come from its own server alone
+    And the organizations on the shared server keep theirs
+
+  @unit
+  Scenario: pii.usage_by_org reports a server as unread when its organization moves during the read
+    Given ACME and Globex share a private ClickHouse server that is read through ACME
+    When ACME moves off it while the ledger is being read
+    Then that server's figures are left out and it is counted as unread
+
   @integration
   Scenario: pii.usage_by_org shows who pays for each organization
     Given a redeemed "ops:read" session naming "pii.usage_by_org"

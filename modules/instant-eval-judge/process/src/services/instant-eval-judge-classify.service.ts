@@ -104,10 +104,8 @@ export class InstantEvalJudgeClassifyService {
       signal,
       backend: "hosted_classifier",
       send: async (bill, unread) => {
-        const judgement = await this.dispatch(call);
-        const { inputTokens, skippedReason } = judgement;
-        // An answer always read some tokens: none reported is a usage that never came back.
-        if (inputTokens === 0 && skippedReason === undefined) unread();
+        const judgement = await this.dispatch({ ...call, onUsageUnread: unread });
+        const { inputTokens } = judgement;
         const costUsd = instantEvalCostUsd({ inputTokens, ...(pricing ? { pricing } : {}) });
         bill(Math.ceil(costUsd * NANO_USD_PER_USD));
         return judgement;
@@ -129,6 +127,7 @@ export class InstantEvalJudgeClassifyService {
     requestKey,
     countsTowardBreaker,
     onlineEvaluation,
+    onUsageUnread,
   }: InstantEvalClassification & {
     requestKey?: string | undefined;
     onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
@@ -173,6 +172,7 @@ export class InstantEvalJudgeClassifyService {
         questions,
         limiter,
         ...(countsTowardBreaker === false ? { countsTowardBreaker } : {}),
+        ...(onUsageUnread ? { onUsageUnread } : {}),
       },
       ...signalArgs,
     );

@@ -26,6 +26,7 @@ const CODE = { engine: { kind: "code" }, evaluatorType: "code/evaluator-1" };
 const REASON_OF_CODE = [
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
+  ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
   ["classifier_timed_out", "evaluator_timeout"],
