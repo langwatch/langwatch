@@ -248,10 +248,7 @@ describe.skipIf(!enabled)("given a process that serves a group that moves", () =
     expect(known).toEqual(["1"]);
     expect(reported, "one for each number, from the process with the route").toHaveLength(2);
     expect(ofTheNewOne).toMatch(NO_ROUTE);
-    // The first read after that has the label read again, and does not wait for it.
-    await vi.waitFor(async () =>
-      expect(String(await readBy(before, "project_acme"))).toMatch(NO_ROUTE),
-    );
+    expect(await readBy(before, "project_acme")).toMatch(NO_ROUTE);
     expect(await readBy(before, "project_globex")).toEqual([]);
   }, 60_000);
 });

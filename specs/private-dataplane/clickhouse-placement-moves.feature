@@ -76,7 +76,7 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When the group with "org_1" is on the placement
     Then neither said that it follows the move, so the driver counts them as behind
     And the one that began after it refuses "org_1", as it has no route to its server
-    And the one that began before it does so once it read the label again, after 5 minutes
+    And the one that began before it does so at most 5 minutes after the switch
 
   @unit
   Scenario: A process that follows no placement asks again where an organization is
@@ -86,8 +86,15 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And the statements after that go by what Postgres answered
 
   @unit
+  Scenario: An organization that was not used for 5 minutes waits for its label
+    Given a process knew that "org_1" is on the shared server, and sent nothing for it since
+    When it sends a statement of "org_1" after more than 5 minutes
+    Then the statement waits until Postgres answered and goes to the server that serves "org_1"
+    And after one second without an answer it goes by what the process knew
+
+  @unit
   Scenario: A statement never waits for Postgres to say again that nothing is recorded
-    Given a process remembers since more than 5 minutes that "org_1" is on the shared server
+    Given a process read 5 minutes ago that "org_1" is on the shared server, and used it since
     And Postgres takes the question and does not answer
     When several statements of "org_1" run
     Then each runs at once on the shared server

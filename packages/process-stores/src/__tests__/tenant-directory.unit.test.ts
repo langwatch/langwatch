@@ -5,7 +5,7 @@
  */
 import { PLATFORM_TENANT } from "@langwatch/clickhouse-client";
 import { SCHEDULED_SINGLETON_PROJECT_ID } from "@langwatch/eventing";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import {
   cachedTenantDirectory,
@@ -364,6 +364,9 @@ describe("given an organization the organization module recorded as private", ()
 
     /** @scenario "A statement never waits for Postgres to say again that nothing is recorded" */
     it("serves every statement at once while Postgres does not answer, with one read", async () => {
+      // A statement that waited would never end with these timers.
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
       const { postgres, clock, recordOf } = await knownBefore();
       postgres.isSilent = true;
       const shared = { clickhouseLabel: null, s3Label: null };
@@ -379,6 +382,41 @@ describe("given an organization the organization module recorded as private", ()
 
       expect(together).toEqual([shared, shared, shared]);
       expect([afterThree, withinTheLimit, postgres.asked]).toEqual([3, 3, 4]);
+    });
+
+    /** @scenario "An organization that was not used for 5 minutes waits for its label" */
+    it("goes by the new label at once where the organization was not used for a while", async () => {
+      const { postgres, clock, recorded, recordOf } = await knownBefore();
+      postgres.isUp = true;
+      recorded.org_shared = { clickhouse: "placement_free1" };
+
+      clock.now = 300_001;
+      const together = await Promise.all([1, 2].map(() => recordOf("org_shared")));
+
+      expect(together).toEqual([placed, placed]);
+      expect(postgres.asked).toBe(3);
+    });
+
+    /** @scenario "An organization that was not used for 5 minutes waits for its label" */
+    it("waits one second at most, and goes by what it knew where Postgres does not answer", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+      onTestFinished(() => void vi.useRealTimers());
+      const { postgres, clock, recordOf } = await knownBefore();
+      postgres.isSilent = true;
+      let isAnswered = false;
+
+      clock.now = 300_001;
+      const first = recordOf("org_shared").finally(() => (isAnswered = true));
+      await vi.advanceTimersByTimeAsync(999);
+      const wasAnswered = isAnswered;
+      await vi.advanceTimersByTimeAsync(1);
+      const shared = { clickhouseLabel: null, s3Label: null };
+
+      expect(wasAnswered).toBe(false);
+      await expect(first).resolves.toEqual(shared);
+      clock.now = 301_001;
+      await expect(recordOf("org_shared"), "the next one goes on at once").resolves.toEqual(shared);
+      expect(postgres.asked).toBe(3);
     });
 
     /** @scenario "A statement never waits for Postgres to say again that nothing is recorded" */

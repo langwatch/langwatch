@@ -154,6 +154,9 @@ const LABEL_WITHOUT_POSTGRES_MS = 5 * 60_000;
 /** How long that label is used before Postgres is asked again, so not each statement waits. */
 const LABEL_RETRY_MS = 5_000;
 
+/** How long an organization that was not used for a while may wait for "no label" to be read. */
+const UNUSED_WAIT_MS = 1_000;
+
 /** How long one read of an organization may run before a statement begins another. */
 const READ_LIMIT_MS = 30_000;
 
@@ -163,6 +166,8 @@ interface RecordedAnswer {
   until: number;
   /** Until then it stands in for Postgres while that does not answer. */
   readonly usableUntil: number;
+  /** When a statement last went by it. */
+  usedAt: number;
 }
 
 /** What was last read, for a while. One never read stays an error: its data may be elsewhere. */
@@ -194,12 +199,14 @@ function recordedNow({
   at: number;
 }): RecordedAnswer {
   if (!hasLabel(answer)) {
-    return { answer, until: at + NO_LABEL_TTL_MS, usableUntil: Number.POSITIVE_INFINITY };
+    const usableUntil = Number.POSITIVE_INFINITY;
+    return { answer, until: at + NO_LABEL_TTL_MS, usableUntil, usedAt: at };
   }
   return {
     answer,
     until: at + RECORDED_LABEL_TTL_MS,
     usableUntil: askedAt + LABEL_WITHOUT_POSTGRES_MS,
+    usedAt: at,
   };
 }
 
@@ -211,13 +218,36 @@ function dropOldest(kept: Map<string, unknown>): void {
 /** A read of Postgres that runs, which every statement for its organization shares until then. */
 interface RecordRead {
   readonly until: number;
+  /** Until then a statement waits for the answer although an old one is kept. */
+  readonly awaitedUntil: number;
   readonly answer: Promise<RecordedPrivateDataplane>;
+}
+
+/** What `answer` gives within `ms`, and `otherwise` after that. */
+async function within<Answer>({
+  answer,
+  ms,
+  otherwise,
+}: {
+  answer: Promise<Answer>;
+  ms: number;
+  otherwise: Answer;
+}): Promise<Answer> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Answer>((resolve) => {
+    timer = setTimeout(() => resolve(otherwise), ms);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
  * An organization's recorded private labels, bounded like the tenant cache. A label is kept for a
- * minute, as the copy back to shared releases it, and "no label" for five. No statement waits for
- * "no label" to be read again: the kept answer stands until the new one is there.
+ * minute and "no label" for five, then read again beside the statements. Only an organization that
+ * was not used for five minutes waits, so that its first write does not miss a move.
  */
 class RecordedLabels {
   private readonly recorded = new Map<string, RecordedAnswer>();
@@ -233,12 +263,16 @@ class RecordedLabels {
 
   async of(organizationId: string): Promise<RecordedPrivateDataplane> {
     const kept = this.recorded.get(organizationId);
-    if (kept === undefined) return this.ask(organizationId);
-    if (kept.until > this.options.now()) return kept.answer;
-    if (hasLabel(kept.answer)) return this.ask(organizationId);
-    // The kept answer serves this statement, whatever becomes of the read.
-    void this.ask(organizationId).catch(() => undefined);
-    return kept.answer;
+    const now = this.options.now();
+    if (kept === undefined) return this.ask({ organizationId }).answer;
+    const isUnused = now - kept.usedAt > NO_LABEL_TTL_MS;
+    kept.usedAt = now;
+    if (kept.until > now) return kept.answer;
+    if (hasLabel(kept.answer)) return this.ask({ organizationId }).answer;
+    const read = this.ask({ organizationId, awaitedForMs: isUnused ? UNUSED_WAIT_MS : 0 });
+    const answer = read.answer.catch(() => kept.answer);
+    if (read.awaitedUntil <= now) return kept.answer;
+    return within({ answer, ms: read.awaitedUntil - now, otherwise: kept.answer });
   }
 
   /** Drops them all. What a read that already runs answers is not kept either. */
@@ -248,17 +282,24 @@ class RecordedLabels {
   }
 
   /** One read at a time, which every statement that needs the answer shares. */
-  private ask(organizationId: string): Promise<RecordedPrivateDataplane> {
+  private ask({
+    organizationId,
+    awaitedForMs = 0,
+  }: {
+    organizationId: string;
+    awaitedForMs?: number;
+  }): RecordRead {
     const askedAt = this.options.now();
     const running = this.reads.get(organizationId);
-    if (running !== undefined && running.until > askedAt) return running.answer;
+    if (running !== undefined && running.until > askedAt) return running;
     const isLatest = () => this.reads.get(organizationId) === read;
     const read: RecordRead = {
       until: askedAt + READ_LIMIT_MS,
+      awaitedUntil: askedAt + awaitedForMs,
       answer: this.answered({ organizationId, askedAt, isLatest }),
     };
     this.reads.set(organizationId, read);
-    return read.answer;
+    return read;
   }
 
   private async answered({
