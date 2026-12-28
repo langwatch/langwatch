@@ -519,7 +519,7 @@ export function isEditableQuestion(question: DecisionQuestion): question is Edit
 
 const CODE_ENTRY = "def __call__(";
 /** The entry as code: first on its line, so one named in a comment is not taken for it. */
-const CODE_ENTRY_START = /^[ \t]*(?:async[ \t]+)?def __call__\(/m;
+const CODE_ENTRY_START = /^[ \t\f]*(?:async[ \t]+)?def __call__\(/m;
 
 /** The code's entry line: where it is and the return type it names, with its arrow. */
 type CodeEntryLine = Readonly<{ start: number; end: number; returnType: string }>;
