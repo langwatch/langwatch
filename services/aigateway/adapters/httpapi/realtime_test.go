@@ -67,9 +67,6 @@ func TestRealtimeErrorCodesCarryTheirOwnStatuses(t *testing.T) {
 	// should back off and retry rather than treat the refusal as terminal.
 	assert.Equal(t, http.StatusTooManyRequests,
 		herr.HTTPStatus(herr.New(t.Context(), domain.ErrRealtimeSessionLimit, nil)))
-	// 403: waiting frees no place, only a usage report does.
-	assert.Equal(t, http.StatusForbidden,
-		herr.HTTPStatus(herr.New(t.Context(), domain.ErrRealtimeUsageUnreported, nil)))
 	// 503: the control plane failed us, not the caller.
 	assert.Equal(t, http.StatusServiceUnavailable,
 		herr.HTTPStatus(herr.New(t.Context(), domain.ErrRealtimeRegistryUnavailable, nil)))
@@ -83,13 +80,13 @@ type fakeRegistry struct {
 	receipt   domain.RealtimeUsageReceipt
 	reportErr error
 
-	unreported domain.RealtimeUnreportedSessions
+	unreported int
 	reserveErr error
 }
 
-func (f *fakeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) (domain.RealtimeUnreportedSessions, error) {
+func (f *fakeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) (int, error) {
 	if f.reserveErr != nil {
-		return domain.RealtimeUnreportedSessions{}, f.reserveErr
+		return 0, f.reserveErr
 	}
 	f.reserved = append(f.reserved, r)
 	return f.unreported, nil
@@ -184,40 +181,22 @@ func TestSingleUseTokenRouteMintsEachTokenType(t *testing.T) {
 	}
 }
 
-// @scenario "A mint past the unreported limit is refused with what to do about it"
-func TestMintPastTheUnreportedLimitIsRefusedWithoutAProviderCall(t *testing.T) {
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestMintWarnsOfTheKeysUnreportedSessions(t *testing.T) {
 	t.Parallel()
 
-	registry := &fakeRegistry{reserveErr: herr.New(t.Context(), domain.ErrRealtimeUsageUnreported, herr.M{
-		"message": "report usage", "fault": "customer", "unreported": 25, "limit": 25, "session_ids": []string{"req_1"},
-	})}
-	var captured domain.Request
-	router := tokenRouter(registry, &captured, domain.BundleConfig{}, elevenLabsCred())
-
-	rec := mintToken(router, "/v1/single-use-token/tts_websocket")
-
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	assert.Equal(t, "realtime_usage_unreported", gjson.Get(rec.Body.String(), "error.code").String())
-	assert.Contains(t, rec.Body.String(), "req_1", "the sessions waiting for a report are named")
-	assert.Nil(t, captured.RealtimeSession, "no provider is called")
-}
-
-// @scenario "A mint near the unreported limit carries a warning"
-func TestMintNearTheUnreportedLimitCarriesAWarning(t *testing.T) {
-	t.Parallel()
-
-	registry := &fakeRegistry{unreported: domain.RealtimeUnreportedSessions{Count: 20, Limit: 25}}
+	registry := &fakeRegistry{unreported: 31}
 	router := tokenRouter(registry, nil, domain.BundleConfig{}, elevenLabsCred())
 
 	rec := mintToken(router, "/v1/single-use-token/tts_websocket")
 
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	assert.Equal(t, "realtime_unreported_sessions:20/25", rec.Header().Get("X-LangWatch-Usage-Warning"))
+	assert.Equal(t, "realtime_unreported_sessions:31", rec.Header().Get("X-LangWatch-Usage-Warning"))
 	body := gjson.Get(rec.Body.String(), "langwatch")
 	assert.Equal(t, rec.Header().Get("X-LangWatch-Session-Id"), body.Get("session_id").String())
 	assert.Equal(t, "realtime_usage_unreported", body.Get("warnings.0.code").String())
-	assert.Equal(t, int64(20), body.Get("warnings.0.count").Int())
-	assert.Equal(t, int64(25), body.Get("warnings.0.limit").Int())
+	assert.Equal(t, int64(31), body.Get("warnings.0.count").Int())
+	assert.Contains(t, body.Get("warnings.0.message").String(), "/v1/realtime/sessions/{session_id}/usage")
 	assert.Equal(t, "sutkn_abc", gjson.Get(rec.Body.String(), "token").String(), "the vendor's own body is untouched")
 }
 

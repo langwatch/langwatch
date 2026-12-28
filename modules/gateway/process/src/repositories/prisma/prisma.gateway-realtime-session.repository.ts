@@ -13,14 +13,21 @@ import {
 } from "@langwatch/prisma-client/generated";
 import { type Instant, fromDate, nowInstant, toDate } from "@langwatch/time";
 
-import { realtimeReportSpendRecordId } from "../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  realtimeReportSpendRecordId,
+  REALTIME_SETTLED_KINDS,
+} from "../../rules/gateway-realtime-session-metering.rules.ts";
+import {
+  REALTIME_EXPIRY_CLOSE_REASON,
+  REALTIME_UNREPORTED_CLOSE_REASONS,
+} from "../../rules/gateway-realtime-unreported-session.rules.ts";
 import {
   type ErasedSessionSpendRecords,
   GatewayRealtimeSessionRepository,
   type NewGatewayRealtimeSession,
   type NewGatewayRealtimeSessionReport,
   type ReserveResult,
-  type UnreportedSessionCap,
+  type UnreportedSessionFilter,
 } from "../gateway-realtime-session.repository.ts";
 
 /** A settled erased session drops its end user: billing no longer needs it (ADR-217 §10). */
@@ -84,12 +91,10 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     session,
     staleBefore,
     closeReason,
-    unreportedCap,
   }: {
     session: NewGatewayRealtimeSession;
     staleBefore: Instant;
     closeReason: string;
-    unreportedCap?: UnreportedSessionCap;
   }): Promise<ReserveResult> {
     return this.database.$transaction(async (tx) => {
       // An advisory lock names no table and reads no row, so the raw-query
@@ -129,22 +134,6 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         }
       }
 
-      const unreported = unreportedCap
-        ? await findUnreportedSessions(tx, {
-            virtualKeyId: session.virtualKeyId,
-            cap: unreportedCap,
-          })
-        : [];
-      if (unreportedCap && unreported.length >= unreportedCap.limit) {
-        return {
-          ok: false as const,
-          reason: "usage_unreported" as const,
-          unreported: unreported.length,
-          limit: unreportedCap.limit,
-          sessionIds: unreported,
-        };
-      }
-
       await tx.gatewayRealtimeSession.create({
         data: {
           ...session,
@@ -155,12 +144,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
         },
       });
 
-      return unreportedCap
-        ? {
-            ok: true as const,
-            unreported: { count: unreported.length + 1, limit: unreportedCap.limit },
-          }
-        : { ok: true as const };
+      return { ok: true as const };
     });
   }
 
@@ -318,6 +302,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     closedAt,
     closeReason,
     restates = [],
+    unreportedOnly = false,
     vendorCostRaw,
     settledCostNanoUsd,
   }: {
@@ -326,6 +311,7 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
     closedAt: Instant;
     closeReason: string;
     restates?: readonly string[];
+    unreportedOnly?: boolean;
     vendorCostRaw?: unknown;
     settledCostNanoUsd?: number;
   }): Promise<number> {
@@ -347,9 +333,52 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
            "status" IN ('OPEN', 'EXPIRED')
            OR ("status" = 'CLOSED' AND "closeReason" = ANY(${[...restates]}::text[]))
          )
+         ${unreportedOnly ? Prisma.sql`AND "reportCount" = 0` : Prisma.empty}
     `;
 
     return closed;
+  }
+
+  async countUnreported({
+    projectIds,
+    since,
+    virtualKeyIds,
+    modelProviderId,
+    endUserId,
+    endUsersOf,
+  }: UnreportedSessionFilter): Promise<number> {
+    return this.database.gatewayRealtimeSession.count({
+      where: {
+        projectId: { in: [...projectIds] },
+        metering: "client",
+        kind: { in: [...REALTIME_SETTLED_KINDS] },
+        reportCount: 0,
+        mintedAt: { gte: toDate(since) },
+        ...(virtualKeyIds ? { virtualKeyId: { in: [...virtualKeyIds] } } : {}),
+        ...(modelProviderId === undefined ? {} : { modelProviderId }),
+        ...(endUserId === undefined ? {} : { endUserId }),
+        AND: [
+          {
+            OR: [
+              { status: "OPEN" },
+              { status: "EXPIRED", closeReason: REALTIME_EXPIRY_CLOSE_REASON },
+              {
+                status: "CLOSED",
+                closeReason: { in: Object.values(REALTIME_UNREPORTED_CLOSE_REASONS) },
+              },
+            ],
+          },
+          ...(endUsersOf === undefined
+            ? []
+            : [
+                {
+                  endUserId: { not: null },
+                  OR: [{ virtualKeyId: endUsersOf }, { projectId: endUsersOf }],
+                },
+              ]),
+        ],
+      },
+    });
   }
 
   async deleteErasedEndedBefore({
@@ -578,37 +607,6 @@ export class PrismaGatewayRealtimeSessionRepository extends GatewayRealtimeSessi
       closeReason,
     });
   }
-}
-
-/** The key's sessions still without a usage report, in the fullest of the cap's windows. */
-async function findUnreportedSessions(
-  database: Pick<Prisma.TransactionClient, "gatewayRealtimeSession">,
-  { virtualKeyId, cap }: { virtualKeyId: string; cap: UnreportedSessionCap },
-): Promise<string[]> {
-  let fullest: string[] = [];
-  for (const { since, endUserId } of cap.windows) {
-    const rows = await database.gatewayRealtimeSession.findMany({
-      where: {
-        virtualKeyId,
-        metering: "client",
-        kind: { in: [...cap.kinds] },
-        reportCount: 0,
-        mintedAt: { gte: toDate(since) },
-        ...(endUserId === null ? {} : { endUserId }),
-        OR: [
-          { status: "OPEN" },
-          { status: "EXPIRED", closeReason: cap.expiredReason },
-          { status: "CLOSED", closeReason: { in: [...cap.unreportedReasons] } },
-        ],
-      },
-      select: { id: true },
-      orderBy: { mintedAt: "desc" },
-      take: cap.limit,
-    });
-    if (rows.length > fullest.length) fullest = rows.map(({ id }) => id);
-  }
-
-  return fullest;
 }
 
 /** OPEN sessions minted before `staleBefore` become EXPIRED; one key's, or the fleet's. */

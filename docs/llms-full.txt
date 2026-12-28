@@ -7322,7 +7322,6 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 | `credits_exhausted` | 402 | A call to a LangWatch model, by an organization whose prepaid credits are spent, expired, refunded or disputed. | Buy more credits on Plan & billing, then retry. |
 | `rate_limited` | 429 | The key is over its requests-per-minute or requests-per-day ceiling. With a LangWatch API key, also when your organization is over its [LangWatch models limit](/ai-gateway/rate-limits#langwatch-models) or, on System One and Decisions, when LangWatch models are busy. | Back off and retry. |
 | `realtime_session_limit` | 429 | The key already holds its maximum of open realtime voice sessions. | Retry when a call ends. |
-| `realtime_usage_unreported` | 403 | The key has a blocking budget and 25 realtime voice sessions without a usage report in the budget's period. | [Report the usage](/ai-gateway/budgets#the-limit-of-unreported-sessions) of the sessions in `error.meta.session_ids`, or connect through a route the gateway measures. |
 | `guardrail_blocked` | 403 | A pre-call or post-call guardrail returned `block`. | Change the content, or change the guardrail on the key. |
 | `guardrail_upstream_unavailable` | 503 | A guardrail evaluator could not be reached, and the key fails closed. | Retry, or set the key's guardrails to fail open. |
 | `policy_violation` | 403 | The request content matched a deny rule in the key's policy rules. | Change the request, or change the policy rule. |
@@ -7381,8 +7380,9 @@ When only the status and the message are available, the gateway writes the same 
 | `Retry-After`, `x-should-retry` | The provider sent them | The provider's own values, forwarded. |
 | `X-LangWatch-Gateway-Request-Id` | A successful response, and any response a keep-alive byte committed | The request id, and the `gateway_request_id` on spend events. |
 | `X-LangWatch-Budget-Warning` | A budget is at or over its warning threshold | `<scope>:<percent>`, or `<scope>/<model provider id>:<percent>` for a provider-filtered budget. Comma separated. |
+| `X-LangWatch-Usage-Warning` | A voice session was created on a key with a blocking budget and 20 or more [voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report) | `realtime_unreported_sessions:<count>` |
 
-`X-LangWatch-Budget-Warning` is set on successful responses. A budget in warning never becomes an error envelope.
+Both warning headers are set on successful responses. A budget in warning never becomes an error envelope.
 
 <Note>
   A non-streaming call that runs long writes a keep-alive byte, which commits status `200` before
@@ -8773,7 +8773,7 @@ A session you close with no usage, or with a total of zero, ends the same way. C
 
 You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
 
-On a key with a blocking budget, at most [25 sessions per budget period](/ai-gateway/budgets#the-limit-of-unreported-sessions) may have no usage report. Past that, the mint answers `403 realtime_usage_unreported`.
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 
@@ -9011,7 +9011,6 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_provider_not_bound` | 400 | The key has no credential for the vendor this route serves. |
 | `budget_exceeded` | 402 | A budget that applies to the key is over its limit. |
 | `realtime_session_limit` | 429 | The key holds its maximum of open voice sessions. Retry when a call ends. |
-| `realtime_usage_unreported` | 403 | The key has a blocking budget and 25 sessions without a usage report in its period. See [Sessions that never report](#sessions-that-never-report). |
 | `realtime_registry_unavailable` | 503 | LangWatch could not record the session, so no session was minted. Retry. |
 | `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
 | `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |
@@ -9665,7 +9664,7 @@ for event in langwatch.spend_events.iterate(from_ms=from_ms, to_ms=to_ms, virtua
   />
 </Frame>
 
-The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **settled**. A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
+The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **cost not known**, with its tokens as "Not reported" and its cost as "Not known". A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
 
 The **Request** column shows the start of the `X-LangWatch-Gateway-Request-Id` value. A served request shows the model the gateway resolved and the provider credential that answered; a refused request keeps the model name as the client sent it. The **Tokens** column shows input, output, cache read (`cr`), cache write (`cw`) and reasoning (`rsn`) counts. It omits every counter whose value is zero.
 
@@ -9816,21 +9815,21 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | No debit: the cost is not known. A key with a blocking budget may have 25 such sessions per period, then the next is refused. | 25 sessions, while the budgets can be read. See [The limit of unreported sessions](#the-limit-of-unreported-sessions). |
+| Never reported | Either client-metered route | No debit: the cost is not known, so the budget cannot stop it. | Every such session. See [Voice sessions with no usage report](#voice-sessions-with-no-usage-report). |
 
-The next session create on a key past its budget's limit answers HTTP 402. One past the limit of unreported sessions answers HTTP 403.
+The next session create on a key past its budget's limit answers HTTP 402. Unreported sessions do not count towards that limit.
 
 A session your client connects directly to the vendor can never be fully held to a budget, because the budget only sees what the client reports. When a budget has to hold, use the routes the gateway meters or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 Two settings keep a client-metered session small: a short credential lifetime on the mint (`expires_after.seconds` for OpenAI; an ElevenLabs token lasts 15 minutes and opens one socket) and **max open sessions** on the key, which caps how many calls it holds at once. See [Realtime voice](/ai-gateway/api/realtime#limiting-how-many-calls-a-key-runs-at-once).
 
-### The limit of unreported sessions
+### Voice sessions with no usage report
 
-When a client connects a voice session directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A key with a blocking budget may have at most 25 sessions without a usage report in the budget's current period. A key without a blocking budget has no such limit.
+A blocking budget cannot stop a voice session whose usage is never reported. When a client connects directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A session with no report has no known cost, is not part of the budget's spend, and does not bring the budget closer to its limit.
 
-Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. When the only blocking budget is per end user, the 25 are counted for each end user. If the budgets cannot be read when a session is created, it is created without the check.
+LangWatch counts these sessions for you. The budget's page shows how many there are in the current period, with **Cost: Not known**. Open and closed sessions both count. Sessions from before the budget was created do not, and a budget with no rolling period, or one longer than 31 days, counts the last 31 days.
 
-From the 20th session on, the mint still succeeds and carries a warning:
+From the 20th such session on, a mint on a key with a blocking budget carries a warning. The session is still created, however many there are:
 
 ```json
 {
@@ -9840,23 +9839,20 @@ From the 20th session on, the mint still succeeds and carries a warning:
     "warnings": [
       {
         "code": "realtime_usage_unreported",
-        "message": "20 of the 25 voice sessions this key may leave without a usage report are used. ...",
-        "count": 20,
-        "limit": 25
+        "message": "31 voice sessions of this key have no usage report in the period of its blocking budget. ...",
+        "count": 31
       }
     ]
   }
 }
 ```
 
-The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:20/25`, and on the mint's span as `langwatch.realtime.unreported_sessions`.
+The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:31`, and on the mint's span as `langwatch.realtime.unreported_sessions`. With a budget per end user, the count covers that end user's sessions. A budget that filters on a provider counts that provider's sessions.
 
-Past the limit, the mint answers `403 realtime_usage_unreported` and the vendor is not called. `error.meta.session_ids` lists the sessions waiting for a report. To mint again:
+To bring the count down and let the budget see the spend:
 
-- Report the usage of those sessions on `POST /v1/realtime/sessions/{session_id}/usage`. A report that carries usage frees a place. A close without usage does not.
+- Report the usage of each session on `POST /v1/realtime/sessions/{session_id}/usage`, after each response rather than at the end of the call. A session that already closed still takes its report. Closing a session without usage, or reporting a usage of zero, leaves it in the count.
 - Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](/ai-gateway/api/realtime#openai-live), [`/v1/realtime/calls`](/ai-gateway/api/realtime#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
-
-Report after each response rather than at the end of the call. A key that runs more than 25 calls at once and reports only at the end reaches the limit while its calls are still open.
 
 ## Windows and cycles
 
@@ -9923,6 +9919,7 @@ langwatch gateway-budgets archive <budget_id>
 | `DELETE /api/gateway/v1/budgets/:id` (archive) | `gatewayBudgets:delete` |
 
 Field by field: [Budgets API reference](/api-reference/gateway-budgets/overview). A virtual key's own budget can also be set inline on the key: see [Virtual keys](/ai-gateway/virtual-keys#manage-keys-over-rest).
+
 ---
 
 # FILE: ./ai-gateway/cache-control.mdx
@@ -10494,7 +10491,7 @@ Your backend sends `X-LangWatch-End-User-Id: <your user id>` on every request, v
 | Speak a reply as it is generated | [`POST /v1/audio/speech`](/ai-gateway/api/audio#speech) or [`POST /v1/text-to-speech/{voice_id}/stream`](/ai-gateway/api/elevenlabs#streaming) | Through the gateway, streamed | The gateway |
 | Transcribe a recording | [`POST /v1/audio/transcriptions`](/ai-gateway/api/audio#transcription) | Through the gateway | The gateway |
 
-Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. A key with a blocking budget is [refused new sessions](/ai-gateway/budgets#the-limit-of-unreported-sessions) after 25 without a report.
+Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. The budget [counts such sessions](/ai-gateway/budgets#voice-sessions-with-no-usage-report), but it cannot stop them.
 
 ## A call, end to end
 
@@ -10536,7 +10533,6 @@ What the client has to handle:
 |---|---|---|
 | `402 budget_exceeded` on the create | A budget is at its limit. `error.meta.budget_scope` says which: `virtual_key` or `attributed_user` is the person's own, `project` is the product's. | Show the out of credit screen. |
 | `429 realtime_session_limit` | The key already has its maximum open calls. | Offer to end the other call. |
-| `403 realtime_usage_unreported` on a client-metered mint | The key has a blocking budget and too many sessions without a usage report. | Report the sessions in `error.meta.session_ids`, then mint again. |
 | `503 voice_broker_unavailable` | That gateway instance is full or restarting. | Retry after `Retry-After`. |
 | The `oai-events` data channel closes during a call (a Live call receives `session.closed` on it first). The peer connection itself can stay `connected` for some seconds more, so watch the data channel. | The call was ended: by the vendor, or by the gateway because the budget ran out, the key was revoked or the instance was replaced. | Create a new session. A `402` on that create means the budget ended the call. |
 
@@ -13689,7 +13685,7 @@ sum by (code) (rate(gateway_client_rejects_total{vk_id="<vk-id>"}[15m]))
 
 | Metric                                        | Type    | Labels              | Meaning                                                                                                                                                                                                                |
 | --------------------------------------------- | ------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `gateway_realtime_mints_total`                | counter | `vendor`, `outcome` | Voice session mint attempts. `outcome` is `minted`, `session_limit`, `usage_unreported`, `registry_unavailable` or `provider_error`. `minted` counts sessions admitted at mint time; the vendor's later report decides what a session cost |
+| `gateway_realtime_mints_total`                | counter | `vendor`, `outcome` | Voice session mint attempts. `outcome` is `minted`, `session_limit`, `registry_unavailable` or `provider_error`. `minted` counts sessions admitted at mint time; the vendor's later report decides what a session cost |
 | `gateway_realtime_session_limit_blocks_total` | counter | none                | Mints refused because a key already held its maximum open sessions. A rise means the cap is too low for the key's traffic, or its sessions stay open. The key is in the trace and the log line                         |
 | `gateway_realtime_registry_errors_total`      | counter | `operation`         | Failed calls to the voice-session record, by `reserve`, `correlate`, `release` or `usage`. A `reserve` failure refuses the mint; a `correlate` failure costs the session its exact join to the vendor's report         |
 | `gateway_voice_sessions_supervised`           | gauge   | `kind`              | Brokered voice calls this pod meters from its own server-side socket, by `live` or `realtime`. Media does not pass through the pod |
@@ -16496,7 +16492,7 @@ With the setting on, the gateway answers requests to `/v1` as follows:
 | From any other origin                 | No CORS headers, so the browser blocks the call                                                       |
 | WebSocket connection                  | Unchanged. Browsers do not apply CORS to WebSockets                                                   |
 
-Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
+Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Usage-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
 
 The gateway never sends `Access-Control-Allow-Credentials`. It authenticates by the key in the request, not by cookies, so an allowed origin cannot call the gateway without a key.
 

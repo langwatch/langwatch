@@ -19,7 +19,7 @@ import (
 // voice sessions.
 type mockRealtimeRegistry struct {
 	reserveErr   error
-	unreported   domain.RealtimeUnreportedSessions
+	unreported   int
 	correlateErr error
 	reserved     []domain.RealtimeReservation
 	correlated   []domain.RealtimeCorrelation
@@ -34,9 +34,9 @@ type mockRealtimeRegistry struct {
 	events []string
 }
 
-func (m *mockRealtimeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) (domain.RealtimeUnreportedSessions, error) {
+func (m *mockRealtimeRegistry) Reserve(_ context.Context, r domain.RealtimeReservation) (int, error) {
 	if m.reserveErr != nil {
-		return domain.RealtimeUnreportedSessions{}, m.reserveErr
+		return 0, m.reserveErr
 	}
 	m.reserved = append(m.reserved, r)
 	m.events = append(m.events, "reserve")

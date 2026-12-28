@@ -83,8 +83,8 @@ export type GatewayRealtimeSessionCollaborators = {
       }
     | undefined;
   /**
-   * The budget read a usage report answers with, and the budgets that hold a reservation to the
-   * unreported limit. Absent, the verdict is unknown and no reservation is held to it.
+   * The budget read a usage report answers with, and the budgets a reservation counts unreported
+   * sessions for. Absent, the verdict is unknown and no reservation carries a count.
    */
   budgets?: GatewayRealtimeBudgets | undefined;
 };
@@ -125,18 +125,13 @@ export class GatewayRealtimeSessionService {
   private constructor() {}
 
   /**
-   * Books a session, deciding both per-key limits (open and unreported sessions) in the same
-   * transaction that inserts the row. Without its advisory lock two racing mints would both read
-   * the count before either insert lands. The limit is read here, at the same instant.
+   * Books a session, deciding the per-key limit of open ones in the transaction that inserts the
+   * row: without its advisory lock two racing mints would both read the count before either
+   * insert lands. A booked one answers how many of the key's sessions its budgets cannot see.
    */
   async reserveRealtimeSession(
     input: ReserveInput & { collaborators: GatewayRealtimeSessionCollaborators },
-  ): Promise<ReserveResult> {
-    const unreportedCap = await GatewayRealtimeBudgetService.create().findUnreportedCap({
-      ...input,
-      findAttribution: () =>
-        this.findRealtimeSessionAttribution({ session: input, collaborators: input.collaborators }),
-    });
+  ): Promise<ReserveResult & { unreported?: { count: number } }> {
     const reserved = await input.collaborators.sessions.reserve({
       session: {
         id: input.sessionId,
@@ -157,12 +152,18 @@ export class GatewayRealtimeSessionService {
       },
       staleBefore: nowInstant().subtract({ milliseconds: REALTIME_OPEN_SESSION_WINDOW_MS }),
       closeReason: REALTIME_EXPIRY_CLOSE_REASON,
-      ...(unreportedCap ? { unreportedCap } : {}),
     });
-    const isNearLimit =
-      reserved.ok && (reserved.unreported?.count ?? 0) >= REALTIME_UNREPORTED_SESSION_WARNING;
+    if (!reserved.ok) return reserved;
 
-    return reserved.ok && !isNearLimit ? { ok: true } : reserved;
+    const count = await GatewayRealtimeBudgetService.create().countUnreported({
+      ...input,
+      findAttribution: () =>
+        this.findRealtimeSessionAttribution({ session: input, collaborators: input.collaborators }),
+    });
+
+    return count >= REALTIME_UNREPORTED_SESSION_WARNING
+      ? { ok: true, unreported: { count } }
+      : { ok: true };
   }
 
   /** Records what the mint learned after booking: the conversation id, the credential's expiry. */

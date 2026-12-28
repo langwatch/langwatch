@@ -546,14 +546,6 @@ export const goErrorCodes = {
    */
   realtime_session_limit: { service: "aigateway", httpStatus: 429 },
   /**
-   * ErrRealtimeUsageUnreported — means the virtual key has a blocking budget
-   * and has left too many voice sessions without a usage report in that
-   * budget's period. Their cost is unknown, so the budget cannot be kept.
-   *
-   * @source services/aigateway/domain/errors.go
-   */
-  realtime_usage_unreported: { service: "aigateway", httpStatus: 403 },
-  /**
    * ErrRequestAbandoned — means the caller disconnected or its deadline
    * expired before the provider answered. It is a verdict about the caller,
    * not about the credential: it must neither advance the fallback chain nor

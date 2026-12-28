@@ -227,10 +227,10 @@ func (a *App) refuseUncorrelatedMint(ctx context.Context, reservation domain.Rea
 // spend no ledger will ever see and a cap the next mint cannot count against.
 // The mint path already hard-depends on the control plane to resolve the
 // virtual key, so refusing here costs no availability the caller had.
-func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.RealtimeReservation) (domain.RealtimeUnreportedSessions, error) {
+func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.RealtimeReservation) (int, error) {
 	if a.realtime == nil {
 		a.metrics.RecordRealtimeMint(string(reservation.Vendor), "registry_unavailable")
-		return domain.RealtimeUnreportedSessions{}, herr.New(ctx, domain.ErrRealtimeRegistryUnavailable, herr.M{
+		return 0, herr.New(ctx, domain.ErrRealtimeRegistryUnavailable, herr.M{
 			"message": "realtime voice sessions are not available on this gateway: no session registry is configured",
 			"fault":   "gateway",
 		})
@@ -240,33 +240,33 @@ func (a *App) reserveRealtimeSession(ctx context.Context, reservation domain.Rea
 		return unreported, nil
 	}
 	outcome := "registry_unavailable"
-	switch {
-	case herr.IsCode(err, domain.ErrRealtimeSessionLimit):
+	if herr.IsCode(err, domain.ErrRealtimeSessionLimit) {
 		outcome = "session_limit"
 		a.metrics.RecordRealtimeSessionLimitBlock()
-	case herr.IsCode(err, domain.ErrRealtimeUsageUnreported):
-		outcome = "usage_unreported"
-	default:
+	} else {
 		a.metrics.RecordRealtimeRegistryError("reserve")
 	}
 	a.metrics.RecordRealtimeMint(string(reservation.Vendor), outcome)
 	return unreported, err
 }
 
+// realtimeUsageUnreportedWarning is the code of the mint answer's warning.
+const realtimeUsageUnreportedWarning = "realtime_usage_unreported"
+
 // withUnreportedWarning says in the mint answer, beside the session id, how
-// near the key is to being refused for sessions nothing was reported for.
-func withUnreportedWarning(body []byte, unreported domain.RealtimeUnreportedSessions) []byte {
-	if unreported.Count == 0 || !gjson.ParseBytes(body).IsObject() {
+// many sessions the key's blocking budget has no usage report for.
+func withUnreportedWarning(body []byte, unreported int) []byte {
+	if unreported == 0 || !gjson.ParseBytes(body).IsObject() {
 		return body
 	}
 	out, err := sjson.SetBytes(body, "langwatch.warnings", []map[string]any{{
-		"code": string(domain.ErrRealtimeUsageUnreported),
+		"code": realtimeUsageUnreportedWarning,
 		"message": fmt.Sprintf(
-			"%d of the %d voice sessions this key may leave without a usage report are used. Past the limit no session is created. "+
+			"%d voice sessions of this key have no usage report in the period of its blocking budget. "+
+				"Their cost is not known, so the budget cannot stop them. "+
 				"Report each session's usage on POST /v1/realtime/sessions/{session_id}/usage",
-			unreported.Count, unreported.Limit),
-		"count": unreported.Count,
-		"limit": unreported.Limit,
+			unreported),
+		"count": unreported,
 	}})
 	if err != nil {
 		return body

@@ -19,6 +19,7 @@ function budget(fields: Partial<GatewayBudgetResource> = {}): GatewayResolvedBud
       timezone: null,
       cycleAnchorAt: null,
       lastResetAt: null,
+      createdAt: CREATED,
       currentPeriodStartedAt: CREATED,
       resetsAt: CREATED,
       ...fields,
@@ -32,19 +33,38 @@ function budget(fields: Partial<GatewayBudgetResource> = {}): GatewayResolvedBud
 
 function windows(budgets: GatewayResolvedBudget[], endUserId: string | null = null) {
   return realtimeUnreportedWindows({ budgets, providerKey: "provider-1", endUserId, now: NOW }).map(
-    ({ since, endUserId: countsFor }) => ({ since: since.toString(), countsFor }),
+    ({ since, endUserId: countsFor, modelProviderId }) => ({
+      since: since.toString(),
+      countsFor,
+      ...(modelProviderId ? { modelProviderId } : {}),
+    }),
   );
 }
 
 describe("what the blocking budgets on a reservation count", () => {
-  /** @scenario "Sessions before the budget's period do not count" */
-  it("counts from the earliest period, at most 31 days back", () => {
+  /** @scenario "Sessions before the budget's period or its creation do not count" */
+  it("counts from the start of each budget's period, at most 31 days back", () => {
     expect(windows([budget()])).toEqual([{ since: "2027-03-17T00:00:00Z", countsFor: null }]);
     expect(windows([budget(), budget({ window: "MONTH" })])).toEqual([
+      { since: "2027-03-17T00:00:00Z", countsFor: null },
       { since: "2027-03-01T00:00:00Z", countsFor: null },
     ]);
     expect(windows([budget({ window: "TOTAL" })])).toEqual([
       { since: "2027-02-14T10:30:00Z", countsFor: null },
+    ]);
+  });
+
+  it("counts from the creation of a budget created inside its period", () => {
+    const createdAt = Temporal.Instant.from("2027-03-12T15:00:00Z");
+
+    expect(windows([budget({ window: "MONTH", createdAt })])).toEqual([
+      { since: "2027-03-12T15:00:00Z", countsFor: null },
+    ]);
+  });
+
+  it("counts only the provider a budget filters on", () => {
+    expect(windows([budget({ providerKey: "provider-1" })])).toEqual([
+      { since: "2027-03-17T00:00:00Z", countsFor: null, modelProviderId: "provider-1" },
     ]);
   });
 
@@ -71,7 +91,6 @@ describe("what the blocking budgets on a reservation count", () => {
     ]);
   });
 
-  /** @scenario "Resetting one end user's spend starts their count again" */
   it("counts from the reset of that end user's own spend", () => {
     const perEndUser = budget({ window: "MONTH", scopeType: "ATTRIBUTED_USER" });
     const bucketResets = [

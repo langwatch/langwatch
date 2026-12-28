@@ -130,6 +130,7 @@ class ReservationBudgets extends LedgerBudgetCheck {
         timezone: null,
         cycleAnchorAt: null,
         lastResetAt: null,
+        createdAt: epoch,
         currentPeriodStartedAt: epoch,
         resetsAt: epoch,
         ...fields,
@@ -1025,42 +1026,58 @@ describe("a reservation on a key with sessions nothing was reported for", () => 
     return answers;
   };
 
-  it("warns from the twentieth and refuses past twenty-five", async () => {
+  it("warns from the twentieth on and books every session", async () => {
     const world = await openSession({ budgets: new ReservationBudgets([{}]) });
 
-    const answers = await bookMany(world, { count: 25 });
+    const answers = await bookMany(world, { count: 30 });
 
-    // The first session was booked by the world, so these are the 2nd to the 26th.
+    // The first session was booked by the world, so these are the 2nd to the 31st.
     expect(answers[17]).toEqual({ ok: true });
-    expect(answers[18]).toEqual({ ok: true, unreported: { count: 20, limit: 25 } });
-    expect(answers[23]).toEqual({ ok: true, unreported: { count: 25, limit: 25 } });
-    expect(answers[24]).toMatchObject({
-      ok: false,
-      reason: "usage_unreported",
-      unreported: 25,
-      limit: 25,
-    });
-    expect(world.sessions.rows.size).toBe(25);
+    expect(answers[18]).toEqual({ ok: true, unreported: { count: 20 } });
+    expect(answers[29]).toEqual({ ok: true, unreported: { count: 31 } });
+    expect(world.sessions.rows.size).toBe(31);
   });
 
-  it("books a session again once usage was reported, and not for a bare close", async () => {
+  it("takes a session out of the count for a report, and not for a bare close", async () => {
     const world = await openSession({ budgets: new ReservationBudgets([{}]) });
     await bookMany(world, { count: 24 });
 
     await world.report({ final: true });
-    expect(await world.reserve("after-close")).toMatchObject({ reason: "usage_unreported" });
+    expect(await world.reserve("after-close")).toEqual({ ok: true, unreported: { count: 26 } });
 
     await world.report({ reportKey: "resp_1", usage: { input_audio_tokens: 1 } });
-    expect(await world.reserve("after-report")).toMatchObject({ ok: true });
+    expect(await world.reserve("after-report")).toEqual({ ok: true, unreported: { count: 26 } });
   });
 
-  /** @scenario "A key without a blocking budget is not held to the unreported limit" */
-  it("holds a key whose only budget warns to nothing", async () => {
+  /** @scenario "A key without a blocking budget is not warned" */
+  it("does not warn a key whose only budget warns", async () => {
     const world = await openSession({ budgets: new ReservationBudgets([{ onBreach: "WARN" }]) });
 
     const answers = await bookMany(world, { count: 30 });
 
     expect(answers.every((answer) => answer.ok && !answer.unreported)).toBe(true);
+  });
+
+  /** @scenario "A budget for one provider counts only that provider's sessions" */
+  it("leaves another provider's sessions out of a budget that filters on one", async () => {
+    const world = await openSession({
+      session: { modelProviderId: "provider-2" },
+      budgets: new ReservationBudgets([{ providerKey: "provider-1" }]),
+    });
+    await bookMany(world, { count: 24 });
+
+    expect(await world.reserve("own", { modelProviderId: "provider-1" })).toEqual({ ok: true });
+  });
+
+  /** @scenario "Sessions before the budget's period or its creation do not count" */
+  it("leaves out the sessions from before the budget was created", async () => {
+    const world = await openSession({
+      budgets: new ReservationBudgets([{ createdAt: nowInstant().subtract({ hours: 1 }) }]),
+    });
+    await bookMany(world, { count: 24 });
+    for (const id of world.sessions.rows.keys()) world.age(2 * 60 * 60_000, id);
+
+    expect(await world.reserve("next")).toEqual({ ok: true });
   });
 
   /** @scenario "A budget per end user counts only that end user's sessions" */
@@ -1071,11 +1088,11 @@ describe("a reservation on a key with sessions nothing was reported for", () => 
     });
     await bookMany(world, { count: 24 });
 
-    expect(await world.reserve("alice-26")).toMatchObject({ reason: "usage_unreported" });
+    expect(await world.reserve("alice-26")).toEqual({ ok: true, unreported: { count: 26 } });
     expect(await world.reserve("bob-1", { endUserId: "bob" })).toEqual({ ok: true });
   });
 
-  /** @scenario "Gateway-metered and hosted-agent sessions are not held to the unreported limit" */
+  /** @scenario "Gateway-metered and hosted-agent sessions are not counted" */
   it("reads no budgets for a session the gateway or the vendor measures", async () => {
     const budgets = new ReservationBudgets([{}]);
     const world = await openSession({ budgets, session: { metering: "gateway" } });
@@ -1127,6 +1144,102 @@ describe("a reservation on a key with sessions nothing was reported for", () => 
       });
     }
 
-    expect(await world.reserve("next")).toMatchObject({ reason: "usage_unreported" });
+    expect(await world.reserve("next")).toEqual({ ok: true, unreported: { count: 26 } });
+  });
+});
+
+describe("a bare close and the only usage report at the same moment", () => {
+  const usage = { output_audio_tokens: 500 };
+  const spanKinds = (spans: RecordingSpanIngestion) =>
+    spans.spans.map((span) => attr(span, "langwatch.span.cost") ?? "not known");
+
+  /** @scenario "A close and the only report arrive at the same moment" */
+  it("closes at the report when the report is stored first", async () => {
+    const world = await openSession();
+    const close = world.sessions.close.bind(world.sessions);
+    world.sessions.close = async (input) => {
+      world.sessions.close = close;
+      await world.report({ reportKey: "resp_1", usage });
+      return close(input);
+    };
+
+    const receipt = await world.report({ final: true });
+
+    expect(receipt).toMatchObject({ status: "closed", costNanoUsd: 0 });
+    expect(world.row()).toMatchObject({
+      status: "CLOSED",
+      closeReason: "usage reported by the client",
+      reportCount: 1,
+    });
+    expect(world.spend.sent.map((sent) => sent.gateway_request_id)).toEqual([
+      `${SESSION_ID}.resp_1`,
+      SESSION_ID,
+    ]);
+    expect(spanKinds(world.spans)).toEqual([expect.any(Number)]);
+  });
+
+  it("settles the sweep's session at the report when the report is stored first", async () => {
+    const world = await openSession();
+    world.age(PAST_WINDOW_MS);
+    const close = world.sessions.close.bind(world.sessions);
+    world.sessions.close = async (input) => {
+      world.sessions.close = close;
+      await world.report({ reportKey: "resp_1", usage });
+      return close(input);
+    };
+
+    await world.reconciler.poll();
+
+    expect(world.row()).toMatchObject({
+      status: "CLOSED",
+      closeReason: "closed by window; reported usage stands",
+      reportCount: 1,
+    });
+    expect(spanKinds(world.spans)).toEqual([expect.any(Number)]);
+  });
+
+  it("restates the session when the close is stored first", async () => {
+    const world = await openSession();
+    const recordReport = world.sessions.recordReport.bind(world.sessions);
+    world.sessions.recordReport = async (input) => {
+      world.sessions.recordReport = recordReport;
+      await world.report({ final: true });
+      return recordReport(input);
+    };
+
+    const receipt = await world.report({ reportKey: "resp_1", usage });
+
+    expect(receipt).toMatchObject({ status: "recorded" });
+    expect(world.row()).toMatchObject({
+      status: "CLOSED",
+      closeReason: "usage reported after the session closed",
+      reportCount: 1,
+    });
+    expect(world.spend.sent.map((sent) => sent.gateway_request_id)).toEqual([
+      `${SESSION_ID}.resp_1`,
+      SESSION_ID,
+    ]);
+    expect(spanKinds(world.spans)).toEqual(["not known", expect.any(Number)]);
+  });
+
+  it("restates the session for a total confirmed while the close is stored", async () => {
+    const world = await openSession();
+    const close = world.sessions.close.bind(world.sessions);
+    world.sessions.close = async (input) => {
+      world.sessions.close = close;
+      await world.report({ final: true });
+      return close(input);
+    };
+
+    const receipt = await world.report({ usage });
+
+    const cost = world.spend.sent[0]!.cost_nano_usd;
+    expect(world.spend.sent).toHaveLength(1);
+    expect(receipt).toMatchObject({ status: "closed", costNanoUsd: cost });
+    expect(world.row()).toMatchObject({
+      closeReason: "usage reported by the client",
+      reportedCostNanoUsd: cost,
+    });
+    expect(spanKinds(world.spans)).toEqual(["not known", expect.any(Number)]);
   });
 });

@@ -4,7 +4,7 @@ Feature: Gateway realtime-session metering
   holding its socket, reports what each response used. Every report is its own
   spend record, so the budgets on the key see the call's spend while it runs.
   A session that never reports closes as cost unknown: nothing is charged for
-  it, and a key with a blocking budget may hold only so many of them.
+  it, and the budgets it belongs to count it.
   ADR-097 carries the reasoning.
 
   Rule: Each usage report is recorded once, as its own spend record
@@ -40,6 +40,7 @@ Feature: Gateway realtime-session metering
       Given a session that declared a transcription model
       When a report priced as transcription arrives
       Then it is rated under the transcription model, not the session's model
+      And a report that names a model of its own is rated under that one
 
     @unit
     Scenario: Transcription usage with no model named has no known cost
@@ -47,7 +48,6 @@ Feature: Gateway realtime-session metering
       When a report priced as transcription arrives and names no model
       Then its quantities are recorded with no cost, marked as unpriced
       And the session's own model does not price them
-      And a report that names a model of its own is rated under that one
 
     @unit
     Scenario: A final report records its usage and closes the session
@@ -284,44 +284,56 @@ Feature: Gateway realtime-session metering
       When a close with no usage arrives
       Then the answer says already closed and the cost stays unknown
 
-  Rule: A key with a blocking budget may hold only so many unreported sessions
+    @unit
+    Scenario: A close and the only report arrive at the same moment
+      Given an open client-metered session with no reports
+      When a bare close and a usage report are stored at the same moment, in either order
+      Then the usage is confirmed once
+      And the session does not stay closed as unreported
+      And the trace states the reported cost
+
+  Rule: A budget counts the sessions it knows no cost of
 
     # A session nothing measures debits no budget, so a blocking budget cannot
-    # see it. The count is what stops a key from minting past its budget.
-
-    @integration
-    Scenario: The next session is refused at twenty-five unreported sessions
-      Given a blocking budget on the key and 25 client-metered sessions with no usage report in its period
-      When another client-metered session is reserved
-      Then it is refused as usage unreported, naming the count, the limit and the sessions
-      And open sessions and sessions that closed unreported both count
+    # stop it. The count is what tells the owner of the key that it happens.
 
     @integration
     Scenario: A reservation warns from the twentieth unreported session
       Given a blocking budget on the key
       When the reservation that makes 20 unreported sessions is booked
-      Then its answer states the count and the limit
-      And the reservation before it stated neither
+      Then its answer states the count
+      And the reservation before it stated none
+      And later ones are booked too, each with the count it reached
+      And open sessions and sessions that closed unreported both count
 
     @integration
-    Scenario: A usage report frees the place of its session
-      Given a key held at the unreported limit
-      When usage is reported for one of the sessions, late or not
-      Then the next reservation is booked
-      And closing a session without usage frees nothing
+    Scenario: A usage report takes its session out of the count
+      Given a key with unreported sessions
+      When usage is reported for one of them, late or not
+      Then the count goes down by one
+      And closing a session without usage leaves the count as it was
 
     @unit
-    Scenario: A key without a blocking budget is not held to the unreported limit
+    Scenario: A key without a blocking budget is not warned
       Given a key whose only budget warns
-      When its unreported sessions pass 25
+      When its unreported sessions pass 20
       Then the next session is booked with no warning
 
     @unit
-    Scenario: Sessions before the budget's period do not count
+    Scenario: Sessions before the budget's period or its creation do not count
       Given a daily and a monthly blocking budget on the key
       When unreported sessions are counted
-      Then the count starts at the earlier of the two periods
+      Then each budget counts from the start of its period
+      And a budget created inside its period counts from its creation
       And a budget whose period never rolls over counts the last 31 days
+      And the highest of the counts is stated
+
+    @unit
+    Scenario: A budget for one provider counts only that provider's sessions
+      Given a blocking budget on the key that filters on one provider
+      And 25 unreported sessions of another provider
+      When a session of the filtered provider is reserved
+      Then it is booked with no warning
 
     @unit
     Scenario: A budget per end user counts only that end user's sessions
@@ -329,15 +341,15 @@ Feature: Gateway realtime-session metering
       When a session is reserved for an end user
       Then only that end user's unreported sessions count
 
-    @unit
+    @integration
     Scenario: Resetting one end user's spend starts their count again
-      Given a blocking budget per end user and an end user whose spend was reset inside the period
-      When a session is reserved for that end user
-      Then their unreported sessions count from the reset
-      And another end user's still count from the start of the period
+      Given a blocking budget per end user and two end users with unreported sessions
+      When the spend of one of them is reset inside the period
+      Then that end user's sessions count from the reset
+      And the other's still count from the start of the period
 
     @unit
-    Scenario: Gateway-metered and hosted-agent sessions are not held to the unreported limit
+    Scenario: Gateway-metered and hosted-agent sessions are not counted
       When a session the gateway or the vendor measures is reserved
       Then no unreported sessions are counted for it
 
@@ -345,10 +357,27 @@ Feature: Gateway realtime-session metering
     Scenario: A budget read that fails does not refuse the session
       Given the key's budgets cannot be read
       When a client-metered session is reserved
-      Then it is booked
+      Then it is booked with no warning
 
     @integration
-    Scenario: The internal reserve route answers the unreported limit
-      Given a key at the unreported limit
+    Scenario: The internal reserve route states the unreported sessions
+      Given a key with a blocking budget and 20 or more unreported sessions
       When the gateway posts a reservation for it
-      Then it answers 429 realtime_usage_unreported with the count, the limit and the session ids
+      Then it answers the booking with the count
+
+    @unit
+    Scenario: A budget counts the unreported sessions of its own scope
+      Given unreported sessions on several keys and projects of an organization
+      When the unreported sessions of a budget are counted
+      Then an organization, project or key budget counts the sessions of its own scope
+      And a team, person or group budget counts the sessions of the keys it covers
+      And a budget per end user counts the sessions that name an end user
+      And a count that fails leaves the budget readable
+
+    @integration
+    Scenario: The budget page counts the voice sessions it knows no cost of
+      Given a budget with unreported voice sessions in its period
+      When its page is opened
+      Then it shows how many there are, with "Cost: Not known"
+      And a blocking budget says it cannot stop such a session
+      And it links to how usage is reported

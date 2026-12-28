@@ -291,25 +291,18 @@ Feature: Brokered realtime voice sessions on the AI Gateway
       And the session's own spend record is confirmed, not left as cost unknown
 
     # A client that connects straight to the provider can stop reporting, and
-    # the gateway cannot measure what it cannot see. A blocking budget on such
-    # a key is kept by counting the sessions nothing was reported for.
+    # the gateway cannot measure what it cannot see. A blocking budget cannot
+    # stop such a session, so the mint says how many of them there are.
 
     @unit
-    Scenario: A mint past the unreported limit is refused with what to do about it
-      Given a key with a blocking budget and 25 sessions with no usage report in its period
-      When the client mints another session
-      Then the response is 403 realtime_usage_unreported and no provider is called
-      And the message names the usage route to report to and the routes the gateway measures itself
-      And it lists the sessions still waiting for a report
-
-    @unit
-    Scenario: A mint near the unreported limit carries a warning
-      Given a key with a blocking budget and 19 sessions with no usage report in its period
+    Scenario: A mint warns of the sessions a blocking budget has no usage for
+      Given a key with a blocking budget and 30 sessions with no usage report in its period
       When the client mints another session
       Then the session is minted
-      And the response body carries a warning with the count and the limit beside the session id
+      And the response body carries a warning with the count beside the session id
+      And the warning names the usage route to report to
       And the response carries an X-LangWatch-Usage-Warning header
-      And the mint's trace span carries the same count and limit
+      And the mint's trace span carries the same count
 
     @integration
     Scenario: A single report with no report key closes the session as it always did

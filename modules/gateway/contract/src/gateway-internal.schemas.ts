@@ -312,10 +312,8 @@ export const gatewayInternalReserveSessionAnswers = {
   200: z.object({
     session_id: z.string(),
     status: z.literal("OPEN"),
-    /** Present once the key nears the most unreported sessions a blocking budget lets it hold. */
-    unreported_sessions: z
-      .object({ count: z.number().int().min(0), limit: z.number().int().positive() })
-      .optional(),
+    /** Present from the 20th session a blocking budget on the key has no usage report for. */
+    unreported_sessions: z.object({ count: z.number().int().positive() }).optional(),
   }),
 } as const;
 export const gatewayInternalPatchSessionAnswers = {

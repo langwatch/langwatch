@@ -1,7 +1,7 @@
 /**
  * @see ADR-097
- * A session whose usage nothing reported: how it closes, and how many of them a key with a
- * blocking budget may hold. What nothing measured debits no budget, so the count stands in.
+ * A session whose usage nothing reported: how it closes, and which of them a budget counts.
+ * What nothing measured debits no budget, so the count is what a budget can say about it.
  */
 import {
   budgetAppliesToProvider,
@@ -29,15 +29,17 @@ export const REALTIME_REPORTABLE_CLOSE_REASONS: readonly string[] = [
   REALTIME_LATE_REPORT_CLOSE_REASON,
 ];
 
-/** Unreported sessions a key may hold in one period of a blocking budget. */
-export const REALTIME_UNREPORTED_SESSION_LIMIT = 25;
-/** The count from which a reservation answers with a warning. */
+/** The count from which a reservation on a key with a blocking budget answers with a warning. */
 export const REALTIME_UNREPORTED_SESSION_WARNING = 20;
-/** The furthest back sessions are counted, for a budget whose period never rolls over. */
+/** The furthest back sessions are counted, for a budget whose period is longer. */
 const REALTIME_UNREPORTED_MAX_LOOKBACK_MS = 31 * 24 * 60 * 60_000;
 
-/** Sessions counted against the limit: every one of the key's, or one end user's. */
-export type RealtimeUnreportedWindow = { since: Instant; endUserId: string | null };
+/** The key's sessions a budget sees: since when, and whose or whose provider's when it says so. */
+export type RealtimeUnreportedWindow = {
+  since: Instant;
+  endUserId: string | null;
+  modelProviderId: string | null;
+};
 
 /** Whether this session's usage only ever comes from the client's own reports. */
 export function isClientMeteredRealtimeSession({
@@ -64,9 +66,29 @@ export function takesLateRealtimeReports({
 }
 
 /**
- * What the blocking budgets on a reservation count: the whole key from the earliest of their
- * periods, and one end user from the earliest of the per-end-user ones. Empty holds it to none.
+ * From when a budget counts unreported sessions: the start of its period, its own creation, or
+ * the reset of the one bucket asked about, whichever came last. At most 31 days back.
  */
+export function realtimeUnreportedSince({
+  budget,
+  bucketResetAt,
+  now,
+}: {
+  budget: GatewayResolvedBudget["budget"];
+  bucketResetAt?: Instant | null | undefined;
+  now: Instant;
+}): Instant {
+  return Temporal.Instant.fromEpochMilliseconds(
+    Math.max(
+      now.epochMilliseconds - REALTIME_UNREPORTED_MAX_LOOKBACK_MS,
+      effectiveBudgetPeriod(budget, now).currentPeriodStartedAt.epochMilliseconds,
+      budget.createdAt.epochMilliseconds,
+      bucketResetAt?.epochMilliseconds ?? 0,
+    ),
+  );
+}
+
+/** What each blocking budget on a reservation counts. Empty when none of them blocks. */
 export function realtimeUnreportedWindows({
   budgets,
   providerKey,
@@ -85,24 +107,24 @@ export function realtimeUnreportedWindows({
   }[];
   now: Instant;
 }): RealtimeUnreportedWindow[] {
-  const floorMs = now.epochMilliseconds - REALTIME_UNREPORTED_MAX_LOOKBACK_MS;
-  const earliest = new Map<string | null, number>();
-  const resetMs = new Map(
+  const resets = new Map(
     bucketResets.map((reset) => [
       `${reset.budgetId}:${reset.bucketScopeId}`,
-      reset.periodStartedAt?.epochMilliseconds ?? 0,
+      reset.periodStartedAt,
     ]),
   );
-  for (const { budget, bucketScopeId } of budgets) {
-    if (budget.onBreach !== "BLOCK" || !budgetAppliesToProvider(budget, providerKey)) continue;
-    const countsFor = budget.scopeType === "ATTRIBUTED_USER" ? endUserId : null;
-    const startedMs = effectiveBudgetPeriod(budget, now).currentPeriodStartedAt.epochMilliseconds;
-    const sinceMs = Math.max(floorMs, startedMs, resetMs.get(`${budget.id}:${bucketScopeId}`) ?? 0);
-    earliest.set(countsFor, Math.min(earliest.get(countsFor) ?? sinceMs, sinceMs));
-  }
 
-  return [...earliest].map(([countsFor, sinceMs]) => ({
-    since: Temporal.Instant.fromEpochMilliseconds(sinceMs),
-    endUserId: countsFor,
-  }));
+  return budgets
+    .filter(
+      ({ budget }) => budget.onBreach === "BLOCK" && budgetAppliesToProvider(budget, providerKey),
+    )
+    .map(({ budget, bucketScopeId }) => ({
+      since: realtimeUnreportedSince({
+        budget,
+        bucketResetAt: resets.get(`${budget.id}:${bucketScopeId}`),
+        now,
+      }),
+      endUserId: budget.scopeType === "ATTRIBUTED_USER" ? endUserId : null,
+      modelProviderId: budget.providerKey || null,
+    }));
 }

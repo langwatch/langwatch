@@ -342,17 +342,6 @@ export class GatewayInternalDoorService {
       ...credentialExpiryOf(body),
     });
     if (!result.ok && result.reason === "unavailable") return realtimeSessionsUnavailable();
-    if (!result.ok && result.reason === "usage_unreported") {
-      return refuse(429, {
-        type: "rate_limited",
-        code: "realtime_usage_unreported",
-        message:
-          "this virtual key has a blocking budget and too many voice sessions with no usage report in the budget's period",
-        unreported: result.unreported,
-        limit: result.limit,
-        session_ids: result.sessionIds,
-      });
-    }
     if (!result.ok) {
       return refuse(429, {
         type: "rate_limited",

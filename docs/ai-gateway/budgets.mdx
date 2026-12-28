@@ -135,21 +135,21 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | No debit: the cost is not known. A key with a blocking budget may have 25 such sessions per period, then the next is refused. | 25 sessions, while the budgets can be read. See [The limit of unreported sessions](#the-limit-of-unreported-sessions). |
+| Never reported | Either client-metered route | No debit: the cost is not known, so the budget cannot stop it. | Every such session. See [Voice sessions with no usage report](#voice-sessions-with-no-usage-report). |
 
-The next session create on a key past its budget's limit answers HTTP 402. One past the limit of unreported sessions answers HTTP 403.
+The next session create on a key past its budget's limit answers HTTP 402. Unreported sessions do not count towards that limit.
 
 A session your client connects directly to the vendor can never be fully held to a budget, because the budget only sees what the client reports. When a budget has to hold, use the routes the gateway meters or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 Two settings keep a client-metered session small: a short credential lifetime on the mint (`expires_after.seconds` for OpenAI; an ElevenLabs token lasts 15 minutes and opens one socket) and **max open sessions** on the key, which caps how many calls it holds at once. See [Realtime voice](/ai-gateway/api/realtime#limiting-how-many-calls-a-key-runs-at-once).
 
-### The limit of unreported sessions
+### Voice sessions with no usage report
 
-When a client connects a voice session directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A key with a blocking budget may have at most 25 sessions without a usage report in the budget's current period. A key without a blocking budget has no such limit.
+A blocking budget cannot stop a voice session whose usage is never reported. When a client connects directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A session with no report has no known cost, is not part of the budget's spend, and does not bring the budget closer to its limit.
 
-Open and closed sessions both count. A budget with no rolling period, or one longer than 31 days, counts the last 31 days. When the only blocking budget is per end user, the 25 are counted for each end user. If the budgets cannot be read when a session is created, it is created without the check.
+LangWatch counts these sessions for you. The budget's page shows how many there are in the current period, with **Cost: Not known**. Open and closed sessions both count. Sessions from before the budget was created do not, and a budget with no rolling period, or one longer than 31 days, counts the last 31 days.
 
-From the 20th session on, the mint still succeeds and carries a warning:
+From the 20th such session on, a mint on a key with a blocking budget carries a warning. The session is still created, however many there are:
 
 ```json
 {
@@ -159,23 +159,20 @@ From the 20th session on, the mint still succeeds and carries a warning:
     "warnings": [
       {
         "code": "realtime_usage_unreported",
-        "message": "20 of the 25 voice sessions this key may leave without a usage report are used. ...",
-        "count": 20,
-        "limit": 25
+        "message": "31 voice sessions of this key have no usage report in the period of its blocking budget. ...",
+        "count": 31
       }
     ]
   }
 }
 ```
 
-The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:20/25`, and on the mint's span as `langwatch.realtime.unreported_sessions`.
+The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:31`, and on the mint's span as `langwatch.realtime.unreported_sessions`. With a budget per end user, the count covers that end user's sessions. A budget that filters on a provider counts that provider's sessions.
 
-Past the limit, the mint answers `403 realtime_usage_unreported` and the vendor is not called. `error.meta.session_ids` lists the sessions waiting for a report. To mint again:
+To bring the count down and let the budget see the spend:
 
-- Report the usage of those sessions on `POST /v1/realtime/sessions/{session_id}/usage`. A report that carries usage frees a place. A close without usage does not.
+- Report the usage of each session on `POST /v1/realtime/sessions/{session_id}/usage`, after each response rather than at the end of the call. A session that already closed still takes its report. Closing a session without usage, or reporting a usage of zero, leaves it in the count.
 - Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](/ai-gateway/api/realtime#openai-live), [`/v1/realtime/calls`](/ai-gateway/api/realtime#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
-
-Report after each response rather than at the end of the call. A key that runs more than 25 calls at once and reports only at the end reaches the limit while its calls are still open.
 
 ## Windows and cycles
 

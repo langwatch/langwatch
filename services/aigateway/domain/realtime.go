@@ -160,14 +160,6 @@ func (t ElevenLabsTokenType) DefaultModel() string {
 	return elevenLabsTokenDefaultModels[t]
 }
 
-// RealtimeUnreportedSessions is how many of a key's voice sessions have no
-// usage report in the period of its blocking budget, and how many it may have.
-// Zero when the key is not near the limit or has no blocking budget.
-type RealtimeUnreportedSessions struct {
-	Count int
-	Limit int
-}
-
 // RealtimeReservation is a session booking: everything the control plane
 // needs to enforce the cap and, later, to find this session again from a
 // vendor's post-call report.

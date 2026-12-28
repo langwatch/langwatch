@@ -122,8 +122,8 @@ describe("the internal realtime reserve route", () => {
 });
 
 describe("a reservation on a key whose sessions go unreported", () => {
-  /** @scenario "The internal reserve route answers the unreported limit" */
-  it("states the count from the twentieth and answers 429 past the limit", async () => {
+  /** @scenario "The internal reserve route states the unreported sessions" */
+  it("books every session and states the count from the twentieth", async () => {
     const createdAt = nowInstant().subtract({ hours: 24 });
     const blocking = {
       id: "budget-1",
@@ -134,6 +134,7 @@ describe("a reservation on a key whose sessions go unreported", () => {
       timezone: null,
       cycleAnchorAt: null,
       lastResetAt: null,
+      createdAt,
       currentPeriodStartedAt: createdAt,
       resetsAt: createdAt,
     } as GatewayBudgetResource;
@@ -142,21 +143,15 @@ describe("a reservation on a key whose sessions go unreported", () => {
       reserve({ session_id: `session-${index}`, kind: "realtime", metering: "client" });
 
     const booked = [];
-    for (let index = 1; index <= 25; index += 1) booked.push(await book(index));
-    const refused = await book(26);
+    for (let index = 1; index <= 26; index += 1) booked.push(await book(index));
 
     expect(booked[18]?.body).toEqual({ session_id: "session-19", status: "OPEN" });
     expect(booked[19]?.body).toEqual({
       session_id: "session-20",
       status: "OPEN",
-      unreported_sessions: { count: 20, limit: 25 },
+      unreported_sessions: { count: 20 },
     });
-    expect(refused.status).toBe(429);
-    expect(refused.body).toMatchObject({
-      error: { code: "realtime_usage_unreported", unreported: 25, limit: 25 },
-    });
-    const { error } = refused.body as { error: { session_ids: string[] } };
-    expect(error.session_ids).toHaveLength(25);
+    expect(booked[25]).toMatchObject({ status: 200, body: { unreported_sessions: { count: 26 } } });
   });
 });
 

@@ -182,7 +182,7 @@ A session you close with no usage, or with a total of zero, ends the same way. C
 
 You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
 
-On a key with a blocking budget, at most [25 sessions per budget period](/ai-gateway/budgets#the-limit-of-unreported-sessions) may have no usage report. Past that, the mint answers `403 realtime_usage_unreported`.
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 
@@ -420,7 +420,6 @@ Turn-level transcripts and latency reach LangWatch through the SDK in your own a
 | `model_provider_not_bound` | 400 | The key has no credential for the vendor this route serves. |
 | `budget_exceeded` | 402 | A budget that applies to the key is over its limit. |
 | `realtime_session_limit` | 429 | The key holds its maximum of open voice sessions. Retry when a call ends. |
-| `realtime_usage_unreported` | 403 | The key has a blocking budget and 25 sessions without a usage report in its period. See [Sessions that never report](#sessions-that-never-report). |
 | `realtime_registry_unavailable` | 503 | LangWatch could not record the session, so no session was minted. Retry. |
 | `model_not_allowed` | 400 | The session model, or the model a Live session delegates responses to, is outside the key's allowed models. |
 | `voice_broker_unavailable` | 503 | The gateway instance is full or shutting down. No call was created. Retry after `Retry-After`. |

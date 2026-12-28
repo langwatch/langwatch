@@ -20,6 +20,7 @@ import { writeGatewayDebitsSchema } from "../eventing/gateway-debit.intent.ts";
 import type { ConfirmSpendCommandData } from "../eventing/gateway-spend-commands.process.ts";
 import { GatewayBudgetChangeDedupeService } from "../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import type { GatewayBudgetCrossingService } from "../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewayBudgetUnreportedSessionsService } from "../features/budget/services/gateway-budget-unreported-sessions.service.ts";
 import { GatewayRealtimeSessionMeteringService } from "../features/realtime-session/services/gateway-realtime-session-metering.service.ts";
 import {
   GatewayRealtimeSessionReconciliationService,
@@ -916,6 +917,7 @@ const meteredCollaborators: GatewayRealtimeSessionCollaborators = {
   budgets: {
     checkBudget: (input) => budgetService.checkBudget(input),
     resolveApplicableBudgets: (input) => budgetService.resolveApplicableBudgets(input),
+    findBucketBoundaries: (input) => budgetService.findBucketBoundaries(input),
   },
 };
 
@@ -998,9 +1000,10 @@ async function budgetedChain(options: { endUserId?: string; model?: string } = {
   });
 
   /** Books another session of the client's own on the same key. */
-  const mint = (id: string) =>
+  const mint = (id: string, endUserId?: string) =>
     realtimeSessions.reserveRealtimeSession({
       sessionId: id,
+      endUserId,
       projectId,
       organizationId: METERED_ORG_ID,
       virtualKeyId,
@@ -1132,7 +1135,10 @@ describe.skipIf(!databaseUrl || !chUrl)(
         database: prisma,
         organizations: organizationApiOver(prisma),
         projects: createApiFixture<ProjectApi>(
-          { listIdsByOrganization: async () => [...meteredProjectIds] },
+          {
+            listIdsByOrganization: async () => [...meteredProjectIds],
+            listNamesByIds: async () => [],
+          },
           "MeteredSuiteProjects",
         ),
         evaluators: {} as never,
@@ -1409,8 +1415,7 @@ describe.skipIf(!databaseUrl || !chUrl)(
 
     describe("when the key's sessions go unreported", () => {
       /** @scenario "A reservation warns from the twentieth unreported session" */
-      /** @scenario "The next session is refused at twenty-five unreported sessions" */
-      it("warns from the twentieth and refuses the twenty-sixth", async () => {
+      it("warns from the twentieth and keeps booking", async () => {
         const chain = await budgetedChain();
         // Half of them stay open and half close without usage: both count.
         for (let index = 2; index <= 19; index += 1) {
@@ -1419,49 +1424,89 @@ describe.skipIf(!databaseUrl || !chUrl)(
           if (index % 2 === 0) await chain.report({ sessionId: id, final: true });
         }
 
-        expect(await chain.mint(`${chain.sessionId}-20`)).toEqual({
-          ok: true,
-          unreported: { count: 20, limit: 25 },
-        });
-        // Six at once for the five places left: the count is taken under the key's lock.
-        const raced = await Promise.all(
-          [21, 22, 23, 24, 25, 26].map((index) => chain.mint(`${chain.sessionId}-${index}`)),
-        );
-
-        const refused = raced.filter((answer) => !answer.ok);
-        expect(refused).toHaveLength(1);
-        expect(refused[0]).toMatchObject({
-          reason: "usage_unreported",
-          unreported: 25,
-          limit: 25,
-          sessionIds: expect.arrayContaining([chain.sessionId, `${chain.sessionId}-20`]),
-        });
-        expect(
-          await prisma.gatewayRealtimeSession.count({
-            where: { virtualKeyId: chain.virtualKeyId },
-          }),
-        ).toBe(25);
+        for (let index = 20; index <= 27; index += 1) {
+          expect(await chain.mint(`${chain.sessionId}-${index}`)).toEqual({
+            ok: true,
+            unreported: { count: index },
+          });
+        }
       });
 
-      /** @scenario "A usage report frees the place of its session" */
-      it("books again after a report, late or not, and not after a bare close", async () => {
+      /** @scenario "A usage report takes its session out of the count" */
+      it("counts one less after a report, late or not, and the same after a bare close", async () => {
         const chain = await budgetedChain();
         for (let index = 2; index <= 25; index += 1) {
           await chain.mint(`${chain.sessionId}-${index}`);
         }
+        const countAfterMint = async (id: string) => {
+          const booked = await chain.mint(`${chain.sessionId}-${id}`);
+          return booked.ok ? booked.unreported?.count : booked;
+        };
         await chain.report({ final: true });
-        expect(await chain.mint(`${chain.sessionId}-a`)).toMatchObject({ ok: false });
+        expect(await countAfterMint("a")).toBe(26);
 
         await chain.report({ reportKey: "resp_1", usage: { output_audio_tokens: 10 } });
-        expect(await chain.mint(`${chain.sessionId}-b`)).toMatchObject({ ok: true });
-        expect(await chain.mint(`${chain.sessionId}-c`)).toMatchObject({ ok: false });
+        expect(await countAfterMint("b")).toBe(26);
 
         await chain.report({
           sessionId: `${chain.sessionId}-2`,
           reportKey: "resp_1",
           usage: { output_audio_tokens: 10 },
         });
-        expect(await chain.mint(`${chain.sessionId}-d`)).toMatchObject({ ok: true });
+        expect(await countAfterMint("c")).toBe(26);
+      });
+
+      /** @scenario "Resetting one end user's spend starts their count again" */
+      it("reads the stored reset of one end user, and leaves the other's count", async () => {
+        const chain = await budgetedChain();
+        // Only the per-end-user budget counts here: the chain's own would count the whole key.
+        await prisma.gatewayBudget.updateMany({
+          where: { id: { in: [chain.keyBudgetId, chain.projectBudgetId] } },
+          data: { archivedAt: toDate(nowInstant()) },
+        });
+        const budgetId = await chain.perEndUserBudget({ limitUsd: "5" });
+        for (let index = 1; index <= 25; index += 1) {
+          await chain.mint(`${chain.sessionId}-alice-${index}`, "alice");
+          await chain.mint(`${chain.sessionId}-bob-${index}`, "bob");
+        }
+
+        await budgetService.reset({
+          id: budgetId,
+          organizationId: METERED_ORG_ID,
+          actorUserId: METERED_USER_ID,
+          endUserId: "alice",
+        });
+
+        expect(await chain.mint(`${chain.sessionId}-alice-next`, "alice")).toEqual({ ok: true });
+        expect(await chain.mint(`${chain.sessionId}-bob-next`, "bob")).toEqual({
+          ok: true,
+          unreported: { count: 26 },
+        });
+      });
+
+      it("counts them for the budgets whose scope they are in", async () => {
+        const chain = await budgetedChain();
+        await chain.mint(`${chain.sessionId}-named`, "alice");
+        await chain.report({ reportKey: "resp_1", usage: { output_audio_tokens: 10 } });
+        await chain.mint(`${chain.sessionId}-anonymous`);
+        const perEndUserId = await chain.perEndUserBudget({ limitUsd: "5" });
+        // The per-end-user budget is the newest: the sessions above predate it.
+        await chain.mint(`${chain.sessionId}-later`, "bob");
+        const unreported = GatewayBudgetUnreportedSessionsService.create({
+          sessions: meteredCollaborators.sessions,
+          scopes: budgetService,
+        });
+        const countFor = async (budgetId: string) => {
+          const detail = await budgetService.findDetailById({
+            id: budgetId,
+            organizationId: METERED_ORG_ID,
+          });
+          return (await unreported.findForBudget({ budget: detail!.budget }))?.count;
+        };
+
+        expect(await countFor(chain.keyBudgetId)).toBe(3);
+        expect(await countFor(chain.projectBudgetId)).toBe(3);
+        expect(await countFor(perEndUserId)).toBe(1);
       });
     });
 

@@ -251,6 +251,10 @@ export class GatewayService {
     return this.scopes.scopeReach(input);
   }
 
+  listKeyIdsInScope(input: GatewayBudgetScopeReachInput): Promise<string[]> {
+    return this.scopes.listKeyIdsInScope(input);
+  }
+
   async create(input: CreateBudgetInput): Promise<GatewayBudgetResource> {
     const parsed = createGatewayBudgetInputSchema.parse(input);
     await this.scopeCheck.assertScopeAllowed(parsed);

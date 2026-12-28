@@ -235,7 +235,7 @@ func New() *Recorder {
 
 	r.realtimeMints = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_realtime_mints_total",
-		Help: "Realtime voice session mint attempts, by vendor and outcome (minted, session_limit, usage_unreported, registry_unavailable, provider_error). outcome=\"minted\" counts sessions admitted at mint, not billable usage: what a session costs is decided later by the vendor's report, and a session that never reports settles as unknown rather than zero.",
+		Help: "Realtime voice session mint attempts, by vendor and outcome (minted, session_limit, registry_unavailable, provider_error). outcome=\"minted\" counts sessions admitted at mint, not billable usage: what a session costs is decided later by the vendor's report, and a session that never reports settles as unknown rather than zero.",
 	}, []string{"vendor", "outcome"})
 
 	r.realtimeLimits = prometheus.NewCounterVec(prometheus.CounterOpts{

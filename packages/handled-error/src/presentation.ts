@@ -7169,13 +7169,6 @@ const presentations = {
     title: "This key has all its voice calls open",
     describe: () => "Wait for a call to end, or raise the key's max open sessions in settings.",
   },
-  realtime_usage_unreported: {
-    // Waiting frees nothing here: only a usage report does, so the copy says
-    // what to send rather than when to retry.
-    title: "Too many voice sessions with no usage reported",
-    describe: () =>
-      "This key has a blocking budget, and 25 of its voice sessions in this budget period sent no usage. Report their usage, or connect through a route the gateway measures itself.",
-  },
   realtime_registry_unavailable: {
     // Nothing was minted, so the reader is not holding a half-open session.
     // Saying so is what stops them looking for one.

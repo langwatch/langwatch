@@ -28,9 +28,7 @@ import {
   sumRealtimeUsage,
 } from "../../../rules/gateway-realtime-session-metering.rules.ts";
 import {
-  isClientMeteredRealtimeSession,
   REALTIME_LATE_REPORT_CLOSE_REASON,
-  REALTIME_REPORTABLE_CLOSE_REASONS,
   REALTIME_UNREPORTED_CLOSE_REASONS,
   takesLateRealtimeReports,
 } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
@@ -41,7 +39,7 @@ import {
   type GatewayRealtimeSessionAttribution,
   type GatewayRealtimeSessionCollaborators,
 } from "./gateway-realtime-session.service.ts";
-import { GatewayRealtimeSettlementSpanService } from "./gateway-realtime-settlement-span.service.ts";
+import { GatewayRealtimeUnreportedSessionService } from "./gateway-realtime-unreported-session.service.ts";
 
 const logger = createLogger("langwatch:gateway:realtime-session-metering");
 
@@ -85,7 +83,11 @@ export class GatewayRealtimeSessionMeteringService {
     return new GatewayRealtimeSessionMeteringService(GatewayRealtimeSessionService.create());
   }
 
-  private constructor(private readonly sessions: GatewayRealtimeSessionService) {}
+  private readonly unreported: GatewayRealtimeUnreportedSessionService;
+
+  private constructor(private readonly sessions: GatewayRealtimeSessionService) {
+    this.unreported = GatewayRealtimeUnreportedSessionService.create({ sessions });
+  }
 
   /**
    * Records one usage report. A keyed one is its own spend record and closes only if final. One
@@ -202,9 +204,12 @@ export class GatewayRealtimeSessionMeteringService {
     params: ReportContext & ReportNaming,
   ): Promise<GatewayRealtimeUsageReceipt> {
     const { session, attribution, now, collaborators, receipt } = params;
+    const reportKey = storedReportKey({
+      reportKey: params.reportKey ?? REALTIME_FINAL_REPORT_KEY,
+    });
     const recorded = await this.recordReport({
       session,
-      reportKey: storedReportKey({ reportKey: params.reportKey ?? REALTIME_FINAL_REPORT_KEY }),
+      reportKey,
       usage: params.usage,
       model: reportModelOf({ session, model: params.model, pricedAs: params.pricedAs }),
       attribution,
@@ -212,6 +217,16 @@ export class GatewayRealtimeSessionMeteringService {
       collaborators,
     });
     const moved = { costNanoUsd: recorded.status === "recorded" ? recorded.costNanoUsd : 0 };
+    if (await this.unreported.hasClosedMeanwhile({ session, collaborators })) {
+      await this.unreported.settleReport({
+        ...params,
+        reportKey,
+        recorded,
+        reason: lateCloseReasonOf({ isClosing: params.final, source: params.source }),
+      });
+
+      return receipt(params.final ? "closed" : recorded.status, moved);
+    }
     if (!params.final) return receipt(recorded.status, moved);
 
     await this.sessions.closeAndConfirmRealtimeSession({
@@ -242,20 +257,12 @@ export class GatewayRealtimeSessionMeteringService {
         ? await this.unrecordedUsage({ session, total: params.usage, collaborators })
         : params.usage;
     const isClosing = isTotal || params.final;
-    const restate = () =>
-      this.sessions.restateRealtimeSession({
-        session,
-        reason: isClosing ? closeReasonOf(params.source) : REALTIME_LATE_REPORT_CLOSE_REASON,
-        restates: REALTIME_REPORTABLE_CLOSE_REASONS,
-        attribution,
-        occurredAt: now,
-        collaborators,
-      });
+    const reason = lateCloseReasonOf({ isClosing, source: params.source });
     if (isEmptyRealtimeUsage({ usage })) {
       if (!isClosing || session.reportCount === 0) {
         return params.receipt("already_closed", { costNanoUsd: 0 });
       }
-      await restate();
+      await this.unreported.restate({ ...params, reason });
 
       return params.receipt("closed", { costNanoUsd: 0 });
     }
@@ -272,19 +279,7 @@ export class GatewayRealtimeSessionMeteringService {
       now,
       collaborators,
     });
-    // The span goes first: a retry after a failed restatement is a duplicate, which writes none.
-    if (recorded.status === "recorded") {
-      await GatewayRealtimeSettlementSpanService.create().recordLateReportSpan({
-        session,
-        reportKey,
-        unpricedModel: recorded.unpricedModel,
-        usage: { ...EMPTY_SPEND_USAGE, ...usage },
-        costNanoUsd: recorded.costNanoUsd,
-        durationMs: params.durationMs,
-        spanIngestion: collaborators.spanIngestion,
-      });
-    }
-    await restate();
+    await this.unreported.settleReport({ ...params, reportKey, usage, recorded, reason });
     const costNanoUsd = recorded.status === "recorded" ? recorded.costNanoUsd : 0;
 
     return params.receipt(isClosing ? "closed" : recorded.status, { costNanoUsd });
@@ -307,27 +302,6 @@ export class GatewayRealtimeSessionMeteringService {
     });
   }
 
-  /** Closes a client-metered session nothing reported: its spend record stays unconfirmed. */
-  private async closeUnreported(params: {
-    session: GatewayRealtimeSession;
-    reason: string;
-    now: Instant;
-    collaborators: GatewayRealtimeSessionCollaborators;
-  }): Promise<void> {
-    const { session, collaborators } = params;
-    const closed = await collaborators.sessions.close({
-      sessionId: session.id,
-      projectId: session.projectId,
-      closedAt: params.now,
-      closeReason: params.reason,
-    });
-    if (closed === 0) return;
-    await GatewayRealtimeSettlementSpanService.create().recordUnreportedSessionSpan({
-      session,
-      spanIngestion: collaborators.spanIngestion,
-    });
-  }
-
   /**
    * The session total, or a bare close. Reports are read only when some were recorded, so
    * a session that never sent one closes on exactly the read path it always did. One the client
@@ -335,15 +309,20 @@ export class GatewayRealtimeSessionMeteringService {
    */
   private async reportSessionTotal(params: ReportContext): Promise<GatewayRealtimeUsageReceipt> {
     const { session, attribution, collaborators } = params;
-    if (isUnreported(session) && isEmptyRealtimeUsage({ usage: params.usage })) {
-      await this.closeUnreported({
+    if (this.unreported.isUnreported(session) && isEmptyRealtimeUsage({ usage: params.usage })) {
+      const close = await this.unreported.close({
         session,
         reason: REALTIME_UNREPORTED_CLOSE_REASONS.closed,
         now: params.now,
         collaborators,
       });
+      if (close.outcome === "settled") return params.receipt("closed", { costNanoUsd: 0 });
 
-      return params.receipt("closed", { costNanoUsd: 0 });
+      return this.reportSessionTotal({
+        ...params,
+        session: close.session,
+        receipt: this.receiptBuilder({ ...params, session: close.session }),
+      });
     }
     const reports =
       session.reportCount > 0
@@ -365,7 +344,14 @@ export class GatewayRealtimeSessionMeteringService {
       reports,
       collaborators,
     });
-    const ownRecordNanoUsd = closed.closed ? closed.costNanoUsd : 0;
+    const isSettled =
+      closed.closed ||
+      (await this.unreported.settleTotal({
+        ...params,
+        reason: closeReasonOf(params.source),
+        costNanoUsd: closed.costNanoUsd,
+      }));
+    const ownRecordNanoUsd = isSettled ? closed.costNanoUsd : 0;
 
     return params.receipt("closed", { costNanoUsd: ownRecordNanoUsd, ownRecordNanoUsd });
   }
@@ -383,15 +369,16 @@ export class GatewayRealtimeSessionMeteringService {
   }): Promise<"unreported" | "closed"> {
     const { session, collaborators } = params;
     const now = params.now ?? nowInstant();
-    if (isUnreported(session)) {
-      await this.closeUnreported({
+    if (this.unreported.isUnreported(session)) {
+      const close = await this.unreported.close({
         session,
         reason: REALTIME_UNREPORTED_CLOSE_REASONS.silent,
         now,
         collaborators,
       });
+      if (close.outcome === "settled") return "unreported";
 
-      return "unreported";
+      return this.settleUnreportedRealtimeSession({ ...params, session: close.session });
     }
 
     const lastHeardAt = session.lastReportAt ?? session.mintedAt;
@@ -493,7 +480,13 @@ function closeReasonOf(source: GatewayRealtimeMetering | undefined): string {
   return source === "gateway" ? "usage reported by the gateway" : "usage reported by the client";
 }
 
-/** Whether nothing has measured a session that only its client can measure. */
-function isUnreported(session: GatewayRealtimeSession): boolean {
-  return isClientMeteredRealtimeSession(session) && session.reportCount === 0;
+/** Why a session that had closed as unreported is closed after a report for it. */
+function lateCloseReasonOf({
+  isClosing,
+  source,
+}: {
+  isClosing: boolean;
+  source: GatewayRealtimeMetering | undefined;
+}): string {
+  return isClosing ? closeReasonOf(source) : REALTIME_LATE_REPORT_CLOSE_REASON;
 }

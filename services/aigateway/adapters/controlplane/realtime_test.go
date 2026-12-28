@@ -7,7 +7,6 @@ package controlplane
 
 import (
 	"context"
-	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -83,37 +82,15 @@ func TestReserveLeavesUnknownMeteringOffTheWire(t *testing.T) {
 	assert.NotContains(t, got.body, "end_user_id")
 }
 
-// @scenario "A mint near the unreported limit carries a warning"
-func TestReserveReadsHowNearTheKeyIsToTheUnreportedLimit(t *testing.T) {
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestReserveReadsTheKeysUnreportedSessions(t *testing.T) {
 	t.Parallel()
 
 	cp, _ := registryClient(t, http.StatusOK,
-		`{"session_id":"req_1","status":"OPEN","unreported_sessions":{"count":20,"limit":25}}`)
+		`{"session_id":"req_1","status":"OPEN","unreported_sessions":{"count":31}}`)
 	unreported, err := cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_1"})
 	require.NoError(t, err)
-	assert.Equal(t, domain.RealtimeUnreportedSessions{Count: 20, Limit: 25}, unreported)
-}
-
-// @scenario "A mint past the unreported limit is refused with what to do about it"
-func TestReserveTellsTheTwoSessionLimitsApart(t *testing.T) {
-	t.Parallel()
-
-	cp, _ := registryClient(t, http.StatusTooManyRequests,
-		`{"error":{"code":"realtime_usage_unreported","unreported":25,"limit":25,"session_ids":["req_1","req_2"]}}`)
-	_, err := cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_3"})
-	require.True(t, herr.IsCode(err, domain.ErrRealtimeUsageUnreported))
-	refusal, ok := errors.AsType[herr.E](err)
-	require.True(t, ok)
-	assert.Equal(t, []string{"req_1", "req_2"}, refusal.Meta["session_ids"])
-	assert.Equal(t, 25, refusal.Meta["limit"])
-	message, _ := refusal.Meta["message"].(string)
-	for _, route := range []string{"/v1/realtime/sessions/{session_id}/usage", "/v1/realtime/calls", "/v1/live/sessions"} {
-		assert.Contains(t, message, route)
-	}
-
-	cp, _ = registryClient(t, http.StatusTooManyRequests, `{"error":{"code":"realtime_session_limit","open":10,"limit":10}}`)
-	_, err = cp.Reserve(context.Background(), domain.RealtimeReservation{SessionID: "req_3"})
-	assert.True(t, herr.IsCode(err, domain.ErrRealtimeSessionLimit))
+	assert.Equal(t, 31, unreported)
 }
 
 // @scenario "An OpenAI mint books what metering needs"

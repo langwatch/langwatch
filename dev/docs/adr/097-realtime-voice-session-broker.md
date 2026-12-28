@@ -211,18 +211,19 @@ The settlement span is a point at the start of the session, with no cost and `la
 
 A report that arrives after the session closed is accepted while the session has none. It is recorded like any other report, it debits the budget period it arrives in, and it adds a span with the real cost and `langwatch.usage_reported_late` to the same trace. A report whose model has no price adds its quantities without either, so the trace's cost stays unknown. The report that carries the total, or `final`, ends this: later posts answer `already_closed`.
 
-### A key with a blocking budget may hold 25 unreported sessions
+### A budget counts the sessions it knows no cost of
 
 A direct connection can never be held to a budget in full. The gateway hands out a credential and the vendor bills whatever the client does with it, so the budget depends on the client's own reports. Only the routes the gateway measures itself, brokered calls and the relay, can be.
 
-What can be bounded is how many times a key opens a session and says nothing. On a key with a blocking budget the reservation counts the client-metered sessions with no usage report in the budget's current period, open or closed. The twentieth and later carry a warning on the mint's answer and span; past 25 the mint is refused with `realtime_usage_unreported` (403), before the vendor is called. The refusal lists the sessions and names the usage route and the routes the gateway measures.
+A key is not refused for it. An integration that mints credentials and never reported would stop working on an upgrade, in the middle of a budget period. So the count is shown instead, in two places: the budget's page states how many sessions in its scope have no usage report, with "Cost: Not known", and from the twentieth on a mint on a key with a blocking budget carries the count as a warning on its answer, a header and its span.
 
-- A report that carries usage frees the place. A close with no usage does not, or closing would be the way round the limit.
-- Open sessions count, because a client that reports only at the end is, until then, the same as one that never will. A key that runs more than 25 calls at once under a blocking budget has to report during the call.
-- The period is the budget's own, so the count starts again when the budget does. A budget with no rolling period, or a longer one, counts the last 31 days.
-- A per-end-user budget counts that end user's sessions only, from the last reset of their own spend.
-- A key with no blocking budget is not counted.
-- The count runs inside the reservation's advisory lock, so parallel mints cannot pass it together. If the budgets cannot be read, the mint goes through uncounted, the budget precheck's own rule.
+- A report that carries usage takes the session out of the count. A close with no usage does not, nor does a report of zero usage.
+- Open and closed sessions both count, since a client that reports only at the end is, until then, the same as one that never will.
+- Each budget counts from the start of its own period, or from its creation or last reset when that is later. A budget with no rolling period, or a longer one, counts the last 31 days. The mint states the highest count.
+- A per-end-user budget counts that end user's sessions, from the last reset of their own spend. A budget that filters on a provider counts that provider's sessions.
+- The mint's count runs after the booking and is bounded. If it fails, the session is booked with no warning.
+
+A close and the only report can arrive at the same moment. The close takes effect only while the session has no report, and a report reads the session again after it is stored, so the later of the two settles the session at what was reported.
 
 A session with reports that was never closed settles at what was recorded.
 
@@ -240,7 +241,7 @@ The mint (`POST /v1/realtime/client_secrets`) stays, for clients that want the v
 
 ### ElevenLabs single-use tokens
 
-`POST /v1/single-use-token/{token_type}` mints a 15 minute, single-use token so a phone opens the speech or transcription socket directly. It is booked like the ConvAI mint and metered by client report: characters for speech, audio seconds for transcription. The vendor's sockets report no usage and the history API cannot attribute a generation to one end user when many share a provider key, so vendor read-back is not built. An unreported session settles as cost unknown and counts towards the limit above.
+`POST /v1/single-use-token/{token_type}` mints a 15 minute, single-use token so a phone opens the speech or transcription socket directly. It is booked like the ConvAI mint and metered by client report: characters for speech, audio seconds for transcription. The vendor's sockets report no usage and the history API cannot attribute a generation to one end user when many share a provider key, so vendor read-back is not built. An unreported session settles as cost unknown and is counted as above.
 
 ### The relay gates
 

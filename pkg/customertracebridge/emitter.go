@@ -334,9 +334,7 @@ func endSpanAttributes(ctx context.Context, params aitrace.Params) []attribute.K
 	attrs = append(attrs, usageAttributes(params)...)
 	attrs = append(attrs, attributionAttributes(ctx, params)...)
 	if params.UnreportedSessions > 0 {
-		attrs = append(attrs,
-			attribute.Int(AttrUnreportedSessions, params.UnreportedSessions),
-			attribute.Int(AttrUnreportedSessionLimit, params.UnreportedSessionLimit))
+		attrs = append(attrs, attribute.Int(AttrUnreportedSessions, params.UnreportedSessions))
 	}
 	if params.UpstreamStatusCode >= 400 {
 		attrs = append(attrs, semconv.HTTPResponseStatusCodeKey.Int(params.UpstreamStatusCode))

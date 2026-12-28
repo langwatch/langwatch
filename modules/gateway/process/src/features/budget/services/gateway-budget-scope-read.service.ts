@@ -36,6 +36,17 @@ export class GatewayBudgetScopeReadService {
   }
 
   async scopeReach(input: GatewayBudgetScopeReachInput): Promise<GatewayBudgetScopeReachResult> {
+    return this.reachPolicy.resolveScope(await this.reachFacts(input));
+  }
+
+  /** The active keys whose traffic a budget of this scope covers. */
+  async listKeyIdsInScope(input: GatewayBudgetScopeReachInput): Promise<string[]> {
+    return this.reachPolicy.keyIdsInScope(await this.reachFacts(input));
+  }
+
+  private async reachFacts(
+    input: GatewayBudgetScopeReachInput,
+  ): Promise<Parameters<GatewayBudgetScopeReachService["resolveScope"]>[0]> {
     const candidates = await this.reachCandidates({
       organizationId: input.organizationId,
       withGroups: input.scope.scopeType === "GROUP",
@@ -45,11 +56,7 @@ export class GatewayBudgetScopeReadService {
     );
     const traceProjects = await this.projects.listTraceDestinations(projectIds);
 
-    return this.reachPolicy.resolveScope({
-      candidates,
-      traceProjects,
-      scope: input.scope,
-    });
+    return { candidates, traceProjects, scope: input.scope };
   }
 
   async resolveScopeTargets(

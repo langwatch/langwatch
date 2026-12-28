@@ -1,7 +1,7 @@
 /**
  * @see ADR-097
- * What the budgets on a realtime session's chain say: how many unreported sessions a reservation
- * may leave, and where they stand after a report. Both reads are bounded and never block a call.
+ * What the budgets on a realtime session's chain say: how many sessions of the key they cannot
+ * see the cost of, and where they stand after a report. Both reads are bounded.
  */
 import {
   NANO_USD_PER_USD,
@@ -16,17 +16,12 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
 
 import type { BucketBoundaryRow } from "../../../repositories/gateway-budget.repository.ts";
-import type { UnreportedSessionCap } from "../../../repositories/gateway-realtime-session.repository.ts";
 import {
   REALTIME_BUDGET_READ_TIMEOUT_MS,
   REALTIME_LEDGER_LAG_MS,
-  REALTIME_SETTLED_KINDS,
 } from "../../../rules/gateway-realtime-session-metering.rules.ts";
 import {
   isClientMeteredRealtimeSession,
-  REALTIME_EXPIRY_CLOSE_REASON,
-  REALTIME_UNREPORTED_CLOSE_REASONS,
-  REALTIME_UNREPORTED_SESSION_LIMIT,
   realtimeUnreportedWindows,
 } from "../../../rules/gateway-realtime-unreported-session.rules.ts";
 import type {
@@ -37,7 +32,7 @@ import type {
 
 const logger = createLogger("langwatch:gateway:realtime-budget");
 
-/** The budget reads a session needs. Without the optional ones no reservation has a limit. */
+/** The budget reads a session needs. Without the optional ones no reservation is warned. */
 export type GatewayRealtimeBudgets = {
   checkBudget(input: GatewayBudgetCheckInput): Promise<GatewayBudgetCheckResult>;
   resolveApplicableBudgets?(input: GatewayBudgetResolutionTarget): Promise<GatewayResolvedBudget[]>;
@@ -55,21 +50,21 @@ export class GatewayRealtimeBudgetService {
   private constructor() {}
 
   /**
-   * How many unreported sessions the blocking budgets on a reservation let the key hold; none
-   * for a session its client does not measure. A budget read that fails or runs long holds the
-   * key to nothing: the session is still booked, and its report still debits every budget.
+   * How many sessions with no usage report the blocking budgets on a reservation count, by the
+   * budget that counts the most. Zero for a session its client does not measure, and when the
+   * read fails or runs long: the count only warns, so it never holds a call up.
    */
-  async findUnreportedCap(
+  async countUnreported(
     input: ReserveInput & {
       findAttribution: () => Promise<GatewayRealtimeSessionAttribution>;
-      collaborators: Pick<GatewayRealtimeSessionCollaborators, "budgets">;
+      collaborators: Pick<GatewayRealtimeSessionCollaborators, "budgets" | "sessions">;
     },
-  ): Promise<UnreportedSessionCap | undefined> {
-    const { budgets } = input.collaborators;
-    if (!budgets?.resolveApplicableBudgets || !isClientMeteredRealtimeSession(input)) return void 0;
+  ): Promise<number> {
+    const { budgets, sessions } = input.collaborators;
+    if (!budgets?.resolveApplicableBudgets || !isClientMeteredRealtimeSession(input)) return 0;
     const endUserId = input.endUserId || null;
 
-    const read = async (): Promise<UnreportedSessionCap | undefined> => {
+    const read = async (): Promise<number> => {
       const attribution = await input.findAttribution();
       const applicable = await budgets.resolveApplicableBudgets?.({
         organizationId: input.organizationId,
@@ -96,15 +91,19 @@ export class GatewayRealtimeBudgetService {
         bucketResets,
         now: nowInstant(),
       });
-      if (windows.length === 0) return void 0;
+      const counts = await Promise.all(
+        windows.map((window) =>
+          sessions.countUnreported({
+            projectIds: [input.projectId],
+            virtualKeyIds: [input.virtualKeyId],
+            since: window.since,
+            endUserId: window.endUserId ?? void 0,
+            modelProviderId: window.modelProviderId ?? void 0,
+          }),
+        ),
+      );
 
-      return {
-        limit: REALTIME_UNREPORTED_SESSION_LIMIT,
-        windows,
-        kinds: REALTIME_SETTLED_KINDS,
-        expiredReason: REALTIME_EXPIRY_CLOSE_REASON,
-        unreportedReasons: Object.values(REALTIME_UNREPORTED_CLOSE_REASONS),
-      };
+      return Math.max(0, ...counts);
     };
 
     try {
@@ -112,10 +111,10 @@ export class GatewayRealtimeBudgetService {
     } catch (error) {
       logger.warn(
         { error, sessionId: input.sessionId },
-        "the budgets of a realtime reservation could not be read; its key is not held to the unreported limit",
+        "the unreported sessions of a realtime reservation's key could not be counted; it carries no warning",
       );
 
-      return void 0;
+      return 0;
     }
   }
 

@@ -2120,8 +2120,8 @@ func setMetaHeaders(w http.ResponseWriter, meta app.DispatchMeta) {
 	if meta.RealtimeSessionID != "" {
 		h.Set("X-LangWatch-Session-Id", meta.RealtimeSessionID)
 	}
-	if unreported := meta.UnreportedSessions; unreported.Count > 0 {
-		h.Set("X-LangWatch-Usage-Warning", fmt.Sprintf("realtime_unreported_sessions:%d/%d", unreported.Count, unreported.Limit))
+	if meta.UnreportedSessions > 0 {
+		h.Set("X-LangWatch-Usage-Warning", fmt.Sprintf("realtime_unreported_sessions:%d", meta.UnreportedSessions))
 	}
 }
 
@@ -2494,8 +2494,6 @@ func registerErrorStatusesOnce() {
 	// ending will clear, so a client should back off and try again rather
 	// than treat the refusal as terminal.
 	herr.RegisterStatus(domain.ErrRealtimeSessionLimit, http.StatusTooManyRequests)
-	// 403 and not 429: waiting frees nothing, only a usage report does.
-	herr.RegisterStatus(domain.ErrRealtimeUsageUnreported, http.StatusForbidden)
 	// 503: the control plane could not record the session, which is our
 	// fault and passes.
 	herr.RegisterStatus(domain.ErrRealtimeRegistryUnavailable, http.StatusServiceUnavailable)
