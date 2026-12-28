@@ -20,9 +20,11 @@ function verdictOf(group: Partial<StoredFieldGroup>, dropped: ContentCategory[])
   });
 }
 
+type JudgedCase = [string, Partial<StoredFieldGroup>, ContentCategory[], string];
+
 describe("records stored before a category was dropped", () => {
   /** @scenario "Stored GenAI message records are found by the text fields the drop removes" */
-  it.each<[string, Partial<StoredFieldGroup>, ContentCategory[], string]>([
+  it.each<JudgedCase>([
     [
       "a user message holding content, input dropped",
       { fieldNames: ["content"] },

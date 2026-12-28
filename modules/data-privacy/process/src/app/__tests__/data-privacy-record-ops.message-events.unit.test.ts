@@ -90,8 +90,8 @@ describe("given a project that drops one content category", () => {
   it.each(EVERY_CATEGORY)(
     "with %s dropped, only that category's lines lose their body",
     async (dropped) => {
-      const kept: Record<string, boolean> = {};
-      const expected: Record<string, boolean> = {};
+      const stored: Record<string, string> = {};
+      const expected: Record<string, string> = {};
       for (const [logger, identifier, category] of SPRING_AI_LOGGERS) {
         const [record] = await afterDrop({
           config: dropping([dropped]),
@@ -100,11 +100,12 @@ describe("given a project that drops one content category", () => {
         });
         const goes =
           category === dropped || (category === "prompt" && ["input", "system"].includes(dropped));
-        kept[logger] = JSON.stringify(record?.body) === JSON.stringify(springLine(identifier).body);
-        expected[logger] = !goes;
+        const sent = JSON.stringify(springLine(identifier).body);
+        stored[logger] = record?.body === undefined ? "removed" : JSON.stringify(record.body);
+        expected[logger] = goes ? "removed" : sent;
       }
 
-      expect(kept).toEqual(expected);
+      expect(stored).toEqual(expected);
     },
   );
 });
