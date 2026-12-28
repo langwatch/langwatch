@@ -55,7 +55,7 @@ Feature: Finding names and places inside the process
     When the process looks for names and places
     Then nothing is found under it, such as "Claude Sonnet 4.5" under "model" or "Morgan Stanley" under "company_name"
     And in XML or on a line such a value is still hidden when it can be a person's name
-    And one name alone stays under the name of a file, a host, a tool, an app or a project, but a full name there is found
+    And one name alone stays under the name of a file, a host, a tool, an app or a project, in Hindi too, but a full name there is found
 
   @unit
   Scenario: Ordinary words with a capital stay readable
@@ -153,6 +153,7 @@ Feature: Finding names and places inside the process
     When the process looks for names and places
     Then both names are found
     And a name after the label "Name:" is found, and an ordinary word there stays
+    And a well-known name that the word splitter keeps whole is found after "Full name:" or "姓名：", not after "Name:"
     And a name with neither around it can be missed
 
   # These scripts have no capitals, and the lists do not cover them.

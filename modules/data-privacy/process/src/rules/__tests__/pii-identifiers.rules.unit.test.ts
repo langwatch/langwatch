@@ -84,6 +84,8 @@ describe("given the identifiers a trace holds", () => {
     '{"project_name":"Mark"}',
     '{"app_name":"grace"}',
     '{"tool_name":"Jenkins"}',
+    '{"tool_name":"दिल्ली"}',
+    '{"tool":{"name":"दिल्ली"}}',
     '{"model":{"name":"Mistral Large"}}',
   ])("leaves %s as it is, though a person can have that name", (text) => {
     expect(foundIn(text)).toEqual([]);
@@ -98,6 +100,8 @@ describe("given the identifiers a trace holds", () => {
     ['{"function":"Letter for Julia Brandt"}', "Julia Brandt"],
     ['{"function":{"name":"Letter for Julia Brandt"}}', "Julia Brandt"],
     ['{"provider":"王小明医生"}', "王小明"],
+    ['{"project_name":"राहुल शर्मा"}', "राहुल शर्मा"],
+    ['{"tool_name":"दिल्ली","city":"मुंबई"}', "मुंबई"],
   ])("finds the person in %s", (text, name) => {
     expect(foundIn(text).join(" ")).toContain(name);
   });

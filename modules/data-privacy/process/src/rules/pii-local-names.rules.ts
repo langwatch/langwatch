@@ -99,9 +99,18 @@ export function localNamesIn({
     isSure: true,
   }));
   const keyAt = jsonKeysOf(text);
-  const others = [...uncasedNamesIn(text), ...chinese]
+  // One word names the thing in a "project_name", as with a Latin name; two or more are a person.
+  const uncased = uncasedNamesIn(text);
+  const alone = new Set(uncased.filter(({ start, end }) => !/\s/.test(text.slice(start, end))));
+  const others = [...uncased, ...chinese]
     .toSorted((a, b) => a.start - b.start)
-    .filter(({ start }) => !isKeyOrTool({ text, place: keyAt(start), start, isSmall: false }));
+    .filter((name) => {
+      const { start } = name;
+      const place = keyAt(start);
+      if (isKeyOrTool({ text, place, start, isSmall: false })) return false;
+      const isThing = place.isThing && isInValueOf({ text, keyEnd: place.keyEnd, start });
+      return !(isThing && alone.has(name));
+    });
   const keyed = keyedNamesIn(text).map((range) => ({
     ...range,
     entity: "PERSON" as const,

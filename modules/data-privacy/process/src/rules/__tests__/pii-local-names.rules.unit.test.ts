@@ -204,6 +204,14 @@ describe("given a text checked for names and places in this process", () => {
     },
   );
 
+  /** @scenario "A Chinese name is found after words that announce it or before a title" */
+  it.each(["Full name: 刘德华", "Patient name: 刘德华", "customer_name: 刘德华", "姓名：刘德华"])(
+    "finds a name that is also a word of the splitter after the label in %s",
+    (text) => {
+      expect(hidden(text)).toMatch(/[:：]\s?\[PERSON\]$/);
+    },
+  );
+
   /** @scenario "A person and a place beside each other are two findings" */
   it.each([
     ["Jan van der Berg in Rotterdam", "[PERSON] in [LOCATION]"],
