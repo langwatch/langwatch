@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 
 const execFileAsync = promisify(execFile);
 
-const environment = {
+const environment: NodeJS.ProcessEnv = {
   ...process.env,
   NODE_ENV: "test",
   DATABASE_URL: "",

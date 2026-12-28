@@ -30,6 +30,7 @@ import type {
   ExperimentRunStartRecord,
 } from "../../../repositories/experiment-run-fold.repository.ts";
 import type { ExperimentRunRefusal } from "../../../rules/experiment-run-availability.rules.ts";
+import { foldedRunStatusOf } from "../../../rules/experiment-run-status.rules.ts";
 import { getRunUrl } from "../../../rules/experiment-run-url.rules.ts";
 import { workbenchActorFrom } from "../../../rules/experiment-workbench-actor.rules.ts";
 import { workbenchRunState } from "../../../rules/experiment-workbench-run-state.rules.ts";
@@ -323,50 +324,7 @@ export class ExperimentWorkbenchRunService {
 
     logger.debug({ runId, status: runState.status }, "Run status queried");
 
-    const { status, progress, total, startedAt } = runState;
-    if (status === "running" || status === "pending") {
-      return { runId: runState.runId, status, progress, total, ...concurrency, startedAt };
-    }
-
-    const { finishedAt } = runState;
-    if (status === "completed") {
-      return {
-        runId: runState.runId,
-        status,
-        progress,
-        total,
-        ...concurrency,
-        startedAt,
-        finishedAt,
-        summary: runState.summary,
-      };
-    }
-
-    if (status === "failed") {
-      return {
-        runId: runState.runId,
-        status,
-        progress,
-        total,
-        ...concurrency,
-        startedAt,
-        finishedAt,
-        // The code, never the thrown message (ADR-045).
-        error: runState.error,
-        ...(runState.domainError ? { domainError: runState.domainError } : {}),
-        ...(runState.traceId ? { traceId: runState.traceId } : {}),
-      };
-    }
-
-    return {
-      runId: runState.runId,
-      status,
-      progress,
-      total,
-      ...concurrency,
-      startedAt,
-      finishedAt,
-    };
+    return foldedRunStatusOf(runState);
   }
 
   /** `GET /runs/:runId/results`: every row of a run, found through the cache or the slug. */
