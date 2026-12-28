@@ -89,8 +89,8 @@ export function localNamesIn({
   });
   const whole = wholeNamesIn({ text, tokens });
   const found = foundWords({ text, words, scores });
-  const nameEnds = new Set(whole.map(({ end }) => end));
-  const names = joinedNames({ text, words, found, scores, nameEnds }).map((name) =>
+  const nameEdges = new Set(whole.flatMap(({ start, end }) => [start, end]));
+  const names = joinedNames({ text, words, found, scores, nameEdges }).map((name) =>
     name.entity === "LOCATION" ? withHouseNumber({ text, name }) : name,
   );
   const chinese = chineseNamesIn({ text, segmenter }).map((range) => ({
@@ -305,14 +305,14 @@ function joinedNames({
   words,
   found,
   scores,
-  nameEnds,
+  nameEdges,
 }: {
   text: string;
   words: readonly WordEvidence[];
   found: readonly (LocalName["entity"] | undefined)[];
   scores: readonly Score[];
-  /** Where the names end whose form gives them away. */
-  nameEnds: ReadonlySet<number>;
+  /** Where the names start and end whose form gives them away. */
+  nameEdges: ReadonlySet<number>;
 }): LocalName[] {
   const names: LocalName[] = [];
   let surest = 0;
@@ -327,7 +327,7 @@ function joinedNames({
     const left = lastAt === at - 1 ? words[at - 1] : undefined;
     const gap = left ? gapAfter({ text, words, at: at - 1 }) : text.slice(last?.end, start);
     // The "Berg" of "Jan van der Berg in Rotterdam" ends a name, whatever kind it was found as.
-    const isSameKind = last?.entity === entity && !nameEnds.has(last.end);
+    const isSameKind = last?.entity === entity && !nameEdges.has(last.end) && !nameEdges.has(start);
     const isJoined = isOneName({ gap, isBeside: !!left, isSameKind });
     const pair = pairOf({ left: isJoined ? left : undefined, right: word });
     const name = {

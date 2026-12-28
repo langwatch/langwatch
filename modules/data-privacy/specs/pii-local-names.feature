@@ -51,9 +51,10 @@ Feature: Finding names and places inside the process
 
   @unit
   Scenario: A field for the name of a thing keeps its value
-    Given a field for the name of a product, a company or a model, an empty name field or a list of columns
+    Given a JSON field or an attribute for the name of a product, a company or a model, an empty name field or a list of columns
     When the process looks for names and places
     Then nothing is found under it, such as "Claude Sonnet 4.5" under "model" or "Morgan Stanley" under "company_name"
+    And in XML or on a line such a value is still hidden when it can be a person's name
     And one name alone stays under the name of a file or a host, but a full name there is found
 
   @unit

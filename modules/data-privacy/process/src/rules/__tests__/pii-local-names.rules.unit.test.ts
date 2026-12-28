@@ -200,6 +200,7 @@ describe("given a text checked for names and places in this process", () => {
   it.each([
     ["Jan van der Berg in Rotterdam", "[PERSON] in [LOCATION]"],
     ["I met Jan van der Berg in Rotterdam.", "I met [PERSON] in [LOCATION]."],
+    ["Ze belt uit Rotterdam en Julia Brandt komt", "Ze belt uit [LOCATION] en [PERSON] komt"],
   ])("keeps the place apart from a surname that is a place too in %s", (text, expected) => {
     expect(hidden(text)).toBe(expected);
   });
