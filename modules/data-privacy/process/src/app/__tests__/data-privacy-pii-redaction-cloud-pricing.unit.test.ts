@@ -240,31 +240,31 @@ describe("given the Cloud price of the PII redaction model", () => {
   });
 
   describe("when a Strict organization sends a span over the model's length cap", () => {
-    /** @scenario "A span over the model's length cap is redacted by Presidio and priced for nobody" */
+    /** @scenario "A span over the model's length cap is checked in the process and priced for nobody" */
     it.each([
       { customer: "a paying organization", free: false },
       { customer: "a free organization", free: true },
-    ])("redacts $customer's span through Presidio and prices nothing", async ({ free }) => {
+    ])("checks $customer's span in the process and prices nothing", async ({ free }) => {
       const customer = await cloudCustomer({ free, level: "STRICT" });
 
       const redacted = await customer.send(
         spanWith({ spanId: "span-over-the-cap", input: OVER_THE_CAP_SPAN }),
       );
 
-      expect(redacted).toBe("<redacted by Presidio>");
+      expect(redacted).toContain("[PERSON]");
       expect(customer.model.batches()).toEqual([]);
-      expect(customer.presidio.batches()).toHaveLength(1);
+      expect(customer.presidio.batches()).toEqual([]);
       expect(await customer.priced()).toEqual([]);
     });
   });
 
   describe("when a paying organization on Strict never accepted the price", () => {
-    /** @scenario "Strict set through the API, project settings or a rule stays on Presidio until the price is accepted" */
+    /** @scenario "Strict set through the API, project settings or a rule stays on the check in the process until the price is accepted" */
     it.each([
       { writer: "project settings or the API", via: "project" },
       { writer: "its organization rule", via: "organization" },
     ] as const)(
-      "redacts through Presidio and prices nothing, Strict set by $writer",
+      "checks in the process and prices nothing, Strict set by $writer",
       async ({ via }) => {
         const customer = await cloudCustomer({
           free: false,
@@ -275,9 +275,9 @@ describe("given the Cloud price of the PII redaction model", () => {
 
         const redacted = await customer.send(spanWith({ spanId: "span-long", input: LONG_SPAN }));
 
-        expect(redacted).toBe("<redacted by Presidio>");
+        expect(redacted).toContain("[PERSON]");
         expect(customer.model.batches()).toEqual([]);
-        expect(customer.presidio.batches()).toHaveLength(1);
+        expect(customer.presidio.batches()).toEqual([]);
         expect(await customer.priced()).toEqual([]);
       },
     );

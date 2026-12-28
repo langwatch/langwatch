@@ -33,8 +33,10 @@ const byteBudget = (fallback: number) =>
  * Where this deployment's langevals answers. Evaluation owns the leaf; data-privacy holds the same
  * instance to reach Presidio itself (R5, Alex 2026-10-06), so the one variable has one meaning.
  */
-export const { langevalsEndpoint } = Config.define((c) => ({
+export const { langevalsEndpoint, enablePresidio } = Config.define((c) => ({
   langevalsEndpoint: c.env("LANGEVALS_ENDPOINT", z.string().optional()),
+  /** Whether that langevals was installed with Presidio; unset means it was. */
+  enablePresidio: c.env("LANGWATCH_ENABLE_PRESIDIO", z.string().optional()),
 }));
 
 /**
@@ -60,7 +62,7 @@ export const evaluationConfig = Config.define((c) => ({
     byteBudget(EVAL_INPUTS_HARD_CEILING_BYTES),
   ),
   azureContentSafetyEndpoint: c.env("AZURE_CONTENT_SAFETY_ENDPOINT", z.string().optional()),
-  enablePresidio: c.env("LANGWATCH_ENABLE_PRESIDIO", z.string().optional()),
+  enablePresidio,
   // How long an evaluation keeps retrying while the evaluator service is down before it is
   // recorded as an error. At most 120: the group queue gives up after 25 attempts (about 2.6h
   // with its 10-minute backoff cap), and a longer window would block the group instead.

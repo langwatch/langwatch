@@ -2,7 +2,7 @@ Feature: Strict PII checks are routed by who pays for them
 
   With prepaid credits (ADR-250), a Strict check goes to the PII Redaction Model only when
   someone pays for it: credits first, then the monthly bill for usage-billed organisations.
-  Nobody paying means the basic check (Presidio). Billing answers who pays
+  Nobody paying means the basic check, which runs in the process. Billing answers who pays
   (BillingApi.getCreditPayer); data privacy only routes on the answer.
 
   The free list and the price acceptance come first, as today. Everything here is behind the

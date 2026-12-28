@@ -21,6 +21,7 @@ import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scop
 import type { DataPrivacyScopeAuthorizationService } from "./data-privacy-scope-authorization.service.ts";
 import type { DataPrivacyService } from "./data-privacy.service.ts";
 import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
+import type { PiiNamesPriceService } from "./pii-names-price.service.ts";
 
 type RuleStore = Pick<
   DataPrivacyService,
@@ -32,6 +33,8 @@ type RuleWriteDependencies = {
   permissions: DataPrivacyPermissionsService;
   scopes: Pick<DataPrivacyProjectScopeService, "getScopeFacts">;
   financing: Pick<PiiModelFinancingService, "writeRule" | "assertWritableUnasked">;
+  /** Asked first: a rule that starts hiding names needs the accepted price on Cloud. */
+  namesPrice: Pick<PiiNamesPriceService, "assertWritable">;
   /** On Cloud, only staff add or change the patterns the PII model reads around (ADR-278). */
   isReadAroundStaffOnly: boolean;
 };
@@ -53,6 +56,7 @@ export class DataPrivacyRuleWriteService {
   private readonly permissions: DataPrivacyPermissionsService;
   private readonly scopes: RuleWriteDependencies["scopes"];
   private readonly financing: RuleWriteDependencies["financing"];
+  private readonly namesPrice: RuleWriteDependencies["namesPrice"];
   private readonly isReadAroundStaffOnly: boolean;
 
   private constructor(options: RuleWriteDependencies) {
@@ -61,6 +65,7 @@ export class DataPrivacyRuleWriteService {
     this.permissions = options.permissions;
     this.scopes = options.scopes;
     this.financing = options.financing;
+    this.namesPrice = options.namesPrice;
     this.isReadAroundStaffOnly = options.isReadAroundStaffOnly;
   }
 
@@ -118,8 +123,10 @@ export class DataPrivacyRuleWriteService {
     level: DataPrivacyPiiRedactionLevel;
   }): Promise<void> {
     const { organizationId } = await this.scopes.getScopeFacts({ projectId: input.projectId });
+    const change = levelChangeOf({ ...input, organizationId });
+    await this.namesPrice.assertWritable(change);
     await this.financing.writeRule({
-      ...levelChangeOf({ ...input, organizationId }),
+      ...change,
       userId: null,
       acceptPaidPii: false,
       write: () => this.rules.setPiiRedactionLevel(input),
@@ -132,7 +139,9 @@ export class DataPrivacyRuleWriteService {
     level: DataPrivacyPiiRedactionLevel;
   }): Promise<void> {
     const { organizationId } = await this.scopes.getScopeFacts({ projectId: input.projectId });
-    await this.financing.assertWritableUnasked(levelChangeOf({ ...input, organizationId }));
+    const change = levelChangeOf({ ...input, organizationId });
+    await this.namesPrice.assertWritable(change);
+    await this.financing.assertWritableUnasked(change);
   }
 
   private async write({
@@ -145,9 +154,11 @@ export class DataPrivacyRuleWriteService {
     mayNameNewKeys: boolean;
   }): Promise<DataPrivacyPolicy> {
     const target = { organizationId, scope: input.scope, personalOnly: input.personalOnly };
+    const piiAfter = () => input.config.pii;
+    await this.namesPrice.assertWritable({ target, piiAfter });
     return this.financing.writeRule({
       target,
-      piiAfter: () => input.config.pii,
+      piiAfter,
       userId: input.userId,
       acceptPaidPii: input.acceptPaidPii,
       write: () =>

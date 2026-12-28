@@ -5,6 +5,7 @@
 
 import {
   ESSENTIAL_PII_ENTITIES,
+  NAMED_ID_MARKER_ENTITY,
   REDACTION_MARKER_ENTITIES,
   SECRET_MARKER_ENTITY,
   STRICT_ONLY_PII_ENTITIES,
@@ -19,9 +20,9 @@ import {
 const essential = Object.keys(ESSENTIAL_PII_ENTITY_LABELS);
 const strictAdded = Object.keys(STRICT_ADDED_PII_ENTITY_LABELS);
 
-/** Everything a redaction marker can name, minus the secrets marker. */
+/** Every identity a rule can pick: no secrets, and no identifier only its name gives away. */
 const redactableIdentities = [...REDACTION_MARKER_ENTITIES].filter(
-  (entity) => entity !== SECRET_MARKER_ENTITY,
+  (entity) => entity !== SECRET_MARKER_ENTITY && entity !== NAMED_ID_MARKER_ENTITY,
 );
 
 describe("given the two PII label maps the custom picker renders", () => {
