@@ -3,7 +3,10 @@
  * live copy is row-scoped, and the marker that keeps one installation off another's schema.
  * @see specs/lwql/api.feature
  */
+import { createHash } from "node:crypto";
+
 import { postgresLiteral } from "../../../rules/langwatch-ql-sql-literal.rules.ts";
+import { isPlacementId } from "../../../rules/lwql-private-key-map-mode.rules.ts";
 
 /**
  * The schema the scoped copies live in, under the shared views' names. No older LangWatch version
@@ -29,6 +32,18 @@ const QUOTED_SCOPED_SCHEMA = `"${LWQL_SCOPED_SCHEMA}"`;
 const ORG_ROLE_PREFIX = "lwql_org_";
 
 /**
+ * Prefix of a placement's role; the suffix is the md5 of the label its organizations carry, which
+ * is the placement's whole id, `placement_free1`.
+ */
+const PLACEMENT_ROLE_PREFIX = "lwql_placement_";
+
+/** The role whose direct members read the rows of a private server's organization or placement. */
+export function lwqlPrivateLoginRole({ organizationId }: { organizationId: string }): string {
+  const prefix = isPlacementId({ organizationId }) ? PLACEMENT_ROLE_PREFIX : ORG_ROLE_PREFIX;
+  return `${prefix}${createHash("md5").update(organizationId).digest("hex")}`;
+}
+
+/**
  * The canonical text of the row scope's org-role lookup. The view source spells it exactly so,
  * and PostgreSQL's `pg_get_viewdef` keeps it verbatim, so the scoped-reader-group grant can prove a
  * live copy is the scoped one by finding this fragment in its stored definition.
@@ -41,6 +56,13 @@ export const lwqlOrgRoleName = ({
 }: {
   organizationIdExpression: string;
 }): string => `${LWQL_ORG_SCOPE_FRAGMENT}${organizationIdExpression})`;
+
+/**
+ * The role of the placement an organization's ClickHouse label names, NULL for an organization
+ * with no label. The label is read per query, so a move between servers counts at once.
+ */
+export const lwqlPlacementRoleName = ({ labelExpression }: { labelExpression: string }): string =>
+  `${postgresLiteral(PLACEMENT_ROLE_PREFIX)}::text || md5(${labelExpression})`;
 
 /**
  * Lower-cased fragments a scoped copy's stored definition must also carry: the membership catalog
