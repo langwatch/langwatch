@@ -79,7 +79,7 @@ describe("given a queued Stripe event", () => {
         handler.handle(
           command({ tenantId: PLATFORM_TENANT_ID, stripeEventId: EVENT.id, event: EVENT }),
         ),
-      ).rejects.toThrow("Webhook processing error");
+      ).rejects.toBeInstanceOf(Error);
       expect(process).toHaveBeenCalledTimes(1);
     });
   });

@@ -1,4 +1,5 @@
 import { LicenseAlreadyRegisteredError } from "@langwatch/enterprise-licensing-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryStripeSubscriptionsChannel } from "../../channels/memory/memory.stripe-subscriptions.channel.ts";
@@ -11,6 +12,7 @@ import {
   type PurchasedCheckout,
 } from "../../features/license-purchase/services/license-purchase.service.ts";
 import { MemoryLicenseRenewalClaimRepository } from "../../repositories/memory/memory.license-renewal-claim.repository.ts";
+import type { BillingErrorReporter } from "../billing-error-reporter.service.ts";
 
 /**
  * Spec: enterprise/modules/billing/specs/stripe-webhook.feature
@@ -73,7 +75,8 @@ function composeService(licenseFeatures?: LicenseFeaturesResolver) {
   });
   const generateLicense: LicenseGenerator = { generate };
   const claims = MemoryLicenseRenewalClaimRepository.create();
-  const errorReporter = { capture: vi.fn() };
+  const capture = vi.fn<BillingErrorReporter["capture"]>();
+  const errorReporter = createApiFixture<BillingErrorReporter>({ capture });
   const service = LicensePurchaseService.create({
     delivery,
     generateLicense,
@@ -88,7 +91,7 @@ function composeService(licenseFeatures?: LicenseFeaturesResolver) {
     generate,
     claims,
     registry,
-    errorReporter,
+    capture,
   };
 }
 
@@ -176,12 +179,13 @@ describe("LicensePurchaseService", () => {
     /** @scenario "A licence checkout whose claim write fails once still yields one licence" */
     it("records and mails one licence on the retry", async () => {
       const { service, claims, registry, sendLicenseEmail } = composeService();
-      vi.spyOn(claims, "recordIssued").mockRejectedValueOnce(new Error("connection reset"));
+      const reset = new Error("connection reset");
+      vi.spyOn(claims, "recordIssued").mockRejectedValueOnce(reset);
       const stripeSubscriptions = purchasedSeats();
 
       await expect(
         service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions }),
-      ).rejects.toThrow("connection reset");
+      ).rejects.toBe(reset);
       expect(registry.size).toBe(0);
       expect(sendLicenseEmail).not.toHaveBeenCalled();
 
@@ -195,13 +199,14 @@ describe("LicensePurchaseService", () => {
   describe("when the licence is recorded but its mail fails once", () => {
     /** @scenario "A licence checkout whose mail fails after recording mails the same licence on retry" */
     it("mails the same licence on the retry, held once by the registry", async () => {
-      const { service, generate, registry, sendLicenseEmail, errorReporter } = composeService();
-      sendLicenseEmail.mockRejectedValueOnce(new Error("mail provider unavailable"));
+      const { service, generate, registry, sendLicenseEmail, capture } = composeService();
+      const unavailable = new Error("mail provider unavailable");
+      sendLicenseEmail.mockRejectedValueOnce(unavailable);
       const stripeSubscriptions = purchasedSeats();
 
       await expect(
         service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions }),
-      ).rejects.toThrow("mail provider unavailable");
+      ).rejects.toBe(unavailable);
       await service.handle({ checkoutSession: checkoutSession(), stripeSubscriptions });
 
       expect(generate).toHaveBeenCalledTimes(1);
@@ -210,7 +215,7 @@ describe("LicensePurchaseService", () => {
         "key_1",
         "key_1",
       ]);
-      expect(errorReporter.capture).not.toHaveBeenCalled();
+      expect(capture).not.toHaveBeenCalled();
     });
   });
 
