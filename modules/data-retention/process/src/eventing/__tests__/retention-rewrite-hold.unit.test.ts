@@ -149,6 +149,42 @@ describe("given stored retention rewrites are held", () => {
   });
 });
 
+describe("given stored retention rewrites are held and the project is on its own server", () => {
+  describe("when the command to raise or apply the project's traces runs", () => {
+    /** @scenario "A project on its organization's own ClickHouse server is not held" */
+    it.each(["raise", "apply"] as const)("runs the %s at once", async (mode) => {
+      const { eventing, retroactive, sendTraces } = harness("on");
+      retroactive.privateProjects.set(projectId, organizationId);
+      try {
+        expect(await sendTraces(mode)).toBeUndefined();
+        expect(retroactive.raises).toHaveLength(mode === "raise" ? 1 : 0);
+        expect(retroactive.applies).toHaveLength(mode === "apply" ? 1 : 0);
+      } finally {
+        await eventing.close();
+      }
+    });
+  });
+});
+
+describe("given stored retention rewrites are held and the project's server is unknown", () => {
+  describe("when the command to raise the project's traces runs", () => {
+    /** @scenario "A project whose ClickHouse server cannot be resolved is retried" */
+    it("fails for the queue to retry and rewrites nothing", async () => {
+      const { eventing, retroactive, sendTraces } = harness("on");
+      retroactive.refuseTargetFor.add(projectId);
+      try {
+        const failure = await sendTraces("raise");
+
+        expect(failure).toBeInstanceOf(Error);
+        expect(failure).not.toMatchObject({ retryable: false });
+        expect(retroactive.raises).toHaveLength(0);
+      } finally {
+        await eventing.close();
+      }
+    });
+  });
+});
+
 describe("given the hold switch cannot be read", () => {
   describe("when the command to raise a project's traces runs", () => {
     /** @scenario "A switch that cannot be read holds the rewrites" */

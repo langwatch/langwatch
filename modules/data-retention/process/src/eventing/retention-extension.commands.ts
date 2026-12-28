@@ -226,7 +226,7 @@ export class StoredRetentionRewriteHeldError extends GroupQueueError {
 
 /**
  * Raises (or, asked to apply, rewrites) one project's stored rows in one category to its resolved
- * retention and records it. While rewrites are held, or one still runs on those rows, it waits,
+ * retention and records it. While its server's rewrites are held, or one still runs, it waits,
  * re-run by the queue without spending an attempt, until it applies.
  */
 export class ApplyRetentionExtensionCommand implements CommandHandler<
@@ -241,7 +241,7 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
 
   private constructor(
     private readonly retention: StoredRetentionWriter,
-    private readonly hold: Pick<StoredRetentionHoldService, "isHeld">,
+    private readonly hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">,
     private readonly waits: { rewriteMs: () => number; heldMs: () => number },
   ) {}
 
@@ -252,7 +252,7 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     heldWaitMs = holdWaitMs,
   }: {
     retention: StoredRetentionWriter;
-    hold: Pick<StoredRetentionHoldService, "isHeld">;
+    hold: Pick<StoredRetentionHoldService, "isHeld" | "noteHeld">;
     /** How long a command refused by a running rewrite waits before it re-runs. */
     waitMs?: () => number;
     /** How long a command waits before it asks again whether rewrites are held. */
@@ -269,7 +269,8 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
   ): Promise<RetentionAppliedEvent[]> {
     const { organizationId, projectId, extensionId, category, occurredAt, scope } = command.data;
     const mode = command.data.mode ?? "raise";
-    if (await this.hold.isHeld()) {
+    if (await this.hold.isHeld({ projectId })) {
+      this.hold.noteHeld({ organizationId, projectId, category, mode, extensionId });
       throw new StoredRetentionRewriteHeldError({ category, retryAfterMs: this.waits.heldMs() });
     }
     const { tables, retentionDays } = await this.rewrite({ mode, projectId, category });

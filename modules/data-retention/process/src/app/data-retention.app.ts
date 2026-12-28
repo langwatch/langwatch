@@ -248,7 +248,10 @@ export class DataRetentionModule implements DataRetentionApiContract {
     return new DataRetentionModule({
       retention,
       storedRetention: StoredRetentionWriteService.create({ retention }),
-      rewriteHold: StoredRetentionHoldService.create({ featureFlags: dependencies.featureFlags }),
+      rewriteHold: StoredRetentionHoldService.create({
+        featureFlags: dependencies.featureFlags,
+        targets: repositories.retroactive,
+      }),
       policy,
       snapshots: DataRetentionSnapshotService.create({
         retention,
@@ -696,7 +699,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     await this.#policy.assertPlanForProject({ actor, projectId: input.projectId });
     const effective = await this.#retention.getResolvedForProject({ projectId: input.projectId });
     const appliedRetentionDays = effective[input.category];
-    if (await this.#rewriteHold.isHeld()) {
+    if (await this.#rewriteHold.isHeld({ projectId: input.projectId })) {
       await this.#requestProjectApply(input);
       return { tables: [], appliedRetentionDays };
     }

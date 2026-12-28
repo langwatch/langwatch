@@ -2,8 +2,10 @@ Feature: An operator can hold rewrites of stored data to a new retention period
 
   A saved period reaches stored data through a rewrite of the stored rows, run
   by the worker. The operator switch ops_stored_retention_rewrites_held makes
-  those rewrites wait, on LangWatch Cloud from the first start and off on a
-  self-hosted install. New data follows the setting at once either way. Nothing
+  those rewrites wait on the shared ClickHouse servers. It is on for LangWatch
+  Cloud from the first start and off on a self-hosted install. An organization on
+  its own ClickHouse server is never held: its older rows would expire on their
+  old period while a raise waits. New data follows the setting at once either way. Nothing
   asked for is lost: a waiting rewrite runs once the switch is off, on the
   period in force at that moment, and the settings page shows the scope as not
   applied to stored data until it has.
@@ -17,6 +19,32 @@ Feature: An operator can hold rewrites of stored data to a new retention period
     When the command to raise or apply a project's traces runs
     Then it waits five to ten minutes, as a wait the queue does not count as an attempt
     And no stored row is rewritten and no applied fact is recorded
+
+  @unit
+  Scenario: A project on its organization's own ClickHouse server is not held
+    Given stored retention rewrites are held
+    And the project's data is on its organization's own ClickHouse server
+    When the command to raise or apply the project's traces runs
+    Then its stored rows are rewritten at once
+
+  @unit
+  Scenario: A project whose ClickHouse server cannot be resolved is retried
+    Given stored retention rewrites are held
+    And the project's ClickHouse server cannot be resolved
+    When the command to raise the project's traces runs
+    Then it fails for the queue to retry, and no stored row is rewritten
+
+  @unit
+  Scenario: A held change is logged once
+    Given stored retention rewrites are held
+    When a waiting command asks more than once
+    Then one warning names the organization, the project, the category and the shared server
+
+  @unit
+  Scenario: The server a project's rewrites land on follows its route
+    Given one organization on its own ClickHouse server and one on the shared servers
+    When the server of a project of each is resolved
+    Then the first answers its organization and the second the shared servers
 
   @unit
   Scenario: A switch that cannot be read holds the rewrites

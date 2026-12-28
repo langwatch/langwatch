@@ -3,6 +3,7 @@ import {
   ID_INDEX_RETENTION_RAISE,
   idIndexRetentionDays,
   idIndexRetentionRaises,
+  SHARED_CLICKHOUSE_TARGET,
 } from "@langwatch/clickhouse-client";
 import {
   RetroactiveMutationInProgressError,
@@ -329,6 +330,11 @@ export class ClickHouseRetroactiveRetentionRepository implements RetroactiveRete
       // matched inside the recorded mutation command instead, which is what tenantFilterSql does.
       SKIP_TENANT_CHECK: true,
     });
+  }
+
+  async getProjectTarget({ projectId }: { projectId: string }): Promise<ClickHouseTarget> {
+    const target = await this.clickhouse.targetOf({ tenantId: projectId });
+    return target === SHARED_CLICKHOUSE_TARGET ? {} : { organizationId: target };
   }
 
   keepForeverTargets(): readonly ClickHouseTarget[] {
