@@ -198,11 +198,14 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       Then an Instant Evals switch shows whether Instant Evals are on for the organization
       When they switch it on
       Then a dialog says, in the popover's words, where the judged text goes, under what agreement, and that it is never trained on
-      And it says turning them on costs nothing and each Instant Eval shows its estimated cost first and runs only once confirmed
+      And it says turning them on costs nothing, a search-bar run estimated under $0.50 starts right away, and a larger one waits for confirmation
       And it links "Read more" to the docs paragraph the popover links
       When they click "Enable"
       Then the popover's own switch is thrown for the project's organization, and the access read is refreshed
-      When they switch it off and confirm
+      When they switch it off
+      Then a dialog says nobody can run an Instant Eval on LangWatch's model until an admin turns them on again
+      And that online evaluations and evaluators on LangWatch's model keep running, and judged runs are kept but can't be opened meanwhile
+      When they confirm
       Then the organization's consent is withdrawn
       And a refused switch is reported and the dialog stays open
 
@@ -226,7 +229,7 @@ Feature: An organization switches Instant Evals on itself, once it has read wher
       When an organization admin switches them off
       Then the organization's record is cleared, under organization:manage and audited against the organization
       And the access read is answered again, offering the switch
-      And a self-hosted install is refused as not offered, and nothing is cleared
+      And where the switch decides nothing (a self-hosted install, an enterprise plan, or LangWatch's model switched off) it is refused as not offered, as switching on is, and nothing is cleared
 
     @integration
     Scenario: Switching off against the database clears the record, and a later switch-on records anew

@@ -4,6 +4,7 @@
  * `instantEval.enable` the search bar's popover throws (bug B8).
  * Spec: modules/instant-eval/specs/instant-eval-opt-in.feature
  */
+import type * as InstantEvalClientModule from "@langwatch/instant-eval-client";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,8 +19,10 @@ const mockDisable = vi.fn();
 const mockSetData = vi.fn();
 const mockInvalidate = vi.fn();
 
-vi.mock("../../../behavior/model-provider-api.ts", () => ({
-  modelProviderApi: {
+// Instant Eval's own derived client; the cost and consent text stay the package's real ones.
+vi.mock("@langwatch/instant-eval-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof InstantEvalClientModule>()),
+  instantEvalClient: {
     useUtils: () => ({
       instantEval: { access: { setData: mockSetData, invalidate: mockInvalidate } },
     }),
@@ -72,7 +75,7 @@ describe("given an organization admin of a self-serve organization with Instant 
         "Instant Evals send the text of your traces and your question to the model that judges them, under a data processing agreement. It is never used to train the model.",
       );
       expect(dialog).toHaveTextContent(
-        "Turning them on costs nothing. Each Instant Eval shows its estimated cost first and runs only once you confirm it.",
+        "Turning them on costs nothing. In the search bar, a run estimated under $0.50 starts right away; a larger one shows its estimated cost and waits for you to confirm.",
       );
       expect(within(dialog).getByRole("link", { name: "Read more" })).toHaveAttribute(
         "href",
@@ -127,6 +130,16 @@ describe("given an organization admin of a self-serve organization with Instant 
 
       const dialog = await screen.findByRole("alertdialog");
       expect(dialog).toHaveTextContent("Turn off Instant Evals for your organization?");
+      // It names what the switch stops and what it leaves running.
+      expect(dialog).toHaveTextContent(
+        "Nobody in your organization can run an Instant Eval on LangWatch's model until an admin turns them on again.",
+      );
+      expect(dialog).toHaveTextContent(
+        "Online evaluations and evaluators that use LangWatch's model keep running",
+      );
+      expect(dialog).toHaveTextContent(
+        "Runs already judged are kept, but can't be opened until Instant Evals are on again.",
+      );
       fireEvent.click(within(dialog).getByRole("button", { name: "Turn off" }));
 
       await waitFor(() => expect(mockDisable).toHaveBeenCalledWith({ projectId: "project-1" }));

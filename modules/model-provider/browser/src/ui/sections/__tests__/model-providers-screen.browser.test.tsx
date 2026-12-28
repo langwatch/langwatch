@@ -3,6 +3,7 @@
  * lines up with Default models. Spec: specs/model-providers/provider-list.feature
  */
 
+import type * as InstantEvalClientModule from "@langwatch/instant-eval-client";
 import { cleanup, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "vitest/browser";
@@ -38,6 +39,15 @@ const DEFAULT_MODELS = {
 // The Default models section asks the judge preview flag; off here.
 vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
+// The Instant Evals section reads through Instant Eval's own client; not answered yet here.
+vi.mock("@langwatch/instant-eval-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof InstantEvalClientModule>()),
+  instantEvalClient: {
+    useUtils: () => ({}),
+    instantEval: { access: { useQuery: () => ({ data: undefined, isLoading: true }) } },
+  },
 }));
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({

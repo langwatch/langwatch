@@ -6,20 +6,18 @@
  */
 import { Link as RoutedLink } from "@langwatch/browser-host/link";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
-import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Button, HStack, Link, Text, VStack } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
 import { SectionTitle } from "@langwatch/design-system/typography";
 import {
+  instantEvalClient,
   INSTANT_EVALS_COST_NOTE,
   WHERE_THE_JUDGED_TEXT_GOES,
   WHERE_THE_JUDGED_TEXT_GOES_HREF,
 } from "@langwatch/instant-eval-client";
 import { useEffect, useRef, useState } from "react";
 
-import {
-  modelProviderApi,
-  type ModelProviderInstantEvalAccess,
-} from "../../behavior/model-provider-api.ts";
+import type { ModelProviderInstantEvalAccess } from "../../behavior/model-provider-api.ts";
 import {
   INSTANT_EVALS_CONTACT_US_HREF,
   instantEvalsSwitchState,
@@ -35,16 +33,17 @@ const WHAT_IT_DOES =
 
 const TURN_ON_TITLE = "Turn on Instant Evals for your organization";
 const TURN_OFF_TITLE = "Turn off Instant Evals for your organization?";
-const TURN_OFF_BODY =
-  "LangWatch's model stops judging for every project in your organization until an admin turns Instant Evals on again. A project with its own decision model keeps judging with it. Results already judged stay.";
+/** What the switch stops, and what it doesn't: it is Instant Evals' consent, not evaluators'. */
+const TURN_OFF_BODY = [
+  "Nobody in your organization can run an Instant Eval on LangWatch's model until an admin turns them on again. A project with its own decision model keeps judging with it.",
+  "Online evaluations and evaluators that use LangWatch's model keep running; pause them or choose another model to stop those too.",
+  "Runs already judged are kept, but can't be opened until Instant Evals are on again.",
+];
 
 /** Nothing until the access read answers, so the switch never flickers; a failed read: Retry. */
 export function InstantEvalsSection({ projectId }: { projectId: string }) {
-  // The read Default models already makes, so it is answered from the same cache.
-  const access = modelProviderApi.instantEval.access.useQuery(
-    { projectId },
-    { staleTime: 5 * 60 * 1000 },
-  );
+  // Instant Eval's own derived client: the read Default models makes, from the same cache.
+  const access = instantEvalClient.instantEval.access.useQuery({ projectId });
   if (!access.data) {
     if (!access.isError) return null;
     return (
@@ -70,9 +69,9 @@ function InstantEvalsCard({
   access: ModelProviderInstantEvalAccess;
 }) {
   const host = useModelProviderHost();
-  const utils = modelProviderApi.useUtils();
-  const enable = modelProviderApi.instantEval.enable.useMutation();
-  const disable = modelProviderApi.instantEval.disable.useMutation();
+  const utils = instantEvalClient.useUtils();
+  const enable = instantEvalClient.instantEval.enable.useMutation();
+  const disable = instantEvalClient.instantEval.disable.useMutation();
   const [confirming, setConfirming] = useState<"on" | "off" | null>(null);
   const sectionRef = useScrolledToWhenLinked();
 
@@ -154,13 +153,15 @@ function InstantEvalsCard({
             <Text>{WHERE_THE_JUDGED_TEXT_GOES}</Text>
             <Text>Enable turns this on for every project in your organization.</Text>
             <Text color="fg.muted">{INSTANT_EVALS_COST_NOTE}</Text>
-            <RoutedLink
-              href={WHERE_THE_JUDGED_TEXT_GOES_HREF}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Read more
-            </RoutedLink>
+            <Link asChild color="inherit" textDecoration="underline">
+              <RoutedLink
+                href={WHERE_THE_JUDGED_TEXT_GOES_HREF}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Read more
+              </RoutedLink>
+            </Link>
           </VStack>
         }
       />
@@ -172,7 +173,13 @@ function InstantEvalsCard({
         tone="danger"
         loading={disable.isPending}
         onConfirm={() => void confirm()}
-        description={TURN_OFF_BODY}
+        description={
+          <VStack gap={3} align="start">
+            {TURN_OFF_BODY.map((paragraph) => (
+              <Text key={paragraph}>{paragraph}</Text>
+            ))}
+          </VStack>
+        }
       />
     </VStack>
   );

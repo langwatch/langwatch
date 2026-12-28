@@ -810,6 +810,30 @@ describe("given Instant Evals are off and the router marks a sentence that would
     });
   });
 
+  describe("when a marked phrase also fell back because the model could not route it", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
+    it("shows only the Instant Evals strip, not a phrase strip that would contradict it", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "free_text",
+          query: '"is the user annoyed"',
+          decidedBy: "fallback",
+          fellBackFrom: "routing",
+          modelTrouble: "no_model",
+          instantEvalOff: true,
+        }),
+      );
+
+      expect(useFilterStore.getState().searchNotice).toBeNull();
+      expect(useFilterStore.getState().instantEvalOffNotice).toEqual({
+        projectId: "project-1",
+        query: '"is the user annoyed"',
+      });
+    });
+  });
+
   describe("when a later search lands on the same query without the mark", () => {
     /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
     it("clears the strip, which spoke for the earlier search", () => {

@@ -7,6 +7,7 @@
 
 import type * as providerScopeChipsModule from "@langwatch/design-system/provider-scope-chips";
 import type * as scopeFilterModule from "@langwatch/design-system/scope-filter";
+import type * as InstantEvalClientModule from "@langwatch/instant-eval-client";
 import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -24,6 +25,15 @@ const { mockState, mockDeleteProvider, mockTestConnection } = vi.hoisted(() => (
 // The Default models section asks the judge preview flag; off here.
 vi.mock("@langwatch/feature-flag-client", () => ({
   useFeatureFlag: () => ({ enabled: false, isLoading: false }),
+}));
+
+// The Instant Evals section reads through Instant Eval's own client; not answered yet here.
+vi.mock("@langwatch/instant-eval-client", async (importOriginal) => ({
+  ...(await importOriginal<typeof InstantEvalClientModule>()),
+  instantEvalClient: {
+    useUtils: () => ({}),
+    instantEval: { access: { useQuery: () => ({ data: undefined, isLoading: true }) } },
+  },
 }));
 
 vi.mock("../../../behavior/model-provider-api.ts", () => ({

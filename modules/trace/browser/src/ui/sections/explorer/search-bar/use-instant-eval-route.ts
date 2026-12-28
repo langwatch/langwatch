@@ -7,6 +7,7 @@
 
 import { toaster } from "@langwatch/design-system/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
+import { INSTANT_EVAL_AUTO_RUN_USD } from "@langwatch/instant-eval-client";
 import {
   type ExplorerInstantEvalEstimate,
   type ExplorerInstantEvalOptInAccess,
@@ -26,12 +27,6 @@ import type { InstantEvalRoutePayload } from "../../../../model/instant-eval-rou
 import { explainAnyError } from "../../errors/index.ts";
 import type { InstantEvalConfirmation } from "../instant-eval-confirm-dialog.tsx";
 import { type InstantEvalRefusal, isSelfHostedRefusal } from "../instant-eval-refusal-popover.tsx";
-
-/**
- * Under this estimate a run starts on its own; at or over it, the dialog
- * asks first. In United States dollars.
- */
-const INSTANT_EVAL_AUTO_RUN_USD = 0.5;
 
 /**
  * The refusals that get a popover of their own rather than the registry's copy. A submit made

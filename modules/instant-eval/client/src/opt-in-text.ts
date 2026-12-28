@@ -12,9 +12,14 @@ export const WHERE_THE_JUDGED_TEXT_GOES =
 export const WHERE_THE_JUDGED_TEXT_GOES_HREF =
   "https://langwatch.ai/docs/features/instant-evals/limits-and-cost#where-the-judged-text-goes";
 
-/** The switch costs nothing by itself: each run is priced and confirmed in the search bar. */
-export const INSTANT_EVALS_COST_NOTE =
-  "Turning them on costs nothing. Each Instant Eval shows its estimated cost first and runs only once you confirm it.";
+/**
+ * Under this estimate the search bar starts a run on its own; at or over it, it asks first. In
+ * United States dollars. The cost note below quotes it, so the consent says what the bar does.
+ */
+export const INSTANT_EVAL_AUTO_RUN_USD = 0.5;
+
+/** The switch costs nothing by itself; a run is billed, and asks first only over the threshold. */
+export const INSTANT_EVALS_COST_NOTE = `Turning them on costs nothing. In the search bar, a run estimated under $${INSTANT_EVAL_AUTO_RUN_USD.toFixed(2)} starts right away; a larger one shows its estimated cost and waits for you to confirm.`;
 
 /** Where an organization admin throws the switch outside the search bar. */
 export const INSTANT_EVALS_SETTINGS_HREF = "/settings/model-providers#instant-evals";

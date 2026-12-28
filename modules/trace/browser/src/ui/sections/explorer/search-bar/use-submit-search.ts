@@ -152,7 +152,8 @@ function useApplyRoute({
           applyQueryText(result.query);
           // After the apply, against the text the store settled on: the strip
           // shows while the bar still holds the query it is about.
-          const notice = phraseNotice({ result, projectId });
+          // A marked search says why itself; the phrase strip would contradict it beneath.
+          const notice = result.instantEvalOff ? null : phraseNotice({ result, projectId });
           if (notice) recordSearchNotice(notice);
           noteInstantEvalOff({ result, projectId });
           return;

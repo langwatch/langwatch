@@ -78,13 +78,7 @@ export class InstantEvalOptInService {
     userId: string;
   }): Promise<InstantEvalOptInAccess> {
     const organizationId = await this.organizationOf(projectId);
-    if (await this.isHostedOff({ projectId, organizationId })) {
-      throw new InstantEvalOptInNotOfferedError({ deployment: "hosted_off" });
-    }
-    if (!(await this.switchOffered(organizationId))) {
-      const deployment = this.peers.isSaas() ? "enterprise" : "self_hosted";
-      throw new InstantEvalOptInNotOfferedError({ deployment });
-    }
+    await this.refuseUnlessSwitchOffered({ projectId, organizationId });
     await this.peers.recordOptIn({ organizationId, userId });
     // The switch is thrown on the hosted service only, which never judges through Connect.
     return { released: true, hostedReleased: true, offer: "enable", viaConnect: false };
@@ -92,8 +86,8 @@ export class InstantEvalOptInService {
 
   /**
    * The switch thrown back from Settings: the consent is withdrawn until a member switches it on
-   * again. A self-hosted install has no switch, so it is refused and nothing is cleared. The answer
-   * is the access read again, so Settings shows what the member is now offered.
+   * again. Refused like `optIn` where the switch decides nothing, so no audit row claims a change.
+   * The answer is the access read again, so Settings shows what the member is now offered.
    */
   async optOut({
     projectId,
@@ -103,9 +97,7 @@ export class InstantEvalOptInService {
     userId: string;
   }): Promise<InstantEvalOptInAccess> {
     const organizationId = await this.organizationOf(projectId);
-    if (!this.peers.isSaas()) {
-      throw new InstantEvalOptInNotOfferedError({ deployment: "self_hosted" });
-    }
+    await this.refuseUnlessSwitchOffered({ projectId, organizationId });
     await this.peers.clearOptIn({ organizationId });
     return this.getAccess({ projectId, userId });
   }
@@ -136,6 +128,20 @@ export class InstantEvalOptInService {
     const organizationId = await this.peers.findOrganizationId(projectId);
     if (!organizationId) return false;
     return this.offersSwitchTo({ projectId, organizationId });
+  }
+
+  /** Where LangWatch switched hosted off, the plan decides, or the install's licence does. */
+  private async refuseUnlessSwitchOffered(input: {
+    projectId: string;
+    organizationId: string;
+  }): Promise<void> {
+    if (await this.isHostedOff(input)) {
+      throw new InstantEvalOptInNotOfferedError({ deployment: "hosted_off" });
+    }
+    if (!(await this.switchOffered(input.organizationId))) {
+      const deployment = this.peers.isSaas() ? "enterprise" : "self_hosted";
+      throw new InstantEvalOptInNotOfferedError({ deployment });
+    }
   }
 
   private async offersSwitchTo(input: {

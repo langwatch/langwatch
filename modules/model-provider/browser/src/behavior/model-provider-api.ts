@@ -33,14 +33,6 @@ type BorrowedProcedures = {
     access: {
       query: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
     };
-    /** The organization's switch, the one the search bar's popover throws. */
-    enable: {
-      mutation: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
-    };
-    /** The same switch thrown back, from Settings only. */
-    disable: {
-      mutation: { input: { projectId: string }; output: ModelProviderInstantEvalAccess };
-    };
   };
   organization: {
     getScopeGraph: {

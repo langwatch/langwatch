@@ -296,17 +296,25 @@ describe("given a self-serve organization that switched Instant Evals on", () =>
   });
 });
 
-describe("given a self-hosted install", () => {
-  describe("when a request tries to switch Instant Evals off", () => {
-    /** @scenario "Switching Instant Evals off in Settings withdraws the organization's consent" */
-    it("is refused as not offered, and nothing is cleared", async () => {
-      const { optIns, cleared } = service({ isSaas: () => false });
-      await expect(optIns.optOut(asked)).rejects.toMatchObject({
-        code: "instant_eval_opt_in_not_offered",
+describe("given the switch decides nothing for the organization", () => {
+  describe.each([
+    ["a self-hosted install", { isSaas: () => false }, "self_hosted"],
+    ["an enterprise plan", { isEnterprisePlan: async () => true }, "enterprise"],
+    ["LangWatch's hosted model switched off", { isHostedOff: async () => true }, "hosted_off"],
+  ] as const)(
+    "when a request tries to switch Instant Evals off on %s",
+    (_case, overrides, deployment) => {
+      /** @scenario "Switching Instant Evals off in Settings withdraws the organization's consent" */
+      it("is refused as not offered, the way switching on is, and nothing is cleared", async () => {
+        const { optIns, cleared } = service(overrides);
+        await expect(optIns.optOut(asked)).rejects.toMatchObject({
+          code: "instant_eval_opt_in_not_offered",
+          meta: { deployment },
+        });
+        expect(cleared).toEqual([]);
       });
-      expect(cleared).toEqual([]);
-    });
-  });
+    },
+  );
 });
 
 describe("given a credential reads the project's Instant Evals status", () => {
