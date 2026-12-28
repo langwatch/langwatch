@@ -94,6 +94,30 @@ export interface UpdateOrganizationModelProviderInputSchema extends Named<
 export const updateOrganizationModelProviderInputSchema: UpdateOrganizationModelProviderInputSchema =
   updateOrganizationModelProviderInputSchemaDefinition;
 
+const scopeAttachmentSchema = z.object({
+  scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]),
+  scopeId: z.string().min(1),
+});
+
+/**
+ * Body of POST /api/model-providers/organization/:provider, which always adds a row. `name`
+ * defaults to the provider's own; `scopes` defaults to the whole organization. Strict, so a
+ * caller sending an `id` or a default model hears that neither is taken here.
+ */
+const createOrganizationModelProviderInputSchemaDefinition = z
+  .object({
+    ...updateModelProviderInputSchema.shape,
+    name: z.string().trim().min(1).optional(),
+    scopes: z.array(scopeAttachmentSchema).min(1).optional(),
+  })
+  .omit({ defaultModel: true })
+  .strict();
+export interface CreateOrganizationModelProviderInputSchema extends Named<
+  typeof createOrganizationModelProviderInputSchemaDefinition
+> {}
+export const createOrganizationModelProviderInputSchema: CreateOrganizationModelProviderInputSchema =
+  createOrganizationModelProviderInputSchemaDefinition;
+
 /** One organization-level provider row; several may share a provider, so each names itself. */
 const apiResponseOrganizationModelProviderSchemaDefinition = z.object({
   ...apiResponseModelProviderSchema.shape,
@@ -131,11 +155,6 @@ export interface ModelDefaultsRestParamsSchema extends Named<
 > {}
 export const modelDefaultsRestParamsSchema: ModelDefaultsRestParamsSchema =
   modelDefaultsRestParamsSchemaDefinition;
-
-const scopeAttachmentSchema = z.object({
-  scopeType: z.enum(["ORGANIZATION", "TEAM", "PROJECT"]),
-  scopeId: z.string().min(1),
-});
 
 /**
  * Body of POST /api/model-defaults. Absence of a key means "inherit from a

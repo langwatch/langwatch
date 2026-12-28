@@ -11,6 +11,7 @@ import {
   type CallEnvelope,
   type CallKind,
   callEnvelopeSchema,
+  changeListSchema,
   outputSchema,
   resultErrorSchema,
   sessionSchema,
@@ -58,6 +59,7 @@ const storedResultSchemaDefinition = z.object({
   output: outputSchema.optional(),
   session: sessionSchema,
   state: stateSchema,
+  changes: changeListSchema,
   error: storedResultErrorSchema.optional(),
   /** Set by the gateway when the socket closed before the instance answered. */
   disconnected: z.boolean().optional(),

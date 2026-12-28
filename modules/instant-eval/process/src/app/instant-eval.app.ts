@@ -22,6 +22,7 @@ import {
   type InstantEvalMonitorJudgementAnswer,
   type InstantEvalMonitorJudgment,
   type InstantEvalOptInAccess,
+  type SelfHostedJudgeAccess,
   type InstantEvalQueryJudging,
   type InstantEvalQueryJudgingInput,
   type InstantEvalResultsWire,
@@ -42,6 +43,7 @@ import {
   type InstantEvalJudgeApi,
   type InstantEvalClassifierLimits,
   type InstantEvalJudgement,
+  type InstantEvalLateSpend,
   type InstantEvalQuestion,
   type InstantEvalVerdict,
   isLangWatchJudgeHost,
@@ -66,6 +68,7 @@ import {
 } from "../eventing/instant-eval-processing.pipeline.ts";
 import { InstantEvalRunProjectionStore } from "../eventing/instant-eval-run.store.ts";
 import type { InstantEvalTraceErasurePipeline } from "../eventing/instant-eval-trace-erasure.pipeline.ts";
+import type { EvalResultsRepository } from "../repositories/eval-results.repository.ts";
 import type { InstantEvalCancellationRepository } from "../repositories/instant-eval-cancellation.repository.ts";
 import type { InstantEvalRepositories } from "../repositories/instant-eval.repositories.ts";
 import { evalResultsJudgeModelOf } from "../rules/eval-results-key.rules.ts";
@@ -117,6 +120,7 @@ import {
   InstantEvalJudgeSpendCatchUpService,
 } from "../services/instant-eval-judge-spend-catch-up.service.ts";
 import { InstantEvalJudgedSpendService } from "../services/instant-eval-judged-spend.service.ts";
+import { InstantEvalKeptResultsService } from "../services/instant-eval-kept-results.service.ts";
 import { InstantEvalOptInService } from "../services/instant-eval-opt-in.service.ts";
 import { InstantEvalPlanService } from "../services/instant-eval-plan.service.ts";
 import { InstantEvalQueryJudgingService } from "../services/instant-eval-query-judging.service.ts";
@@ -368,6 +372,8 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       peers: {
         findOrganizationId: ({ projectId }) => projects.findOrganizationId(projectId),
         judges: setup.channels.judges,
+        runs: dispatcher.outcomeCommands(),
+        pricing: judge.pricing,
       },
     });
     const searchRouting = InstantEvalSearchRoutingService.create({
@@ -400,7 +406,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         peers: { isReleased: InstantEvalModule.isResultsReleasedOf(setup) },
       }),
       monitorResults: EvalResultsMonitorService.create({
-        results: repositories.evalResults,
+        results: InstantEvalModule.keptResultsOf(setup),
         peers: {
           isReleased: InstantEvalModule.isResultsReleasedOf(setup),
           retentionDaysOf: InstantEvalModule.retentionDaysOf(setup),
@@ -486,8 +492,12 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
             rowSource,
             textSource,
             judge,
-            judgments: repositories.judgments,
+            judgments: InstantEvalKeptResultsService.create({
+              traces,
+              rows: repositories.judgments,
+            }),
             cancellations,
+            pageAttempts: repositories.pageAttempts,
             budget,
             gatewayBudget,
             analytics,
@@ -531,7 +541,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
   private static resultsOf(setup: InstantEvalSetup): EvalResultsRecallService {
     const { modelProviders } = setup.dependencies;
     return EvalResultsRecallService.create({
-      results: setup.repositories.evalResults,
+      results: InstantEvalModule.keptResultsOf(setup),
       peers: {
         isReleased: InstantEvalModule.isResultsReleasedOf(setup),
         judgeModelOf: async ({ projectId, route }) =>
@@ -544,6 +554,18 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
         retentionDaysOf: InstantEvalModule.retentionDaysOf(setup),
       },
     });
+  }
+
+  /** The kept results; a new one is stored only while its trace exists (ADR-217 section 9). */
+  private static keptResultsOf({
+    repositories: { evalResults },
+    dependencies: { traces },
+  }: InstantEvalSetup): Pick<EvalResultsRepository, "insert" | "findLatestJudged"> {
+    const kept = InstantEvalKeptResultsService.create({ traces, rows: evalResults });
+    return {
+      insert: (records) => kept.insert(records),
+      findLatestJudged: (query) => evalResults.findLatestJudged(query),
+    };
   }
 
   /** The project's trace retention, which every kept result is stamped with (ADR-189 section 4). */
@@ -647,6 +669,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     judge,
     judgments,
     cancellations,
+    pageAttempts,
     budget,
     gatewayBudget,
     analytics,
@@ -659,14 +682,18 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     rowSource: InstantEvalRowSourceService;
     textSource: InstantEvalTextSource;
     judge: InstantEvalJudgeChannel;
-    judgments: InstantEvalRepositories["judgments"];
+    judgments: Pick<InstantEvalRepositories["judgments"], "insert">;
     cancellations: InstantEvalCancellationRepository;
+    pageAttempts: InstantEvalRepositories["pageAttempts"];
     budget: InstantEvalFreeBudgetService;
     gatewayBudget: InstantEvalGatewayBudgetService;
     analytics: AnalyticsApi;
     judgedSpend: InstantEvalJudgedSpendService;
     results: EvalResultsRecallService;
-    ownModels: Pick<InstantEvalDecisionModelJudgeService, "isOwnDecisionModel">;
+    ownModels: Pick<
+      InstantEvalDecisionModelJudgeService,
+      "isOwnDecisionModel" | "isReachableOwnDecisionModel"
+    >;
     routing: Pick<InstantEvalJudgeApi, "routedSearchCall">;
   }): InstantEvalRunExecutor {
     const plans = InstantEvalPlanService.create({
@@ -682,11 +709,13 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
       judge,
       judgments,
       cancellation: cancellations,
+      pageAttempts,
       budget,
       results,
       gatewayBudget,
       ownModels,
       routing,
+      spend: judgedSpend,
     });
     const finishes = InstantEvalFinishService.create({
       spend: judgedSpend,
@@ -783,6 +812,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess> {
     return this.optIns.getAccess(input);
+  }
+
+  getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess> {
+    return this.optIns.getSelfHostedJudgeAccess(input);
   }
 
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance> {
@@ -957,9 +990,11 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
 
   async classify(input: {
     projectId: string;
+    organizationId?: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     signal?: AbortSignal;
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement> {
     return this.classifications.classify(input);
   }
@@ -972,7 +1007,10 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     return this.classifications.getJudgeLimits();
   }
 
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number } {
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  } {
     return this.classifications.priceOf(input);
   }
 
@@ -984,6 +1022,7 @@ export class InstantEvalModule implements InstantEvalApiContract, InstantEvalBro
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    batchId?: string;
   }): Promise<void> {
     return this.hostedSpend.recordSpend(input);
   }

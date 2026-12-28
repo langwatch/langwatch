@@ -96,7 +96,7 @@ function bootTraceApp(options: {
     traces: {
       braidReads: MemoryNullTraceBraidReadsRepository.create(),
       erasedIngest: {
-        erasedTraceIds: async () => new Set(),
+        currentErasedTraceIds: async () => new Set(),
         confirmedErasedTraceIds: async () => new Set(),
       },
       existence: {
@@ -105,8 +105,11 @@ function bootTraceApp(options: {
         findExistingTraceIds: async ({ traceIds }) => [...traceIds],
         countUsage: async () => ({ traces: 0, spans: 0 }),
         findTraceCosts: async () => [],
+        findTraceHeadlines: async () => [],
         findTraceStartTimes: async () => [],
         countTracesByProject: async () => [],
+        countLateTraces: async ({ since }) => since.map(() => 0),
+        findLateArrivals: async () => [],
         findTracePresence: async () => [],
       },
       read,

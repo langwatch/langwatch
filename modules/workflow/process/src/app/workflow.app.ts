@@ -39,6 +39,7 @@ import {
   type LLMConfig,
   type PublishWorkflowCommand,
   type RunWorkflowCommand,
+  type FixedProgram,
   type StudioClientEvent,
   type ExecuteSyncRelayEvent,
   type StudioServerEvent,
@@ -72,6 +73,7 @@ import {
   type WorkflowWithVersion,
   workflowConfig,
   type WorkflowServerConfig,
+  type WorkflowModelCount,
   type WorkflowUsageCount,
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -92,6 +94,7 @@ import {
   nlpLambdaFleetSecret,
   s3KeySaltSecret,
   type WorkflowChannels,
+  type WorkflowEvaluators,
 } from "../channels/workflow.channels.ts";
 import {
   buildWorkflowAgentArchiveCascadePipeline,
@@ -134,6 +137,7 @@ import { WorkflowEngineAttachmentLimitService } from "../services/workflow-engin
 import { WorkflowEnginePrivateEndpointsService } from "../services/workflow-engine-private-endpoints.service.ts";
 import { WorkflowEvaluationStopService } from "../services/workflow-evaluation-stop.service.ts";
 import { WorkflowExecuteSyncRelayService } from "../services/workflow-execute-sync-relay.service.ts";
+import { WorkflowFixedProgramService } from "../services/workflow-fixed-program.service.ts";
 import { WorkflowHttpSecretsService } from "../services/workflow-http-secrets.service.ts";
 import { WorkflowLinkedRowsService } from "../services/workflow-linked-rows.service.ts";
 import { WorkflowNlpExecutionService } from "../services/workflow-nlp-execution.service.ts";
@@ -315,6 +319,8 @@ interface WorkflowInfrastructure {
   executeSyncRelay: WorkflowExecuteSyncRelayService;
   /** Runs a peer's prepared event synchronously on the project's engine. */
   studioSync: WorkflowStudioSyncService;
+  /** LangWatch's own programs, off the project's function (ADR-287). */
+  fixedPrograms: WorkflowFixedProgramService;
   /** The ONE workflow graph service on this process. */
   workflows: WorkflowService;
   /** The dataset copies a Studio graph carries with it into another project. */
@@ -332,6 +338,7 @@ interface WorkflowInfrastructure {
   permissions: WorkflowPermissionProbe;
   lineage: WorkflowLineageReads;
   publications: WorkflowPublicationReads;
+  evaluators: WorkflowEvaluators;
   commitMessages: WorkflowCommitMessageWriter;
   codeCompletions: WorkflowCodeCompletions;
   studioRuns: WorkflowStudioRuns;
@@ -367,6 +374,8 @@ type WorkflowSetup = FeatureSetup<
 type WorkflowEngine = Readonly<{
   stream: WorkflowStudioStream;
   runtime: WorkflowNlpRuntime;
+  /** The deployment's shared engine beside a fleet, for LangWatch's own programs (ADR-287). */
+  sharedRuntime?: WorkflowNlpRuntime | undefined;
   fleet?: NlpLambdaFleet;
   /** A fleet is named, usable or not: main's `LANGWATCH_NLP_LAMBDA_CONFIG` presence test. */
   perProjectEngines: boolean;
@@ -407,6 +416,7 @@ function composeEngine(setup: WorkflowSetup): WorkflowEngine {
       staging,
       stagingConfig: { stagingThresholdBytes, stagingTtlSeconds },
     }),
+    sharedRuntime: engine.sharedRuntime,
     fleet: engine.fleet,
     perProjectEngines: true,
   };
@@ -588,6 +598,9 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
       spend,
     });
 
+    const studioSync = WorkflowStudioSyncService.create({ runtime: nlpRuntime });
+    const { sharedRuntime } = engine;
+
     return new WorkflowModule({
       ...(engine.fleet ? { nlpLambdaFleet: engine.fleet } : {}),
       perProjectEngines: engine.perProjectEngines,
@@ -619,8 +632,14 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
         }),
       }),
       publications: publicationsOf(setup.repositories.lineage),
+      evaluators: setup.channels.evaluators,
       signals: WorkflowSignalsService.create(),
-      studioSync: WorkflowStudioSyncService.create({ runtime: nlpRuntime }),
+      studioSync,
+      fixedPrograms: WorkflowFixedProgramService.create({
+        shared: sharedRuntime && WorkflowStudioSyncService.create({ runtime: sharedRuntime }),
+        project: studioSync,
+        generateId: (kind) => generate(kind).toString(),
+      }),
       executeSyncRelay: WorkflowExecuteSyncRelayService.create({
         runtime: nlpRuntime,
         turnCeilingMs: relayTurnCeilingMs({ configured: setup.config.relayTurnCeilingMs }),
@@ -655,6 +674,8 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     });
     this.#publication = WorkflowPublicationService.create({
       publications: infrastructure.publications,
+      workflows: infrastructure.workflows,
+      evaluators: infrastructure.evaluators,
     });
     this.#copyLineage = WorkflowCopyLineageService.create({
       lineage: infrastructure.lineage,
@@ -754,6 +775,7 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     event: StudioClientEvent;
     projectId: string;
     principal?: WorkflowRunPrincipal | undefined;
+    waitForPendingGrant?: boolean;
   }): Promise<StudioClientEvent> {
     return this.#infrastructure.workflows.enrichStudioEvent(input);
   }
@@ -766,9 +788,19 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     causalityDepth?: number;
     parentTrace?: { traceId: string; parentSpanId: string };
     timeoutMs?: number;
+    isBackground?: boolean;
     signal?: AbortSignal;
   }): Promise<WorkflowRunAnswer> {
     return this.#infrastructure.studioSync.execute(input);
+  }
+
+  /** A program LangWatch wrote, on the engine that is up for every project (ADR-287). */
+  executeFixedProgramSync(input: {
+    projectId: string;
+    program: FixedProgram;
+    signal?: AbortSignal;
+  }): Promise<WorkflowRunAnswer> {
+    return this.#infrastructure.fixedPrograms.execute(input);
   }
 
   /** The evaluator-fields shape a peer's guard and run read off this workflow. */
@@ -1013,12 +1045,12 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
 
   /** Publishes one version, attributed to the caller who asked for it. */
   publish(input: Omit<PublishWorkflowCommand, "actorId">, by: WorkflowCaller): Promise<Workflow> {
-    return this.#infrastructure.workflows.publish({ ...input, actorId: by.id });
+    return this.#publication.publish({ ...input, actorId: by.id });
   }
 
   /** Withdraws the published version. */
   unpublish(input: { id: string; projectId: string }): Promise<Workflow> {
-    return this.#infrastructure.workflows.unpublish(input);
+    return this.#publication.unpublish(input);
   }
 
   /** Archives one workflow, or restores it when `unarchive` is set. */
@@ -1212,7 +1244,11 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     principal: WorkflowRunPrincipal;
   }): Promise<StudioClientEvent> {
     try {
-      return await this.prepareStudioEvent(input);
+      // The studio resends a run whose key is still pending, so the server answers at once.
+      return await this.#infrastructure.workflows.prepareStudioEvent({
+        ...input,
+        waitForPendingGrant: false,
+      });
     } catch (error) {
       if (isCallerFixable(error)) throw error;
       logger.error({ error, projectId: input.projectId }, "error");
@@ -1473,6 +1509,14 @@ export class WorkflowModule implements WorkflowApi, WorkflowBrowserApi {
     return this.#infrastructure.workflowRows.countUsage(input);
   }
 
+  countByModel(input: {
+    models: readonly string[];
+    pinnedVersionIds: readonly string[];
+    publishedOnly?: boolean;
+  }): Promise<WorkflowModelCount[]> {
+    return this.#infrastructure.workflowRows.countByModel(input);
+  }
+
   platformUrl(input: { projectSlug: string; path: string }): string {
     if (this.#infrastructure.publicBaseUrl === undefined) {
       throw new Error(
@@ -1497,6 +1541,11 @@ export type WorkflowExecutionInput = {
   parentTrace?: { traceId: string; parentSpanId: string };
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  timeoutMs?: number | undefined;
+  /** False where the caller retries a pending run key itself, so the waits never stack. */
+  waitForPendingGrant?: boolean;
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 /** Where a workflow run executes: the module composes it over its own engine. */
@@ -1511,8 +1560,10 @@ export type WorkflowNlpDispatchInput = {
   origin: WorkflowRunOrigin;
   causalityDepth?: number;
   parentTrace?: { traceId: string; parentSpanId: string };
-  /** A deadline for the whole call; absent imposes none. */
+  /** A deadline for the whole call; absent, the longest the engine call can take. */
   timeoutMs?: number;
+  /** Nobody waits for the run, so its code starts after the runs somebody waits for. */
+  isBackground?: boolean;
   /** The caller's cancellation, which stops the engine call. */
   signal?: AbortSignal;
   /**
@@ -1520,6 +1571,8 @@ export type WorkflowNlpDispatchInput = {
    * Only the private endpoints wrapper sets them; it replaces whatever a caller put here.
    */
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
+  /** The online evaluation the run's spend rows name (ADR-275); never sent to the engine. */
+  onlineEvaluation?: WorkflowRunOptions["onlineEvaluation"];
 };
 
 export type WorkflowNlpDispatchResponse = {

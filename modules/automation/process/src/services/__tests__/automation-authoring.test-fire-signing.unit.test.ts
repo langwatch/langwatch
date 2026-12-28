@@ -18,6 +18,7 @@ import {
   createTestSlackConnections,
   createTestSlackDestinations,
   monitorGateOver,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
@@ -55,6 +56,7 @@ function authoringOverSavedWebhook({
     }),
   });
   const authoring = AutomationAuthoringService.create({
+    holds: NOTHING_HELD,
     monitorGate: monitorGateOver([]),
     automation: service,
     rules,

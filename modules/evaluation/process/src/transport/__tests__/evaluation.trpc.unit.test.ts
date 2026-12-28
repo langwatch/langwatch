@@ -31,6 +31,22 @@ describe("given the evaluations tRPC transport", () => {
     /** @scenario "The evaluation transport moves without changing who may call it" */
     it("keeps the procedure names the browser calls and the decision each declares", () => {
       expect(declaredAccess()).toEqual({
+        "evaluations.getOnlineEvaluationBackfill": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.previewOnlineEvaluationBackfill": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view", "cost:view"],
+        },
+        "evaluations.startOnlineEvaluationBackfill": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view", "cost:view"],
+        },
+        "evaluations.stopOnlineEvaluationBackfill": {
+          kind: "permission",
+          permission: "evaluations:manage",
+        },
         "evaluations.availableEvaluators": {
           kind: "permission",
           permission: "evaluations:view",
@@ -41,6 +57,18 @@ describe("given the evaluations tRPC transport", () => {
         },
         "evaluations.runEvaluation": { kind: "permission", permission: "evaluations:create" },
         "evaluations.testOnlineEvaluation": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
+        "evaluations.backtestOnlineEvaluation": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "datasets:view"],
+        },
+        "evaluations.testEvaluator": {
+          kind: "permission-all",
+          permissions: ["evaluations:manage", "traces:view"],
+        },
+        "evaluations.backtestOnlineEvaluationOnTraces": {
           kind: "permission-all",
           permissions: ["evaluations:manage", "traces:view"],
         },
@@ -63,6 +91,10 @@ describe("given the evaluations tRPC transport", () => {
           permission: "evaluations:view",
         },
         "evaluations.getOnlineEvaluationResults": {
+          kind: "permission",
+          permission: "evaluations:view",
+        },
+        "evaluations.listOnlineEvaluationLatestResults": {
           kind: "permission",
           permission: "evaluations:view",
         },
@@ -94,11 +126,12 @@ describe("given the evaluations tRPC transport", () => {
     });
 
     /** @scenario "Both reads ask only for evaluations:view" */
-    it("asks the online evaluations list and Results tab for evaluations:view alone", () => {
+    it("asks the list, the Results tab and its latest results for evaluations:view alone", () => {
       const declared = declaredAccess();
       for (const procedure of [
         "evaluations.listOnlineEvaluationSummaries",
         "evaluations.getOnlineEvaluationResults",
+        "evaluations.listOnlineEvaluationLatestResults",
       ]) {
         expect(declared[procedure]).toEqual({ kind: "permission", permission: "evaluations:view" });
       }
@@ -115,6 +148,30 @@ describe("given the evaluations tRPC transport", () => {
     /** @scenario "Previewing needs the same permissions as testing" */
     it("asks the preview for evaluations:manage and traces:view, as the test", () => {
       expect(declaredAccess()["evaluations.previewOnlineEvaluationTest"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
+      });
+    });
+
+    /** @scenario "Backtesting needs managing evaluations and viewing datasets" */
+    it("asks both evaluations:manage and datasets:view before a backtest runs", () => {
+      expect(declaredAccess()["evaluations.backtestOnlineEvaluation"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "datasets:view"],
+      });
+    });
+
+    /** @scenario "Testing an evaluator on rows needs managing evaluations and viewing traces" */
+    it("asks both evaluations:manage and traces:view before a test on rows runs", () => {
+      expect(declaredAccess()["evaluations.testEvaluator"]).toEqual({
+        kind: "permission-all",
+        permissions: ["evaluations:manage", "traces:view"],
+      });
+    });
+
+    /** @scenario "Backtesting on past traces needs managing evaluations and viewing traces" */
+    it("asks both evaluations:manage and traces:view before a backtest on past traces runs", () => {
+      expect(declaredAccess()["evaluations.backtestOnlineEvaluationOnTraces"]).toEqual({
         kind: "permission-all",
         permissions: ["evaluations:manage", "traces:view"],
       });

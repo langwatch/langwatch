@@ -136,8 +136,10 @@ type MetricsRecorder interface {
 type RealtimeSessionRegistry interface {
 	// Reserve counts the key's open sessions and books this one, in one
 	// transaction. It answers ErrRealtimeSessionLimit when the key is at
-	// its cap and ErrRealtimeRegistryUnavailable when it cannot decide.
-	Reserve(ctx context.Context, req domain.RealtimeReservation) error
+	// its cap and ErrRealtimeRegistryUnavailable when it cannot decide. A
+	// booking also answers how many of the key's sessions a blocking budget
+	// has no usage report for, once there are enough to warn about.
+	Reserve(ctx context.Context, req domain.RealtimeReservation) (int, error)
 	// Correlate records what the mint answer said about a reserved session:
 	// the vendor's conversation id, so the post-call report matches exactly,
 	// and when the credential expires.
@@ -162,8 +164,9 @@ type VoiceSupervisor interface {
 // CircuitBreaker preempts dispatch to a credential that has been failing,
 // and reports the state so operators can see which provider is cut off.
 type CircuitBreaker interface {
-	Allow(id string) bool
+	Admit(id string) (probe uint64, ok bool)
 	RecordSuccess(id string)
-	RecordFailure(id string)
+	RecordFailure(id string, probe uint64)
+	Release(id string, probe uint64)
 	State(id string) breaker.State
 }

@@ -216,6 +216,7 @@ export function translateTraceTag({
   fieldDefs,
   searchContent = true,
   isHiddenAttribute = () => false,
+  isHiddenEventAttribute = isHiddenAttribute,
 }: {
   tag: TagToken;
   negated: boolean;
@@ -223,8 +224,9 @@ export function translateTraceTag({
   fieldDefs: ReadonlyMap<string, FieldDef>;
   /** False for a viewer under a content protection: free text then skips captured I/O. */
   searchContent?: boolean;
-  /** Attribute keys whose values the viewer may not read. */
+  /** Attribute keys whose values the viewer may not read, on a trace or span and on an event. */
   isHiddenAttribute?: (key: string) => boolean;
+  isHiddenEventAttribute?: (key: string) => boolean;
 }): string {
   if (tag.field.type === "ImplicitField") {
     return translateFreeText({ tag, negated, ctx, searchContent });
@@ -235,7 +237,9 @@ export function translateTraceTag({
   const attribute = fieldTargetOf(fieldName);
   if (attribute.kind === "attribute") {
     // A value the viewer may not read is never matched; negated, nothing is excluded by it.
-    if (isHiddenAttribute(attribute.key)) return negated ? "1 = 1" : "0 = 1";
+    const isHidden =
+      attribute.translate === translateEventAttribute ? isHiddenEventAttribute : isHiddenAttribute;
+    if (isHidden(attribute.key)) return negated ? "1 = 1" : "0 = 1";
     return attribute.translate({ attrKey: attribute.key, tag, negated, ctx });
   }
 

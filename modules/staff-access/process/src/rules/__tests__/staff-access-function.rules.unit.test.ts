@@ -34,7 +34,12 @@ describe("functionFitsScopes", () => {
 
   /** @scenario "A write function is reached only by an org:support approval" */
   it("lets only org:support reach a write function", () => {
-    for (const name of ["digest.send_test", "privacy.set_pii_model_scope"] as const) {
+    for (const name of [
+      "digest.send_test",
+      "privacy.set_pii_model_scope",
+      "privacy.set_pii_model_kept_free",
+      "privacy.set_pii_check_terms",
+    ] as const) {
       expect(functionFitsScopes({ name, scopes: ["org:support"] }), name).toBe(true);
       for (const scopes of [
         ["org:metadata"],

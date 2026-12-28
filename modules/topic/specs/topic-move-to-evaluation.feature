@@ -206,6 +206,7 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the backfill window ends exactly where the first live window starts
     And a trace exactly on that boundary is read by the live window only
     And a member who changes the schedule before the first run still starts there
+    And no window runs before a slot has passed after that start
 
   @unit
   Scenario: A first live run that is late still gives every trace exactly one result
@@ -218,10 +219,27 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
   @unit
   Scenario: A first window a crash left failed is read again
     Given the worker claimed the evaluation's first window and crashed before it read any trace
-    And the clock recorded that window as failed for taking longer than an hour
+    And the clock recorded that window as crashed
     When the batch clock runs the evaluation again
     Then it claims that window again from the first window start and reads it
+    And so it does for a crash an earlier release recorded as failed for taking longer than an hour
     And a window that failed for any other reason is not read again
+
+  @unit
+  Scenario: A first window waiting for retry is recovered after the evaluation's hour changes
+    Given the worker claimed the evaluation's first window, ending at midnight, and crashed
+    And the clock recorded that window as failed for taking longer than an hour
+    And a member then moved the evaluation's daily hour from midnight to noon
+    When the batch clock runs the evaluation again
+    Then it claims that window again by its recorded start and end and reads it once
+    And the first noon window after it starts where the last window ended
+
+  @unit
+  Scenario: Time before a later earliest window is caught up after the evaluation's hour changes
+    Given an older release recorded the evaluation's earliest window starting after its first window start
+    And a member then moved the evaluation's daily hour so no slot falls on that window's start
+    When the batch clock runs the evaluation again
+    Then the owed time is read up to that window's start, each trace once
 
   @unit
   Scenario: After a rollback and re-upgrade the time before the earliest window is caught up
@@ -354,13 +372,19 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is moved
 
   @unit
-  Scenario: Backfill results wait for their own flag, after the evaluation and its topics
-    Given release_topic_move_backfill is off for the project
+  Scenario: The editor flag alone moves the project and writes its history
     When the step runs for the project
     Then the evaluation is created, its topics are seeded and it is the default topic evaluation
-    And no backfill result is sent and the project is held, waiting on the flag
-    When release_topic_move_backfill is turned on and the step runs again
+    And the backfill results are sent in the same pass and the project is moved
+
+  @unit
+  Scenario: A project held before its history gets it on the next pass, once
+    Given an earlier pass created the evaluation and seeded its topics, then held before any history
+    When the step runs for the project
     Then the backfill results are sent and the project is moved
+    And no second evaluation is created
+    When the step runs again
+    Then no backfill result is sent twice
 
   @unit
   Scenario: A project whose evaluation cannot be saved is held with the reason

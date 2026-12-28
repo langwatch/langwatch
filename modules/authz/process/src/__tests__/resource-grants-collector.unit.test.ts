@@ -283,7 +283,9 @@ describe("collector at the resource tier", () => {
 describe("findResourceScopeRef", () => {
   it("derives the project lineage from storage, never the caller", async () => {
     const reader = makeReader({
-      findProjectLineage: vi.fn().mockResolvedValue({ teamId: TEAM, organizationId: ORG }),
+      findProjectLineage: vi
+        .fn()
+        .mockResolvedValue({ teamId: TEAM, organizationId: ORG, isPersonal: false }),
     });
     const scope = await AuthzCollectorService.create({
       policies: MemoryAuthzOrganizationPolicyRepository.create(),
@@ -304,6 +306,8 @@ describe("findResourceScopeRef", () => {
       projectId: PROJECT,
       teamId: TEAM,
       organizationId: ORG,
+      isPersonal: false,
+      ownerUserId: null,
     });
     expect(reader.findProjectLineage).toHaveBeenCalledWith({
       projectId: PROJECT,
@@ -326,7 +330,9 @@ describe("findResourceScopeRef", () => {
 
   it("gives a thread no parents — threads are the top of the shareable tree", async () => {
     const reader = makeReader({
-      findProjectLineage: vi.fn().mockResolvedValue({ teamId: TEAM, organizationId: ORG }),
+      findProjectLineage: vi
+        .fn()
+        .mockResolvedValue({ teamId: TEAM, organizationId: ORG, isPersonal: false }),
     });
     const scope = await AuthzCollectorService.create({
       policies: MemoryAuthzOrganizationPolicyRepository.create(),

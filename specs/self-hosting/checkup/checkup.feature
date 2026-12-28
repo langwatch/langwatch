@@ -90,6 +90,13 @@ Feature: The checkup page of a self-hosted install
     And the row names the refusal
 
   @unit
+  Scenario: The usage report row names the counts the last report went without
+    Given the last usage report was sent without the trace and the gateway counts
+    When the checkup runs
+    Then the usage report row reads fail
+    And the row names both counts
+
+  @unit
   Scenario: Usage reporting switched off is not checked rather than failed
     Given usage reporting is switched off with DISABLE_USAGE_STATS
     When the checkup runs
@@ -239,6 +246,27 @@ Feature: The checkup page of a self-hosted install
     And with no such failure, it reads not checked when the gateway did not answer for a key
     And with neither, it passes, with a warning that company names get no model answer when only the company key is not set, as the running app only warns of it
     And on page load it reads not checked, as it asks the gateway
+
+  @unit
+  Scenario: The LangWatch Instant Evals judge row says whether this organization can judge with LangWatch's model, and the one reason it cannot
+    Given instant-eval answers the organization's judge access
+    When the checkup page opens
+    Then the "LangWatch Instant Evals judge" row passes when the judge is available
+    And it reads not checked with an admin's fix in Settings, License when the license does not include the judge
+    And it reads not checked with an admin's fix in Settings, Connect when an admin switched the judge off
+    And it reads not checked, telling the reader to ask whoever runs the install, when the install judges without LangWatch's model
+    And it reads not checked, telling the reader that whoever runs the install turns Connect on, when Connect is switched off for the install, as the Connect row reads it
+    And every reading that is not a pass links the Connect docs
+
+  @unit
+  Scenario: The LangWatch managed models row says whether this organization can use LangWatch's managed models, and the one reason it cannot
+    Given licensing answers the organization's managed models access
+    When the checkup page opens
+    Then the "LangWatch managed models" row passes when managed models are available
+    And it reads not checked with an admin's fix in Settings, License when the license does not include them
+    And it reads not checked with an admin's fix in Settings, Connect when an admin switched them off
+    And it reads not checked, telling the reader that whoever runs the install turns Connect on, when Connect is switched off for the install, as the Connect row reads it
+    And every reading that is not a pass links the Connect docs
 
   @unit
   Scenario: A gateway that reaches this app by its in-cluster address passes the control plane check

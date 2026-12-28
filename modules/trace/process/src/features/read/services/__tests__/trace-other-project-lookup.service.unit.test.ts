@@ -3,7 +3,12 @@
  * Spec: modules/trace/specs/trace-lookup-by-id.feature - an id that misses in the key's own
  * project is looked for in the organisation's other projects the key itself may read.
  */
-import type { AuthzApi, AuthzCanBatchByIdsInput } from "@langwatch/authz-contract";
+import {
+  type AuthzApi,
+  type AuthzCanBatchByIdsInput,
+  type AuthzPersonalProjectLooksInput,
+  PersonalProjectLookNotRecordedError,
+} from "@langwatch/authz-contract";
 import type { ProjectApi, ProjectIdentity } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
@@ -36,13 +41,16 @@ function makeService({
   ownerReads,
   keyReads,
   projects = [OWN, OTHER, HIDDEN],
+  isLookRecorded = true,
 }: {
   holding: string[];
   ownerReads: string[];
   keyReads: string[];
   projects?: string[];
+  isLookRecorded?: boolean;
 }) {
   const searchedFor: string[][] = [];
+  const looks: AuthzPersonalProjectLooksInput[] = [];
   const service = TraceOtherProjectLookupService.create({
     projects: createApiFixture<ProjectApi>(
       {
@@ -64,6 +72,11 @@ function makeService({
             organizationRole: null,
           };
         },
+        recordPersonalProjectLooks: async (look) => {
+          expect(searchedFor).toEqual([]);
+          if (!isLookRecorded) throw new PersonalProjectLookNotRecordedError();
+          looks.push(look);
+        },
       },
       "authz",
     ),
@@ -77,7 +90,7 @@ function makeService({
       "existence",
     ),
   });
-  return { service, searchedFor };
+  return { service, searchedFor, looks };
 }
 
 const principal = { type: "apiKey" as const, id: KEY_ID };
@@ -130,9 +143,46 @@ describe("TraceOtherProjectLookupService", () => {
     });
   });
 
+  describe("given a search is a look inside every project it covers", () => {
+    /** @scenario "PP18 One look writes one row" */
+    it("records the projects it is about to search, once, and never the one asked in", async () => {
+      const { service, looks } = makeService({
+        holding: [],
+        ownerReads: [OTHER, HIDDEN],
+        keyReads: [OTHER, HIDDEN],
+      });
+
+      await service.locate({ projectId: OWN, traceId: TRACE_ID, principal });
+
+      expect(looks).toEqual([
+        {
+          principal,
+          organizationId: ORG,
+          projectIds: [OTHER, HIDDEN],
+          permission: "traces:view",
+        },
+      ]);
+    });
+
+    /** @scenario "PP19 A look that cannot be recorded is refused" */
+    it("searches nothing when the look is refused its record", async () => {
+      const { service, searchedFor } = makeService({
+        holding: [OTHER],
+        ownerReads: [OTHER],
+        keyReads: [OTHER],
+        isLookRecorded: false,
+      });
+
+      await expect(
+        service.locate({ projectId: OWN, traceId: TRACE_ID, principal }),
+      ).rejects.toBeInstanceOf(PersonalProjectLookNotRecordedError);
+      expect(searchedFor).toEqual([]);
+    });
+  });
+
   describe("given a request with no principal", () => {
     it("searches nothing", async () => {
-      const { service, searchedFor } = makeService({
+      const { service, searchedFor, looks } = makeService({
         holding: [OTHER],
         ownerReads: [OTHER],
         keyReads: [OTHER],
@@ -142,6 +192,7 @@ describe("TraceOtherProjectLookupService", () => {
 
       expect(result.located).toBeUndefined();
       expect(searchedFor).toEqual([]);
+      expect(looks).toEqual([]);
     });
   });
 });

@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
+import type { RecordedLooks } from "../../services/__tests__/personal-projects.fixture.ts";
 import {
   governanceEvent,
   summary,
@@ -106,6 +107,83 @@ describe("the OCSF SIEM REST family", () => {
 
       expect(response.status).toBe(422);
       expect(body.code).toBe("validation_error");
+    });
+  });
+
+  describe("given one of the projects is Olive's personal project", () => {
+    const TRACES = "/api/governance/ocsf/traces?until=2026-11-11T00:00:00Z";
+    const streamOf = ({ closed, looks }: { closed: boolean; looks?: RecordedLooks }) =>
+      buildApi({
+        looks,
+        traces: { "project-a": [summary("t-a")], "project-b": [summary("t-b")] },
+        personal: { "project-b": ["key-olive"] },
+        closed,
+      });
+    async function readToEnd({
+      closed,
+      as,
+      looks,
+    }: {
+      closed: boolean;
+      as: string;
+      looks?: RecordedLooks;
+    }) {
+      const { get } = await streamOf({ closed, looks });
+      const seen: string[] = [];
+      let page = (await (await get(TRACES, as)).json()) as Page;
+      seen.push(...uids(page));
+      while (page.has_more) {
+        page = (await (await get(`${TRACES}&cursor=${page.next_cursor}`, as)).json()) as Page;
+        seen.push(...uids(page));
+      }
+      return seen;
+    }
+
+    /** @scenario "PP10 The security feed of traces leaves closed personal projects out" */
+    it.each([
+      ...["key-adam", "key-ada", "key-fay", "key-service"].map((as) => ({ closed: true, as })),
+      ...["key-fay", "key-service"].map((as) => ({ closed: false, as })),
+    ])("leaves its traces out for $as when closed is $closed", async (asked) => {
+      expect(await readToEnd(asked)).toEqual(["trace:project-a:t-a"]);
+    });
+
+    /** @scenario "PP10 The security feed of traces leaves closed personal projects out" */
+    it("refuses a request that names it once closed, as it refuses an unknown project", async () => {
+      const { get } = await streamOf({ closed: true });
+
+      const named = await get(`${TRACES}&project_id=project-b`);
+      const unknown = await get(`${TRACES}&project_id=project-nowhere`);
+
+      expect(named.status).toBe(422);
+      expect(await named.json()).toMatchObject({ code: "validation_error" });
+      expect(unknown.status).toBe(named.status);
+    });
+
+    /** @scenario "PP10 The security feed of traces leaves closed personal projects out" */
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it.each([
+      { closed: true, as: "key-olive" },
+      { closed: false, as: "key-adam" },
+    ])("exports its traces to $as when closed is $closed", async (asked) => {
+      expect(await readToEnd(asked)).toEqual(["trace:project-a:t-a", "trace:project-b:t-b"]);
+    });
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it("records a look for each project whose traces a page returns, naming the key", async () => {
+      const looks: RecordedLooks = [];
+
+      await readToEnd({ closed: false, as: "key-adam", looks });
+
+      const look = {
+        organizationId: "org-1",
+        principal: { type: "apiKey", id: "key-adam" },
+        permission: "traces:view",
+        impersonatorId: null,
+      };
+      expect(looks).toEqual([
+        { ...look, projectIds: ["project-a"] },
+        { ...look, projectIds: ["project-b"] },
+      ]);
     });
   });
 
@@ -259,6 +337,82 @@ describe("the OCSF SIEM REST family", () => {
       expect(uids(second)).toEqual(["audit:a-3"]);
       expect(second.has_more).toBe(false);
       expect(first.data[0]).toMatchObject({ activity_id: 3, actor: { user: { uid: "user-1" } } });
+    });
+  });
+
+  describe("given failed actions in Olive's personal project and in a shared one", () => {
+    const SENTENCE = "the heron lands at noon";
+    const failed = (id: string, projectId: string, auditedProjectIds = [projectId]) => ({
+      ...auditEntry(id, "2026-11-10T10:00:00Z"),
+      projectId,
+      auditedProjectIds,
+      error: `could not save: ${SENTENCE}`,
+    });
+    async function readAudit({
+      closed,
+      as,
+      looks,
+    }: {
+      closed: boolean;
+      as: string;
+      looks?: RecordedLooks;
+    }) {
+      const { get } = await buildApi({
+        looks,
+        audit: [
+          failed("a-copy", "project-a", ["project-a", "project-b"]),
+          failed("a-hers", "project-b"),
+          failed("a-shop", "project-a"),
+        ],
+        personal: { "project-b": ["key-olive"] },
+        closed,
+      });
+      const page = (await (await get("/api/governance/ocsf/audit", as)).json()) as Page;
+      expect(uids(page)).toEqual(["audit:a-copy", "audit:a-hers", "audit:a-shop"]);
+      return page.data;
+    }
+
+    /** @scenario "PP45f The security feed of the audit log leaves a private error out" */
+    it.each([
+      ...["key-adam", "key-fay", "key-service"].map((as) => ({ closed: true, as })),
+      ...["key-fay", "key-service"].map((as) => ({ closed: false, as })),
+    ])("tells $as that hers failed, and not how, when closed is $closed", async (asked) => {
+      const [copy, hers, shop] = await readAudit(asked);
+
+      // The copy was made in the shared project, and only its details name hers.
+      for (const event of [copy, hers]) {
+        expect(event).toMatchObject({ status_id: 2 });
+        expect(JSON.stringify(event)).not.toContain(SENTENCE);
+      }
+      expect(JSON.stringify(shop)).toContain(SENTENCE);
+    });
+
+    /** @scenario "PP45f The security feed of the audit log leaves a private error out" */
+    it.each([
+      { closed: true, as: "key-olive" },
+      { closed: false, as: "key-adam" },
+    ])("gives $as every error when closed is $closed", async (asked) => {
+      for (const event of await readAudit(asked)) expect(JSON.stringify(event)).toContain(SENTENCE);
+    });
+
+    /** @scenario "PP18i What an organisation-wide read shows from inside is recorded" */
+    it.each([
+      { closed: false, as: "key-adam", shown: ["project-a", "project-b"] },
+      { closed: false, as: "key-fay", shown: ["project-a"] },
+    ])("records one look for $as into the projects whose errors it is sent", async (asked) => {
+      const looks: RecordedLooks = [];
+
+      await readAudit({ ...asked, looks });
+
+      expect(looks).toEqual([
+        {
+          organizationId: "org-1",
+          projectIds: asked.shown,
+          principal: { type: "apiKey", id: asked.as },
+          permission: "project:view",
+          impersonatorId: null,
+        },
+      ]);
     });
   });
 

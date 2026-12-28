@@ -116,6 +116,7 @@ export class AutomationFollowUpActionsService {
       projectId,
       monitorId,
       saves,
+      author,
       asideTriggerIds: [...removed.map((trigger) => trigger.id), ...rewritten],
       removed,
     });
@@ -182,7 +183,12 @@ export class AutomationFollowUpActionsService {
     const rewritten = query.replaceAll(`'${input.sourceMonitorId}'`, `'${monitorId}'`);
     let columns;
     try {
-      columns = await this.deps.queries.planFor({ projectId, query: rewritten, monitorId });
+      columns = await this.deps.queries.planFor({
+        projectId,
+        query: rewritten,
+        monitorId,
+        saver: null,
+      });
     } catch (error) {
       if (!HandledError.isHandled(error)) throw error;
       this.deps.logger.warn(
@@ -228,12 +234,14 @@ export class AutomationFollowUpActionsService {
     projectId,
     monitorId,
     saves,
+    author,
     asideTriggerIds,
     removed,
   }: {
     projectId: string;
     monitorId: string;
     saves: readonly SaveDraft[];
+    author: AutomationAuthor;
     asideTriggerIds: readonly string[];
     /** The live actions the set removes: a create replacing one takes its kept secrets. */
     removed: readonly Trigger[];
@@ -245,6 +253,7 @@ export class AutomationFollowUpActionsService {
       const plan = await this.deps.upserts.planQuerySave({
         input: upsertInputFor({ projectId, monitorId, draft }),
         query: draft.query,
+        author,
         batch: { asideTriggerIds, plannedValue, plannedMicrobatch },
         replacedActionParams: draft.triggerId
           ? undefined

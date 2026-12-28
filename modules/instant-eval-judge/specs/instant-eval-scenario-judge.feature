@@ -45,6 +45,44 @@ Feature: A scenario judgement answered by the judge router
     And an entry that is not true, false or inconclusive is left out, and a call with no criteria object reads none
     And the call's tokens are billed once
 
+  @unit
+  Scenario: Criteria routed to an LLM primary escalate on how sure the shared call says it is
+    Given a scenario route whose primary is an LLM and which escalates below a sureness threshold
+    When the judge's own verdict call is sent on the primary
+    Then its tool also asks, per criterion key, how likely that answer is right from 0 to 100
+    And a criterion under the threshold, or with no readable number, is read from the escalation's shared call
+    And a criterion at or over the threshold keeps the primary's answer
+    And the escalation's call is the judge's own, unchanged
+    And a verdict tool that does not list its criteria is sent as it came, so its criteria escalate
+    And the numbers are read from an object or from a JSON string of one
+
+  @unit
+  Scenario: A verdict tool's own field is never read as how sure the model is
+    Given a verdict tool that already has a field of the sureness field's name
+    When its call is sent on an LLM primary that escalates below a sureness threshold
+    Then the call is sent as it came, and what that field holds is not read
+    And its criteria escalate
+
+  @unit
+  Scenario: A backend that answered with its sureness is not sent the verdict call again
+    Given an LLM that is the fallback of the decision primary and of the escalation
+    When one criterion reaches it with its sureness asked, and a later one without
+    Then the second criterion is read from the first one's call, billed once
+    And the verdict still carries that call's reasoning
+
+  @unit
+  Scenario: A backend's reasoning is kept when only one of its two calls answered
+    Given an LLM that is the fallback of the decision primary and of the escalation
+    When its call without the sureness answers and a later one that asks it fails
+    Then every criterion is read from the call that answered
+    And the verdict carries that call's reasoning
+
+  @unit
+  Scenario: A stand-in that is the escalation is sent the judge's own verdict call once
+    Given an LLM that is both the fallback of the decision primary and the escalation
+    When the decision model fails one criterion and is unsure of another
+    Then the LLM is sent one call for both, which does not ask how sure it is
+
   @unit @regression
   Scenario: The shared verdict call is read in the scenario SDK's per-criterion shape
     Given the finish_test tool as the scenario SDK 1.8.1 builds it
@@ -186,6 +224,12 @@ Feature: A scenario judgement answered by the judge router
     Then the paid legs are recorded under a freshly minted request id
 
   @unit
+  Scenario: A criterion's decision request that answers too late is still billed
+    Given a verdict whose decision requests ran out of their time before they answered
+    When their answers land after the judgement was returned
+    Then what each one cost is recorded as a spend row of its own
+
+  @unit
   Scenario: The judge's own call is sent on the leg's wire with its tool forced
     Given an LLM leg on each wire
     When the judge's verdict call is sent
@@ -244,6 +288,12 @@ Feature: A scenario judgement answered by the judge router
     When the judge's own verdict call or its turn decision call is sent on it
     Then the request carries that cap, not the wire's default
     And a call stopped at that cap is skipped, billed and logged with its stop reason
+
+  @unit
+  Scenario: The shared verdict call is sent once to a backend that sets a retry
+    Given an LLM backend whose table entry sets one retry
+    When the provider refuses the shared verdict call in a way a retry could mend
+    Then the call is not sent to that backend again
 
   @unit
   Scenario: A Gemini backend answers the judge's own call as a forced function call

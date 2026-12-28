@@ -25,13 +25,13 @@ function declared(): ReadonlyMap<string, TrpcProcedureRequest<object>> {
 }
 
 describe("insight tRPC gating marks", () => {
-  describe("given the procedures behind a board's daily Langy run", () => {
+  describe("given the procedures that start a Langy turn: a daily run, a card's action or comment", () => {
     /** @scenario "The tRPC twins of costly and outbound routes carry the same marks" */
     it("marks each one spends", () => {
       const procedures = declared();
 
       expect(
-        ["configureBoardDailyRun", "runBoardDailyRunNow"].filter(
+        ["configureBoardDailyRun", "runBoardDailyRunNow", "runAction", "comment"].filter(
           (name) => procedures.get(name)?.spends !== true,
         ),
       ).toEqual([]);

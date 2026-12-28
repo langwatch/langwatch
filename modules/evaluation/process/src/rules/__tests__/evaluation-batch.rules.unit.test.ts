@@ -3,15 +3,13 @@ import { describe, expect, it } from "vitest";
 
 import {
   BATCH_CATCH_UP_WINDOWS,
-  BATCH_TALLY_TTL_MS,
-  batchCountsOf,
   batchCountsOfRuns,
   batchItemOutcomeOf,
   batchWindowEndingAt,
   batchWindowStatusOf,
   dueBatchWindows,
+  isLastBatchSlotOfDay,
 } from "../evaluation-batch.rules.ts";
-import { DAILY_CAP_SKIP } from "../evaluation-daily-cap.rules.ts";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DAILY_UTC = { cron: "0 0 * * *", timezone: "UTC" };
@@ -85,21 +83,42 @@ describe("batch windows", () => {
 
   it("reads a run's outcome off its status and its reason code, never its text", () => {
     expect(batchItemOutcomeOf({ status: "processed", reason: null })).toBe("judged");
-    expect(batchItemOutcomeOf({ status: "skipped", reason: DAILY_CAP_SKIP.reason })).toBe("capped");
+    expect(batchItemOutcomeOf({ status: "skipped", reason: "daily_cap_reached" })).toBe("capped");
     expect(batchItemOutcomeOf({ status: "skipped", reason: null })).toBe("skipped");
     expect(batchItemOutcomeOf({ status: "error", reason: null })).toBe("failed");
     expect(batchItemOutcomeOf({ status: "scheduled", reason: null })).toBe("pending");
   });
 });
 
+describe("the last slot of a day", () => {
+  const isLastAt = (cron: string, now: string, timezone = "UTC") =>
+    isLastBatchSlotOfDay({ schedule: { cron, timezone }, nowMs: Date.parse(now) });
+
+  /** @scenario "Refused late traces are sent in the last run of the day" */
+  it.each([
+    ["an hourly schedule's first slot", "0 * * * *", "2026-12-19T00:00:20Z", false],
+    ["an hourly schedule's slot before the last", "0 * * * *", "2026-12-19T22:00:20Z", false],
+    ["an hourly schedule's last slot", "0 * * * *", "2026-12-19T23:00:20Z", true],
+    ["a last slot that runs after midnight", "30 11,23 * * *", "2026-12-20T00:10:00Z", true],
+    ["a daily schedule's slot", "0 0 * * *", "2026-12-19T00:00:20Z", true],
+    ["a daily slot that runs after midnight", "59 23 * * *", "2026-12-20T00:00:10Z", true],
+    ["a weekly schedule's slot", "0 9 * * 1", "2026-12-21T09:00:20Z", true],
+  ])("tells %s", (_name, cron, now, expected) => {
+    expect(isLastAt(cron, now)).toBe(expected);
+  });
+
+  /** @scenario "Refused late traces are sent in the last run of the day" */
+  it("goes by the UTC day, whatever the schedule's time zone", () => {
+    const tokyo = "Asia/Tokyo";
+
+    expect(isLastAt("0 * * * *", "2026-12-19T23:00:20Z", tokyo)).toBe(true);
+    expect(isLastAt("0 * * * *", "2026-12-19T14:00:20Z", tokyo)).toBe(false);
+  });
+});
+
 describe("a batch window's counts", () => {
-  const run = (
-    traceId: string,
-    status: string,
-    updatedAt: number,
-    reason: string | null = null,
-  ) => ({
-    traceId,
+  const run = (item: string, status: string, updatedAt: number, reason: string | null = null) => ({
+    item,
     status,
     reason,
     updatedAt,
@@ -110,7 +129,7 @@ describe("a batch window's counts", () => {
     const counts = batchCountsOfRuns([
       run("trace-1", "error", 1),
       run("trace-1", "processed", 2),
-      run("trace-2", "skipped", 1, DAILY_CAP_SKIP.reason),
+      run("trace-2", "skipped", 1, "daily_cap_reached"),
       run("trace-3", "skipped", 1),
     ]);
 
@@ -124,25 +143,5 @@ describe("a batch window's counts", () => {
       skipped: 0,
       failed: 0,
     });
-  });
-
-  /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
-  it("reads the runs first, then the tally, then the sent items once the tally expired", () => {
-    const window = { sent: 7, startedAtMs: 0 };
-    const counts = { judged: 5, capped: 0, skipped: 1, failed: 1 };
-    const tally = { judged: 4, capped: 0, skipped: 0, failed: 0 };
-    const nowMs = BATCH_TALLY_TTL_MS + 1;
-
-    expect(batchCountsOf({ window, counts, tally, nowMs })).toEqual(counts);
-    expect(batchCountsOf({ window, counts: null, tally, nowMs })).toEqual(tally);
-    expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
-    expect(batchCountsOf({ window, counts: null, tally: null, nowMs: 1 }).judged).toBe(0);
-  });
-
-  /** @scenario "A window whose runs carry no window reads its tally, then its sent items" */
-  it("counts the expiry from the window's start, so a window that finished late reads its sent items", () => {
-    const window = { sent: 7, startedAtMs: 0 };
-    const nowMs = BATCH_TALLY_TTL_MS + 60_000;
-    expect(batchCountsOf({ window, counts: null, tally: null, nowMs }).judged).toBe(7);
   });
 });

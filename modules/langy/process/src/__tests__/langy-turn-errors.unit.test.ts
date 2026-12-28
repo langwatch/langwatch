@@ -1,4 +1,4 @@
-import { handledErrorFromHerr } from "@langwatch/handled-error";
+import { HandledError, handledErrorFromHerr } from "@langwatch/handled-error";
 import {
   LangyModelNotConfiguredError,
   AGENT_CHAT_TIMEOUT_MS,
@@ -9,6 +9,8 @@ import {
   LangyGithubNotConnectedError,
   LangyGithubRepoNotAccessibleError,
   LangyTurnErrors,
+  LangyTurnIdleError,
+  LangyTurnTimeoutError,
   LangyWorkerRestartingError,
   LangyWorkerStoppedError,
 } from "@langwatch/langy-contract";
@@ -45,6 +47,34 @@ describe("LangyTurnErrors.fromFrame", () => {
       // `post_error` is the older code for the same thing.
       for (const code of ["worker_stopped", "post_error"]) {
         expect(LangyTurnErrors.fromFrame(code), code).toBeInstanceOf(LangyWorkerStoppedError);
+      }
+    });
+
+    /** @scenario "A turn that produces nothing but heartbeats is stopped as idle" */
+    it("maps the turn watchdog's idle code onto its own domain error", () => {
+      const error = LangyTurnErrors.fromFrame("turn_idle");
+
+      expect(error).toBeInstanceOf(LangyTurnIdleError);
+      expect(error).toMatchObject({ code: "langy_turn_idle", httpStatus: 504 });
+    });
+
+    it("maps the turn cap's code onto the timed-out domain error", () => {
+      const error = LangyTurnErrors.fromFrame("turn_timeout");
+
+      expect(error).toBeInstanceOf(LangyTurnTimeoutError);
+      expect(error).toMatchObject({ code: "langy_turn_timeout" });
+      expect(error).not.toHaveProperty("meta.timeoutMs");
+    });
+
+    /** @scenario "A turn the watchdog stopped tells the user its work is kept" */
+    it("tells the user a cut turn keeps its work and continues with a follow-up", () => {
+      for (const frameCode of ["turn_timeout", "turn_idle"]) {
+        const error = LangyTurnErrors.fromFrame(frameCode);
+        const tips = HandledError.isHandled(error) ? error.tips : [];
+
+        expect(tips.join(" ")).toContain("kept");
+        expect(tips.join(" ")).toContain("follow-up");
+        expect(tips.join(" ")).not.toContain("time range");
       }
     });
 

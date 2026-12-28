@@ -53,7 +53,7 @@ import dspy
 import langwatch
 from dspy.teleprompt import BootstrapFewShot
 
-dspy.configure(lm=dspy.LM("openai/gpt-5-mini"))
+dspy.configure(lm=dspy.LM("openai/gpt-6-luna"))
 
 trainset = [
     dspy.Example(question="What is 2 + 2?", answer="4").with_inputs("question"),

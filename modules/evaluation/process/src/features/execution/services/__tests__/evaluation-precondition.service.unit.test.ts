@@ -32,6 +32,25 @@ function met(
   return service.areMet({ data, preconditions: [precondition], spans, events: null });
 }
 
+describe("EvaluationPreconditionService.needSpans", () => {
+  const onInput = [{ field: "input", rule: "contains", value: "hello" }];
+
+  it.each([
+    ["a judge without preconditions", "langevals/llm_boolean", null, false],
+    ["a judge with a condition on the message", "langevals/llm_boolean", onInput, false],
+    ["a list that does not parse, which no spans can meet", "langevals/llm_boolean", "x", false],
+    [
+      "a condition on a span",
+      "langevals/llm_boolean",
+      [...onInput, { field: "spans.model", rule: "is", value: "model-a" }],
+      true,
+    ],
+    ["an evaluator that requires contexts", "ragas/faithfulness", null, true],
+  ])("answers for %s", (_name, evaluatorType, preconditions, needed) => {
+    expect(service.needSpans({ evaluatorType, preconditions })).toBe(needed);
+  });
+});
+
 describe("EvaluationPreconditionService.areMet", () => {
   describe("given preconditions that do not parse", () => {
     it("skips the trace, as main refused to evaluate a malformed list", () => {
@@ -105,8 +124,10 @@ describe("EvaluationPreconditionService.areMet", () => {
   });
 
   describe("given a regex rule on an array field", () => {
-    it("matches a single element, as the preview does", () => {
-      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "^beta$" })).toBe(true);
+    /** @scenario "A regex on a list field tests its JSON form, as stored monitors ran" */
+    it("tests the list's JSON text, not each element", () => {
+      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "^beta$" })).toBe(false);
+      expect(met({ field: "metadata.labels", rule: "matches_regex", value: "beta" })).toBe(true);
     });
   });
 

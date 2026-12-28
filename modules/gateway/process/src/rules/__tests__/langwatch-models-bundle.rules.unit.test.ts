@@ -98,22 +98,39 @@ describe("the bundle of a managed model key", () => {
   });
 
   describe("when a model offered on the gateway is priced in tiers", () => {
-    /** @scenario "A tiered listed price is never sent to the gateway" */
-    it("refuses the bundle, since the gateway reads one input price", () => {
-      const tiered = HOSTED.map((model) =>
-        model.id === "langwatch/judge-preview" ? { ...model, offeredOnGateway: true } : model,
+    /** @scenario "A tiered listed price reaches the gateway with its tiers beside the first one" */
+    it("sends every tier, with the first tier's price as the flat one", () => {
+      const tiered: LangWatchHostedModel[] = HOSTED.map((model) =>
+        model.id === "langwatch/judge-preview"
+          ? {
+              ...model,
+              offeredOnGateway: true,
+              listedPrice: {
+                unit: "tokens",
+                inputUsdPer1M: 0.24,
+                outputUsdPer1M: 0,
+                isAverage: true,
+                tiers: [
+                  { belowInputTokens: 8000, inputUsdPer1M: 0.24, routePricingVersion: "v1" },
+                  { inputUsdPer1M: 1.57, chargedFrom: "2027-01-01" },
+                ],
+              },
+            }
+          : model,
       );
 
-      let refusal: unknown;
-      try {
-        langwatchModelsBundleWire({ models: tiered });
-      } catch (error) {
-        refusal = error;
-      }
+      const judge = langwatchModelsBundleWire({ models: tiered }).hosted_models.find(
+        (model) => model.id === "langwatch/judge-preview",
+      );
 
-      expect(refusal).toMatchObject({
-        code: "service_unavailable",
-        meta: { modelId: "langwatch/judge-preview" },
+      expect(judge?.pricing).toEqual({
+        input_per_1m_tokens_usd: 0.24,
+        output_per_1m_tokens_usd: 0,
+        is_average: true,
+        tiers: [
+          { below_input_tokens: 8000, input_per_1m_tokens_usd: 0.24, pricing_version: "v1" },
+          { input_per_1m_tokens_usd: 1.57, charged_from: "2027-01-01" },
+        ],
       });
     });
   });

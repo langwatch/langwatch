@@ -12,15 +12,22 @@ const ROWS = [
     migrationName: "ops:first",
     tenantId: "org_held",
     status: "migrated",
-    report: null,
+    report: { held: [{ projectId: "project_held", reason: "editor_flag_off" }], items: [] },
     updatedAt: new Date("2026-10-09T10:00:00Z"),
   },
   {
     migrationName: "ops:second",
     tenantId: "org_done",
     status: "finalized",
-    report: null,
+    report: { held: [], items: [{ monitorId: "monitor_moved", query: { outcome: "mapped" } }] },
     updatedAt: new Date("2026-10-09T09:00:00Z"),
+  },
+  {
+    migrationName: "ops:second",
+    tenantId: "org_bare",
+    status: "finalized",
+    report: null,
+    updatedAt: new Date("2026-10-09T08:00:00Z"),
   },
 ];
 
@@ -83,6 +90,24 @@ describe("UpgradeTenantList", () => {
       const row = screen.getByTestId("upgrade-tenant-org_held");
       expect(within(row).getByText("First step")).toBeTruthy();
       expect(within(row).getByText("Held")).toBeTruthy();
+    });
+  });
+
+  describe("given finalized and held organizations with stored reports", () => {
+    /** @scenario "The organization list opens any organization's stored report, finished or held" */
+    it("shows a finalized organization's report beneath its row, and offers the held one's", () => {
+      renderList();
+      const done = screen.getByTestId("upgrade-tenant-org_done");
+      expect(screen.queryByText(/monitor_moved/)).toBeNull();
+
+      fireEvent.click(within(done).getByRole("button", { name: "Show report" }));
+
+      expect(screen.getByText(/monitor_moved/)).toBeTruthy();
+      expect(within(done).getByRole("button", { name: "Hide report" })).toBeTruthy();
+      const held = screen.getByTestId("upgrade-tenant-org_held");
+      expect(within(held).getByRole("button", { name: "Show report" })).toBeTruthy();
+      const bare = screen.getByTestId("upgrade-tenant-org_bare");
+      expect(within(bare).getByText("No report")).toBeTruthy();
     });
   });
 

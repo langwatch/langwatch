@@ -38,3 +38,11 @@ Feature: Python uv workspace
     When the root pyproject declares lock environments
     Then each one only raises the Python version floor or leaves out a platform
     And the root and sdks/python .python-version files ask for at least that floor
+
+  @unit
+  Scenario: A member's release bumps its version in the root lock
+    # The root uv.lock records each member's version. A release PR that bumps
+    # pyproject.toml but not the lock gets relocked by CI and fails.
+    When the release configuration is read
+    Then every member's release also updates its own entry in the root uv.lock
+    And that entry holds the version the member's pyproject declares

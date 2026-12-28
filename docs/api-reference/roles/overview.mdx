@@ -75,6 +75,8 @@ Names beginning with `apikey:` are reserved for LangWatch's own use and are refu
 
 `PATCH` is partial at the field level: send `name` alone and only the name changes. A `permissions` list, when you send one, replaces the whole set rather than adding to it, so what you send is what the role has afterward. That is what lets a declarative tool converge without reading first.
 
+One permission is different: a role's right to look inside personal projects, `personalProjects:view`, is set when the role is created, so a `permissions` list that adds or drops it is refused with 400 `grant_validation_failed`. See [Naming an overseer](/platform/rbac#naming-an-overseer).
+
 ## Deleting a role something still holds
 
 A role that a role binding or a team assignment still points at cannot be deleted. The refusal is 409 `custom_role_in_use`, with the counts in `meta` so you know how much is holding it:
@@ -98,3 +100,4 @@ A role that a role binding or a team assignment still points at cannot be delete
 | `custom_role_in_use`        | 409    | Something still holds the role                                                        |
 | `role_is_built_in`          | 409    | `admin`, `member` and `viewer` cannot be changed or deleted                           |
 | `role_exceeds_caller_permissions` | 403 | The role would carry permissions you do not hold                                  |
+| `grant_validation_failed`   | 400    | The update would add or drop `personalProjects:view`, which is set at creation        |

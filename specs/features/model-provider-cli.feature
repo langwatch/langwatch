@@ -72,6 +72,26 @@ Feature: Model Provider CLI Commands
     And the stored key pair is kept
 
   @unit
+  Scenario: Add a second organization-level row of the same provider
+    Given the organization already has an azure provider
+    And AZURE_OPENAI_API_KEY and AZURE_OPENAI_ENDPOINT are set in the environment
+    When I run "langwatch model-provider create azure --name 'Azure OpenAI EU' --scope organization --custom-keys-from-env AZURE_OPENAI_API_KEY,AZURE_OPENAI_ENDPOINT"
+    Then a new row is created and its id is in the output
+    And the existing row is neither read nor written
+    And no credential value appears in the output
+
+  @unit
+  Scenario: Add a provider for one team or project
+    When I run "langwatch model-provider create openai --scope project --scope-id project_1 --custom-keys-stdin"
+    Then the new row is created for that project only
+
+  @unit
+  Scenario: A create scope that does not say where the row goes is refused before anything is sent
+    When I run "langwatch model-provider create openai --scope team" without a scope id
+    Then I see an error saying a team or project scope needs --scope-id
+    And no request is made
+
+  @unit
   Scenario: A malformed custom key is refused before anything is sent
     When I run "langwatch model-provider set bedrock --custom-key AWS_REGION_NAME"
     Then I see an error saying custom keys take the form NAME=VALUE

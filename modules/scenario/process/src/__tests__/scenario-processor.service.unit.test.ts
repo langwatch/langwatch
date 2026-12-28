@@ -878,6 +878,14 @@ describe("Scenario child process protocol", () => {
     });
   });
 
+  /** @scenario "A red team run that errors still shows its call block's changes after the conversation" */
+  it("keeps a failed red team run's mark on its hooks", () => {
+    const hooks = { calls: [{ turn: 0, changes: ["Looked up order ord_3"] }], turnsRollBack: true };
+    const stdout = JSON.stringify({ success: false, error: "attacker crashed", hooks });
+
+    expect(parseChildProcessResult(stdout)?.hooks).toEqual(hooks);
+  });
+
   it("returns null when stdout contains only logs", () => {
     expect(parseChildProcessResult('{"level":30,"msg":"only logs"}')).toBeNull();
   });

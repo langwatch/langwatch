@@ -55,9 +55,8 @@ func runSlot(ctx context.Context, _ deps, inv invocation) error {
 	case "explain":
 		env := slotCheckEnv()
 		reportGateOffIgnored(env)
-		pressure := resolveSlotPressure()
+		capacity, pressure := resolveSlotCapacity(true, env, fileregistry.New(havenHome()))
 		slots, source := resolveSlotLimit(pressure, env)
-		capacity := resolveSlotCapacity(pressure, env, fileregistry.New(havenHome()))
 		fmt.Printf("slots=%d source=%s\n", slots, source)
 		fmt.Printf("units=%d source=%s\n", capacity.Units, capacity.Source)
 		fmt.Printf("capacity=%s\n", capacity.Describe())
@@ -90,7 +89,6 @@ func runSlot(ctx context.Context, _ deps, inv invocation) error {
 			argv:            args.argv,
 			worktree:        slotWorktree(),
 			progress:        os.Stderr,
-			pressure:        resolveSlotPressure(),
 			registry:        store,
 			caller:          caller,
 			agentID:         agentID,
@@ -142,7 +140,7 @@ func explainWaiters(store *fileregistry.Store) {
 	now := time.Now()
 	for _, w := range waiters {
 		waited := now.Sub(w.QueuedAt)
-		state := domain.WaiterState{Caller: w.Caller, Waited: waited, OverrideHonored: w.OverrideHonored}
+		state := w.State(now)
 		fmt.Printf("waiter: %s, %s, %d units, worktree %s, waited %s, priority %d, command %q\n",
 			callerLabel(w.Caller), w.Class, w.Units, filepath.Base(w.Worktree), formatSlotWait(waited), state.Priority(), w.Command)
 	}
@@ -208,27 +206,33 @@ func explainUnitHolders(sem *semaphore.Semaphore) {
 	}
 }
 
-// resolveSlotCapacity is the budget `slot run` is admitted against: the
-// pressure budget, reshaped by the daemon's capacity tier (measured here when
-// no daemon published one) and by any boot someone is waiting on.
-func resolveSlotCapacity(pressure domain.Pressure, env domain.CheckEnv, boots bootWaiters) domain.Capacity {
+// resolveSlotCapacity is the budget `slot run` is admitted against and the
+// memory level behind it, from the daemon's published record (ADR-090) or, with
+// no fresh one, measured here: a missing daemon never reads as a green machine.
+// atLaunch is the look CHECK_PRESSURE decides (domain.QueuePressure).
+func resolveSlotCapacity(atLaunch bool, env domain.CheckEnv, boots bootWaiters) (domain.Capacity, domain.Pressure) {
 	sys := system.New()
+	now := time.Now()
 	rec, ok := fileregistry.New(havenHome()).ReadPressure()
-	reading, fresh := domain.ReadCapacity(rec, ok, time.Now())
-	if !fresh {
-		reading = domain.MeasureCapacity(domain.CapacityNormal, domain.SampleLoad(sys.LoadAverage(), runtime.NumCPU(), sys.MemStat()))
-	}
-	var stacks []string
+	memory, reading := domain.SettleReadings(domain.PublishedRecord{Record: rec, Found: ok}, now, func() (domain.MemStat, domain.MachineLoad) {
+		mem := sys.MemStat()
+		return mem, domain.SampleLoad(sys.LoadAverage(), runtime.NumCPU(), mem)
+	})
+	level := domain.QueuePressure(domain.QueuePressureRequest{
+		Hint: os.Getenv("CHECK_PRESSURE"), Memory: memory, AtLaunch: atLaunch, CI: os.Getenv("CI"),
+	})
+	var claims []domain.BootClaim
 	if boots != nil {
 		for _, w := range boots.WaiterSnapshots(domain.BootWaitName) {
-			stacks = append(stacks, w.Command)
+			claims = append(claims, domain.BootClaim{Stack: w.Command, Since: w.QueuedAt})
 		}
 	}
-	waited, own := domain.BootsWaitedOn(stacks, os.Getenv("HAVEN_BOOT"))
+	waited, own := domain.BootsWaitedOn(claims, now, os.Getenv("HAVEN_BOOT"))
 	return domain.ResolveCapacity(domain.CapacityRequest{
-		Machine: domain.CheckMachine{TotalRAMBytes: sys.TotalMemory(), NumCPU: runtime.NumCPU(), Pressure: pressure},
-		Env:     env, Reading: reading, BootsWaited: waited, BootWork: own,
-	})
+		Machine:        domain.CheckMachine{TotalRAMBytes: sys.TotalMemory(), NumCPU: runtime.NumCPU(), Pressure: level.Level},
+		PressureHinted: level.Hinted, MemoryUnread: level.Unread,
+		Env: env, Reading: reading, BootsWaited: waited, BootWork: own,
+	}), level.Level
 }
 
 // bootWaiters is the slice of the registry the capacity reads boot claims from.
@@ -360,28 +364,6 @@ func psField(pid int, field string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// resolveSlotPressure resolves the level once per invocation: it shapes the
-// slot count and the child's environment together. The daemon's published
-// level (ADR-090) is a file read; probing the machine costs ~80 ms a start.
-func resolveSlotPressure() domain.Pressure {
-	level, fresh := freshPublishedPressure(fileregistry.New(havenHome()).ReadPressure())
-	if !fresh {
-		level = domain.ClassifyPressure(system.New().MemStat())
-	}
-	return domain.ResolveCheckPressure(os.Getenv("CHECK_PRESSURE"), level, os.Getenv("CI"))
-}
-
-// freshPublishedPressure believes a record the daemon wrote recently. A
-// missing, unknown-version or stale record means no daemon is watching, and
-// the caller measures: a queue must not read that silence as green.
-func freshPublishedPressure(rec domain.PressureRecord, ok bool) (domain.Pressure, bool) {
-	now := time.Now()
-	if !ok || rec.Version != domain.PressureRecordVersion || now.Sub(rec.WrittenAt) > domain.PressureStaleAfter {
-		return domain.Green, false
-	}
-	return domain.ReadPressure(rec, ok, now), true
-}
-
 // slotRunArgs is `slot run`'s own flags and the command after `--`.
 type slotRunArgs struct {
 	label string
@@ -438,7 +420,13 @@ func parseSlotTimeout(raw string) (time.Duration, error) {
 // slotAcquirer is what a slot job needs from the semaphore, so tests can pass
 // the real flock adapter rooted at a temp dir.
 type slotAcquirer interface {
-	TryAcquireUnits(name string, budget int, claim domain.SlotClaim) (release func(), ok bool, err error)
+	TryAcquireUnits(name string, room domain.UnitRoom, claim domain.SlotClaim) (release func(), ok bool, err error)
+}
+
+// unitHolders is the semaphore's account of who holds the units, for the lines
+// a waiting run prints. A test double without it names no count.
+type unitHolders interface {
+	Holders(name string) []domain.SlotClaim
 }
 
 // waiterRegistry is what a slot job needs to register itself as queued and
@@ -463,7 +451,6 @@ type slotJob struct {
 	argv      []string
 	worktree  string
 	progress  io.Writer
-	pressure  domain.Pressure
 	heartbeat time.Duration // zero means slotHeartbeat
 
 	// registry, caller, agentID and overrideHonored are all optional: a nil
@@ -475,11 +462,15 @@ type slotJob struct {
 	caller          domain.CallerKind
 	agentID         string
 	overrideHonored bool
+	registered      bool   // the claim in the registry is this run's latest
+	unregister      func() // drops that claim
 
 	budget    int // the machine's units; zero means the gate is off
 	units     int // the units this run takes
 	capacity  domain.Capacity
-	resolved  time.Time // when capacity was last resolved
+	pressure  domain.Pressure  // the memory level behind capacity
+	resolved  time.Time        // when capacity was last resolved
+	room      domain.QueueRoom // what the last try was allowed
 	queuedAt  time.Time
 	announced bool
 	lastBeat  time.Time
@@ -494,7 +485,7 @@ func (j *slotJob) run(ctx context.Context) int {
 	if j.class == "" {
 		j.class = domain.ClassCheck
 	}
-	j.resolveCapacity()
+	j.resolveCapacity(true)
 	if j.budget <= 0 {
 		return slotExec(ctx, j.argv, j.runEnv())
 	}
@@ -518,9 +509,9 @@ func (j *slotJob) run(ctx context.Context) int {
 
 // resolveCapacity sets the budget and this run's units from the capacity now.
 // A registry that is not the file store (a test fake) sees no boot claims.
-func (j *slotJob) resolveCapacity() {
+func (j *slotJob) resolveCapacity(atLaunch bool) {
 	boots, _ := j.registry.(bootWaiters)
-	j.capacity = resolveSlotCapacity(j.pressure, slotCheckEnv(), boots)
+	j.capacity, j.pressure = resolveSlotCapacity(atLaunch, slotCheckEnv(), boots)
 	j.resolved = time.Now()
 	j.budget = j.capacity.Units
 	// A weight over a pressured budget takes the whole budget, or it would wait forever.
@@ -530,8 +521,8 @@ func (j *slotJob) resolveCapacity() {
 	}
 }
 
-// capacityRefresh is how often a queued run re-reads the capacity, so a boot
-// that became ready or a machine that went quiet applies at its admission.
+// capacityRefresh is how often a queued run re-reads the capacity, so memory that
+// came back, a load that fell or a boot that became ready applies at its admission.
 const capacityRefresh = time.Second
 
 // claimHolder lets queued runs name this one while it holds the slot. A nil
@@ -569,8 +560,8 @@ func (j *slotJob) exec(ctx context.Context) int {
 // proceeds without one (semaphore failure or the maximum wait elapsed — both
 // already reported); canceled means the context ended the wait.
 func (j *slotJob) wait(ctx context.Context) (release func(), canceled bool) {
-	unregister := j.registerWaiter()
-	defer unregister()
+	j.registerWaiter()
+	defer j.leaveQueue()
 	for {
 		if rel, done := j.attemptAcquire(); done {
 			return rel, false
@@ -584,7 +575,11 @@ func (j *slotJob) wait(ctx context.Context) (release func(), canceled bool) {
 		}
 		j.report(waited)
 		if time.Since(j.resolved) >= capacityRefresh {
-			j.resolveCapacity()
+			before := j.standing()
+			j.resolveCapacity(false)
+			if j.standing() != before || !j.registered {
+				j.registerWaiter()
+			}
 		}
 		select {
 		case <-ctx.Done():
@@ -594,18 +589,30 @@ func (j *slotJob) wait(ctx context.Context) (release func(), canceled bool) {
 	}
 }
 
-// attemptAcquire is one poll tick's worth of trying for the slot: a higher-
-// priority waiter (if any is registered) means sitting this tick out
-// entirely, and a semaphore error is treated the same as a granted slot -
+// queueStanding is the part of a waiter's claim that a new capacity can change.
+type queueStanding struct {
+	units, budget          int
+	machineBudget, blocked bool
+}
+
+func (j *slotJob) standing() queueStanding {
+	return queueStanding{units: j.units, budget: j.budget, machineBudget: j.capacity.MachineWide, blocked: j.capacity.BootWork}
+}
+
+// attemptAcquire is one poll tick's worth of trying for the slot: an earlier
+// waiter that needs the same units means sitting this tick out entirely,
+// and a semaphore error is treated the same as a granted slot -
 // both end the wait, one with something to run under and one without. done
 // is true whenever wait should stop looping, whatever the result; release is
 // only ever non-nil alongside done.
 func (j *slotJob) attemptAcquire() (release func(), done bool) {
-	if j.shouldYieldToHigherPriority() {
+	j.room = j.roomInQueue()
+	if j.room.Yield {
 		return nil, false
 	}
 	now := time.Now()
-	rel, ok, err := j.sem.TryAcquireUnits(checkSlotName, j.budget, domain.SlotClaim{
+	room := domain.UnitRoom{Budget: j.budget, Reserved: j.room.Reserved, MachineWide: j.capacity.MachineWide}
+	rel, ok, err := j.sem.TryAcquireUnits(checkSlotName, room, domain.SlotClaim{
 		PID: os.Getpid(), Class: string(j.class), Units: j.units, Worktree: j.worktree, Label: j.label, StartedAt: now,
 	})
 	if ok {
@@ -625,10 +632,11 @@ func (j *slotJob) attemptAcquire() (release func(), done bool) {
 // waiter's priority scheduler can see it and compare itself against it. A
 // registry error, or none at all wired, degrades to no registration: this
 // run still competes for the slot exactly as before, it simply never yields
-// to anyone and nobody yields to it.
-func (j *slotJob) registerWaiter() func() {
+// to anyone and nobody yields to it. A failed rewrite keeps the release of the
+// claim before it, and the next capacity refresh tries again.
+func (j *slotJob) registerWaiter() {
 	if j.registry == nil {
-		return func() {}
+		return
 	}
 	release, err := j.registry.ClaimWaiter(os.Getpid(), checkSlotName, fileregistry.WaiterClaim{
 		Command:         strings.Join(j.argv, " "),
@@ -640,32 +648,62 @@ func (j *slotJob) registerWaiter() func() {
 		Class:           string(j.class),
 		Units:           j.units,
 		Worktree:        j.worktree,
+		Budget:          j.budget,
+		MachineBudget:   j.capacity.MachineWide,
 	})
-	if err != nil {
-		return func() {}
+	if j.registered = err == nil; j.registered {
+		j.unregister = release
 	}
-	return release
 }
 
-// shouldYieldToHigherPriority reports that another queued run goes first: a
-// higher effective priority (domain.EffectivePriority), or the same one and
-// queued earlier (domain.WaitBehind), so a big run at the head is not starved.
-// With no registry wired this is always false: first past the flock wins.
-func (j *slotJob) shouldYieldToHigherPriority() bool {
+// leaveQueue drops this run's waiter claim, if it has one.
+func (j *slotJob) leaveQueue() {
+	if j.unregister != nil {
+		j.unregister()
+	}
+}
+
+// roomInQueue is what the runs queued ahead leave this one (domain.RoomBehind):
+// those with a higher effective priority, or the same one and queued earlier.
+// With no registry wired it is everything: first past the flock wins.
+func (j *slotJob) roomInQueue() domain.QueueRoom {
 	if j.registry == nil {
-		return false
+		return domain.QueueRoom{}
 	}
 	now := time.Now()
-	self := domain.WaiterState{Caller: j.caller, Waited: now.Sub(j.queuedAt), OverrideHonored: j.overrideHonored, Blocked: j.capacity.BootWork}
+	self := domain.WaiterState{
+		Caller: j.caller, Waited: now.Sub(j.queuedAt), OverrideHonored: j.overrideHonored,
+		Blocked: j.capacity.BootWork, Budget: j.budget, MachineBudget: j.capacity.MachineWide,
+	}
 	pid := os.Getpid()
 	var others []domain.WaiterState
 	for _, w := range j.registry.WaiterSnapshots(checkSlotName) {
 		if w.PID == pid {
 			continue
 		}
-		others = append(others, domain.WaiterState{Caller: w.Caller, Waited: now.Sub(w.QueuedAt), OverrideHonored: w.OverrideHonored, Blocked: w.Blocked})
+		others = append(others, w.State(now))
 	}
-	return domain.WaitBehind(self, others)
+	return domain.RoomBehind(self, others)
+}
+
+// waitReason says what this run is waiting for: the capacity, then an earlier
+// run or the units in use.
+func (j *slotJob) waitReason() string {
+	reason := "an earlier run goes first"
+	if !j.room.Yield {
+		reason = fmt.Sprintf("this run needs %d", j.units)
+		if j.room.Reserved > 0 {
+			reason = fmt.Sprintf("the first %d are kept for an earlier run, %s", j.room.Reserved, reason)
+		}
+		if holders, ok := j.sem.(unitHolders); ok {
+			held := 0
+			for _, h := range holders.Holders(checkSlotName) {
+				held += h.Units
+			}
+			reason = fmt.Sprintf("%d in use, %s", held, reason)
+		}
+	}
+	return j.capacity.Describe() + "; " + reason
 }
 
 // report announces a queued run once, then heartbeats so a long wait never
@@ -674,10 +712,9 @@ func (j *slotJob) report(waited time.Duration) {
 	if !j.announced && waited >= slotAnnounceAfter {
 		j.announced = true
 		j.lastBeat = time.Now()
-		checks := max(1, j.budget/2)
 		fmt.Fprintf(j.progress,
-			"checks: %d units are already active on this machine (limit %d, %d units; %s; set CHECK_SLOTS to change). %s queued, waiting for %d units\n",
-			j.budget, checks, j.budget, j.capacity.Describe(), j.label, j.units)
+			"checks: other runs are already active on this machine (limit %d; %s; set CHECK_SLOTS to change). %s queued, waiting for %d units\n",
+			max(1, j.budget/2), j.waitReason(), j.label, j.units)
 		return
 	}
 	beat := j.heartbeat
@@ -686,7 +723,7 @@ func (j *slotJob) report(waited time.Duration) {
 	}
 	if j.announced && time.Since(j.lastBeat) >= beat {
 		j.lastBeat = time.Now()
-		fmt.Fprintf(j.progress, "checks: %s still queued%s after %s%s\n", j.label, j.positionNote(), formatSlotWait(waited), j.activeNote())
+		fmt.Fprintf(j.progress, "checks: %s still queued%s after %s (%s)%s\n", j.label, j.positionNote(), formatSlotWait(waited), j.waitReason(), j.activeNote())
 	}
 }
 

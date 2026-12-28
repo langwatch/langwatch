@@ -68,12 +68,18 @@ import {
   createUiScopeHost,
   UiScopeHostProvider,
 } from "@langwatch/browser-host/use-organization-team-project";
+import { FrontendFlags } from "@langwatch/feature-flag-contract";
 
 import { useProjectHomeHost } from "../../model/project-home-host.ts";
 import ProjectHomeHostMount from "../project-home-host-mount.tsx";
 
 function BaseHost() {
   return <output aria-label="base host">{useProjectHomeHost().deployment().baseHost}</output>;
+}
+
+function DashboardsFlag() {
+  const isOn = useProjectHomeHost().isDashboardsEnabled() === true;
+  return <output aria-label="dashboards">{isOn ? "on" : "off"}</output>;
 }
 
 function LangyGate() {
@@ -120,6 +126,22 @@ describe("ProjectHomeHostMount", () => {
         "https://langwatch.acme.example",
       );
     });
+  });
+});
+
+describe("ProjectHomeHostMount Dashboards flag", () => {
+  /** @scenario "View dashboards opens Dashboards where the reader has them" */
+  it("reads release_dashboards, not another flag", () => {
+    const flag = ({ name }: { name: string }) => name === FrontendFlags.release_dashboards.name;
+    render(
+      <UiHostServiceProvider value={new Map([[UiFlagsService.name, { flag }]])}>
+        <ProjectHomeHostMount>
+          <DashboardsFlag />
+        </ProjectHomeHostMount>
+      </UiHostServiceProvider>,
+    );
+
+    expect(screen.getByLabelText("dashboards")).toHaveTextContent("on");
   });
 });
 

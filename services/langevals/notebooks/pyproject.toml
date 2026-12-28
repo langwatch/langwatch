@@ -10,7 +10,6 @@ dependencies = [
   "fastapi>=0.115.11",
   "openinference-instrumentation-dspy>=0.1.9",
   "opentelemetry-exporter-otlp>=1.25.0",
-  "hypercorn>=0.16.0",
   "pydantic>=2.4.0",
   "python-dotenv==1.2.2",
   "mangum>=0.17.0",
@@ -31,7 +30,6 @@ dependencies = [
   "langevals-azure",
   "langevals-openai",
   "langevals-ragas",
-  "langevals-lingua",
   "langevals-langevals",
 ]
 
@@ -61,7 +59,6 @@ langevals-core = { workspace = true }
 langevals-azure = { workspace = true }
 langevals-openai = { workspace = true }
 langevals-ragas = { workspace = true }
-langevals-lingua = { workspace = true }
 langevals-langevals = { workspace = true }
 
 # PyTorch CPU index for Linux

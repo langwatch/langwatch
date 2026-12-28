@@ -11,12 +11,17 @@ import type {
 import { Temporal } from "@langwatch/time";
 
 import type { PostHogEventInput } from "../channels/posthog.channel.ts";
+import { fire as fireActivity } from "./nurturing-activity-tracking-service.rules.ts";
 import { fireCodingOrApp, isCodingOrAppSignal } from "./nurturing-coding-delivery.rules.ts";
 import { postHogUuidFor } from "./nurturing-guided-onboarding-service.rules.ts";
 import {
   fireOnlineEvaluationCappedCustomerIo,
   isOnlineEvaluationCappedSignal,
 } from "./nurturing-online-evaluation-capped.rules.ts";
+import {
+  firePiiChecksMaximumCustomerIo,
+  isPiiChecksMaximumSignal,
+} from "./nurturing-pii-checks-maximum.rules.ts";
 
 type ScenarioRunCapKind = "scenario_runs_threshold_reached" | "scenario_run_grace_ended";
 type ScenarioRunCapSignal = NurturingSignalOf<ScenarioRunCapKind>;
@@ -117,14 +122,20 @@ function isScenarioRunCapSignal(signal: NurturingSignal): signal is ScenarioRunC
 /** How a signal reaches Customer.io: as calls that need no claim or read, or routed by its kind. */
 export type CustomerIoRoute = { kind: "direct"; calls: CioBatchCall[] } | { kind: "routed" };
 
-/** Coding, app and cap facts go straight out; every other signal is routed by its kind. */
+/** Coding, app, cap and session activity facts go straight out; every other is routed by its kind. */
 export function customerIoRouteOf(signal: NurturingSignal): CustomerIoRoute {
+  if (signal.kind === "session_started" || signal.kind === "session_renewed") {
+    return { kind: "direct", calls: fireActivity(signal) };
+  }
   if (isCodingOrAppSignal(signal)) return { kind: "direct", calls: fireCodingOrApp(signal) };
   if (isScenarioRunCapSignal(signal)) {
     return { kind: "direct", calls: fireScenarioRunCapCustomerIo(signal) };
   }
   if (isOnlineEvaluationCappedSignal(signal)) {
     return { kind: "direct", calls: fireOnlineEvaluationCappedCustomerIo(signal) };
+  }
+  if (isPiiChecksMaximumSignal(signal)) {
+    return { kind: "direct", calls: firePiiChecksMaximumCustomerIo(signal) };
   }
   return { kind: "routed" };
 }

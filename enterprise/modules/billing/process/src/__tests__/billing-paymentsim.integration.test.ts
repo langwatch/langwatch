@@ -1370,6 +1370,35 @@ describe.skipIf(!goPresent)(
       expect(purchase?.keptAt).not.toBeNull();
     }, 30_000);
 
+    /** @scenario "A second chargeback after a won dispute stops the purchase again on paymentsim" */
+    it("stops the purchase again when the same payment is disputed after a won dispute", async () => {
+      const { organizationId } = await freeOrganization("org-credits-second-dispute");
+      const { completed, payment_intent } = await paidCredits(organizationId, 10);
+      expect(await deliver([completed])).toEqual([200]);
+      const first = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: {} }),
+      );
+      await control(`/disputes/${first.id}/close`, { body: { status: "won" } });
+      const firstEvents = [
+        ...(await eventsFor("charge.dispute.created", payment_intent)),
+        ...(await eventsFor("charge.dispute.closed", payment_intent)),
+      ].map((event) => event.id);
+      expect(await deliver(firstEvents)).toEqual([200, 200]);
+
+      const second = stripeObject.parse(
+        await control(`/charges/${payment_intent}/dispute`, { body: {} }),
+      );
+      expect(second.id).not.toBe(first.id);
+      const opened = (await eventsFor("charge.dispute.created", payment_intent))
+        .map((event) => event.id)
+        .filter((id) => !firstEvents.includes(id));
+      expect(await deliver([...opened, ...firstEvents])).toEqual([200, 200, 200]);
+
+      const [purchase] = await creditPurchases.findByOrganization({ organizationId });
+      expect(purchase?.state).toBe("disputed");
+      expect(purchase?.disputes.map(({ keptAt }) => keptAt === null)).toEqual([false, true]);
+    }, 30_000);
+
     /** @scenario "A refund delivered before the paid checkout still stops the purchase on paymentsim" */
     it("records a purchase refunded before its checkout landed as refunded", async () => {
       const { organizationId } = await freeOrganization("org-credits-refund-first");

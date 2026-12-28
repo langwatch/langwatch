@@ -29,7 +29,10 @@ export const prismaTableCatalogue = {
   "OrganizationUser": "OrganizationUser",
   "SeatHold": "SeatHold",
   "SeatRequest": "SeatRequest",
+  "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
+  "ClickHouseServerMove": "ClickHouseServerMove",
+  "ClickHouseServerMoveReport": "ClickHouseServerMoveReport",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
   "Organization": "Organization",
@@ -56,6 +59,11 @@ export const prismaTableCatalogue = {
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
+  "EvaluationReviewBatch": "EvaluationReviewBatch",
+  "EvaluationReviewCheck": "EvaluationReviewCheck",
+  "EvaluationAuditResult": "EvaluationAuditResult",
+  "EvaluationAuditSwitch": "EvaluationAuditSwitch",
+  "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
   "Cost": "Cost",
   "Topic": "Topic",
   "EvaluationTopic": "EvaluationTopic",
@@ -234,6 +242,7 @@ export const prismaTableCatalogue = {
   "LicenseRenewalClaim": "LicenseRenewalClaim",
   "BlockedSeatChange": "BlockedSeatChange",
   "CreditPurchase": "CreditPurchase",
+  "CreditPurchaseDispute": "CreditPurchaseDispute",
   "CreditAutoTopUpAgreement": "CreditAutoTopUpAgreement",
   "CreditAutoTopUpAttempt": "CreditAutoTopUpAttempt",
   "CreditPaymentFailureNotice": "CreditPaymentFailureNotice",
@@ -263,7 +272,8 @@ export const prismaTableCatalogue = {
   "SignUpCard": "SignUpCard",
   "PlusAddressDomain": "PlusAddressDomain",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome",
-  "PiiRedactionDailyUsage": "PiiRedactionDailyUsage"
+  "PiiRedactionDailyUsage": "PiiRedactionDailyUsage",
+  "PiiModelFinancing": "PiiModelFinancing"
 } as const;
 
 export const prismaModelFieldCatalogue = {
@@ -691,11 +701,41 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "OverseerAccessRequest": [
+    "organizationId",
+    "requestedByUserId",
+    "reason",
+    "requestedAt",
+    "staffNotifiedAt"
+  ],
   "OrganizationSeatLease": [
     "organizationId",
     "holder",
     "expiresAt",
     "createdAt"
+  ],
+  "ClickHouseServerMove": [
+    "organizationId",
+    "label",
+    "number",
+    "phase",
+    "heldSince",
+    "heldUntil",
+    "writeDatabase",
+    "writeRole",
+    "returnRole",
+    "direction",
+    "note",
+    "copiedSince",
+    "createdAt",
+    "updatedAt"
+  ],
+  "ClickHouseServerMoveReport": [
+    "organizationId",
+    "processId",
+    "number",
+    "earlierWrites",
+    "reportedAt"
   ],
   "OrganizationAccessNotice": [
     "id",
@@ -798,6 +838,8 @@ export const prismaModelFieldCatalogue = {
     "instantEvalsEnabledByUserId",
     "piiRedactionModelAcceptedAt",
     "piiRedactionModelAcceptedByUserId",
+    "piiChecksPriceAcceptedAt",
+    "piiChecksPriceAcceptedByUserId",
     "connectLastSyncAt",
     "connectLastSyncError",
     "issuedLicenses",
@@ -1173,6 +1215,7 @@ export const prismaModelFieldCatalogue = {
     "updatedAt",
     "autoPausedAt",
     "autoPausedReason",
+    "autoPausedCause",
     "evaluatorLabel",
     "createdById",
     "updatedById",
@@ -1183,7 +1226,11 @@ export const prismaModelFieldCatalogue = {
     "cappedUntil",
     "matchPlan",
     "systemCreated",
-    "batchStartsAt"
+    "batchStartsAt",
+    "evaluatorSince",
+    "piiEnabledAt",
+    "piiPriceConfirmedAt",
+    "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
     "id",
@@ -1197,7 +1244,89 @@ export const prismaModelFieldCatalogue = {
     "error",
     "startedAt",
     "finishedAt",
-    "reportedAt"
+    "reportedAt",
+    "lateReadAt",
+    "lateItems",
+    "lateAfterTraceId",
+    "lateSinceAt",
+    "byConversation"
+  ],
+  "EvaluationReviewBatch": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluatorVersion",
+    "items",
+    "reviews",
+    "createdById",
+    "createdAt",
+    "closedAt",
+    "openMonitorId"
+  ],
+  "EvaluationReviewCheck": [
+    "id",
+    "projectId",
+    "monitorId",
+    "kind",
+    "day",
+    "evaluatorVersion",
+    "compared",
+    "agreed",
+    "note",
+    "createdAt"
+  ],
+  "EvaluationAuditResult": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluationId",
+    "traceId",
+    "evaluatorVersion",
+    "model",
+    "day",
+    "agreement",
+    "passed",
+    "label",
+    "error",
+    "costUsd",
+    "createdAt"
+  ],
+  "EvaluationAuditSwitch": [
+    "monitorId",
+    "projectId",
+    "enabledById",
+    "enabledAt"
+  ],
+  "OnlineEvaluationBackfill": [
+    "id",
+    "projectId",
+    "monitorId",
+    "runningMonitorId",
+    "evaluatorVersion",
+    "monitorRevision",
+    "fromAt",
+    "toAt",
+    "status",
+    "stopReason",
+    "stopDetail",
+    "cursorAt",
+    "cursorTraceId",
+    "readAll",
+    "expected",
+    "checked",
+    "matched",
+    "alreadyJudged",
+    "sent",
+    "judged",
+    "skipped",
+    "failed",
+    "errorStreak",
+    "spentUsd",
+    "limitUsd",
+    "createdById",
+    "createdAt",
+    "progressedAt",
+    "finishedAt"
   ],
   "Cost": [
     "id",
@@ -1413,7 +1542,12 @@ export const prismaModelFieldCatalogue = {
     "replayGranularitySeconds",
     "replayContext",
     "ownerUserId",
-    "findingKey"
+    "findingKey",
+    "actions",
+    "draft",
+    "audience",
+    "turnSource",
+    "turnSourceKey"
   ],
   "InsightReaderProjection": [
     "id",
@@ -1423,6 +1557,11 @@ export const prismaModelFieldCatalogue = {
     "seenAt",
     "archivedAt",
     "keptAt",
+    "postponedUntil",
+    "postponedAt",
+    "actedAt",
+    "actionKind",
+    "actionId",
     "createdAt",
     "updatedAt",
     "occurredAt",
@@ -1442,6 +1581,7 @@ export const prismaModelFieldCatalogue = {
     "hour",
     "timezone",
     "maxInsights",
+    "instructions",
     "lastRunId",
     "lastRunAt",
     "lastRunOutcome",
@@ -1449,6 +1589,7 @@ export const prismaModelFieldCatalogue = {
     "lastRunFiled",
     "lastRunRenewed",
     "lastRunConversationId",
+    "conversationId",
     "consecutiveSkips",
     "skipStreakSlot",
     "createdAt",
@@ -1560,6 +1701,8 @@ export const prismaModelFieldCatalogue = {
     "active",
     "pausedReason",
     "pausedAt",
+    "queryRefusedAt",
+    "savedById",
     "message",
     "deleted",
     "alertType",
@@ -1720,7 +1863,8 @@ export const prismaModelFieldCatalogue = {
     "expectedOutput",
     "anchorKind",
     "anchorId",
-    "anchorPath"
+    "anchorPath",
+    "correction"
   ],
   "ModelProvider": [
     "id",
@@ -1923,6 +2067,7 @@ export const prismaModelFieldCatalogue = {
     "MessageId",
     "Role",
     "Parts",
+    "UserId",
     "SourceEventId",
     "OccurredAt",
     "AcceptedAt",
@@ -2978,6 +3123,9 @@ export const prismaModelFieldCatalogue = {
     "description",
     "evaluatorId",
     "evaluator",
+    "evaluatorLabel",
+    "variables",
+    "usesMonitor",
     "direction",
     "failureMode",
     "archivedAt",
@@ -3757,6 +3905,17 @@ export const prismaModelFieldCatalogue = {
     "createdAt",
     "updatedAt"
   ],
+  "CreditPurchaseDispute": [
+    "id",
+    "organizationId",
+    "creditPurchaseId",
+    "stripePaymentIntentId",
+    "stripeDisputeId",
+    "disputedAt",
+    "keptAt",
+    "createdAt",
+    "updatedAt"
+  ],
   "CreditAutoTopUpAgreement": [
     "id",
     "organizationId",
@@ -4155,6 +4314,21 @@ export const prismaModelFieldCatalogue = {
     "heldTexts",
     "heldCalls",
     "oversizedBatches",
+    "freeCharacters",
+    "freeCostNanoUsd",
+    "updatedAt"
+  ],
+  "PiiModelFinancing": [
+    "organizationId",
+    "endedAt",
+    "endedByUserId",
+    "keptFree",
+    "capNoticedMonth",
+    "checksFreeMonthlyNanoUsd",
+    "checksMaximumNanoUsd",
+    "checksNoticedMonth",
+    "checksNoticedMaximumNanoUsd",
+    "checksNoticedCharged",
     "updatedAt"
   ]
 } as const;
@@ -4257,7 +4431,10 @@ export const prismaRelationCatalogue = {
   },
   "SeatHold": {},
   "SeatRequest": {},
+  "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
+  "ClickHouseServerMove": {},
+  "ClickHouseServerMoveReport": {},
   "OrganizationAccessNotice": {},
   "Team": {
     "members": "TeamUser",
@@ -4372,6 +4549,11 @@ export const prismaRelationCatalogue = {
     "evaluator": "Evaluator"
   },
   "OnlineEvaluationBatchWindow": {},
+  "EvaluationReviewBatch": {},
+  "EvaluationReviewCheck": {},
+  "EvaluationAuditResult": {},
+  "EvaluationAuditSwitch": {},
+  "OnlineEvaluationBackfill": {},
   "Cost": {
     "project": "Project"
   },
@@ -4808,6 +4990,7 @@ export const prismaRelationCatalogue = {
   "LicenseRenewalClaim": {},
   "BlockedSeatChange": {},
   "CreditPurchase": {},
+  "CreditPurchaseDispute": {},
   "CreditAutoTopUpAgreement": {},
   "CreditAutoTopUpAttempt": {},
   "CreditPaymentFailureNotice": {},
@@ -4837,7 +5020,8 @@ export const prismaRelationCatalogue = {
   "SignUpCard": {},
   "PlusAddressDomain": {},
   "PiiRedactionDailyOutcome": {},
-  "PiiRedactionDailyUsage": {}
+  "PiiRedactionDailyUsage": {},
+  "PiiModelFinancing": {}
 } as const;
 
 export type PrismaTableModel = keyof typeof prismaTableCatalogue;

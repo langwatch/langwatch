@@ -405,8 +405,10 @@ describe("AutomationSettlementDispatchService", () => {
     expect(fixture.automation.claims.map(({ traceId }) => traceId)).toEqual(["trace-2"]);
     expect(loggerWarn).toHaveBeenCalledWith(
       expect.objectContaining({
-        errorType: "DispatchError",
-        errorMessage: "database unavailable",
+        error: expect.objectContaining({
+          name: "DispatchError",
+          message: "database unavailable",
+        }) as unknown,
       }),
       "Persist page had retryable failures. Retrying the page; claimed traces no-op on the retry",
     );

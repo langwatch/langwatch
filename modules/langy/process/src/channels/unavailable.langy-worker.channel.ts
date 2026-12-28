@@ -1,14 +1,17 @@
 import {
   type LangyWorkerMetrics,
   LangyWorker,
+  type LangyTurnHolder,
   type LangyDispatchOutcome,
   type LangyWorkerCancelInput,
   type LangyWorkerDispatchInput,
   type LangyWorkerProbeInput,
+  type LangyWorkerTurnState,
+  type LangyWorkerTurnStateInput,
   type LangyWorkerWarmInput,
 } from "./langy-worker.channel.ts";
 
-export class UnavailableLangyWorkerChannel extends LangyWorker {
+export class UnavailableLangyWorkerChannel extends LangyWorker implements LangyTurnHolder {
   private constructor(private readonly metrics: LangyWorkerMetrics) {
     super();
   }
@@ -32,5 +35,9 @@ export class UnavailableLangyWorkerChannel extends LangyWorker {
 
   cancel(_input: LangyWorkerCancelInput): Promise<void> {
     return Promise.resolve();
+  }
+
+  turnState(_input: LangyWorkerTurnStateInput): Promise<LangyWorkerTurnState> {
+    return Promise.resolve("unknown");
   }
 }

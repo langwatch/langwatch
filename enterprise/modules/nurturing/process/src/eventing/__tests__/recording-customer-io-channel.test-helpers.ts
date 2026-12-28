@@ -25,4 +25,10 @@ export class RecordingCustomerIoChannel extends CustomerIoChannel {
   async batch(calls: CioBatchCall[]): Promise<void> {
     this.requests.push({ method: "batch", input: calls });
   }
+
+  async updatePersonOrThrow(
+    input: Parameters<CustomerIoChannel["updatePersonOrThrow"]>[0],
+  ): Promise<void> {
+    this.requests.push({ method: "updatePersonOrThrow", input });
+  }
 }

@@ -181,7 +181,8 @@ describe("CreditBalanceService", () => {
       const world = creditsWorld({ nowMs: NOW_MS });
       await world.buy({ usd: 10, atMs: NOW_MS - 5 * DAY_MS, intent: "pi_1" });
       world.spend({ requestId: "r1", atMs: NOW_MS - 4 * DAY_MS, usd: 4 });
-      await world.purchases.markDisputed({
+      await world.purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_1",
         at: instantOf(NOW_MS - DAY_MS),
       });
@@ -201,7 +202,8 @@ describe("CreditBalanceService", () => {
       const world = creditsWorld({ nowMs: Date.UTC(2026, 0, 31) });
       await world.buy({ usd: 10, atMs: Date.UTC(2026, 0, 2), intent: "pi_1" });
       world.spend({ requestId: "jan-paid", atMs: Date.UTC(2026, 0, 5), usd: 2 });
-      await world.purchases.markDisputed({
+      await world.purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_1",
         at: instantOf(Date.UTC(2026, 0, 20)),
       });
@@ -213,7 +215,8 @@ describe("CreditBalanceService", () => {
       });
 
       world.state.nowMs = Date.UTC(2026, 1, 20);
-      await world.purchases.markKept({
+      await world.purchases.markDisputeWon({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_1",
         at: instantOf(Date.UTC(2026, 1, 5)),
       });
@@ -279,11 +282,13 @@ describe("CreditBalanceService", () => {
         const atMs = Date.UTC(2025, month, 3, 9);
         await world.buy({ usd: 10, atMs, intent: `pi_${month}` });
       }
-      await world.purchases.markDisputed({
+      await world.purchases.markDisputeOpened({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_4",
         at: instantOf(Date.UTC(2025, 4, 20)),
       });
-      await world.purchases.markKept({
+      await world.purchases.markDisputeWon({
+        stripeDisputeId: "dp_1",
         stripePaymentIntentId: "pi_4",
         at: instantOf(Date.UTC(2025, 5, 2)),
       });
@@ -375,7 +380,8 @@ describe("CreditBalanceService", () => {
         await world.buy({ usd: 10, atMs: Date.UTC(2026, 2, 6), intent: "pi_disputed" });
         await world.buy({ usd: 5, atMs: Date.UTC(2026, 2, 8), intent: "pi_refunded" });
         world.spend({ requestId: "r1", atMs: Date.UTC(2026, 2, 3), usd: 1 });
-        await world.purchases.markDisputed({
+        await world.purchases.markDisputeOpened({
+          stripeDisputeId: "dp_1",
           stripePaymentIntentId: "pi_disputed",
           at: instantOf(Date.UTC(2026, 2, 7)),
         });

@@ -4,12 +4,17 @@
  * never their values. Spec: specs/private-dataplane/clickhouse-organization-copy.feature
  */
 import {
+  ADMIN_ROUTE_ENV_PREFIX,
+  administeredRouteOf,
   parseRetiredRoutingTable,
   parseRoutingTable,
   parseStagedRoutingTable,
+  type ClickHouseServerKind,
+  parseServerKinds,
   PRIVATE_ROUTE_ENV_PREFIX,
   privateRouteNameOf,
   RETIRED_ROUTE_ENV_PREFIX,
+  serverKindOf,
   STAGED_ROUTE_ENV_PREFIX,
   type RoutingTable,
 } from "@langwatch/clickhouse-client";
@@ -19,15 +24,23 @@ import type { CopySourceAccess } from "./organization-copy.report.ts";
 /** `host:port` the target server dials for the source server's native protocol. */
 export const COPY_SOURCE_ADDRESS_VARIABLE = "CLICKHOUSE_COPY_SOURCE_ADDRESS";
 
+/** `host:port` the shared server dials for a managed target's native protocol. */
+export const COPY_TARGET_ADDRESS_VARIABLE = "CLICKHOUSE_COPY_TARGET_ADDRESS";
+
 export interface OrganizationCopyEndpoints {
   /** The shared server's HTTP URL, with its database, for counts and the catalogue. */
   readonly sourceUrl: string;
   readonly sourceDatabase: string;
   readonly targetUrl: string;
+  /** The app's own URL where `targetUrl` signs in as the managed target's administrator. */
+  readonly targetAppUrl?: string;
   readonly targetDatabase: string;
   /** The variable the target came from, by name. */
   readonly targetVariable: string;
   readonly targetStaged: boolean;
+  /** A managed target is filled by shared: it has no remote() and must not reach shared. */
+  readonly targetKind: ClickHouseServerKind;
+  /** How the target dials shared, or how shared dials a managed target. */
   readonly access: CopySourceAccess;
 }
 
@@ -143,7 +156,58 @@ function routeOf({
  * before it writes.
  */
 function sameServer({ left, right }: { left: URL; right: URL }): boolean {
-  return left.host === right.host && left.pathname === right.pathname;
+  return left.host === right.host && sameDatabase({ left, right });
+}
+
+/** A URL that names no database reaches `default`. */
+function sameDatabase({ left, right }: { left: URL; right: URL }): boolean {
+  const nameOf = (url: URL) => url.pathname.replaceAll("/", "") || "default";
+  return nameOf(left) === nameOf(right);
+}
+
+/**
+ * As `sameServer`, and the plain and the TLS port of one host too. A server under two host names is
+ * not recognised.
+ */
+function mayBeSameServer({ left, right }: { left: URL; right: URL }): boolean {
+  if (sameServer({ left, right })) return true;
+  const isOtherPort = left.protocol !== right.protocol;
+  return isOtherPort && left.hostname === right.hostname && sameDatabase({ left, right });
+}
+
+/**
+ * Refuses a staged route to the server and database of another organization: a move would replace
+ * that organization's row policies. One that cannot be read could be that one, so it stops too.
+ */
+function assertOwnServer({
+  source,
+  organizationId,
+  variable,
+  server,
+}: {
+  source: Record<string, string | undefined>;
+  organizationId: string;
+  variable: string;
+  server: URL;
+}): void {
+  for (const { variables, routes, malformed } of [
+    parseRoutingTable(source),
+    parseStagedRoutingTable(source),
+  ]) {
+    const [unreadable] = [...(malformed ?? [])].filter(([id]) => id !== organizationId);
+    if (unreadable !== undefined) {
+      throw new OrganizationCopyConfigurationError(
+        `${unreadable[1]} is not a URL, so ${variable} cannot be compared with it`,
+      );
+    }
+    for (const [id, other] of variables ?? []) {
+      const url = parsed({ value: routes.get(id) ?? "", variable: other });
+      if (id === organizationId || !mayBeSameServer({ left: url, right: server })) continue;
+      throw new OrganizationCopyConfigurationError(
+        `${variable} names the same server and database as ${other}: each organization needs its own`,
+      );
+    }
+  }
 }
 
 /** The shared server's URL, refused when unset. */
@@ -156,23 +220,40 @@ function sharedOf({ source }: { source: Record<string, string | undefined> }): U
 }
 
 /**
- * How the target dials the source server: its URL's credentials, its host on the native port
- * (9440 over TLS, 9000 in the clear) unless `CLICKHOUSE_COPY_SOURCE_ADDRESS` names another.
+ * How one server dials the other: its URL's credentials, its host on the native port (9440 over
+ * TLS, 9000 in the clear) unless `addressVariable` names another. A managed service picks its own
+ * native port, so its address is asked for, never assumed.
  */
 function accessOf({
   source,
   server,
   password,
+  addressVariable = COPY_SOURCE_ADDRESS_VARIABLE,
+  kind = "self-run",
 }: {
   source: Record<string, string | undefined>;
   server: URL;
   /** Used when the URL carries no password. */
   password: string | undefined;
+  /** The variable naming the dialled server's native address. */
+  addressVariable?: string;
+  /** The dialled server's kind. */
+  kind?: ClickHouseServerKind;
 }): CopySourceAccess {
   const secure = server.protocol === "https:";
+  const address = source[addressVariable]?.trim() ?? "";
+  if (kind === "managed" && address === "") {
+    throw new OrganizationCopyConfigurationError(
+      `${addressVariable} is not set: name the managed server's native TLS address as host:port`,
+    );
+  }
+  if (kind === "managed" && !secure) {
+    throw new OrganizationCopyConfigurationError(
+      "The managed server's URL is not https: its login would cross the network in the clear",
+    );
+  }
   return {
-    address:
-      source[COPY_SOURCE_ADDRESS_VARIABLE]?.trim() || `${server.hostname}:${secure ? 9440 : 9000}`,
+    address: address || `${server.hostname}:${secure ? 9440 : 9000}`,
     secure,
     user: decodeURIComponent(server.username) || "default",
     password: decodeURIComponent(server.password) || (password ?? ""),
@@ -202,18 +283,31 @@ export function resolveOrganizationCopyEndpoints({
     label,
     bothSet: "remove the staged one once the route is live",
   });
-  const targetUrl = parsed({ value: target.url, variable: target.variable });
+  const administered = administeredRouteOf({ organizationId, route: target.url, env: source });
+  const targetUrl = parsed({ value: administered.url, variable: target.variable });
   if (sameServer({ left: shared, right: targetUrl })) {
     throw new OrganizationCopyConfigurationError(`${target.variable} names the shared server`);
   }
+  const targetKind = serverKindOf({ organizationId, parsed: parseServerKinds(source) });
   return {
     sourceUrl: shared.toString(),
     sourceDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
     targetUrl: targetUrl.toString(),
+    ...(administered.appUrl === undefined ? {} : { targetAppUrl: administered.appUrl }),
     targetDatabase: databaseOf({ url: targetUrl, variable: target.variable }),
     targetVariable: target.variable,
     targetStaged: target.first,
-    access: accessOf({ source, server: shared, password: sharedPassword }),
+    targetKind,
+    access:
+      targetKind === "managed"
+        ? accessOf({
+            source,
+            server: targetUrl,
+            password: undefined,
+            addressVariable: COPY_TARGET_ADDRESS_VARIABLE,
+            kind: targetKind,
+          })
+        : accessOf({ source, server: shared, password: sharedPassword }),
   };
 }
 
@@ -240,7 +334,8 @@ export function resolveOrganizationCopyBackEndpoints({
     label,
     bothSet: "rename the live one to the retired one when the route flips back",
   });
-  const sourceUrl = parsed({ value: route.url, variable: route.variable });
+  const administered = administeredRouteOf({ organizationId, route: route.url, env: source });
+  const sourceUrl = parsed({ value: administered.url, variable: route.variable });
   if (sameServer({ left: shared, right: sourceUrl })) {
     throw new OrganizationCopyConfigurationError(`${route.variable} names the shared server`);
   }
@@ -251,6 +346,79 @@ export function resolveOrganizationCopyBackEndpoints({
     sourceRetired: !route.first,
     targetUrl: shared.toString(),
     targetDatabase: databaseOf({ url: shared, variable: "CLICKHOUSE_URL" }),
-    access: accessOf({ source, server: sourceUrl, password: undefined }),
+    access: accessOf({
+      source,
+      server: sourceUrl,
+      password: undefined,
+      kind: serverKindOf({ organizationId, parsed: parseServerKinds(source) }),
+    }),
+  };
+}
+
+/** Where a move reads and writes: the two servers, and how the one that copies dials the other. */
+export interface OrganizationMoveEndpoints {
+  readonly direction: "out" | "back";
+  readonly shared: { readonly url: string; readonly database: string };
+  /** The organization's staged server, which every process holds the route of. */
+  readonly staged: {
+    readonly url: string;
+    readonly database: string;
+    /** A managed server's own URL of the app, whose rights the move takes and gives back. */
+    readonly appUrl?: string;
+  };
+  readonly isStagedManaged: boolean;
+  readonly access: CopySourceAccess;
+}
+
+/** Both ways use the staged route: a live one would serve the organization whatever is recorded. */
+export function resolveOrganizationMoveEndpoints({
+  source,
+  organizationId,
+  label,
+  direction,
+  isUndo = false,
+  sharedPassword,
+}: {
+  source: Record<string, string | undefined>;
+  organizationId: string;
+  label: string;
+  direction: "out" | "back";
+  /** Whether a move is only undone. */
+  isUndo?: boolean;
+  /** From `CLICKHOUSE_PASSWORD_FILE` when the shared URL carries no password. */
+  sharedPassword?: string | undefined;
+}): OrganizationMoveEndpoints {
+  const out = resolveOrganizationCopyEndpoints({ source, organizationId, label, sharedPassword });
+  if (!out.targetStaged) {
+    throw new OrganizationCopyConfigurationError(
+      `${out.targetVariable} is a live route, which only a restart changes: a move needs ${STAGED_ROUTE_ENV_PREFIX}${label}__${organizationId}`,
+    );
+  }
+  const isStagedManaged = out.targetKind === "managed";
+  if (isStagedManaged && out.targetAppUrl === undefined) {
+    throw new OrganizationCopyConfigurationError(
+      `${ADMIN_ROUTE_ENV_PREFIX}${label}__${organizationId} is not set: a move closes the managed server for the app's own user, so the app must not be its administrator`,
+    );
+  }
+  const staged = new URL(out.targetUrl);
+  // Only a move there writes row policies. The routes of others keep no organization from leaving.
+  if (direction === "out" && !isUndo) {
+    assertOwnServer({ source, organizationId, variable: out.targetVariable, server: staged });
+  }
+  // Shared dials a managed server either way, and a self-run one to take its rows back.
+  const access =
+    direction === "out" || isStagedManaged
+      ? out.access
+      : accessOf({ source, server: staged, password: undefined });
+  return {
+    direction,
+    shared: { url: out.sourceUrl, database: out.sourceDatabase },
+    staged: {
+      url: out.targetUrl,
+      database: out.targetDatabase,
+      ...(out.targetAppUrl === undefined ? {} : { appUrl: out.targetAppUrl }),
+    },
+    isStagedManaged,
+    access,
   };
 }

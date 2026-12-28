@@ -198,24 +198,35 @@ export const OUTCOME_COMPARISON_SQL = `SELECT
   countIf(at < ${START} AND outcome = 'resolved') AS resolved_prev
 FROM (${outcomes({ ...BOTH_PERIODS, fromTraceEvaluations: true })})`;
 
-/** All AI cost, traces and evaluator runs alike, and conversations, in both periods. */
+/**
+ * All AI cost, traces and evaluator runs alike, and conversations, in both periods. Each
+ * conversation is one group of a grouping that can spill, counted once per period it has a trace
+ * in, never a distinct-count set held whole (analytics ADR-009).
+ */
 export const SPEND_COMPARISON_SQL = `SELECT
-  uniqExactIf(trace_conversation, at >= ${START}) AS conversations,
-  uniqExactIf(trace_conversation, at < ${START}) AS conversations_prev,
+  countIf(in_period) AS conversations,
+  countIf(in_previous) AS conversations_prev,
   ${costTotal(
-    `sumIf(trace_cost, at >= ${START})`,
+    "sum(period_cost)",
     `SELECT sumIf(TotalCost, OccurredAt >= ${START}) FROM evaluation_metrics
       WHERE ${inPeriodAndPrevious("OccurredAt")}`,
   )} AS cost,
   ${costTotal(
-    `sumIf(trace_cost, at < ${START})`,
+    "sum(previous_cost)",
     `SELECT sumIf(TotalCost, OccurredAt < ${START}) FROM evaluation_metrics
       WHERE ${inPeriodAndPrevious("OccurredAt")}`,
   )} AS cost_prev
-FROM (${firstRowOfEachTrace({
-  columns: { trace_conversation: CONVERSATION_KEY, trace_cost: "TotalCost" },
-  ...IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
-})})`;
+FROM (
+  SELECT max(at >= ${START}) AS in_period,
+    max(at < ${START}) AS in_previous,
+    sumIf(trace_cost, at >= ${START}) AS period_cost,
+    sumIf(trace_cost, at < ${START}) AS previous_cost
+  FROM (${firstRowOfEachTrace({
+    columns: { trace_conversation: CONVERSATION_KEY, trace_cost: "TotalCost" },
+    ...IN_PERIOD_AND_PREVIOUS_FIRST_ROWS,
+  })})
+  GROUP BY trace_conversation
+)`;
 
 /**
  * Evaluator verdicts that passed, outcome judge and guardrails left out, in both periods, each

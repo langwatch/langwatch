@@ -1,8 +1,10 @@
 import type { ModelCostRate, ModelCostRateTier } from "../model-provider.ts";
+import { AZURE_VOICE_PRICES } from "./azure-voice-prices.ts";
 import { isCodexModel } from "./codex-restrictions.ts";
-import { DECISION_MODELS } from "./decision-models.ts";
+import { DECISION_MODELS, GATEWAY_ONLY_DECISION_MODELS } from "./decision-models.ts";
+import { GEMINI_LIVE_PART_PRICES } from "./gemini-live-prices.ts";
 import { llmModels } from "./model-catalog.ts";
-import type { LLMModelPricing } from "./model-catalog.types.ts";
+import type { LLMModelEntry, LLMModelPricing } from "./model-catalog.types.ts";
 
 const ANTHROPIC_MODEL_ID = /^~?anthropic\//;
 const OPENAI_AUDIO_MODEL_ID = /^~?openai\/(gpt-audio|gpt-realtime)/;
@@ -68,11 +70,15 @@ export function isVariablePriceRouter(pricing: LLMModelPricing | undefined): boo
 let cachedRates: readonly ModelCostRate[] | null = null;
 
 export function getStaticModelCostRates(): readonly ModelCostRate[] {
-  if (cachedRates) {
-    return cachedRates;
-  }
+  cachedRates ??= catalogCostRatesOf(llmModels.models);
+  return cachedRates;
+}
 
-  const rates = Object.entries(llmModels.models)
+/** The rates calls are priced with, for a given set of catalogue entries. */
+export function catalogCostRatesOf(
+  models: Record<string, LLMModelEntry>,
+): readonly ModelCostRate[] {
+  return Object.entries(models)
     .flatMap(([modelId, catalogModel]): ModelCostRate[] => {
       const model = { pricing: withoutNegativeRates(catalogModel.pricing) };
       if (isCodexModel(modelId) || !hasPrice(model.pricing)) {
@@ -90,6 +96,7 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
           cacheCreation1hCostPerToken: deriveCacheWrite1hRate(modelId, model.pricing),
           inputAudioCostPerToken: model.pricing.audioCostPerToken,
           outputAudioCostPerToken: deriveAudioOutputRate(modelId, model.pricing),
+          cacheReadAudioCostPerToken: model.pricing.audioCacheReadPerToken,
           inputImageCostPerToken: model.pricing.imageCostPerToken,
           outputImageCostPerToken: model.pricing.imageOutputCostPerToken,
           inputCostPerCharacter: model.pricing.inputCostPerCharacter,
@@ -108,29 +115,47 @@ export function getStaticModelCostRates(): readonly ModelCostRate[] {
       );
     })
     .filter((rate) => !rate.model.includes("openrouter/"))
-    .concat(decisionModelGatewayRates())
+    .concat(decisionModelGatewayRates(), geminiLivePartRates(), azureVoiceRates())
     .toSorted(compareSpecificity);
-
-  cachedRates = rates;
-  return cachedRates;
 }
 
 const TOKENS_PER_MILLION = 1_000_000;
 
 /** A decision model the gateway relays, priced as `<provider>/<providerModel>`. */
 function decisionModelGatewayRates(): ModelCostRate[] {
-  return DECISION_MODELS.flatMap(({ provider, providerModel, gatewayPrice }) => {
-    if (!gatewayPrice || !providerModel) return [];
-    const model = `${provider}/${providerModel}`;
-    return [
-      {
-        model,
-        regex: modelPattern(model),
+  const offered = DECISION_MODELS.flatMap(({ provider, providerModel, gatewayPrice }) =>
+    gatewayPrice && providerModel ? [{ provider, names: [providerModel], gatewayPrice }] : [],
+  );
+  return [...offered, ...GATEWAY_ONLY_DECISION_MODELS].flatMap(
+    ({ provider, names, gatewayPrice }) =>
+      names.map((name) => ({
+        model: `${provider}/${name}`,
+        regex: modelPattern(`${provider}/${name}`),
         inputCostPerToken: gatewayPrice.usdPerMillionInputTokens / TOKENS_PER_MILLION,
         outputCostPerToken: gatewayPrice.usdPerMillionOutputTokens / TOKENS_PER_MILLION,
-      },
-    ];
-  });
+      })),
+  );
+}
+
+/** The parts of a Google live voice session that are not audio seconds. */
+function geminiLivePartRates(): ModelCostRate[] {
+  return Object.entries(GEMINI_LIVE_PART_PRICES).map(([name, price]) => ({
+    model: `gemini/${name}`,
+    regex: modelPattern(`gemini/${name}`),
+    ...price,
+  }));
+}
+
+/**
+ * Voice models as Azure prices them. The pattern requires the `azure/` prefix, so the same model
+ * named without it, or as OpenAI's, never takes Azure's rate.
+ */
+function azureVoiceRates(): ModelCostRate[] {
+  return Object.entries(AZURE_VOICE_PRICES).map(([name, price]) => ({
+    model: `azure/${name}`,
+    regex: modelPattern(`azure/${name}`).replace("^(azure\\/)?", "^azure\\/"),
+    ...price,
+  }));
 }
 
 /** The catalogue's tiers in the rate's words, lowest threshold first. */

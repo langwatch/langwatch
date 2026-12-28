@@ -12,6 +12,7 @@ import {
 import {
   estimateModelCost,
   getStaticModelCostRates,
+  llmModels,
   pricingTierThresholds,
 } from "@langwatch/model-provider-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -443,8 +444,9 @@ describe("ClickHouseTraceBraidReadsRepository", () => {
   });
 
   describe("when the trace header prices braided spans of a model with long-context tiers", () => {
-    const HAIKU_BASE_INPUT = 1e-7;
-    const HAIKU_LONG_INPUT = 5e-7;
+    const haiku = llmModels.models["anthropic/claude-haiku-5-5"]!.pricing;
+    const HAIKU_BASE_INPUT = haiku.inputCostPerToken;
+    const HAIKU_LONG_INPUT = haiku.tiers![0]!.inputCostPerToken!;
     const haikuGroup = (group: { spans: number; band: number; maxPrompt: number }) => ({
       TenantId: OWNER,
       HasCost: 0,

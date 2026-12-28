@@ -355,6 +355,261 @@ Feature: Langy recovers from a failed turn without making the user re-ask
     Then the turn fails as a worker that stopped
     And no re-dispatch is attempted
 
+  # A pod restart routinely takes longer than the stall window: the new pod
+  # has to be scheduled, boot and pass readiness. While the turn's revival
+  # record is still parked, the record decides, not the stall window, so a
+  # restart that comes back inside the record's lifetime picks the turn up.
+  @unit
+  Scenario: A turn whose worker restarted slower than the stall window is revived
+    Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
+    And the turn's revival record is still parked with the worker's checkpoint
+    When the liveness timer fires
+    Then the turn is re-dispatched from its revival record
+    And the turn is not failed
+
+  @unit
+  Scenario: A worker that died without a checkpoint is still failed after the stall window
+    Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
+    And the turn's revival record is parked without a checkpoint
+    When the liveness timer fires
+    Then the turn fails as a stopped worker
+    And it is not re-dispatched
+
+  # A turn can finish while LangWatch itself is restarting. Its worker keeps the
+  # finished answer and retries it for several minutes, and the liveness timer
+  # asks the worker before it calls a silent turn stopped.
+  @unit
+  Scenario: A finished answer is delivered once LangWatch is back from a restart
+    Given a turn that finished while LangWatch was restarting
+    When the first attempts to deliver the answer fail
+    Then the worker manager retries until the answer lands
+    And the worker stays in service, still taking the next message, until the answer landed
+
+  @unit @integration
+  Scenario: A silent turn its worker still holds is not failed
+    Given a turn whose heartbeat lapsed and which has recorded no activity for longer than the stall window
+    And its worker still holds the turn while it delivers the answer
+    When the liveness timer fires
+    Then the turn is left running and the check is armed again
+    And the turn is not failed
+
+  @unit @integration
+  Scenario: An answer the worker could not deliver fails as undelivered
+    Given a turn whose worker finished but gave up delivering the answer
+    And the turn has recorded no activity for longer than the stall window
+    When the liveness timer fires
+    Then the turn fails saying the answer could not be delivered
+    And it does not fail as a worker that stopped
+
+  @unit @integration
+  Scenario: A checkpoint no worker took in time waits for the next message
+    Given a running turn that the worker handed off with a resume token on shutdown
+    And no worker took the checkpoint before its revival record was about to lapse
+    When the liveness timer fires
+    Then the checkpoint is kept on the conversation for the next message
+    And the turn is not failed
+
+  @unit
+  Scenario: A checkpoint outlasts a late liveness check
+    Given a running turn that the worker handed off with a resume token on shutdown
+    When the liveness check is retried later than the revival window, after the queue's longest retry wait
+    Then the revival record still holds the checkpoint
+    And the checkpoint is kept on the conversation for the next message
+
+  # A checkpoint is taken once: the revive that a worker accepted drops it from
+  # the turn's revival record, so the record no longer looks like one that
+  # waits for a worker.
+  @unit
+  Scenario: A checkpoint a worker took is not revived a second time
+    Given a running turn whose revival record holds a checkpoint
+    When a worker accepts the revive
+    Then the checkpoint is dropped from the revival record
+    And a later dispatch of the turn is not another revive
+
+  @unit
+  Scenario: A revived turn whose worker died is failed, not resumed from its old checkpoint
+    Given a turn that a worker revived from its checkpoint
+    And the turn has recorded no activity for longer than the stall window
+    And no worker holds the turn any more
+    When the liveness timer fires
+    Then the turn fails as a stopped worker, or as undelivered when the worker says so
+    And the old checkpoint is not kept for the next message
+
+  @unit
+  Scenario: A revived turn its worker still holds keeps running past the revival window
+    Given a turn that a worker revived from its checkpoint
+    And the turn has gone silent after the revival window
+    And its worker still holds the turn
+    When the liveness timer fires
+    Then the turn is left running and the check is armed again
+    And the checkpoint is not moved to the next message
+
+  @unit
+  Scenario: A read-only turn revived after a restart keeps its read-only key
+    Given a read-only turn whose worker revoked its key on shutdown
+    When the turn is revived with a fresh session key
+    Then the fresh key carries the read-only ceiling the turn ran under, never full access
+
+  # An idle worker revokes its session key when it exits, and the revival record
+  # of a turn not yet delivered may still carry that key.
+  @unit
+  Scenario: A turn delivered again after its key was revoked runs on a fresh key
+    Given a turn whose revival record carries a session key that was revoked or has expired
+    When the turn is dispatched
+    Then a fresh session key is minted under the same ceiling and kept in the revival record
+    And the worker is handed the fresh key
+
+  @unit
+  Scenario: A key not known to be revoked is dispatched as it is
+    Given a turn whose session key is live, has no row yet, or cannot be checked
+    When the turn is dispatched
+    Then the worker is handed that same key
+    And no key is minted
+
+  @unit
+  Scenario: A team turn's key is never replaced by a person's
+    Given a team turn whose revival record carries the team key
+    When the turn is dispatched
+    Then the worker is handed the team key, even if it was revoked
+    And no key is minted
+
+  # Every turn is dispatched at once and again from the outbox. The worker that
+  # ran the turn knows the second copy, but that worker may be gone by the time
+  # the copy lands, so the turn's ending is marked beside its revival record.
+  @unit
+  Scenario: A finished turn delivered again does not run a second time
+    Given a turn whose answer is recorded
+    And a copy of its dispatch is still queued
+    When that copy is delivered
+    Then the turn is not sent to a worker again
+
+  @unit
+  Scenario: A failed turn delivered again does not run a second time
+    Given a turn whose failure is recorded
+    And a copy of its dispatch is still queued
+    When that copy is delivered
+    Then the turn is not sent to a worker again
+
+  @unit
+  Scenario: A turn whose ending could not be recorded can still be delivered again
+    Given a turn that ended but whose ending could not be recorded
+    When the turn is delivered again
+    Then the turn is sent to a worker
+
+  @unit
+  Scenario: A handed-over turn still resumes when it is delivered again
+    Given a turn that the worker handed off with a resume token on shutdown
+    When the turn is delivered again
+    Then a worker revives the turn from the resume token
+
+  @unit
+  Scenario: The next turn still runs after the previous one finished
+    Given a conversation whose previous turn finished
+    When the next turn is dispatched
+    Then the next turn is sent to a worker
+
+  @unit
+  Scenario: Trying again runs a new turn however the one before it ended
+    Given a message whose turn finished, failed or was stopped by a person
+    When the person tries again, and once more after that turn ends the same way
+    Then each try is a turn of its own and is sent to a worker
+    And the turns that ended are not sent to a worker again
+
+  @unit
+  Scenario: A running turn a person stopped stays stopped when it is delivered again
+    Given a running turn that a person stopped
+    And a copy of its dispatch is still queued
+    When that copy is delivered
+    Then the turn is not sent to a worker again
+
+  @unit
+  Scenario: The next message still runs after a person stopped the turn before it
+    Given a conversation whose previous turn a person stopped
+    When the person sends the next message
+    Then the new turn is sent to a worker
+
+  @unit
+  Scenario: A turn waiting on a person is not taken for finished
+    Given a running turn that waits on a person to allow a command
+    When the turn is delivered again
+    Then the turn is sent to a worker
+
+  @unit
+  Scenario: A finished mark that cannot be written never costs the answer
+    Given the store holding revival records refuses the request
+    When the worker posts the end of the turn
+    Then the answer or the failure is still recorded and the worker is told the turn ended
+    And the refused mark is logged
+
+  @unit
+  Scenario: A finished turn stays finished while its answer is still being delivered
+    Given a finished turn whose worker posts heartbeats while it delivers the answer
+    When the delivery takes as long as the worker allows
+    Then the turn is still marked finished for as long as its revival record lives
+
+  @unit
+  Scenario: A worker that checkpoints on shutdown leaves the same turn running
+    Given a running turn whose revival record is parked
+    When the worker hands the turn off with a resume token on shutdown
+    Then the resume token is written into the revival record with its full lifetime
+    And the conversation stays on the running turn instead of going idle
+
+  @unit
+  Scenario: A handoff with no revival record left keeps the next-message resume
+    Given a running turn whose revival record already aged out
+    When the worker hands the turn off with a resume token on shutdown
+    Then the conversation goes idle with the token pending for the next message
+
+  @integration
+  Scenario: A turn handed off on shutdown resumes after a worker gap longer than the stall window
+    Given a running turn that the worker handed off with a resume token on shutdown
+    And no worker answered for longer than the stall window
+    When the liveness timer fires
+    Then the turn is re-dispatched as a revive carrying the resume token
+    And the revive carries a fresh session key, not the one the exiting worker revoked
+
+  # A turn ends on its terminal frame. The manager still bounds it twice, so a
+  # wedged agent cannot hold a worker forever: an overall limit the operator
+  # sets (hours, so a long evaluation run fits several times), and an idle
+  # limit that stops a turn producing nothing but heartbeats. A tool call that
+  # is still open is work in progress, so the idle limit waits for it; the
+  # tool's own timeout bounds it.
+  @unit
+  Scenario: A turn runs for as long as the operator's turn limit allows
+    Given the manager's turn limit is set by the operator
+    When a turn keeps producing output past half an hour
+    Then the turn keeps running until it ends or reaches the turn limit
+    And a turn that reaches the limit fails as timed out
+
+  @unit
+  Scenario: A turn that produces nothing but heartbeats is stopped as idle
+    Given a running turn with no tool call open
+    When it produces only heartbeats for longer than the idle limit
+    Then the turn fails as stopped for producing nothing
+
+  @unit
+  Scenario: A turn waiting on a long tool call is not stopped as idle
+    Given a running turn with a tool call open
+    When the tool call runs longer than the idle limit
+    Then the turn keeps running
+
+  # A cut turn is a long one, so most of its answer is already on the live
+  # stream when the watchdog stops it. That answer is kept, and the user picks
+  # the work up with a follow-up rather than rerunning hours of it.
+  @unit
+  Scenario: A turn the watchdog stopped keeps what it said and ran
+    Given a running turn that wrote a paragraph and finished a tool call
+    When the watchdog stops it at the turn limit or for going idle
+    Then the failed turn is recorded with that paragraph and call as its message
+    And the parts have the same shape a completed turn records
+
+  @unit
+  Scenario: A turn the watchdog stopped tells the user its work is kept
+    Given the watchdog stopped a turn at the turn limit or for going idle
+    When the user reads the failure
+    Then it says the turn's work so far is kept and a follow-up continues it
+    And it is not rerun on its own
+
   # The record kept for reviving a turn was given its lifetime once, when the
   # turn was dispatched, and nothing extended it. So a turn that ran longer than
   # that lifetime lost the record while the worker was still working, and there

@@ -38,6 +38,7 @@ const definition = buildProcessDefinition(
         incrementPageTotal: () => undefined,
         observePageDuration: () => undefined,
       },
+      mayRunScheduledWork: () => Promise.reject(new Error("unused in evolve tests")),
     }),
   }).config,
 ) as ProcessDefinition<TopicClusteringProcessState>;
@@ -327,6 +328,49 @@ describe("topicClustering process (runtime-built definition)", () => {
 
       expect(evolution.intents).toEqual([]);
       expect(evolution.nextWakeAt).toBeNull();
+    });
+  });
+
+  describe("when a run ends as skipped for a suspended organization", () => {
+    /** @scenario "A project whose organization nobody stands in clusters nothing" */
+    it("frees the slot for a manual request an hour later and keeps the window open", () => {
+      const occurredAt = Date.UTC(2026, 6, 17, 10, 0);
+      const untilMs = occurredAt - TOPIC_CLUSTERING_TRACE_SETTLE_MS;
+      const skipped = evolveEvent(
+        {
+          ...bootstrappedState(),
+          currentRun: { runId: "20260717", page: 1, updatedAtMs: occurredAt - 1, untilMs },
+        },
+        makeEvent({
+          type: "lw.obs.topic_clustering.run_completed",
+          occurredAt,
+          data: {
+            runId: "20260717",
+            page: 1,
+            mode: "incremental",
+            tracesProcessed: 0,
+            topicsCount: 0,
+            subtopicsCount: 0,
+            skippedReason: "organization_suspended",
+          },
+        }),
+      );
+
+      expect(skipped.state.currentRun).toBeNull();
+      expect(skipped.state.clusteredThroughMs ?? null).toBeNull();
+
+      const requestedAt = occurredAt + 60 * 60 * 1000;
+      const asked = evolveEvent(
+        skipped.state,
+        makeEvent({
+          type: "lw.obs.topic_clustering.requested",
+          occurredAt: requestedAt,
+          data: { trigger: "manual", requestedByUserId: "user-1" },
+        }),
+      );
+
+      expect(asked.intents).toHaveLength(1);
+      expect(asked.intents[0]).toMatchObject({ intentType: "run" });
     });
   });
 

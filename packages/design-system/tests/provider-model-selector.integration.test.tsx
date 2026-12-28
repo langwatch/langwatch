@@ -197,4 +197,52 @@ describe("<ProviderModelSelector/>", () => {
       expect(INHERIT_SENTINEL.length).toBeGreaterThan(0);
     });
   });
+
+  describe("given a search typed above a Not configured entry", () => {
+    const inheritOption = { label: "Not configured" };
+
+    /** @scenario Enter after a search picks the first match, not the entry that clears the field */
+    it("picks the first match on Enter, not the entry that clears the field", async () => {
+      const onChange = vi.fn();
+      renderSelector({ options: [CUSTOM, MINI], inheritOption, onChange });
+      const user = userEvent.setup();
+
+      await user.click(trigger());
+      await user.type(screen.getByPlaceholderText("Search models"), "mini");
+      await user.keyboard("{Enter}");
+
+      expect(onChange).toHaveBeenCalledTimes(1);
+      expect(onChange).toHaveBeenCalledWith(MINI.value);
+    });
+
+    /** @scenario Enter after a search that only matches a "Coming soon" model picks nothing */
+    it("picks nothing on Enter when the only match cannot be picked yet", async () => {
+      const onChange = vi.fn();
+      const SOON: ModelPickerOption = {
+        label: "LangWatch Judge",
+        value: "langwatch/judge",
+        subtitle: "Coming soon",
+        disabled: true,
+      };
+      renderSelector({ options: [MINI, SOON], inheritOption, onChange });
+      const user = userEvent.setup();
+
+      await user.click(trigger());
+      await user.type(screen.getByPlaceholderText("Search models"), "judge");
+      await user.keyboard("{Enter}");
+
+      expect(onChange).not.toHaveBeenCalled();
+    });
+
+    /** @scenario Enter after a search picks the first match, not the entry that clears the field */
+    it("leaves the Not configured entry highlighted while nothing has been typed", async () => {
+      renderSelector({ options: [CUSTOM, MINI], inheritOption });
+
+      await userEvent.setup().click(trigger());
+
+      expect(
+        screen.getByTestId("provider-model-selector-inherit").hasAttribute("data-highlighted"),
+      ).toBe(true);
+    });
+  });
 });

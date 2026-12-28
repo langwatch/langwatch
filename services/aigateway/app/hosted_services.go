@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 
 	"go.uber.org/zap"
@@ -49,6 +50,9 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		if err := refuseHostedModelsCall(ctx, bundle, call); err != nil {
 			return domain.HostedServiceResponse{}, err
 		}
+		if err := a.refuseOverModelsOrgLimit(ctx, bundle); err != nil {
+			return domain.HostedServiceResponse{}, err
+		}
 	}
 	if call.Operation == domain.HostedInstantEvalsClassify || call.Operation.LangWatchModels() {
 		if err := a.refuseOverBudget(ctx, bundle); err != nil {
@@ -59,7 +63,7 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		Operation:      call.Operation,
 		VirtualKeyID:   bundle.VirtualKeyID,
 		OrganizationID: bundle.OrganizationID,
-		ProjectID:      bundle.ProjectID,
+		ProjectID:      hostedProjectID(bundle, call.Operation),
 		Body:           call.Body,
 	})
 	if err != nil {
@@ -69,6 +73,17 @@ func (a *App) CallHostedService(ctx context.Context, bundle *domain.Bundle, call
 		return domain.HostedServiceResponse{}, refusal
 	}
 	return answer, nil
+}
+
+// hostedProjectID is the project a hosted call is charged to. A virtual key's
+// LangWatch models call takes the trace project from the same config that
+// served it the models, never the sign-in token's, which may predate a move
+// (ADR-270 decision 6).
+func hostedProjectID(bundle *domain.Bundle, op domain.HostedServiceOperation) string {
+	if op.LangWatchModels() && !bundle.LangWatchModelsOnly {
+		return bundle.Config.TraceProjectID
+	}
+	return bundle.ProjectID
 }
 
 // creditsTips names the way out of each credits refusal, by code.
@@ -138,4 +153,30 @@ func (a *App) refuseOverBudget(ctx context.Context, bundle *domain.Bundle) error
 		blocked = *decision.BlockedBy
 	}
 	return pipeline.BudgetBreachError(ctx, blocked)
+}
+
+// WithModelsOrgLimit caps each organization's LangWatch models calls at rpm
+// requests per minute on this replica; 0 turns the cap off.
+// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
+func WithModelsOrgLimit(limiter RateLimiter, rpm int) Option {
+	return func(app *App) {
+		app.modelsOrgLimiter = limiter
+		app.modelsOrgLimits = domain.RateLimits{RPM: rpm}
+	}
+}
+
+// refuseOverModelsOrgLimit answers 429 rate_limited once the caller's
+// organization is over the LangWatch models safety limit.
+func (a *App) refuseOverModelsOrgLimit(ctx context.Context, bundle *domain.Bundle) error {
+	if a.modelsOrgLimiter == nil {
+		return nil
+	}
+	if a.modelsOrgLimiter.Allow(ctx, bundle.OrganizationID, a.modelsOrgLimits) != nil {
+		return herr.New(ctx, domain.ErrRateLimited, herr.M{
+			"message": fmt.Sprintf("your organization is over its LangWatch models limit of %d requests per minute; "+
+				"retry after a short wait", a.modelsOrgLimits.RPM),
+			"fault": "customer",
+		}).WithRetryable(true)
+	}
+	return nil
 }

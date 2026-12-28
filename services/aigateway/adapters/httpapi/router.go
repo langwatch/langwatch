@@ -27,6 +27,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/health"
 	"github.com/langwatch/langwatch/pkg/herr"
 	"github.com/langwatch/langwatch/pkg/httpmiddleware"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaytracer"
@@ -182,6 +183,7 @@ func NewRouter(deps RouterDeps) http.Handler {
 			v1.Use(AuthMiddleware(deps.App.Auth()))
 			v1.Use(LangWatchModelsReachMiddleware(deps.Logger))
 			v1.Use(DispatchMetaMiddleware())
+			v1.Use(IdempotencyKeyMiddleware())
 			v1.Use(CustomerTraceMiddleware())
 			v1.Use(TraceRegistryMiddleware(deps.TraceRegistry, deps.DefaultExportEndpoint))
 			v1.Post("/chat/completions", chatHandler(deps))
@@ -262,6 +264,9 @@ func NewRouter(deps RouterDeps) http.Handler {
 		// through the path-model passthrough below. chi matches the static
 		// route before the wildcard.
 		v1beta.Post("/decisions", geminiDecisionsHandler(deps))
+		if deps.VoiceRelay != nil {
+			v1beta.Get(geminiInteractionsPath, geminiInteractionsHandler(deps))
+		}
 		v1beta.HandleFunc("/*", geminiPassthroughHandler(deps))
 	})
 
@@ -305,6 +310,10 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 		}
 
 		model := app.PeekModel(body)
+		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
+			answerHostedModelsCall(deps, domain.HostedModelsChat, readCall{w: w, r: r, bundle: bundle, body: body})
+			return
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -413,6 +422,10 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 		}
 
 		model := app.PeekModel(body)
+		if bundle.LangWatchModelsOnly || app.IsLicenceHostedModelCall(bundle, model) {
+			answerHostedModelsCall(deps, domain.HostedModelsResponses, readCall{w: w, r: r, bundle: bundle, body: body})
+			return
+		}
 		if app.PeekStream(body) {
 			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
 			if err != nil {
@@ -480,7 +493,12 @@ func decisionsHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
-		if !app.IsLangWatchModelsCall(bundle, app.PeekModel(body)) {
+		model := app.PeekModel(body)
+		if app.ForwardsLangWatchModel(bundle, model) {
+			answerRelayedJSON(deps, deps.App.HandleForwardedDecisions, call)
+			return
+		}
+		if !app.IsLangWatchModelsCall(bundle, model) {
 			answerRelayedJSON(deps, deps.App.HandleDecisions, call)
 			return
 		}
@@ -513,8 +531,8 @@ func geminiDecisionsHandler(deps RouterDeps) http.HandlerFunc {
 
 // systemOneRouteHandler serves POST /v1/systemone for both of its callers. A
 // LangWatch key, or a body naming a langwatch/* model, goes to LangWatch's own
-// hosted models; any other call is relayed to the key's TypeSafe provider (TypeSafe
-// Jev's System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
+// hosted models; any other call is relayed to the key's TypeSafe or Azure provider
+// (the System One wire, with no heartbeat: a 429 or 401 reads as the provider sent it).
 func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 	deps.HeartbeatInterval = -1
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -531,7 +549,12 @@ func systemOneRouteHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		call := readCall{w: w, r: r, bundle: bundle, body: body}
-		if app.IsLangWatchModelsCall(bundle, app.PeekModel(body)) {
+		model := app.PeekModel(body)
+		if app.ForwardsLangWatchModel(bundle, model) {
+			answerRelayedJSON(deps, deps.App.HandleForwardedSystemOne, call)
+			return
+		}
+		if app.IsLangWatchModelsCall(bundle, model) {
 			answerHostedModelsCall(deps, domain.HostedModelsSystemOne, call)
 			return
 		}
@@ -1705,6 +1728,28 @@ func listedPricing(p domain.HostedModelPricing) map[string]any {
 	if p.Per1MCharactersUSD != nil {
 		out["per_1m_characters_usd"] = *p.Per1MCharactersUSD
 	}
+	if len(p.Tiers) > 0 {
+		out["tiers"] = listedTiers(p.Tiers)
+	}
+	return out
+}
+
+// listedTiers is a tiered price's steps as listed, each with only the fields it names.
+func listedTiers(tiers []domain.HostedModelPriceTier) []map[string]any {
+	out := make([]map[string]any, 0, len(tiers))
+	for _, tier := range tiers {
+		step := map[string]any{"input_per_1m_tokens_usd": tier.InputPer1MTokensUSD}
+		if tier.BelowInputTokens != nil {
+			step["below_input_tokens"] = *tier.BelowInputTokens
+		}
+		if tier.PricingVersion != "" {
+			step["pricing_version"] = tier.PricingVersion
+		}
+		if tier.ChargedFrom != "" {
+			step["charged_from"] = tier.ChargedFrom
+		}
+		out = append(out, step)
+	}
 	return out
 }
 
@@ -2075,6 +2120,9 @@ func setMetaHeaders(w http.ResponseWriter, meta app.DispatchMeta) {
 	if meta.RealtimeSessionID != "" {
 		h.Set("X-LangWatch-Session-Id", meta.RealtimeSessionID)
 	}
+	if meta.UnreportedSessions > 0 {
+		h.Set("X-LangWatch-Usage-Warning", fmt.Sprintf("realtime_unreported_sessions:%d", meta.UnreportedSessions))
+	}
 }
 
 // Pre-allocated SSE framing bytes — three w.Write calls instead of one
@@ -2230,7 +2278,8 @@ func writeError(logger *zap.Logger, w http.ResponseWriter, ctx context.Context, 
 	}
 	var e herr.E
 	if errors.As(err, &e) {
-		herr.WriteHTTP(w, domain.Remediate(withFault(e)))
+		answer := domain.Remediate(withFault(e))
+		herr.WriteHTTPRecorded(w, answer, logsafe.Handled(answer))
 		return
 	}
 	herr.WriteHTTP(w, domain.Remediate(withFault(herr.New(ctx, domain.ErrInternal, nil))))

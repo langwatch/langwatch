@@ -519,6 +519,13 @@ Feature: Dataset editor
     And the deletion is saved to the dataset
 
   @integration
+  Scenario: Ticking a row keeps the keyboard on its checkbox
+    Given the keyboard is on a row's checkbox
+    When I tick it with Space
+    Then the row is selected
+    And the keyboard is still on that checkbox
+
+  @integration
   Scenario: Bulk delete removes exactly the ticked rows
     Given a saved dataset with two rows
     And a third row typed into the trailing row and saved

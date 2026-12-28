@@ -26,7 +26,6 @@ import type { AutomationTriggerMatchRecorder } from "../features/settlement/serv
 import type { AutomationTraceTriggerCatalogueRepository } from "../repositories/automation-trace-trigger-catalogue.repository.ts";
 import {
   triggerEvaluationRowOf,
-  triggerEvaluationRowOfRun,
   type EvaluationSettledResult,
 } from "../rules/trigger-evaluation-row.rules.ts";
 import type { AutomationEvaluationTriggerFilter } from "./automation-evaluation-trigger-filter.service.ts";
@@ -49,7 +48,7 @@ export class AutomationEvaluationSubscriberService {
     evaluationFilters: AutomationEvaluationTriggerFilter;
     triggerMatches: AutomationTriggerMatchRecorder;
     matchRecordMetrics: AutomationMatchRecordMetricsSink;
-    runs: Pick<EvaluationApi, "findRunByEvaluationId" | "findRunsByTraceId">;
+    runs: Pick<EvaluationApi, "findRunByEvaluationId">;
     queryFlag: TriggerQueryFlag;
     microbatchQueue: AutomationMicrobatchQueue;
     monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
@@ -66,7 +65,7 @@ export class AutomationEvaluationSubscriberService {
       evaluationFilters: AutomationEvaluationTriggerFilter;
       triggerMatches: AutomationTriggerMatchRecorder;
       matchRecordMetrics: AutomationMatchRecordMetricsSink;
-      runs: Pick<EvaluationApi, "findRunByEvaluationId" | "findRunsByTraceId">;
+      runs: Pick<EvaluationApi, "findRunByEvaluationId">;
       queryFlag: TriggerQueryFlag;
       microbatchQueue: AutomationMicrobatchQueue;
       monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
@@ -166,13 +165,6 @@ export class AutomationEvaluationSubscriberService {
         microbatchQueue: this.deps.microbatchQueue,
         monitorGate: this.deps.monitorGate,
         labels: this.deps.labels,
-        traceResults: {
-          findTraceResultRows: async ({ tenantId, traceId }) =>
-            (await this.deps.runs.findRunsByTraceId({ tenantId, traceId })).map((run) => ({
-              evaluationId: run.evaluationId,
-              row: triggerEvaluationRowOfRun(run),
-            })),
-        },
       },
       event,
       context,

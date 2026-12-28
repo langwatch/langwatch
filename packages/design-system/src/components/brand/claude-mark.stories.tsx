@@ -6,8 +6,9 @@ const meta = {
   title: "Brand/Claude mark",
   parameters: {
     usage: {
-      use: "Claude's mark beside a sign-in method named Claude, as in the methods list in settings (ADR-268).",
-      avoid: "Recolouring it, or using it as a button: the Claude button carries the mark itself.",
+      use: "Claude's mark beside a sign-in method named Claude: the sign-in rail's method button and settings' Connect menu (ADR-268).",
+      avoid:
+        "Recolouring it, or drawing a Claude-only button around it: Claude takes the rail's one method button.",
     },
   },
   component: ClaudeMark,

@@ -1,4 +1,4 @@
-import type { ModelProviderApi } from "@langwatch/model-provider-contract";
+import type { ModelProviderApi, SpendOnlineEvaluation } from "@langwatch/model-provider-contract";
 import type { TopicWindowSignal } from "@langwatch/topic-contract";
 
 import type {
@@ -33,12 +33,14 @@ export class TopicWindowRebaseService {
   /** No topics when nothing is kept, or the names come back from another model. */
   async rebase({
     projectId,
+    onlineEvaluation,
     signal,
     stored,
     items,
     model,
   }: {
     projectId: string;
+    onlineEvaluation: SpendOnlineEvaluation;
     signal?: TopicWindowSignal;
     stored: readonly EvaluationTopicRow[];
     items: readonly ClusterItem[];
@@ -49,6 +51,7 @@ export class TopicWindowRebaseService {
       projectId,
       featureKey: TOPIC_WINDOW_EMBEDDINGS_FEATURE_KEY,
       texts: stored.map((row) => row.name),
+      onlineEvaluation,
       ...(signal ? { signal } : {}),
     });
     if (embedded.model !== model) return { topics: [], costUsd: embedded.costUsd };

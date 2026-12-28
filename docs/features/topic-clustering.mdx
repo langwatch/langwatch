@@ -43,7 +43,7 @@ When the move reaches your project:
 
 - The **Topics** evaluation is created and turned on, at the same time of day the daily clustering ran.
 - Your topic names carry over, so later runs keep labelling similar traces with the same names. The names also survive a change of embeddings model: the next run with at least 10 texts embeds them again with the new model.
-- The topics of the last 30 days show up as results of the evaluation, later than the evaluation itself: they are written once this history is turned on for your project. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
+- The topics of the last 30 days show up as results of the evaluation, written right after it is created. This history includes traces without a conversation id when the daily clustering gave them a topic. These results are not billed and do not start automations or other evaluations.
 - Its daily spending limit is twice the most the daily clustering spent in one day over the last 90 days, and at least 1 USD. You can change it on the evaluation.
 
 Once the evaluation exists, the Trace Explorer, filters, analytics and the LangWatchQL `topics` view show the topics it finds. A topic name that carried over keeps its place in your filters and charts, and new topics appear next to it.

@@ -135,6 +135,12 @@ Feature: A trigger whose query selects a value alerts when the value crosses a l
       And a statement bounded only by the period start is bounded by the period end too, so no row after 11:59 counts
 
     @unit
+    Scenario: A saved value alert keeps running in a project that restricts tool calls
+      Given a value alert whose query reads tool calls, in a project that restricts them
+      When it is checked and its value breaches
+      Then it fires, as it does without the restriction
+
+    @unit
     Scenario: The origin guard lands on the statement's own WHERE, not in a comment
       Given an evaluations value statement whose leading comment and a subquery also say WHERE
       When the check builds the statement it runs

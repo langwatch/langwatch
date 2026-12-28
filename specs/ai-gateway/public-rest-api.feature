@@ -440,6 +440,15 @@ Feature: Public REST API — /api/gateway/v1/*
     And `?scope_type=organization,team` excludes them
 
   @integration @rest @budgets
+  Scenario: A budget on a LangWatch API key's managed model key cannot be set
+    # The managed key is product-managed (ADR-270, issue #10846): its project,
+    # team and organisation budgets are the ones that cap a LangWatch API key.
+    Given the project's managed model key a LangWatch API key resolves to
+    When I create a virtual_key-scoped budget on it over REST
+    Then the call is refused with status 404 and code "virtual_key_not_found"
+    And no budget is stored
+
+  @integration @rest @budgets
   Scenario: The wire enums are lowercase only, with no casing tolerance
     # The surface used to accept `scope_type=Group` on the list filter, which
     # uppercased whatever arrived, while the create body's `kind` refused the

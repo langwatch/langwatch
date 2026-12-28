@@ -2,6 +2,7 @@ import type {
   GatewayBudgetDebitRow,
   GatewayBudgetScopeType,
   GatewayBudgetWindow,
+  GatewayLedgerScope,
 } from "@langwatch/gateway-contract";
 import type { Instant } from "@langwatch/time";
 
@@ -24,7 +25,7 @@ export type BudgetBucketBoundary = {
 
 export type BudgetSpendTarget = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   window: GatewayBudgetWindow;
   match?: "exact" | "prefix";
@@ -34,7 +35,7 @@ export type BudgetSpendTarget = {
 
 export type ScopeSpend = {
   budgetId: string;
-  scope: GatewayBudgetScopeType;
+  scope: GatewayLedgerScope;
   scopeId: string;
   spentNanoUsd: number;
   spentUsd: string;

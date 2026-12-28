@@ -57,6 +57,7 @@ export class NurturingGuidedOnboardingBackfillService {
   private async backfill(userId: string): Promise<void> {
     const { claims, customerIo } = this.dependencies;
     const claimKey = `nurturing:guided_onboarding_backfill:${userId}`;
+    if (await customerIo.isHeld({ userId, path: "guided_onboarding_backfill" })) return;
     if (!(await claims.claim(claimKey, ATTEMPT_WINDOW_SECONDS))) return;
     const release = () => NurturingClaimReleaseService.create(claims).releasedAll([claimKey]);
     let calls: CioBatchCall[];

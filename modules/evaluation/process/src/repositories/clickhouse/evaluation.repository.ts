@@ -96,6 +96,7 @@ export class ClickHouseEvaluationRepository extends EvaluationRunRepository {
   findTraceEvaluations(input: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     return this.reader.findTraceEvaluations(input);
   }

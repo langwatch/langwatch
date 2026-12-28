@@ -43,7 +43,11 @@ export class VercelAiModelTranslationService extends ModelTranslation {
     model: string;
     modelProviders: Pick<
       ModelProviderApi,
-      "resolveModelForFeature" | "findAlternateModel" | "getExecutionProviders" | "prepareExecution"
+      | "resolveModelForFeature"
+      | "findAlternateModel"
+      | "getExecutionProviders"
+      | "prepareExecution"
+      | "isManagedProvider"
     >;
     privateEndpointsHeaders?: PrivateEndpointsHeaders;
   }): Promise<string> {

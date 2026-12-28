@@ -86,6 +86,8 @@ export const instantEvalFinishIntentSchema = z.object({
   costNanoUsd: z.number().int().nonnegative().default(0),
   /** The input tokens the routed cost covers; the rest are priced at the published rate. */
   routedInputTokens: z.number().int().nonnegative().default(0),
+  /** Output tokens the run's pages reported: stored on the spend row, never priced. */
+  outputTokens: z.number().int().nonnegative().default(0),
 });
 export type InstantEvalFinishIntent = z.infer<typeof instantEvalFinishIntentSchema>;
 
@@ -96,6 +98,7 @@ const instantEvalLatePageSchema = z.object({
   requests: z.number().int().nonnegative(),
   costNanoUsd: z.number().int().nonnegative(),
   routedInputTokens: z.number().int().nonnegative(),
+  outputTokens: z.number().int().nonnegative().default(0),
 });
 
 /**
@@ -130,6 +133,8 @@ export const instantEvalProcessStateSchema = z.object({
   /** The routed cost so far, in nano-USD; a state persisted before the router reads zero. */
   costNanoUsd: z.number().default(0),
   routedInputTokens: z.number().default(0),
+  /** Output tokens the pages reported, never priced; a state persisted before them reads zero. */
+  outputTokens: z.number().default(0),
   /** The frozen cost ceiling a routed run was created with; null when it is not routed. */
   routedCeilingNanoUsd: z.number().nullable().default(null),
   /** What sends with no usage back used up on that ceiling, never billed; older states: zero. */
@@ -158,6 +163,7 @@ export const INITIAL_INSTANT_EVAL_STATE: InstantEvalProcessState = {
   requests: 0,
   costNanoUsd: 0,
   routedInputTokens: 0,
+  outputTokens: 0,
   routedCeilingNanoUsd: null,
   unbilledNanoUsd: 0,
   lastActivityAtMs: 0,
@@ -186,6 +192,7 @@ export const instantEvalProcessEventViewSchema = z.object({
   requests: z.number().default(0),
   costNanoUsd: z.number().default(0),
   routedInputTokens: z.number().default(0),
+  outputTokens: z.number().default(0),
   /** The `requested` event's ceiling; null on every other event and on an unrouted run. */
   routedCeilingNanoUsd: z.number().nullable().default(null),
   unbilledNanoUsd: z.number().default(0),

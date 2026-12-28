@@ -11,7 +11,10 @@ import {
 import { describe, expect, it } from "vitest";
 
 import {
+  choiceOf,
   gatedRouteTable,
+  rating,
+  SYNTHETIC_KINDS,
   syntheticRouteTable,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
@@ -367,7 +370,7 @@ describe("a judgement's spend after one more call", () => {
     version: "test",
     backends: { llm: { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 5 } },
   };
-  const spend = { inputTokens: 1000, costNanoUsd: 7 };
+  const spend = { inputTokens: 1000, outputTokens: 5, costNanoUsd: 7 };
 
   /** @scenario "A routed judgement is priced from the summed cost of every call" */
   it("adds a priced call's tokens and cost", () => {
@@ -379,7 +382,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1100, costNanoUsd: 150_007 }, isUnpriced: false });
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 150_007 },
+      isUnpriced: false,
+    });
   });
 
   /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
@@ -392,7 +398,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1100, costNanoUsd: 7 }, isUnpriced: true });
+    ).toEqual({
+      spend: { inputTokens: 1100, outputTokens: 15, costNanoUsd: 7 },
+      isUnpriced: true,
+    });
   });
 
   /** @scenario "Each call's tokens and cost are added to its judgement's spend" */
@@ -420,7 +429,10 @@ describe("a judgement's spend after one more call", () => {
         outputTokens: 10,
         pricing,
       }),
-    ).toEqual({ spend: { inputTokens: 1000, costNanoUsd: 50_007 }, isUnpriced: false });
+    ).toEqual({
+      spend: { inputTokens: 1000, outputTokens: 15, costNanoUsd: 50_007 },
+      isUnpriced: false,
+    });
   });
 });
 
@@ -585,6 +597,7 @@ describe("the query hold rate", () => {
     });
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: off,
+      hasHostedClassifier: false,
       pricing: {
         version: "t",
         backends: {
@@ -607,6 +620,7 @@ describe("the query hold rate", () => {
     });
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: off,
+      hasHostedClassifier: false,
       pricing: {
         version: "t",
         backends: {
@@ -632,7 +646,11 @@ describe("the query hold rate", () => {
       },
     };
     const scenarioOnLlmA = gatedRouteTable({ scenarioPrimary: "llm-a" });
-    const hold = instantEvalJudgeQueryHoldPricingOf({ table: scenarioOnLlmA, pricing });
+    const hold = instantEvalJudgeQueryHoldPricingOf({
+      table: scenarioOnLlmA,
+      pricing,
+      hasHostedClassifier: false,
+    });
     expect(hold.usdPerMillionInputTokens).toBe(3);
     // The boot check still asks a price for it: a scenario judgement is billed too.
     const { "llm-a": _dear, ...withoutScenarioPrice } = pricing.backends;
@@ -649,6 +667,7 @@ describe("the query hold rate", () => {
     const hold = instantEvalJudgeQueryHoldPricingOf({
       table: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_TABLE,
       pricing: INSTANT_EVAL_JUDGE_DEFAULT_ROUTE_PRICING,
+      hasHostedClassifier: false,
     });
     expect(hold).toEqual(INSTANT_EVAL_PRICING);
   });
@@ -699,6 +718,33 @@ describe("a gated entry's plan", () => {
       "backend gate-a: no price in the route pricing",
       "backend gate-a: no jev key or channel on this install",
     ]);
+  });
+});
+
+describe("a guardrail check's plan", () => {
+  const withKinds = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
+
+  /** @scenario "A guardrail check is planned as the same check run directly" */
+  it.each([
+    ["yes or no", withKinds, UPSET],
+    ["score", withKinds, rating("s", "how polite")],
+    ["category", withKinds, choiceOf("c", "which topic", ["a", "b"])],
+    ["gated yes or no", gatedRouteTable(), UPSET],
+  ])("plans a %s check as the direct one, with a limit on its first try", (_, table, question) => {
+    const planOf = (route: InstantEvalJudgeRouteRequest) =>
+      instantEvalJudgeRoutePlanOf({
+        route,
+        text: "x",
+        questions: [question],
+        table,
+        kind: question.kind,
+      });
+    for (const job of ["search", "llm_judge"] as const) {
+      expect(planOf({ job, isGuardrail: true })).toEqual({
+        ...planOf({ job }),
+        firstSendLimitMs: 5_000,
+      });
+    }
   });
 });
 

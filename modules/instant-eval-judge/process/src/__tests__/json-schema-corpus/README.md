@@ -21,17 +21,17 @@ Streaming is not covered: no judge backend streams. `format` is an annotation he
 
 ## Files
 
-| File                                                                  | What it holds                                                                                                                              |
-| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `fixture-types.ts`                                                    | The fixture type: schema, instructions, source, expected decision, hand-written examples                                                   |
-| `hand-made-*.fixtures.ts`                                             | Hand-made schemas that fit and that are refused                                                                                            |
-| `wrong-fill-*.fixtures.ts`                                            | Pairs of instructions and schema where a wrong fill is conceivable: refused, or right                                                      |
-| `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts` | The real schemas                                                                                                                           |
-| `fake-upstreams.ts`                                                   | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one                     |
-| `answer-check.ts`, `answer-input-check.ts`                            | Text or a tool's input, parsed JSON, ajv, then a named failure: `no_answer`, `not_json`, `schema_not_checkable` or `does_not_match_schema` |
-| `run-decision-kind.ts`, `run-llm-kind.ts`, `ask-llm-directly.ts`      | Run a fixture on a kind through the real channel                                                                                           |
-| `live-*.ts`, `run-live.ts`                                            | The opt-in live mode                                                                                                                       |
-| `THIRD-PARTY-NOTICES.md`                                              | Licences of the real sources                                                                                                               |
+| File                                                                     | What it holds                                                                                                                              |
+| ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| `fixture-types.ts`                                                       | The fixture type: schema, instructions, source, expected decision, hand-written examples                                                   |
+| `hand-made-*.fixtures.ts`                                                | Hand-made schemas that fit and that are refused                                                                                            |
+| `wrong-fill-*.fixtures.ts`                                               | Pairs of instructions and schema where a wrong fill is conceivable: refused, or right                                                      |
+| `deepeval`, `ragas`, `promptfoo`, `openai`, `scenario` `.fixtures.ts`    | The real schemas                                                                                                                           |
+| `fake-upstreams.ts`                                                      | One fake per backend kind, good and bad answers; a `Record` over the kinds, so a new kind fails `tsc` until it has one                     |
+| `../../services/instant-eval-json-schema-answer.service.ts` (production) | Text or a tool's input, parsed JSON, ajv, then a named failure: `no_answer`, `not_json`, `schema_not_checkable` or `does_not_match_schema` |
+| `run-decision-kind.ts`, `run-llm-kind.ts`, `ask-llm-directly.ts`         | Run a fixture on a kind through the real channel                                                                                           |
+| `live-*.ts`, `run-live.ts`                                               | The opt-in live mode                                                                                                                       |
+| `THIRD-PARTY-NOTICES.md`                                                 | Licences of the real sources                                                                                                               |
 
 The rule on the corpus and the live run's cost are unit tests. The suites that go through the HTTP
 channels are integration tests: `pnpm --filter @langwatch/instant-eval-judge-process test:integration src/__tests__/json-schema-corpus`

@@ -45,20 +45,26 @@ export class InternalRouteOutsideNetworkError extends HandledError {
 
 type InternalNetworkLogger = Readonly<{ warn(context: object, message: string): void }>;
 
-/** Loopback, RFC 1918, carrier-grade NAT (some pod networks) and IPv6 unique local addresses. */
-const PRIVATE_NETWORK = privateNetworkWith([]);
+/** RFC 1918, carrier-grade NAT (some pod networks) and IPv6 unique local addresses. */
+const BUILT_IN_PRIVATE_RANGES = [
+  "10.0.0.0/8",
+  "172.16.0.0/12",
+  "192.168.0.0/16",
+  "100.64.0.0/10",
+  "fc00::/7",
+] as const;
 
-/** The private set plus the operator's own ranges (INTERNAL_ROUTES_EXTRA_NETWORKS). */
-function privateNetworkWith(extraNetworks: readonly string[]): BlockList {
+const PRIVATE_NETWORK = networkOf({ ranges: BUILT_IN_PRIVATE_RANGES });
+
+/**
+ * Loopback plus the given ranges: the built-in private set or the operator's own ranges
+ * (INTERNAL_ROUTES_NETWORKS), widened by INTERNAL_ROUTES_EXTRA_NETWORKS.
+ */
+function networkOf({ ranges }: { ranges: readonly string[] }): BlockList {
   const set = new BlockList();
   set.addSubnet("127.0.0.0", 8, "ipv4");
-  set.addSubnet("10.0.0.0", 8, "ipv4");
-  set.addSubnet("172.16.0.0", 12, "ipv4");
-  set.addSubnet("192.168.0.0", 16, "ipv4");
-  set.addSubnet("100.64.0.0", 10, "ipv4");
   set.addAddress("::1", "ipv6");
-  set.addSubnet("fc00::", 7, "ipv6");
-  for (const entry of extraNetworks) {
+  for (const entry of ranges) {
     const range = trustedHopRange(entry);
     if (range === void 0) throw new Error(`not an IPv4/IPv6 address or CIDR range: ${entry}`);
     set.addSubnet(range.address, range.bits, range.family);
@@ -71,15 +77,24 @@ export class InternalNetworkGate implements HttpMiddleware {
   static create({
     enabled,
     logger,
+    networks = [],
     extraNetworks = [],
   }: {
     enabled: boolean;
     logger: InternalNetworkLogger;
+    /**
+     * The only ranges admitted besides loopback, in place of the built-in private set: the
+     * ranges the operator's gateway and Langy agent run in (ADR-224).
+     */
+    networks?: readonly string[];
     /** Further ranges the deployment's own pods use: an IPv6 or non-RFC 1918 pod network. */
     extraNetworks?: readonly string[];
   }): InternalNetworkGate {
+    const base = networks.length === 0 ? BUILT_IN_PRIVATE_RANGES : networks;
     const network =
-      extraNetworks.length === 0 ? PRIVATE_NETWORK : privateNetworkWith(extraNetworks);
+      networks.length === 0 && extraNetworks.length === 0
+        ? PRIVATE_NETWORK
+        : networkOf({ ranges: [...base, ...extraNetworks] });
     return new InternalNetworkGate(enabled, logger, network);
   }
 

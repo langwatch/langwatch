@@ -26,6 +26,7 @@ func TestOverlayLangyIsolationNeverLeaks(t *testing.T) {
 	}
 }
 
+// @scenario "Langy on the host calls the control plane back on the API's loopback port"
 func TestOverlayLangyWorkerOverrides(t *testing.T) {
 	t.Run("given a container tier", func(t *testing.T) {
 		for _, tier := range []LangyTier{LangyTierSandboxed, LangyTierContainerUnsafe} {
@@ -47,9 +48,17 @@ func TestOverlayLangyWorkerOverrides(t *testing.T) {
 
 	t.Run("given the host-unsafe tier", func(t *testing.T) {
 		env := langyStack(LangyTierHostUnsafe).OverlayEnv()
-		t.Run("emits no host.docker.internal overrides (the worker uses the portless URLs)", func(t *testing.T) {
-			if keyPresent(env, "LANGY_WORKER_CALLBACK_URL") || keyPresent(env, "LANGY_WORKER_GATEWAY_URL") {
-				t.Fatal("host tier must not emit the container callback/gateway overrides")
+		t.Run("points the worker callback at the API's loopback port, not the portless proxy", func(t *testing.T) {
+			if got := valueOf(env, "LANGY_WORKER_CALLBACK_URL"); got != "http://127.0.0.1:41001" {
+				t.Fatalf("LANGY_WORKER_CALLBACK_URL = %q, want the API port on 127.0.0.1", got)
+			}
+		})
+		t.Run("leaves the worker on the gateway's loopback port, with no container override", func(t *testing.T) {
+			if keyPresent(env, "LANGY_WORKER_GATEWAY_URL") {
+				t.Fatal("host tier must not emit the container gateway override")
+			}
+			if got := valueOf(env, "LW_GATEWAY_INTERNAL_URL"); got != "http://127.0.0.1:45000" {
+				t.Fatalf("LW_GATEWAY_INTERNAL_URL = %q, want the gateway port on 127.0.0.1", got)
 			}
 		})
 	})

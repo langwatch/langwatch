@@ -8,8 +8,8 @@ Feature: A caller's JSON schema is filled from a decision only when nothing is i
   schema to that answer when every required field can be derived from it, and names a reason
   when it cannot, which means the call goes to an LLM. What an answer means must be in the
   caller's own words on the field, because a name such as is_safe or passed may go the other way
-  round from what the instructions ask. Nothing calls the rule yet; the chat endpoint that will
-  is built apart. The corpus runs every schema on every backend kind with
+  round from what the instructions ask. The completion behind chat completions and Responses
+  calls the rule (instant-eval-judge-completion.feature). The corpus runs every schema on every backend kind with
   fake upstreams, which proves our mapping and our checking, not that a real model obeys a schema.
 
   @unit

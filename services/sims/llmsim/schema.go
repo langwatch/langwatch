@@ -18,6 +18,8 @@ type schemaGen struct {
 	r     *mrand.Rand
 	chain *markov
 	root  map[string]any
+	// fields are the values a "/fields" script names; a property of that name takes its value.
+	fields map[string]any
 }
 
 func (g *schemaGen) value(s map[string]any, depth int) any {
@@ -96,10 +98,14 @@ func (g *schemaGen) object(s map[string]any, depth int) map[string]any {
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
+		sub, _ := props[k].(map[string]any)
+		if scripted, ok := g.fields[k]; ok && g.fits(sub, scripted, 0) {
+			out[k] = scripted
+			continue
+		}
 		if !required[k] && (depth >= maxSchemaDepth || g.r.IntN(2) == 0) {
 			continue
 		}
-		sub, _ := props[k].(map[string]any)
 		out[k] = g.value(sub, depth+1)
 	}
 	return out
@@ -112,6 +118,9 @@ func (g *schemaGen) array(s map[string]any, depth int) []any {
 	}
 	if depth >= maxSchemaDepth {
 		hi = lo
+	}
+	if g.fields != nil && hi > 0 {
+		lo = max(lo, 1) // a scripted judge always has an item to give its verdict on
 	}
 	n := lo
 	if hi > lo {

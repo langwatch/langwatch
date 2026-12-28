@@ -26,6 +26,29 @@ type langWatchStreamIterator struct {
 	usage   domain.Usage
 	err     error
 	done    bool
+	// finished marks that the dialect's final frame arrived (stream_end.go).
+	finished bool
+	// chat judges the far gateway's chat stream by its finish reason, as the
+	// far gateway writes `[DONE]` after a cut too (httpapi writeSSE).
+	chat bool
+}
+
+// cutDone reports a chat `[DONE]` that came before any finish reason: it is
+// dropped, so a client that stops at `[DONE]` still reads the error.
+func (it *langWatchStreamIterator) cutDone(frame []byte) bool {
+	if !it.chat || it.finished {
+		return false
+	}
+	events := sseEventData(frame)
+	return len(events) == 1 && bytes.Equal(events[0], sseDone)
+}
+
+// ends reports whether frame holds the final event of the far stream.
+func (it *langWatchStreamIterator) ends(frame []byte) bool {
+	if it.chat {
+		return sseChatEnds(frame)
+	}
+	return sseEnds(frame)
 }
 
 func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
@@ -39,19 +62,25 @@ func (it *langWatchStreamIterator) Next(ctx context.Context) bool {
 	}
 
 	frame, err := it.readFrame()
+	for err == nil && it.cutDone(frame) {
+		frame, err = it.readFrame()
+	}
+	if err != nil && !it.finished && !it.ends(frame) {
+		frame = cutTail(frame)
+	}
+	if len(frame) > 0 {
+		it.emit(frame)
+	}
 	if err != nil {
 		// The final frame may end at EOF without a trailing blank line, so
 		// what was read is still emitted; anything else is a real read error.
-		if !errors.Is(err, io.EOF) {
-			it.err = err
+		it.err = err
+		if errors.Is(err, io.EOF) {
+			it.err = endedEarly(ctx, it.finished)
 		}
 		it.close()
 	}
-	if len(frame) == 0 {
-		return false
-	}
-	it.emit(frame)
-	return true
+	return len(frame) > 0
 }
 
 // readFrame reads one SSE frame: the lines up to the blank line that
@@ -72,6 +101,7 @@ func (it *langWatchStreamIterator) readFrame() ([]byte, error) {
 
 func (it *langWatchStreamIterator) emit(frame []byte) {
 	it.current = frame
+	it.finished = it.finished || it.ends(frame)
 	if usage, ok := parseLangWatchStreamUsage(frame); ok {
 		it.usage = usage
 	}
@@ -107,40 +137,10 @@ func parseLangWatchStreamUsage(frame []byte) (domain.Usage, bool) {
 	if !ok {
 		return domain.Usage{}, false
 	}
-	if usage, found := responsesStyleUsage(payload); found {
-		return usage, true
+	for _, path := range []string{"response.usage", "usage"} {
+		if usage := gjson.GetBytes(payload, path); usage.Exists() {
+			return openAIUsage(usage), true
+		}
 	}
-	usage := gjson.GetBytes(payload, "usage")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
-	in := int(usage.Get("prompt_tokens").Int())
-	out := int(usage.Get("completion_tokens").Int())
-	total := int(usage.Get("total_tokens").Int())
-	if total == 0 {
-		total = in + out
-	}
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      total,
-		CacheReadTokens:  int(usage.Get("prompt_tokens_details.cached_tokens").Int()),
-	}, true
-}
-
-// responsesStyleUsage reads the Responses-API usage block, where the counts
-// are named input_tokens and output_tokens and sit under `response`.
-func responsesStyleUsage(payload []byte) (domain.Usage, bool) {
-	usage := gjson.GetBytes(payload, "response.usage")
-	if !usage.Exists() {
-		return domain.Usage{}, false
-	}
-	in := int(usage.Get("input_tokens").Int())
-	out := int(usage.Get("output_tokens").Int())
-	return domain.Usage{
-		PromptTokens:     in,
-		CompletionTokens: out,
-		TotalTokens:      in + out,
-		CacheReadTokens:  int(usage.Get("input_tokens_details.cached_tokens").Int()),
-	}, true
+	return domain.Usage{}, false
 }

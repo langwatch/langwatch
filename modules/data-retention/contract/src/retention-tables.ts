@@ -23,6 +23,7 @@ export const RETENTION_TABLE_CATEGORY_MAP = {
   evaluation_analytics: "traces",
   evaluation_analytics_rollup: "traces",
   eval_results: "traces",
+  eval_results_by_question: "traces",
   langy_analytics_events: "traces",
   dspy_steps: "traces",
   simulation_runs: "scenarios",
@@ -117,6 +118,7 @@ const TABLES_WITHOUT_SIZE_COLUMN = new Set<RetentionManagedTable>([
   "evaluation_analytics",
   "evaluation_analytics_rollup",
   "eval_results",
+  "eval_results_by_question",
 ]);
 
 export const PRODUCTION_STORAGE_METER_TABLES = RETENTION_MANAGED_TABLES.filter(

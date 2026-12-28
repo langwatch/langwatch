@@ -37,7 +37,7 @@ import type { StaffAccessRequesterService } from "./staff-access-requester.servi
 const logger = createLogger("langwatch:staff-access:session");
 
 const RECENT_SESSIONS_LIMIT = 100;
-/** More pending requests than five an hour per requester for two hours ever makes. */
+/** More pending requests than fifteen an hour per requester for two hours ever makes. */
 const AWAITING_SCAN_LIMIT = 1000;
 const SWEEP_BATCH = 100;
 

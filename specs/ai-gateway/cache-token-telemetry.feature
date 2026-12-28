@@ -67,6 +67,27 @@ Feature: AI Gateway — prompt-cache token telemetry and cache-aware cost
     Then the span records the full input-token count
     And the cache-read and cache-write token counts from that report
 
+  # Anthropic states the cached tokens beside its input count, and a stream on
+  # /v1/messages reaches the client untouched, so the gateway adds them up
+  # itself. Every other lane states a prompt that already holds them. A count
+  # that leaves them out has the cached share taken off twice, and part of the
+  # new input goes uncharged.
+
+  @bdd @gateway @cache-telemetry @unit
+  Scenario: A streamed answer from Claude counts its prompt as the whole answer does
+    Given a Claude answer that read part of its prompt from the cache and wrote part of it
+    When the same answer arrives whole and streamed, on every route that serves Claude
+    Then both state one prompt count that includes the cached tokens
+    And both state one total
+    And the input charged at the input rate is the part the cache did not serve
+
+  @bdd @gateway @cache-telemetry @unit
+  Scenario: A streamed web search counts the input the search added
+    Given a streamed Claude answer that searched the web
+    And the last usage report states more input than the first
+    When the stream completes
+    Then the prompt count is the one from the last report
+
   # A cache write is priced by how long its entry lives: Anthropic charges twice
   # the input rate for an hour-long entry against 1.25 times for a five-minute
   # one, and states which is which only in its own `usage.cache_creation`

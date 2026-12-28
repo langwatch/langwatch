@@ -30,6 +30,9 @@ from ...models.post_api_guardrails_by_evaluator_evaluate_response_404 import (
 from ...models.post_api_guardrails_by_evaluator_evaluate_response_499 import (
     PostApiGuardrailsByEvaluatorEvaluateResponse499,
 )
+from ...models.post_api_guardrails_by_evaluator_evaluate_response_504 import (
+    PostApiGuardrailsByEvaluatorEvaluateResponse504,
+)
 from ...types import Response, safe_http_status
 
 
@@ -66,6 +69,7 @@ def _parse_response(
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
     if response.status_code == 200:
@@ -128,6 +132,11 @@ def _parse_response(
 
         return response_499
 
+    if response.status_code == 504:
+        response_504 = PostApiGuardrailsByEvaluatorEvaluateResponse504.from_dict(response.json())
+
+        return response_504
+
     if client.raise_on_unexpected_status:
         raise errors.UnexpectedStatus(response.status_code, response.content)
     else:
@@ -145,6 +154,7 @@ def _build_response(
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
     # LangWatch override: use safe_http_status to tolerate non-IANA status codes
     # (Cloudflare 520-527, AWS WAF 561, etc). Upstream still crashes here.
@@ -171,12 +181,23 @@ def sync_detailed(
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
+    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
+    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
+    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
+    unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -187,7 +208,7 @@ def sync_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499]
+        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -216,13 +237,24 @@ def sync(
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
+    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
+    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
+    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
+    unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -233,7 +265,7 @@ def sync(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499
+        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504
     """
 
     return sync_detailed(
@@ -257,12 +289,23 @@ async def asyncio_detailed(
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
 ]:
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
+    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
+    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
+    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
+    unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -273,7 +316,7 @@ async def asyncio_detailed(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499]
+        Response[PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504]
     """
 
     kwargs = _get_kwargs(
@@ -300,13 +343,24 @@ async def asyncio(
     | PostApiGuardrailsByEvaluatorEvaluateResponse403
     | PostApiGuardrailsByEvaluatorEvaluateResponse404
     | PostApiGuardrailsByEvaluatorEvaluateResponse499
+    | PostApiGuardrailsByEvaluatorEvaluateResponse504
     | None
 ):
-    """Run an evaluator as a guardrail
+    r"""Run an evaluator as a guardrail
 
      Run an evaluator inline and gate on one boolean. Same call as the evaluate path with `as_guardrail`
-    set: every outcome carries `passed`, so an evaluator that skips or fails does not block the request
-    it was guarding. Check `passed` and let the request through when it is true.
+    set: every outcome carries `passed`, so check `passed` and let the request through only when it is
+    true. The body carries the evaluator's variables, under `data` or as top-level keys, and an optional
+    `thread_id` that fills `conversation` with the thread's stored traces. While online evaluations run
+    on the new editor (`release_online_evaluations_editor`), the call answers within 30 seconds, and an
+    evaluator that skips, fails, misses a variable or runs out of time answers `passed: false` with a
+    `code`; an evaluation that reads stored traces answers `engine_not_realtime`. Without it, a skipped
+    or failed evaluator answers `passed: true`, except PII detection that failed and any evaluator that
+    ran out of time, which answer `passed: false`; a plain JSON call whose judge is still working after
+    95 seconds answers 504 `evaluation_response_timeout` with `passed: false`, so check the HTTP status
+    before you read `passed`. PII detection that is not paid for, or whose guardrails are all switched
+    off, answers `status: \"skipped\"` with `passed: true` either way, and its text goes through
+    unchecked. When you need a completed check, also read `status`.
 
     Args:
         evaluator (str):
@@ -317,7 +371,7 @@ async def asyncio(
         httpx.TimeoutException: If the request takes longer than Client.timeout.
 
     Returns:
-        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499
+        PostApiGuardrailsByEvaluatorEvaluateResponse200Type0 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type1 | PostApiGuardrailsByEvaluatorEvaluateResponse200Type2 | PostApiGuardrailsByEvaluatorEvaluateResponse400 | PostApiGuardrailsByEvaluatorEvaluateResponse401 | PostApiGuardrailsByEvaluatorEvaluateResponse403 | PostApiGuardrailsByEvaluatorEvaluateResponse404 | PostApiGuardrailsByEvaluatorEvaluateResponse499 | PostApiGuardrailsByEvaluatorEvaluateResponse504
     """
 
     return (

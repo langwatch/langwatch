@@ -36,6 +36,10 @@ const { mutation } = vi.hoisted(() => ({
   mutation: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 
+const fallback = vi.hoisted(() => ({ fallbackModel: "", isLoading: false }));
+vi.mock("../../../../behavior/use-new-judge-fallback-model.ts", () => ({
+  useNewJudgeFallbackModel: () => fallback,
+}));
 vi.mock("../../../../behavior/evaluator-api.ts", () => {
   return {
     evaluatorApi: {
@@ -71,6 +75,7 @@ vi.mock("@langwatch/evaluator-client", () => ({
   },
 }));
 
+import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
 import { DEFAULT_MODEL } from "@langwatch/model-provider-contract";
 
 import { useEvaluatorEditorController } from "../evaluator-editor-shared.tsx";
@@ -79,6 +84,8 @@ const CONFIGURED_MODEL = "anthropic/claude-opus-5-5";
 
 describe("useEvaluatorEditorController", () => {
   beforeEach(() => {
+    fallback.fallbackModel = DEFAULT_MODEL;
+    fallback.isLoading = false;
     queries["prompt.create_default"] = { data: undefined, isLoading: true };
     queries["analytics.topic_clustering_embeddings"] = {
       data: undefined,
@@ -160,6 +167,39 @@ describe("useEvaluatorEditorController", () => {
         await waitFor(() => {
           expect(result.current.form.getValues("settings.model" as never)).toBe(DEFAULT_MODEL);
         });
+      });
+    });
+  });
+
+  describe("given a new project where LangWatch Evals (preview) is released", () => {
+    describe("when a new LLM-as-a-Judge evaluator form opens", () => {
+      /** @scenario A new project's LLM judge defaults to LangWatch Evals (preview) where it is released */
+      it("fills the model with LangWatch Evals (preview)", async () => {
+        fallback.fallbackModel = INSTANT_EVAL_JUDGE_MODEL_ID;
+        queries["prompt.create_default"] = { data: null, isLoading: false };
+        queries["analytics.topic_clustering_embeddings"] = { data: null, isLoading: false };
+
+        const { result } = renderHook(() =>
+          useEvaluatorEditorController({ isOpen: true, evaluatorType: "langevals/llm_boolean" }),
+        );
+
+        await waitFor(() => {
+          expect(result.current.form.getValues("settings.model" as never)).toBe(
+            INSTANT_EVAL_JUDGE_MODEL_ID,
+          );
+        });
+      });
+
+      it("holds the form as loading until the fallback answers", () => {
+        fallback.isLoading = true;
+        queries["prompt.create_default"] = { data: null, isLoading: false };
+        queries["analytics.topic_clustering_embeddings"] = { data: null, isLoading: false };
+
+        const { result } = renderHook(() =>
+          useEvaluatorEditorController({ isOpen: true, evaluatorType: "langevals/llm_boolean" }),
+        );
+
+        expect(result.current.isLoadingEvaluator).toBe(true);
       });
     });
   });

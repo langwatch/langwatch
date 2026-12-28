@@ -35,6 +35,11 @@ export interface BoardPeriod {
 export const DEFAULT_BOARD_PERIOD_RANGE: BoardPeriodPreset = "30d";
 export const DEFAULT_BOARD_PERIOD_GRAIN: BoardPeriodGrain = "auto";
 
+/** Whether an untrusted value, from the address or from storage, names a preset. */
+export function isBoardPeriodPreset(value: unknown): value is BoardPeriodPreset {
+  return (BOARD_PERIOD_PRESETS as readonly unknown[]).includes(value);
+}
+
 const RANGE_MS: Readonly<Record<BoardPeriodPreset, number>> = {
   live: 3_600_000,
   "1h": 3_600_000,
@@ -185,16 +190,19 @@ export type BoardRangeReading =
 
 /**
  * Reads the address's `range`, `from` and `to` (untrusted). A custom range needs two
- * readable instants, the start first; anything else reads as the default range (AC19g).
+ * readable instants, the start first; anything else reads as `fallback`, the member's
+ * remembered preset, else the default range (AC19g, AC19h).
  */
 export function parseBoardRange({
   range,
   from,
   to,
+  fallback = DEFAULT_BOARD_PERIOD_RANGE,
 }: {
   range?: string;
   from?: string;
   to?: string;
+  fallback?: BoardPeriodPreset;
 }): BoardRangeReading {
   if (range === "custom") {
     const start = epochOf(from);
@@ -202,13 +210,9 @@ export function parseBoardRange({
     if (start !== void 0 && end !== void 0 && start < end) {
       return { range: "custom", custom: { from: start, to: end } };
     }
-    return { range: DEFAULT_BOARD_PERIOD_RANGE };
+    return { range: fallback };
   }
-  return {
-    range: (BOARD_PERIOD_PRESETS as readonly string[]).includes(range ?? "")
-      ? (range as BoardPeriodPreset)
-      : DEFAULT_BOARD_PERIOD_RANGE,
-  };
+  return { range: isBoardPeriodPreset(range) ? range : fallback };
 }
 
 /** A custom window as the address writes it: ISO instants. */

@@ -5,7 +5,8 @@ Feature: Platform ops functions
   how old traces were when evaluation alerts fired, whether the TriggerSent prune keeps up, how
   often Strict PII redaction fell back to Presidio, and how public bug reports were screened. The org function org.retention reads one
   approved organization.
-  Outputs carry ids, counts, states, codes and times only. ADR-202, amendment 2026-11-25.
+  Outputs carry ids, counts, states, codes and times only, and upgrade.steps a failure's wording
+  from a closed list of words. ADR-202, amendments 2026-11-25 and 2026-12-23.
 
   Background:
     Given cloud ops is on and the system flag "ops_agent_access_enabled" is on
@@ -89,6 +90,92 @@ Feature: Platform ops functions
     Then failedTenants is 30 and at most 20 tenant ids are listed
 
   @integration
+  Scenario: upgrade.steps answers every upgrade step as the Upgrades page lists it
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    And the ledger holds a failed step, a waiting step and a done step
+    When the agent calls "upgrade.steps"
+    Then each step carries its kind, mode, state, attempt, times and the numbers of its checkpoint
+    And no description, log line, row key or cursor
+
+  @integration
+  Scenario: upgrade.steps explains a failure recorded as other
+    Given a step whose failure has the error code "other"
+    And its text is the database's own, quoting a statement and a customer's row
+    When the agent calls "upgrade.steps" for the failed steps
+    Then the error carries the database code and the wording that names the cause
+    And the statement and the row's contents read as an ellipsis
+
+  @integration
+  Scenario: upgrade.steps narrows to one step and one state
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    When the agent calls "upgrade.steps" for one step id, or for one state
+    Then it answers only that step, or only the steps in that state
+
+  @integration
+  Scenario: upgrade.steps names the tenants a step held, parked or skipped
+    Given a tenant step that parked and held tenants, and a sweep whose checkpoint skipped some and kept rows of others
+    When the agent calls "upgrade.steps"
+    Then each named tenant carries its id, its organization, its state and its row counts
+    And a parked tenant carries its error, cleaned as a step's is
+
+  @integration
+  Scenario: upgrade.steps answers the schema targets a step failed on
+    Given a step whose failure has the error code "targets_failed"
+    When the agent calls "upgrade.steps" for it
+    Then each failed target carries its name and its own cleaned error
+
+  @integration
+  Scenario: upgrade.steps refuses a step nothing holds
+    Given a redeemed "ops:read" session naming "upgrade.steps"
+    When the agent calls "upgrade.steps" for a step neither the ledger nor the image holds
+    Then it is refused with "upgrade_not_found"
+
+  @integration
+  Scenario: upgrade.steps reads the real ledger through the installed door
+    Given a failed step in the upgrade ledger whose error has no code
+    And a redeemed "ops:read" session on a live api naming "upgrade.steps"
+    When the agent posts to "/api/staff-access/functions/upgrade.steps" for that step
+    Then it is answered 200 with the step's cleaned error and database code
+    And the call leaves one trail row
+
+  @unit
+  Scenario: upgrade.steps caps the tenants it names and says when a scan stopped
+    Given a step that parked more tenants than one call names, or than one call scans
+    When it is answered among all steps, then alone
+    Then it names 20 tenants, then 200, and says more exist
+    And the step's tenant cursor reads the rest
+    And past 10,000 rows it says the scan is incomplete
+
+  @unit
+  Scenario: upgrade.steps counts a tenant once and loses no step while the upgrade runs
+    Given a tenant that moves from parked to held between two reads of one call
+    And a step the ledger records after its steps were listed
+    And a step whose parked tenants lie past the 10,000 rows one call scans
+    When they are answered
+    Then the tenant is counted once, in its newest state
+    And both steps are answered, the scanned one with its scan marked incomplete
+
+  @unit
+  Scenario: upgrade.steps keeps no stored report while it pages
+    Given a step whose parked tenants take more than one page
+    When "upgrade.steps" is answered
+    Then each tenant's counts and error are taken from its report before the next page is read
+
+  @unit
+  Scenario: An upgrade error's own wording is kept and everything else withheld
+    Given the errors our upgrade steps raise, and database errors quoting rows and statements
+    When they are cleaned
+    Then our wording, tenant ids and counted units are kept
+    And names, addresses, long numbers and ids of another shape read as an ellipsis
+    And nothing is read from the first quoted value, statement or row on, but the known ending after a name
+
+  @unit
+  Scenario: An upgrade error names its database code
+    Given errors of ClickHouse, goose, Prisma and Postgres
+    When their codes are read
+    Then each code the text names is answered with its engine, and a text with none answers none
+
+  @integration
   Scenario: org.retention answers retention days and traces per month for each project
     Given a redeemed "org:metadata" session on ACME naming "org.retention"
     And "acme-support" keeps traces 30 days and stored traces in every month
@@ -127,6 +214,144 @@ Feature: Platform ops functions
     Given a redeemed "ops:read" session naming "evaluators.platform_usage"
     When the agent calls it with a range of 40 days
     Then it is refused 422 with "staff_function_bad_input"
+
+  @integration
+  Scenario: models.shutdown_usage counts what is saved on a model that shuts down
+    Given a redeemed "ops:read" session naming "models.shutdown_usage" on 10 March 2027
+    And evaluators, prompts, workflows and default model configs are saved on GPT-5, which shut down on 11 December 2026, and on GPT-5.4 nano, which shuts down on 1 April 2027
+    And other evaluators are saved on a model with no shutdown date
+    And an evaluator is pinned to a workflow version on GPT-5 that a later version replaced
+    And evaluators and workflows in an archived and a deleted project are saved on them
+    When the agent calls "models.shutdown_usage"
+    Then each of the two models is answered with its date and how much of each kind is saved on it
+    And with how many projects and organizations that is
+    And what is saved in the archived and the deleted project is not counted
+    And no name, project id or prompt text
+
+  @integration
+  Scenario: models.shutdown_usage answers only the days it is asked for
+    Given a redeemed "ops:read" session naming "models.shutdown_usage" on 10 March 2027
+    When the agent calls "models.shutdown_usage" for 0 days
+    Then only the models already shut down are answered
+
+  @integration
+  Scenario: models.shutdown_projects answers the active projects that run a model that shuts down
+    Given a redeemed "ops:read" session naming "models.shutdown_projects" on 10 March 2027
+    And online evaluations, guardrails, gateway guardrails, a published workflow and a daily topic clustering run on GPT-5, which shut down on 11 December 2026, or on GPT-5.4 nano, which shuts down on 1 April 2027
+    And an online evaluation is pinned to a deploy label whose version is on another model
+    And an archived project has an online evaluation on GPT-5
+    And a gateway guardrail is attached directly to an LLM judge on GPT-5, which the gateway refuses to run
+    When the agent calls "models.shutdown_projects"
+    Then each project and model carries its shutdown date, how many of each kind run on it, the plan and whether it is paid, and the last trace and evaluation times
+    And the online evaluation on another version, the guardrail attached directly and the archived project are not counted
+    And no name, prompt text or evaluator setting
+
+  @integration
+  Scenario: models.shutdown_projects reads a page's projects only and leaves out the quiet ones
+    Given a redeemed "ops:read" session naming "models.shutdown_projects"
+    And the first project on a model had its last trace four months ago and no evaluation
+    When the agent calls "models.shutdown_projects" one project at a time
+    Then the first page is empty and carries a cursor, and the next page carries the next project
+    And each page read the traces and default models of its own project only
+
+  @integration
+  Scenario: models.shutdown_projects names an organization it cannot read and answers the rest
+    Given a page with three organizations, and the trace store of one of them does not answer
+    When the agent calls "models.shutdown_projects"
+    Then the answer names that organization as not read
+    And the projects of the other two are answered
+
+  @unit
+  Scenario: models.shutdown_projects reads at most eight organizations at once when reads fail
+    Given a page with twenty organizations whose traces cannot be read, and slow evaluation reads
+    When the agent calls "models.shutdown_projects"
+    Then at most eight evaluation reads run at the same time
+
+  @integration
+  Scenario: models.shutdown_projects counts topic clustering once when an online evaluation took it over
+    Given a project whose topics come from an online evaluation, on a default model that shuts down
+    When the agent calls "models.shutdown_projects"
+    Then the project carries one topic clustering, not two
+
+  @integration
+  Scenario: models.shutdown_projects leaves out a topic clustering that has not run lately
+    Given a project whose default model shuts down and whose daily topic clustering last ran two months ago
+    When the agent calls "models.shutdown_projects"
+    Then the project is not answered for its topic clustering
+
+  @integration
+  Scenario: What runs by itself on a model is read across every project
+    Given enabled and paused online evaluations and guardrails, on a model of their own or a saved evaluator's
+    And an archived evaluator with a deploy label
+    And guardrails attached to a working, a revoked and an expired gateway key, to a key whose calls go to another project or to none, and one attached to no key
+    And a workflow whose published version is not its latest one
+    When each module answers what runs on that model
+    Then the paused, the unattached and the unpublished ones are left out
+    And an evaluator answers which deploy labels run the model and which do not
+
+  @unit
+  Scenario: A monitor pinned to a deploy label runs the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor answers what runs by itself on that model
+    Then the monitor is on its own model only when the pinned version saves no settings
+    And the evaluator's latest version does not decide it
+
+  @unit
+  Scenario: A monitor pinned to a deploy label counts on the model of that version
+    Given a monitor with a model in its own settings, pinned to a deploy label of a saved evaluator
+    When monitor counts what is saved on that model
+    Then the monitor is counted only when the pinned version saves no settings
+
+  @unit
+  Scenario: The settings recovery switch decides whose model a monitor runs
+    Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
+    When monitor answers what runs by itself on that model
+    Then the saved evaluator's settings apply while the recovery is on
+    And the monitor is on its own model once operators switch the recovery off
+    And settings the evaluator saves in their own place apply either way
+
+  @unit
+  Scenario: The settings recovery switch decides whether a monitor counts on a model of its own
+    Given a monitor with a model in its own settings, on a saved evaluator that keeps its settings at the top level of its config
+    When monitor counts what is saved on that model
+    Then the monitor is left out while the recovery is on
+    And it is counted once operators switch the recovery off
+
+  @integration
+  Scenario: evaluators.prompt_conditions answers the judges whose prompts hold tags, by form
+    Given a redeemed "ops:read" session naming "evaluators.prompt_conditions"
+    And a judge with closed and unclosed conditions, and an archived one with tags only in older versions
+    And a disabled monitor with tags in a judge prompt of its own
+    When the agent calls "evaluators.prompt_conditions" with a limit of 2, then with the cursor it answered
+    Then the first page carries how many evaluators hold each form in their latest version and in older ones, and how many monitors do
+    And each page carries its rows' project id, evaluator or monitor id and counts, and no prompt text
+
+  @integration
+  Scenario: evaluators.prompt_conditions reads each judge once over its pages
+    Given two evaluators and a monitor with tags
+    When the agent reads "evaluators.prompt_conditions" one judge at a time
+    Then the evaluators come first and then the monitor, each once
+
+  @integration
+  Scenario: models.shutdown_projects reads the guardrail monitor the gateway runs
+    Given a gateway guardrail on an evaluator with two guardrail monitors, the older one on another model
+    When the agent calls "models.shutdown_projects"
+    Then the newer monitor is counted as a guardrail monitor
+    And the gateway guardrail is not counted
+
+  @integration
+  Scenario: Saved models are counted across every project from what still runs
+    Given evaluators, an evaluator with a labelled older version, a prompt with a tagged older version, workflows in the current and older formats, an evaluator pinned to an older workflow version and a default model config saved on a model
+    And an archived evaluator, a deleted prompt and an archived workflow on it, and an old untagged prompt version
+    When each module counts what is saved on that model
+    Then what still runs is counted once per project, and per organization for the default model configs
+    And the archived, deleted and replaced ones are not
+
+  @integration
+  Scenario: A model under a monitor's nested settings is counted and found like one at the top
+    Given a monitor that names a model, or an embeddings model, under its nested settings
+    When monitor counts what is saved on that model, and answers what runs by itself on it
+    Then both name the monitor
 
   @integration
   Scenario: evaluators.projects_by_type answers each project that ran one evaluator type
@@ -218,9 +443,11 @@ Feature: Platform ops functions
   Scenario: pii.usage_by_org answers the PII model's use and spend per organization and day
     Given a redeemed "ops:read" session naming "pii.usage_by_org"
     And gateway's ledger holds ACME's billed PII model batches on two days and Globex's free ones
-    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio and an evaluator check
+    And data-privacy tallied ACME's Strict spans, its held span, a timeout to Presidio, an evaluator check, guardrail checks and refused API calls
     When the agent calls "pii.usage_by_org" over the last 7 days
-    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures per use
+    Then each organization carries its slug and plan, never its name, its ledger figures with price and estimated cost, and its tallied figures for trace masking, evaluators, guardrails and the API apart
+    And a refused call is counted under its reason
+    And a Strict batch stopped at the monthly cap is not counted as gone to Presidio
     And the organizations come most estimated cost first, one since deleted with null slug and plan
     And each organization and each day carry the same figures per UTC day, an organization's days as one page
     And both sources are read over the whole UTC days the range touches
@@ -232,6 +459,19 @@ Feature: Platform ops functions
     And one private ClickHouse server's ledger cannot be read
     When the agent calls "pii.usage_by_org" over the last 7 days
     Then it answers the organizations it could read and counts one unread server
+
+  @unit
+  Scenario: pii.usage_by_org counts an organization that moved ClickHouse server once
+    Given ACME moved to its own ClickHouse server and its older rows stayed on the shared one
+    When the ledger is read over every server
+    Then ACME's figures come from its own server alone
+    And the organizations on the shared server keep theirs
+
+  @unit
+  Scenario: pii.usage_by_org reports a server as unread when its organization moves during the read
+    Given ACME and Globex share a private ClickHouse server that is read through ACME
+    When ACME moves off it while the ledger is being read
+    Then that server's figures are left out and it is counted as unread
 
   @integration
   Scenario: pii.usage_by_org shows who pays for each organization
@@ -270,6 +510,58 @@ Feature: Platform ops functions
     When they are folded
     Then each use sums its sizes and outcomes, and only Strict fallbacks count as Presidio batches
     And a use the read does not know is left out
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs answers the settings that drop content beside what is stored with it
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops input by an organization rule with one custom pattern, and Globex drops nothing
+    And ACME's project holds coding agent logs, another app's logs and metric points with an input field
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then only ACME is listed, with its project, the dropped categories, the rule's level, dates and pattern count
+    And each kind of record has its count, its count since the change and its oldest date
+    And the same figures are summed per organization and in totals
+    And the stores are asked from the day the rule was written
+    And the places no figure covers are named, so a zero is not read as nothing stored
+    And no custom pattern, name or text is answered
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs says which kind it could not count
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops input, its log store cannot be read and its spans hold an input field
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then both kinds of log records are null, the spans are counted, and the project counts as unread
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs reads no store for a project that drops by custom pattern only
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's project drops one custom pattern and no category
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then the project is listed with the number of its patterns and no kind counted, and no store is read
+
+  @integration
+  Scenario: privacy.drop_rules_with_logs leaves out an organization whose projects keep everything
+    Given a redeemed "ops:read" session naming "privacy.drop_rules_with_logs"
+    And ACME's organization rule drops input and its only project's own rule captures it
+    When the agent calls "privacy.drop_rules_with_logs"
+    Then ACME is not listed
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs counts only what a page answers
+    Given ten organizations with a project each that drops input
+    When the function is read five organizations per page to the end
+    Then each project is counted once, and never more than four at a time
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs sums over projects and organizations
+    Given two organizations, one with two projects that drop input and hold metric points and one with one
+    When the function is read
+    Then each organization has the sum of its projects, and the totals the sum of both
+
+  @unit
+  Scenario: privacy.drop_rules_with_logs pages the projects of one organization
+    Given an organization with three projects that drop input, and another that drops input
+    When the function is read for that organization with one project per page
+    Then every page answers one of its projects, in the order of their ids, beside the counts of all three
 
   @integration
   Scenario: evaluators.version_coverage answers the versioned share of runs per evaluator type

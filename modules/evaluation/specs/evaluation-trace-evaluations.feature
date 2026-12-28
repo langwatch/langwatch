@@ -15,6 +15,15 @@ Feature: Evaluation reads a trace's earlier evaluations from its own runs
     Then no earlier evaluations are read
 
   @unit
+  Scenario: Earlier evaluations' details follow the viewer's access to the trace's content
+    Given an evaluator whose mapping reads the evaluations source
+    When a member previews an unsaved evaluation or runs an evaluation on a trace
+    Then a member who may read the trace's input, output and tool calls gets the earlier evaluations in full
+    And any other member gets their score, verdict, label and status, with details, error text and inputs blank
+    And a member whose access to tool calls is not stated is treated as one who may not read them
+    And a run no member asked for reads them in full
+
+  @unit
   Scenario: A batch of traces' earlier evaluations is read through the trace id index
     Given the evaluation runs trace id index is ready
     When evaluation reads the runs on several traces

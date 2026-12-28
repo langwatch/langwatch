@@ -6,8 +6,10 @@
 import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import { subtractProtectedRanges } from "@langwatch/redaction/pii";
 
+import { overlappingIn } from "./covering-ranges.rules.ts";
 import {
   codeUnitToCodepointConverter,
+  isPronounName,
   mergeOverlapping,
   type PresidioFinding,
   presidioFindingsSchema,
@@ -180,6 +182,22 @@ type PlacedText =
   | Readonly<{ kind: "placed"; pieces: PlacedPiece[]; whole: boolean }>
   | Readonly<{ kind: "masked"; answer: PieceAnswer }>;
 
+/**
+ * What the model found in a text from all its pieces' answers, in its UTF-16 offsets; `unplaced`
+ * when they do not index its characters.
+ */
+export function placedTextFindings({
+  text,
+  answers,
+}: {
+  text: string;
+  answers: readonly PieceAnswer[];
+}): Readonly<{ kind: "placed"; findings: PresidioFinding[] }> | Readonly<{ kind: "unplaced" }> {
+  const placed = placedPiecesOf({ text, answers });
+  if ("unplaceable" in placed || placed.kind === "masked") return { kind: "unplaced" };
+  return { kind: "placed", findings: placed.pieces.flatMap((piece) => piece.findings) };
+}
+
 function placedPiecesOf({
   text,
   answers,
@@ -229,11 +247,17 @@ function placedWhole({
   if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) {
     return { kind: "unplaced" };
   }
-  const findings = rebuilt.findings.map((finding) => ({
-    ...finding,
-    start: finding.start + range.start,
-    end: finding.end + range.start,
-  }));
+  const findings = rebuilt.findings
+    .filter(
+      (finding) =>
+        finding.entity_type !== "PERSON" ||
+        !isPronounName(content.slice(finding.start, finding.end)),
+    )
+    .map((finding) => ({
+      ...finding,
+      start: finding.start + range.start,
+      end: finding.end + range.start,
+    }));
   return { kind: "placed", findings };
 }
 
@@ -246,8 +270,13 @@ function unprotected({
   ranges: readonly Range[];
 }): PresidioFinding[] {
   if (ranges.length === 0) return [...findings];
+  const protectedAt = overlappingIn(ranges);
   return findings.flatMap((finding) =>
-    subtractProtectedRanges(finding, ranges).map(({ start, end }) => ({ ...finding, start, end })),
+    subtractProtectedRanges(finding, protectedAt(finding)).map(({ start, end }) => ({
+      ...finding,
+      start,
+      end,
+    })),
   );
 }
 

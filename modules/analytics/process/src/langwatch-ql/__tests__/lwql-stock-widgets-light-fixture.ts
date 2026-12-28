@@ -52,6 +52,23 @@ export const MAIN_CAP = "\n  LIMIT 10000";
 export const mainForm = ({ label, sql }: StockQuery): string =>
   UNCAPPED.has(label) ? sql.replaceAll(MAIN_CAP, "") : sql;
 
+/**
+ * Stock queries main never had, so none has a form to compare: up-loops/repeated's rows are
+ * proved in lwql-stock-widgets-memory-headroom-row-equality.integration.test.ts.
+ */
+export const NEW_SINCE_MAIN = ["up-loops/repeated"];
+
+/**
+ * Stock queries that now name a prompt by its handle without storage's "<scope id>/" prefix
+ * (PROMPT_HANDLE in change-queries.ts), so main's rows are compared with their names stripped.
+ * Handles of both scopes: lwql-release-check-reads-releases.integration.test.ts.
+ */
+const RENAMED_PROMPTS = ["ck-trend/versions", "att-change/versions"];
+/** Each renamed query under each list, compared one at a time. */
+export const RENAMED_RUNS = LISTS.flatMap(({ list }) =>
+  RENAMED_PROMPTS.map((label) => ({ list, label })),
+);
+
 /** The 39 labels that ran out of memory: main's SQL for each differs from the rewrite. */
 export const REWRITTEN = fixture("stock-widget-queries.light-baseline.json").map((q) => q.label);
 /**
@@ -124,6 +141,32 @@ export const IN_WINDOW_DATED = [
 const TENANT = TENANT_A.tenantId;
 const TOPIC_ONE = `${TENANT}-topic-1`;
 const TOPIC_TWO = `${TENANT}-topic-2`;
+
+/** A query's rows in one comparable form: each row as JSON, sorted. */
+export const sortedRows = (rows: readonly Record<string, unknown>[]): string =>
+  JSON.stringify(rows.map((row) => JSON.stringify(row)).toSorted());
+export const parsedRows = (rows = "[]"): Record<string, unknown>[] =>
+  (JSON.parse(rows) as string[]).map((row) => JSON.parse(row) as Record<string, unknown>);
+
+/**
+ * A prompt name with storage's project or organization prefix taken off, as PROMPT_HANDLE does;
+ * the harness seeds the tenant's organization as `<tenant>-org`.
+ */
+export const withoutScope = (name: string): string => {
+  const scope = [TENANT, `${TENANT}-org`].find((id) => name.startsWith(`${id}/`));
+  return scope ? name.slice(scope.length + 1) : name;
+};
+
+/** Main's stored form of a stock query. */
+export function mainQuery(label: string): StockQuery {
+  const main = MAIN.find((query) => query.label === label);
+  if (!main) throw new Error(`no main form of ${label}`);
+  return main;
+}
+
+/** The queries compared with main as they stand: not those on trace evaluations, not renamed. */
+const comparedAsIs = ({ label }: StockQuery): boolean =>
+  !ON_TRACE_EVALUATIONS.has(label) && !RENAMED_PROMPTS.includes(label);
 
 const DAY = 86_400_000;
 const PERIOD_END = Math.floor(Date.now() / DAY) * DAY;
@@ -636,8 +679,7 @@ export function stockWidgetsLight({ suite }: { suite: string }) {
         query_params: { ...PARAMETERS, dashboard_context_sources: list },
         format: "JSONEachRow",
       });
-      const rows = (await result.json<Record<string, unknown>>()).map((row) => JSON.stringify(row));
-      return { rows: JSON.stringify(rows.toSorted()) };
+      return { rows: sortedRows(await result.json<Record<string, unknown>>()) };
     } catch (error) {
       return { error: error instanceof Error ? error.message.slice(0, 600) : String(error) };
     }
@@ -684,7 +726,7 @@ export function stockWidgetsLight({ suite }: { suite: string }) {
   /** The labels whose rows differ from main's form on the FINAL views; every query must run. */
   async function differing(list: readonly string[]): Promise<string[]> {
     const compared = await mapConcurrently({
-      items: MAIN.filter(({ label }) => !ON_TRACE_EVALUATIONS.has(label)),
+      items: MAIN.filter(comparedAsIs),
       run: async (query) => ({
         label: query.label,
         now: await run({ sql: STOCK.get(query.label) ?? "", list }),

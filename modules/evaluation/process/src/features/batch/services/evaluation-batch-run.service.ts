@@ -3,16 +3,19 @@ import type {
   LangWatchQLRunCaller,
   LangWatchQLTimeWindow,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { generate } from "@langwatch/ksuid";
 import {
   monitorScheduleSchema,
+  readsConversationsView,
   type MonitorApi,
   type MonitorMatchPlan,
   type MonitorSchedule,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
+import type { ProjectApi } from "@langwatch/project-contract";
 import { TOPIC_WINDOW_MAX_ITEMS } from "@langwatch/topic-contract";
 
 import type { EvaluationTopics } from "../../../channels/evaluation-topics.channel.ts";
@@ -20,14 +23,14 @@ import type {
   BatchWindowKey,
   EvaluationBatchWindowRepository,
 } from "../../../repositories/evaluation-batch-window.repository.ts";
+import { batchItemOf, type BatchItemRow } from "../../../rules/evaluation-batch-item.rules.ts";
 import {
   BATCH_STALE_REASON,
   BATCH_ADMISSION_WAIT_MS,
   batchAdmissionStepOf,
   batchFailureReasonOf,
   batchFirstWindowOf,
-  batchItemIsSystemCreated,
-  batchRunsQueryEngine,
+  batchCallsAModel,
   batchRunsTopicClustering,
   BATCH_COUNT_LIMIT,
   BATCH_KEYS_PER_PASS,
@@ -36,21 +39,29 @@ import {
   batchTimeWindowOf,
   batchWindowStatusOf,
   dueBatchWindows,
+  isLastBatchSlotOfDay,
   topicTextOf,
   type BatchWindow,
 } from "../../../rules/evaluation-batch.rules.ts";
-import { readsConversationsView } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   DRAFT_CONVERSATION_KEY,
   draftTraceIdsOf,
   draftVariablesOf,
 } from "../../../rules/evaluation-draft-test.rules.ts";
-import { matchedVariablesOf } from "../../../rules/evaluation-microbatch.rules.ts";
 import type { EvaluationConfirmedOrganizationService } from "../../execution/services/evaluation-confirmed-organization.service.ts";
 import type { EvaluationCostService } from "../../execution/services/evaluation-cost.service.ts";
-import type { EvaluationDailyCapService } from "../../execution/services/evaluation-daily-cap.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
-import { EvaluationBatchPageService, type PassCaller } from "./evaluation-batch-page.service.ts";
+import type { EvaluationModelCascadeService } from "../../execution/services/evaluation-model-cascade.service.ts";
+import type { OnlineEvaluationBudgetService } from "../../execution/services/online-evaluation-budget.service.ts";
+import type {
+  EvaluationBatchLateTracesService,
+  LateTracesInput,
+} from "./evaluation-batch-late-traces.service.ts";
+import {
+  BatchWindowHaltedError,
+  EvaluationBatchPageService,
+  type PassCaller,
+} from "./evaluation-batch-page.service.ts";
 import { EvaluationBatchTopicsService, type TopicItem } from "./evaluation-batch-topics.service.ts";
 
 const logger = createLogger("langwatch:evaluation:batch-run");
@@ -66,38 +77,45 @@ type BatchMonitor = Readonly<{
   byConversation: boolean;
 }>;
 
-/** A read that could not start (the caller or the per-minute limit): the window runs again. */
-class BatchWindowHaltedError extends Error {
-  constructor(readonly reason: unknown) {
-    super(reason instanceof Error ? reason.message : String(reason));
-    this.name = "BatchWindowHaltedError";
-  }
-}
-
 type EvaluationBatchRunDeps = Readonly<{
   windows: EvaluationBatchWindowRepository;
   flag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   monitors: Pick<MonitorApi, "findById">;
+  projects: Pick<ProjectApi, "findOrganizationId">;
+  /** Asked as a window comes due, so a suspended organization's evaluations stop (ADR-209). */
+  authz: Pick<AuthzApi, "getStanding">;
   analytics: Pick<
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
-    | "resolveProjectProtections"
+    | "resolveSavedBackgroundQueryProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "executeLangWatchQLPass"
     | "hydrateLangWatchQLTextPage"
     | "executeLangWatchQL"
   >;
-  dailyCap: Pick<EvaluationDailyCapService, "isSpent" | "hold" | "settle" | "release">;
+  /** Asked before each page, so a window stops before it sends what a spent limit would skip. */
+  budgets: Pick<OnlineEvaluationBudgetService, "check">;
   /** The window's cost row and the unconfirmed-organization check (ADR-262). */
   costs: Pick<EvaluationCostService, "recordCost">;
   confirmedOrganization: Pick<EvaluationConfirmedOrganizationService, "allowsUnattendedSpend">;
   /** Groups a topic clustering window's texts (ADR-262). */
   topics: EvaluationTopics;
-  /** Sends executeEvaluation for one batch item, under its window's job id. */
-  dispatch: (data: ExecuteEvaluationCommandData) => Promise<void>;
+  /** Judges the traces that arrived after their window ran, and again those a limit refused. */
+  lateTraces: Pick<EvaluationBatchLateTracesService, "judge" | "judgeRefused">;
+  /** The models a topic clustering window calls, whose providers' budgets are asked. */
+  models: Pick<EvaluationModelCascadeService, "findModelToCall">;
+  /** Sends executeEvaluation for one batch item, under its window's job id or its retry's. */
+  dispatch: (data: ExecuteEvaluationCommandData, retry?: { retryDay?: string }) => Promise<void>;
   now?: () => number;
   wait?: (ms: number) => Promise<void>;
+}>;
+
+/** What the late traces of one run share; no latest end on an evaluation's first window. */
+type LateRun = Readonly<{
+  batch: BatchMonitor;
+  latestEndMs: number | undefined;
+  callerOf: () => Promise<LangWatchQLRunCaller>;
 }>;
 
 /** How a window's paging stopped. */
@@ -108,8 +126,8 @@ type WindowProgress = { matched: number; sent: number; read: boolean; waitedMs: 
 
 /**
  * One batch-level evaluation's due windows, oldest first: a count pass, then keys passes bound to
- * the window, each followed by a page pass, every row sent to the judge; the daily cap stops the
- * paging. ADR-261. @see modules/evaluation/specs/online-evaluation-batch-level.feature
+ * the window, each followed by a page pass, every row sent to the judge; a spent cap or budget
+ * stops the paging. ADR-261. @see modules/evaluation/specs/online-evaluation-batch-level.feature
  */
 export class EvaluationBatchRunService {
   static create(deps: EvaluationBatchRunDeps): EvaluationBatchRunService {
@@ -133,7 +151,7 @@ export class EvaluationBatchRunService {
   }): Promise<void> {
     const batch = await this.runnableMonitor({ projectId, monitorId });
     if (!batch) return;
-    if (!(await this.deps.flag.isOnStrictly(projectId))) return;
+    if (!(await this.projectRuns(projectId))) return;
     const nowMs = this.now();
     await this.deps.windows.failStale({
       monitorIds: [monitorId],
@@ -151,11 +169,16 @@ export class EvaluationBatchRunService {
     });
     let caller: Promise<LangWatchQLRunCaller> | undefined;
     const callerOf = () => (caller ??= this.callerOf(projectId));
+    let late: Promise<void> | undefined;
+    const lateRun = { batch, latestEndMs: latest?.periodEndMs, callerOf };
+    const judgeLate = () => (late ??= this.judgeLateTraces(lateRun));
     for (const window of due) {
       const key = { projectId, monitorId, periodEndMs: window.endMs };
-      if (!(await this.claimWindow({ key, window }))) continue;
+      const { byConversation } = batch;
+      if (!(await this.claimWindow({ key, window, byConversation }))) continue;
       const progress: WindowProgress = { matched: 0, sent: 0, read: false, waitedMs: 0 };
       try {
+        await judgeLate();
         const outcome = await this.runWindow({ batch, window, callerOf, progress });
         await this.deps.windows.finish({
           ...key,
@@ -168,14 +191,13 @@ export class EvaluationBatchRunService {
       } catch (error) {
         if (error instanceof BatchWindowHaltedError) {
           logger.warn(
-            { ...key, error: error.message },
+            { ...key, error },
             "A batch window could not start reading; it runs again on the next tick",
           );
           await this.deps.windows.release(key);
           return;
         }
-        const message = error instanceof Error ? error.message : String(error);
-        logger.error({ ...key, error: message }, "A batch window failed");
+        logger.error({ ...key, error }, "A batch window failed");
         await this.deps.windows.finish({
           ...key,
           status: "failed",
@@ -186,20 +208,33 @@ export class EvaluationBatchRunService {
         });
       }
     }
+    const isLast = isLastBatchSlotOfDay({ schedule: batch.schedule, nowMs });
+    if (late && isLast) await this.judgeRefusedTraces(lateRun);
   }
 
-  /** Claims the window; owed time a crash left failed is claimed again, so it is read once. */
+  /** Whether the project has the editor on and its organization, looked up once, stands. */
+  private async projectRuns(projectId: string): Promise<boolean> {
+    const organizationId = await this.deps.projects.findOrganizationId(projectId);
+    if (!organizationId) return false;
+    if (!(await this.deps.flag.isOnStrictly(projectId, async () => organizationId))) return false;
+    const standing = await this.deps.authz.getStanding({ organizationId, userId: null });
+    return standing.organization;
+  }
+
+  /** Claims the window; owed time a crash left unread is claimed again, so it is read once. */
   private async claimWindow({
     key,
     window,
+    byConversation,
   }: {
     key: BatchWindowKey;
     window: BatchWindow;
+    byConversation: boolean;
   }): Promise<boolean> {
-    const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now() };
+    const claim = { ...key, periodStartMs: window.startMs, nowMs: this.now(), byConversation };
     if (await this.deps.windows.claim(claim)) return true;
     if (window.owed !== true) return false;
-    return this.deps.windows.reclaimCrashed({ ...claim, error: BATCH_STALE_REASON });
+    return this.deps.windows.reclaimCrashed({ ...claim, crashError: BATCH_STALE_REASON });
   }
 
   /** The monitor, when it still runs at batch level with a query and a readable schedule. */
@@ -227,9 +262,49 @@ export class EvaluationBatchRunService {
   private async callerOf(projectId: string): Promise<LangWatchQLRunCaller> {
     const [project, protections] = await Promise.all([
       this.deps.analytics.resolveApiKeyRunCaller({ projectId }),
-      this.deps.analytics.resolveProjectProtections({ projectId }),
+      this.deps.analytics.resolveSavedBackgroundQueryProtections({ projectId }),
     ]);
     return { project, protections };
+  }
+
+  /** The late traces of the windows before this run, once its first window is claimed. */
+  private async judgeLateTraces({ latestEndMs, ...run }: LateRun): Promise<void> {
+    if (latestEndMs === undefined) return;
+    await this.deps.lateTraces.judge(this.lateInputOf({ ...run, latestEndMs, read: false }));
+  }
+
+  /** The late traces a limit refused, after the due windows; its reads wait for the query limit. */
+  private async judgeRefusedTraces({ latestEndMs, ...run }: LateRun): Promise<void> {
+    if (latestEndMs === undefined) return;
+    try {
+      const input = this.lateInputOf({ ...run, latestEndMs, read: true });
+      await this.deps.lateTraces.judgeRefused(input);
+    } catch (error) {
+      if (!(error instanceof BatchWindowHaltedError)) throw error;
+      const { projectId, id: monitorId } = run.batch.monitor;
+      logger.warn({ projectId, monitorId, error }, "The refused late traces wait for the next run");
+    }
+  }
+
+  private lateInputOf({
+    batch,
+    latestEndMs,
+    callerOf,
+    read,
+  }: LateRun & { latestEndMs: number; read: boolean }): LateTracesInput {
+    const { monitor, query: sql, byConversation } = batch;
+    const progress: WindowProgress = { matched: 0, sent: 0, read, waitedMs: 0 };
+    return {
+      monitor,
+      sql,
+      byConversation,
+      latestEndMs,
+      nowMs: this.now(),
+      admit: () => this.admitted({ callerOf, progress }),
+      isSpent: async () => batchCallsAModel(monitor) && (await this.isStopped(monitor)),
+      send: ({ retryDay, ...item }) =>
+        this.deps.dispatch(this.itemOf({ batch, ...item }), { retryDay }),
+    };
   }
 
   /**
@@ -293,9 +368,6 @@ export class EvaluationBatchRunService {
     const matched = Number(counted.rows[0]?.total ?? 0);
     progress.matched = matched;
     const groupsTopics = batchRunsTopicClustering(monitor);
-    if (groupsTopics && (await this.deps.dailyCap.isSpent({ projectId, monitor }))) {
-      return { matched, sent: 0, capped: true };
-    }
     const maxItems = groupsTopics ? TOPIC_WINDOW_MAX_ITEMS : BATCH_MAX_ITEMS;
     const grouped: TopicItem[] = [];
     let sent = 0;
@@ -311,7 +383,7 @@ export class EvaluationBatchRunService {
         isInstantEvalsEnabled: false,
       }).appFunctions,
       maxItems,
-      holdsCap: !groupsTopics && !batchRunsQueryEngine(monitor),
+      spends: batchCallsAModel(monitor),
       onRow: async ({ row, conversations }) => {
         const item = this.itemOf({ batch, window, row, conversations });
         if (groupsTopics) {
@@ -345,7 +417,7 @@ export class EvaluationBatchRunService {
     passCaller,
     calls,
     maxItems,
-    holdsCap,
+    spends,
     onRow,
   }: {
     batch: BatchMonitor;
@@ -354,7 +426,8 @@ export class EvaluationBatchRunService {
     passCaller: PassCaller;
     calls: ReturnType<AnalyticsApi["validateLangWatchQL"]>["appFunctions"];
     maxItems: number;
-    holdsCap: boolean;
+    /** False for an evaluator that calls no model, which no budget stops. */
+    spends: boolean;
     onRow: (input: {
       row: Readonly<Record<string, unknown>>;
       conversations: ReadonlyMap<string, string>;
@@ -367,12 +440,7 @@ export class EvaluationBatchRunService {
     let taken = 0;
     let after: string | undefined;
     while (taken < maxItems) {
-      if (
-        holdsCap &&
-        (await this.deps.dailyCap.isSpent({ projectId: monitor.projectId, monitor }))
-      ) {
-        return { capped: true };
-      }
+      if (spends && (await this.isStopped(monitor))) return { capped: true };
       await admit();
       const limit = Math.min(size, maxItems - taken);
       const keys = await this.deps.analytics.executeLangWatchQLPass({
@@ -406,41 +474,18 @@ export class EvaluationBatchRunService {
     return { capped: false };
   }
 
+  private async isStopped(monitor: MonitorWithEvaluator): Promise<boolean> {
+    const data = { tenantId: monitor.projectId, isGuardrail: false };
+    const answer = await this.deps.budgets.check({ data, monitor, asksEveryBudget: false });
+    return answer.kind === "stopped";
+  }
+
   private itemOf({
-    batch,
-    window,
-    row,
-    conversations,
-  }: {
-    batch: BatchMonitor;
-    window: BatchWindow;
-    row: Readonly<Record<string, unknown>>;
-    conversations: ReadonlyMap<string, string>;
-  }): ExecuteEvaluationCommandData {
-    const { monitor } = batch;
-    const traceId = String(row.TraceId);
-    const conversationId =
-      typeof row.ConversationId === "string" ? row.ConversationId : conversations.get(traceId);
-    return {
-      tenantId: monitor.projectId,
-      traceId,
-      evaluationId: generate(EVALUATION_KSUID_RESOURCE).toString(),
-      evaluatorId: monitor.id,
-      evaluatorType: monitor.checkType,
-      evaluatorName: monitor.evaluator?.name ?? monitor.name,
-      isGuardrail: false,
-      occurredAt: this.now(),
-      ...(conversationId ? { threadId: conversationId } : {}),
-      microbatch: {
-        ...matchedVariablesOf({ row, plan: batch.plan }),
-        evaluator: monitor.evaluator
-          ? { id: monitor.evaluator.id, version: monitor.evaluator.version ?? null }
-          : null,
-        parameters: monitor.parameters,
-      },
-      batch: { periodStartMs: window.startMs, periodEndMs: window.endMs },
-      ...(batchItemIsSystemCreated(monitor) ? { systemCreated: true } : {}),
-    };
+    batch: { monitor, plan },
+    ...item
+  }: BatchItemRow & { batch: BatchMonitor }): ExecuteEvaluationCommandData {
+    const evaluationId = generate(EVALUATION_KSUID_RESOURCE).toString();
+    return batchItemOf({ ...item, monitor, plan, evaluationId, nowMs: this.now() });
   }
 
   private now(): number {

@@ -65,9 +65,6 @@ function schedule(waits: readonly number[]): (attempt: number) => number {
  */
 const WORKER_RESTART_WAITS = [1_500, 4_000] as const;
 
-/** A timeout is expensive to repeat — one more go, then hand it to the user. */
-const TIMEOUT_WAITS = [2_000] as const;
-
 /** A failed spawn is usually transient; give it a moment and one more go. */
 const SPAWN_RETRY_WAITS = [2_000, 6_000] as const;
 
@@ -96,22 +93,19 @@ const POLICIES: Record<string, LangyRecoveryPolicy> = {
     recoveringMessage: "Langy restarted — picking up where it left off…",
   },
 
-  // The turn blew its budget. Worth exactly one more go: if the question is
-  // genuinely too big, a second timeout is 2 more minutes of the user's life,
-  // and the card's copy already tells them to narrow the ask.
-  langy_turn_timeout: {
-    kind: "langy_turn_timeout",
-    disposition: "auto",
-    retry: true,
-    attempts: TIMEOUT_WAITS.length,
-    delayMs: schedule(TIMEOUT_WAITS),
-    recoveringMessage: "Taking another run at that…",
-  },
+  // The watchdog cut the turn at its time limit or after a long silence. Its answer so far is
+  // kept, and rerunning a turn that already ran for hours only repeats it: the user continues
+  // it with a follow-up instead.
+  langy_turn_timeout: terminal("langy_turn_timeout"),
+  langy_turn_idle: terminal("langy_turn_idle"),
 
   // The worker STOPPED and the control plane already exhausted its own recovery: the
   // liveness sweep re-dispatched the silent turn across its whole grace budget (or the
   // manager watched the worker's stream die) and it never came back.
   langy_worker_stopped: terminal("langy_worker_stopped"),
+
+  // The worker finished but its answer never reached the control plane: resending reruns it.
+  langy_turn_result_undelivered: terminal("langy_turn_result_undelivered"),
 
   // The agent reported its own failure — deterministic (e.g. the provider
   // rejected its LLM call), so an auto-retry would just fail the same way

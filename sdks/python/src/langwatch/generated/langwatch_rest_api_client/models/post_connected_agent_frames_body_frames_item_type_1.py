@@ -37,6 +37,7 @@ class PostConnectedAgentFramesBodyFramesItemType1:
             PostConnectedAgentFramesBodyFramesItemType1OutputType1 | str | Unset):
         session (Any | Unset):
         state (None | PostConnectedAgentFramesBodyFramesItemType1StateType0 | Unset):
+        changes (list[str] | Unset):
         error (PostConnectedAgentFramesBodyFramesItemType1Error | Unset):
     """
 
@@ -51,6 +52,7 @@ class PostConnectedAgentFramesBodyFramesItemType1:
     ) = UNSET
     session: Any | Unset = UNSET
     state: None | PostConnectedAgentFramesBodyFramesItemType1StateType0 | Unset = UNSET
+    changes: list[str] | Unset = UNSET
     error: PostConnectedAgentFramesBodyFramesItemType1Error | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
@@ -92,6 +94,10 @@ class PostConnectedAgentFramesBodyFramesItemType1:
         else:
             state = self.state
 
+        changes: list[str] | Unset = UNSET
+        if not isinstance(self.changes, Unset):
+            changes = self.changes
+
         error: dict[str, Any] | Unset = UNSET
         if not isinstance(self.error, Unset):
             error = self.error.to_dict()
@@ -111,6 +117,8 @@ class PostConnectedAgentFramesBodyFramesItemType1:
             field_dict["session"] = session
         if state is not UNSET:
             field_dict["state"] = state
+        if changes is not UNSET:
+            field_dict["changes"] = changes
         if error is not UNSET:
             field_dict["error"] = error
 
@@ -204,6 +212,8 @@ class PostConnectedAgentFramesBodyFramesItemType1:
 
         state = _parse_state(d.pop("state", UNSET))
 
+        changes = cast(list[str], d.pop("changes", UNSET))
+
         _error = d.pop("error", UNSET)
         error: PostConnectedAgentFramesBodyFramesItemType1Error | Unset
         if isinstance(_error, Unset):
@@ -218,6 +228,7 @@ class PostConnectedAgentFramesBodyFramesItemType1:
             output=output,
             session=session,
             state=state,
+            changes=changes,
             error=error,
         )
 

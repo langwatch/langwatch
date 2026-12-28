@@ -75,7 +75,7 @@ describe("evaluator contract", () => {
     expect(defaults.model).toBe("text-moderation-stable");
   });
 
-  it.each(["lingua/language_detection", "langevals/exact_match"])(
+  it.each(["langevals/valid_format", "langevals/exact_match"])(
     "creates %s from its bare body with defaults the row can store as JSON",
     (evaluatorType) => {
       const body = { name: "vd", config: { evaluatorType } };
@@ -98,7 +98,7 @@ describe("evaluator contract", () => {
   });
 
   /** @scenario "Evaluator vocabulary has one portable source" */
-  it("merges native and generated evaluators into one catalogue", () => {
+  it("merges native and catalogue evaluators into one catalogue", () => {
     const native = AVAILABLE_EVALUATORS[API_KEYS_AND_SECRETS_DETECTION];
     if (!native) throw new Error("Missing native evaluator definition");
 

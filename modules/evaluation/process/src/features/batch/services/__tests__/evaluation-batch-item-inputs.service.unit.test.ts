@@ -19,6 +19,10 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import { ErasedTraces } from "../../../../__tests__/support/erased-traces.fixture.ts";
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
+import {
+  refuseHiddenTools,
+  TOOLS_RESTRICTED_PROJECT,
+} from "../../../../__tests__/support/tools-restricted-project.fixture.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
 import { offloadedInputKeysOf } from "../../../../rules/evaluation-input-object.rules.ts";
 import { EvaluationErasedTraceService } from "../../../../services/evaluation-erased-trace.service.ts";
@@ -197,6 +201,8 @@ describe("reading a batch item's inputs again", () => {
   let rateLimited: boolean;
   let admissions: number;
   let hydrateFails: boolean;
+  /** Whether the evaluation's statement reads tool calls, which the project restricts. */
+  let readsTools: boolean;
 
   beforeEach(() => {
     monitor = monitorOf(TRACE_QUERY);
@@ -204,6 +210,7 @@ describe("reading a batch item's inputs again", () => {
     rateLimited = false;
     admissions = 0;
     hydrateFails = false;
+    readsTools = false;
   });
 
   function monitorOf(query: string) {
@@ -222,17 +229,15 @@ describe("reading a batch item's inputs again", () => {
   function service() {
     const analytics = createApiFixture<AnalyticsApi>({
       resolveApiKeyRunCaller: async ({ projectId }) => ({ id: projectId, lwqlKey: "batch-key" }),
-      resolveProjectProtections: async () => ({
-        catalogue: { permissions: [] },
-        canSeeCosts: true,
-        canSeeCapturedInput: true,
-        canSeeCapturedOutput: true,
-      }),
+      ...TOOLS_RESTRICTED_PROJECT,
       assertLangWatchQLWithinBounds: async () => {
         admissions += 1;
         if (rateLimited) throw new LangWatchQLRateLimitedError({ retryAfterSeconds: 30 });
       },
-      validateLangWatchQL: () => ({ parameters: [], appFunctions: [] }) as never,
+      validateLangWatchQL: ({ protections }) => {
+        if (readsTools) refuseHiddenTools(protections);
+        return { parameters: [], appFunctions: [] };
+      },
       hydrateLangWatchQLTextPage: async ({ traceIds, conversationIds, timeWindow }) => {
         if (hydrateFails) throw new Error("ClickHouse is down");
         pages.push({ traceIds, conversationIds, timeWindow });
@@ -295,6 +300,30 @@ describe("reading a batch item's inputs again", () => {
     ).toEqual({ question: "inline" });
   });
 
+  describe("when the evaluation reads tool calls the project restricts", () => {
+    beforeEach(() => {
+      readsTools = true;
+    });
+
+    /** @scenario "Only a background job reads a batch item's tool calls again under a tools restriction" */
+    it("reads the inputs in full for an automation's background job", async () => {
+      const inputs = await service().resolveInputsForBackgroundJob({
+        tenantId: PROJECT,
+        inputs: await batchMarker(),
+      });
+
+      expect(inputs).toEqual({ question: "the full question of trace-1" });
+    });
+
+    /** @scenario "Only a background job reads a batch item's tool calls again under a tools restriction" */
+    it("answers the preview for a person's read", async () => {
+      const inputs = await batchMarker();
+
+      expect(await service().resolveInputs({ tenantId: PROJECT, inputs })).toEqual(inputs);
+      expect(pages).toEqual([]);
+    });
+  });
+
   describe("when the read cannot run", () => {
     /** @scenario "A batch item whose inputs cannot be read again shows its preview" */
     it.each([
@@ -320,7 +349,7 @@ describe("reading a batch item's inputs again", () => {
       rateLimited = true;
 
       await expect(
-        service().resolveInputs({ tenantId: PROJECT, inputs: marker, onReadFailure: "throw" }),
+        service().resolveInputsForBackgroundJob({ tenantId: PROJECT, inputs: marker }),
       ).rejects.toThrow(LangWatchQLRateLimitedError);
     });
 
@@ -330,7 +359,7 @@ describe("reading a batch item's inputs again", () => {
       hydrateFails = true;
 
       await expect(
-        service().resolveInputs({ tenantId: PROJECT, inputs: marker, onReadFailure: "throw" }),
+        service().resolveInputsForBackgroundJob({ tenantId: PROJECT, inputs: marker }),
       ).rejects.toThrow("ClickHouse is down");
     });
 
@@ -340,11 +369,7 @@ describe("reading a batch item's inputs again", () => {
       monitor = null;
 
       expect(
-        await service().resolveInputs({
-          tenantId: PROJECT,
-          inputs: marker,
-          onReadFailure: "throw",
-        }),
+        await service().resolveInputsForBackgroundJob({ tenantId: PROJECT, inputs: marker }),
       ).toEqual(marker);
     });
   });

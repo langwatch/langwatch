@@ -58,3 +58,17 @@ Feature: LangWatchQL survives heavy reads and bursts against PostgreSQL-backed t
     When the refusal reaches the caller
     Then the caller receives "lwql_source_unavailable", a platform fault marked retryable
     And it is not reported as an unknown error
+
+  @unit
+  Scenario: A read PostgreSQL cancels at its statement timeout is a named timeout
+    Given a statement reads a PostgreSQL-backed table
+    When PostgreSQL cancels the read at its statement timeout, with or without a CONTEXT block
+    Then the caller receives "query_timeout", as for ClickHouse's own time limit
+    And it is not reported as an unknown error
+
+  @unit
+  Scenario: Only PostgreSQL's own statement timeout is read as one
+    Given a run fails with another error
+    When its text, its rows or the query it quotes hold the statement timeout's words
+    Then the caller does not receive "query_timeout"
+    And any other PostgreSQL error is reported as before

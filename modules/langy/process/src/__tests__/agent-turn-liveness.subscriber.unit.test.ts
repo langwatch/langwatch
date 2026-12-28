@@ -6,6 +6,7 @@ import {
   LANGY_CONVERSATION_EVENT_VERSIONS,
   LANGY_CONVERSATION_STATUS,
 } from "@langwatch/langy-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import type { LangyConversationProcessingEvent } from "../eventing/langy-conversation-state.projection.ts";
@@ -14,7 +15,10 @@ import {
   LANGY_HEARTBEAT_GRACE_MS,
   type LangyConversationLivenessRecord,
 } from "../eventing/langy-conversation.subscriber.ts";
-import { type LangyTurnHandoff } from "../repositories/langy-live-turn.repository.ts";
+import {
+  LANGY_HANDOFF_TTL_SECONDS,
+  type LangyTurnHandoff,
+} from "../repositories/langy-live-turn.repository.ts";
 import { LANGY_LIVENESS } from "../rules/langy-streaming-constants.rules.ts";
 
 const NOW = 1_752_600_100_000;
@@ -72,16 +76,25 @@ function makeHandoff(overrides: Partial<LangyTurnHandoff> = {}): LangyTurnHandof
   };
 }
 
+type LivenessDeps = Parameters<typeof createAgentTurnLivenessSubscriber>[0];
+
+/** A double typed by the dependency interface, keeping its mocks' own types for assertions. */
+function fixtureOf<Api extends object>() {
+  return <Mocks extends Partial<Api>>(mocks: Mocks): Api & Mocks =>
+    createApiFixture<Api>(mocks) as Api & Mocks;
+}
+
 function makeDeps(params?: {
   conversation?: LangyConversationLivenessRecord;
   liveness?: { present: boolean; stale: boolean; lastBeatAt: number | null };
   handoff?: LangyTurnHandoff | null;
+  turnState?: "held" | "undelivered" | "unknown";
 }) {
   return {
-    conversations: {
+    conversations: fixtureOf<LivenessDeps["conversations"]>()({
       getById: vi.fn().mockResolvedValue(params?.conversation ?? makeRecord()),
-    },
-    buffer: {
+    }),
+    buffer: fixtureOf<LivenessDeps["buffer"]>()({
       liveness: vi.fn().mockResolvedValue(
         params?.liveness ?? {
           present: false,
@@ -91,16 +104,27 @@ function makeDeps(params?: {
       ),
       appendStatus: vi.fn().mockResolvedValue(undefined),
       markError: vi.fn().mockResolvedValue(undefined),
-    },
-    handoffStore: {
+      markEnd: vi.fn().mockResolvedValue(undefined),
+    }),
+    handoffStore: fixtureOf<LivenessDeps["handoffStore"]>()({
       read: vi
         .fn()
         .mockResolvedValue(
           params?.handoff ? { kind: "hit", handoff: params.handoff } : { kind: "miss" },
         ),
-    },
-    worker: { dispatch: vi.fn().mockResolvedValue("accepted") },
-    failTurn: { failTurn: vi.fn().mockResolvedValue(undefined) },
+    }),
+    turnDispatch: fixtureOf<LivenessDeps["turnDispatch"]>()({
+      dispatchTurn: vi.fn().mockResolvedValue(undefined),
+    }),
+    recordHandoff: fixtureOf<LivenessDeps["recordHandoff"]>()({
+      recordTurnHandoff: vi.fn().mockResolvedValue(undefined),
+    }),
+    failTurn: fixtureOf<LivenessDeps["failTurn"]>()({
+      failTurn: vi.fn().mockResolvedValue(undefined),
+    }),
+    turnHolder: fixtureOf<LivenessDeps["turnHolder"]>()({
+      turnState: vi.fn().mockResolvedValue(params?.turnState ?? "unknown"),
+    }),
     clock: () => NOW,
   };
 }
@@ -198,7 +222,7 @@ describe("agent turn liveness subscriber", () => {
     expect((error as DispatchError).retryable).toBe(true);
     expect((error as DispatchError).retryAfterMs).toBe(LANGY_HEARTBEAT_GRACE_MS);
     expect(deps.handoffStore.read).not.toHaveBeenCalled();
-    expect(deps.worker.dispatch).not.toHaveBeenCalled();
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 
@@ -212,7 +236,7 @@ describe("agent turn liveness subscriber", () => {
     await subscriber.handle(makeEvent(), context);
 
     expect(deps.buffer.liveness).not.toHaveBeenCalled();
-    expect(deps.worker.dispatch).not.toHaveBeenCalled();
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 
@@ -222,19 +246,38 @@ describe("agent turn liveness subscriber", () => {
     const subscriber = createAgentTurnLivenessSubscriber(deps);
 
     await expect(subscriber.handle(makeEvent(), context)).rejects.toBeInstanceOf(DispatchError);
-    expect(deps.worker.dispatch).toHaveBeenCalledWith(
-      expect.objectContaining({
-        projectId: "project_1",
-        conversationId: "conv_1",
-        turnId: "turn_1",
-        userId: "user_1",
-      }),
-    );
+    expect(deps.turnDispatch.dispatchTurn).toHaveBeenCalledWith({
+      projectId: "project_1",
+      conversationId: "conv_1",
+      turnId: "turn_1",
+    });
     expect(deps.buffer.appendStatus).toHaveBeenCalledOnce();
     expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
   });
 
-  it("fails a turn that stayed stale past the retry window", async () => {
+  /** @scenario "A turn whose worker restarted slower than the stall window is revived" */
+  it("revives a turn stalled past the stall window while its handoff is parked", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({
+        lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 3 - 1,
+      }),
+      handoff: makeHandoff({ resumeToken: "opaque-resume", resumeParkedAt: NOW - 60_000 }),
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await expect(subscriber.handle(makeEvent(), context)).rejects.toBeInstanceOf(DispatchError);
+
+    expect(deps.turnDispatch.dispatchTurn).toHaveBeenCalledWith({
+      projectId: "project_1",
+      conversationId: "conv_1",
+      turnId: "turn_1",
+    });
+    expect(deps.buffer.markError).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A worker that died without a checkpoint is still failed after the stall window" */
+  it("fails a turn stalled past the stall window whose handoff carries no checkpoint", async () => {
     const deps = makeDeps({
       conversation: makeRecord({
         lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 3 - 1,
@@ -245,17 +288,141 @@ describe("agent turn liveness subscriber", () => {
 
     await subscriber.handle(makeEvent(), context);
 
-    expect(deps.buffer.markError).toHaveBeenCalledWith(
-      expect.objectContaining({ conversationId: "conv_1", turnId: "turn_1" }),
-    );
-    expect(deps.failTurn.failTurn).toHaveBeenCalledWith(
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+    const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+    expect(JSON.parse((failure as { error: string }).error).code).toBe("langy_worker_stopped");
+  });
+
+  /** @scenario "A silent turn its worker still holds is not failed" */
+  it("re-arms instead of failing a silent turn its worker still holds", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 40 }),
+      handoff: makeHandoff(),
+      turnState: "held",
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    const error = await subscriber
+      .handle(makeEvent(), context)
+      .then(() => null)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(DispatchError);
+    expect((error as DispatchError).retryable).toBe(true);
+    expect((error as DispatchError).retryAfterMs).toBe(LANGY_HEARTBEAT_GRACE_MS);
+    expect(deps.turnHolder.turnState).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project_1",
         conversationId: "conv_1",
         turnId: "turn_1",
       }),
     );
-    expect(deps.worker.dispatch).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "An answer the worker could not deliver fails as undelivered" */
+  it("fails a turn whose finished answer was never delivered as undelivered", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 40 }),
+      handoff: makeHandoff(),
+      turnState: "undelivered",
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await subscriber.handle(makeEvent(), context);
+
+    const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+    expect(JSON.parse((failure as { error: string }).error).code).toBe(
+      "langy_turn_result_undelivered",
+    );
+  });
+
+  /** @scenario "A checkpoint no worker took in time waits for the next message" */
+  it("keeps a checkpoint no worker took before its handoff lapses for the next message", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({
+        lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 10,
+      }),
+      handoff: makeHandoff({
+        resumeToken: "opaque-resume",
+        resumeParkedAt: NOW - LANGY_HANDOFF_TTL_SECONDS * 1000 + LANGY_HEARTBEAT_GRACE_MS,
+      }),
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    await subscriber.handle(makeEvent(), context);
+
+    expect(deps.recordHandoff.recordTurnHandoff).toHaveBeenCalledWith({
+      projectId: "project_1",
+      conversationId: "conv_1",
+      turnId: "turn_1",
+      token: "opaque-resume",
+    });
+    expect(deps.buffer.markEnd).toHaveBeenCalledWith({
+      conversationId: "conv_1",
+      turnId: "turn_1",
+    });
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "A revived turn its worker still holds keeps running past the revival window" */
+  it("re-arms instead of expiring a checkpoint its revived worker still holds", async () => {
+    const deps = makeDeps({
+      conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 10 }),
+      handoff: makeHandoff({
+        resumeToken: "opaque-resume",
+        resumeParkedAt: NOW - LANGY_HANDOFF_TTL_SECONDS * 1000 + LANGY_HEARTBEAT_GRACE_MS,
+      }),
+      turnState: "held",
+    });
+    const subscriber = createAgentTurnLivenessSubscriber(deps);
+
+    const error = await subscriber
+      .handle(makeEvent(), context)
+      .then(() => null)
+      .catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(DispatchError);
+    expect((error as DispatchError).retryable).toBe(true);
+    expect(deps.recordHandoff.recordTurnHandoff).not.toHaveBeenCalled();
+    expect(deps.buffer.markEnd).not.toHaveBeenCalled();
+    expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
+  });
+
+  describe("given a revived turn whose worker took the checkpoint and went silent", () => {
+    const takenCheckpoint = (turnState: "unknown" | "undelivered") =>
+      makeDeps({
+        conversation: makeRecord({ lastActivityAtMs: NOW - LANGY_HEARTBEAT_GRACE_MS * 10 }),
+        handoff: makeHandoff(),
+        turnState,
+      });
+
+    /** @scenario "A revived turn whose worker died is failed, not resumed from its old checkpoint" */
+    it("fails it as a stopped worker and never resumes the taken checkpoint", async () => {
+      const deps = takenCheckpoint("unknown");
+
+      await createAgentTurnLivenessSubscriber(deps).handle(makeEvent(), context);
+
+      const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+      expect(JSON.parse((failure as { error: string }).error).code).toBe("langy_worker_stopped");
+      expect(deps.recordHandoff.recordTurnHandoff).not.toHaveBeenCalled();
+      expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A revived turn whose worker died is failed, not resumed from its old checkpoint" */
+    it("fails it as undelivered when the worker finished but could not deliver", async () => {
+      const deps = takenCheckpoint("undelivered");
+
+      await createAgentTurnLivenessSubscriber(deps).handle(makeEvent(), context);
+
+      const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
+      expect(JSON.parse((failure as { error: string }).error).code).toBe(
+        "langy_turn_result_undelivered",
+      );
+      expect(deps.recordHandoff.recordTurnHandoff).not.toHaveBeenCalled();
+    });
   });
 
   it("never dispatches a handoff from another tenant or aggregate", async () => {
@@ -266,7 +433,7 @@ describe("agent turn liveness subscriber", () => {
 
     await expect(subscriber.handle(makeEvent(), context)).rejects.toBeInstanceOf(DispatchError);
 
-    expect(deps.worker.dispatch).not.toHaveBeenCalled();
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
   });
 
   it("fails a stalled turn rather than dispatching a handoff from another tenant", async () => {
@@ -280,7 +447,7 @@ describe("agent turn liveness subscriber", () => {
 
     await subscriber.handle(makeEvent(), context);
 
-    expect(deps.worker.dispatch).not.toHaveBeenCalled();
+    expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
     expect(deps.failTurn.failTurn).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project_1",
@@ -305,7 +472,7 @@ describe("agent turn liveness subscriber", () => {
       expect((error as DispatchError).retryAfterMs).toBe(LANGY_LIVENESS.HEARTBEAT_GRACE_MS);
       expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
       expect(deps.buffer.markError).not.toHaveBeenCalled();
-      expect(deps.worker.dispatch).not.toHaveBeenCalled();
+      expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
     });
 
     /** @scenario A turn that really stalled with nothing to revive it is failed */
@@ -321,7 +488,7 @@ describe("agent turn liveness subscriber", () => {
 
       await subscriber.handle(makeEvent(), context);
 
-      expect(deps.worker.dispatch).not.toHaveBeenCalled();
+      expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
       const [failure] = deps.failTurn.failTurn.mock.calls[0] ?? [];
       expect(JSON.parse((failure as { error: string }).error).code).toBe("langy_worker_stopped");
     });
@@ -331,7 +498,7 @@ describe("agent turn liveness subscriber", () => {
     const stoodDown = (deps: ReturnType<typeof makeDeps>) => {
       expect(deps.failTurn.failTurn).not.toHaveBeenCalled();
       expect(deps.buffer.markError).not.toHaveBeenCalled();
-      expect(deps.worker.dispatch).not.toHaveBeenCalled();
+      expect(deps.turnDispatch.dispatchTurn).not.toHaveBeenCalled();
       expect(deps.buffer.liveness).not.toHaveBeenCalled();
     };
 

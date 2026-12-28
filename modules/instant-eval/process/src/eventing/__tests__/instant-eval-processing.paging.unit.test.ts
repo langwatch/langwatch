@@ -160,6 +160,28 @@ describe("given a run judging its pages", () => {
         payload: { inputTokens: 2_000, costNanoUsd: 300, routedInputTokens: 1_600 },
       });
     });
+
+    /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+    it("sums the output tokens every page reported and hands them to the finish", () => {
+      const { ctx, emitted } = context();
+      const soFar = { ...running, outputTokens: 40 };
+
+      const evolution = handleInstantEvalPageJudged(
+        soFar,
+        view({
+          page: 2,
+          rows: 500,
+          inputTokens: 1_200,
+          outputTokens: 60,
+          cursor: "t1000",
+          hasNextPage: false,
+        }),
+        ctx,
+      );
+
+      expect(evolution.state).toMatchObject({ outputTokens: 100 });
+      expect(emitted[0]).toMatchObject({ payload: { inputTokens: 2_000, outputTokens: 100 } });
+    });
   });
 });
 
@@ -279,8 +301,22 @@ describe("given a finished run", () => {
 
 describe("given a run that ended while a routed page was still judging", () => {
   const ended = { ...running, phase: "terminal" as const, page: 2 };
-  const latePage = view({ page: 3, rows: 4, inputTokens: 0, requests: 4, costNanoUsd: 5000 });
-  const spent = { page: 3, inputTokens: 0, requests: 4, costNanoUsd: 5000, routedInputTokens: 0 };
+  const latePage = view({
+    page: 3,
+    rows: 4,
+    inputTokens: 0,
+    outputTokens: 6,
+    requests: 4,
+    costNanoUsd: 5000,
+  });
+  const spent = {
+    page: 3,
+    inputTokens: 0,
+    outputTokens: 6,
+    requests: 4,
+    costNanoUsd: 5000,
+    routedInputTokens: 0,
+  };
   const billed = { ...spent, runId: RUN_ID, projectId: "project-1" };
 
   describe("when the page reports before the finish has landed", () => {
@@ -373,6 +409,42 @@ describe("given a run that ended while a routed page was still judging", () => {
 
       expect(evolution.state).toEqual(recorded);
       expect(emitted).toEqual([]);
+    });
+  });
+});
+
+describe("given a run whose last activity was past the stall bound", () => {
+  describe("when a held-back page lands", () => {
+    /** @scenario "A plan or page that lands after the stall bound fails the run instead of going on" */
+    it("asks for no next page and finishes failed, counting the page's spend once", () => {
+      const { ctx, emitted } = context();
+      const stale = { ...running, lastActivityAtMs: NOW - INSTANT_EVAL_STALL_THRESHOLD_MS };
+
+      const evolution = handleInstantEvalPageJudged(
+        stale,
+        view({
+          page: 2,
+          rows: 500,
+          cursor: "t1000",
+          hasNextPage: true,
+          inputTokens: 300,
+          requests: 10,
+        }),
+        ctx,
+      );
+
+      expect(evolution.state.phase).toBe("terminal");
+      expect(emitted).toEqual([
+        expect.objectContaining({
+          intentType: "finish",
+          payload: expect.objectContaining({
+            outcome: "failed",
+            errorCode: "instant_eval_stalled",
+            inputTokens: 1_100,
+            requests: 510,
+          }),
+        }),
+      ]);
     });
   });
 });

@@ -33,6 +33,9 @@
     },
     {
       "path": "../../project/process/tsconfig.build.json"
+    },
+    {
+      "path": "../../authz/process/tsconfig.build.json"
     }
   ],
   "exclude": ["src/app/__tests__/analytics.fixture.ts"]

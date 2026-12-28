@@ -10,7 +10,7 @@ import {
   BLANK_TRACE_ID_SKIPPED,
   MAX_PROCESSED_SPANS,
   originResolvedEventDataSchema,
-  passesTraceOriginGuards,
+  passesEvaluationTriggerGuards,
   SPAN_RECEIVED_EVENT_TYPE,
   SYNTHETIC_TRACE_SPAN_NAMES,
   traceAddressingOf,
@@ -159,7 +159,7 @@ export function createTraceEvaluationTrigger(
       return;
     }
     const foldState = withResolvedOrigin(folded, event.origin);
-    if (!passesTraceOriginGuards(event, foldState)) return;
+    if (!passesEvaluationTriggerGuards({ event, foldState, now: now() })) return;
     if (hasReachedProcessingCap({ tenantId, traceId, foldState })) return;
     if (await causalityLoopGuardFired({ deps, event, foldState, tenantId, traceId })) return;
 
@@ -349,7 +349,7 @@ async function dispatchEvaluations({
           traceId,
           evaluationId,
           evaluatorId: monitor.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to send executeEvaluation command",
       );

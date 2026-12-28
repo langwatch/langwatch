@@ -293,6 +293,25 @@ describe("braiding", () => {
   });
 });
 
+describe("looking inside other people's personal projects", () => {
+  /** ADR-272: the right belongs to a person by name, so the assistant holds it for nobody. */
+  it.each(["personalProjects:view", "personalProjects:manage"])(
+    "refuses %s by a decision on record",
+    (permission) => {
+      const verdict = classifyForLangy(permission);
+
+      assert(verdict.disposition === "excluded");
+      expect(verdict.reason).toContain("ADR-272");
+    },
+  );
+
+  it("never puts personalProjects:view on a chat, unattended or team key", () => {
+    expect(langyCandidatePermissions()).not.toContain("personalProjects:view");
+    expect(langyUnattendedPermissions()).not.toContain("personalProjects:view");
+    expect(LANGY_TEAM_KEY_PERMISSIONS).not.toContain("personalProjects:view");
+  });
+});
+
 describe("given the team key's permission set (ADR-232 decision 6)", () => {
   it("is never empty, since membership is holding every permission in it", () => {
     expect(LANGY_TEAM_KEY_PERMISSIONS.length).toBeGreaterThan(0);

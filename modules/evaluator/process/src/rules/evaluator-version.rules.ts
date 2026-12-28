@@ -17,6 +17,25 @@ function canonical(value: unknown): unknown {
   return value;
 }
 
+/** Whether two stored values say the same, key order aside. */
+export function saysTheSame({ a, b }: { a: unknown; b: unknown }): boolean {
+  return JSON.stringify(canonical(a)) === JSON.stringify(canonical(b));
+}
+
+/** Whether a row's config or engine moved on from what a caller read: an engine move is stale. */
+export function readDiffers({
+  row,
+  read,
+}: {
+  row: Pick<Evaluator, "config" | "engine">;
+  read: Pick<Evaluator, "config" | "engine">;
+}): boolean {
+  return (
+    JSON.stringify(canonical(row.config)) !== JSON.stringify(canonical(read.config)) ||
+    JSON.stringify(canonical(row.engine ?? null)) !== JSON.stringify(canonical(read.engine ?? null))
+  );
+}
+
 /** Whether a write changed what a version holds; a save that changes nothing writes none. */
 export function evaluatorVersionChanged(input: {
   before: VersionedFields;

@@ -77,11 +77,20 @@ Feature: Evaluation service boundary
     And its outcome is counted apart from the other outcomes
 
   @unit
+  Scenario: Every request to langevals is counted by kind and evaluator
+    Given a process that sent no request to langevals yet reports 0 for each kind and evaluator
+    When an evaluation, a retry of it and a topic clustering page are sent
+    Then "langevals_requests" goes up by two for the evaluation under its evaluator
+    And by one for the topic clustering
+    And an evaluator type outside the catalogue is counted as "other"
+    And a request refused as too large, or skipped for want of an address, is not counted
+
+  @unit
   Scenario: The evaluator inventory names what this install and this project lack
-    Given an evaluator this install left out and a project with no Azure Safety provider
+    Given an organization that may not run PII detection and a project with no Azure Safety provider
     When a caller lists the evaluators
     Then each Azure evaluator names both Azure credentials as missing
-    And the evaluator left out says so, apart from being unconfigured
+    And PII detection says what it needs, apart from being unconfigured
     And every other evaluator's missing variables come from this install's environment
 
   @unit
@@ -178,12 +187,222 @@ Feature: Evaluation service boundary
     Then both runs read "[redacted]" in place of the key, each on its own instance
 
   @integration
+  Scenario: The stored-error cleanup passes a tenant whose project is gone
+    Given a leaked evaluation run of a tenant whose project no longer exists, so no ClickHouse route reaches it
+    And a leaked evaluation run of a tenant that still exists
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the step finishes, counting and naming the unreachable tenant as skipped
+    And the reachable tenant's run reads "[redacted]" in place of the key
+
+  @integration
+  Scenario: A page of the stored-error cleanup reads one week from where the last page stopped
+    Given a project with evaluation runs in several weeks, each week far larger than a page
+    When the background step "evaluation:redact-stored-evaluator-errors" reads the page after a key in the middle of a week
+    Then ClickHouse reads a small part of that week, and nothing of the other weeks
+    And page after page, every evaluation run of every week is read once
+
+  @integration
+  Scenario: The stored-error cleanup redacts a run's newest version in each week it is stored in
+    Given a leaked evaluation run stored in two weeks, a newer version in the later one
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the newest version of each week reads "[redacted]" in place of the key
+    And a version whose copy would tie with another week's version is left as it is and counted as kept
+
+  @unit
+  Scenario: The stored-error cleanup resumes in the week it stopped in
+    Given a checkpoint naming a tenant, a week and the last key swept in it
+    When the step runs again from its checkpoint
+    Then it sweeps the rest of that week and the tenant's later weeks, and nothing before them
+
+  @unit
+  Scenario: A cleanup half done by an older release sweeps its current tenant again
+    Given a checkpoint of an older release, naming a tenant and a key but no week
+    When the step runs again from its checkpoint
+    Then that tenant is swept from its first week, and rows already redacted are not rewritten
+    And the tenants finished before it are not swept again
+
+  @unit
+  Scenario: The stored-error cleanup reports the rows it kept per project
+    Given leaked runs of several projects that no newer version can replace
+    When the cleanup finishes, or fails at a later row
+    Then it logs each project's id and how many of its rows it kept, with no row key or text
+    And its checkpoint holds the same counts, for at most 100 projects
+
+  @integration
+  Scenario: The stored-error cleanup passes a run already past its retention
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet, so it stores no newer version of it
+    And a leaked evaluation run still within its retention
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the expired run is left for retention to delete and counted as kept
+    And the other run reads "[redacted]" in place of the key
+
+  @unit
+  Scenario: The stored-error task runs the cleanup again for the named projects only
+    Given the background step has finished, and two projects still hold a leaked run
+    When an operator runs a module's "redact-stored-errors" task for one of them, without --apply and then with it
+    Then the first run writes nothing, and the second rewrites that project's run and no other
+    And each run logs the project's rewritten and kept counts, and a further run rewrites nothing
+
+  @unit
+  Scenario: The stored-error task refuses to start without a project it knows
+    When an operator runs the task without a project id, with an unknown option, or with an unknown project among others
+    Then the task refuses before it reads or writes a row
+
+  @unit
+  Scenario: The stored-error task ends a failed project's erasure check and names no row
+    Given a project whose rewrite fails after some rows of a trace erased meanwhile were written
+    When an operator runs the task with --apply for it and another project
+    Then the erased trace's rows are deleted, and the other project is still cleaned
+    And the task fails naming the project, with no row key or error text in its message or log
+
+  @unit
+  Scenario: The stored-error task tries an erasure check again until it runs
+    Given the lookup of erased traces fails after the task rewrote a row, and answers a little later
+    When an operator runs the task with --apply for the project
+    Then the task waits and tries the lookup again, and deletes the row of a trace erased meanwhile
+
+  @unit
+  Scenario: The stored-error task names the traces of an erasure check it could not run
+    Given the lookup of erased traces keeps failing after the task rewrote some rows
+    When an operator runs the task with --apply for the project
+    Then the task gives up after about four minutes and fails
+    And the project's line names the traces that were not checked, and no row key or error text
+
+  @integration
+  Scenario: The stored-error task rewrites a run kept before its retention was raised
+    Given a leaked evaluation run the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "evaluation-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
+  @unit
+  Scenario: The stored-error task says why it keeps each row
+    Given a project with a leaked row past its retention, one on its week's edge, one another week's version ties with, and one a copy can replace
+    When an operator runs the task without --apply
+    Then it answers one row to rewrite and one kept for each reason, with their weeks, and writes nothing
+    And no row key or error text is in its answer
+
+  @unit
+  Scenario: The stored-error task deletes expired rows only when told to, for one project
+    Given two projects that each hold a leaked row past its retention
+    When an operator runs the task without an option, with --apply, and with --delete-expired for one of them
+    Then only --delete-expired deletes, only that project's row, and it answers the counts before and after
+    And --delete-expired with two projects, with --apply or without a project is refused before a row is read
+
+  @unit
+  Scenario: The stored-error task deletes no row that is still within its retention
+    Given a leaked row past its retention whose earlier version is not, and a leaked row on its week's edge within its retention
+    When an operator runs the task with --delete-expired
+    Then both rows stay
+    And the first is counted as kept for its retention, and as not to be deleted
+
+  @unit
+  Scenario: The stored-error task deletes only the versions it read
+    Given a leaked row past its retention
+    And a newer version of it without a key, stored after the task read its texts
+    When an operator runs the task with --delete-expired
+    Then no version of the row is deleted
+
+  @unit
+  Scenario: The stored-error task sends one delete per week and waits for each
+    Given expired leaked rows over several pages of one week, and others in later weeks
+    When an operator runs the task with --delete-expired
+    Then each week's rows go in one delete, or in several when they hold over 500 versions
+    And a delete ClickHouse still runs is asked for again after the wait it names, and not sent twice
+
+  @unit
+  Scenario: A failed delete of expired rows reports the rows already deleted
+    Given expired leaked rows in two weeks, and a second delete that fails
+    When an operator runs the task with --delete-expired
+    Then it fails, and its line has the rows of the first delete and the counts of what is left
+
+  @unit
+  Scenario: The stored-error task deletes a row no copy could replace only when a clean one exists
+    Given expired leaked rows no copy can replace in place: one with a newer version without a key, one whose newer version holds a key too, and one with none
+    When an operator runs the task with --delete-expired
+    Then only the row with the clean newer version is deleted
+
+  @integration
+  Scenario: The stored-error task deletes a run past its retention from ClickHouse
+    Given a leaked evaluation run past its retention and others within it
+    When an operator runs the "evaluation-redact-stored-errors" task with --delete-expired for the project
+    Then ClickHouse holds no version of the expired run, and every other run as it was
+
+  @integration
+  Scenario: Deleting an expired version of a run leaves its retained version
+    Given one run with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
+  @unit
+  Scenario: Projects whose stored errors still hold a key are listed with counts only
+    Given a project with leaked rows, one whose rows are clean, and one no ClickHouse route reaches
+    When the module lists the leftovers of its stored errors
+    Then it answers the first with its counts and the last as not reachable, and leaves the clean one out
+    And a project with more pages than one answer reads is answered as not complete
+
+  @unit
+  Scenario: A listing of stored-error leftovers counts only pages with rows towards its limit
+    Given a project whose only leaked row is in its fortieth week
+    When the module lists the leftovers of its stored errors
+    Then the row is counted and the project is answered as complete
+    And no page is read once the limit is reached
+
+  @unit
+  Scenario: A listing of stored-error leftovers finds its projects once and stops when its time is up
+    Given many projects whose rows are clean and one with a leaked row after them
+    When the module lists the leftovers of its stored errors
+    Then one call passes the clean ones and answers the last
+    And a call that runs out of time answers what it has, with the project to read on from
+
+  @integration
+  Scenario: A run the stored-error cleanup kept still opens and lists
+    Given a leaked evaluation run past its retention that ClickHouse has not deleted yet
+    When the background step "evaluation:redact-stored-evaluator-errors" has finished and kept it
+    Then the run opens by its id and is listed on its trace, with the error text as it was stored
+
+  @integration
+  Scenario: The stored-error cleanup's newer version keeps every other column of the row
+    Given a leaked evaluation run with every column filled
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run's newer version differs from it only in its error texts and its version
+
+  @integration
+  Scenario: The stored-error cleanup rewrites an error text larger than a request URL may carry
+    Given a leaked evaluation run whose error text is over a megabyte long
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the run gets a newer version with "[redacted]" in place of the key and the rest of the text unchanged
+
+  @integration
   Scenario: A run erased while the cleanup rewrites it stays erased
     Given a leaked evaluation run of a trace
     And the trace is erased while the cleanup inserts the run's newer version, so the delete misses it
     When the background step "evaluation:redact-stored-evaluator-errors" runs
     Then the cleanup finds the trace erased once the page is written, and deletes the run
     And no row of that run is left
+
+  @unit
+  Scenario: A cleanup run that fails while writing a page still checks that page for erased traces
+    Given a page of leaked runs, one of a trace erased while the cleanup writes it
+    And the run fails after writing that run's newer version
+    When the step runs again from its checkpoint
+    Then the cleanup finds the trace erased and deletes the run
+
+  @unit
+  Scenario: A cleanup run that fails partway through a page counts the rows it wrote, on retry
+    Given a page of leaked runs whose second rewrite fails after the first was written
+    When the step runs again from its checkpoint
+    Then the report counts both runs as rewritten
+
+  @unit
+  Scenario: The stored-error cleanup keeps the erasure check of a tenant it passes
+    Given a page written for a tenant whose erasure check is pending
+    And no ClickHouse route reaches that tenant any more
+    When the background step "evaluation:redact-stored-evaluator-errors" runs
+    Then the tenant is counted and named as skipped, and its erasure check is kept
+    And the step fails with "stored_error_erasure_checks_owed" so it stays retryable
+    And a later run whose route reaches the tenant again runs the check and finishes
 
   @unit
   Scenario: The Test button shows an evaluator error with its hint and no key text
@@ -240,6 +459,12 @@ Feature: Evaluation service boundary
     When an evaluate call names that monitor by slug
     Then the engine, settings and version number of that version come back, not the monitor row's
     And a monitor with no saved evaluator answers its own check type and settings
+
+  @integration
+  Scenario: A guardrail call by monitor slug still runs after the monitor is switched off and on
+    Given a guardrail call that names a monitor by the slug its creation gave it
+    When the monitor is disabled and enabled again
+    Then the same call still runs that monitor's evaluator
 
   @unit
   Scenario: An evaluate call by monitor slug still answers when the settings-recovery flag cannot be read
@@ -368,44 +593,6 @@ Feature: Evaluation service boundary
     Given topic clustering's deadline has already fired
     When it asks evaluation for a batch clustering
     Then the call rejects with the abort and nothing is posted
-
-  @unit
-  Scenario: PII detection sends nothing when the deployment names no langevals endpoint
-    Given a deployment with no langevals endpoint configured
-    When data privacy asks evaluation to detect PII in a batch of texts
-    Then the answer is not configured
-    And nothing is posted to langevals
-
-  @unit
-  Scenario: PII detection posts a batch to langevals' Presidio evaluator and returns one result per text
-    Given a deployment with a langevals endpoint
-    When data privacy asks evaluation to detect PII in two texts for a set of entities
-    Then the texts are posted to the Presidio PII detection route with each entity lowercased and switched on
-    And the answer carries one result per text
-
-  @unit
-  Scenario: An empty PII batch reaches no langevals
-    Given a deployment with a langevals endpoint
-    When data privacy asks evaluation to detect PII in no texts
-    Then the answer carries no results and nothing is posted
-
-  @unit
-  Scenario: A langevals PII detection failure is refused with the answer's body
-    Given langevals answers a PII batch with a server error
-    When data privacy asks evaluation to detect PII
-    Then it is refused carrying the body langevals answered
-
-  @unit
-  Scenario: A PII answer that is not one result per text is refused
-    Given langevals answers a PII batch of two texts with one result
-    When data privacy asks evaluation to detect PII
-    Then it is refused naming the expected and received result counts
-
-  @unit
-  Scenario: A PII answer whose unset fields langevals sends as null is accepted as sent
-    Given langevals answers a PII batch with label, details and cost set to null
-    When data privacy asks evaluation to detect PII
-    Then the answer carries each result with its unset fields still null
 
   @unit
   Scenario: An evaluator result whose unset fields langevals sends as null is accepted as sent
@@ -583,6 +770,35 @@ Feature: Evaluation service boundary
     And a queued evaluation sends its next attempt, delayed, instead of being recorded as an error
 
   @unit
+  Scenario: An online run whose run key is still waiting for its access is retried, not recorded as an error
+    Given a monitor runs a saved code or workflow evaluator
+    And the run key minted for the run waits on grants the access projection has not landed yet
+    When the evaluation runs
+    Then the refusal is not turned into an error result
+    And a queued evaluation sends its next attempt, delayed at least as long as the refusal asked
+    And once the retry window ends it is recorded as an error, like an evaluator service that stays down
+
+  @unit
+  Scenario: A queued online run waits for its run key in one place only
+    Given a queued online run of a saved code or workflow evaluator
+    When the evaluator mints the run key
+    Then the run asks the workflow module not to wait for a pending key itself
+    And the queue's retry is the only wait, so neither wait wraps the other
+
+  @unit
+  Scenario: A run outside the queue waits for its run key inside the run, then ends as an error
+    Given a code or workflow evaluator runs outside the online queue, as the evaluate API does
+    And its run key is still pending after the workflow module's own bounded wait
+    When the evaluation runs
+    Then the result is an error, with no second retry around that wait
+
+  @unit
+  Scenario: A run key refused for any other reason still ends as an error result
+    Given the run key's mint is refused and a retry would not help
+    When a code or workflow evaluator runs
+    Then the result is an error, with no retry
+
+  @unit
   Scenario: An evaluator service that timed out is recorded as an error and not called again
     Given the evaluator service answers 504 because it did not finish in time, or our own call to it times out
     When an evaluation calls an evaluator
@@ -614,11 +830,24 @@ Feature: Evaluation service boundary
 
   @unit
   Scenario: An evaluator service that stays down is recorded as an error once the retry window ends
-    Given the evaluator service has been unreachable since the evaluation was issued
+    Given the evaluator service has been unreachable since the evaluation was first tried
     And the retry window is two hours by default, a deployment setting
     When the evaluation fails retryably and its next attempt would start after the retry window
     Then it is recorded as an error, as before
     And no further attempt is sent
+
+  @unit
+  Scenario: The retry window is counted from the first attempt, not from when the trace ran
+    Given an evaluation of a trace that ran two days ago
+    When its first attempt fails because the evaluator service was not up
+    Then attempt 2 is sent and carries when attempt 1 ran
+    And no further attempt is sent once the retry window has passed since attempt 1
+
+  @unit
+  Scenario: A retry queued by the previous release keeps its old retry window
+    Given attempt 2 of an evaluation was queued before attempts named when the first one ran
+    When it fails after the retry window has passed since its trace event
+    Then it is recorded as an error, as the previous release would have
 
   @unit
   Scenario: A retried evaluation always ends with a result

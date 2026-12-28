@@ -1,12 +1,5 @@
-import {
-  Badge,
-  chakra,
-  HoverCard,
-  Icon,
-  Portal,
-  Text,
-  VStack,
-} from "@langwatch/design-system/primitives";
+import { ModelPill } from "@langwatch/design-system/model-pill";
+import { chakra, HoverCard, Icon, Portal, Text, VStack } from "@langwatch/design-system/primitives";
 import { CircleHelp } from "lucide-react";
 import type React from "react";
 
@@ -17,7 +10,6 @@ import {
   modelProviderIcons,
   ProviderIconGlyph,
 } from "../../../../../../blocks/model-providers/icons-map.tsx";
-import { MonoCell } from "../../../../../../elements/explorer/trace-table/mono-cell.tsx";
 import type { CellDef } from "../../types.ts";
 
 // When the +N popover would otherwise render a wall of model names,
@@ -194,41 +186,26 @@ function renderModel(row: TraceListItem, density: Density) {
       onFilter={() => useFilterStore.getState().toggleFacet("model", rawPrimary)}
       filterLabel={`Filter by model "${rawPrimary}"`}
     >
-      <Badge
-        size="sm"
-        variant="surface"
-        colorPalette={known ? "gray" : "orange"}
-        gap={compact ? 1.5 : 2}
-        paddingX={compact ? 2 : 2.5}
-        fontWeight="medium"
-      >
-        {known ? (
-          <ProviderIcon model={rawPrimary} size={compact ? "compact" : "comfortable"} />
-        ) : (
-          <Icon
-            boxSize={compact ? "12px" : "14px"}
-            color="orange.fg"
-            flexShrink={0}
-            aria-label="No model-cost match"
-          >
-            <CircleHelp />
-          </Icon>
-        )}
-        {compact ? (
-          <MonoCell truncate whiteSpace={undefined}>
-            {primary}
-          </MonoCell>
-        ) : (
-          <Text textStyle="sm" color="fg.muted" truncate>
-            {primary}
-          </Text>
-        )}
-        {overflow > 0 && (
-          <Text as="span" textStyle="2xs" color="fg.subtle" fontWeight="semibold" flexShrink={0}>
-            +{overflow}
-          </Text>
-        )}
-      </Badge>
+      <ModelPill
+        name={primary}
+        more={overflow}
+        density={density}
+        tone={known ? "neutral" : "attention"}
+        icon={
+          known ? (
+            <ProviderIcon model={rawPrimary} size={compact ? "compact" : "comfortable"} />
+          ) : (
+            <Icon
+              boxSize={compact ? "12px" : "14px"}
+              color="orange.fg"
+              flexShrink={0}
+              aria-label="No model-cost match"
+            >
+              <CircleHelp />
+            </Icon>
+          )
+        }
+      />
     </FilterChip>
   );
 

@@ -10,6 +10,18 @@ import {
   SharedDocumentationFetcher,
 } from "./documentation-fetch.ts";
 import { createDatasetSchema, datasetColumnDefinitionSchema } from "./schemas/create-dataset.ts";
+import {
+  MONITOR_DAILY_CAP_DESCRIPTION,
+  MONITOR_EVALUATOR_LABEL_DESCRIPTION,
+  MONITOR_PRECONDITIONS_DESCRIPTION,
+  MONITOR_QUERY_DESCRIPTION,
+  MONITOR_UPDATE_END_RULE_DESCRIPTION,
+  MONITOR_UPDATE_SCHEDULE_DESCRIPTION,
+  monitorEndRuleInputSchema,
+  monitorLevelSchema,
+  monitorPreconditionsInputSchema,
+  monitorScheduleInputSchema,
+} from "./schemas/monitors.ts";
 import { runExperimentSchema } from "./schemas/run-experiment.ts";
 import {
   runParametersSchema,
@@ -68,20 +80,71 @@ const PROMPT_OUTPUT_TYPES = ["str", "float", "bool", "json_schema"] as const;
 const modelSchema = z
   .string()
   .describe(
-    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-4-5-20250929"',
+    'Model in "provider/model-name" format, e.g., "openai/gpt-6-luna", "anthropic/claude-sonnet-5-5"',
   );
 
 /**
- * Creates a new McpServer instance with all LangWatch tools registered.
+ * Who a server's tools run as: any API key on a local server, a project's own key on the hosted
+ * server, or a person signed in there with OAuth, whose access token is capped at one project
+ * (dev/docs/ARCHITECTURE.md, the hosted MCP sign-in ruling).
+ */
+export type McpCaller = "apiKey" | "projectKey" | "person";
+
+/** Tools whose routes take only an organization API key. */
+const ORGANIZATION_KEY_TOOLS = [
+  "platform_list_projects",
+  "platform_get_project",
+  "platform_create_project",
+  "platform_update_project",
+  "platform_archive_project",
+  "platform_list_api_keys",
+  "platform_create_api_key",
+  "platform_revoke_api_key",
+] as const;
+
+/**
+ * The tools each caller is never offered, because every call of them fails for it: a project key
+ * cannot call the gateway and stands for no person; a person is never offered the credits.
+ */
+export const TOOLS_REFUSED_TO: Readonly<Record<McpCaller, ReadonlySet<string>>> = {
+  apiKey: new Set(),
+  projectKey: new Set([
+    ...ORGANIZATION_KEY_TOOLS,
+    "platform_list_models",
+    "platform_list_insights",
+    "platform_get_insight",
+  ]),
+  person: new Set([...ORGANIZATION_KEY_TOOLS, "platform_get_credits"]),
+};
+
+/**
+ * Creates a new McpServer instance with the LangWatch tools its caller can use.
  *
  * This is used both for stdio mode (single server) and HTTP mode (per-session servers).
  */
-export function createMcpServer(): McpServer {
+export function createMcpServer({ caller = "apiKey" }: { caller?: McpCaller } = {}): McpServer {
   const server = newLangWatchServer();
 
-  registerTools(server);
+  const refused = TOOLS_REFUSED_TO[caller];
+  registerTools(refused.size === 0 ? server : withoutTools(server, refused));
 
   return server;
+}
+
+/** The server as the registrars see it, with the named tools never registered. */
+function withoutTools(server: McpServer, names: ReadonlySet<string>): McpServer {
+  return new Proxy(server, {
+    get(target, property) {
+      if (property === "tool") {
+        return (name: string, ...rest: unknown[]) =>
+          names.has(name)
+            ? undefined
+            : (target.tool as (...args: unknown[]) => unknown).call(target, name, ...rest);
+      }
+      const value: unknown = Reflect.get(target, property, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
 }
 
 let docsEndpointFetcher: SharedDocumentationFetcher | undefined;
@@ -158,6 +221,7 @@ function registerTools(server: McpServer): void {
   registerDashboardTools(server);
   registerWorkflowTools(server);
   registerAnnotationTools(server);
+  registerInsightTools(server);
   registerTriggerTools(server);
   registerMonitorTools(server);
   registerSecretTools(server);
@@ -1171,6 +1235,38 @@ function registerSimulationRunTools(server: McpServer): void {
 
 // --- Platform Evaluator Tools (require API key) ---
 // These tools manage evaluators on the LangWatch platform via API.
+const evaluatorFailOnSchema = z.array(z.string()).min(1);
+const EVALUATOR_FAIL_ON_DESCRIPTION =
+  'The answers of an LLM judge that count as a fail: "true" or "false" for langevals/llm_boolean, category names for langevals/llm_category, which passes or fails only when this is set.';
+
+const EVALUATOR_DECISION_ASKS_DESCRIPTION =
+  "Up to 4 extra questions, and reasons for a fail, that a judge on a decision model answers in the same call. Refused for any other evaluator.";
+const evaluatorOptionSchema = z.object({ name: z.string(), description: z.string() });
+const evaluatorDecisionAsksSchema = z.object({
+  questions: z
+    .array(
+      z.object({
+        id: z.string().describe("Lowercase letters, digits and underscores, such as tone"),
+        kind: z.enum(["boolean", "score", "category"]),
+        instructions: z.string().describe("The question, such as: Is the reply polite?"),
+        range: z
+          .object({ min: z.number().int(), max: z.number().int() })
+          .optional()
+          .describe("For a score: 2 to 10 whole levels, such as 1 to 5"),
+        options: z.array(evaluatorOptionSchema).optional().describe("For a category: its answers"),
+      }),
+    )
+    .max(4)
+    .optional(),
+  reasons: z
+    .object({
+      options: z.array(evaluatorOptionSchema).min(1).max(12),
+      askWhen: z.literal("fail").optional(),
+    })
+    .optional()
+    .describe("The reasons to pick from when a run fails"),
+});
+
 function registerEvaluatorTools(server: McpServer): void {
   server.tool(
     "platform_create_evaluator",
@@ -1186,9 +1282,13 @@ function registerEvaluatorTools(server: McpServer): void {
       config: z
         .record(z.string(), z.unknown())
         .describe(
-          'For a built-in evaluator: "evaluatorType" (e.g. "langevals/llm_boolean") and optional "settings" overrides. For type "code": "code" (a Python class Code with __call__) and "inputs" ([{ identifier, type }]). For type "workflow": {}.',
+          'For a built-in evaluator: "evaluatorType" (e.g. "langevals/llm_boolean") and optional "settings" overrides, such as { "model": "openai/gpt-6-luna", "prompt": "Did the agent solve the request? {{conversation}}" }. A prompt reads the names the online evaluation\'s query selects as {{name}}. "langwatch/query" judges with no model, by a column of that query: settings { "resultType": "matched" or "score", "column": "is_long", "failOnMatch": true }. For type "code": "code" (a Python class Code with __call__) and "inputs" ([{ identifier, type }]). For type "workflow": {}.',
         ),
       workflowId: z.string().optional().describe('The workflow a "workflow" evaluator wraps.'),
+      failOn: evaluatorFailOnSchema.optional().describe(EVALUATOR_FAIL_ON_DESCRIPTION),
+      decisionAsks: evaluatorDecisionAsksSchema
+        .optional()
+        .describe(EVALUATOR_DECISION_ASKS_DESCRIPTION),
     },
     withToolLogging("platform_create_evaluator", async (params) => {
       requireApiKey();
@@ -1217,6 +1317,11 @@ function registerEvaluatorTools(server: McpServer): void {
     "Get full details of an evaluator on the LangWatch platform by ID or slug, including config, input fields, and output fields.",
     {
       idOrSlug: z.string().describe("The evaluator ID or slug to retrieve"),
+      label: z
+        .string()
+        .optional()
+        .describe("Read the version this label points at, such as production"),
+      version: z.number().int().positive().optional().describe("Read this version"),
     },
     withToolLogging("platform_get_evaluator", async (params) => {
       requireApiKey();
@@ -1237,6 +1342,18 @@ function registerEvaluatorTools(server: McpServer): void {
         .record(z.string(), z.unknown())
         .optional()
         .describe("Updated config settings. Note: evaluatorType cannot be changed after creation."),
+      failOn: evaluatorFailOnSchema
+        .nullable()
+        .optional()
+        .describe(`${EVALUATOR_FAIL_ON_DESCRIPTION} null clears them.`),
+      decisionAsks: evaluatorDecisionAsksSchema
+        .nullable()
+        .optional()
+        .describe(`${EVALUATOR_DECISION_ASKS_DESCRIPTION} null clears them.`),
+      commitMessage: z
+        .string()
+        .optional()
+        .describe("What changed, kept on the version this update creates"),
     },
     withToolLogging("platform_update_evaluator", async (params) => {
       requireApiKey();
@@ -1244,6 +1361,47 @@ function registerEvaluatorTools(server: McpServer): void {
       return {
         content: [{ type: "text", text: await handleUpdateEvaluator(params) }],
       };
+    }),
+  );
+
+  server.tool(
+    "platform_list_evaluator_versions",
+    "List an evaluator's versions, newest first, with what changed and the labels on each.",
+    { evaluatorId: z.string().describe("The evaluator ID") },
+    withToolLogging("platform_list_evaluator_versions", async (params) => {
+      requireApiKey();
+      const { handleListEvaluatorVersions } = await import("./tools/evaluator-versions.ts");
+      return { content: [{ type: "text", text: await handleListEvaluatorVersions(params) }] };
+    }),
+  );
+
+  server.tool(
+    "platform_restore_evaluator_version",
+    "Bring a whole older version of an evaluator back as its newest one: name, settings, failing answers, extra questions and workflow. Says when nothing changed. Labels stay where they are.",
+    {
+      evaluatorId: z.string().describe("The evaluator ID"),
+      version: z.number().int().positive().describe("The version to save again"),
+      commitMessage: z.string().optional().describe('Default: "Restored version <version>"'),
+    },
+    withToolLogging("platform_restore_evaluator_version", async (params) => {
+      requireApiKey();
+      const { handleRestoreEvaluatorVersion } = await import("./tools/evaluator-versions.ts");
+      return handleRestoreEvaluatorVersion(params);
+    }),
+  );
+
+  server.tool(
+    "platform_set_evaluator_label",
+    "Point a label, such as production, at one of an evaluator's versions. Online evaluations that follow the label run that version from now on.",
+    {
+      evaluatorId: z.string().describe("The evaluator ID"),
+      label: z.string().describe("The label, such as production or staging"),
+      version: z.number().int().positive().describe("The version it points at"),
+    },
+    withToolLogging("platform_set_evaluator_label", async (params) => {
+      requireApiKey();
+      const { handleSetEvaluatorLabel } = await import("./tools/evaluator-versions.ts");
+      return { content: [{ type: "text", text: await handleSetEvaluatorLabel(params) }] };
     }),
   );
 
@@ -1300,6 +1458,32 @@ function registerModelProviderTools(server: McpServer): void {
       const { handleListModelProviders } = await import("./tools/list-model-providers.ts");
       return {
         content: [{ type: "text", text: await handleListModelProviders() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_list_models",
+    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project. Calling a model goes through the LangWatch gateway with an API key bound to one project, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    {},
+    withToolLogging("platform_list_models", async () => {
+      requireApiKey();
+      const { handleListLangWatchModels } = await import("./tools/list-langwatch-models.ts");
+      return {
+        content: [{ type: "text", text: await handleListLangWatchModels() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_credits",
+    "Read the organization's prepaid credits that pay for LangWatch models: the balance, who pays, auto top-up with its amount and threshold, and the monthly auto top-up limit. Needs the organization:view permission at the organization.",
+    {},
+    withToolLogging("platform_get_credits", async () => {
+      requireApiKey();
+      const { handleGetCredits } = await import("./tools/get-credits.ts");
+      return {
+        content: [{ type: "text", text: await handleGetCredits() }],
       };
     }),
   );
@@ -1854,6 +2038,52 @@ function registerAnnotationTools(server: McpServer): void {
   );
 }
 
+// --- Platform Insight Tools (a personal API key, except the team's reactions) ---
+function registerInsightTools(server: McpServer): void {
+  server.tool(
+    "platform_list_insights",
+    "List your own insights in the project: what LangWatch noticed for you on your dashboards, each with the actions its card offers. Needs a personal API key; a key that belongs to no person is refused.",
+    {},
+    withToolLogging("platform_list_insights", async () => {
+      requireApiKey();
+      const { handleListInsights } = await import("./tools/list-insights.ts");
+      return {
+        content: [{ type: "text", text: await handleListInsights() }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_insight",
+    "Get one of your insights, or one of the project's team insights, by its ID: its audience (person or team), its full text, its evidence query, the actions its card offers and its draft.",
+    {
+      insightId: z.string().describe("The insight ID"),
+    },
+    withToolLogging("platform_get_insight", async (params) => {
+      requireApiKey();
+      const { handleGetInsight } = await import("./tools/get-insight.ts");
+      return {
+        content: [{ type: "text", text: await handleGetInsight(params) }],
+      };
+    }),
+  );
+
+  server.tool(
+    "platform_get_insight_reactions",
+    "Get each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. Any key with analytics:view reads it, a project key too; a personal insight or another project's answers 404.",
+    {
+      insightId: z.string().describe("The team insight ID"),
+    },
+    withToolLogging("platform_get_insight_reactions", async (params) => {
+      requireApiKey();
+      const { handleGetInsightReactions } = await import("./tools/get-insight-reactions.ts");
+      return {
+        content: [{ type: "text", text: await handleGetInsightReactions(params) }],
+      };
+    }),
+  );
+}
+
 // --- Platform Trigger/Automation Tools (require API key) ---
 function registerTriggerTools(server: McpServer): void {
   server.tool(
@@ -1886,8 +2116,9 @@ function registerTriggerTools(server: McpServer): void {
   server.tool(
     "platform_create_trigger",
     [
-      "Create a trigger (automation).",
+      "Create a trigger (automation): the alert or follow-up action on traces or on an online evaluation's results.",
       "",
+      "To follow up on an online evaluation, send `monitorId` with its id and a `query` over its results: SELECT TraceId FROM evaluations WHERE EvaluatorId = '<monitor id>' AND Passed = 0 fires once for each trace or conversation that failed. EvaluatorId holds the monitor's id, not the evaluator's.",
       "It is about one of three things: matching traces (send `query`, `filters` or `filterQuery`), a metric crossing a threshold on a graph (an Alert: send `customGraphId`, `graphAlert` and `alertType`), a query's value crossing a threshold (an Alert: send a `query` selecting AS value and `valueAlert`), or a schedule (a Report: send `report`, on an email or Slack channel).",
       "`actionParams` is the delivery configuration for the channel named in `action` — recipients for SEND_EMAIL, a destination for SEND_SLACK_MESSAGE, a URL for SEND_WEBHOOK, a dataset for ADD_TO_DATASET (with a mapping, or none on a rows query so the selected columns become the row, and an optional sampleRate), annotators for ADD_TO_ANNOTATION_QUEUE, a label for ADD_LABEL. Omitted, it is sent as {} and the server refuses a channel that cannot deliver without one.",
       SLACK_DELIVERY_NOTE,
@@ -2050,18 +2281,27 @@ function registerTriggerTools(server: McpServer): void {
 function registerMonitorTools(server: McpServer): void {
   server.tool(
     "platform_list_monitors",
-    "List all online evaluation monitors for the project.",
-    {},
-    withToolLogging("platform_list_monitors", async () => {
+    "List all online evaluation monitors for the project. With results true, each line adds the result, runs and cost of the last 7 days.",
+    {
+      results: z
+        .boolean()
+        .optional()
+        .describe("Add each one's result, runs and cost over the last 7 days"),
+    },
+    withToolLogging("platform_list_monitors", async (params) => {
       requireApiKey();
-      const { listMonitors } = await import("./langwatch-api-monitors.ts");
+      const { getMonitorResultsSummary, listMonitors } =
+        await import("./langwatch-api-monitors.ts");
+      const { monitorWeekLabel } = await import("./tools/get-monitor-results.ts");
+      const { monitorLevelLabel } = await import("./tools/format-monitor.ts");
       const monitors = await listMonitors();
       if (monitors.length === 0) {
         return { content: [{ type: "text", text: "No monitors found." }] };
       }
+      const summaries = params.results ? await getMonitorResultsSummary() : null;
       const lines = monitors.map(
         (m) =>
-          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)`,
+          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, level: ${monitorLevelLabel(m.level)}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)${summaries ? monitorWeekLabel({ monitorId: m.id, summaries }) : ""}`,
       );
       return {
         content: [
@@ -2083,6 +2323,7 @@ function registerMonitorTools(server: McpServer): void {
     withToolLogging("platform_get_monitor", async (params) => {
       requireApiKey();
       const { getMonitor } = await import("./langwatch-api-monitors.ts");
+      const { monitorLevelLabel, monitorQueryLines } = await import("./tools/format-monitor.ts");
       const m = await getMonitor(params.id);
       const lines = [
         `**${m.name}** (${m.id})`,
@@ -2090,8 +2331,9 @@ function registerMonitorTools(server: McpServer): void {
         `- Status: ${m.enabled ? "enabled" : "disabled"}`,
         `- Mode: ${m.executionMode}`,
         `- Sample: ${Math.round(m.sample * 100)}%`,
-        `- Level: ${m.level}`,
+        `- Level: ${monitorLevelLabel(m.level)}`,
         m.evaluatorId ? `- Evaluator: ${m.evaluatorId}` : null,
+        ...monitorQueryLines(m),
         `- Created: ${m.createdAt}`,
       ].filter(Boolean);
       return { content: [{ type: "text", text: lines.join("\n") }] };
@@ -2099,36 +2341,107 @@ function registerMonitorTools(server: McpServer): void {
   );
 
   server.tool(
-    "platform_create_monitor",
-    "Create a new online evaluation monitor that runs an evaluator on incoming traces.",
+    "platform_list_monitor_templates",
+    "List the ready-made online evaluations: what each one asks, and the tool span names the ones judging a tool can read.",
+    {},
+    withToolLogging("platform_list_monitor_templates", async () => {
+      requireApiKey();
+      const { handleListMonitorTemplates } = await import("./tools/monitor-templates.ts");
+      return handleListMonitorTemplates();
+    }),
+  );
+
+  server.tool(
+    "platform_apply_monitor_template",
+    "Turn a template on: it saves the evaluator and an online evaluation, which runs at once on every match. One that calls a model gets a daily cap of 1 USD.",
     {
-      name: z.string().describe("Monitor name"),
-      checkType: z.string().describe("Evaluator check type (e.g. ragas/toxicity, custom/my-eval)"),
+      templateId: z.string().describe("A template id from platform_list_monitor_templates"),
+      span: z.string().optional().describe("The tool span to judge, for a template that needs one"),
+      models: z
+        .object({ llmJudge: z.string().optional(), decision: z.string().optional() })
+        .optional()
+        .describe("The models the judge runs on; the project's defaults when left out"),
+    },
+    withToolLogging("platform_apply_monitor_template", async (params) => {
+      requireApiKey();
+      const { handleApplyMonitorTemplate } = await import("./tools/monitor-templates.ts");
+      return handleApplyMonitorTemplate(params);
+    }),
+  );
+
+  server.tool(
+    "platform_check_monitor_query",
+    "Check an online evaluation's query before saving it: whether it can run at the level, which {{variables}} it gives the evaluator, and about how many traces or conversations it matched. Without query it shows and checks the default one, application traffic only. Returns counts and issues, never trace content, and saves nothing.",
+    {
+      query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
+      level: monitorLevelSchema.optional(),
+      evaluatorId: z
+        .string()
+        .optional()
+        .describe("Also check that the query selects what this evaluator reads, and price it."),
+      endRule: monitorEndRuleInputSchema.optional(),
+      schedule: monitorScheduleInputSchema.optional(),
+      sample: z.number().gt(0).max(1).optional().describe("Sampling rate the cost is counted at."),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(MONITOR_PRECONDITIONS_DESCRIPTION),
+    },
+    withToolLogging("platform_check_monitor_query", async (params) => {
+      requireApiKey();
+      const { handleCheckMonitorQuery } = await import("./tools/check-monitor-query.ts");
+      return handleCheckMonitorQuery(params);
+    }),
+  );
+
+  server.tool(
+    "platform_create_monitor",
+    [
+      "Create an online evaluation: an evaluator judging live traffic.",
+      "",
+      "1. Create or pick the evaluator (platform_create_evaluator, platform_list_evaluators). An LLM judge's prompt reads the query's names as {{name}}: {{input}} and {{output}} at trace level, {{conversation}} at conversation level.",
+      "2. Check your query with platform_check_monitor_query.",
+      "3. Create it here. Without query it takes the default one, application traffic only, when the evaluator can read it; else at trace level it judges every trace. The answer says what it judges.",
+      "4. To be told when it fails, or to follow up on failures, call platform_create_trigger with its id as monitorId.",
+    ].join("\n"),
+    {
+      name: z.string().describe("Name of the online evaluation"),
+      evaluatorId: z.string().describe("The saved evaluator to run, by ID"),
+      checkType: z
+        .string()
+        .optional()
+        .describe("Evaluator check type; read from the evaluator when left out."),
+      level: monitorLevelSchema.optional(),
+      query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
+      endRule: monitorEndRuleInputSchema.optional(),
+      schedule: monitorScheduleInputSchema.optional(),
+      sample: z.number().min(0).max(1).optional().describe("Sampling rate 0.0-1.0 (default: 1.0)"),
+      dailyCapUsd: z.number().positive().optional().describe(MONITOR_DAILY_CAP_DESCRIPTION),
+      evaluatorLabel: z
+        .string()
+        .optional()
+        .describe(`${MONITOR_EVALUATOR_LABEL_DESCRIPTION} Left out runs the latest.`),
       executionMode: z
         .enum(["ON_MESSAGE", "AS_GUARDRAIL", "MANUALLY"])
         .optional()
         .describe("When to run: ON_MESSAGE (default), AS_GUARDRAIL, or MANUALLY"),
-      sample: z.number().min(0).max(1).optional().describe("Sampling rate 0.0-1.0 (default: 1.0)"),
-      evaluatorId: z.string().optional().describe("Link to a saved evaluator by ID"),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(MONITOR_PRECONDITIONS_DESCRIPTION),
+      enabled: z
+        .boolean()
+        .optional()
+        .describe("false saves it switched off, to look at it before it runs (default: true)"),
     },
     withToolLogging("platform_create_monitor", async (params) => {
       requireApiKey();
-      const { createMonitor } = await import("./langwatch-api-monitors.ts");
-      const monitor = await createMonitor(params);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Monitor "${monitor.name}" created (id: ${monitor.id}, type: ${monitor.checkType}).`,
-          },
-        ],
-      };
+      const { handleCreateMonitor } = await import("./tools/create-monitor.ts");
+      return handleCreateMonitor(params);
     }),
   );
 
   server.tool(
     "platform_update_monitor",
-    "Update an existing online evaluation monitor.",
+    "Update an online evaluation. Anything left out is left alone. Check a new query with platform_check_monitor_query first.",
     {
       id: z.string().describe("The monitor ID to update"),
       name: z.string().optional().describe("New monitor name"),
@@ -2138,19 +2451,81 @@ function registerMonitorTools(server: McpServer): void {
         .optional()
         .describe("New execution mode"),
       sample: z.number().min(0).max(1).optional().describe("New sampling rate"),
+      evaluatorId: z.string().optional().describe("Run another saved evaluator"),
+      checkType: z
+        .string()
+        .optional()
+        .describe("Check type of the new evaluator; read from the evaluator when left out."),
+      evaluatorLabel: z
+        .string()
+        .nullable()
+        .optional()
+        .describe(`${MONITOR_EVALUATOR_LABEL_DESCRIPTION} null runs the latest.`),
+      level: monitorLevelSchema.optional(),
+      query: z.string().optional().describe(MONITOR_QUERY_DESCRIPTION),
+      endRule: monitorEndRuleInputSchema
+        .nullable()
+        .optional()
+        .describe(MONITOR_UPDATE_END_RULE_DESCRIPTION),
+      schedule: monitorScheduleInputSchema
+        .nullable()
+        .optional()
+        .describe(MONITOR_UPDATE_SCHEDULE_DESCRIPTION),
+      dailyCapUsd: z
+        .number()
+        .positive()
+        .nullable()
+        .optional()
+        .describe(`${MONITOR_DAILY_CAP_DESCRIPTION} null removes the cap.`),
+      preconditions: monitorPreconditionsInputSchema
+        .optional()
+        .describe(`${MONITOR_PRECONDITIONS_DESCRIPTION} An empty list removes them.`),
     },
     withToolLogging("platform_update_monitor", async (params) => {
       requireApiKey();
-      const { updateMonitor } = await import("./langwatch-api-monitors.ts");
-      const monitor = await updateMonitor(params);
-      return {
-        content: [
-          {
-            type: "text",
-            text: `Monitor "${monitor.name}" updated (${monitor.enabled ? "enabled" : "disabled"}).`,
-          },
-        ],
-      };
+      const { handleUpdateMonitor } = await import("./tools/update-monitor.ts");
+      return handleUpdateMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_get_monitor_results",
+    "Read what an online evaluation answered. View overview: pass rate or score, runs, cost, versions, and the most frequent errors and skips. View latest: the newest results, each with its trace; failed true keeps only those that failed or errored. View batches: the periods a batch-level one read. View topics: the topics a topic clustering one found.",
+    {
+      id: z.string().describe("The monitor ID, from platform_list_monitors"),
+      view: z
+        .enum(["overview", "latest", "batches", "topics"])
+        .optional()
+        .describe("What to read (default: overview)"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(400)
+        .optional()
+        .describe("The last days to read (default: 7). Not for batches"),
+      failed: z
+        .boolean()
+        .optional()
+        .describe("Only for latest: keep only results that failed or ended with an error"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Only for latest and batches: how many to list"),
+      outcomeMonitorId: z
+        .string()
+        .optional()
+        .describe(
+          "Only for topics: the monitor whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
+        ),
+    },
+    withToolLogging("platform_get_monitor_results", async (params) => {
+      requireApiKey();
+      const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
+      return handleGetMonitorResults(params);
     }),
   );
 

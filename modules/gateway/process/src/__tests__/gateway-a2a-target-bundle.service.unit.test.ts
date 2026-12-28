@@ -7,6 +7,9 @@ import {
   a2aTargetService as service,
   sealedA2aTargetRepository,
 } from "./support/a2a-target.fixture.ts";
+import { answerDnsFrom } from "./support/fake-dns.fixture.ts";
+
+answerDnsFrom();
 
 describe("GatewayA2aTargetService bundle", () => {
   /** @scenario "targets are registered from the control plane" */

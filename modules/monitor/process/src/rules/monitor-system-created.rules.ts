@@ -3,7 +3,11 @@
  * billing covers only what the system set up (ADR-266).
  * @see modules/monitor/specs/monitor-service.feature
  */
-import type { Monitor, MonitorSchedule } from "@langwatch/monitor-contract";
+import {
+  withoutQueryOnlyPrecondition,
+  type Monitor,
+  type MonitorSchedule,
+} from "@langwatch/monitor-contract";
 
 type Repurposing = Readonly<{
   checkType: string;
@@ -42,7 +46,8 @@ export function repurposesMonitor({
       (write.evaluatorLabel ?? null) !== (existing.evaluatorLabel ?? null)) ||
     (write.level !== undefined && write.level !== existing.level) ||
     (write.query !== undefined && (write.query ?? null) !== (existing.query ?? null)) ||
-    canonical(write.preconditions) !== canonical(existing.preconditions) ||
+    canonical(withoutQueryOnlyPrecondition(write.preconditions)) !==
+      canonical(withoutQueryOnlyPrecondition(existing.preconditions)) ||
     (write.schedule !== undefined && !sameSchedule(write.schedule, existing.schedule ?? null))
   );
 }

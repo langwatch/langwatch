@@ -149,7 +149,7 @@ const LabelPreview = ({
 const segmentName = (entry: LabelShare) => (entry.grouped ? "Other labels" : entry.label);
 
 /** One strip, a segment per label sized by share; the hidden list names them for screen readers. */
-const LabelDistribution = ({ labels, name }: { labels: LabelShare[]; name: string }) => (
+export const LabelDistribution = ({ labels, name }: { labels: LabelShare[]; name: string }) => (
   <HStack
     as="figure"
     margin={0}
@@ -164,6 +164,7 @@ const LabelDistribution = ({ labels, name }: { labels: LabelShare[]; name: strin
       <Box
         key={`${entry.grouped ? "grouped" : "label"}:${entry.label}`}
         aria-hidden="true"
+        data-label-share={entry.share}
         title={`${segmentName(entry)}: ${percent(entry.share)} (${entry.count})`}
         flexGrow={entry.share}
         flexBasis={0}
@@ -201,7 +202,8 @@ const formatTrend = ({
     : `${arrow} ${difference.toFixed(2)}`;
 };
 
-const Sparkline = ({
+/** The week as a line, green going up and red going down; dashed while there is nothing yet. */
+export const Sparkline = ({
   points,
   trend,
   name,

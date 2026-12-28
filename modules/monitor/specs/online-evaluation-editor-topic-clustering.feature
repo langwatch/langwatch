@@ -25,7 +25,7 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given the evaluation runs on each trace
     When the member looks at How to judge
     Then Topic clustering is dimmed and cannot be picked
-    And the line under the tiles says Topic clustering runs only at batch level
+    And hovering its tile says Topic clustering runs only at batch level
 
   @integration
   Scenario: Saving a topic clustering evaluation writes the topic clustering evaluator
@@ -47,10 +47,17 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     When the editor opens it
     Then Topic clustering is picked and How to judge can be edited
 
+  @integration
+  Scenario: A topic clustering evaluation the move created shows its time and saves it unchanged
+    Given a topic clustering evaluation the move created to run at 37 14 * * * in UTC
+    When the member opens it
+    Then its schedule reads Daily at 14:37, with an hour to change
+    And saving without changing the schedule sends 37 14 * * * in UTC
+
   @unit
-  Scenario: Test it does not run a topic clustering draft
+  Scenario: Test it runs a topic clustering draft
     Given Topic clustering is picked
-    Then Test it says topics are found over a whole window and asks to save first
+    Then Test it can run, and groups the traces of the latest window into topics
 
   # --- The Results tab ---
 
@@ -61,13 +68,14 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Then a Topics card lists each topic with a share bar and its share of the conversations
     And Other is the last row
     And the share of labels card is not shown, since the Topics card lists the same labels
+    And no daily Judged chart sits above the Topics card
 
   @integration
   Scenario: The Results tab of a topic clustering evaluation counts each conversation once
     Given a topic clustering evaluation whose overlapping windows judged 10 conversations 30 times
     When the member opens its Results tab
     Then the header names its kind as "Topic clustering"
-    And the headline reads "Most common topic" with the leading topic's share of the 10 conversations
+    And the headline reads "Topics" with how many topics it found, and the largest one's share of the 10 conversations under it
     And Judged reads 10, as the Topics card counts, not the 30 results
 
   @integration
@@ -88,7 +96,8 @@ Feature: Topic clustering in the online evaluation editor and on its Results tab
     Given a topic clustering evaluation with the topic "Refund requests"
     When the member clicks that topic
     Then the traces open filtered to this evaluation's results labelled "Refund requests"
-    And the trace time reaches back one batch window, over the traces those results read
+    And the trace time reaches back one batch window and the 7 windows a late batch catches up on
+    And only this evaluation's runs inside the window count, so a label from an older run brings no trace in
 
   @integration
   Scenario: A topics read that fails says so and offers to retry

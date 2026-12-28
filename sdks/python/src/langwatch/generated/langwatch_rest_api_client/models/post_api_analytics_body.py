@@ -187,10 +187,8 @@ class PostApiAnalyticsBody:
         def _parse_time_scale(data: object) -> int | Literal["full"] | Unset:
             if isinstance(data, Unset):
                 return data
-            time_scale_type_0 = cast(Literal["full"], data)
-            if time_scale_type_0 != "full":
-                raise ValueError(f"timeScale_type_0 must match const 'full', got '{time_scale_type_0}'")
-            return time_scale_type_0
+            if data in ("full",):
+                return cast(int | Literal["full"] | Unset, data)
             return cast(int | Literal["full"] | Unset, data)
 
         time_scale = _parse_time_scale(d.pop("timeScale", UNSET))

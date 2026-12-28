@@ -38,7 +38,7 @@ const signature: Signature = {
       identifier: "llm",
       type: "llm",
       value: {
-        model: "openai/gpt-4o",
+        model: "openai/gpt-6-luna",
         temperature: 0,
         max_tokens: 2048,
       },
@@ -113,7 +113,6 @@ const ALLOWED_EVALUATORS = [
   "langevals/exact_match",
   "langevals/llm_answer_match",
   "ragas/factual_correctness",
-  "lingua/language_detection",
   "langevals/llm_boolean",
   "langevals/llm_score",
   "langevals/llm_category",

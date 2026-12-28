@@ -5,7 +5,14 @@
 import { EvaluatorNotFoundError } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import { assigned, harness, MOVE_MONITOR, moveObjectId, PROJECT } from "./topic-move.fixture.ts";
+import {
+  assigned,
+  harness,
+  MOVE_MONITOR,
+  moveObjectId,
+  PROJECT,
+  stoppedBeforeHistory,
+} from "./topic-move.fixture.ts";
 
 describe("TopicMoveService re-runs and holds", () => {
   describe("when the step runs again", () => {
@@ -40,13 +47,9 @@ describe("TopicMoveService re-runs and holds", () => {
   describe("given a member deleted the evaluation", () => {
     /** @scenario "An evaluation a member deleted stays deleted and is no default" */
     it("finishes the move without results or a default, before or after the move", async () => {
-      const held = harness({
-        backfillFlag: "off",
-        traces: [assigned("trace_a", "topic_billing", 1)],
-      });
-      await held.move();
+      const held = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      await held.move(stoppedBeforeHistory());
       held.deleteMonitor(MOVE_MONITOR);
-      held.state.backfillFlag = "on";
       const moved = harness();
       await moved.move();
       moved.deleteMonitor(MOVE_MONITOR);
@@ -71,13 +74,9 @@ describe("TopicMoveService re-runs and holds", () => {
   describe("given a member changed the evaluation in place", () => {
     /** @scenario "An evaluation a member turned into another kind is no default and gets no history" */
     it("finishes without results or a default when its check type or evaluator changed", async () => {
-      const before = harness({
-        backfillFlag: "off",
-        traces: [assigned("trace_a", "topic_billing", 1)],
-      });
-      await before.move();
+      const before = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      await before.move(stoppedBeforeHistory());
       before.updateMonitor(MOVE_MONITOR, { checkType: "langevals/exact_match" });
-      before.state.backfillFlag = "on";
 
       const outcome = await before.move();
 
@@ -141,42 +140,38 @@ describe("TopicMoveService re-runs and holds", () => {
       });
     });
 
-    /** @scenario "Backfill results wait for their own flag, after the evaluation and its topics" */
-    it("creates and seeds the evaluation but writes no backfill result until the flag is on", async () => {
-      const h = harness({
-        backfillFlag: "off",
-        traces: [assigned("trace_a", "topic_billing", 1)],
-      });
+    /** @scenario "The editor flag alone moves the project and writes its history" */
+    it("creates, seeds and writes the history in one pass with only the editor flag on", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
 
-      const held = await h.move();
+      const moved = await h.move();
 
-      expect(held).toMatchObject({
-        status: "migrated",
-        heldReason: "person",
-        report: { reason: "backfill_off", monitorId: MOVE_MONITOR, seeded: 2 },
+      expect(moved).toMatchObject({
+        status: "finalized",
+        report: { monitorId: MOVE_MONITOR, seeded: 2, sent: 1 },
       });
       expect(h.monitors).toHaveLength(1);
-      expect(h.reported).toHaveLength(0);
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
       await expect(h.service.findDefaultEvaluations({ projectId: PROJECT })).resolves.toHaveLength(
         1,
       );
-
-      h.state.backfillFlag = "on";
-      const moved = await h.move();
-
-      expect(moved.status).toBe("finalized");
-      expect(h.monitors).toHaveLength(1);
-      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
     });
 
-    it("waits without a person when the backfill flag cannot be read", async () => {
-      const h = harness({ backfillFlag: "unreadable" });
+    /** @scenario "A project held before its history gets it on the next pass, once" */
+    it("sends the history of a project held after seeding on its next pass, and never again", async () => {
+      const h = harness({ traces: [assigned("trace_a", "topic_billing", 1)] });
+      const held = await h.move(stoppedBeforeHistory());
 
-      await expect(h.move()).resolves.toMatchObject({
-        status: "migrated",
-        heldReason: "pending",
-        report: { reason: "flag_unreadable", flag: "release_topic_move_backfill" },
-      });
+      expect(held).toMatchObject({ status: "migrated", heldReason: "pending" });
+      expect(h.reported).toHaveLength(0);
+
+      const moved = await h.move();
+      const again = await h.move();
+
+      expect(moved.status).toBe("finalized");
+      expect(again).toMatchObject({ status: "finalized", report: { alreadyMoved: true } });
+      expect(h.monitors).toHaveLength(1);
+      expect(h.reported.map((result) => result.traceId)).toEqual(["trace_a"]);
     });
   });
 

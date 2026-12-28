@@ -119,17 +119,20 @@ export function findEvalResultsCellKeys({
 
 /**
  * A monitor's judgment key (ADR-189 section 5): the trace alone, and a hash of its mapped input,
- * output and contexts as canonical JSON, so a monitor's rows and an ask's never recall each other.
+ * output, contexts and named variables as canonical JSON, so a monitor's rows and an ask's
+ * never recall each other.
  */
 export function evalResultsMonitorCellKey(
   judgment: Pick<InstantEvalMonitorJudgment, "traceId" | "occurredAt" | "question" | "inputs">,
 ): EvalResultsCellKey {
-  const { input, output, contexts } = judgment.inputs;
-  // Fixed key order and an absent field as null, so the same mapping always hashes the same.
+  const { input, output, contexts, named } = judgment.inputs;
+  // Fixed key order and an absent field as null; `named` joins only when present, so keys kept
+  // before judges read named variables still recall.
   const canonical = JSON.stringify({
     contexts: contexts ?? [],
     input: input ?? null,
     output: output ?? null,
+    ...(named && named.length > 0 ? { named: named.map(({ name, text }) => [name, text]) } : {}),
   });
   return {
     traceId: judgment.traceId,

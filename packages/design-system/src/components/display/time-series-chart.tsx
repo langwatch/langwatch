@@ -266,7 +266,14 @@ export function TimeSeriesChart({
       aria-describedby={summaryId}
       data-testid={testId}
     >
-      <Box width="full" minWidth={0} height={`${height}px`} aria-hidden="true">
+      <Box
+        width="full"
+        minWidth={0}
+        height={`${height}px`}
+        aria-hidden="true"
+        // A font-size attribute loses to any stylesheet rule on text: the axis labels need CSS.
+        css={{ "& .recharts-text": { fontSize: `${TYPE_SCALE_PX.micro}px` } }}
+      >
         <ResponsiveContainer
           width="100%"
           height="100%"

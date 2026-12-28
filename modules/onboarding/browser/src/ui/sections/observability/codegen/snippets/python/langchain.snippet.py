@@ -15,7 +15,7 @@ def get_weather(city: str) -> str:
 
 
 agent = create_agent(
-    model="openai:gpt-5",
+    model="openai:gpt-5.4-mini",
     tools=[get_weather],
     system_prompt="You are a helpful assistant, that can get the weather.",
 )

@@ -76,7 +76,7 @@ def get_stock_price(symbol: str):
 async def on_chat_start():
     agent = Agent(
         name="multi_tool_agent",
-        model="gemini-2.0-flash-exp",
+        model="gemini-3.8-flash",
         description="Agent with weather and stock tools.",
         instruction="Use available tools to answer questions.",
         tools=[get_weather, get_stock_price],

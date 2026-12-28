@@ -4,6 +4,10 @@
  * grouping of the settled form (analytics ADR-005, ADR-006, ADR-007).
  */
 import { LWQL_TRACE_ID_COLUMN } from "../../../rules/lwql-dedup-trace-ids.rules.ts";
+import {
+  hasWindowedTwin,
+  type LangWatchQLTwinWindow,
+} from "../../../rules/lwql-dedup-window.rules.ts";
 import { TENANT_COLUMN } from "../../../rules/lwql-view-catalog.rules.ts";
 import type { LangWatchQLDedupStrategy } from "../../../rules/lwql-view-dedup-shape.rules.ts";
 import {
@@ -246,6 +250,35 @@ export class LangWatchQLViewDedupService {
   }
 
   /**
+   * A windowed twin's cut: every version of each trace with any version between its dates, by
+   * the whole dedup key, so one tenant's trace never admits another's (analytics ADR-006,
+   * amendment 2026-12-23).
+   */
+  private windowCondition({
+    view,
+    relation,
+    keyColumns,
+    window,
+  }: {
+    view: LangWatchQLViewDefinition;
+    relation: string;
+    /** The dedup keys (`LIMIT 1 BY`), quoted. */
+    keyColumns: readonly string[];
+    window: LangWatchQLTwinWindow;
+  }): string {
+    const { floorColumn } = view.dedup;
+    if (floorColumn === undefined || !hasWindowedTwin(view)) {
+      throw new Error(`LangWatchQL view ${view.name} has no windowed twin`);
+    }
+    const time = sqlText.quotedColumn(catalogShapes.physicalColumn(view, floorColumn));
+    const keys = keyColumns.join(", ");
+    return (
+      `(${keys}) IN (SELECT ${keys} FROM ${relation} ` +
+      `WHERE ${time} >= ${window.from} AND ${time} <= ${window.to})`
+    );
+  }
+
+  /**
    * The `latest-in-order` relation (analytics ADR-006): sort-key order, newest version first, one
    * row per sort key and stable column via `LIMIT 1 BY` over the read-in-order merge. A floored
    * twin reads only versions from its bound: the caller's `WHERE` can't reach through `LIMIT 1 BY`.
@@ -255,6 +288,7 @@ export class LangWatchQLViewDedupService {
     relation,
     floor,
     traceIds,
+    window,
   }: {
     view: LangWatchQLViewDefinition;
     relation: string;
@@ -262,6 +296,8 @@ export class LangWatchQLViewDedupService {
     floor?: string;
     /** The trace-ids twin's traces; absent, every trace is read. */
     traceIds?: string;
+    /** The windowed twin's dates; absent, every trace is read. */
+    window?: LangWatchQLTwinWindow;
   }): string {
     const { versionColumn, tieBreakColumns = [], stableColumns = [] } = view.dedup;
     if (!versionColumn || view.dedup.aggregating || view.join) {
@@ -293,8 +329,12 @@ export class LangWatchQLViewDedupService {
       traceIds === undefined
         ? undefined
         : this.traceIdsCondition({ view, relation, keyColumns, traceIds });
+    const windowCondition =
+      window === undefined
+        ? undefined
+        : this.windowCondition({ view, relation, keyColumns, window });
     const floorCondition = this.floorCondition({ view, floor });
-    const conditions = [floorCondition, traceCondition].filter(
+    const conditions = [floorCondition, traceCondition, windowCondition].filter(
       (condition) => condition !== undefined,
     );
     const where = conditions.length === 0 ? "" : `  WHERE ${conditions.join(" AND ")}\n`;
@@ -419,6 +459,7 @@ export class LangWatchQLViewDedupService {
     engineDedup,
     floor,
     traceIds,
+    window,
   }: {
     view: LangWatchQLViewDefinition;
     relation: string;
@@ -428,11 +469,14 @@ export class LangWatchQLViewDedupService {
     floor?: string;
     /** The trace-ids twin's traces, read by `latest-in-order` alone. */
     traceIds?: string;
+    /** The windowed twin's dates, read by `latest-in-order` alone. */
+    window?: LangWatchQLTwinWindow;
   }): string {
     const aliased = `${relation} AS ${LWQL_SOURCE_ALIAS}`;
-    if (traceIds !== undefined && (!engineDedup || strategy !== "latest-in-order")) {
+    const isCut = traceIds !== undefined || window !== undefined;
+    if (isCut && (!engineDedup || strategy !== "latest-in-order")) {
       throw new Error(
-        `LangWatchQL view ${view.name} has no trace-ids twin: it is not latest-in-order`,
+        `LangWatchQL view ${view.name} has no trace-ids or windowed twin: it is not latest-in-order`,
       );
     }
     if (!engineDedup) return aliased;
@@ -443,6 +487,7 @@ export class LangWatchQLViewDedupService {
         relation,
         ...(floor === undefined ? {} : { floor }),
         ...(traceIds === undefined ? {} : { traceIds }),
+        ...(window === undefined ? {} : { window }),
       });
     }
     return aliased;

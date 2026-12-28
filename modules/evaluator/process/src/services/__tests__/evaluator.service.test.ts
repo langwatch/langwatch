@@ -101,6 +101,7 @@ function service(
         return { status: "success", result: {} };
       },
     },
+    guardrails: { assertKeepsRunning: async () => undefined },
     generateId: () => "test",
   });
 }
@@ -283,7 +284,7 @@ describe("EvaluatorService", () => {
     const evaluators = service({
       repository: repository({ create }),
       workflows: workflows({
-        getById: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
+        assertInProject: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
       }),
     });
 
@@ -305,7 +306,7 @@ describe("EvaluatorService", () => {
     const evaluators = service({
       repository: repository({ update }),
       workflows: workflows({
-        getById: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
+        assertInProject: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
       }),
     });
 
@@ -320,7 +321,7 @@ describe("EvaluatorService", () => {
     const evaluators = service({
       repository: repository({ update }),
       workflows: workflows({
-        getById: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
+        assertInProject: vi.fn().mockRejectedValue(new Error("workflow is not in project")),
       }),
     });
 

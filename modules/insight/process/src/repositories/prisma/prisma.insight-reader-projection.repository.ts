@@ -9,11 +9,11 @@ import { PrismaRepository } from "@langwatch/prisma-client";
 
 import type { InsightReaderState } from "../../eventing/insight-reader.projection.ts";
 import { parseInsightReaderKey } from "../../rules/insight-reader-key.rules.ts";
-import type { InsightReaderRow } from "./prisma.insight.mapper.ts";
+import { type InsightReaderRow, insightReaderStateFromRow } from "./prisma.insight.mapper.ts";
 
 function fromRow(row: InsightReaderRow): StoredProjection<InsightReaderState> {
   return {
-    state: { seenAt: row.seenAt, archivedAt: row.archivedAt, keptAt: row.keptAt },
+    state: insightReaderStateFromRow(row),
     cursor: { acceptedAt: row.acceptedAt, eventId: row.lastEventId },
     occurredAt: row.occurredAt,
     createdAt: row.createdAt,

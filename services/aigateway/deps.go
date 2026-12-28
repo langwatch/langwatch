@@ -48,7 +48,9 @@ type Deps struct {
 	Auth          *authresolver.Service
 	Providers     *providers.BifrostRouter
 	RateLimiter   *ratelimit.Limiter
-	BudgetChecker *budget.Checker
+	// ModelsOrgLimiter holds the LangWatch models safety limit, per organization.
+	ModelsOrgLimiter *ratelimit.Limiter
+	BudgetChecker    *budget.Checker
 	// Voice supervises brokered voice calls and ends them on shutdown.
 	Voice   *voicesession.Manager
 	Policy  *policy.Matcher
@@ -195,6 +197,10 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	if err != nil {
 		return ctx, nil, fmt.Errorf("ratelimit init: %w", err)
 	}
+	modelsOrgLimiter, err := ratelimit.New(ratelimit.Options{Metrics: metrics, DimensionPrefix: "models_org_"})
+	if err != nil {
+		return ctx, nil, fmt.Errorf("models org ratelimit init: %w", err)
+	}
 
 	budgetChecker := budget.NewChecker(budget.CheckerOptions{
 		Logger:  logger,
@@ -205,15 +211,16 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	})
 
 	voice := voicesession.NewManager(voicesession.Options{
-		Registry:      cpClient,
-		Vendor:        voicesession.NewOpenAIVendor(router.VoiceHTTPClient(), providers.OpenAIVoiceEndpoint),
-		RelayEndpoint: providers.VoiceRelayEndpoint,
-		Budget:        budgetChecker.Precheck,
-		Keys:          authSvc,
-		Metrics:       metrics,
-		Logger:        logger,
-		MaxSessions:   cfg.Voice.MaxSupervisedSessions,
-		DrainBudget:   time.Duration(cfg.Voice.DrainSeconds) * time.Second,
+		Registry:        cpClient,
+		Vendor:          voicesession.NewOpenAIVendor(router.VoiceHTTPClient(), providers.OpenAIVoiceEndpoint),
+		RelayEndpoint:   providers.VoiceRelayEndpoint,
+		CheckCredential: router.CheckVoiceCredential,
+		Budget:          budgetChecker.Precheck,
+		Keys:            authSvc,
+		Metrics:         metrics,
+		Logger:          logger,
+		MaxSessions:     cfg.Voice.MaxSupervisedSessions,
+		DrainBudget:     time.Duration(cfg.Voice.DrainSeconds) * time.Second,
 	})
 
 	// Per-credential circuit breaker. A provider that keeps failing is
@@ -302,26 +309,27 @@ func NewDeps(ctx context.Context, cfg Config) (context.Context, *Deps, error) {
 	}
 
 	return ctx, &Deps{
-		Logger:        logger,
-		NodeID:        nodeID,
-		OTel:          otelProvider,
-		TraceBridge:   bridge,
-		TraceRegistry: projectRegistry,
-		ControlPlane:  cpClient,
-		Auth:          authSvc,
-		Providers:     router,
-		RateLimiter:   limiter,
-		BudgetChecker: budgetChecker,
-		Voice:         voice,
-		Policy:        policy.NewMatcher(),
-		Cache:         cacherules.NewEvaluator(),
-		Models:        modelresolver.New(),
-		Health:        probes,
-		Metrics:       metrics,
-		Breaker:       circuits,
-		SpendEmitter:  spendEmitterAdapter,
-		SpendSpool:    spendSpool,
-		SpendDrainer:  spendDrainer,
+		Logger:           logger,
+		NodeID:           nodeID,
+		OTel:             otelProvider,
+		TraceBridge:      bridge,
+		TraceRegistry:    projectRegistry,
+		ControlPlane:     cpClient,
+		Auth:             authSvc,
+		Providers:        router,
+		RateLimiter:      limiter,
+		ModelsOrgLimiter: modelsOrgLimiter,
+		BudgetChecker:    budgetChecker,
+		Voice:            voice,
+		Policy:           policy.NewMatcher(),
+		Cache:            cacherules.NewEvaluator(),
+		Models:           modelresolver.New(),
+		Health:           probes,
+		Metrics:          metrics,
+		Breaker:          circuits,
+		SpendEmitter:     spendEmitterAdapter,
+		SpendSpool:       spendSpool,
+		SpendDrainer:     spendDrainer,
 		// Started here rather than at the top of NewDeps so the one line saying
 		// profiling is on lands wherever the rest of this service's logs do —
 		// `logger` above is the collector-teed one.

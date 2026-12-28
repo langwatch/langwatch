@@ -25,8 +25,6 @@ import type {
 } from "./topic-move-provisioning.service.ts";
 
 const EDITOR_FLAG = "release_online_evaluations_editor" as const;
-/** Turned on once a release that keeps backfill results out of bills and reactions serves. */
-const BACKFILL_FLAG = "release_topic_move_backfill" as const;
 
 type TopicMoveDeps = Readonly<{
   clustering: Pick<TopicClusteringRepository, "findSeedTopicRows" | "findProjectsWithTopicsPage">;
@@ -121,11 +119,7 @@ export class TopicMoveService {
     const organizationId = await this.deps.projects.findOrganizationId(projectId);
     if (!organizationId) return { status: "finalized", report: { skipped: "project_not_found" } };
     const scope = { projectId, organizationId };
-    const editorHold = await this.flagHold({
-      ...scope,
-      flag: EDITOR_FLAG,
-      offReason: "online_evaluations_editor_off",
-    });
+    const editorHold = await this.editorFlagHold(scope);
     if (editorHold) return editorHold;
     const existing = await this.deps.defaults.find({ projectId });
     if (existing?.movedAtMs != null) {
@@ -139,14 +133,6 @@ export class TopicMoveService {
     const { row, monitorId } = saved;
     const seeded = await this.seed({ projectId, monitorId, topics });
     const reported = { monitorId, evaluatorId: row.evaluatorId, seeded };
-    const backfillHold = await this.flagHold({
-      ...scope,
-      flag: BACKFILL_FLAG,
-      offReason: "backfill_off",
-    });
-    if (backfillHold) {
-      return { ...backfillHold, report: { ...backfillHold.report, ...reported } };
-    }
     return this.backfill({
       row,
       monitorId,
@@ -237,27 +223,31 @@ export class TopicMoveService {
     return { status: "finalized", report: { skipped: GONE_REASON[state] } };
   }
 
-  /** The hold while a flag is off (a person turns it on) or unreadable, or nothing when on. */
-  private async flagHold({
+  /** The hold while the editor flag is off (a person turns it on) or unreadable; none when on. */
+  private async editorFlagHold({
     projectId,
     organizationId,
-    flag,
-    offReason,
   }: {
     projectId: string;
     organizationId: string;
-    flag: typeof EDITOR_FLAG | typeof BACKFILL_FLAG;
-    offReason: string;
   }): Promise<FlagHold | undefined> {
-    const state = await this.deps.flags.resolveEnabledState(flag, {
+    const state = await this.deps.flags.resolveEnabledState(EDITOR_FLAG, {
       kind: "project",
       projectId,
       organizationId,
     });
     if (state === "on") return undefined;
     return state === "off"
-      ? { status: "migrated", heldReason: "person", report: { reason: offReason } }
-      : { status: "migrated", heldReason: "pending", report: { reason: "flag_unreadable", flag } };
+      ? {
+          status: "migrated",
+          heldReason: "person",
+          report: { reason: "online_evaluations_editor_off" },
+        }
+      : {
+          status: "migrated",
+          heldReason: "pending",
+          report: { reason: "flag_unreadable", flag: EDITOR_FLAG },
+        };
   }
 
   /** Carries the old top-level topics over, only into an evaluation that keeps none yet. */

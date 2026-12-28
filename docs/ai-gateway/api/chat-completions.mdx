@@ -16,6 +16,10 @@ The body is an OpenAI [Chat Completions](https://platform.openai.com/docs/api-re
 
 Point any OpenAI SDK at the gateway: set the base URL to `https://gateway.langwatch.ai/v1` and the API key to the virtual key. The key also works in an `x-api-key` header.
 
+## LangWatch models
+
+`langwatch/instant-preview`, `langwatch/evals-preview` and `langwatch/judge-preview` answer here with a LangWatch API key; for `langwatch/pii-redaction-1`, use [PII detect and redact](/ai-gateway/api/pii). The call must ask for a `json_schema` (`response_format`), and streaming is not supported. See [LangWatch models](/ai-gateway/langwatch-models) for the models, prices and errors.
+
 ## Request
 
 ```bash

@@ -14,12 +14,20 @@ import { PASSWORD_RESET_REQUIRED_CODE } from "../http.better-auth-hooks.channel.
 import {
   answerAuthRefusalByRegisteredCode,
   answeringReleasedRefusals,
+  refuseMistypedProfile,
   releaseHandledRefusal,
 } from "../http.better-auth.channel.ts";
 
 const BASE = "http://localhost:3000/api/auth";
 
-function refusalHarness({ passwordResetRequired = false } = {}) {
+/** Postgres's refusal of a text holding a NUL, as Prisma raises it. */
+const UNSTORABLE = "Database error. Code: `22021`. Message: `invalid byte sequence`";
+
+function refusalHarness({
+  passwordResetRequired = false,
+  storeFailure,
+  isCallback = false,
+}: { passwordResetRequired?: boolean; storeFailure?: string; isCallback?: boolean } = {}) {
   const auth = betterAuth({
     baseURL: "http://localhost:3000",
     secret: "test-secret-test-secret-test-secret",
@@ -31,6 +39,9 @@ function refusalHarness({ passwordResetRequired = false } = {}) {
         create: {
           // Stands in for the session-create hook's forced-reset refusal.
           before: async (_session, context) => {
+            if (storeFailure !== undefined && context?.path === "/sign-in/email") {
+              throw new Error(storeFailure);
+            }
             if (passwordResetRequired && context?.path === "/sign-in/email") {
               throw APIError.from("FORBIDDEN", {
                 code: PASSWORD_RESET_REQUIRED_CODE,
@@ -51,7 +62,7 @@ function refusalHarness({ passwordResetRequired = false } = {}) {
   const host = new Hono();
   host.onError(createErrorHandler());
   host.all("/api/auth/*", (context) =>
-    answeringReleasedRefusals(() => auth.handler(context.req.raw)),
+    answeringReleasedRefusals(() => auth.handler(context.req.raw), { isCallback }),
   );
 
   return async function post(path: string, body: unknown): Promise<Response> {
@@ -285,6 +296,63 @@ describe("given a passkey ceremony fails for a reason nothing anticipated", () =
 
       expect(answered({ path: "/sign-in/email", refused })).toBe(refused);
     });
+  });
+});
+
+describe("when the store cannot hold a value the caller sent", () => {
+  const signInWith = async (failing: Parameters<typeof refusalHarness>[0]) => {
+    const post = refusalHarness(failing);
+    await post("/sign-up/email", HOLDER);
+    return post("/sign-in/email", { email: HOLDER.email, password: HOLDER.password });
+  };
+
+  /** @scenario "A value the store cannot hold is refused as invalid on an auth endpoint" */
+  it("answers 422 validation_error", async () => {
+    const response = await signInWith({ storeFailure: UNSTORABLE });
+
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({ code: "validation_error" });
+  });
+
+  it("keeps any other store failure a server error", async () => {
+    const response = await signInWith({ storeFailure: "Database error. Code: `57P01`." });
+
+    expect(response.status).toBe(500);
+  });
+
+  /** @scenario "A value the store cannot hold on a sign-in callback still lands on the error screen" */
+  it("keeps the server error a sign-in callback lands on its error screen with", async () => {
+    const response = await signInWith({ storeFailure: UNSTORABLE, isCallback: true });
+
+    expect(response.status).toBe(500);
+  });
+});
+
+describe("refuseMistypedProfile", () => {
+  const pathname = "/api/auth/update-user";
+  const answerTo = (input: { pathname: string; body: unknown }) => {
+    try {
+      refuseMistypedProfile(input);
+      return "accepted";
+    } catch (error) {
+      return error;
+    }
+  };
+
+  /** @scenario "A profile update whose name is not text is refused as a bad request" */
+  it.each([{ name: 1 }, { name: {} }, { image: ["x"] }])("refuses %j with 400", (body) => {
+    expect(answerTo({ pathname, body })).toMatchObject({
+      statusCode: 400,
+      body: { code: "VALIDATION_ERROR" },
+    });
+  });
+
+  it.each([{ name: "Holder" }, { name: null }, { image: null }, {}])("accepts %j", (body) => {
+    expect(answerTo({ pathname, body })).toBe("accepted");
+  });
+
+  it("asks nothing of another endpoint's body", () => {
+    expect(answerTo({ pathname: "/api/auth/sign-in/email", body: { name: 1 } })).toBe("accepted");
   });
 });
 

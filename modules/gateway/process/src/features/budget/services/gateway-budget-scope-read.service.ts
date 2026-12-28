@@ -36,20 +36,28 @@ export class GatewayBudgetScopeReadService {
   }
 
   async scopeReach(input: GatewayBudgetScopeReachInput): Promise<GatewayBudgetScopeReachResult> {
+    return this.reachPolicy.resolveScope(await this.reachFacts(input));
+  }
+
+  /** The keys a budget of this scope covers, disabled and revoked ones included. */
+  async listKeyIdsInScope(input: GatewayBudgetScopeReachInput): Promise<string[]> {
+    return this.reachPolicy.keyIdsInScope(await this.reachFacts({ ...input, withInactive: true }));
+  }
+
+  private async reachFacts(
+    input: GatewayBudgetScopeReachInput & { withInactive?: boolean },
+  ): Promise<Parameters<GatewayBudgetScopeReachService["resolveScope"]>[0]> {
     const candidates = await this.reachCandidates({
       organizationId: input.organizationId,
       withGroups: input.scope.scopeType === "GROUP",
+      withInactive: input.withInactive,
     });
     const projectIds = candidates.flatMap((candidate) =>
       candidate.traceProjectId ? [candidate.traceProjectId] : [],
     );
     const traceProjects = await this.projects.listTraceDestinations(projectIds);
 
-    return this.reachPolicy.resolveScope({
-      candidates,
-      traceProjects,
-      scope: input.scope,
-    });
+    return { candidates, traceProjects, scope: input.scope };
   }
 
   async resolveScopeTargets(
@@ -102,17 +110,22 @@ export class GatewayBudgetScopeReadService {
   }
 
   /**
-   * The active keys' reach facts. A key's groups are the organization feature's to
-   * name, and only a GROUP budget's reach reads them, so they are asked for then.
+   * The keys' reach facts, of active ones unless asked otherwise. A key's groups are the
+   * organization feature's to name, and only a GROUP budget reads them, so they are asked for then.
    */
   private async reachCandidates({
     organizationId,
     withGroups,
+    withInactive,
   }: {
     organizationId: string;
     withGroups: boolean;
+    withInactive?: boolean | undefined;
   }): Promise<GatewayKeyReachCandidate[]> {
-    const rows = await this.repository.findScopeReachCandidates(organizationId);
+    const rows = await this.repository.findScopeReachCandidates({
+      organizationId,
+      withInactive: withInactive ?? false,
+    });
     if (!withGroups) {
       return rows.map((row) => ({ ...row, groupIds: [] }));
     }
@@ -149,11 +162,7 @@ export class GatewayBudgetScopeReadService {
     if (!principalUserId) {
       return [];
     }
-    const groups = await this.organizations.listGroupsForMember({
-      organizationId,
-      userId: principalUserId,
-    });
 
-    return groups.map((group) => group.id);
+    return this.organizations.listGroupIdsForMember({ organizationId, userId: principalUserId });
   }
 }

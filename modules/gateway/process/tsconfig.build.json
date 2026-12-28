@@ -131,6 +131,9 @@
       "path": "../../../enterprise/modules/governance/contract/tsconfig.build.json"
     },
     {
+      "path": "../../../enterprise/modules/connect/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../enterprise/modules/billing/contract/tsconfig.build.json"
     },
     {
@@ -141,6 +144,9 @@
     },
     {
       "path": "../../../packages/clickhouse-client/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/limiter/tsconfig.build.json"
     },
     {
       "path": "../../authz/contract/tsconfig.build.json"

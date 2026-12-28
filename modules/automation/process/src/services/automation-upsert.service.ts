@@ -1,14 +1,10 @@
 /** The authoring drawer's save: refuse a bad draft, persist its secrets, write its row. */
 import {
   AutomationTraceFilterInvalidError,
-  GraphAlertChannelUnsupportedError,
-  GraphAlertSeverityRequiredError,
-  GraphAlertThresholdRequiredError,
   hasActionableTriggerFilters,
   InvalidActionParamsError,
   MissingAnnotatorError,
   NotificationDeliveryError,
-  NOTIFY_TRIGGER_ACTIONS,
   ReportChannelUnsupportedError,
   TriggerAction,
   TriggerFiltersRequiredError,
@@ -43,6 +39,7 @@ import {
   assertNoFollowUpWithoutQuery,
   assertPersistActionHasSource,
   assertValueAlertKeepsACondition,
+  statesTraceFilter,
 } from "../rules/trigger-query-save.rules.ts";
 import { readValueAlertRule, valueAlertActionParams } from "../rules/value-alert.rules.ts";
 import { assertKeptWebhookSecretsStayWithTheirDestination } from "../rules/webhook-kept-secrets.rules.ts";
@@ -102,10 +99,11 @@ export class AutomationUpsertService {
     input: AutomationApiUpsertInput;
     author: AutomationAuthor;
   }): Promise<Trigger> {
-    const { input, author } = args;
+    const { author } = args;
+    const input = await this.withKeptQuery(args.input);
     const query = normaliseStatedQuery(input.query);
     if (query) {
-      const planned = await this.planQuerySave({ input, query });
+      const planned = await this.planQuerySave({ input, query, author });
       return this.writeQuerySave({ planned, author });
     }
     assertNoFollowUpWithoutQuery(input);
@@ -143,6 +141,7 @@ export class AutomationUpsertService {
     });
     const trigger = await this.rows.write({
       input,
+      author,
       data: clearsQuery ? { ...data, ...CLEARED_QUERY } : data,
       isGraphAlert,
     });
@@ -178,11 +177,13 @@ export class AutomationUpsertService {
   async planQuerySave({
     input,
     query,
+    author,
     batch,
     replacedActionParams,
   }: {
     input: AutomationApiUpsertInput;
     query: string;
+    author: AutomationAuthor;
     batch?: TriggerQueryBatch;
     replacedActionParams?: unknown;
   }): Promise<PlannedQuerySave> {
@@ -203,6 +204,7 @@ export class AutomationUpsertService {
       projectId: input.projectId,
       query,
       monitorId: input.monitorId ?? null,
+      saver: { userId: author.id },
       triggerId: input.triggerId ?? null,
       batch,
     });
@@ -235,6 +237,20 @@ export class AutomationUpsertService {
       owner: { monitorId: columns.monitorId, customGraphId: input.customGraphId ?? null },
     });
     return { input, columns, rule, parsedActionParams, replacedActionParams };
+  }
+
+  /**
+   * An update that states neither a query nor a condition over a trace automation whose query is
+   * its only condition: the drawer has no field for that query, so the save keeps it.
+   */
+  private async withKeptQuery(input: AutomationApiUpsertInput): Promise<AutomationApiUpsertInput> {
+    const { triggerId, projectId } = input;
+    if (!triggerId || input.query !== undefined || input.customGraphId || input.report)
+      return input;
+    if (statesTraceFilter(input)) return input;
+    const stored = await this.collaborators.automation.findById({ triggerId, projectId });
+    if (!stored?.query || statesTraceFilter(stored)) return input;
+    return { ...input, query: stored.query, monitorId: input.monitorId ?? stored.monitorId };
   }
 
   /** An update stating query null, or omitting it over a stored one, drops the query columns;
@@ -284,6 +300,7 @@ export class AutomationUpsertService {
     };
     const trigger = await this.rows.write({
       input,
+      author,
       data,
       isGraphAlert: false,
       pinsImmediate: columns.triggerKind === "ALERT",
@@ -345,7 +362,7 @@ export class AutomationUpsertService {
       this.collaborators.automation.validateTemplateDraft(input.templates);
 
       if (isGraphAlert) {
-        await assertGraphAlertDraft({ input, rules: this.collaborators.rules });
+        await this.collaborators.rules.assertGraphAlertDraft(input);
       }
 
       // A report sends a rendered notification on a schedule - notify channels
@@ -476,22 +493,4 @@ export class AutomationUpsertService {
 
     throw err;
   }
-}
-
-/** A graph alert notifies only, and names its threshold, severity and a graph of its project. */
-async function assertGraphAlertDraft({
-  input,
-  rules,
-}: {
-  input: AutomationApiUpsertInput;
-  rules: AutomationRulesService;
-}): Promise<void> {
-  if (!NOTIFY_TRIGGER_ACTIONS.has(input.action)) throw new GraphAlertChannelUnsupportedError();
-  if (!input.graphAlert) throw new GraphAlertThresholdRequiredError();
-  if (!input.alertType) throw new GraphAlertSeverityRequiredError();
-
-  await rules.assertCustomGraphInProject({
-    customGraphId: input.customGraphId ?? "",
-    projectId: input.projectId,
-  });
 }

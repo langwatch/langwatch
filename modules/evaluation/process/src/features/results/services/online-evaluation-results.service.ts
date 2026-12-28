@@ -5,6 +5,9 @@
  */
 import {
   OnlineEvaluationsEditorNotEnabledError,
+  type OnlineEvaluationLatestResults,
+  type OnlineEvaluationLatestResultsInput,
+  type OnlineEvaluationReader,
   type OnlineEvaluationResults,
   type OnlineEvaluationResultsInput,
   type OnlineEvaluationSummaries,
@@ -15,18 +18,24 @@ import {
 import { type MonitorApi, MonitorNotFoundError } from "@langwatch/monitor-contract";
 import { createLogger } from "@langwatch/observability";
 import { type Instant, nowInstant } from "@langwatch/time";
-import type { TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 
+import type { EvaluationBatchWindowRepository } from "../../../repositories/evaluation-batch-window.repository.ts";
 import type {
+  FailureReason,
   OnlineEvaluationResultBucket,
   OnlineEvaluationResultsRepository,
 } from "../../../repositories/online-evaluation-results.repository.ts";
+import { batchItemsFieldOf } from "../../../rules/evaluation-batch-item.rules.ts";
 import { countsLatestPerConversation } from "../../../rules/evaluation-conversation.rules.ts";
 import {
   activeDays,
   bucketStartsIn,
   FAILURE_REASONS_SHOWN,
+  failureReasonTextOf,
   granularityFor,
+  groupBuckets,
+  hiddenFieldsOf,
   metricOf,
   pointsOver,
   RESULTS_LABELS_SHOWN,
@@ -38,6 +47,7 @@ import {
   promptCacheShareFieldOf,
   sumCounts,
   totalsOf,
+  versionsOf,
   withoutCostResults,
   withoutCostSummaries,
 } from "../../../rules/online-evaluation-results.rules.ts";
@@ -46,15 +56,26 @@ import {
   topicOutcomesOf,
   topicsOf,
 } from "../../../rules/online-evaluation-topics.rules.ts";
+import type { OnlineEvaluationReaderService } from "../../../services/online-evaluation-reader.service.ts";
 import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
+import { OnlineEvaluationLateTracesService } from "./online-evaluation-late-traces.service.ts";
+import {
+  type BatchItemsField,
+  OnlineEvaluationSkipReasonsService,
+} from "./online-evaluation-skip-reasons.service.ts";
 
 type OnlineEvaluationResultsDeps = Readonly<{
   repository: OnlineEvaluationResultsRepository;
+  /** Which batch windows count conversations, so an item judged again there counts once. */
+  windows: Pick<EvaluationBatchWindowRepository, "findUnits">;
   monitors: Pick<MonitorApi, "list" | "getById">;
-  /** Whether the caller holds `cost:view`, through the same protections trace reads use. */
-  traces: Pick<TraceApi, "resolveViewerProtections">;
+  /** What the reader, a member or a key, may see of cost and content. */
+  readers: Pick<OnlineEvaluationReaderService, "protectionsOf">;
+  traces: Pick<TraceApi, "findTraceHeadlines" | "countLateTraces">;
   editorFlag: Pick<EvaluationEditorFlagService, "isOnStrictly">;
   now?: () => Instant;
+  skipReasonsTimeoutMs?: number;
+  lateTracesTimeoutMs?: number;
 }>;
 
 const logger = createLogger("langwatch:evaluation:online-evaluation-results");
@@ -64,19 +85,34 @@ export class OnlineEvaluationResultsService {
     return new OnlineEvaluationResultsService(deps);
   }
 
-  private constructor(private readonly deps: OnlineEvaluationResultsDeps) {}
+  private readonly lateTraces: OnlineEvaluationLateTracesService;
+  private readonly skipReasons: OnlineEvaluationSkipReasonsService;
+
+  private constructor(private readonly deps: OnlineEvaluationResultsDeps) {
+    this.lateTraces = OnlineEvaluationLateTracesService.create({
+      traces: deps.traces,
+      timeoutMs: deps.lateTracesTimeoutMs,
+    });
+    this.skipReasons = OnlineEvaluationSkipReasonsService.create({
+      repository: deps.repository,
+      timeoutMs: deps.skipReasonsTimeoutMs,
+    });
+  }
 
   /** Every monitor's last seven days from one read, in the project's monitor order. */
   async listSummaries(
     input: OnlineEvaluationSummariesInput,
-    by: Readonly<{ id: string }>,
+    by: OnlineEvaluationReader,
   ): Promise<OnlineEvaluationSummaries> {
     const { projectId, timeZone: askedZone } = input;
     await this.assertEditorOn(projectId);
-    const summaries = await this.readSummaries({ projectId, askedZone });
-    return (await this.canSeeCosts({ projectId, by }))
-      ? summaries
-      : withoutCostSummaries(summaries);
+    const [summaries, protections] = await Promise.all([
+      this.readSummaries({ projectId, askedZone }),
+      this.deps.readers.protectionsOf({ projectId, by }),
+    ]);
+    const shown = canReadEvaluationContent(protections) ? summaries : withoutSkipReasons(summaries);
+    const priced = protections.canSeeCosts === true ? shown : withoutCostSummaries(shown);
+    return { ...priced, ...hiddenFieldsOf(protections) };
   }
 
   private async readSummaries({
@@ -90,73 +126,130 @@ export class OnlineEvaluationResultsService {
     const nowMs = this.nowMs();
     const window = summaryWindow({ nowMs, timeZone });
     const monitors = await this.deps.monitors.list({ projectId });
-    const buckets =
-      monitors.length === 0
-        ? []
-        : await this.deps.repository.findBuckets({
-            tenantId: projectId,
-            monitorIds: monitors.map((monitor) => monitor.id),
-            startMs: window.start,
-            endMs: window.end,
-            granularity: "day",
-            timeZone,
-            byVersion: false,
-            conversationMonitorIds: monitors
-              .filter((monitor) => countsLatestPerConversation(monitor))
-              .map((monitor) => monitor.id),
-          });
+    const range = { startMs: window.start, endMs: window.end };
+    const monitorIds = monitors.map(({ id }) => id);
+    const batchItems = await this.batchItemsOf({ projectId, monitorIds, ...range });
+    const buckets = await this.dailyBucketsOf({
+      projectId,
+      monitors,
+      timeZone,
+      ...range,
+      batchItems,
+    });
     const days = bucketStartsIn({
       startMs: window.start,
       endMs: window.end,
       granularity: "day",
       timeZone,
     });
-    const byMonitor = groupBy({ buckets, keyOf: (bucket) => bucket.monitorId });
+    const byMonitor = groupBuckets({ buckets, keyOf: (bucket) => bucket.monitorId });
 
+    const evaluations = monitors.map((monitor) => {
+      const monitorBuckets = byMonitor.get(monitor.id) ?? [];
+      const counts = sumCounts(monitorBuckets);
+      const totals = totalsOf({ counts, labelsShown: SUMMARY_LABELS_SHOWN });
+      const over = activeDays({
+        startMs: window.start,
+        endMs: window.end,
+        // A backfill judges days before the evaluation existed, so those days count too.
+        createdAtMs: Math.min(monitor.createdAt.getTime(), counts.firstRunAt),
+      });
+      return {
+        monitorId: monitor.id,
+        metric: metricOf(totals),
+        totals,
+        days: pointsOver({
+          starts: days,
+          buckets: monitorBuckets,
+          labelsShown: SUMMARY_LABELS_SHOWN,
+        }),
+        runsPerDay: totals.runs / over,
+        costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
+        ...promptCacheShareFieldOf(counts),
+        ...cappedUntilFieldOf({ at: monitor.cappedUntil?.getTime() ?? 0, nowMs }),
+        lastRunAt: Number.isFinite(counts.lastJudgedAt) ? counts.lastJudgedAt : null,
+      };
+    });
+    const skippedAll = monitors.filter((_monitor, index) => {
+      const totals = evaluations[index]?.totals;
+      return totals && totals.runs === 0 && totals.errors === 0 && totals.skipped > 0;
+    });
+    const judgedNothing = monitors.filter((_monitor, index) => {
+      const totals = evaluations[index]?.totals;
+      return totals && totals.runs + totals.errors === 0;
+    });
+    const [reasons, lateTraces] = await Promise.all([
+      this.skipReasons.findTop({ projectId, window, batchItems, monitors: skippedAll }),
+      this.lateTraces.countByMonitor({
+        projectId,
+        monitors: judgedNothing,
+        startMs: window.start,
+        endMs: nowMs,
+      }),
+    ]);
     return {
       window: { ...window, timeZone },
-      evaluations: monitors.map((monitor) => {
-        const monitorBuckets = byMonitor.get(monitor.id) ?? [];
-        const counts = sumCounts(monitorBuckets);
-        const totals = totalsOf({ counts, labelsShown: SUMMARY_LABELS_SHOWN });
-        const over = activeDays({
-          startMs: window.start,
-          endMs: window.end,
-          createdAtMs: monitor.createdAt.getTime(),
-        });
-        const cappedUntil = monitor.cappedUntil?.getTime() ?? null;
-        return {
-          monitorId: monitor.id,
-          metric: metricOf(totals),
-          totals,
-          days: pointsOver({
-            starts: days,
-            buckets: monitorBuckets,
-            labelsShown: SUMMARY_LABELS_SHOWN,
-          }),
-          runsPerDay: totals.runs / over,
-          costPerDayUsd: totals.costUsd === null ? null : totals.costUsd / over,
-          ...promptCacheShareFieldOf(counts),
-          cappedUntil: cappedUntil !== null && cappedUntil > nowMs ? cappedUntil : null,
-          lastRunAt: Number.isFinite(counts.lastRunAt) ? counts.lastRunAt : null,
-        };
-      }),
+      evaluations: evaluations.map((summary) => ({
+        ...summary,
+        ...topSkipFieldsOf(reasons.get(summary.monitorId)),
+        ...lateTracesFieldOf(lateTraces.get(summary.monitorId)),
+      })),
     };
   }
 
-  /** One monitor over the window, its chart split by version and its score spread. */
-  async getResults(
-    input: OnlineEvaluationResultsInput,
-    by: Readonly<{ id: string }>,
-  ): Promise<OnlineEvaluationResults> {
-    await this.assertEditorOn(input.projectId);
-    const results = await this.readResults(input);
-    return (await this.canSeeCosts({ projectId: input.projectId, by }))
-      ? results
-      : withoutCostResults(results);
+  /** Every listed monitor's runs per day, from one read. */
+  private async dailyBucketsOf({
+    projectId,
+    monitors,
+    batchItems,
+    ...range
+  }: {
+    projectId: string;
+    monitors: Awaited<ReturnType<MonitorApi["list"]>>;
+    batchItems: BatchItemsField;
+    startMs: number;
+    endMs: number;
+    timeZone: string;
+  }): Promise<OnlineEvaluationResultBucket[]> {
+    if (monitors.length === 0) return [];
+    return this.deps.repository.findBuckets({
+      tenantId: projectId,
+      ...range,
+      ...batchItems,
+      monitorIds: monitors.map(({ id }) => id),
+      granularity: "day",
+      byVersion: false,
+      conversationMonitorIds: monitors.filter(countsLatestPerConversation).map(({ id }) => id),
+    });
   }
 
-  private async readResults(input: OnlineEvaluationResultsInput): Promise<OnlineEvaluationResults> {
+  /**
+   * One monitor over the window, its chart split by version and its score spread. The failure
+   * reasons quote stored text, so only a caller who may read captured content and tool calls gets
+   * them.
+   */
+  async getResults(
+    input: OnlineEvaluationResultsInput,
+    by: OnlineEvaluationReader,
+  ): Promise<OnlineEvaluationResults> {
+    await this.assertEditorOn(input.projectId);
+    const protections = await this.deps.readers.protectionsOf({ projectId: input.projectId, by });
+    const results = await this.readResults({
+      input,
+      // Evaluator text can quote the conversation or a tool call.
+      canReadReasons: canReadEvaluationContent(protections),
+    });
+    const priced = protections.canSeeCosts === true ? results : withoutCostResults(results);
+    return { ...priced, ...hiddenFieldsOf(protections) };
+  }
+
+  private async readResults({
+    input,
+    canReadReasons,
+  }: {
+    input: OnlineEvaluationResultsInput;
+    canReadReasons: boolean;
+  }): Promise<OnlineEvaluationResults> {
     const monitor = await this.deps.monitors.getById({
       projectId: input.projectId,
       id: input.monitorId,
@@ -164,8 +257,13 @@ export class OnlineEvaluationResultsService {
     const timeZone = resultTimeZone(input.timeZone);
     const window = { startMs: input.start, endMs: input.end };
     const granularity = granularityFor(window);
-    const query = { tenantId: input.projectId, ...window };
-    const [buckets, spread, failureReasons] = await Promise.all([
+    const batchItems = await this.batchItemsOf({
+      projectId: input.projectId,
+      monitorIds: [monitor.id],
+      ...window,
+    });
+    const query = { tenantId: input.projectId, ...window, ...batchItems };
+    const [buckets, spread, failureReasons, lateTraces] = await Promise.all([
       this.deps.repository.findBuckets({
         ...query,
         monitorIds: [monitor.id],
@@ -181,48 +279,88 @@ export class OnlineEvaluationResultsService {
         byConversation: countsLatestPerConversation(monitor),
       }),
       // The reasons are optional on the wire: a failed read leaves them out, not the whole tab.
-      this.deps.repository
-        .findFailureReasons({
-          ...query,
-          monitorId: monitor.id,
-          limit: FAILURE_REASONS_SHOWN,
-          byConversation: countsLatestPerConversation(monitor),
-        })
-        .catch((error: unknown) => {
-          logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
-          return undefined;
-        }),
+      canReadReasons
+        ? this.deps.repository
+            .findFailureReasons({
+              ...query,
+              monitorId: monitor.id,
+              limit: FAILURE_REASONS_SHOWN,
+              byConversation: countsLatestPerConversation(monitor),
+            })
+            .catch((error: unknown) => {
+              logger.warn({ error, monitorId: monitor.id }, "could not read the failure reasons");
+              return undefined;
+            })
+        : undefined,
+      this.lateTraces.countByMonitor({
+        projectId: input.projectId,
+        monitors: [monitor],
+        ...window,
+      }),
     ]);
     const starts = bucketStartsIn({ ...window, granularity, timeZone });
     const totals = totalsOf({ counts: sumCounts(buckets), labelsShown: RESULTS_LABELS_SHOWN });
-    const versions = [...groupBy({ buckets, keyOf: (bucket) => bucket.version }).entries()]
-      .map(([version, versionBuckets]) => {
-        const counts = sumCounts(versionBuckets);
-        return {
-          version,
-          firstRunAt: counts.firstRunAt,
-          lastRunAt: counts.lastRunAt,
-          totals: totalsOf({ counts, labelsShown: RESULTS_LABELS_SHOWN }),
-          series: pointsOver({
-            starts: starts.filter((start) =>
-              versionBuckets.some((bucket) => bucket.start === start),
-            ),
-            buckets: versionBuckets,
-            labelsShown: RESULTS_LABELS_SHOWN,
-          }),
-        };
-      })
-      .toSorted((left, right) => left.firstRunAt - right.firstRunAt);
-
     return {
       monitorId: monitor.id,
       window: { start: input.start, end: input.end, timeZone, granularity },
       metric: metricOf(totals),
       totals,
       series: pointsOver({ starts, buckets, labelsShown: RESULTS_LABELS_SHOWN }),
-      versions,
+      versions: versionsOf({ buckets, starts }),
       scoreHistogram: scoreHistogramOf(spread),
       ...(failureReasons ? { failureReasons } : {}),
+      ...lateTracesFieldOf(lateTraces.get(monitor.id)),
+    };
+  }
+
+  /**
+   * One monitor's newest counted results. Details and error text quote what was judged, so only a
+   * caller who may read captured content and tool calls gets them, redacted and cut as a failure
+   * reason.
+   */
+  async listLatestResults(
+    input: OnlineEvaluationLatestResultsInput,
+    by: OnlineEvaluationReader,
+  ): Promise<OnlineEvaluationLatestResults> {
+    await this.assertEditorOn(input.projectId);
+    const monitor = await this.deps.monitors.getById({
+      projectId: input.projectId,
+      id: input.monitorId,
+    });
+    const window = { startMs: input.start, endMs: input.end };
+    const batchItems = await this.batchItemsOf({
+      projectId: input.projectId,
+      monitorIds: [monitor.id],
+      ...window,
+    });
+    const stored = await this.deps.repository.findLatestResults({
+      tenantId: input.projectId,
+      monitorId: monitor.id,
+      ...window,
+      ...batchItems,
+      limit: input.limit,
+      failedOnly: input.failedOnly,
+      byConversation: countsLatestPerConversation(monitor),
+    });
+    const traceIds = [...new Set(stored.map((result) => result.traceId).filter(Boolean))];
+    const [protections, found] = await Promise.all([
+      this.deps.readers.protectionsOf({ projectId: input.projectId, by }),
+      traceIds.length === 0
+        ? []
+        : this.deps.traces.findTraceHeadlines({ projectId: input.projectId, traceIds }),
+    ]);
+    const headlines = new Map(found.map((headline) => [headline.traceId, headline]));
+    const showsText = canReadEvaluationContent(protections);
+    return {
+      results: stored.map(({ scheduledAt, text, skipCode, ...result }) => ({
+        ...result,
+        traceName: headlines.get(result.traceId)?.name ?? null,
+        durationMs: headlines.get(result.traceId)?.durationMs ?? null,
+        occurredAt: scheduledAt,
+        details: showsText && text !== null ? failureReasonTextOf(text) || null : null,
+        ...(showsText && skipCode ? { skipCode } : {}),
+      })),
+      ...(showsText ? {} : { contentHidden: true as const }),
     };
   }
 
@@ -259,18 +397,28 @@ export class OnlineEvaluationResultsService {
     return { monitorId: input.monitorId, ...topicsOf(counts), outcome, outcomes };
   }
 
-  private async canSeeCosts({
+  /**
+   * How the range counts batch items; empty when no batch window ended in it. A batch run is dated
+   * on its window's last millisecond, so a window that ends at the range's end is in it.
+   */
+  private async batchItemsOf({
     projectId,
-    by,
+    monitorIds,
+    startMs,
+    endMs,
   }: {
     projectId: string;
-    by: Readonly<{ id: string }>;
-  }): Promise<boolean> {
-    const protections = await this.deps.traces.resolveViewerProtections({
+    monitorIds: readonly string[];
+    startMs: number;
+    endMs: number;
+  }): Promise<BatchItemsField> {
+    const units = await this.deps.windows.findUnits({
       projectId,
-      userId: by.id,
+      monitorIds,
+      afterMs: startMs,
+      untilMs: endMs,
     });
-    return protections.canSeeCosts === true;
+    return batchItemsFieldOf(units);
   }
 
   private async assertEditorOn(projectId: string): Promise<void> {
@@ -284,17 +432,24 @@ export class OnlineEvaluationResultsService {
   }
 }
 
-function groupBy<Key>({
-  buckets,
-  keyOf,
-}: {
-  buckets: readonly OnlineEvaluationResultBucket[];
-  keyOf: (bucket: OnlineEvaluationResultBucket) => Key;
-}): Map<Key, OnlineEvaluationResultBucket[]> {
-  const groups = new Map<Key, OnlineEvaluationResultBucket[]>();
-  for (const bucket of buckets) {
-    const key = keyOf(bucket);
-    groups.set(key, [...(groups.get(key) ?? []), bucket]);
-  }
-  return groups;
+/** The daily limit's end, while it is still ahead. */
+function cappedUntilFieldOf({ at, nowMs }: { at: number; nowMs: number }) {
+  return { cappedUntil: at > nowMs ? at : null };
+}
+
+function lateTracesFieldOf(lateTraces: number | undefined): { lateTraces?: number } {
+  return lateTraces === undefined ? {} : { lateTraces };
+}
+
+/** Why an evaluation skipped everything: the stored text with its code, each null when absent. */
+function topSkipFieldsOf(reason?: FailureReason) {
+  return { topSkipReason: reason?.message ?? null, topSkipCode: reason?.skipCode ?? null };
+}
+
+/** A skip reason is stored text that can quote a trace, as a failure reason can. */
+function withoutSkipReasons(summaries: OnlineEvaluationSummaries): OnlineEvaluationSummaries {
+  return {
+    ...summaries,
+    evaluations: summaries.evaluations.map((summary) => ({ ...summary, ...topSkipFieldsOf() })),
+  };
 }

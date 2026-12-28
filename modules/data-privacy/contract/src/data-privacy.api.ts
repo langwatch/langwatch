@@ -1,14 +1,28 @@
 import { moduleApi } from "@langwatch/module";
 import type { OtlpResource, OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import type {
+  DroppedFieldFilter,
+  ProjectContentDrop,
+  StoredFieldGroup,
+  StoredFieldVerdict,
+} from "./data-privacy.content-drop.ts";
 import type { PiiCallInput, PiiDetection, PiiRedaction } from "./data-privacy.pii-calls.ts";
 import type {
   PiiEvaluationAccess,
   PiiEvaluationOnModel,
   PiiEvaluationOnModelInput,
 } from "./data-privacy.pii-evaluation.ts";
+import type {
+  PiiCheckTerms,
+  PiiCheckTermsWrite,
+  PiiModelKeptFree,
+  PiiModelKeptFreeWrite,
+} from "./data-privacy.pii-financing.ts";
+import type { PiiReadAroundEstimate } from "./data-privacy.pii-read-around.ts";
 import type { DataPrivacySnapshot } from "./data-privacy.snapshot.ts";
 import type {
+  ContentCategory,
   DataPrivacyConfig,
   DataPrivacyPiiRedactionLevel,
   DataPrivacyPolicy,
@@ -45,6 +59,12 @@ export type DataPrivacyOrganizationScopeTarget = {
 
 /** Who an organization-anchored write is for: a signed-in person, or null for an API key. */
 export type DataPrivacyOptionalCallerInput = { userId: string | null };
+
+/**
+ * Whether the caller accepts paying for a PII model LangWatch financed until now; a PII change on
+ * such an organization is refused without it (pii-model-financing.feature).
+ */
+export type DataPrivacyPaidPiiInput = { acceptPaidPii?: boolean | undefined };
 
 export type DataPrivacyLogRecord = {
   body: string;
@@ -114,8 +134,21 @@ export interface DataPrivacyApi {
 
   /** The level this project's PII is redacted at; a custom entity list reads as STRICT. */
   getPiiRedactionLevel(input: { projectId: string }): Promise<DataPrivacyPiiRedactionLevel>;
-  /** Writes the level into the project's own rule, keeping every other field it sets. */
+  /**
+   * Writes the level into the project's own rule, keeping every other field it sets.
+   * @throws {PiiFinancingAcceptanceRequiredError} for a change on an organization LangWatch pays
+   * the PII model for, which only its settings page can make
+   */
   setPiiRedactionLevel(input: {
+    projectId: string;
+    level: DataPrivacyPiiRedactionLevel;
+  }): Promise<void>;
+
+  /**
+   * Throws as `setPiiRedactionLevel` would for a change LangWatch pays for, writing nothing, so a
+   * caller that saves more beside the level refuses the whole request first.
+   */
+  assertPiiRedactionLevelSettable(input: {
     projectId: string;
     level: DataPrivacyPiiRedactionLevel;
   }): Promise<void>;
@@ -126,11 +159,35 @@ export interface DataPrivacyApi {
    */
   getPiiModelScope(input: { organizationId: string; projectId: string }): Promise<PiiModelScope>;
   /**
-   * Sets the model fields and skipped categories on one existing Strict or Custom rule above the
-   * project, keeping every other field, and answers the project's scope after (ADR-202).
+   * Sets the model fields, skipped categories and patterns on one existing Strict or Custom rule
+   * above the project, keeping every other field, and answers the project's scope after (ADR-202).
    * @throws {PiiModelScopeNeedsStrictError} when that rule sets no Strict or Custom level
    */
   setPiiModelScope(input: PiiModelScopeWrite): Promise<PiiModelScope>;
+  /**
+   * What reading around the project's patterns would have read and cost on each of the last `days`
+   * UTC days, counted while its rule is in count mode; for a staff session (ADR-202, ADR-278).
+   * @throws {ProjectNotFoundError} for a project of another organization, as for none
+   */
+  findPiiReadAroundEstimates(input: {
+    organizationId: string;
+    projectId: string;
+    days: number;
+  }): Promise<PiiReadAroundEstimate[]>;
+  /**
+   * Staff only (ADR-202): keeps LangWatch paying the PII model for the organization whatever its
+   * admins change, up to the monthly cap, or stops that.
+   */
+  setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
+  /**
+   * Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month,
+   * charges them from now with no admin's yes, sets their maximum, or takes any of it away.
+   * @throws {PiiChecksPriceAlreadyAcceptedError} for free checks once an admin accepted a price
+   * @throws {PiiModelPlanRequiredError} for a charge on the free plan
+   * @throws {PiiFinancingNotChargeableError} for a charge no bill or credits can carry
+   * @throws {PiiModelUnansweredError} when whether it can be charged could not be read
+   */
+  setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
 
   /**
    * The privacy settings surface. Each operation authorizes the caller against
@@ -139,9 +196,12 @@ export interface DataPrivacyApi {
    */
   getSnapshot(input: { projectId: string } & DataPrivacyCallerInput): Promise<DataPrivacySnapshot>;
   setScopeRule(
-    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput,
+    input: DataPrivacyScopeTarget & { config: DataPrivacyConfig } & DataPrivacyCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy>;
-  removeScopeRule(input: DataPrivacyScopeTarget & DataPrivacyCallerInput): Promise<void>;
+  removeScopeRule(
+    input: DataPrivacyScopeTarget & DataPrivacyCallerInput & DataPrivacyPaidPiiInput,
+  ): Promise<void>;
   /** The settings snapshot for the organization itself, with no project in scope. */
   getOrganizationSnapshot(
     input: { organizationId: string } & DataPrivacyCallerInput,
@@ -155,10 +215,15 @@ export interface DataPrivacyApi {
   setOrganizationScopeRule(
     input: DataPrivacyOrganizationScopeTarget & {
       config: DataPrivacyConfig;
-    } & DataPrivacyOptionalCallerInput,
+    } & DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
   ): Promise<DataPrivacyPolicy>;
   /** Removes the rule at a target of this organization, refused as the write is. */
-  removeOrganizationScopeRule(input: DataPrivacyOrganizationScopeTarget): Promise<void>;
+  removeOrganizationScopeRule(
+    input: DataPrivacyOrganizationScopeTarget &
+      DataPrivacyOptionalCallerInput &
+      DataPrivacyPaidPiiInput,
+  ): Promise<void>;
   /**
    * Records an organization admin's acceptance of the PII Redaction Model's price, which a
    * priced Cloud organization needs before Strict runs on the model (ADR-201 decision 15). The
@@ -167,6 +232,22 @@ export interface DataPrivacyApi {
   acceptPiiRedactionModel(
     input: { organizationId: string } & DataPrivacyCallerInput,
   ): Promise<void>;
+
+  /**
+   * An admin's acceptance of the price for PII checks alone; traces are left as they were. A
+   * second acceptance keeps the first. An API key has no `userId` and is always refused.
+   * @throws {PiiChecksPriceAdminOnlyError}, {PiiModelPlanRequiredError} on the free plan,
+   * {PiiFinancingNotChargeableError} or {PiiModelUnansweredError}: nothing is saved
+   */
+  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
+  /** The terms of the project's organization's PII checks. Throws when they cannot be read. */
+  getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
+  /**
+   * Whether the project's PII checks may stay switched on: an admin accepted a price that covers
+   * them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot
+   * be read.
+   */
+  isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
 
   /**
    * A public PII call on PII Redaction 1: refused with `pii_price_not_accepted` until an admin
@@ -183,6 +264,27 @@ export interface DataPrivacyApi {
    * media, so bytes are never stored for content the policy will discard.
    */
   dropsAnyContent(input: { projectId: string }): Promise<boolean>;
+  /** Which of the named organizations hold a rule that drops content, at any scope (ADR-202). */
+  findOrganizationsDroppingContent(input: {
+    organizationIds: readonly string[];
+  }): Promise<string[]>;
+  /**
+   * What each named project of one organization drops, with the rules behind it (ADR-202): a
+   * project that drops nothing is absent. Counts custom patterns and never answers one.
+   */
+  findProjectContentDrops(input: {
+    organizationId: string;
+    projectIds: readonly string[];
+  }): Promise<ProjectContentDrop[]>;
+  /** The field names under which stored logs and metrics can hold the named categories. */
+  getDroppedFieldFilter(input: {
+    categories: readonly ContentCategory[];
+  }): Promise<DroppedFieldFilter>;
+  /** Whether each group holds a field the drop at ingest removes, in the order asked. */
+  judgeStoredFields(input: {
+    categories: readonly ContentCategory[];
+    groups: readonly StoredFieldGroup[];
+  }): Promise<StoredFieldVerdict[]>;
   /** Every organization's tallied PII redaction model outcomes per UTC day over the range. */
   countPiiRedactionOutcomes(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionOutcomeCount[]>;
   /**
@@ -191,6 +293,16 @@ export interface DataPrivacyApi {
    */
   findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 
+  /**
+   * Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in
+   * place, before redaction. Throws when the policy cannot be read: store nothing then.
+   */
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+  /** As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`. */
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void>;
   redactLog(
     input: DataPrivacyLogRecord,
     piiRedactionLevel: DataPrivacyPiiRedactionLevel,

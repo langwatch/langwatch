@@ -47,9 +47,9 @@ describe("browser raw colour guard", () => {
   });
 
   it("limits exceptions to exact documented paths", () => {
-    expect(isAllowedRawColourFile("modules/auth/browser/src/ui/elements/google-icon.tsx")).toBe(
-      true,
-    );
+    expect(
+      isAllowedRawColourFile("modules/experiment/browser/src/ui/elements/icons/discord.tsx"),
+    ).toBe(true);
     expect(isAllowedRawColourFile("modules/auth/browser/src/ui/elements/new-icon.tsx")).toBe(false);
   });
 

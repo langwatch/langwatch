@@ -39,6 +39,7 @@ import { GatewaySpendStore } from "../../../eventing/gateway-spend.pipeline.ts";
 import { GatewaySpendFoldProjection } from "../../../eventing/gateway-spend.projection.ts";
 import { GatewayBudgetChangeDedupeService } from "../../../features/budget/services/gateway-budget-change-dedupe.service.ts";
 import { GatewayBudgetCrossingService } from "../../../features/budget/services/gateway-budget-crossing.service.ts";
+import { GatewayOnlineEvaluationBudgetService } from "../../../features/budget/services/gateway-online-evaluation-budget.service.ts";
 import { GatewaySpendDebitService } from "../../../features/spend/services/gateway-spend-debit.service.ts";
 import {
   GatewayInternalProtocolService,
@@ -297,6 +298,83 @@ describe.skipIf(!enabled)("platform provider usage on the ledger (real ClickHous
           Cost: String(COST_NANO_USD),
         },
       ]);
+    });
+  });
+
+  describe("given an online evaluation's judge call, recorded twice", () => {
+    const evaluationId = `eval-${run}`;
+    const judgeRequestId = `evaluation:${run}:openai/gpt-5-mini`;
+    const check = (dailyCapUsd: number) =>
+      GatewayOnlineEvaluationBudgetService.create({
+        projects: createApiFixture<ProjectApi>({
+          findWithTeam: async () =>
+            ({ id: TENANT, team: { id: `team-${run}`, organizationId: ORGANIZATION } }) as Awaited<
+              ReturnType<ProjectApi["findWithTeam"]>
+            >,
+        }),
+        budgets: {
+          resolveApplicableBudgets: async () => [],
+          listSpendTenantIds: async () => [TENANT],
+        },
+        servingProviders: { servingProviderId: async () => PROVIDER_ROW },
+        spend: new GatewayBudgetClickHouseRepository(gatewayClickHouseOver(client)),
+      }).check({ projectId: TENANT, onlineEvaluationId: evaluationId, dailyCapUsd });
+
+    beforeAll(async () => {
+      const usage = {
+        requestId: judgeRequestId,
+        projectId: TENANT,
+        model: "openai/gpt-5-mini",
+        modelProviderId: PROVIDER_ROW,
+        requestType: "platform",
+        usage: { input_tokens: 900 },
+        durationMs: 700,
+        occurredAt: Date.now(),
+        onlineEvaluation: { id: evaluationId, name: "Tone of voice" },
+      };
+      await protocol.recordProviderUsage(usage);
+      await protocol.recordProviderUsage(usage);
+    }, 120_000);
+
+    /** @scenario A judge call is charged to the evaluation's day and to every budget it falls under */
+    it("debits the evaluation's day and the budget once each, and names the evaluation", async () => {
+      const debited = await rows<{ Scope: string; ScopeId: string; Cost: string }>(
+        `SELECT Scope, ScopeId, toString(AmountNanoUSD) AS Cost
+         FROM gateway_budget_ledger_events
+         WHERE TenantId = {tenantId:String} AND GatewayRequestId = {requestId:String}
+         ORDER BY Scope`,
+        judgeRequestId,
+      );
+      expect(debited).toEqual([
+        { Scope: "online_evaluation", ScopeId: evaluationId, Cost: String(COST_NANO_USD) },
+        { Scope: "org", ScopeId: ORGANIZATION, Cost: String(COST_NANO_USD) },
+      ]);
+
+      const spend = await rows<{ Labels: string[]; Metadata: string }>(
+        `SELECT Labels, Metadata FROM gateway_spend FINAL
+         WHERE TenantId = {tenantId:String} AND GatewayRequestId = {requestId:String}`,
+        judgeRequestId,
+      );
+      expect(spend).toHaveLength(1);
+      expect(spend[0]?.Labels).toEqual(["online_evaluation"]);
+      expect(JSON.parse(spend[0]?.Metadata ?? "")).toEqual({
+        online_evaluation_id: evaluationId,
+        online_evaluation_name: "Tone of voice",
+      });
+    });
+
+    /** @scenario A spent day stops the evaluation until the next UTC day */
+    it("stops the evaluation at a cap the day has reached and lets it run under a higher one", async () => {
+      expect(await check(0.156)).toMatchObject({
+        decision: "stop",
+        stop: {
+          budget: { kind: "daily_cap" },
+          limitUsd: 0.156,
+          spentUsd: 0.156,
+          resumesAt: (Math.floor(Date.now() / 86_400_000) + 1) * 86_400_000,
+        },
+      });
+      expect(await check(0.157)).toEqual({ decision: "allow" });
     });
   });
 

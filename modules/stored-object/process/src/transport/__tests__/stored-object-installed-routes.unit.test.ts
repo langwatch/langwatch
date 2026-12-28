@@ -1,6 +1,6 @@
 import { ProjectMissingCredentialsError } from "@langwatch/api";
 import type { RestIdentity } from "@langwatch/api/hosting";
-import { BearerIdentity, RestHost } from "@langwatch/api/rest";
+import { BearerIdentity, recordProjectCredential, RestHost } from "@langwatch/api/rest";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { Logger } from "@langwatch/observability";
 import { createApp } from "@langwatch/process";
@@ -17,6 +17,7 @@ import { MemoryStoredObjectSealRepository } from "../../repositories/memory/memo
 import { storedObjectProcessModule } from "../../stored-object.module.ts";
 import { storedObjectFileRest } from "../stored-object-file.rest.ts";
 import { storedObjectRest } from "../stored-object.rest.ts";
+import { projectKeyFor } from "./project-key.fixture.ts";
 
 const PROJECT = "project_1";
 const OBJECT_ID = "so_absent";
@@ -59,6 +60,7 @@ const projectDoor: RestIdentity = {
   identify: ({ request }) => {
     const projectId = request.headers.get("authorization")?.replace("Bearer key-for:", "");
     if (!projectId) throw new ProjectMissingCredentialsError();
+    recordProjectCredential(request, projectKeyFor(projectId));
 
     return { actor: null, scope: { tier: "project", id: projectId } };
   },
@@ -115,8 +117,18 @@ async function readThroughInstalledModule({
   }
 }
 
+/** The key's project is a shared one, which no key of it is ever refused. */
 const permitted = () =>
-  createApiFixture<AuthzApi>({ authorizeProjectPermission: async () => undefined });
+  createApiFixture<AuthzApi>({
+    authorizeProjectPermission: async () => undefined,
+    getScope: async () => ({
+      type: "project",
+      id: PROJECT,
+      teamId: "team_1",
+      organizationId: "org_1",
+      isPersonal: false,
+    }),
+  });
 
 describe("given the stored-object module installed over memory stores", () => {
   describe("when a project key reads an object by project and id", () => {

@@ -229,11 +229,23 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     userId: id,
   }),
   z.object({
+    /** Staff accepted a held sign-up: the person is named now, with how long they waited. */
+    kind: z.literal("signup_accepted"),
+    ...signalSource,
+    userId: id,
+  }),
+  z.object({
     kind: z.literal("session_started"),
     ...signalSource,
     userId: id,
     /** False while onboarding is unfinished: nothing is sent, so no ghost person is made. */
     hasOrganization: z.boolean(),
+  }),
+  z.object({
+    /** A member used a session auth renewed: their use of the app, kept as last_active_at. */
+    kind: z.literal("session_renewed"),
+    ...signalSource,
+    userId: id,
   }),
   z.object({
     kind: z.literal("integration_method_chosen"),
@@ -330,6 +342,25 @@ const nurturingSignalSchemaDefinition = z.discriminatedUnion("kind", [
     capUsd: z.number().positive(),
     spentUsd: z.number().nonnegative(),
     /** When it runs again: the next 00:00 UTC, in epoch milliseconds. */
+    resumesAt: z.number().int().nonnegative(),
+  }),
+  z.object({
+    /** PII checks neared or reached their monthly maximum; once per month, alert and maximum. */
+    kind: z.literal("pii_checks_maximum_noticed"),
+    ...signalSource,
+    organizationId: id,
+    adminUserIds: z.array(id),
+    /** `warning` at 80 percent, while checks run; `maximum` once they paused. */
+    alert: z.enum(["warning", "maximum"]),
+    /** The UTC month, as YYYY-MM. */
+    month: id,
+    usedUsd: z.number().nonnegative(),
+    maximumUsd: z.number().positive(),
+    /** Whether the organization pays for its checks. */
+    charged: z.boolean(),
+    /** Whether a PII guardrail ran this month: while paused, its texts pass unchecked. */
+    guardrails: z.boolean(),
+    /** When paused checks run again, in epoch milliseconds. */
     resumesAt: z.number().int().nonnegative(),
   }),
   z.object({

@@ -24,7 +24,11 @@ import {
 } from "@langwatch/trace-contract";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { automationPeerSubscribers } from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import {
+  automationPeerSubscribers,
+  inertPeerReactions,
+} from "../../__tests__/fixtures/pipeline-test-harness.ts";
+import { settlementTrigger } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import {
   failingResultsPlan,
   fixedQueryFlag,
@@ -41,6 +45,8 @@ import type { AutomationTraceTriggerCatalogueRepository } from "../../repositori
 import type { AutomationEvaluationTraceSummary } from "../../services/automation-evaluation-subscriber.service.ts";
 import { AutomationEvaluationSubscriberService } from "../../services/automation-evaluation-subscriber.service.ts";
 import type { AutomationEvaluationTriggerFilter } from "../../services/automation-evaluation-trigger-filter.service.ts";
+import { recordTriggerMatchDedupeId } from "../automation.pipeline.ts";
+import { handleGraphTriggerActivity } from "../graph-trigger-activity.subscriber.ts";
 
 const logged = await vi.hoisted(async () => {
   const { createTestLogger } = await import("@langwatch/test-harness");
@@ -128,6 +134,22 @@ describe("automation's peer subscribers", () => {
     });
   });
 
+  describe("when the queue asks which lanes are limited", () => {
+    /** @scenario "The jobs an evaluation's result starts in another pipeline are limited" */
+    it("limits its lanes for an evaluation's result, going first, and no other lane", () => {
+      const limited = [...routed().subscribers]
+        .filter(([, subscriber]) => subscriber.options?.limitedSlots)
+        .map(([name, subscriber]) => [name, subscriber.options?.limitedSlots]);
+
+      expect(Object.fromEntries(limited)).toEqual({
+        "automations.evaluationCompletedTriggerMatch": "first",
+        "automations.evaluationReportedTriggerMatch": "first",
+        "automations.evaluationCompletedGraphActivity": "first",
+        "automations.evaluationReportedGraphActivity": "first",
+      });
+    });
+  });
+
   describe("when trace's span event is delivered twice", () => {
     /** @scenario "A trace's span event wakes trace trigger matching, the same on redelivery" */
     it("hands trace matching the same trace, type and instant both times", async () => {
@@ -184,18 +206,20 @@ describe("automation's peer subscribers", () => {
   });
 
   describe.each([
-    { lane: "traceSpanGraphActivity", type: SPAN_RECEIVED_EVENT_TYPE, data: {} },
+    { lane: "traceSpanGraphActivity", type: SPAN_RECEIVED_EVENT_TYPE, data: {}, input: {} },
     {
       lane: "traceOriginGraphActivity",
       type: ORIGIN_RESOLVED_EVENT_TYPE,
       data: { origin: "application", reason: "root" },
+      input: {},
     },
     {
       lane: "evaluationCompletedGraphActivity",
       type: EVALUATION_COMPLETED_EVENT_TYPE,
       data: { evaluationId: "eval-1", status: "processed" },
+      input: { createdAt: NOW },
     },
-  ])("when $type reaches $lane twice", ({ lane, type, data }) => {
+  ])("when $type reaches $lane twice", ({ lane, type, data, input }) => {
     /** @scenario "Project activity wakes the graph-alert sweep, the same on redelivery" */
     it("sweeps the project's graph triggers with the same inputs both times", async () => {
       const calls = await deliverTwice({
@@ -205,13 +229,48 @@ describe("automation's peer subscribers", () => {
 
       const expected = {
         reaction: "graph",
-        input: { event: { occurredAt: NOW }, context: { tenantId: "project-1" } },
+        input: { event: { occurredAt: NOW, ...input }, context: { tenantId: "project-1" } },
       };
       expect(calls).toEqual([expected, expected]);
     });
   });
 
-  describe("when a backfill result written for history is reported", () => {
+  describe.each([
+    { lane: "evaluationReportedGraphActivity", type: EVALUATION_REPORTED_EVENT_TYPE },
+    { lane: "evaluationCompletedGraphActivity", type: EVALUATION_COMPLETED_EVENT_TYPE },
+  ])("when a batch result dated sixteen hours ago reaches $lane", ({ lane, type }) => {
+    /** @scenario "A batch result checks graph alerts at once, whatever period it is dated in" */
+    it("checks the project's graph alerts", async () => {
+      const checked: string[] = [];
+      const activity = createApiFixture<AutomationGraphActivity>({
+        getActiveGraphTriggersForProject: async () => [settlementTrigger("SEND_EMAIL")],
+        evaluateGraphTrigger: async (input) => {
+          checked.push(input.triggerId);
+          return { ...input, status: "not_breached", value: 0 };
+        },
+      });
+      const subscribers = automationPeerSubscribers({
+        ...inertPeerReactions,
+        handleEvaluationGraphTriggerActivity: (activityEvent, context) =>
+          handleGraphTriggerActivity(activity, activityEvent, context),
+      });
+      const writtenAt = Date.now();
+      const data = { evaluationId: "eval-1", evaluatorId: "e", evaluatorType: "t" };
+      const dated = {
+        ...event({ type, aggregateId: "eval-1", data: { ...data, status: "processed" } }),
+        occurredAt: writtenAt - 16 * 60 * 60 * 1000,
+        createdAt: writtenAt,
+      };
+
+      await subscribers
+        .get(`automations.${lane}`)
+        ?.handle(dated, { tenantId: "project-1", aggregateId: "eval-1" });
+
+      expect(checked).toHaveLength(1);
+    });
+  });
+
+  describe("when a backfill or audit result is reported", () => {
     const reported = (aggregateId: string, origin?: string) =>
       event({
         type: EVALUATION_REPORTED_EVENT_TYPE,
@@ -235,14 +294,34 @@ describe("automation's peer subscribers", () => {
       expect(calls).toEqual([]);
     });
 
+    /** @scenario "An audit result checks no graph alert" */
+    it("sweeps no graph trigger for an audit either", async () => {
+      const calls = await deliverTwice({
+        lane: "evaluationReportedGraphActivity",
+        event: reported("eval-audit", "audit"),
+      });
+
+      expect(calls).toEqual([]);
+    });
+
+    const makeId = (name: string, input: Event) => {
+      const deduplication = routed().subscribers.get(`automations.${name}`)?.options?.deduplication;
+      return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
+    };
+
+    /** @scenario "An audit result does not replace the pending match of an ordinary result" */
+    it("keeps an audit out of the pending jobs of an ordinary result on the same trace", () => {
+      const ordinary = reported("eval-live");
+      const audit = reported("eval-audit", "audit");
+
+      for (const lane of ["evaluationReportedTriggerMatch", "evaluationReportedGraphActivity"]) {
+        expect(makeId(lane, audit)).toBeDefined();
+        expect(makeId(lane, audit)).not.toBe(makeId(lane, ordinary));
+      }
+    });
+
     /** @scenario "Backfill results start no automation" */
     it("never takes the pending job of an ordinary result on the same trace", () => {
-      const { subscribers } = routed();
-      const lane = (name: string) => subscribers.get(`automations.${name}`);
-      const makeId = (name: string, input: Event) => {
-        const deduplication = lane(name)?.options?.deduplication;
-        return typeof deduplication === "object" ? deduplication.makeId(input) : undefined;
-      };
       const ordinary = reported("eval-live");
       const history = reported("eval-history", "backfill");
 
@@ -368,8 +447,6 @@ function service(
     run?: Partial<EvaluationRunData>;
     triggers?: TriggerSummary[];
     queryFlagOn?: boolean;
-    /** The results already stored on the trace. */
-    stored?: Partial<EvaluationRunData>[];
     monitors?: Monitor[];
   } = {},
 ) {
@@ -410,7 +487,6 @@ function service(
     microbatchQueue,
     runs: createApiFixture<EvaluationApi>({
       findRunByEvaluationId,
-      findRunsByTraceId: async () => (input.stored ?? []).map((stored) => run("trace-1", stored)),
     }),
   });
   return { reactions, sent, findRunByEvaluationId, findSummary, microbatchQueue };
@@ -635,11 +711,11 @@ describe("AutomationEvaluationSubscriberService", () => {
       createdAt: NOW,
     };
 
-    /** @scenario "A result settled now on a trace older than a day fires no alert" */
-    it("records nothing when the trace started over a day ago", async () => {
+    /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+    it("records nothing when the trace started over four days ago", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",
-        found: summary({ occurredAt: NOW - DAY - 1 }),
+        found: summary({ occurredAt: NOW - 4 * DAY - 1 }),
       });
 
       await reactions.handleEvaluationSettled(settledNow);
@@ -647,11 +723,11 @@ describe("AutomationEvaluationSubscriberService", () => {
       expect(sent).toEqual([]);
     });
 
-    /** @scenario "A result settled now on a trace older than a day fires no alert" */
+    /** @scenario "A result on a trace too old for online evaluations fires no alert" */
     it("falls back to the storage anchor when the trace has no start time", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",
-        found: summary({ occurredAt: 0, storageAnchorMs: NOW - DAY - 1 }),
+        found: summary({ occurredAt: 0, storageAnchorMs: NOW - 4 * DAY - 1 }),
       });
 
       await reactions.handleEvaluationSettled(settledNow);
@@ -659,16 +735,43 @@ describe("AutomationEvaluationSubscriberService", () => {
       expect(sent).toEqual([]);
     });
 
-    /** @scenario "A result settled now on a trace older than a day fires no alert" */
-    it("matches when the trace started within the day", async () => {
+    /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+    it("matches when the trace started three days ago", async () => {
       const { reactions, sent } = service({
         runTraceId: "trace-1",
-        found: summary({ occurredAt: NOW - DAY + 60_000 }),
+        found: summary({ occurredAt: NOW - 3 * DAY - 60_000 }),
       });
 
       await reactions.handleEvaluationSettled(settledNow);
 
       expect(sent.map(({ traceId }) => traceId)).toEqual(["trace-1"]);
+    });
+  });
+
+  describe("given two evaluations of one trace whose results land a minute apart", () => {
+    /** @scenario "A later result on the same trace opens a settle window of its own" */
+    it("records a match for each, under different match identities", async () => {
+      const { reactions, sent } = service({ runTraceId: "trace-1" });
+      const traceEndedAt = NOW - 120_000;
+      const land = (input: { evaluationId: string; createdAt: number }) =>
+        reactions.handleEvaluationSettled({
+          projectId: "project-1",
+          result: {},
+          status: "processed",
+          occurredAt: traceEndedAt,
+          ...input,
+        });
+
+      await land({ evaluationId: "eval-1", createdAt: NOW - 60_000 });
+      await land({ evaluationId: "eval-2", createdAt: NOW });
+      await land({ evaluationId: "eval-2", createdAt: NOW });
+
+      const identities = sent.map((match) =>
+        recordTriggerMatchDedupeId({ ...match, tenantId: String(match.tenantId) }),
+      );
+      expect(identities).toHaveLength(3);
+      expect(identities[1]).not.toBe(identities[0]);
+      expect(identities[2]).toBe(identities[1]);
     });
   });
 
@@ -722,9 +825,13 @@ describe("AutomationEvaluationSubscriberService", () => {
       >[0]["result"];
       run?: Partial<EvaluationRunData>;
       queryFlagOn?: boolean;
+      traceStartedAt?: number;
     }) {
       const { reactions, sent } = service({
         triggers: [onFailures],
+        ...(input.traceStartedAt === undefined
+          ? {}
+          : { found: summary({ occurredAt: input.traceStartedAt }) }),
         runTraceId: "trace-1",
         run: input.run,
         queryFlagOn: input.queryFlagOn ?? true,
@@ -747,6 +854,19 @@ describe("AutomationEvaluationSubscriberService", () => {
           settle({
             result: { passed: false, origin: "online" },
             run: { evaluatorId: "monitor_1" },
+          }),
+        ).resolves.toEqual(["on-failures:trace-1"]);
+      });
+    });
+
+    describe("when an online result fails on a trace that arrived almost three days late", () => {
+      /** @scenario "A result on a trace too old for online evaluations fires no alert" */
+      it("records one match for its trace", async () => {
+        await expect(
+          settle({
+            result: { passed: false, origin: "online" },
+            run: { evaluatorId: "monitor_1" },
+            traceStartedAt: NOW - 71 * 60 * 60 * 1000,
           }),
         ).resolves.toEqual(["on-failures:trace-1"]);
       });
@@ -839,65 +959,6 @@ describe("AutomationEvaluationSubscriberService", () => {
 
         const other = await land("monitor_2");
         expect(other.appended).toEqual([]);
-      });
-    });
-
-    describe("when the carried result is another evaluation's, collapsed over one of monitor_1", () => {
-      /** @scenario "A result collapsed into its trace's pending job is still queued for the micro-batch" */
-      it("queues the stored result of monitor_1 found on the trace", async () => {
-        const { reactions, microbatchQueue } = service({
-          triggers: [onRefunds],
-          runTraceId: "trace-1",
-          run: { evaluatorId: "monitor_2" },
-          queryFlagOn: true,
-          stored: [
-            { evaluationId: "eval-a", evaluatorId: "monitor_1", isGuardrail: true },
-            { evaluationId: "eval-1", evaluatorId: "monitor_2", isGuardrail: true },
-          ],
-        });
-        await reactions.handleEvaluationSettled({
-          projectId: "project-1",
-          evaluationId: "eval-1",
-          status: "processed",
-          result: { passed: true, origin: "online" },
-          occurredAt: NOW,
-          createdAt: NOW,
-        });
-
-        expect(microbatchQueue.appended).toEqual([
-          expect.objectContaining({
-            subject: "evaluations",
-            traceId: "trace-1",
-            evaluationId: "eval-a",
-          }),
-        ]);
-      });
-    });
-
-    describe("when the carried result holds and another stored result of monitor_1 holds too", () => {
-      /** @scenario "A result collapsed into its trace's pending job is still queued for the micro-batch" */
-      it("queues both, so each can be matched by its own id", async () => {
-        const { reactions, microbatchQueue } = service({
-          triggers: [onRefunds],
-          runTraceId: "trace-1",
-          run: { evaluatorId: "monitor_1", isGuardrail: true },
-          queryFlagOn: true,
-          stored: [
-            { evaluationId: "eval-a", evaluatorId: "monitor_1", isGuardrail: true },
-            { evaluationId: "eval-1", evaluatorId: "monitor_1", isGuardrail: true },
-          ],
-        });
-        await reactions.handleEvaluationSettled({
-          projectId: "project-1",
-          evaluationId: "eval-1",
-          status: "processed",
-          result: { passed: true, origin: "online" },
-          occurredAt: NOW,
-          createdAt: NOW,
-        });
-
-        const queued = microbatchQueue.appended.map((entry) => String(entry.evaluationId));
-        expect(queued.toSorted((a, b) => a.localeCompare(b))).toEqual(["eval-1", "eval-a"]);
       });
     });
   });

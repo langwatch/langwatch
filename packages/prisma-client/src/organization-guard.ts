@@ -186,8 +186,12 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
   SeatRequest: {
     extraBound: ({ clause, action }) => READ_ACTIONS.has(action) && hasUserBound(clause),
   },
+  OverseerAccessRequest: {},
   OrganizationAccessNotice: {},
   OrganizationSeatLease: {},
+  // A move between ClickHouse servers and what each process follows of it, by organizationId.
+  ClickHouseServerMove: {},
+  ClickHouseServerMoveReport: {},
   // A member's own sidebar order, read and written by its (userId, organizationId, product) key.
   DashboardSidebarOrder: {},
   // A member's own sidebar placements, read and written by their (userId, organizationId) key.
@@ -348,6 +352,11 @@ const ORG_SCOPED_MODELS: Record<string, OrgScopedModelConfig> = {
     extraBound: ({ clause }) =>
       typeof clauseField(clause, "stripeCheckoutSessionId") === "string" ||
       typeof clauseField(clause, "stripePaymentIntentId") === "string",
+  },
+  // Each dispute on a credits purchase (ADR-250 decision 18): a Stripe webhook names only its
+  // payment intent, one organization's own payment.
+  CreditPurchaseDispute: {
+    extraBound: ({ clause }) => typeof clauseField(clause, "stripePaymentIntentId") === "string",
   },
   // Auto top-up (ADR-253): the sweep lists paused or in-flight agreements across organizations;
   // every write names the organization. A webhook reads by its checkout session.

@@ -76,14 +76,19 @@ function approvedViewShape({
       baseRelation: view.postgres.baseRelation,
       joins,
       ...(view.postgres.rowFilter !== undefined ? { rowFilter: view.postgres.rowFilter } : {}),
-      columns: view.columns.map((column) => ({
-        exposed: column.name,
-        // The tenant column is the one rename every mapping performs; the rest
-        // are the base relation's own names, taken from the catalog.
-        source:
-          column.name === TENANT_COLUMN ? tenant.column : singleSourceColumn(view, column.name),
-        ...(column.name === TENANT_COLUMN ? { alias: tenant.alias } : {}),
-      })),
+      columns: view.columns.map((column) => {
+        const expression = view.postgres.columnExpressions?.[column.name];
+        if (expression !== undefined) return { exposed: column.name, expression };
+
+        return {
+          exposed: column.name,
+          // The tenant column is the one rename every mapping performs; the rest
+          // are the base relation's own names, taken from the catalog.
+          source:
+            column.name === TENANT_COLUMN ? tenant.column : singleSourceColumn(view, column.name),
+          ...(column.name === TENANT_COLUMN ? { alias: tenant.alias } : {}),
+        };
+      }),
     },
   };
 }
@@ -152,9 +157,9 @@ export class LangWatchQLPostgresViewsService {
   }
 
   /**
-   * The scoped copy of project keys: each project's `lower-hex sha256(lwqlKey)` and id, row-scoped
-   * like the other copies. The hash is the exact token the app's key map stores
-   * (`createHash("sha256").update(key).digest("hex")`), so the ClickHouse side compares equal.
+   * The scoped copy of project keys: each live project's `lower-hex sha256(lwqlKey)` and id,
+   * row-scoped like the other copies. The hash is the exact token the app's key map stores, so the
+   * ClickHouse side compares equal. Authorization lets no run name an archived project.
    */
   projectKeysScopedViewStatement({ schema }: { schema: string }): string {
     const base = sqlText.postgresQuoted(POSTGRES_BASE_ALIAS);
@@ -169,7 +174,7 @@ export class LangWatchQLPostgresViewsService {
         },
         { exposed: "TenantId", source: "id" },
       ],
-      rowFilter: `coalesce(${base}."lwqlKey", '') <> ''`,
+      rowFilter: `coalesce(${base}."lwqlKey", '') <> '' AND ${base}."archivedAt" IS NULL`,
       rowScope: { tenant: { alias: POSTGRES_BASE_ALIAS, column: "id" } },
       viewSchema: LWQL_SCOPED_SCHEMA,
       onlyWhen: scopedCopiesWritableCondition({ appSchema: schema }),

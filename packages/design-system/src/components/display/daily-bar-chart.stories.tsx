@@ -49,6 +49,7 @@ export const Month: Story = {
   args: {
     bars: bars(COUNTS),
     axis: ["1 Nov", "15 Nov", "30 Nov"],
+    axisMiddleBar: 14,
     summary: "Events per day this month, from 1 Nov.",
   },
 };
@@ -59,5 +60,22 @@ export const EarlyMonth: Story = {
     bars: bars([800, 2100, 0, 1500]),
     axis: ["1 Nov", "4 Nov"],
     summary: "Events per day this month, from 1 Nov.",
+  },
+};
+
+/** A rate per hour against a top of 1: a bar that dropped is orange, a new version is marked. */
+export const RateWithMarks: Story = {
+  args: {
+    bars: [1, 0.96, 0.82, 0.97, 0.95, 0.98].map((value, index) => ({
+      value,
+      title: `${10 + index}:00: ${Math.round(value * 100)}%`,
+      color: value >= 0.9 ? "green.solid" : "orange.solid",
+      marker: index === 3 ? "v8" : undefined,
+    })),
+    axis: ["10:00", "15:00"],
+    summary: "Pass rate per hour, from 10:00.",
+    max: 1,
+    height: "140px",
+    onBarClick: () => undefined,
   },
 };

@@ -77,8 +77,8 @@ Either way this image renders the server-level prerequisites the model needs:
 in `sql` mode the `default` user is granted `access_management` and
 `named_collection_control` (the right to create users, profiles, row policies and
 named collections through SQL); with `lwqlAccess.secretName` set it gets neither,
-only use of the `lwql_postgres*` collections the rendered model delivers; the `custom_` settings prefix is declared
-so the per-query tenant capability the app's queries rely on is accepted rather
+only use of the `lwql_postgres*` collections the rendered model delivers; the `custom_` and `SQL_` settings prefixes are declared
+(LangWatchQL's capability and the app reader's tenant set, ADR-272), so the per-query settings the app's queries rely on are accepted rather
 than rejected with `UNKNOWN_SETTING`; and
 `access_control_improvements.settings_constraints_replace_previous` is set, so
 the settings profile's `CHANGEABLE_IN_READONLY` constraint on
@@ -338,6 +338,15 @@ volumes:
 
 The client reads the file for each connection. Example values:
 [`tests/values-dynamic-only.yaml`](tests/values-dynamic-only.yaml).
+
+### Writes
+
+ClickHouse holds small writes for a moment and stores them together. LangWatch
+waits for that before a job ends, so a longer wait keeps workers busy for longer.
+
+| Name                       | Description                                                                                                                                                                                                        | Default |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------- |
+| `asyncInsertBusyTimeoutMs` | Longest time ClickHouse holds a write before it starts to store it, in milliseconds. Higher means fewer, larger parts and longer jobs. Sets `ASYNC_INSERT_BUSY_TIMEOUT_MS`; the same name under `env` wins over it | `200`   |
 
 ### Advanced
 

@@ -1270,6 +1270,22 @@ describe("given a check that never reached the provider", () => {
       expect(mockFetch).not.toHaveBeenCalled();
     });
 
+    /** @scenario "Testing the connection judges the gateway URL's bound host too" */
+    it("refuses Test Connection for a gateway URL on the bound host", async () => {
+      const result = await HttpModelProviderCredentialProbeService.validateProviderApiKey({
+        provider: "azure",
+        customKeys: {
+          AZURE_OPENAI_API_KEY: "azure-key",
+          AZURE_API_GATEWAY_BASE_URL: "https://llm.internal.acme.test/openai",
+        },
+        egress,
+        privateEndpoints: [binding],
+      });
+
+      expect(codeOf(result)).toBe("provider_endpoint_refused");
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
     /** @scenario "Test Connection and save refuse an Azure endpoint whose host is bound" */
     it("refuses saving the endpoint", async () => {
       const probe = HttpModelProviderCredentialProbeService.create({ egress });
@@ -1332,6 +1348,32 @@ describe("given a check that never reached the provider", () => {
           customKeys: { CUSTOM_BASE_URL: "ftp://models.example/v1" },
         }),
       ).rejects.toMatchObject({ meta: { reason: "endpoint_invalid_url" } });
+    });
+
+    /** @scenario "A gateway URL the outbound policy refuses cannot be saved" */
+    it.each([
+      ["alone", { AZURE_API_GATEWAY_BASE_URL: "http://10.0.5.3/openai" }],
+      ["padded", { AZURE_API_GATEWAY_BASE_URL: "  http://10.0.5.3/openai  " }],
+      [
+        "beside an allowed endpoint",
+        {
+          // A public address literal, so the endpoint passes without a DNS lookup.
+          AZURE_OPENAI_ENDPOINT: "https://20.61.99.32",
+          AZURE_API_GATEWAY_BASE_URL: "http://10.0.5.3/openai",
+        },
+      ],
+    ])("refuses saving an Azure gateway URL on a private address %s", async (_, gatewayKeys) => {
+      const probe = HttpModelProviderCredentialProbeService.create({ egress: fenced(true) });
+
+      await expect(
+        probe.assertEndpointAllowed({
+          provider: "azure",
+          customKeys: { AZURE_OPENAI_API_KEY: "azure-key", ...gatewayKeys },
+        }),
+      ).rejects.toMatchObject({
+        code: "model_provider_invalid",
+        meta: { reason: "endpoint_not_allowed" },
+      });
     });
 
     /** @scenario "A refused base URL reads the same whatever the policy's reason" */

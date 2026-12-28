@@ -120,6 +120,7 @@ describe("servingImageTree", () => {
           },
           findLiveRoster: async () => [...rows.values()],
           removeRosterEntry: async ({ processId }) => void rows.delete(processId),
+          lapseRosterEntry: async () => undefined,
         },
         staleAfterMs: 60_000,
         refreshEveryMs: 15_000,

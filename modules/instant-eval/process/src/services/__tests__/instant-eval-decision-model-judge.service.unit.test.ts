@@ -105,6 +105,7 @@ describe("InstantEvalDecisionModelJudgeService", () => {
         apiKey: "customer-key",
       });
       expect(await judge.isOwnDecisionModel({ projectId: "proj_1" })).toBe(true);
+      expect(await judge.isReachableOwnDecisionModel({ projectId: "proj_1" })).toBe(true);
     });
   });
 
@@ -147,6 +148,7 @@ describe("InstantEvalDecisionModelJudgeService", () => {
       expect(judgement.skippedReason).toBe("classifier_key_invalid");
       expect(hostedCalls).toEqual([]);
       expect(ownCalls).toEqual([]);
+      expect(await judge.isReachableOwnDecisionModel({ projectId: "proj_1" })).toBe(false);
     });
   });
 

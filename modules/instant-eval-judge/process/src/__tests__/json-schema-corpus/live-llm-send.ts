@@ -10,7 +10,7 @@ import type {
 } from "@langwatch/instant-eval-judge-contract";
 
 import type { HttpInstantEvalLlmJudgeChannel } from "../../channels/http/http.instant-eval-llm-judge.channel.ts";
-import { checkAnswerInput } from "./answer-input-check.ts";
+import { answers } from "./answers.ts";
 import type { SchemaFixture } from "./fixture-types.ts";
 import { verdictOfJson } from "./json-verdict.ts";
 import type { LiveCall, LiveSendResult } from "./live-call.ts";
@@ -68,7 +68,7 @@ export async function sendLiveToLlm({
   });
   const usage = usageOf(answer);
   if (answer.outcome !== "answered") return { conforms: false, ...usage };
-  const checked = checkAnswerInput({ schema: fixture.schema, input: answer.input });
+  const checked = answers.checkAnswerInput({ schema: fixture.schema, input: answer.input });
   if (checked.outcome !== "valid") return { conforms: false, ...usage };
   return { conforms: true, ...usage, ...verdictOf({ fixture, json: checked.json }) };
 }

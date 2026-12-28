@@ -1,5 +1,6 @@
-/** Spec: enterprise/modules/governance/specs/agent-registry.feature */
 import type { Agent, AgentApi } from "@langwatch/agent-contract";
+/** Spec: enterprise/modules/governance/specs/agent-registry.feature */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   AgentRegistryEventPage,
   AgentRegistryEventType,
@@ -31,6 +32,8 @@ import {
 import { MemoryAgentRegistrySettingsRepository } from "../../repositories/memory/memory.agent-registry-settings.repository.ts";
 import { MemoryAgentRegistryRepository } from "../../repositories/memory/memory.agent-registry.repository.ts";
 import { MemoryGovernanceRepositories } from "../../repositories/memory/memory.governance.repositories.ts";
+import { GovernancePersonalProjectsService } from "../governance-personal-projects.service.ts";
+import { personalProjectsAuthz } from "./personal-projects.fixture.ts";
 
 const ORG = "org-1";
 const NOW = Temporal.Instant.from("2026-11-13T09:00:00Z");
@@ -73,6 +76,38 @@ function endpoint(id: string, enabledEvents: string[]): WebhookEndpointView {
   };
 }
 
+/** What an entry says of an agent whose details are hidden. */
+const BLANK = {
+  description: null,
+  instructions: null,
+  model: null,
+  tools: [],
+  endpoints: [],
+  labels: {},
+};
+
+function stopOf(agentId: string, status: AgentStopView["status"]): AgentStopView {
+  return {
+    id: "agentstop-1",
+    agentId,
+    agentName: "Field agent",
+    status,
+    severity: "high",
+    approval: "required",
+    trigger: "user",
+    reason: "leaking prices",
+    requestedBy: { userId: "user-ops", apiKeyId: null },
+    decidedByUserId: null,
+    restoredByUserId: null,
+    targets: [],
+    requestedAt: "2026-11-12T00:00:00.000Z",
+    decidedAt: null,
+    quarantinedAt: null,
+    restoreRequestedAt: null,
+    restoredAt: null,
+  };
+}
+
 const OUTBOX_DOWN = new Error("outbox unavailable");
 const AGENT_STORE_DOWN = new Error("agent store unavailable");
 
@@ -97,18 +132,27 @@ function setup({
   traffic = [],
   organizationIds = [ORG],
   enterpriseOrganizationIds = organizationIds,
+  standsIn = () => true,
   now = () => NOW,
   deliveryOutbox,
+  isProjectClosed = false,
 }: {
   agents?: Agent[];
   endpoints?: WebhookEndpointView[];
   traffic?: TraceAgentSeen[];
   organizationIds?: string[];
   enterpriseOrganizationIds?: string[];
+  /** Whether anybody stands in an organisation, asked afresh each time; may throw. */
+  standsIn?: (organizationId: string) => boolean;
   now?: () => Instant;
   /** Replaces the recording outbox; `null` stands for the api, where no outbox runs. */
   deliveryOutbox?: AgentRegistryDeliveryOutbox | null;
+  /** `project-1` is Olive's personal project, closed to everybody else. */
+  isProjectClosed?: boolean;
 } = {}) {
+  const personalProjects = GovernancePersonalProjectsService.create(
+    personalProjectsAuthz({ personal: { "project-1": ["olive"] }, closed: isProjectClosed }),
+  );
   const state: {
     agents: Agent[];
     failAgents: boolean;
@@ -123,7 +167,14 @@ function setup({
   const registry = MemoryAgentRegistryRepository.create();
   const outbox = new RecordingOutbox();
   const reconciled: string[] = [];
+  const standingReads: string[] = [];
   const service = AgentRegistryService.create({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async ({ organizationId }) => {
+        standingReads.push(organizationId);
+        return { person: true, organization: standsIn(organizationId) };
+      },
+    }),
     registry,
     discoveredAgents: MemoryGovernanceRepositories.create().discoveredAgents,
     agents: createApiFixture<AgentApi>({
@@ -164,6 +215,7 @@ function setup({
     settings: MemoryAgentRegistrySettingsRepository.create(),
     traces: createApiFixture<TraceApi>({ findAgentsSeen: async () => traffic }),
     webhooks: createApiFixture<WebhookApi>({ getAll: async () => endpoints }),
+    personalProjects,
     entitlements: {
       hasEnterprisePlan: async (organizationId) => state.enterprise.has(organizationId),
     },
@@ -174,10 +226,11 @@ function setup({
   });
   const reads = AgentRegistryReadsService.create({
     registry,
+    personalProjects,
     publicBaseUrl: "https://app.langwatch.test",
     now,
   });
-  return { service, reads, registry, outbox, state, reconciled };
+  return { service, reads, registry, outbox, state, reconciled, standingReads };
 }
 
 describe("AgentRegistryService", () => {
@@ -257,6 +310,63 @@ describe("AgentRegistryService", () => {
     });
   });
 
+  describe("when nobody stands in one of the organisations", () => {
+    /** @scenario Traffic passes and walks skip an organisation nobody stands in */
+    it("reconciles only the other one until somebody stands again", async () => {
+      const suspendedOrganizationIds = new Set<string>();
+      const { service, reconciled } = setup({
+        organizationIds: [ORG, "org-2"],
+        standsIn: (organizationId) => !suspendedOrganizationIds.has(organizationId),
+      });
+      await service.seedAll({});
+      suspendedOrganizationIds.add("org-2");
+      reconciled.length = 0;
+
+      await service.reconcileTraffic();
+      await service.reconcileTraffic({ everyOrganization: true });
+      expect(reconciled).toEqual([ORG, ORG]);
+
+      suspendedOrganizationIds.clear();
+      reconciled.length = 0;
+      await service.reconcileTraffic();
+      expect(reconciled.toSorted()).toEqual([ORG, "org-2"]);
+    });
+  });
+
+  describe("when a walk reaches an organisation below the Enterprise plan", () => {
+    it("reads no standing for it", async () => {
+      const { service, standingReads } = setup({
+        organizationIds: [ORG, "org-2"],
+        enterpriseOrganizationIds: [ORG],
+      });
+
+      await service.reconcileTraffic({ everyOrganization: true });
+
+      expect(standingReads).toEqual([ORG]);
+    });
+  });
+
+  describe("when the standing of one of the organisations cannot be read", () => {
+    /** @scenario Traffic passes leave an organisation whose standing cannot be read to the next pass */
+    it("reconciles the others and leaves that one to the next pass", async () => {
+      let isReadable = false;
+      const { service, reconciled } = setup({
+        organizationIds: [ORG, "org-2"],
+        standsIn: (organizationId) => {
+          if (organizationId === ORG && !isReadable) throw new Error("standing unreadable");
+          return true;
+        },
+      });
+
+      await service.reconcileTraffic({ everyOrganization: true });
+      expect(reconciled).toEqual(["org-2"]);
+
+      isReadable = true;
+      await service.reconcileTraffic({ everyOrganization: true });
+      expect(reconciled.toSorted()).toEqual([ORG, "org-2", "org-2"]);
+    });
+  });
+
   describe("when an agent's versions are read one page at a time", () => {
     /** @scenario An agent's versions are read in pages, oldest first */
     it("answers each page after the cursor and a null cursor on the last", async () => {
@@ -268,8 +378,9 @@ describe("AgentRegistryService", () => {
       const [entry] = await registry.findEntries({ organizationId: ORG, limit: 10 });
       const id = entry?.id ?? "";
 
-      const first = await reads.listVersions({ organizationId: ORG, id, limit: 2 });
+      const first = await reads.listVersions({ organizationId: ORG, reader: null, id, limit: 2 });
       const second = await reads.listVersions({
+        reader: null,
         organizationId: ORG,
         id,
         cursor: first.next_cursor ?? undefined,
@@ -414,7 +525,7 @@ describe("AgentRegistryService", () => {
       const cursor = Buffer.from(JSON.stringify({ u: "not-a-date", i: "x" })).toString("base64url");
 
       await expect(
-        reads.listEntries({ organizationId: ORG, limit: 10, cursor }),
+        reads.listEntries({ organizationId: ORG, reader: null, limit: 10, cursor }),
       ).rejects.toMatchObject({ code: "validation_error" });
     });
   });
@@ -514,28 +625,6 @@ describe("AgentRegistryService", () => {
   });
 
   describe("when a stop's milestones are announced", () => {
-    function stopOf(agentId: string, status: AgentStopView["status"]): AgentStopView {
-      return {
-        id: "agentstop-1",
-        agentId,
-        agentName: "Field agent",
-        status,
-        severity: "high",
-        approval: "required",
-        trigger: "user",
-        reason: "leaking prices",
-        requestedBy: { userId: "user-ops", apiKeyId: null },
-        decidedByUserId: null,
-        restoredByUserId: null,
-        targets: [],
-        requestedAt: "2026-11-12T00:00:00.000Z",
-        decidedAt: null,
-        quarantinedAt: null,
-        restoreRequestedAt: null,
-        restoredAt: null,
-      };
-    }
-
     /** When the milestone was reached, a minute before the announce runs at `NOW`. */
     const MILESTONE_AT = Date.parse("2026-11-11T23:59:00.000Z");
 
@@ -673,6 +762,60 @@ describe("AgentRegistryService", () => {
     });
   });
 
+  describe("when an agent of a personal project changes and is then stopped", () => {
+    const heronWatcher: Agent = {
+      ...connectedAgent("agent-1", "Heron watcher"),
+      ownerUserId: "olive",
+      type: "signature",
+      config: {
+        llm: { model: "openai/gpt-5-mini" },
+        messages: [{ role: "system", content: "Say when the heron lands at noon." }],
+        inputs: [{ identifier: "question", type: "str" }],
+      },
+    };
+
+    async function pushed(isProjectClosed: boolean) {
+      const { service, outbox, registry, state } = setup({ agents: [], isProjectClosed });
+      await service.reconcileOrganization({ organizationId: ORG });
+      state.agents = [heronWatcher];
+      await service.reconcileOrganization({ organizationId: ORG });
+      const [entry] = await registry.findEntries({ organizationId: ORG, limit: 1 });
+      if (!entry) throw new Error("no registry entry");
+      await service.announceStop({
+        organizationId: ORG,
+        eventId: "agentstop-1",
+        milestone: "governance.agent.quarantined",
+        occurredAt: NOW.epochMilliseconds,
+        stop: stopOf(entry.id, "quarantined"),
+      });
+      const feed = await registry.listEventsAfter({ organizationId: ORG, limit: 100 });
+      return { entry, bodies: outbox.intents.map(({ body }) => body), feed: feed.events };
+    }
+
+    /** @scenario "PP09c A webhook never carries the details of a closed personal project's agent" */
+    /** @scenario "PP41c With overseer access on, an overseer reads each of them whole, and a webhook carries none" */
+    it.each([
+      { access: "off", isProjectClosed: true },
+      { access: "on", isProjectClosed: false },
+    ])("pushes name, owner and status alone, with overseer access $access", async (state) => {
+      const { entry, bodies, feed } = await pushed(state.isProjectClosed);
+
+      expect(bodies).toHaveLength(2);
+      for (const body of bodies) {
+        expect(body.agent).toMatchObject({
+          name: "Heron watcher",
+          owner: { user_id: "olive" },
+          status: "active",
+          ...BLANK,
+        });
+        expect(JSON.stringify(body)).not.toContain("heron lands at noon");
+      }
+      // Stored whole: closing hides the details from readers, and is no change to the agent.
+      expect(entry.instructions).toContain("heron lands at noon");
+      expect(feed.map(({ type }) => type)).toEqual(["governance.agent.registered"]);
+    });
+  });
+
   describe("when another release wrote an event of a type this release does not know", () => {
     /** Every event a reader pages through, one page at a time, as `sequence:type`. */
     async function readToEnd(
@@ -719,10 +862,10 @@ describe("AgentRegistryService", () => {
       await service.reconcileOrganization({ organizationId: ORG });
 
       const feed = await readToEnd((cursor) =>
-        reads.listEvents({ organizationId: ORG, limit: 1, cursor }),
+        reads.listEvents({ organizationId: ORG, reader: null, limit: 1, cursor }),
       );
       const versions = await readToEnd((cursor) =>
-        reads.listVersions({ organizationId: ORG, id: entry.id, limit: 1, cursor }),
+        reads.listVersions({ organizationId: ORG, reader: null, id: entry.id, limit: 1, cursor }),
       );
 
       expect(feed).toEqual(["1:governance.agent.registered", "3:governance.agent.registered"]);

@@ -66,6 +66,7 @@ function serverFor({ connectHost }: { connectHost: string | undefined }) {
     trustedProxies: void 0,
     trustCloudflare: false,
     internalRoutesPrivateNetworkOnly: true,
+    internalRoutesNetworks: [],
     internalRoutesExtraNetworks: [],
     connectHost,
     executionProxyBaseUrl: void 0,

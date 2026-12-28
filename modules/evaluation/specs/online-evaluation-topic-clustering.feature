@@ -5,7 +5,9 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
   and writes one evaluation result per item whose label is its topic, on its trace with its
   conversation. The Results tab reads each topic's share and, joined on the conversation with
   another evaluation's results, the share that was resolved. ADR-262
-  (dev/docs/adr/262-online-evaluation-topic-clustering.md).
+  (dev/docs/adr/262-online-evaluation-topic-clustering.md). The daily cap and the blocking budgets
+  are asked before a window's first call, for its embeddings and naming models, and its later calls
+  finish (ADR-275).
 
   Background:
     Given a project with release_online_evaluations_editor on
@@ -35,6 +37,13 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Then its result is processed with the label "Other"
 
   @unit
+  Scenario: A conversation is grouped by what was said in it
+    Given an evaluation whose text is the whole conversation
+    When the window's items are grouped
+    Then each text starts with the first message
+    And its heading, dates, costs, system prompt and turn headings are left out
+
+  @unit
   Scenario: An item with no text is skipped
     Given an item whose variables hold no text
     When the item is run
@@ -60,47 +69,65 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Then the topic module is not asked and the window reads capped
 
   @unit
-  Scenario: A topic window counts its whole cost against the daily cap once
-    Given the window's grouping cost 0.30 USD
+  Scenario: A provider budget of either model stops a topic window before anything is embedded
+    Given a spent blocking budget for the provider of the embeddings or naming model the grouping would call
     When the window runs
-    Then 0.30 USD is counted toward the evaluation's spend that day
+    Then the topic module is not asked and the window reads capped
 
   @unit
-  Scenario: A topic window writes its cost once, where a reseeded daily counter finds it
+  Scenario: The budgets are asked for the model the grouping would call
+    Given a project whose topic naming call resolves to a model
+    When the model whose budget is asked is looked up
+    Then it is the model the call resolves to, not the project's saved default
+    And there is none when no model is set, or none that the feature may use
+
+  @unit
+  Scenario: A project with no topic models still has its other budgets asked
+    Given the project has no embeddings and no naming model set
+    When the window runs
+    Then the daily cap and the budgets without a provider are asked before the topic module is
+
+  @unit
+  Scenario: A topic window's calls name the online evaluation they are made for
+    When the window runs
+    Then the topic module is told the evaluation's id and name
+    And each of its embedding and naming calls writes a spend row that names the evaluation
+
+  @unit
+  Scenario: A topic window writes its cost once
     Given the window's grouping cost 0.30 USD
     When the window runs
-    Then one cost row of 0.30 USD is written under a key the window fixes, with its cap day
+    Then one cost row of 0.30 USD is written under a key the window fixes, with the UTC day it started
     And a replay of the window writes no second row
 
   @unit
-  Scenario: A topic window counts its spend even when the cost ledger write fails
+  Scenario: A topic window's cost row is written when the first write fails
     Given the window's grouping cost 0.30 USD
     And the cost ledger refuses the first write
     When the window runs
     Then the cost row is written on a second try under the same key
-    And 0.30 USD is counted toward the evaluation's spend that day
 
   @unit
-  Scenario: A grouping that fails after its embeddings still counts what they cost
+  Scenario: A grouping that fails after its embeddings writes what they cost
     Given the window's embeddings cost 0.02 USD
     And naming its topics then fails
     When the window runs
-    Then 0.02 USD is written and counted toward the evaluation's spend that day
+    Then one cost row of 0.02 USD is written
     And the window fails with the naming failure's reason
 
   @unit
-  Scenario: Too few texts after a model change still counts the embeddings spent
+  Scenario: Too few texts after a model change writes the embeddings' cost
     Given the evaluation's embeddings model changed and the window has 6 texts
     And embedding them cost 0.02 USD
     When the window runs
     Then each item is skipped as too few
-    And 0.02 USD is written and counted toward the day
+    And one cost row of 0.02 USD is written
 
   @unit
   Scenario: An organization nobody confirmed spends nothing on topics
     Given the project's organization has no confirmed member on an installation that sends email
     When the window runs
-    Then the topic module is not asked and nothing is held against the cap
+    Then the topic module is not asked
     And each item's run records the unconfirmed-organization skip
 
   @unit
@@ -115,6 +142,13 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     When the window runs
     Then the window fails with what it matched and no item is sent
     And its reason says the project has no embeddings model and where to choose one
+
+  @unit
+  Scenario: A model lookup that fails fails the window as the grouping's failure
+    Given the models the grouping would call cannot be looked up
+    When the window runs
+    Then nothing is embedded and no item is sent
+    And the window's reason says topic clustering failed over it
 
   @unit
   Scenario Outline: A failed topic window names the model that failed

@@ -281,6 +281,13 @@ export const CAPABILITY_CATALOG = {
     noun: { singular: "spend event", plural: "spend events" },
     icon: "coins",
   },
+  models: {
+    surface: "gateway",
+    digestStrategy: "reduced",
+    noun: { singular: "LangWatch model", plural: "LangWatch models" },
+    icon: "coins",
+    body: { byVerb: { credits: "facts", try: "facts" } },
+  },
   governance: {
     surface: "gateway",
     digestStrategy: "reduced",

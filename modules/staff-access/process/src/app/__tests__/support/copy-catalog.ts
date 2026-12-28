@@ -8,6 +8,8 @@ import { randomUUID } from "node:crypto";
 import type { DatasetApi } from "@langwatch/dataset-contract";
 import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import {
+  MonitorCheckSettingsInvalidError,
+  MonitorCheckTypeUnknownError,
   MonitorQueryInvalidError,
   type MonitorApi,
   type MonitorStoredQuerySetting,
@@ -17,6 +19,9 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { Project, ProjectApi } from "@langwatch/project-contract";
 import type { PromptApi, VersionedPrompt } from "@langwatch/prompt-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { ZodError } from "zod";
+
+import { modelPeers, modelRunPeers, promptConditionsAfter } from "./staff-access-model-peers.ts";
 
 const AT = new Date("2026-11-01T00:00:00Z");
 
@@ -125,6 +130,7 @@ export function copyCatalog() {
     evaluatorId,
     experimentId = null,
     checkType = "langevals/exact_match",
+    parameters = {},
     level = "trace",
     query = {},
   }: {
@@ -133,6 +139,7 @@ export function copyCatalog() {
     evaluatorId: string | null;
     experimentId?: string | null;
     checkType?: string;
+    parameters?: Record<string, unknown>;
     level?: MonitorWithEvaluator["level"];
     query?: Partial<Pick<MonitorWithEvaluator, "query" | "endRule" | "schedule" | "dailyCapUsd">>;
   }) {
@@ -147,7 +154,7 @@ export function copyCatalog() {
       executionMode: "ON_MESSAGE",
       enabled: true,
       preconditions: [],
-      parameters: {},
+      parameters,
       mappings: null,
       sample: 1,
       level,
@@ -294,6 +301,10 @@ export function copyCatalog() {
   };
 
   const evaluators = createApiFixture<EvaluatorApi>({
+    countByModel: modelPeers.evaluators,
+    findModelUses: modelRunPeers.evaluators,
+    findPromptConditions: promptConditionsAfter,
+    findPinnedWorkflowVersionIds: modelPeers.pinnedVersions,
     getAll: async ({ projectId }) =>
       data.evaluators.filter((evaluator) => evaluator.projectId === projectId),
     getById: async ({ id, projectId }) => {
@@ -328,6 +339,12 @@ export function copyCatalog() {
       data.monitors.filter((monitor) => monitor.projectId === projectId),
     findUnreadableQuerySettings: async ({ id }) => monitorRules.unreadable.get(id) ?? [],
     create: async (input) => {
+      if (input.checkType === "langevals/not_a_thing") {
+        throw new MonitorCheckTypeUnknownError(input.checkType);
+      }
+      if (input.parameters?.model === 42) {
+        throw new MonitorCheckSettingsInvalidError(input.checkType, new ZodError([]));
+      }
       const sendsQuery = [input.query, input.endRule, input.schedule, input.dailyCapUsd].some(
         (field) => field !== undefined,
       );
@@ -360,6 +377,7 @@ export function copyCatalog() {
   });
 
   const prompts = createApiFixture<PromptApi>({
+    countByModel: modelPeers.prompts,
     getAllPrompts: async ({ projectId }) => latest(projectId),
     getAllVersions: async ({ idOrHandle }) =>
       data.prompts.filter((prompt) => prompt.id === idOrHandle).toReversed(),

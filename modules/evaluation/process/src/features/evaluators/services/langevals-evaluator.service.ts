@@ -10,8 +10,9 @@ import {
   type EvaluatorTypes,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
+import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import { generate } from "@langwatch/ksuid";
-import { createLogger } from "@langwatch/observability";
+import { createLogger, markForeignText } from "@langwatch/observability";
 
 import {
   type LangevalsChannel,
@@ -22,6 +23,7 @@ import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts"
 import { toLangevalsConversation } from "../../../rules/langevals-conversation.rules.ts";
 import type { EvaluationExecutionMetricsService } from "../../execution/services/evaluation-execution-metrics.service.ts";
 import type { LangevalsProviderSpendService } from "./langevals-provider-spend.service.ts";
+import type { LangevalsRequestCountService } from "./langevals-request-count.service.ts";
 
 const logger = createLogger("langwatch:langevals-http-client");
 
@@ -88,6 +90,8 @@ interface LangevalsEvaluatorInput {
   readonly telemetry?: Pick<EvaluationExecutionMetricsService, "record"> | undefined;
   /** Where the provider usage an evaluation reports is written; absent writes nothing. */
   readonly spend?: Pick<LangevalsProviderSpendService, "record"> | undefined;
+  /** Counts each request sent; absent counts none. */
+  readonly requests?: Pick<LangevalsRequestCountService, "sent"> | undefined;
 }
 
 /** Runs one installed evaluator over the langevals channel: retry, timeout and result mapping. */
@@ -101,6 +105,7 @@ export class LangevalsEvaluatorService {
   private readonly staging: LangevalsPayloadStaging;
   private readonly telemetry: Pick<EvaluationExecutionMetricsService, "record"> | undefined;
   private readonly spend: Pick<LangevalsProviderSpendService, "record"> | undefined;
+  private readonly requests: Pick<LangevalsRequestCountService, "sent"> | undefined;
 
   private constructor(input: LangevalsEvaluatorInput) {
     this.config = input.config;
@@ -108,6 +113,7 @@ export class LangevalsEvaluatorService {
     this.staging = input.staging;
     this.telemetry = input.telemetry;
     this.spend = input.spend;
+    this.requests = input.requests;
   }
 
   async evaluate(params: LangevalsEvaluateParams): Promise<SingleEvaluationResult> {
@@ -133,6 +139,7 @@ export class LangevalsEvaluatorService {
         headers: { ...headers, ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
         signal: withCallerSignal({ own: controller.signal, caller: signal }),
         body: evaluationBody({ evaluatorType, data, settings, env }),
+        onSend: () => this.requests?.sent({ kind: "evaluation", evaluatorType }),
       });
     } catch (error) {
       throwFetchFailure({
@@ -207,6 +214,7 @@ export class LangevalsEvaluatorService {
       requestType: "evaluation",
       requestKey: params.idempotencyKey ?? generate("evaluation").toString(),
       durationMs,
+      onlineEvaluation: params.onlineEvaluation,
     });
   }
 
@@ -236,7 +244,7 @@ export class LangevalsEvaluatorService {
 
     this.telemetry?.record({ evaluatorType, status: "error", durationMs: duration });
     const timedOut = response.status === TIMED_OUT_STATUS ? "Evaluator timed out: " : "";
-    throw new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
+    const failure = new EvaluatorExecutionError(`${timedOut}${response.status} ${statusText}`, {
       meta: {
         evaluatorType,
         httpStatus: response.status,
@@ -244,6 +252,7 @@ export class LangevalsEvaluatorService {
       },
       ...(response.status === 503 ? NOT_UP_YET : {}),
     });
+    throw markForeignText(failure);
   }
 }
 
@@ -315,6 +324,8 @@ export type LangevalsEvaluateParams = Readonly<{
   idempotencyKey?: string;
   /** The project whose stored credentials ran the evaluator; its usage is billed there. */
   projectId?: string;
+  /** The online evaluation the run is for, which its spend rows name (ADR-275). */
+  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
   /** The caller's cancellation, combined with this client's own timeout. */
   signal?: AbortSignal | undefined;
 }>;

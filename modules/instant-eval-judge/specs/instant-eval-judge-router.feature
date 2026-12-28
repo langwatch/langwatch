@@ -10,7 +10,65 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   The router is a synchronous step inside the judge leaf, priced as ADR-190 records
   (dev/docs/adr/190-instant-evals-routed-judgement-is-priced-from-summed-call-cost.md). A call with
   no route takes today's single hosted classifier call. The public route table sends every slot
-  to the hosted classifier; the real table and prices are deploy-time configuration.
+  to the hosted classifier; the real table and prices are deploy-time configuration. Once a
+  deployment configures a route table, the hosted classifier answers only where the table names
+  it; each caller still decides whether its call carries a route.
+
+  @unit
+  Scenario: A routed LLM judge call is estimated at the price it would be charged
+    Given a route and the questions of a call that has not been made
+    When its price is estimated
+    Then the legs the plan sends first are priced at the route table's prices
+    And a gate, a primary and a pair count, and an escalation outside a list of steps does not
+    And the sum is priced with the charge's own rules, at the markup, in nano-USD
+    And an install off LangWatch Cloud, a call with no question, or one with a kind the table skips, is unrouted
+
+  @unit
+  Scenario: A routed call is estimated from the deployed table and prices, whatever it asks
+    Given a search, LLM-judge or guardrail route and any number of questions of any kind
+    When its price is estimated
+    Then each kind is priced on its own slot, and a guardrail as the same check run directly
+    And an LLM backend counts the prompt and the text once per question, plus an answer for each
+    And a decision model counts the text once for all its questions, and once for kinds that share the send
+    And an answer counts the output tokens the backend's prices name, else a fixed allowance
+    And a new route table or price list changes the estimate with no code change
+
+  @unit
+  Scenario: A switched-off backend is estimated as the one that answers for it
+    Given a route whose primary or gate is switched off
+    When the price of a call on it is estimated
+    Then the primary's first enabled fallback is priced, or the escalation when it has none
+    And a gate that is off is not priced, and its questions are priced on the escalation
+    And a call no priced backend can answer has no price, never a price of 0
+
+  @unit
+  Scenario: An LLM asked how sure it is is estimated with the longer prompt it is sent
+    Given an entry with an LLM primary, an escalation and a sureness threshold, and one with an LLM alone
+    When the price of a call on each is estimated
+    Then the first counts the words that ask how sure the answer is, in the prompt and the tool
+    And the LLM that answers alone counts its plain prompt
+
+  @unit
+  Scenario: The expected answer length changes the estimate and never the charge
+    Given a price list that names the output tokens an answer is expected to write, and one that does not
+    When both are read
+    Then both are accepted
+    And a call is charged and held the same under both, from the tokens it reports
+    And only the estimate differs
+
+  @unit
+  Scenario: A call nothing hosted here can answer has no estimated price
+    Given a deployment with no hosted classifier
+    And a judge call of a kind the route table does not route
+    When its price is estimated
+    Then it has no price, as a run of it is skipped
+    And its input tokens are still given
+
+  @unit
+  Scenario: A call with no route is estimated on the route it would be given
+    Given a route table that names no hosted classifier
+    When a call with no route is estimated
+    Then it is estimated on the search route, as it would be judged
 
   @unit
   Scenario: A call with no route keeps today's single classifier call
@@ -82,7 +140,17 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a deployment with no hosted classifier key, whose route table never reaches it
     When a routed call is judged
     Then the router answers it from the backends it can reach
-    And a call with no route is still refused as not configured
+    And a call with no route is refused as not configured where the judge has no default route, as off Cloud
+
+  @unit
+  Scenario: A configured route table that names no hosted classifier never reaches it
+    Given LangWatch Cloud with the hosted classifier key set
+    And a configured route table whose routes, fallbacks and turn decision reach no hosted classifier backend
+    When a routed call is judged, or a call with no route arrives
+    Then the hosted classifier is never called
+    And the call with no route takes the search route, whatever it asks
+    And a kind the table names no slot for is skipped as not configured, and start logs it as an error
+    And the judge still reports itself configured while the entry the router selects for some search slot can be called, and not configured when none can
 
   @unit
   Scenario: A router key falls back to the platform's key for its provider
@@ -97,7 +165,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: A pair names decision models only
     Given a route table pairing an LLM backend, or a pair member whose fallback is an LLM
     When the deployment starts
-    Then the table is refused as malformed, since an LLM's yes or no would always win the pair
+    Then the table is refused as malformed, since how sure an LLM says it is and a decision model's probability are not one scale
 
   @unit
   Scenario: A slot is picked by job, length bucket and arithmetic flag
@@ -145,6 +213,131 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a plan for the text view and a call whose conversation rendering is absent or empty
     When it is judged
     Then the full text is judged and the routing names the missing view
+
+  @unit
+  Scenario: A route entry may list its models as steps, and older tables still parse
+    Given a route entry that lists two or three steps, each with its backend and all but the last with a threshold
+    When the table is read
+    Then the first step is its primary, the second its escalation, and the third is asked after them
+    And an entry that names a primary and an escalation reads as it did before, as two steps
+    And the thresholds and timeouts are the table's, none is in code
+
+  @unit
+  Scenario: A list of steps that cannot be asked as written is refused
+    Given a route table with one of these
+      | fewer than two steps, or more than three                       |
+      | a step before the last with no threshold, or a last step with one |
+      | the same backend in two steps, or as another step's fallback    |
+      | steps beside another primary, a pair or a gate                  |
+      | a System One backend with no model                              |
+    When the deployment starts
+    Then the table is refused as malformed, naming the slot or the backend, and the judge runs unrouted
+
+  @unit
+  Scenario: An answer stays at the first step that is sure of it
+    Given a route of three steps
+    When a step answers a yes or no question with the absolute value of 2p - 1 at or above its own threshold
+    Then that answer is the verdict and no later step is asked
+
+  @unit
+  Scenario: A route passes an uncertain answer on more than once
+    Given a route of three steps whose first two answer under their thresholds
+    When the call is judged
+    Then the last step's answer is the verdict, however sure it is
+    And the cost sums every step that was asked, and the customer pays it at the markup
+
+  @unit
+  Scenario: A step is asked only the questions the steps before it were unsure of
+    Given a call of two questions and a first step that is sure of one
+    When the call is judged
+    Then the second and third steps are asked only the other question
+
+  @unit
+  Scenario: A step that fails or runs out of time leaves its questions to the next
+    Given a route of three steps
+    When the first step fails
+    Then the second is asked, and its answer is held to its own threshold
+    And when the second fails the third is asked, whatever the first answered
+
+  @unit
+  Scenario: When the last step gives no answer the latest answer stands
+    Given a route of three steps whose last step fails
+    When the call is judged
+    Then the second step's answer is the verdict, or the first's when the second failed too
+    And the routing names the failed escalation
+
+  @unit
+  Scenario: When no step answers the call is skipped, never guessed
+    Given a route of three steps that all fail
+    When the call is judged
+    Then there is no verdict, and the skip names the platform's reason
+
+  @unit
+  Scenario: A backend sends a refused call once more when its table entry says so
+    Given a backend whose table entry sets one retry
+    When the provider answers 429 or a 5xx
+    Then the same call is sent once more within the backend's own timeout, before the next step is asked
+    And a wait on the rate limiter is not counted in that timeout
+    And any other refusal, or a backend that sets no retry, is sent once
+
+  @unit
+  Scenario: A routed call says how much of a long text its first models read
+    Given a question whose route asks an LLM first
+    When a call on a text longer than the classifier's cut is read
+    Then its judged tokens count the text as the LLM keeps it, once per question
+    And a question a decision model answers first counts the classifier's cut
+    And a call no LLM is asked first of names no judged tokens
+
+  @unit
+  Scenario: A retry waits as long as the refusal asks
+    Given a backend whose table entry sets one retry
+    When the provider refuses a call with a `Retry-After` that ends within the backend's timeout and a guardrail's limit
+    Then the call is sent again after that wait, on what is left of its time
+    And a refusal that names no wait is sent again at once
+    And when the wait takes all the time left, the call is not sent again and the next step is asked at once
+    And the time left for a guardrail's first step is that step's limit, not the backend's timeout
+    And a call stopped during the wait is not sent again
+
+  @unit
+  Scenario: A wait named as a date is read as the time left until then
+    Given a refusal whose `Retry-After` is a date
+    When the wait is read
+    Then it is the time from now until that date, and none for a date already past
+    And a header that names neither seconds nor a date names no wait
+
+  @unit
+  Scenario: A backend can judge an evaluator's yes or no question with the search prompt
+    Given an LLM backend whose table entry reads yes or no questions as a search
+    When an evaluator's yes or no question reaches it
+    Then it is sent the search prompt, and a backend without the setting is sent the evaluator's own
+
+  @unit
+  Scenario: A System One backend is asked through the gateway's own route
+    Given a backend of the System One kind that names its model
+    When its leg is asked
+    Then the gateway receives the text and the questions on /v1/systemone with the virtual key
+    And its probabilities and tokens are read as a decision model's
+    And without a gateway the backend is logged and switched off, and the judge starts
+
+  @unit
+  Scenario: A Decisions call on LangWatch's key caches only what it marks
+    Given a Decisions backend billed to LangWatch
+    When its leg is asked
+    Then the request turns the prompt cache to explicit, so no cache write is billed for a prompt sent once
+
+  @unit
+  Scenario: A route of steps is estimated at the share of calls each step gets
+    Given a route of steps whose later steps name the share of calls expected to reach them
+    When the price of a call on it is estimated
+    Then each later step adds its price times that share, and a step that names none counts in full
+    And a decision step is priced on the text it is sent, the full one where its kind is refused the view
+    And the charge is what the steps that were asked cost, never the estimate
+
+  @unit
+  Scenario: A routed call's worst case counts every step of its route
+    Given a route of three steps
+    When the most a call on it can cost is read
+    Then it is the sum of every step's worst case, whatever share of calls is expected to reach it
 
   @unit
   Scenario: A sure decision-model answer stays
@@ -256,8 +449,67 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   Scenario: An unsure score or category answer escalates to the LLM leg
     Given a plan that escalates when an answer's sureness is below the threshold
     When a score is widely spread or has no distribution, or a category's top two options are close
-    Then the LLM answers with a score in the range or one offered label, taken as sure
+    Then the LLM answers with a score in the range or one offered label, compared with nothing and not asked how sure it is
     And when the LLM answers nothing readable the decision model's verdict is kept, flagged
+
+  @unit
+  Scenario: An unsure LLM primary escalates on how sure it says it is
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When a yes-or-no, score or category question is judged
+    Then the same single call asks, after the reasoning and the answer, how likely the answer is right from 0 to 100
+    And its sureness is that number's distance above 50 over 50, so 50 or less is 0 and 100 is 1
+    And an answer under the threshold is judged by the escalation on the full text, with both calls billed
+    And an answer at or over the threshold is kept and the escalation is not called
+
+  @unit
+  Scenario: An LLM primary that does not say how sure it is escalates
+    Given a plan whose primary is an LLM and which escalates below a sureness threshold
+    When the number is missing, out of range or not a number
+    Then the answer has a sureness of 0 and escalates, with no error and no dropped answer
+    And when the escalation fails too, the primary's answer is kept, flagged
+
+  @unit
+  Scenario: Only an LLM answer the router compares is asked how sure it is
+    Given routes where an LLM answers alone, as the escalation or behind a gate
+    When the call is judged
+    Then the LLM's prompt and tool are the ones sent without the sureness field, and its answer stands
+    And an LLM that answers for a decision primary that is down is asked, only for the kinds that escalate
+    And a guardrail is asked wherever the same check run directly is
+    And an LLM that stands in for the primary and is the escalation itself is not asked, since its answer is final
+    And a send's worst case counts the longer prompt only where the number is asked
+
+  @unit
+  Scenario: A model that already answered a question is not asked it again
+    Given a decision primary that is down and an LLM that answers in its place, unsure
+    When that LLM is also the escalation, or a fallback of an escalation that is down
+    Then its answer is kept and it is neither asked nor billed a second time
+    And a fallback of the escalation is still asked the questions it did not answer
+    And the questions that fallback leaves out go to the next one, a decision model as an LLM
+    And no failed escalation is named when the escalation's own model already answered
+    And on a route of steps, a fallback that answered for one step is not asked behind another
+    And a guardrail's one retry is not spent on a model with no question left to answer
+
+  @unit
+  Scenario: What an escalation's fallback leaves out goes to the next one
+    Given a primary that fails for every question, on a plan with a threshold or a gated plan's easy branch
+    And an escalation that is down, whose first fallback is a decision model and whose second is an LLM
+    When the decision model answers one of three questions
+    Then the LLM is asked the other two, and the first keeps its answer
+    And all three count as escalated
+
+  @unit
+  Scenario: How sure an LLM says it is never reaches a verdict
+    Given an LLM primary that says it is 70 percent sure and is kept
+    When the verdict is read
+    Then yes or no is still a probability of one or zero, a score its number and a category its label
+    And the stated number is in no field of the verdict
+
+  @unit
+  Scenario: A route table takes an LLM primary with an escalation and a threshold
+    Given a route table whose entry has an LLM primary, an escalation and a threshold
+    When the judge starts
+    Then the table is accepted and the entry routes
+    And a pair with an LLM backend is still refused
 
   @unit
   Scenario: Questions of several kinds in one call are routed per kind and merged in order
@@ -310,7 +562,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And it carries what the paid legs spent, which the stopped batch bills
     And a send already in flight that answers after the stop is billed in it too
     And a judge call records that spend under a request id of its own, never the retry key
-    And so the redelivery that completes under the same key is billed too
+    And the redelivery under the same key is billed too, since its providers charge it again
 
   @unit
   Scenario: Nothing answered gives the last backend's skip reason
@@ -362,6 +614,20 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the forced evaluation tool takes a number bounded by the range, or a label from the offered names
     And a score's framing names the asked scale and maps a scale the prompt states onto it
     And a number outside the range, or a name never offered, is no answer rather than a guess
+
+  @unit @regression
+  Scenario: A routed judgement carries the output tokens of every paid leg
+    Given a routed call whose legs report input and output tokens
+    When it is judged as one kind, or as several kinds merged
+    Then the judgement carries the summed output tokens of every paid leg beside its input tokens
+    And the priced fact the judge records carries them too, at the same price as before
+
+  @unit @regression
+  Scenario: A stopped routed call bills its paid legs' output tokens too
+    Given a routed call whose paid legs reported output tokens
+    When the caller stops it
+    Then the stop carries the paid legs' output tokens beside their input tokens and cost
+    And the priced fact the judge records for the stop carries them
 
   @unit
   Scenario: A routed judgement is priced from the summed cost of every call
@@ -431,6 +697,12 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it is still a product flag, off everywhere, that routes judged queries alone
     And its text says the routed Instant flag routes queries too
 
+  @unit
+  Scenario: Every Instant call has its own routing flag, off everywhere by default
+    Given the feature flag registry
+    When the every-call flag is read with no targeting rule, on LangWatch Cloud or self-hosted
+    Then it is off, so no score, category, mixed or guardrail call is routed until a rule turns it on
+
   # --- The routed search call: one read every caller asks before it sends the route ---
 
   @unit
@@ -450,12 +722,134 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Given a search slot whose only LLM is disabled, or one that reaches an LLM only as the hosted classifier's fallback
     When a call of yes or no questions asks whether it routes
     Then a disabled LLM never makes it route, and an enabled fallback LLM does
+    And only the call's own bucket counts: a bucket with no enabled backend, fallback or escalation is unrouted
+    But with no hosted classifier it is routed while any bucket reaches an LLM, since the judge routes it anyway
+    And a switched-off primary still routes to its enabled fallback or escalation, as the router asks them
 
   @unit
   Scenario: Score, category and mixed calls send no route
     Given a call with a score question, a category question, a mix of kinds, no question or more than 20
-    When it asks whether it routes
-    Then the answer is unrouted, so it keeps today's single classifier call
+    When it asks whether it routes as a yes or no call, on an install with a hosted classifier
+    Then the answer is unrouted, so it keeps the single classifier call
+
+  @unit
+  Scenario: Every kind of call routes when the caller asks for every call
+    Given a route table with score and category slots
+    When a score, a category, a mix of kinds or more than 20 questions asks whether it routes as every call
+    Then the answer is routed, at the summed worst case of each kind's own plan
+    And a mix routes when any of its kinds reaches an LLM
+    And no question, or a kind the table names no slot for, is still unrouted
+
+  @unit
+  Scenario: Every call routes where no hosted classifier can answer
+    Given a route table that names no hosted classifier
+    When any call asks whether it routes
+    Then the answer is routed whatever the caller's flags say, and says it is the only answer there is
+
+  @unit
+  Scenario: A guardrail check is planned as the same check run directly
+    Given a route table whose slots gate, pair or escalate
+    When a guardrail check of any kind is planned on the search or the llm_judge job
+    Then its plan is the direct check's: the same models, gate, pair, escalation and fallbacks
+    And it differs only in the 5 seconds its first try may take
+
+  @unit
+  Scenario: A guardrail asks the model of the same check run directly
+    Given a route table with no hosted classifier
+    When the same check runs directly and as a guardrail
+    Then both ask the same model and give the same answer at the same cost
+
+  @unit
+  Scenario: A guardrail's first try has 5 seconds, then its fallback is asked once
+    Given a guardrail whose first model has a fallback and does not answer
+    When 5 seconds pass
+    Then the fallback is asked, with the time that is left of the 12 seconds
+    And its answer is the guardrail's answer
+    But a model with no other model left to ask keeps its own timeout within the 12 seconds
+
+  @unit
+  Scenario: A guardrail's first try is short only while another model can still be asked
+    Given a guardrail whose route may ask fallbacks, a pair or an escalation
+    When its first model is asked
+    Then it has 5 seconds where a fallback or the escalation can still be asked after it
+    And it keeps its own timeout where the only ones named are switched off or asked beside it
+    And of two models asked side by side with one fallback, one is short and keeps the retry
+    And the other keeps its own timeout, so an answer after 5 seconds still counts
+
+  @unit
+  Scenario: A gate before a guardrail's first try leaves time for the second model
+    Given a guardrail whose route has a gate, and a gate that does not answer
+    When 2 seconds pass
+    Then the first model is asked for 3 seconds, the rest of the first try's 5 seconds
+    And the second model is asked after 5 seconds, with 7 of the 12 seconds left
+
+  @unit
+  Scenario: A guardrail asks at most two models in turn
+    Given a guardrail whose route lists no steps, and whose first model has a fallback and an escalation
+    When the first model and the fallback fail, or the fallback's answer is unsure
+    Then no third model is asked, and an unsure answer is the guardrail's answer
+    And the same check run directly still asks the escalation
+
+  @unit
+  Scenario: A guardrail escalates an unsure first answer, and keeps it when the escalation gives none
+    Given a guardrail whose first model answers under the threshold and whose route has an escalation
+    When the escalation answers, fails or has given no answer 9 seconds into the check
+    Then an answer of the escalation is the guardrail's answer, as in the same check run directly
+    And without one the first answer is, flagged, and the check is not a timeout
+    And the time a send waits on the rate limiter counts in its limit
+    And both sends are billed
+
+  @unit
+  Scenario: A guardrail takes every step of its route within its 12 seconds
+    Given a guardrail on a route of three steps
+    When its steps answer unsure, fail or give no answer
+    Then it asks the same steps as the same check run directly, and answers alike
+    And the first step has at most 5 seconds and a second with a third after it ends by 6 seconds into the check, fallbacks included
+    And a fallback is asked only in what is left of its step's time, and never takes a later step's turn
+    And the same holds for a fallback asked the questions a first send shared with another kind left out
+    And the wait to hold a send's worst case counts in its step's time
+
+  @unit
+  Scenario: A guardrail returns its latest answer when time runs out before the last step
+    Given a guardrail on a route of three steps that holds an unsure answer
+    When the third step has given no answer 9 seconds into the check, or under 2.5 seconds are left to start it in
+    Then the latest answer is the guardrail's answer, flagged, and the check is not a timeout
+
+  @unit
+  Scenario: A guardrail waits longer for a question that has no answer yet
+    Given a guardrail of two questions on a route of three steps
+    When a step answers one question and nothing has answered the other
+    Then the last step may take until 11.5 seconds into the check to answer it
+    And when it gives none, the answers the guardrail has are returned
+
+  @unit
+  Scenario: A guardrail with no answer from any step is not judged
+    Given a guardrail on a route of three steps where no step answers
+    When 12 seconds pass
+    Then the check is skipped as timed out, never passed
+
+  @unit
+  Scenario: A model that runs out of its time says so, and a slow refusal does not
+    Given a model that sends no headers, stops in the middle of its answer or answers 503 late
+    When its time runs out, or its 503 arrives
+    Then the first two are timeouts, whatever the clock says, and the 503 is a failure of the provider
+
+  @unit
+  Scenario: A guardrail with no answer in 12 seconds is not judged
+    Given a guardrail whose first model and fallback both give no answer
+    When 12 seconds pass
+    Then the check is skipped as timed out, never passed, and what its sends paid is kept
+    And a model whose own shorter limit ran out is a timeout too
+    And a first try that ran out of time before a failing fallback is a timeout too
+    But two models that fail, however slowly, say their provider is unavailable
+    And a stop by the caller is the caller's stop, not a timeout
+
+  @unit
+  Scenario: The deployed prices may set the rates of a routed run's maximum
+    Given route prices that name a rate per judged token and an amount per question
+    When a routed call is asked for
+    Then the answer carries those rates, and a run's maximum is made of them
+    And prices that name none keep the shipped token rate
 
   @unit
   Scenario: A routed call is held at its worst case
@@ -499,6 +893,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     When any of them answer, at any price up to their worst case
     Then the whole plan's worst case was held before the first send
     And that hold is at least what the call is charged
+    And a call that names its own mode is held at that mode's backends
 
   @unit
   Scenario: A routed single call releases its hold when it fails or is skipped
@@ -534,6 +929,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it is refused as the free budget exhausted, nothing is sent and no hold is left
 
   @unit
+  Scenario: A call that carries no route is held and refused as a routed one where no classifier is
+    Given a free organization, a call that carries no route, and an install with no hosted classifier
+    When the call is judged
+    Then the worst case of the route it takes is held before it is sent, and settled to what it cost
+    And a call whose worst case does not fit the dollar is refused, and nothing is sent
+
+  @unit
   Scenario: A hold store that fails sends no routed call, and keeps a paid verdict
     Given a free organization and a hold store that cannot be reached
     When a routed call arrives
@@ -562,17 +964,65 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
   @unit @regression
   Scenario: A send that throws frees its hold on the ceiling
     Given a routed call that carries a cost ceiling with room left
-    When an unrouted classifier call throws, or the caller's stop makes a routed send throw
+    When an unrouted classifier call throws, or a routed send throws before it went out
     Then the send's hold is let go with nothing billed for it
     And no send waiting on the ceiling behind it waits forever
 
   @unit @regression
-  Scenario: An LLM call that went out with no usage back keeps its hold on the ceiling
-    Given a routed call that carries a cost ceiling
-    When an LLM call times out or loses its socket after it was sent, so no usage comes back
-    Then the channel marks the skip as usage unread
+  Scenario: A provider call that went out with no usage back keeps its hold on the ceiling
+    Given a routed call, a completion or a scenario verdict that carries a cost ceiling
+    When an LLM or Decisions call times out, loses its socket or is stopped by its caller after it
+      was sent, so no usage comes back
+    Then the channel marks the skip as usage unread, and a provider's refusal is not
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
-    And the customer is billed nothing for that call
+    And the customer is billed nothing for that call until its usage is known
+
+  @unit
+  Scenario: A classifier answer whose usage was lost keeps its hold on the ceiling
+    Given a routed call that carries a cost ceiling and is answered by the hosted classifier
+    When a send is answered 200 and its body or its usage is lost
+    Then the send settles on the ceiling at its whole hold, even where a later attempt answers
+    And one whose every answer was read settles at its cost
+
+  @unit
+  Scenario: A send given up on is left to finish and its tokens are reported late
+    Given an LLM or Decisions call that passed its time limit, or whose caller stopped
+    When the provider's answer lands while the send is still open
+    Then its tokens are reported to the caller that gave up on it, once
+    And a stop by the caller in the middle of the answer is the caller's stop, not a failed answer
+    And one that never lands, or lands as an outage or a cut answer, is logged at error as unbilled, once
+    And one that lands as a refusal is neither billed nor logged
+
+  @unit
+  Scenario: A send that is lost before its time limit is logged as unbilled
+    Given a routed LLM or Decisions send on LangWatch's key
+    When its connection drops, or its answer is cut off, before the time limit
+    Then it is logged at error as a send whose usage was never reported
+    And a refusal, and a send on an organization's own key, is not
+
+  @unit
+  Scenario: A send the caller gave up on during the key check never goes out
+    Given a Decisions call through the gateway whose key is still being checked
+    When its time runs out or its caller stops
+    Then the wait ends at once, and nothing is sent once the key check answers
+
+  @unit
+  Scenario: The time a leg has covers its wait on the gateway key
+    Given an LLM call through the gateway whose key check never answers
+    When the call's own time runs out
+    Then it is skipped as timed out with nothing sent, so a guardrail keeps its limit
+
+  @unit
+  Scenario: A Decisions answer that cannot be read is billed the tokens it reports
+    Given a Decisions call on LangWatch's own key, on either provider
+    When its answer names no usable verdict but reports its usage
+    Then the reported tokens are billed, read under that provider's own names
+
+  @unit
+  Scenario: An answer that reports no usage is billed from its size
+    Given an LLM or Decisions call answers 200 and reports no tokens
+    When the answer is read
+    Then its tokens are counted from the bytes sent and received, each once, and logged at error
 
   @unit @regression
   Scenario: An LLM answer of the wrong shape is still billed for the tokens it reports
@@ -663,19 +1113,41 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And an own model reads no flag and asks the table nothing
 
   @unit
-  Scenario: A guardrail on LangWatch Instant sends no route
-    Given the routed Instant flag is on for the project's organization
+  Scenario: The routed Instant flag alone moves a guardrail as it moves the direct check
+    Given the routed Instant flag is on for the project's organization and the every-call flag is off
     And a request or response guardrail whose judge is LangWatch Instant (preview)
-    When the guardrail runs
-    Then the judge call carries no route
-    And neither the flag nor the table is read, because a guardrail has 0.8 s or 5 s to answer
+    When the guardrail runs where a hosted classifier can answer
+    Then the judge call carries the "search" route, marked as a guardrail
+
+  @unit
+  Scenario: A guardrail sends the route of the same check run directly, marked as a guardrail
+    Given any combination of the judge router, routed Instant and every-call flags
+    When a guardrail runs on LangWatch Instant (preview) or on LangWatch Evals (preview)
+    Then the judge call carries the route the direct check sends: llm_judge where the judge router flag is on, else search
+    And the route is marked as a guardrail, which only sets its time limits
+    And with no hosted classifier it is sent whatever the flags say
+    And a flag read or a table read that fails sends no route, as for a direct check
+
+  @unit
+  Scenario: A routing flag that does not answer in time reads as off
+    Given a flag store that does not answer
+    When a judge or a guardrail runs on LangWatch's hosted model
+    Then its routing flags read as off after 2 seconds in all, and the call is judged
+    And where no hosted classifier can answer it is still sent the search route
+
+  @unit
+  Scenario: With the every-call flag a score or category judge sends the search route
+    Given the every-call flag is on for the project's organization and the routed flag is off
+    When a score or category judge runs on LangWatch Instant (preview)
+    Then the table is asked about every call, and the judge call carries the "search" route
 
   @unit
   Scenario: With the routed Instant flag off a judge on LangWatch Instant sends no route
     Given the routed Instant flag is off for the project's organization
     When an LLM judge evaluation whose model is LangWatch Instant (preview) runs
     Then the judge call carries no route
-    And the table is not asked
+    But where the table names no hosted classifier it carries the "search" route, since it is routed anyway
+    And a flag that cannot be read is off, which changes nothing there
 
   @unit
   Scenario: A judge with a reason or other non-yes/no question keeps the single call

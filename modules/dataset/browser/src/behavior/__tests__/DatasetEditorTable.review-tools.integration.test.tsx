@@ -140,6 +140,8 @@ const makeRows = (count: number): Row[] =>
 const smallRows = makeRows(3);
 /** 120 rows: 40 spam; with a page size of 50 the dataset spans three pages. */
 const manyRows = makeRows(120);
+/** A second page of two rows, for tests that only need to be past the first. */
+const twoPages = makeRows(52);
 
 /** Answers a held read with the previous one, as keepPreviousData does, until it is landed. */
 const holdReads = (isHeld: (input: Request) => boolean) => {
@@ -313,20 +315,15 @@ describe("given the dataset page's reading tools", () => {
   });
 
   describe("when I am on a later page", () => {
-    const goToPageTwo = async (user: ReturnType<typeof userEvent.setup>) => {
-      await user.click(await screen.findByRole("button", { name: "Open row 50" }));
-      await user.click(await screen.findByRole("button", { name: "Next row" }));
-      await screen.findByText("Row 51 of 120");
-    };
-
     let user: ReturnType<typeof userEvent.setup>;
     let requests: Request[];
     beforeEach(async () => {
       user = userEvent.setup();
-      requests = serve(manyRows);
+      requests = serve(twoPages);
       renderEditor();
-      await goToPageTwo(user);
-      await user.click(screen.getByLabelText("Select row 2"));
+      await user.click(await screen.findByTestId("pagination-next"));
+      await screen.findByText("message 51");
+      await user.click(screen.getByRole("checkbox", { name: "Select row 2" }));
     });
 
     /** @scenario Applying an empty filter changes nothing */
@@ -384,7 +381,7 @@ describe("given the dataset page's reading tools", () => {
       serve(manyRows);
       renderEditor();
 
-      await user.click(await screen.findByLabelText("Select row 1"));
+      await user.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
 
       expect(await screen.findByTestId("dataset-selection-bar")).toHaveTextContent(
         "1 selected on this page",
@@ -694,7 +691,7 @@ describe("given the row panel", () => {
     serve(smallRows);
     renderFloatingEditor();
 
-    await user.click(await screen.findByLabelText("Select row 1"));
+    await user.click(await screen.findByRole("checkbox", { name: "Select row 1" }));
     expect(await screen.findByTestId("dataset-selection-bar")).toHaveAttribute(
       "data-placement",
       "floating",
@@ -1069,7 +1066,7 @@ describe("given the open control on each row", () => {
     expect(row).toHaveAttribute("aria-current", "true");
     const otherRow = screen.getByTestId("cell-0-label_0").closest("tr");
     expect(otherRow).not.toHaveAttribute("aria-current");
-    expect(screen.getByLabelText("Select row 2")).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Select row 2" })).not.toBeChecked();
   });
 
   /** @scenario The open control sits at the row's far end and opens only that row */

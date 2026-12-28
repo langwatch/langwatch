@@ -8,6 +8,7 @@ import { userAvatarRestParamsSchema } from "./user-rest.schemas.ts";
 import {
   userApiBudgetIncreaseRequestedSchema,
   userApiHasPasswordSchema,
+  userApiHeldBackSignInMethodsSchema,
   userApiHomePagePickerStateSchema,
   userApiIsAdminSchema,
   userApiLinkedAccountsSchema,
@@ -82,6 +83,10 @@ export const userTrpc = defineTrpcContract("user")
   .query("getLinkedAccounts")
   .withInput(userApiEmptyInputSchema)
   .withOutput(userApiLinkedAccountsSchema)
+
+  .query("getHeldBackSignInMethods")
+  .withInput(userApiEmptyInputSchema)
+  .withOutput(userApiHeldBackSignInMethodsSchema)
 
   .query("secureAccountNudge")
   .withInput(userApiEmptyInputSchema)

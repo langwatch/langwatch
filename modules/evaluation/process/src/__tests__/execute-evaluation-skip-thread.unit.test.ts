@@ -15,7 +15,10 @@ import {
   type EvaluationExecutionFixtureOptions,
 } from "./support/evaluation-execution.fixtures.ts";
 
-function buildDeps(overrides: EvaluationExecutionFixtureOptions = {}) {
+function buildDeps({
+  preconditions = [],
+  ...overrides
+}: EvaluationExecutionFixtureOptions & { preconditions?: unknown[] } = {}) {
   return buildExecutionDeps({
     monitor: buildMonitor({
       id: "monitor_1",
@@ -24,7 +27,7 @@ function buildDeps(overrides: EvaluationExecutionFixtureOptions = {}) {
       name: "Thread evaluator",
       level: "thread",
       sample: 1,
-      preconditions: [],
+      preconditions,
       mappings: {
         mapping: {
           conversation: { source: "formatted_traces", type: "thread" },
@@ -75,7 +78,9 @@ describe("ExecuteEvaluationCommand", () => {
 
   describe("when it reads spans for the trace", () => {
     it("passes the event occurredAt as the partition hint", async () => {
-      const deps = buildDeps();
+      const deps = buildDeps({
+        preconditions: [{ field: "spans.type", rule: "is", value: "llm" }],
+      });
       const command = ExecuteEvaluationCommand.create(deps);
       const cmd = buildCommand();
 

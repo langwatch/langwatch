@@ -20,6 +20,7 @@ export function useOnlineEvaluationResults({
   timeZone,
   enabled,
   linked,
+  refreshMs,
   now = nowEpochMs,
 }: {
   projectId: string | undefined;
@@ -27,6 +28,8 @@ export function useOnlineEvaluationResults({
   timeZone: string;
   enabled: boolean;
   linked?: { start: number; end: number } | undefined;
+  /** How long until the results are read again; false while nothing adds to them. */
+  refreshMs: () => number | false;
   now?: () => number;
 }) {
   const [window, setWindow] = useState<ResultWindowValue | null>(
@@ -57,7 +60,7 @@ export function useOnlineEvaluationResults({
       end: bounds.end,
       timeZone,
     },
-    { enabled: !!projectId && !!monitorId && enabled },
+    { enabled: !!projectId && !!monitorId && enabled, refetchInterval: refreshMs },
   );
 
   const pickWindow = (next: ResultWindowValue) => {

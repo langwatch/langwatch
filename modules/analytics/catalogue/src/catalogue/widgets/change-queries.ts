@@ -42,9 +42,19 @@ const NEW_RELEASES = `SELECT AppVersion AS ReleasedVersion, min(OccurredAt) AS f
     AND first_seen > (SELECT min(OccurredAt) FROM trace_metrics
       WHERE ${VERSION_WINDOW})`;
 
+/**
+ * The handle as the customer wrote it. Storage keeps it behind its project's or organization's id
+ * and a "/" (prisma.prompt.repository.ts); only that prefix comes off, as a handle may hold "/".
+ */
+const PROMPT_HANDLE = `multiIf(
+    startsWith(p.PromptHandle, concat(p.TenantId, '/')), substring(p.PromptHandle, length(p.TenantId) + 2),
+    startsWith(p.PromptHandle, concat(p.OrganizationId, '/')),
+    substring(p.PromptHandle, length(p.OrganizationId) + 2),
+    p.PromptHandle)`;
+
 /** Every change in the period, unordered, with the bucket a chart marks it on. */
 export const CHANGES_SQL = `SELECT ${bucketOf("v.CreatedAt")} AS bucket, toDateTime(v.CreatedAt) AS at,
-  concat('Prompt ', p.PromptHandle, ' v', toString(v.VersionNumber)) AS label
+  concat('Prompt ', ${PROMPT_HANDLE}, ' v', toString(v.VersionNumber)) AS label
 FROM prompt_versions AS v
 INNER JOIN prompts AS p ON p.PromptId = v.PromptId
 WHERE ${inPeriod("v.CreatedAt")}
@@ -65,7 +75,7 @@ LIMIT 50`;
  * a trace stores; newest first, so a widget names the versions it marks.
  */
 export const PROMPT_VERSION_NAMES_SQL = `SELECT v.PromptVersionId AS id,
-  concat(p.PromptHandle, ' v', toString(v.VersionNumber)) AS name
+  concat(${PROMPT_HANDLE}, ' v', toString(v.VersionNumber)) AS name
 FROM prompt_versions AS v
 INNER JOIN prompts AS p ON p.PromptId = v.PromptId
 ORDER BY v.CreatedAt DESC

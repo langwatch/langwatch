@@ -33,6 +33,7 @@ const { api, state } = vi.hoisted(() => {
       authz: { listManagedGrants: { invalidate: state.invalidateBindings } },
     }),
     authz: {
+      arePersonalProjectsOpen: { useQuery: () => ({ data: { isOpen: false } }) },
       listBillingMembers: {
         useQuery: () => ({ data: [], isLoading: false, isError: false }),
       },

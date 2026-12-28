@@ -1,6 +1,7 @@
 /**
  * The "Add a widget" questions, the prompts they ask Langy, and how a board reads its widgets.
  * @see modules/dashboard/specs/dashboards-v1.feature
+ * @see modules/dashboard/specs/dashboards-v4.feature
  */
 
 import { BOARD_LWQL_VIEWS, PICKER_SECTIONS } from "@langwatch/analytics-catalogue";
@@ -8,7 +9,13 @@ import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
 import { boardPromptDraft, boardSubject } from "../langy/model/board-langy.ts";
-import { addedWidgetSlots, boardWidgetsOf, duplicateSlot } from "../model/board-widgets.ts";
+import {
+  addedWidgetSlots,
+  boardCopyWidgets,
+  boardWidgetsOf,
+  duplicateSlot,
+  withoutNamedProjects,
+} from "../model/board-widgets.ts";
 
 const every = PICKER_SECTIONS.flatMap(({ questions }) => questions);
 
@@ -92,6 +99,29 @@ describe("widgets on a board", () => {
 
     expect(widgets.map(({ id }) => id)).toEqual(["a1", "a2", "c"]);
     expect(widgets[0]).toMatchObject({ name: "Widget a1", definition });
+  });
+
+  /** @scenario "A copy of a board keeps its Data from" */
+  it("names no projects in any query of a switched copy, and keeps the rest", () => {
+    const query = { name: "main", sql: "SELECT 1", sources: [] };
+    const graph = {
+      ...definition,
+      queries: [
+        { ...query, projects: ["ops"] },
+        { ...query, name: "other" },
+      ],
+    };
+    const [copy] = boardCopyWidgets(
+      boardWidgetsOf({
+        dashboardId: "board-1",
+        widgets: [{ ...stored("a", "board-1", 0, 0), graph }],
+      }),
+    );
+
+    expect(copy?.definition.queries).toEqual(graph.queries);
+    expect(withoutNamedProjects([copy!])).toStrictEqual([
+      { ...copy, definition: { ...definition, queries: [query, { ...query, name: "other" }] } },
+    ]);
   });
 
   /** @scenario "AC15 Widget menu actions persist after reload" */

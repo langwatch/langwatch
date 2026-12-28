@@ -153,7 +153,7 @@ func TestDecisions_LangWatchKey_ModelTheKeyCannotCall_IsRefused(t *testing.T) {
 	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted})
 
 	rec := lwCall(router, http.MethodPost, "/v1/decisions",
-		strings.Replace(lwDecisionsBody, "langwatch/instant-preview", "langwatch/judge-preview", 1))
+		strings.Replace(lwDecisionsBody, "langwatch/instant-preview", "langwatch/not-on-this-key", 1))
 
 	assert.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	assert.Equal(t, string(domain.ErrModelNotAllowed), errorCode(t, rec))

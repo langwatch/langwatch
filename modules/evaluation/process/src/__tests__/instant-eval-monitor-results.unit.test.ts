@@ -19,8 +19,8 @@ import { describe, expect, it } from "vitest";
 
 import type { EvaluationInstantEvalResults } from "../channels/evaluation-instant-eval-results.channel.ts";
 import { MemoryEvaluationInstantEvalResultsChannel } from "../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
-import { EvaluationJudgeRoutingService } from "../features/execution/services/evaluation-judge-routing.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../features/execution/services/evaluation-monitor-judgments.service.ts";
+import { EvaluationJudgeRoutingService } from "../services/evaluation-judge-routing.service.ts";
 import { buildExecuteCommand } from "./support/evaluation-execution.fixtures.ts";
 import { buildInstantEvalMonitor, reportedOf } from "./support/instant-eval-monitor.fixtures.ts";
 
@@ -156,6 +156,7 @@ describe("Instant Evals judge on a monitor, with kept results", () => {
         expect(flagReads).toEqual([
           "instant_evals_hosted_disabled",
           "release_instant_evals_judge_router",
+          "release_instant_evals_routed_every_call",
           "release_instant_evals_routed",
           INSTANT_EVAL_RESULTS_FLAG,
         ]);

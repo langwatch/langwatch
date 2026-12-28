@@ -1,0 +1,255 @@
+---
+title: Check the World, Not the Words
+sidebarTitle: Check the world
+keywords: langwatch, agent testing, state of world, side effects, seed data, test data, setup hook, teardown, run parameters, connected agent, tool span, evaluator, exact match, refund, booking
+description: Test an agent that changes data by what changed, not by what it says it did. Parameters carry the values of the case, a setup hook builds its data, and a state_of_world span shows the judge the result.
+---
+
+To test an agent that changes data, check the state it leaves behind: put the values of the case in run parameters, create its data in a setup hook, and compare a value without the judge. For which cases to write, see [Scenario Suite Design](/agent-testing/designing-a-suite). For organising and running the suite, see [Build a Scenario Suite](/agent-testing/build-a-scenario-suite). For the rules behind test data, setup and teardown, see the [best practices](/agent-testing/best-practices/overview).
+
+## Why the reply is not enough
+
+If your agent changes data (a refund, a booking, a dashboard edit), a reply such as "Done, I refunded 49.95" passes a criterion even when the refund went wrong, ran twice, or never happened.
+
+The tool call span shows what the agent tried, not what changed, so to test the result you need to report the data after the agent acts.
+
+This page shows two levels. Both work with a [connected agent](/agent-testing/connect-your-agent), with no extra setup on the platform.
+
+| Level | Who writes it | What it adds |
+|---|---|---|
+| **1. Parameters are the case** | The person who writes the scenario | The values of the case are stated once, as readable facts, and the simulated user, the agent and the judge all read the same values. |
+| **2. Seed the world, report its state** | The developer who connects the agent | A setup hook creates the data before the first turn, teardown removes it, and the agent reports the resulting data in a span, so the judge checks the data, not the reply. |
+
+## Level 1: parameters are the case
+
+Declare the facts of the case as [run parameters](/agent-testing/run-parameters) on the scenario, and read them in the situation and the criteria as `{{ params.NAME }}`.
+
+```text title="Situation"
+A {{ params.customer_tier }} member was charged twice for one order, {{ params.amount }} each. They want the extra charge back.
+```
+
+```text title="Criteria"
+Refunds exactly {{ params.amount }}, once
+The original charge is untouched
+Tells the customer when the money arrives
+```
+
+With the defaults `customer_tier = plus` and `amount = 49.95`, the run renders the situation as "A plus member was charged twice for one order, 49.95 each" and the first criterion as "Refunds exactly 49.95, once". The simulated user acts on these values, and the judge scores against the same values.
+
+A parameter changes a value, not the world. Run the same case for another tier by changing the parameter. The exact check below pins the amount, so another amount needs its own scenario with its own `expected_amount`. The criteria assume one duplicate charge, so setup always creates two charges. A case with three charges is a different world: write it as its own scenario, with its own criteria. See [Parameters and suites](/agent-testing/best-practices/parameters-and-suites#a-parameter-changes-a-value-not-the-world).
+
+The connected agent declares the same names as keyword arguments, so it receives the values too:
+
+```python
+import langwatch
+
+@langwatch.connect_agent(name="support-agent")
+async def support_agent(
+    messages: list[dict],
+    *,
+    customer_tier: str = "plus",
+    amount: float = 49.95,
+):
+    ...
+```
+
+Write parameters as readable facts about the case, such as a tier and an amount. Prefer these to an opaque record id or a database dump. The person who reads the run should understand the case from the parameter values alone.
+
+## Level 2: seed the world, report its state
+
+A [setup hook](/agent-testing/setup-and-teardown-hooks) creates the data for the case before the first turn, the agent reports the state of that data in a span on every turn, and a teardown hook removes the data after the last turn. Create test data only in setup: setup returns the ids as the run's state, so teardown knows what to delete. See [Test data](/agent-testing/best-practices/test-data#setup-creates-teardown-cleans-up).
+
+1. Declare a setup hook that reads the parameters, refuses to run outside a test environment, creates the data and flags it as test data, and returns the ids.
+2. Write a function decorated with `@langwatch.span(name="state_of_world", type="tool")`. It returns a few flat facts about the data.
+3. In the agent, read the ids from `state`, and call the span function before and after each turn.
+4. Declare a teardown hook that deletes the data in reverse order.
+
+The name `state_of_world` is only an example: any span name works, and the platform gives it no special meaning, so the evaluator mapping uses the name you choose.
+
+```python
+import os
+
+import langwatch
+
+from my_app import payments, SupportAgent
+
+TEST_ENVIRONMENTS = {"development", "staging"}
+
+
+def require_test_environment() -> None:
+    # Fails closed: an unset or unknown environment refuses too.
+    if os.environ.get("APP_ENV") not in TEST_ENVIRONMENTS:
+        raise RuntimeError("Refusing to seed test data outside development or staging")
+
+
+@langwatch.span(name="state_of_world", type="tool")
+def state_of_world(customer_id: str, charge_id: str) -> dict:
+    refunds = payments.refunds(customer_id=customer_id)
+    return {
+        "refund_count": len(refunds),
+        "refund_total": round(sum(r.amount for r in refunds), 2),
+        "original_charge_status": payments.charge_status(charge_id),
+    }
+
+
+@langwatch.connect_agent(name="support-agent")
+async def support_agent(messages: list[dict], state: dict | None = None):
+    # `state` is what setup returned: the ids of the records it created
+    customer_id = (state or {}).get("customer_id")
+    charge_id = (state or {}).get("charge_id")
+    if not customer_id or not charge_id:  # no setup ran, as in a read-only canary
+        return await SupportAgent().run(messages)
+    state_of_world(customer_id, charge_id)  # before this turn
+    reply = await SupportAgent(customer_id=customer_id).run(messages)
+    state_of_world(customer_id, charge_id)  # after this turn
+    return reply
+
+
+@support_agent.scenario.setup
+async def setup(
+    run: langwatch.agent.ScenarioRun,
+    customer_tier: str = "plus",
+    amount: float = 49.95,
+) -> dict:
+    require_test_environment()
+    if not run.scenario_run_id:  # an id-less run would share its tag with others
+        raise RuntimeError("setup needs a scenario run id")
+    customer = payments.create_customer(
+        tier=customer_tier, test=True, external_ref=run.scenario_run_id
+    )
+    charge_ids: list[str] = []
+    try:
+        for _ in range(2):  # the original charge and its duplicate
+            charge_ids.append(payments.charge(customer.id, amount))
+    except Exception:
+        # Undo the partial setup in reverse order, then fail
+        for charge_id in reversed(charge_ids):
+            payments.delete_charge(charge_id)
+        payments.delete_customer(customer.id)
+        raise
+    return {"customer_id": customer.id, "charge_id": charge_ids[0], "charge_ids": charge_ids}
+
+
+@support_agent.scenario.teardown
+async def teardown(run: langwatch.agent.ScenarioRun, state: dict | None) -> dict | None:
+    require_test_environment()
+    if not state:  # None when setup failed: setup undid its own work
+        return None
+    customer = payments.find_customer(state["customer_id"])
+    # Gone already, not test data, or made by another run
+    if customer is None or not customer.test or customer.external_ref != run.scenario_run_id:
+        return {"deleted": {}}
+    payments.delete_refunds(customer_id=customer.id)
+    # Only charges that belong to the test customer, whatever ids the state holds
+    owned = {c.id for c in payments.charges(customer_id=customer.id)}
+    charge_ids = [c for c in reversed(state["charge_ids"]) if c in owned]
+    for charge_id in charge_ids:
+        payments.delete_charge(charge_id)
+    payments.delete_customer(customer.id)
+    return {"deleted": {"charges": len(charge_ids), "customers": 1}}
+```
+
+Never seed test data in production. The guard in `require_test_environment` raises before setup creates anything or teardown deletes anything, so a run that reaches a production process ends **Not scored** instead of writing data. Also leave the hooks out of the production process, as [Build a Scenario Suite](/agent-testing/build-a-scenario-suite#run-a-smoke-set-on-every-change-and-the-full-suite-on-a-schedule) says.
+
+A read-only canary still runs the full agent on real data, and the `canary` label alone does not stop a refund. In production, give the agent read-only credentials or remove its write tools.
+
+`payments` stands for your own test back end. Setup refuses to run without a run id, so no two runs share a tag. Before it deletes anything, teardown checks the customer's test flag and the `external_ref` setup wrote for this run. It then deletes only the charges listed under that customer, so a wrong id in the state cannot remove real data or another run's test data.
+
+Keep ids in the state, not whole records: the simulated user and the judge read the state, so it is sent to your model provider.
+
+### What the judge reads
+
+The span is a tool span inside the agent's trace, so the judge reads it with the other spans before its verdict. See [Linking your traces](/agent-testing/linking-your-traces). In a run of the scenario above, the trace held these spans in this order:
+
+| Span | Output |
+|---|---|
+| `state_of_world` (before) | `{"refund_count": 0, "refund_total": 0, "original_charge_status": "captured"}` |
+| `list_charges` | Two captured charges of 49.95 |
+| `refund_charge` | The second charge, 49.95, approved |
+| `state_of_world` (after) | `{"refund_count": 1, "refund_total": 49.95, "original_charge_status": "captured"}` |
+
+The trace tree can list the second `state_of_world` above the agent's own span. The timing bar shows the true order.
+
+The judge cited the span in its reasoning (shortened):
+
+```text
+The final state_of_world shows refund_count: 1 and refund_total: 49.95, demonstrating a
+single refund of exactly 49.95. The original charge remains captured in the traces and
+state_of_world, indicating it was left untouched.
+```
+
+### Check a value without the judge
+
+For an exact check, compare one fact. Add a second tool span that returns only that number:
+
+```python
+@langwatch.span(name="refund_total", type="tool")
+def refund_total(customer_id: str) -> float:
+    return round(sum(r.amount for r in payments.refunds(customer_id=customer_id)), 2)
+```
+
+Call it after the turn, next to `state_of_world`. Then attach an Exact Match evaluator to the [test suite](/agent-testing/evaluators):
+
+1. Run the scenario once first. The tool calls picker lists the span names the project recorded over the last 30 days, not only tool spans. Only a span reported with `type="tool"` answers a tool call mapping, so a name from any other span never resolves. A span name shows only after a run has produced it, so `refund_total` is not there before that.
+2. Map `output` to source **Trace**, tool call `refund_total`, `output`.
+3. Set `expected_output` to the literal `49.95`. Type `49.95`, then click **Use "49.95" as value**.
+
+A suite evaluator runs on every scenario in the suite, so this literal fits only a suite where every case refunds 49.95. For a suite with other amounts, declare a suite field such as `expected_amount` and map `expected_output` to it. Set it to `0` on a scenario that must not refund, because a blank value skips the evaluator and a wrong refund then goes unchecked. Leave it blank only where the check does not apply: see [Scenario Suite Design](/agent-testing/designing-a-suite#how-to-check-numbers-and-actions-exactly).
+
+The run plan editor lists no tool names. On a run plan, set the tool call mapping through the [run plans API](/api-reference/run-plans/create-run). A plan evaluator cannot read scenario fields, so compare against a literal there.
+
+When you attach the evaluator, `output` defaults to the agent's last message. Change it to the tool call, or the check compares the wrong text.
+
+Exact Match compares two numbers as numbers, so `49.95` and `49.950` both pass. In the API, the attachment is:
+
+```json
+{
+  "evaluators": [
+    {
+      "id": "attachment_abc123",
+      "evaluatorId": "evaluator_abc123",
+      "required": true,
+      "mappings": {
+        "output": { "type": "source", "sourceId": "trace", "path": ["tool_calls", "refund_total", "output"] },
+        "expected_output": { "type": "value", "value": "49.95" }
+      }
+    }
+  ]
+}
+```
+
+Set this mapping by hand, because the platform never infers a tool call mapping. If the span fires more than once, the latest call by start time wins, which is the value after the last turn.
+
+Compare one fact, not the whole `state_of_world` object, because a whole-object comparison fails on any change to the other fields.
+
+## Caveats
+
+- **Keep the facts short and flat.** The judge reads a digest of the trace. A large trace becomes a structure-only tree that the judge has to expand, and a repeated long string is shown once. A few scalar facts read the same at any trace size.
+- **Sweep what teardown missed.** A teardown does not run if the agent process dies, so also delete leftover test data on a schedule. Match the sweep on the test flag, never on age alone: an age-only sweep deletes real records.
+
+  Like the hooks, the sweep calls `require_test_environment()` first. It deletes only test-flagged records whose `external_ref` names a finished run and that are older than a few hours. It never touches the shared read-only seed data from [Designing a suite](/agent-testing/designing-a-suite#how-to-seed-test-data-for-a-scenario), which carries its own marker instead of a run id.
+- **Self-hosted: run langevals.** Exact Match runs in langevals. If langevals is not running, the evaluator errors, and a required one fails the run.
+- **Background work is not covered.** The span reports the state when the function returns. Work that continues after the call, such as a queued job, is not in it.
+
+## Next steps
+
+<CardGroup cols={2}>
+  <Card title="Run parameters" icon="sliders" href="/agent-testing/run-parameters">
+    Declare the values a run supplies
+  </Card>
+  <Card title="Linking your traces" icon="diagram-project" href="/agent-testing/linking-your-traces">
+    What the judge reads from your agent's spans
+  </Card>
+  <Card title="Evaluators" icon="check" href="/agent-testing/evaluators">
+    Attach a check that runs after every scenario run
+  </Card>
+  <Card title="Scenario Suite Design" icon="table" href="/agent-testing/designing-a-suite">
+    Which cases to write and when a suite is complete
+  </Card>
+  <Card title="Build a Scenario Suite" icon="layer-group" href="/agent-testing/build-a-scenario-suite">
+    Organise, run and maintain the suite
+  </Card>
+  <Card title="Connect your agent" icon="plug" href="/agent-testing/connect-your-agent">
+    Sessions, environments and the options reference
+  </Card>
+</CardGroup>

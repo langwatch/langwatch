@@ -81,18 +81,13 @@ describe("given an administrator opens the Models overview", () => {
     }
   });
 
-  /** @scenario "Judge has no API affordance" */
-  it("gives the Judge card no Copy id button and says it is not available through the API", () => {
+  /** @scenario "Judge can be copied like the other models" */
+  it("gives the Judge card a Copy id button and no 'not available through the API' line", () => {
     open();
 
     const judge = within(screen.getByTestId("hosted-model-judge"));
-    expect(judge.queryByRole("button", { name: /Copy .* id/ })).toBeNull();
-    expect(judge.getByText("Used inside LangWatch. Not available through the API.")).toBeVisible();
-    expect(
-      within(screen.getByTestId("hosted-model-instant")).getByRole("button", {
-        name: /Copy .* id/,
-      }),
-    ).toBeVisible();
+    expect(judge.getByRole("button", { name: /Copy .* id/ })).toBeVisible();
+    expect(judge.queryByText("Used inside LangWatch. Not available through the API.")).toBeNull();
   });
 
   /** @scenario "A model id can be copied only where the API can be called" */

@@ -4,6 +4,7 @@
  * @see specs/model-providers/instant-evals-decision-model.feature
  */
 import {
+  defaultJudgeModelOf,
   LANGWATCH_DECISION_MODEL_ID,
   ModelNotConfiguredError,
   ModelRestrictedForFeatureError,
@@ -17,6 +18,7 @@ import { ModelProviderDecisionModelService } from "../model-provider-decision-mo
 
 const OPENAI_DECISIONS = "openai/decisions:gpt-6-luna";
 const INCEPTION_DECISIONS = "inception/decisions:mercury-decide";
+const RETIRED_TYPESAFE_JEV = "typesafe/decisions:jev-1.14.0";
 const UNSET_ERROR = {
   feature: { featureKey: "instant_eval.judge", role: "INSTANT_EVALS" as const },
   rest: { featureDisplayName: "Instant Evals", projectId: "proj_1" },
@@ -346,6 +348,91 @@ describe("ModelProviderDecisionModelService.listPickable", () => {
     expect(offered[1]?.label).toBe("OpenAI Decisions");
   });
 
+  describe("given a provider whose setup does not say that the model answers there", () => {
+    const azure = {
+      AZURE_OPENAI_API_KEY: "k",
+      AZURE_OPENAI_ENDPOINT: "https://acme.openai.azure.com",
+    };
+
+    /** @scenario "A check chooses no model that may not answer where the provider is set up" */
+    it.each([
+      ["openai", { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://llm.acme.test/v1" }],
+      ["openai", { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://eu.api.openai.com/v1" }],
+      ["openai", { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "llm.acme.test" }],
+      ["azure", azure],
+    ])("offers the models of %s for a pick only", async (provider, customKeys) => {
+      const { service } = harness({
+        stored: OPENAI_DECISIONS,
+        rowsByProvider: { [provider]: rowOf({ provider, customKeys }) },
+      });
+
+      const available = await service.listPickable({ projectId: "proj_1" });
+
+      const own = available.filter(({ value }) => value.startsWith(`${provider}/`));
+      expect(own.length).toBeGreaterThan(0);
+      expect(own.every(({ onlyIfPicked }) => onlyIfPicked)).toBe(true);
+      expect(
+        defaultJudgeModelOf({ isSaas: false, column: { kind: "langwatch" }, available }),
+      ).toEqual({ kind: "project_model" });
+    });
+
+    /** @scenario "A check chooses no model that may not answer where the provider is set up" */
+    it("chooses the model of a second provider that is set up, or the one set for Instant Evals", async () => {
+      const { service } = harness({
+        stored: OPENAI_DECISIONS,
+        rowsByProvider: {
+          openai: rowOf({
+            provider: "openai",
+            customKeys: { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://llm.acme.test/v1" },
+          }),
+          azure: rowOf({
+            provider: "azure",
+            customKeys: { ...azure, AZURE_OPENAI_DECISIONS_DEPLOYMENT: "luna" },
+          }),
+        },
+      });
+
+      const available = await service.listPickable({ projectId: "proj_1" });
+
+      expect(
+        defaultJudgeModelOf({ isSaas: false, column: { kind: "langwatch" }, available }),
+      ).toEqual({ kind: "decision", model: "azure/decisions:gpt-6-luna" });
+      expect(
+        defaultJudgeModelOf({
+          isSaas: false,
+          column: { kind: "own", model: OPENAI_DECISIONS },
+          available,
+        }),
+      ).toEqual({ kind: "decision", model: OPENAI_DECISIONS });
+    });
+
+    it.each([
+      ["openai", { OPENAI_API_KEY: "k" }, OPENAI_DECISIONS],
+      ["openai", { OPENAI_API_KEY: "k", OPENAI_BASE_URL: " " }, OPENAI_DECISIONS],
+      [
+        "openai",
+        { OPENAI_API_KEY: "k", OPENAI_BASE_URL: "https://api.openai.com/v1" },
+        OPENAI_DECISIONS,
+      ],
+      [
+        "azure",
+        { ...azure, AZURE_OPENAI_DECISIONS_DEPLOYMENT: "luna" },
+        "azure/decisions:gpt-6-luna",
+      ],
+    ])("chooses the model of %s once its setup says so", async (provider, customKeys, model) => {
+      const { service } = harness({
+        stored: OPENAI_DECISIONS,
+        rowsByProvider: { [provider]: rowOf({ provider, customKeys }) },
+      });
+
+      const available = await service.listPickable({ projectId: "proj_1" });
+
+      expect(
+        defaultJudgeModelOf({ isSaas: false, column: { kind: "langwatch" }, available }),
+      ).toEqual({ kind: "decision", model });
+    });
+  });
+
   /** @scenario "A provider is asked for once however many of its models the catalogue holds" */
   it("asks a provider for its row once and offers both of its models", async () => {
     const { service, providerLookups } = harness({
@@ -363,6 +450,43 @@ describe("ModelProviderDecisionModelService.listPickable", () => {
       "perplexity/decisions:pplx-decider-flash-v1.2",
     ]);
     expect(providerLookups.filter((provider) => provider === "perplexity")).toEqual(["perplexity"]);
+  });
+
+  /** @scenario "A retired decision model is not offered for a new pick" */
+  it("leaves the retired Jev models out, whatever keys the project holds", async () => {
+    const { service } = harness({
+      stored: OPENAI_DECISIONS,
+      rowsByProvider: {
+        typesafe: rowOf({ provider: "typesafe", customKeys: { TYPESAFE_API_KEY: "k" } }),
+        openrouter: rowOf({ provider: "openrouter", customKeys: { OPENROUTER_API_KEY: "k" } }),
+      },
+    });
+
+    const offered = (await service.listPickable({ projectId: "proj_1" })).map(
+      (model) => model.value,
+    );
+
+    expect(offered).not.toContain(RETIRED_TYPESAFE_JEV);
+    expect(offered).not.toContain("openrouter/decisions:typesafe/jev-1.14");
+    expect(offered).toContain("openrouter/decisions:liquid/d1.1");
+    expect(offered.some((value) => value.includes("jev"))).toBe(false);
+  });
+});
+
+describe("ModelProviderDecisionModelService.resolve on a retired model", () => {
+  /** @scenario "A judge already holding a retired decision model still runs" */
+  it("still runs a column that holds one", async () => {
+    const { service } = harness({
+      stored: RETIRED_TYPESAFE_JEV,
+      rowsByProvider: {
+        typesafe: rowOf({ provider: "typesafe", customKeys: { TYPESAFE_API_KEY: "k" } }),
+      },
+    });
+
+    expect(await service.resolve({ projectId: "proj_1" })).toMatchObject({
+      kind: "own",
+      model: RETIRED_TYPESAFE_JEV,
+    });
   });
 });
 

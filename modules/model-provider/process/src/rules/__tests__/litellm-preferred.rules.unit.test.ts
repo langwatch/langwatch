@@ -1,7 +1,11 @@
 import type { LLMModelEntry, LLMModelPricing } from "@langwatch/model-provider-contract";
 import { describe, expect, it } from "vitest";
 
-import { applyLitellmPreference, LITELLM_PREFERRED } from "../litellm-preferred.rules.ts";
+import {
+  applyLitellmPreference,
+  LITELLM_PREFERRED,
+  litellmDecidedIds,
+} from "../litellm-preferred.rules.ts";
 
 function model(id: string, pricing: Partial<LLMModelPricing>): LLMModelEntry {
   return {
@@ -141,5 +145,17 @@ describe("applyLitellmPreference", () => {
     for (const [id, reason] of Object.entries(LITELLM_PREFERRED)) {
       expect(reason.length, id).toBeGreaterThan(20);
     }
+  });
+});
+
+describe("litellmDecidedIds", () => {
+  it("names the listed models litellm prices, also when its rates change nothing", () => {
+    const same = { inputCostPerToken: 1e-6, outputCostPerToken: 4e-6 };
+    const models = Object.fromEntries(
+      ["xai/grok-4.7", "deepseek/deepseek-r1", "qwen/qwen4"].map((id) => [id, model(id, same)]),
+    );
+    const litellmById = { "xai/grok-4.7": same, "qwen/qwen4": same, "openai/gpt-5.6-sol": same };
+
+    expect(litellmDecidedIds({ models, litellmById })).toEqual(["xai/grok-4.7"]);
   });
 });

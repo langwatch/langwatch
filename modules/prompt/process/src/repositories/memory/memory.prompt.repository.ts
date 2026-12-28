@@ -10,9 +10,11 @@ import {
   type SchemaVersion,
   parseLlmConfigVersion,
   parseRuntimeParameters,
+  type PromptModelCount,
   type PromptUsageCount,
 } from "@langwatch/prompt-contract";
 import { nowInstant, toDate } from "@langwatch/time";
+import { z } from "zod";
 
 import type {
   CreateLlmConfigVersionParams,
@@ -37,6 +39,8 @@ import {
   storedHandle,
   visibleConfig,
 } from "./memory.prompt.store.ts";
+
+const versionModelSchema = z.object({ model: z.string() });
 
 export class MemoryLlmConfigRepository extends LlmConfigRepository {
   readonly versions: MemoryLlmConfigVersionsRepository;
@@ -66,6 +70,29 @@ export class MemoryLlmConfigRepository extends LlmConfigRepository {
       prompts: made.filter((at) => since === undefined || at >= since).length,
       ...(made.length === 0 ? {} : { firstPromptAt: Math.min(...made) }),
     };
+  }
+
+  async countByModel({ models }: { models: readonly string[] }): Promise<PromptModelCount[]> {
+    const counts = new Map<string, PromptModelCount>();
+    for (const { id, projectId, deletedAt } of this.#state.configs.values()) {
+      if (deletedAt !== null) continue;
+      const named = new Set(this.#servedModels(id));
+      for (const model of models.filter((candidate) => named.has(candidate))) {
+        const key = `${model} ${projectId}`;
+        counts.set(key, { model, projectId, prompts: (counts.get(key)?.prompts ?? 0) + 1 });
+      }
+    }
+    return [...counts.values()];
+  }
+
+  /** The models of a prompt's latest version and of its tagged ones. */
+  #servedModels(configId: string): string[] {
+    const versions = [...this.#state.versions.values()].filter((row) => row.configId === configId);
+    const latest = Math.max(...versions.map((row) => row.version));
+    const tagged = new Set([...this.#state.assignments.values()].map((row) => row.versionId));
+    return versions
+      .filter((row) => row.version === latest || tagged.has(row.id))
+      .flatMap((row) => versionModelSchema.safeParse(row.configData).data?.model ?? []);
   }
 
   async countVersioned({ projectId }: { projectId: string }): Promise<number> {

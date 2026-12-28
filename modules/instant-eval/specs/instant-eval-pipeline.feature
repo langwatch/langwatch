@@ -32,11 +32,11 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And the run finishes with its progress equal to its total
 
   @unit
-  Scenario: The worker mounts one run projection, seven commands and the process manager
+  Scenario: The worker mounts one run projection, eight commands and the process manager
     Given the Instant Eval pipeline
     When the worker builds it
     Then the run's counters are projected on a row keyed by the run
-    And the seven commands and the run's process manager are mounted
+    And the eight commands and the run's process manager are mounted
     And no map projection or subscriber is mounted, because a page writes its own rows
 
   @unit
@@ -258,6 +258,44 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When the watchdog runs
     Then the run is failed with the stalled reason
 
+  # An operator can pause a pipeline, a job type or a tenant on the queue, or drain
+  # its work. The run's own commands are then held back, so neither its progress nor
+  # the watchdog's failure reaches the row. The read applies the watchdog's bound plus
+  # a minute, so a run that reads as stalled is always one the pipeline stalls too.
+
+  @unit
+  Scenario: A run whose start never reached the pipeline reads as stalled
+    Given a run accepted more than sixteen minutes ago whose request was held back on the queue
+    When the run or its progress is read
+    Then it reads as failed with the stalled reason, not as queued
+
+  @unit
+  Scenario: A running run whose row stopped moving reads as stalled
+    Given a running run whose row was last written more than sixteen minutes ago
+    When the run is read
+    Then it reads as failed with the stalled reason
+    And it keeps the progress and price it reached
+
+  @unit
+  Scenario: A request that reaches the pipeline after the stall bound fails instead of planning
+    Given a run whose request is applied more than fifteen minutes after it was accepted
+    When the request lands
+    Then nothing is planned or judged
+    And the run is finished failed with the stalled reason
+
+  @unit
+  Scenario: A plan or page that lands after the stall bound fails the run instead of going on
+    Given a running run whose last activity was more than fifteen minutes ago
+    When its plan or a judged page lands
+    Then no further page is asked for
+    And the run is finished failed with the stalled reason, counting the page's spend once
+
+  @unit
+  Scenario: A page of a run that already reads as stalled judges nothing
+    Given a running run whose row was last written more than sixteen minutes ago
+    When one of its held-back pages runs
+    Then no judge call is made and the page comes back empty
+
   @integration
   Scenario: A redelivered page writes the same judgements rather than doubling them
     Given a page that has already been judged
@@ -399,6 +437,39 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Given a page where a tenth of the rows could not be judged
     When the page is judged
     Then the page is recorded and the failures are counted
+
+  @unit
+  Scenario: A page asks again for the rows a passing refusal left unsent
+    Given a run's page where a hosted model switch could not be read for some of the rows
+    When the page is judged
+    Then only those rows are asked again, after a short wait each time
+    And their verdicts are recorded beside the others, with no skip counted
+
+  @unit
+  Scenario: A page whose refusal does not pass is judged again rather than recorded skipped
+    Given a run's page where some rows stay unsent after every wait
+    When the page is judged
+    Then it throws "instant_eval_classifier_unavailable", so the outbox judges the page again
+    And what was answered is kept first, so the retry recalls it where results are kept
+
+  @unit
+  Scenario: A page stopped while it waits to ask again leaves those rows unjudged
+    Given a run's page waiting to ask again for the rows left unsent
+    When the run is cancelled or the page's deadline passes
+    Then the wait ends at once and nothing more is sent
+    And those rows are named as unjudged, not as skipped
+
+  @unit
+  Scenario: A judged query records the skip instead of asking again
+    Given a judged query where a hosted model switch could not be read for some of the rows
+    When its rows are judged
+    Then those rows are skipped as classifier_provider_unavailable, and the caller does not wait
+
+  @unit
+  Scenario: A classifier send whose usage was lost keeps its hold on the run's ceiling
+    Given a page or judged query with a cost ceiling and no route
+    When the classifier answers a send and its usage is lost, whether the call is skipped or throws
+    Then that send settles on the ceiling at its whole hold
 
   # ---------------------------------------------------------------------------
   # What is written
@@ -548,6 +619,24 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     And its page judges send no route and no cost ceiling
 
   @unit
+  Scenario: A run created unrouted is held to its shown price once no hosted classifier is left
+    Given a run created unrouted at the published rate, before the judge's table named no hosted classifier
+    When one of its pages is judged
+    Then the page sends the search route under a ceiling of its tokens at the published rate
+    And a row the ceiling has no room for is skipped as "query_cost_ceiling", never charged past the shown rate
+    And a page on an own decision model sends no route and no ceiling
+
+  @unit
+  Scenario: A routed run on long texts has room for every row an LLM reads in full
+    Given a run whose question an LLM answers first
+    And a ceiling rate that covers that LLM's input price
+    When its texts are longer than the classifier's cut
+    Then its ceiling counts each text as the LLM keeps it, never as the classifier would cut it
+    And no row is skipped for want of room when each costs what its text and one answer cost
+    # Not covered: a yes or no question a decision model passes on to an LLM. It counts at the
+    # classifier's cut, so a run of long texts that passes many on can still skip rows.
+
+  @unit
   Scenario: A routed run with no rows is created unrouted
     Given a run that routes whose statement matches no row
     When it is created
@@ -559,6 +648,7 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When its ceiling at the markup does not fit what is left of the dollar, but its unrouted price does
     Then the estimate shows the unrouted price and the run is created and held unrouted
     And a run whose unrouted price does not fit either is refused as before
+    And where no hosted classifier could judge it unrouted, the ceiling is the only price: it is shown, and refused when it does not fit
 
   @unit
   Scenario: A routed estimate's price is its maximum
@@ -572,6 +662,7 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     When it is estimated
     Then the ceiling is the judged tokens, the text once per question, at the ceiling rate, plus one row's worst case
     And more questions raise the maximum, not the typical charge
+    And where the deployed prices name their own run ceiling, it is their token rate and their amount per question asked of each row
 
   @unit
   Scenario: A routed run of one row can hold its first send
@@ -664,6 +755,39 @@ Feature: The Instant Eval run on the queue, plan, judge page by page, finish
     Given a routed page that failed before it was written
     When the page is delivered again
     Then only the attempt that completed reports a cost
+
+  @unit
+  Scenario: Failed attempts at a routed page count on the run's ceiling
+    Given a routed page that was judged and paid for, then failed, once or more
+    When the page is delivered again, and the next page after it
+    Then each is given the ceiling less the run's spend and less what every failed attempt used up
+    And the failed attempts and the recorded pages together are charged at most the ceiling
+
+  @unit
+  Scenario: A failed attempt is kept on the ceiling before it is billed
+    Given a routed page that was judged and paid for, then failed
+    When its failed attempt is recorded
+    Then what it used up of the ceiling is kept first and its charge is written after
+    So a process that dies in between never lets the run pass its maximum
+
+  @unit
+  Scenario: Failed attempts at a page held to its shown price count on that page alone
+    Given a run created unrouted whose pages are each held to the price they were shown at
+    When a page is judged again after a failed attempt
+    Then only that page's ceiling is lower by what the attempt used up
+
+  @unit
+  Scenario: A failed page whose spend could not be kept is not judged again
+    Given a routed page that was judged and then failed
+    When what it used up of the ceiling cannot be kept
+    Then the failed attempt is billed and the page is not retried, since the maximum could be passed
+
+  @unit
+  Scenario: A run's failed page attempts are kept for every process that judges it
+    Given attempts recorded against a run's pages
+    When any process reads them
+    Then it reads one total per page, rounded up, and none for a run whose pages never failed
+    And they expire a day after they were last read or added to, so never while the run is judged
 
   @unit
   Scenario: A routed run keeps the decision it was created with
