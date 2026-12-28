@@ -60,7 +60,7 @@ describe("instantEvalJudgeResult", () => {
         judge: booleanJudge,
         judgement: answered({ probability: 0.82 }),
         priceUsd: 0.0001,
-        inputFitting,
+        fitting: inputFitting,
       });
       const both = instantEvalJudgeResult({
         judge: booleanJudge,
@@ -70,7 +70,7 @@ describe("instantEvalJudgeResult", () => {
           textFitting: { originalTokens: 23_000, fittedTokens: 13_500 },
         },
         priceUsd: 0.0001,
-        inputFitting,
+        fitting: inputFitting,
       });
 
       expect(builderOnly).toMatchObject({

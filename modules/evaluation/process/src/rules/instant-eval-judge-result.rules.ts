@@ -53,19 +53,19 @@ export function instantEvalJudgeResult({
   judge,
   judgement,
   priceUsd,
-  inputFitting,
+  fitting,
 }: {
   judge: InstantEvalJudge;
   judgement: InstantEvalJudgement;
   priceUsd: number;
   /** The cut the request builder made before the judge saw the text, if any. */
-  inputFitting?: InstantEvalTextFitting | undefined;
+  fitting?: InstantEvalTextFitting | undefined;
 }): SingleEvaluationResult {
   const result = verdictResultOf({ judge, judgement, priceUsd });
   if (result.status !== "processed") return billedSkipOf({ result, priceUsd });
   const { routing } = judgement;
   const { textFitting } = chainedFittingFieldOf({
-    input: inputFitting,
+    input: fitting,
     judge: judgement.textFitting,
   });
   const routed = routing ? `. ${routedLine(routing)}` : "";
