@@ -44,6 +44,8 @@ import {
   idIndexBoundsOf,
   idIndexBoundsStatement,
   type IdIndexLookup,
+  type IdIndexSourceLookup,
+  idIndexSourceStatement,
   SHARED_CLICKHOUSE_TARGET,
 } from "./idIndexFlags.ts";
 import {
@@ -489,28 +491,65 @@ export class ClickHouseQueryClient {
     tenantId: string;
     tenantIds?: readonly string[] | undefined;
   }): Promise<IdIndexBounds> {
-    const statement = idIndexBoundsStatement({
-      ...lookup,
-      tenantPredicate:
-        tenantIds === undefined
-          ? "TenantId = {tenantId:String}"
-          : `TenantId IN ({${ID_BOUND_PARAM_PREFIX}_tenants:Array(String)})`,
+    const rows = await this.pointRead({
+      tenantId,
+      tenantIds,
+      table: lookup.index,
+      statementOf: (tenantPredicate) => idIndexBoundsStatement({ ...lookup, tenantPredicate }),
     });
-    const tenants =
+    return idIndexBoundsOf({ rows });
+  }
+
+  /** Whether an id index's source holds a row of the id inside the window, by key alone. */
+  private async sourceHoldsRow({
+    request,
+    ...lookup
+  }: IdIndexSourceLookup & { request: SentRequest }): Promise<boolean> {
+    const rows = await this.pointRead({
+      tenantId: request.tenantId,
+      tenantIds: request.tenantIds,
+      controls: request,
+      table: lookup.source,
+      statementOf: (tenantPredicate) => idIndexSourceStatement({ ...lookup, tenantPredicate }),
+    });
+    return rows.length > 0;
+  }
+
+  /** One small lookup by key, on one thread: starting more costs more CPU than the read. */
+  private async pointRead({
+    tenantId,
+    tenantIds,
+    controls = {},
+    table,
+    statementOf,
+  }: {
+    tenantId: string;
+    tenantIds: readonly string[] | undefined;
+    /** The limits and the cancellation of the read this lookup stands in for. */
+    controls?: Pick<SentRequest, "settings" | "signal" | "retryOnTimeout">;
+    table: string;
+    statementOf: (tenantPredicate: string) => { sql: string; params: Record<string, unknown> };
+  }): Promise<unknown[]> {
+    const tenantsParam = `${ID_BOUND_PARAM_PREFIX}_tenants`;
+    const { sql, params } = statementOf(
       tenantIds === undefined
-        ? { params: { tenantId } }
-        : {
-            params: { [`${ID_BOUND_PARAM_PREFIX}_tenants`]: [...tenantIds] },
-            tenantIds,
-          };
+        ? "TenantId = {tenantId:String}"
+        : `TenantId IN ({${tenantsParam}:Array(String)})`,
+    );
     const result = await this.statement<unknown>({
       tenantId,
-      ...(tenants.tenantIds === undefined ? {} : { tenantIds: tenants.tenantIds }),
-      sql: statement.sql,
-      params: { ...statement.params, ...tenants.params },
-      table: lookup.index,
+      ...(tenantIds === undefined ? {} : { tenantIds }),
+      sql,
+      params: {
+        ...params,
+        ...(tenantIds === undefined ? { tenantId } : { [tenantsParam]: [...tenantIds] }),
+      },
+      table,
+      settings: { ...controls.settings, max_threads: 1 },
+      signal: controls.signal,
+      retryOnTimeout: controls.retryOnTimeout,
     });
-    return idIndexBoundsOf({ rows: result.rows });
+    return result.rows;
   }
 
   /**
@@ -696,6 +735,7 @@ export class ClickHouseQueryClient {
       targetOf: () => this.targetOf({ tenantId }),
       indexBounds: (lookup) =>
         this.indexBounds({ tenantId, tenantIds: request.tenantIds, ...lookup }),
+      holdsRow: (lookup) => this.sourceHoldsRow({ request, ...lookup }),
       options: request.idBound,
       run: async ({ sql, params }) =>
         (await this.statement<Row>({ ...request, sql, params }, origin)).rows,
