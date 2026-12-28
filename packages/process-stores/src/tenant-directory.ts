@@ -142,6 +142,35 @@ const DEFAULT_MAX_CACHE_ENTRIES = 10_000;
 /** How long a recorded label is kept before Postgres is asked again. */
 const RECORDED_LABEL_TTL_MS = 60_000;
 
+/** How long after Postgres last gave a label it still counts while Postgres does not answer. */
+const LABEL_WITHOUT_POSTGRES_MS = 5 * 60_000;
+
+/** How long that label is used before Postgres is asked again, so not each statement waits. */
+const LABEL_RETRY_MS = 5_000;
+
+interface RecordedAnswer {
+  readonly answer: RecordedPrivateDataplane;
+  /** Until then it is not asked for again. */
+  until: number;
+  /** Until then it stands in for Postgres while that does not answer. */
+  readonly usableUntil: number;
+}
+
+/** What was last read, for a while. One never read stays an error: its data may be elsewhere. */
+function answerWithoutPostgres({
+  kept,
+  at,
+  error,
+}: {
+  kept: RecordedAnswer | undefined;
+  at: number;
+  error: unknown;
+}): RecordedPrivateDataplane {
+  if (kept === undefined || kept.usableUntil <= at) throw error;
+  kept.until = Math.min(at + LABEL_RETRY_MS, kept.usableUntil);
+  return kept.answer;
+}
+
 /**
  * An organization's recorded private labels, bounded like the tenant cache. No record is kept for
  * the process: one only appears while its route is present. A record is kept for a minute: the
@@ -156,11 +185,17 @@ function cachedRecords({
   maxCacheEntries: number;
   now: () => number;
 }): (organizationId: string) => Promise<RecordedPrivateDataplane> {
-  const recorded = new Map<string, { answer: RecordedPrivateDataplane; until: number }>();
+  const recorded = new Map<string, RecordedAnswer>();
   return async (organizationId) => {
     const kept = recorded.get(organizationId);
     if (kept !== undefined && kept.until > now()) return kept.answer;
-    const answer = await read(organizationId);
+    const askedAt = now();
+    let answer: RecordedPrivateDataplane;
+    try {
+      answer = await read(organizationId);
+    } catch (error) {
+      return answerWithoutPostgres({ kept, at: now(), error });
+    }
     if (answer === NO_ROW_YET) return answer;
     if (recorded.size >= maxCacheEntries) {
       const oldest = recorded.keys().next();
@@ -170,6 +205,7 @@ function cachedRecords({
     recorded.set(organizationId, {
       answer,
       until: none ? Number.POSITIVE_INFINITY : now() + RECORDED_LABEL_TTL_MS,
+      usableUntil: askedAt + LABEL_WITHOUT_POSTGRES_MS,
     });
     return answer;
   };

@@ -256,6 +256,72 @@ describe("given an organization the organization module recorded as private", ()
     });
   });
 
+  describe("when Postgres stops answering", () => {
+    const placed = { clickhouseLabel: "placement_free1", s3Label: null };
+
+    /** A process that knows both organizations, its clock, and whether Postgres answers. */
+    async function knownBefore() {
+      const postgres = { isUp: true, asked: 0 };
+      const clock = { now: 0 };
+      const { directory } = directoryOver({
+        organizations: ["org_shared", "org_placed", "org_new"],
+        recorded: { org_placed: { clickhouse: "placement_free1" } },
+      });
+      const cached = cachedTenantDirectory(
+        {
+          ...directory,
+          recordedPrivateDataplaneOf: async (organizationId) => {
+            postgres.asked += 1;
+            const answer = await directory.recordedPrivateDataplaneOf?.(organizationId);
+            if (!postgres.isUp || answer === undefined) throw new Error("Postgres is away");
+            return answer;
+          },
+        },
+        100,
+        { now: () => clock.now },
+      );
+      const recordOf = (organizationId: string) =>
+        cached.recordedPrivateDataplaneOf?.(organizationId);
+      await recordOf("org_shared");
+      await recordOf("org_placed");
+      postgres.isUp = false;
+      return { postgres, clock, recordOf };
+    }
+
+    /** @scenario "A short Postgres outage stops no organization a process knows" */
+    it("answers what it knew for 5 minutes, and one on the shared server for as long as it runs", async () => {
+      const { postgres, clock, recordOf } = await knownBefore();
+
+      clock.now = 299_000;
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      expect(postgres.asked, "one try, not one for each statement").toBe(3);
+
+      clock.now = 300_000;
+      await expect(recordOf("org_placed")).rejects.toThrow("Postgres is away");
+      clock.now = 86_400_000;
+      await expect(recordOf("org_shared")).resolves.toEqual({
+        clickhouseLabel: null,
+        s3Label: null,
+      });
+    });
+
+    /** @scenario "A short Postgres outage stops no organization a process knows" */
+    it("refuses an organization it never read, and reads each again once Postgres answers", async () => {
+      const { postgres, clock, recordOf } = await knownBefore();
+
+      await expect(recordOf("org_new")).rejects.toThrow("Postgres is away");
+      clock.now = 100_000;
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      postgres.isUp = true;
+      clock.now = 106_000;
+      await expect(recordOf("org_placed")).resolves.toEqual(placed);
+      await expect(recordOf("org_new")).resolves.toEqual({ clickhouseLabel: null, s3Label: null });
+
+      expect(postgres.asked).toBe(6);
+    });
+  });
+
   describe("when the copy back to shared releases its record", () => {
     /** @scenario "The flip back releases the recorded label so shared serves the organization" */
     it("answers nothing recorded within a minute, then keeps that answer", async () => {

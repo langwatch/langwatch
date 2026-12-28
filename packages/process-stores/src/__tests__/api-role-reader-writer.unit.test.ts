@@ -25,6 +25,7 @@ import type { EventingConfig, ProcessConfig } from "../config.ts";
 import { buildProcessStores } from "../create-members.ts";
 import { openStores } from "../open-stores.ts";
 import { PipelineParticipation } from "../pipeline-selection.ts";
+import type { TenantDirectoryRows } from "../tenant-directory.ts";
 
 const warnings = vi.hoisted(() => [] as { fields: unknown; message: string }[]);
 
@@ -197,8 +198,10 @@ const storesConfig: StoresConfig = {
   },
 };
 
-/** The tenant directory reads Postgres lazily; every statement here names its organisation. */
+/** Never reached: the one row a statement asks for, its organisation's, is answered below. */
 const DATABASE = { DATABASE_URL: "postgresql://langwatch@database.invalid:5432/langwatch" };
+/** The recorded labels of an organisation that never had a private store. */
+const NO_LABELS = { privateClickHouseLabel: null, privateS3Label: null };
 const SECRET = "s3cret-value";
 /** Never opened: the password file is read only beside the shared system URL. */
 const PASSWORD_FILE = "/run/secrets/clickhouse-system-password-path";
@@ -268,6 +271,8 @@ async function withStores<T>(
     production: false,
   });
   try {
+    const rows: TenantDirectoryRows = members.read("prisma");
+    vi.spyOn(rows.organization, "findUnique").mockResolvedValue(NO_LABELS);
     members.read("clickhouse");
     return await use(members);
   } finally {
