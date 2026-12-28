@@ -64,6 +64,7 @@ const runtimeImpl: RuntimeApi = {
         bus,
         appRootDir: appRoot(),
         env: { ...process.env, ...readEnvFile(ctx.envFile), ...ctx.userEnv },
+        shouldRetry: true,
       }),
       // The assistant's CLI: only an install running it needs the download.
       ...(features.isLangyEnabled ? [ensureLangyCli(ctx, bus)] : []),

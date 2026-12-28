@@ -448,14 +448,29 @@ Evaluators, guardrails and topic clustering now run inside LangWatch, so there i
 - **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
 - **LANGEVALS_ENDPOINT**: LangWatch no longer needs it, and logs a warning at start while it is set. Remove the line from your env file or your `extraEnvs`.
 - **npx @langwatch/server**: langevals is no longer installed or started. To free the disk its Python environment used, delete `~/.langwatch/venvs`.
-- **npx @langwatch/server, Python libraries**: SQL, markdown and JSON schema format checks, and context checks that compare texts, now run on a Python that the installer prepares in `~/.langwatch/sandbox-python`. It needs Python 3.11 or newer with its `venv` module, or `uv`. If your machine has neither, the start prints one line that names these checks, and everything else runs.
+- **npx @langwatch/server, Python libraries**: SQL, markdown and JSON schema format checks, and context checks that compare texts, now run on a Python that the installer prepares in `~/.langwatch/sandbox-python`. It needs Python 3.11 to 3.14 with its `venv` module, or `uv`. If your machine has neither, the start prints one line that names these checks, and everything else runs.
+- **npx @langwatch/server, code blocks**: code blocks and code evaluators run on that Python too. They still import the packages of the `python3` on your `PATH`, an active virtual environment included, when it is Python 3.11 to 3.14. With an older or newer `python3` they don't. To keep your own Python, set `SANDBOX_PYTHON` in `~/.langwatch/.env` to its full path, and install the libraries below in it.
 
-To prepare that Python yourself, for example on a machine without access to PyPI, create a virtual environment with the versions LangWatch tests with:
+To prepare that Python yourself, create a virtual environment with the versions LangWatch tests with:
 
 ```bash
 python3 -m venv ~/langwatch-python
 ~/langwatch-python/bin/pip install "sqlglot[rs]==28.9.0" markdown==3.11.4 \
   jsonschema==4.26.0 rapidfuzz==3.14.5 requests httpx pydantic
+```
+
+On a machine without access to PyPI, download the packages on a connected machine with the same system and Python version, copy the folder over, and install from it:
+
+```bash
+# on the connected machine
+python3 -m pip download -d langwatch-packages "sqlglot[rs]==28.9.0" markdown==3.11.4 \
+  jsonschema==4.26.0 rapidfuzz==3.14.5 requests httpx pydantic
+
+# on the machine that runs LangWatch
+python3 -m venv ~/langwatch-python
+~/langwatch-python/bin/pip install --no-index --find-links langwatch-packages \
+  "sqlglot[rs]==28.9.0" markdown==3.11.4 jsonschema==4.26.0 rapidfuzz==3.14.5 \
+  requests httpx pydantic
 ```
 
 Then set `SANDBOX_PYTHON` in `~/.langwatch/.env` to the full path of its `bin/python` and restart. LangWatch starts that Python without your user packages, so `pip install --user` has no effect here.

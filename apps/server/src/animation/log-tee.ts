@@ -16,6 +16,7 @@ const COLORS: Record<string, (s: string) => string> = {
   redis: chalk.dim,
   clickhouse: chalk.dim,
   "prepare:langwatch": chalk.green,
+  "prepare:nlpgo": chalk.cyan,
 };
 
 // Wide enough to fit `prepare:langwatch` without breaking alignment.

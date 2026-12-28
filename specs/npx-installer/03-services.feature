@@ -90,17 +90,39 @@ Feature: Service orchestration after pre-deps are installed
 
   @unit
   Scenario: The CLI prepares the Python the checks run on
-    Given a host with Python 3.11 or newer, or with uv
+    Given a host with Python 3.11 to 3.14, or with uv
     When the CLI starts LangWatch for the first time
     Then it installs the versions the image pins into "~/.langwatch/sandbox-python" and starts nlpgo on that Python
+    And the terminal says when that step starts and when it is ready
     And a later start installs nothing again until the pinned versions change
 
   @unit
+  Scenario: An install that fails goes on with the next Python
+    Given the python3 on the PATH is outside 3.11 to 3.14, cannot install the libraries, or cannot import them afterwards
+    When the CLI starts LangWatch
+    Then it tries the machine's next Python 3.11 to 3.14, and then uv
+    And only a Python that imports the libraries is used
+
+  @unit
+  Scenario: A code block still imports the packages of the Python on the PATH
+    Given the python3 on the PATH, an active virtual environment included, holds a package of the person's own
+    When the CLI prepares a Python of the same version
+    Then code run on the prepared Python imports that package
+    And the pinned libraries come before the person's own
+
+  @unit
   Scenario: Without a usable Python the CLI says which checks need it
-    Given a host with no Python 3.11 and no uv, or where the libraries cannot be installed
+    Given a host with no Python 3.11 to 3.14 and no uv, or where the libraries cannot be installed
     When the CLI starts LangWatch
     Then one line names the checks that need the libraries and what to do
     And every service starts
+
+  @unit
+  Scenario: A failed install does not hold up the next starts
+    Given the libraries could not be installed
+    When LangWatch starts again within a day
+    Then the CLI repeats the line without installing again
+    And "npx @langwatch/server install" installs again at once
 
   @unit
   Scenario: A Python the person named is used as it is
