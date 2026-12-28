@@ -917,4 +917,8 @@ export interface InstantEvalJudgeRouting {
   readonly inputView: InstantEvalJudgeInputView;
   /** e.g. `escalation_failed`, `fallback:decisions->jev`, `tools_view_refused`, `gate:hard`. */
   readonly flags: readonly string[];
+  /** Wall time each backend's sends took, in ms, by backend name: for logs, never the wire. */
+  readonly legMs?: Readonly<Record<string, number>>;
+  /** Backends a send gave up on at their time limit, by backend name: for logs, never the wire. */
+  readonly timedOut?: readonly string[];
 }

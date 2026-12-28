@@ -89,6 +89,16 @@ type InstantEvalJudgeRouteRunInput = Readonly<{
   onLateSpend?: InstantEvalClassification["onLateSpend"];
 }>;
 
+type AskOneInput = {
+  backend: string;
+  questions: readonly InstantEvalQuestion[];
+  /** A decision model's own text in place of the plan's view: a gate's, or the full trace. */
+  text?: string;
+  /** Shorter than the backend's own timeout, on a guardrail. */
+  limitMs?: number | undefined;
+  comparedIds?: ReadonlySet<string> | undefined;
+};
+
 /** One routed call's legs, the calls they paid for and what the routing reports. */
 export class InstantEvalJudgeRouteRunService {
   private readonly deps: InstantEvalJudgeRouteRunDeps;
@@ -102,6 +112,8 @@ export class InstantEvalJudgeRouteRunService {
   private readonly spend: InstantEvalJudgeRouteSpendService;
   private readonly tries: InstantEvalJudgeGuardrailTriesService;
   private readonly flags: string[] = [];
+  private readonly legMs: Record<string, number> = {};
+  private readonly timedOut = new Set<string>();
   private isTimedOut = false;
 
   private constructor(input: InstantEvalJudgeRouteRunInput) {
@@ -332,19 +344,24 @@ export class InstantEvalJudgeRouteRunService {
     return isInstantEvalJudgeLlmKind(this.deps.table.backends[backend]?.kind);
   }
 
+  /** One backend's answer, timed: its wall time and any time limit it hit go in the routing. */
+  private async askOne(input: AskOneInput): Promise<Leg> {
+    const startedAt = performance.now();
+    try {
+      const leg = await this.sendOne(input);
+      if (leg.outcome === "failed" && leg.isTimedOut === true) this.timedOut.add(input.backend);
+      return leg;
+    } finally {
+      const ms = Math.round(performance.now() - startedAt);
+      this.legMs[input.backend] = (this.legMs[input.backend] ?? 0) + ms;
+    }
+  }
+
   /**
    * One backend's answer. Under a cost ceiling the send first holds its worst case, and a send the
    * ceiling cannot hold is a failed leg that sends nothing; the hold becomes what the send billed.
    */
-  private async askOne(input: {
-    backend: string;
-    questions: readonly InstantEvalQuestion[];
-    /** A decision model's own text in place of the plan's view: a gate's, or the full trace. */
-    text?: string;
-    /** Shorter than the backend's own timeout, on a guardrail. */
-    limitMs?: number | undefined;
-    comparedIds?: ReadonlySet<string> | undefined;
-  }): Promise<Leg> {
+  private async sendOne(input: AskOneInput): Promise<Leg> {
     const { ceilingSend } = this;
     const { backend, questions, text, comparedIds } = input;
     // A scenario's LLM leg reads the judgement's one shared send, which holds its own worst case.
@@ -462,6 +479,15 @@ export class InstantEvalJudgeRouteRunService {
     escalated?: number;
   }) {
     const { mode, slot, inputView } = this.plan;
-    return { answeredBy, escalated, mode, slot, inputView, flags: [...this.flags] };
+    return {
+      answeredBy,
+      escalated,
+      mode,
+      slot,
+      inputView,
+      flags: [...this.flags],
+      legMs: { ...this.legMs },
+      ...(this.timedOut.size > 0 ? { timedOut: [...this.timedOut] } : {}),
+    };
   }
 }

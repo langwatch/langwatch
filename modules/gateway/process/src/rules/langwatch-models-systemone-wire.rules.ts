@@ -3,6 +3,7 @@
  * and the hosted model it names. Spec: specs/ai-gateway/systemone-langwatch-models.feature.
  */
 import type {
+  InstantEvalJudgeRouting,
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
@@ -50,8 +51,35 @@ export function findQuestionModel(requested: string): QuestionModel | undefined 
   return { ...model, job: model.job };
 }
 
-export function routeHeaderOf(model: QuestionModel): string {
-  return model.job === "instant" ? "decision" : "llm";
+/** How a routed call was answered, in neutral words: never a backend's or a model's name. */
+export type AnsweredRoute = Readonly<{ escalated: boolean; fallback: boolean }>;
+
+/** A fallback flag, also under a merged judgement's kind prefix (`score:fallback:a->b`). */
+const FALLBACK_FLAG = /(^|:)fallback:/;
+
+/** What the routing says answered: an escalation past the decision, a fallback, or neither. */
+export function answeredRouteOf(routing: InstantEvalJudgeRouting | undefined): AnsweredRoute {
+  return {
+    escalated: (routing?.escalated ?? 0) > 0,
+    fallback: routing?.flags.some((flag) => FALLBACK_FLAG.test(flag)) ?? false,
+  };
+}
+
+/**
+ * The x-langwatch-route header: `llm` for Evals; for Instant `decision` when the decision model
+ * answered alone, `escalated` when an unsure question went on to an LLM, `fallback` when a step
+ * failed and its fallback answered. Unrouted Instant is always `decision`.
+ */
+export function routeHeaderOf({
+  model,
+  answered = { escalated: false, fallback: false },
+}: {
+  model: QuestionModel;
+  answered?: AnsweredRoute;
+}): string {
+  if (model.job !== "instant") return "llm";
+  if (answered.fallback) return "fallback";
+  return answered.escalated ? "escalated" : "decision";
 }
 
 export type CheckedSystemOne =
