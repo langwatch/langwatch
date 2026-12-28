@@ -111,6 +111,15 @@ Feature: GroupQueue batch bisection
     And the whole batch is re-staged once, after a backoff delay
     And one warning names the error and the delay
 
+  # A server out of memory recovers in tens of seconds, not milliseconds: retrying on the
+  # first sub-second rungs only adds load to a server that is already refusing work.
+  @unit @bisection
+  Scenario: A server out of memory backs the work off for at least half a minute
+    Given a batch or a single job that fails because ClickHouse's server-wide memory limit was hit
+    When the failure is classified
+    Then it names a retry delay of 30 to 60 seconds, spread so refused jobs do not return together
+    And this holds when the refusal reaches the queue wrapped or among a handled error's reasons
+
   # One statement over its own memory limit is the batch's size, not the
   # server's load: a smaller batch reads and writes less, so it may fit.
   @unit @coalescing @bisection

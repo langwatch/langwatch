@@ -4,9 +4,12 @@
  * @see specs/model-providers/instant-evals-decision-model.feature
  */
 
-import type {
-  InstantEvalOwnDecisionModel,
-  InstantEvalQuestion,
+import {
+  estimateJudgedTextTokens,
+  INSTANT_EVAL_CLASSIFIER_LIMITS,
+  instantEvalTextBudget,
+  type InstantEvalOwnDecisionModel,
+  type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 import { MockAgent } from "undici";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -225,6 +228,43 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
     });
   });
 
+  describe("when the provider answers a dead key with a 400", () => {
+    /** @scenario "A dead Gemini key answered with a 400 names the key as the reason" */
+    it("skips as classifier_key_invalid after one attempt, without reading the message", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(400, {
+          error: {
+            code: 400,
+            message: "API key not valid: the-customer-key",
+            status: "INVALID_ARGUMENT",
+            details: [
+              { "@type": "type.googleapis.com/google.rpc.ErrorInfo", reason: "API_KEY_INVALID" },
+            ],
+          },
+        });
+
+      const judgement = await classify();
+
+      expect(judgement.skippedReason).toBe("classifier_key_invalid");
+      expect(waits).toEqual([]);
+      expect(JSON.stringify(judgement)).not.toContain("the-customer-key");
+    });
+
+    /** @scenario "Any other 400 stays a failed read" */
+    it("keeps any other 400 as classifier_failed", async () => {
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(400, { error: { code: 400, status: "INVALID_ARGUMENT", details: [] } });
+
+      const judgement = await classify();
+
+      expect(judgement.skippedReason).toBe("classifier_failed");
+    });
+  });
+
   describe("when the provider rate limits every attempt", () => {
     /** @scenario "A rate limited provider is retried, then named as rate limited" */
     it("retries, then skips as classifier_rate_limited", async () => {
@@ -367,6 +407,44 @@ describe("HttpInstantEvalDecisionModelChannel", () => {
 
       expect(judgement.skippedReason).toBe("classifier_provider_unavailable");
       expect(waits).toHaveLength(2);
+    });
+  });
+
+  describe("when the transcript runs past 64k tokens", () => {
+    /** @scenario "A transcript past 64k tokens is cut to fit and judged, never skipped for its length" */
+    it("sends it once, cut within the budget with both ends kept, and reads the verdict", async () => {
+      const turns = Array.from(
+        { length: 4_000 },
+        (_, turn) => `Customer: Where is order ${turn}?\nAgent: It ships on Wednesday.`,
+      );
+      const text = ["FIRST TURN", ...turns, "LAST REPLY: the replacement is free"].join("\n\n");
+      expect(estimateJudgedTextTokens({ text })).toBeGreaterThan(64_000);
+      const sent: string[] = [];
+      agent
+        .get(ORIGIN)
+        .intercept({ path: PATH, method: "POST" })
+        .reply(200, (request) => {
+          sent.push((JSON.parse(request.body as string) as { state: string }).state);
+          return { answers: { annoyed: { type: "noul", noul: 0.1 } } };
+        });
+
+      const judgement = await channel().classify({
+        text,
+        questions: [QUESTION],
+        decisionModel: MODEL,
+      });
+
+      expect(judgement.skippedReason).toBeUndefined();
+      expect(judgement.verdicts).toEqual([{ questionId: "annoyed", probability: 0.1 }]);
+      expect(judgement.isTextTruncated).toBe(true);
+      expect(sent).toHaveLength(1);
+      const budget = instantEvalTextBudget({ questions: [QUESTION] });
+      const bytes = new TextEncoder().encode(sent[0]).length;
+      expect(bytes).toBeLessThanOrEqual(
+        budget * INSTANT_EVAL_CLASSIFIER_LIMITS.transcriptFitBytesPerInputToken,
+      );
+      expect(sent[0]!.startsWith("FIRST TURN")).toBe(true);
+      expect(sent[0]!.endsWith("LAST REPLY: the replacement is free")).toBe(true);
     });
   });
 

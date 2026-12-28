@@ -1,8 +1,15 @@
-import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
+import {
+  HandledError,
+  isZodLikeError,
+  remediation,
+  ValidationError,
+} from "@langwatch/handled-error";
 
-import { CODING_ASSISTANT_SURFACES_ONLY_NEEDLE } from "./catalog/codex-refusal-message.ts";
 import type { ModelRole } from "./catalog/model-feature-registry.ts";
 import { ROUTING_HANDLE_RULE } from "./model-provider.ts";
+
+/** Shared refusal needle so error classifier recognizes codex surface enforcement. */
+export const CODING_ASSISTANT_SURFACES_ONLY_NEEDLE = "serves the coding-assistant surfaces only";
 
 export const MODEL_NOT_CONFIGURED_CAUSE = "MODEL_NOT_CONFIGURED" as const;
 
@@ -455,16 +462,41 @@ export class ModelProviderTestRateLimitedError extends HandledError {
   }
 }
 
-export class ModelProviderCredentialsWouldBeDroppedError extends HandledError {
-  declare readonly code: "model_provider_credentials_would_be_dropped";
+/** A header sent without a value that names no stored header to keep the value of. */
+export class ModelProviderHeaderValueRequiredError extends HandledError {
+  declare readonly code: "model_provider_header_value_required";
 
-  constructor(provider: string) {
+  constructor({ provider, header }: { provider: string; header: string }) {
     super(
-      "model_provider_credentials_would_be_dropped",
-      "This save would delete the credentials already stored for this provider. Send the credentials with it, or leave them out of the request entirely to keep them.",
-      { meta: { provider }, httpStatus: 400, fault: "customer" },
+      "model_provider_header_value_required",
+      `The extra header "${header}" has no value and names no stored header to keep one from. Send its value, or name the stored header in storedKey.`,
+      {
+        meta: { provider, header },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_header_value_required"),
+      },
     );
-    this.name = "ModelProviderCredentialsWouldBeDroppedError";
+    this.name = "ModelProviderHeaderValueRequiredError";
+  }
+}
+
+/** A save that moves the endpoint while keeping a stored key or header value it did not retype. */
+export class ModelProviderKeyRequiredForNewEndpointError extends HandledError {
+  declare readonly code: "model_provider_key_required_for_new_endpoint";
+
+  constructor({ provider }: { provider: string }) {
+    super(
+      "model_provider_key_required_for_new_endpoint",
+      "This save moves the provider to a new endpoint, and a stored key or header value is only sent to the endpoint it was saved with. Send the key and header values again with the new endpoint, or remove them.",
+      {
+        meta: { provider },
+        httpStatus: 400,
+        fault: "customer",
+        ...remediation("model_provider_key_required_for_new_endpoint"),
+      },
+    );
+    this.name = "ModelProviderKeyRequiredForNewEndpointError";
   }
 }
 
@@ -814,18 +846,27 @@ export type CodexAuthFailureKind =
   | "timed_out"
   | "refresh_rejected"
   | "sign_in_expired"
-  | "sign_in_denied";
+  | "sign_in_denied"
+  | "account_mismatch"
+  | "email_unconfirmed"
+  | "rate_limited";
 
 /** The kinds the customer ends by signing in again, rather than an OpenAI fault. */
 const CUSTOMER_CODEX_FAILURES: ReadonlySet<CodexAuthFailureKind> = new Set([
   "sign_in_expired",
   "sign_in_denied",
+  "account_mismatch",
+  "email_unconfirmed",
+  "rate_limited",
 ]);
 
 const CODEX_FAILURE_STATUS: Partial<Record<CodexAuthFailureKind, number>> = {
   refresh_rejected: 401,
   sign_in_expired: 400,
   sign_in_denied: 403,
+  account_mismatch: 403,
+  email_unconfirmed: 403,
+  rate_limited: 429,
 };
 
 /** HandledError so the sign-in UI shows `message` verbatim without logging an unhandled 500. */
@@ -871,8 +912,11 @@ export class AiCallFailedError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
-  /** The provider's / SDK's own sentence. */
-  readonly originalErrorMessage: string;
+  readonly #originalErrorMessage: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
+  /** What the call cost when the model answered and the answer was refused; for our own books. */
+  readonly costUsd: number | undefined;
 
   constructor({
     featureKey,
@@ -880,6 +924,8 @@ export class AiCallFailedError extends HandledError {
     featureDisplayName,
     originalErrorMessage,
     retryable = true,
+    model,
+    costUsd,
     reasons,
   }: {
     featureKey: string;
@@ -888,6 +934,8 @@ export class AiCallFailedError extends HandledError {
     originalErrorMessage: string;
     /** False when the provider refused the request itself (a 4xx): a retry gets the same answer. */
     retryable?: boolean;
+    model?: string;
+    costUsd?: number;
     /** The wrapped failure, so a handled cause keeps its code on the chain. */
     reasons?: readonly Error[];
   }) {
@@ -906,7 +954,17 @@ export class AiCallFailedError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
-    this.originalErrorMessage = originalErrorMessage;
+    this.#originalErrorMessage = originalErrorMessage;
+    this.model = model;
+    this.costUsd = costUsd;
+  }
+
+  /**
+   * The provider's / SDK's own sentence. It can quote the request, so it is no field of the
+   * error: a logger writes every field.
+   */
+  get originalErrorMessage(): string {
+    return this.#originalErrorMessage;
   }
 
   /** Never `originalErrorMessage`: a provider's text can echo a key, and the key may be ours. */
@@ -925,6 +983,59 @@ export class AiCallFailedError extends HandledError {
   }
 }
 
+const TIMEOUT_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError"]);
+
+/**
+ * An answer outside the schema: a Zod error where the model answers through a tool (Anthropic and
+ * Bedrock), the model library's own error where it is asked for JSON (every other provider).
+ */
+function isInvalidAnswer(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  return error instanceof Error && error.name === "AI_NoObjectGeneratedError";
+}
+
+/** The provider's failure, a timeout or an invalid answer; anything else is LangWatch's own. */
+function isModelFailure(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  if (!(error instanceof Error)) return false;
+  // The model library names every error it throws with this prefix.
+  return error.name.startsWith("AI_") || TIMEOUT_NAMES.has(error.name);
+}
+
+/** A provider's own refusal (a 4xx) says it is not retryable; a timeout or outage is. */
+function isRetryableFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return true;
+  // Out of retries, the library wraps the last attempt's error.
+  if ("lastError" in error) return isRetryableFailure(error.lastError);
+  return !("isRetryable" in error) || error.isRetryable !== false;
+}
+
+/**
+ * What a failed `generateStructured` is thrown as: the model's failure as `AiCallFailedError`,
+ * retryable unless the provider refused or the answer missed the schema. A handled error, or one
+ * of LangWatch's own, comes back as it is.
+ */
+export function structuredFailureOf({
+  error,
+  feature,
+  invalidAnswer,
+}: {
+  error: unknown;
+  feature: Readonly<{ featureKey: string; role: ModelRole; featureDisplayName: string }>;
+  /** The sentence for an answer outside the schema. */
+  invalidAnswer: string;
+}): unknown {
+  if (error instanceof HandledError || !isModelFailure(error)) return error;
+  const isInvalid = isInvalidAnswer(error);
+  const reason = error instanceof Error ? error.message : String(error);
+  return new AiCallFailedError({
+    ...feature,
+    originalErrorMessage: (isInvalid ? invalidAnswer : reason).split("\n")[0]!.slice(0, 600),
+    retryable: !isInvalid && isRetryableFailure(error),
+    ...(error instanceof Error ? { reasons: [error] } : {}),
+  });
+}
+
 /**
  * The provider's content filter refused the text it was asked to work on (Azure answers 400
  * `content_filter`). The model settings are fine and a retry gets the same answer.
@@ -937,15 +1048,19 @@ export class AiContentFilteredError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
 
   constructor({
     featureKey,
     role,
     featureDisplayName,
+    model,
   }: {
     featureKey: string;
     role: ModelRole;
     featureDisplayName: string;
+    model?: string;
   }) {
     super("ai_content_filtered", `The provider's content filter refused "${featureKey}".`, {
       httpStatus: 422,
@@ -958,6 +1073,7 @@ export class AiContentFilteredError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
+    this.model = model;
   }
 
   /** Read by the global model-failure interceptor, so a caller with no onError still reports it. */
@@ -1071,5 +1187,21 @@ export class PrivateModelEndpointInvalidError extends ValidationError {
   }) {
     super(reason, { meta: { fieldErrors: { [field]: [reason] } } });
     this.name = "PrivateModelEndpointInvalidError";
+  }
+}
+
+/**
+ * An embeddings call that failed after some of its batches answered and were metered: `cause`
+ * is the failure, `costUsd` what the answered batches cost, so the caller can count that spend.
+ */
+export class EmbeddingsSpentError extends Error {
+  readonly costUsd: number;
+
+  constructor({ costUsd, cause }: { costUsd: number; cause: unknown }) {
+    super(cause instanceof Error ? cause.message : "Embedding failed after part of it was spent", {
+      cause,
+    });
+    this.name = "EmbeddingsSpentError";
+    this.costUsd = costUsd;
   }
 }

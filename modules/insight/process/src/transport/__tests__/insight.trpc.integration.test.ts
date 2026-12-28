@@ -24,6 +24,7 @@ import {
   PROJECT,
 } from "../../app/__tests__/insight.fixture.ts";
 import { insightTrpcTransport } from "../insight.trpc.ts";
+import { sessionPersonBinding } from "./insight.trpc.harness.ts";
 
 type TestContext = { actor: { id: string } };
 
@@ -84,7 +85,7 @@ async function project({ isEnabled = true }: { isEnabled?: boolean } = {}) {
         ...(isOnAggregate ? { overrides: ON_AGGREGATE } : {}),
       }),
     })
-      .mount(insightTrpcTransport, () => app)
+      .mount(insightTrpcTransport, () => app, { middlewareContext: [sessionPersonBinding()] })
       .createCaller({ actor: { id: userId } });
   };
 
@@ -242,6 +243,7 @@ describe("given a member filed an insight with a query and a window", () => {
       expect(theirs).toEqual([]);
       expect(deriveInsightInbox({ entries: theirs, now: nowInstant().epochMilliseconds })).toEqual({
         inbox: [],
+        postponed: [],
         stale: [],
         archived: [],
         unseen: [],

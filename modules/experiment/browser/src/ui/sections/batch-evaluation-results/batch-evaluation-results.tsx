@@ -26,6 +26,7 @@ import {
   withoutRatings,
 } from "../../../model/batch-evaluation-results.row-selection.ts";
 import { getRunDisplayName } from "../../../model/batch-evaluation-results.run-display-name.ts";
+import { singleRunMetricsOf } from "../../../model/batch-evaluation-results.single-run-metrics.ts";
 import { describeCellFailure } from "../../../model/cell-failure.ts";
 import type { ExperimentRow } from "../../../model/experiment-api-map.ts";
 import { TableSkeleton } from "../../elements/batch-results/table-skeleton.tsx";
@@ -50,6 +51,7 @@ import {
   type RenderDatasetImage,
   type RenderTracePeek,
 } from "../batch-results/presentation.tsx";
+import { SingleRunMetricsStrip } from "../batch-results/single-run-metrics.tsx";
 import { StoredObjectImage } from "../stored-object/stored-object-image.tsx";
 import { useResultsGrouping } from "../use-results-grouping.ts";
 import { BatchEvaluationResultsHeader } from "./batch-evaluation-results-header.tsx";
@@ -303,6 +305,26 @@ const useGroupBy = ({ controlled }: { controlled: boolean }) => {
   return { groupBy: localGroupBy ?? queryGroupBy, handleGroupByChange };
 };
 
+/** A run with one target shows its metrics strip; null when it has nothing to plot. */
+const singleRunMetricsFor = ({
+  data,
+  otherCharts,
+}: {
+  data: BatchEvaluationData | null | undefined;
+  /** A comparison or a multi-target run draws its own charts instead. */
+  otherCharts: boolean;
+}) => {
+  const onlyTarget = data?.targetColumns.length === 1 ? data.targetColumns[0] : undefined;
+  if (otherCharts || !data || !onlyTarget) return null;
+  const metrics = singleRunMetricsOf({
+    rows: data.rows,
+    targetId: onlyTarget.id,
+    excludeEvaluatorIds: new Set(data.comparisonColumns?.map((column) => column.evaluatorId)),
+  });
+  const empty = metrics.evaluators.length === 0 && !metrics.cost && !metrics.duration;
+  return empty ? null : metrics;
+};
+
 const renderEvaluatorResult: RenderBatchEvaluatorResult = ({ result, actions }) => (
   <EvaluatorResultChip
     name={result.evaluatorName}
@@ -427,9 +449,14 @@ export function BatchEvaluationResults({
   const targetCount = transformedData?.targetColumns.length ?? 0;
 
   const canShowCharts = (compareMode && (comparisonData?.length ?? 0) >= 2) || targetCount >= 2;
+  const singleRunMetrics = singleRunMetricsFor({
+    data: transformedData,
+    otherCharts: canShowCharts || comparing,
+  });
+  const chartsAvailable = canShowCharts || singleRunMetrics !== null;
 
   // Charts visibility state - default to visible when available
-  const defaultChartsVisible = canShowCharts;
+  const defaultChartsVisible = chartsAvailable;
 
   const [chartsVisible, setChartsVisible] = useChartsVisibility(defaultChartsVisible);
 
@@ -526,7 +553,7 @@ export function BatchEvaluationResults({
             shownRunRepeat={sidebarSelectedRun?.repeat}
             data={transformedData}
             charts={{
-              available: canShowCharts,
+              available: chartsAvailable,
               visible: chartsVisible,
               onChange: setChartsVisible,
             }}
@@ -569,6 +596,8 @@ export function BatchEvaluationResults({
               onOpenLeaderboard={(input) => openDrawer("comparisonLeaderboard", input)}
             />
           )}
+
+          <SingleRunMetricsStrip metrics={singleRunMetrics} visible={chartsVisible} />
 
           {/* Table container - fills remaining space */}
           {showRunsLoading && (

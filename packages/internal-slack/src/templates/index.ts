@@ -1,9 +1,14 @@
 import type { RegisteredNotice } from "../notice.ts";
 import { accountPaymentFailedNotice } from "./account-payment-failed-notice.ts";
 import { billingThresholdFailureNotice } from "./billing-threshold-failure-notice.ts";
+import { CREDITS_PAYMENT_EVENTS, creditsPaymentNotice } from "./credits-payment-notice.ts";
 import { duplicateActiveSubscriptionsNotice } from "./duplicate-active-subscriptions-notice.ts";
 import { licensePurchaseNotice } from "./license-purchase-notice.ts";
 import { planLimitReachedNotice, resourceLimitReachedNotice } from "./limit-notices.ts";
+import { overseerAccessRequestedNotice } from "./overseer-access-requested-notice.ts";
+import { piiChecksMaximumNotice } from "./pii-checks-maximum-notice.ts";
+import { piiFinancingCapNotice } from "./pii-financing-cap-notice.ts";
+import { piiNotChargeableNotice } from "./pii-not-chargeable-notice.ts";
 import {
   scimSyncSummaryNotice,
   type ScimSyncSummaryNoticeProps,
@@ -31,6 +36,7 @@ export const slackNotices: readonly RegisteredNotice[] = [
   signUpCardNotice,
   signUpRefusalDigestNotice,
   scimSyncSummaryNotice,
+  overseerAccessRequestedNotice,
   subscriptionProspectiveNotice,
   subscriptionActivatedNotice,
   subscriptionCancelledNotice,
@@ -38,9 +44,13 @@ export const slackNotices: readonly RegisteredNotice[] = [
   licensePurchaseNotice,
   billingThresholdFailureNotice,
   accountPaymentFailedNotice,
+  creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
+  piiChecksMaximumNotice,
+  piiFinancingCapNotice,
+  piiNotChargeableNotice,
   selfHostedSignalNotice,
   upgradeDiagnosticsNotice,
 ];
@@ -50,8 +60,14 @@ export type { ScimSyncSummaryNoticeProps, SignUpCardNoticeProps, SignUpRefusalDi
 export {
   accountPaymentFailedNotice,
   billingThresholdFailureNotice,
+  CREDITS_PAYMENT_EVENTS,
+  creditsPaymentNotice,
   duplicateActiveSubscriptionsNotice,
   licensePurchaseNotice,
+  overseerAccessRequestedNotice,
+  piiChecksMaximumNotice,
+  piiFinancingCapNotice,
+  piiNotChargeableNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
   scimSyncSummaryNotice,

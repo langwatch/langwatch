@@ -76,14 +76,12 @@ function buildEvalSlimGroupByExpression(groupBy?: string): string | null {
     case "evaluations.evaluator_type":
       return `if(${ea}.EvaluatorType = '', 'unknown', ${ea}.EvaluatorType)`;
     case "evaluations.evaluation_passed":
-      // Nullable(Bool) → display string for group_key. Status-gated like the
-      // metric columns: a historical errored row carrying a stray verdict
-      // must bucket as 'unknown', not 'failed' — the legacy per-evaluator
-      // path gates the same way (aggregation-builder.ts, #6833).
-      return `if(${ea}.Status != 'processed' OR ${ea}.Passed IS NULL, 'unknown', if(${ea}.Passed, 'passed', 'failed'))`;
+      // State first, as the legacy path buckets it: an errored row with a stray verdict is
+      // 'error', never 'failed' (#6833); 'unknown' is a processed result with no verdict.
+      return `multiIf(${ea}.Status = 'error', 'error', ${ea}.Status IN ('scheduled', 'in_progress'), 'processing', ${ea}.Status = 'skipped', 'skipped', ${ea}.Passed IS NULL, 'unknown', ${ea}.Passed, 'passed', 'failed')`;
     case "evaluations.evaluation_label":
-      // Same status gate — an errored run's label is not a verdict (#6833).
-      return `if(${ea}.Status != 'processed', 'unknown', coalesce(${ea}.Label, 'unknown'))`;
+      // Same status gate: an errored run's label is not a verdict (#6833); '' is no label.
+      return `if(${ea}.Status != 'processed', 'unknown', coalesce(if(${ea}.Label = '', NULL, ${ea}.Label), 'unknown'))`;
     case "evaluations.evaluation_status":
       return `${ea}.Status`;
     default: {

@@ -30,11 +30,13 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
   async find({
     tenantId,
     sessionId,
+    agentId,
   }: {
     tenantId: string;
     sessionId: string;
+    agentId?: string;
   }): Promise<SessionWorkingContext | null> {
-    const key = CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId });
+    const key = CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId, agentId });
     const entry = this.entries.get(key);
     if (entry === undefined) return null;
     if (entry.expiresAtMs <= this.now()) {
@@ -47,13 +49,15 @@ export class MemorySessionContextMemoRepository extends CodingAgentSessionContex
   async set({
     tenantId,
     sessionId,
+    agentId,
     context,
   }: {
     tenantId: string;
     sessionId: string;
+    agentId?: string;
     context: SessionWorkingContext;
   }): Promise<void> {
-    const key = CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId });
+    const key = CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId, agentId });
     // Re-inserting moves the key to the end of the Map's insertion order, so
     // the eviction below always drops the least recently written session.
     this.entries.delete(key);

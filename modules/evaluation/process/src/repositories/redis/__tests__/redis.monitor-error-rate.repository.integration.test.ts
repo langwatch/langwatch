@@ -57,16 +57,48 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
       }
       const counts = await workerA.record({ ...KEY, outcome: "processed", now: NOW + 120_000 });
 
-      expect(counts).toEqual({ runs: 51, errors: 45 });
+      expect(counts).toEqual({ runs: 51, errors: 45, setupErrors: 0 });
       expect(await workerB.findTopErrors({ ...KEY, now: NOW + 120_000 })).toEqual([
-        "Evaluator timed out",
-        "Rate limited",
+        { message: "Evaluator timed out", cause: null },
+        { message: "Rate limited", cause: null },
       ]);
       expect(await workerA.claimReport(KEY)).toBe(true);
       expect(await workerB.claimReport(KEY)).toBe(false);
 
       await workerB.releaseReport(KEY);
       expect(await workerB.claimReport(KEY)).toBe(true);
+    });
+  });
+
+  describe("when the errors were counted with their causes", () => {
+    /** @scenario "The most common error is reported with its cause" */
+    it("reads each message with its newest cause, and none for one counted without", async () => {
+      const repository = RedisMonitorErrorRateRepository.create({ redis });
+      const key = { ...KEY, monitorId: "monitor-causes" };
+      const refused = { ...key, outcome: "error" as const, errorMessage: "Key refused" };
+      const later = NOW + 10 * 60_000;
+      await repository.record({ ...refused, now: NOW });
+      await repository.record({
+        ...refused,
+        errorCause: "evaluator_credential_invalid",
+        now: later,
+      });
+      await repository.record({
+        ...key,
+        outcome: "error",
+        errorMessage: "Counted by an older release",
+        now: later,
+      });
+
+      expect(await repository.findTopErrors({ ...key, now: later })).toEqual([
+        { message: "Key refused", cause: "evaluator_credential_invalid" },
+        { message: "Counted by an older release", cause: null },
+      ]);
+      const keys = await redis.keys(
+        `evaluation:monitor_error_rate:{${key.projectId}:${key.monitorId}:*`,
+      );
+      for (const name of keys) expect(await redis.ttl(name)).toBeGreaterThan(0);
+      await redis.del(...keys);
     });
   });
 
@@ -80,10 +112,13 @@ describe.skipIf(!redisUrl)("the monitor error-rate counts over Redis", () => {
           ...KEY,
           outcome: "error",
           errorMessage: "Bad gateway",
+          isSetupError: true,
           now: later,
         }),
-      ).toEqual({ runs: 1, errors: 1 });
-      expect(await repository.findTopErrors({ ...KEY, now: later })).toEqual(["Bad gateway"]);
+      ).toEqual({ runs: 1, errors: 1, setupErrors: 1 });
+      expect(await repository.findTopErrors({ ...KEY, now: later })).toEqual([
+        { message: "Bad gateway", cause: null },
+      ]);
     });
   });
 

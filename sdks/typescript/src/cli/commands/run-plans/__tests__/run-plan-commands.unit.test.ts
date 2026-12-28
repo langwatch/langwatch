@@ -187,6 +187,57 @@ describe("runRunPlanCommand() with --evaluators-json", () => {
   });
 });
 
+describe("runRunPlanCommand() when a test suite shadows a plan evaluator", () => {
+  const shadowLines = () => stdoutLines().filter((line) => line.includes("different mapping"));
+
+  describe("when the platform names one shadowed evaluator", () => {
+    /** @scenario "Run with a plan evaluator a test suite already maps differently" */
+    it("prints one line saying the suite's mapping is used and how to change it", async () => {
+      runSpy.mockResolvedValue(
+        makeRunResult({
+          shadowedEvaluators: [{ evaluatorId: "evaluator_capital", suiteId: "suite_capitals" }],
+        }),
+      );
+
+      await runRunPlanCommand({
+        all: true,
+        target: ["http:agent_abc"],
+        evaluatorsJson: JSON.stringify([
+          {
+            evaluatorId: "evaluator_capital",
+            mappings: {
+              output: {
+                type: "source",
+                sourceId: "trace",
+                path: ["tool_calls", "lookup_capital", "output"],
+              },
+            },
+          },
+        ]),
+      });
+
+      const lines = shadowLines();
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain("evaluator_capital");
+      expect(lines[0]).toContain("suite_capitals");
+      expect(lines[0]).toContain("the suite's mapping is used");
+      expect(lines[0]).toContain("edit the suite's attachment or drop the evaluator");
+    });
+  });
+
+  describe("when the platform predates shadowed evaluators", () => {
+    /** @scenario "Run against a server that predates shadowed evaluators" */
+    it("reports the run and prints no shadowed evaluator line", async () => {
+      runSpy.mockResolvedValue(makeRunResult());
+
+      await runRunPlanCommand({ all: true, target: ["http:agent_abc"] });
+
+      expect(stdoutLines().some((line) => line.includes("batch_123"))).toBe(true);
+      expect(shadowLines()).toEqual([]);
+    });
+  });
+});
+
 describe("getRunPlanCommand() with evaluators", () => {
   /** @scenario "Read a run plan shows its evaluators" */
   it("shows each evaluator with its gate and its mappings", async () => {

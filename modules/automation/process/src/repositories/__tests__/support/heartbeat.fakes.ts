@@ -43,6 +43,10 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
     return unavailable();
   }
 
+  findByMonitorId(): Promise<Trigger[]> {
+    return unavailable();
+  }
+
   findSlackTriggers(): Promise<Trigger[]> {
     return unavailable();
   }
@@ -72,6 +76,10 @@ export class HeartbeatTriggerRepository extends TriggerRepository {
   }
 
   findClaimedTraceIds(): Promise<Set<string>> {
+    return unavailable();
+  }
+
+  findLapsedSends(): Promise<Map<string, number>> {
     return unavailable();
   }
 

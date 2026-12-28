@@ -6,6 +6,7 @@
 import type { IntentContext } from "@langwatch/eventing";
 import {
   INSIGHT_DAILY_RUN_MAX_ATTEMPTS,
+  INSIGHT_RUN_INSTRUCTIONS_MAX,
   insightRunBoardSchema,
   insightRunMaxInsightsSchema,
   insightRunSinceSchema,
@@ -37,6 +38,11 @@ export const runBoardIntentSchema = z.object({
    * run, which is no scheduled day, and on a run handed over before the count existed.
    */
   skippedDaysBefore: z.number().int().nonnegative().optional(),
+  /**
+   * The person's writing notes, fixed when the run started, so every attempt writes the same
+   * brief. Absent on a run with none, and on one handed over before runs carried them.
+   */
+  instructions: z.string().min(1).max(INSIGHT_RUN_INSTRUCTIONS_MAX).optional(),
 });
 export type RunBoardIntent = z.infer<typeof runBoardIntentSchema>;
 

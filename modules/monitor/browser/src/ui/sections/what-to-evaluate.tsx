@@ -1,208 +1,212 @@
 /**
- * The editor's "What to evaluate" section: Plain words, Variables and Query over one statement.
- * The tab is local view state; the statement and its parse come from useWhatToEvaluate.
+ * The editor's "What to evaluate" section: Simple, Variables and Query over one statement.
+ * The tabs and their notices are the design system's; the statement and its parse come from
+ * useWhatToEvaluate.
  */
-import { Alert, Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/primitives";
-import { SegmentedControl } from "@langwatch/design-system/segmented-control";
-import type { MonitorQueryIssue } from "@langwatch/monitor-contract";
-import { useState } from "react";
+import { VStack } from "@langwatch/design-system/primitives";
+import { StatementEditorTabs } from "@langwatch/design-system/statement-editor";
+import type {
+  EditorLevel,
+  EndRuleIssues,
+  SentenceReading,
+} from "@langwatch/monitor-contract/draft";
+import type { ComponentProps } from "react";
 
+import type { LangyEdit } from "../../behavior/langy/use-langy-edit.ts";
+import { lentQueryInput } from "../../behavior/lent-query-editor.tsx";
+import { useProjectFields } from "../../behavior/use-project-fields.ts";
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import type { WhatToEvaluate } from "../../behavior/use-what-to-evaluate.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import type { SentenceReading } from "../../model/online-evaluation-judge.ts";
+import type { LitParts, MatchedItems } from "../../model/online-evaluation-langy-edit.ts";
+import { UPSTREAM_VARIABLE_NAMES } from "../../model/online-evaluation-variable-mapping.ts";
+import type { LevelSettingsValue } from "../blocks/level-settings.tsx";
 import { PlainWordsSentence } from "../blocks/plain-words-sentence.tsx";
-import { QueryStatementEditor } from "../blocks/query-statement-editor.tsx";
 import { QueryVariablesRows } from "../blocks/query-variables-rows.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
+import { EditWithLangy } from "./edit-with-langy.tsx";
 
-type WhatTab = "plain" | "variables" | "query";
+type StatementTabs = ComponentProps<typeof StatementEditorTabs>;
 
 const TABS = [
-  { value: "plain", label: "Plain words" },
+  { value: "plain", label: "Simple", needsWholeStatement: true },
   { value: "variables", label: "Variables" },
   { value: "query", label: "Query" },
 ];
 
-/** A statement written in words that the parse refused: still editable here, the issue named. */
-function WordsIssue({
-  issues,
-  onOpenQuery,
+const numberedFrame: NonNullable<StatementTabs["renderFrame"]> = ({ tabs, body }) => (
+  <EditorSection number={1} title="What to evaluate" testId="what-to-evaluate" actions={tabs}>
+    {body}
+  </EditorSection>
+);
+
+/** What the empty Query tab suggests writing at the level picked. */
+function emptyHintOf(level: EditorLevel): string {
+  const isConversation = level === "conversation";
+  const items = isConversation ? "conversations" : "traces";
+  const select = isConversation ? "SELECT TraceId, ConversationId" : "SELECT TraceId";
+  return `Write a statement over ${items}, such as ${select} FROM ${items}.`;
+}
+
+/** The Variables tab; it reads the project's span names and metadata keys only while open. */
+function VariablesPane({
+  what,
+  projectId,
+  upstreamNames,
+  unreadNames,
+  levelSettings,
 }: {
-  issues: readonly MonitorQueryIssue[];
-  onOpenQuery: () => void;
+  what: WhatToEvaluate;
+  projectId: string | undefined;
+  upstreamNames: readonly string[];
+  unreadNames: readonly string[] | undefined;
+  levelSettings: LevelSettingsValue;
 }) {
+  const projectFields = useProjectFields({ projectId });
   return (
-    <Alert.Root status="error" size="sm" data-testid="what-words-issue">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>This query cannot be saved.</Alert.Title>
-        <Alert.Description>{issues[0]?.message}</Alert.Description>
-      </Alert.Content>
-      <Button size="xs" variant="outline" onClick={onOpenQuery}>
-        Open Query
-      </Button>
-    </Alert.Root>
+    <QueryVariablesRows
+      parts={what.parts}
+      isEditable={what.isEditableInWords}
+      isBeyondWords={what.isBeyondWords}
+      onChange={what.editParts}
+      upstreamNames={upstreamNames}
+      unreadNames={unreadNames}
+      levelSettings={levelSettings}
+      projectFields={projectFields}
+    />
   );
 }
 
-/** Why the words cannot be edited right now, or why what they say is refused, with the way out. */
-function WordsNotice({ what, onOpenQuery }: { what: WhatToEvaluate; onOpenQuery: () => void }) {
-  if (what.isEditableInWords) {
-    return what.check.status === "invalid" ? (
-      <WordsIssue issues={what.check.issues} onOpenQuery={onOpenQuery} />
-    ) : null;
-  }
-  if (what.isBeyondWords) {
-    return (
-      <Alert.Root status="info" size="sm" data-testid="what-words-beyond">
-        <Alert.Indicator />
-        <Alert.Content>
-          <Alert.Title>The query says more than these words can show.</Alert.Title>
-          <Alert.Description>
-            It has a part such as GROUP BY, ORDER BY or a comment. Edit it in Query.
-          </Alert.Description>
-        </Alert.Content>
-        <Button size="xs" variant="outline" onClick={onOpenQuery}>
-          Open Query
-        </Button>
-      </Alert.Root>
-    );
-  }
-  if (what.check.status === "checking") {
-    return (
-      <HStack gap={2} color="fg.muted" data-testid="what-checking">
-        <Spinner size="xs" />
-        <Text textStyle="xs">Checking the query</Text>
-      </HStack>
-    );
-  }
-  const title =
-    what.check.status === "empty"
-      ? "The query is empty."
-      : "The query has an issue, so this shows the last version that parsed.";
+/** The Simple pane, reading the project's fields only while it shows. */
+function PlainWordsPane({
+  what,
+  projectId,
+  reading,
+  levelSettings,
+  isUpstream,
+  lit,
+}: {
+  what: WhatToEvaluate;
+  projectId: string | undefined;
+  reading: SentenceReading | undefined;
+  levelSettings: LevelSettingsValue;
+  isUpstream: boolean;
+  lit: LitParts;
+}) {
+  const projectFields = useProjectFields({ projectId });
   return (
-    <Alert.Root status="warning" size="sm" data-testid="what-words-stale">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>{title}</Alert.Title>
-        <Alert.Description>Fix the query to edit here.</Alert.Description>
-      </Alert.Content>
-      <Button size="xs" variant="outline" onClick={onOpenQuery}>
-        Open Query
-      </Button>
-    </Alert.Root>
-  );
-}
-
-/** A query that needs ClickHouse is judged a minute after the trace settles. */
-function MicrobatchNotice() {
-  return (
-    <Alert.Root status="info" size="sm" data-testid="what-microbatch">
-      <Alert.Indicator />
-      <Alert.Content>
-        <Alert.Title>Checked once a minute</Alert.Title>
-        <Alert.Description>
-          This query reads more than one trace can answer, so traces are checked once a minute.
-          Results come about a minute after a trace settles.
-        </Alert.Description>
-      </Alert.Content>
-    </Alert.Root>
+    <PlainWordsSentence
+      parts={what.parts}
+      isEditable={what.isEditableInWords}
+      onChange={what.editParts}
+      reading={reading}
+      levelSettings={levelSettings}
+      projectFields={projectFields}
+      reservedNames={isUpstream ? UPSTREAM_VARIABLE_NAMES : []}
+      lit={lit}
+    />
   );
 }
 
 export function WhatToEvaluateSection({
   what,
   reading,
+  endRuleIssues,
+  unreadNames,
+  matched,
+  langy,
+  renderFrame = numberedFrame,
 }: {
+  /** What the tabs and the open one are drawn in; absent, the editor's first section. */
+  renderFrame?: StatementTabs["renderFrame"];
+  /** The variables the judge's prompt never names, marked on their rows. */
+  unreadNames?: readonly string[];
   what: WhatToEvaluate;
   /** How the plain-words sentence ends for the engine picked. */
   reading?: SentenceReading;
+  /** What stops the end rule from being saved, shown on its controls. */
+  endRuleIssues?: EndRuleIssues | undefined;
+  /** How many items the statement matches a day, shown beside what Langy changed. */
+  matched?: MatchedItems | undefined;
+  /** Edit with Langy and the tab open, held where the statement is: this section may unmount. */
+  langy: LangyEdit;
 }) {
-  const [tab, setTab] = useState<WhatTab>("plain");
-  const [isQueryShown, setIsQueryShown] = useState(false);
-  const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
-  const issues = what.check.status === "invalid" ? what.check.issues : [];
+  const host = useMonitorHost();
+  const isMicrobatchOn = host.isEditorEnabled() === true;
   const upstreamIds = what.runsAfter;
   const isUpstream = isMicrobatchOn && upstreamIds.length > 0;
   const { nameOf } = useUpstreamEvaluations();
   const upstreamNames = isUpstream ? upstreamIds.map((id) => nameOf(id) ?? id) : [];
+  const projectId = host.scope().projectId;
+  const canEditWithLangy = isMicrobatchOn && host.hasPermission("evaluations:manage");
+  const renderInput = lentQueryInput({
+    projectId,
+    isBatch: what.isBatch,
+    litLines: langy.litLines,
+  });
+  const levelSettings: LevelSettingsValue = {
+    level: what.level,
+    isBatch: what.isBatch,
+    onLevelChange: what.setLevel,
+    endRule: what.endRule,
+    onEndRuleChange: what.setEndRule,
+    endRuleIssues: endRuleIssues ?? what.endRuleIssues,
+    schedule: what.schedule,
+    onPeriodChange: what.setBatchPeriod,
+    onSlotChange: what.setBatchSlot,
+    onWindowDaysChange: what.setBatchWindowDays,
+    onBatchItemChange: what.setBatchItem,
+  };
 
   return (
-    <EditorSection
-      number={1}
-      title="What to evaluate"
-      testId="what-to-evaluate"
-      actions={
-        <SegmentedControl
-          size="xs"
-          aria-label="View"
-          items={TABS}
-          value={tab}
-          onValueChange={({ value }) => setTab((value ?? "plain") as WhatTab)}
-        />
+    <StatementEditorTabs
+      tabs={TABS}
+      tab={langy.tab}
+      onTabChange={langy.setTab}
+      check={what.check}
+      isEditableInWords={what.isEditableInWords}
+      isBeyondWords={langy.isBeyondWords}
+      onRetry={what.retry}
+      query={{
+        statement: what.statement,
+        onChange: what.writeStatement,
+        renderInput,
+        emptyHint: emptyHintOf(what.level),
+      }}
+      panes={{
+        plain: (
+          <PlainWordsPane
+            what={what}
+            projectId={projectId}
+            reading={reading}
+            levelSettings={levelSettings}
+            isUpstream={isUpstream}
+            lit={langy.litParts}
+          />
+        ),
+        variables: (
+          <VariablesPane
+            what={what}
+            projectId={projectId}
+            upstreamNames={upstreamNames}
+            unreadNames={unreadNames}
+            levelSettings={levelSettings}
+          />
+        ),
+      }}
+      renderFrame={({ tabs, body }) =>
+        renderFrame({
+          tabs,
+          body: (
+            <VStack align="stretch" gap={2}>
+              {body}
+              {canEditWithLangy && projectId && (
+                <EditWithLangy edit={langy} what={what} projectId={projectId} matched={matched} />
+              )}
+            </VStack>
+          ),
+        })
       }
-    >
-      <VStack align="stretch" gap={3}>
-        {what.check.status === "failed" && (
-          <Alert.Root status="error" size="sm" data-testid="what-check-failed">
-            <Alert.Indicator />
-            <Alert.Content>
-              <Alert.Title>Couldn't check the query.</Alert.Title>
-            </Alert.Content>
-            <Button size="xs" variant="outline" onClick={what.retry}>
-              Retry
-            </Button>
-          </Alert.Root>
-        )}
-
-        {what.isMicrobatch && what.isConfirmed && !isUpstream && <MicrobatchNotice />}
-        {tab === "plain" && (
-          <VStack align="stretch" gap={3}>
-            <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
-            <PlainWordsSentence
-              parts={what.parts}
-              isEditable={what.isEditableInWords}
-              onChange={what.editParts}
-              reading={reading}
-            />
-          </VStack>
-        )}
-        {tab === "variables" && (
-          <VStack align="stretch" gap={3}>
-            <WordsNotice what={what} onOpenQuery={() => setTab("query")} />
-            <QueryVariablesRows
-              parts={what.parts}
-              isEditable={what.isEditableInWords}
-              onChange={what.editParts}
-              isQueryShown={isQueryShown}
-              onQueryShownChange={setIsQueryShown}
-              upstreamNames={upstreamNames}
-            />
-            {isQueryShown && (
-              <QueryStatementEditor
-                statement={what.statement}
-                issues={issues}
-                onChange={what.writeStatement}
-              />
-            )}
-          </VStack>
-        )}
-        {tab === "query" && (
-          <VStack align="stretch" gap={2}>
-            <QueryStatementEditor
-              statement={what.statement}
-              issues={issues}
-              onChange={what.writeStatement}
-            />
-            {what.check.status === "empty" && (
-              <Text textStyle="xs" color="fg.muted" data-testid="what-empty">
-                Write a statement over traces, such as SELECT TraceId FROM traces.
-              </Text>
-            )}
-          </VStack>
-        )}
-      </VStack>
-    </EditorSection>
+    />
   );
 }

@@ -31,6 +31,7 @@ import {
 } from "../../repositories/clickhouse/clickhouse.evaluation-id-indexes.database.ts";
 import { ClickHouseEvaluationSession } from "../../repositories/clickhouse/clickhouse.evaluation-session.store.ts";
 import { ClickHouseEvaluationRepository } from "../../repositories/clickhouse/evaluation.repository.ts";
+import { MemoryEvaluationDailyCheckRepository } from "../../repositories/memory/memory.evaluation-daily-check.repository.ts";
 import { MemoryEvaluationAnalyticsFoldCacheRepository } from "../../repositories/memory/memory.evaluation.repositories.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
 import { EvaluationErasedTraceService } from "../../services/evaluation-erased-trace.service.ts";
@@ -91,6 +92,7 @@ describe.skipIf(!enabled)("OpenTelemetry evaluations of an erased trace (real Cl
       inputs: ObjectStorageEvaluationInputRepository.create({
         objectStorage: memoryObjectStorage(),
       }),
+      audits: MemoryEvaluationDailyCheckRepository.create(),
       record: async () => {},
       recordFailed: async () => {},
     });
@@ -104,6 +106,7 @@ describe.skipIf(!enabled)("OpenTelemetry evaluations of an erased trace (real Cl
         upsertEvaluationAnalytics: async () => {},
         upsertEvaluationAnalyticsBatch: async () => {},
         appendEvaluationAnalyticsRollup: async () => {},
+        appendEvaluationAnalyticsRollupBatch: async () => {},
       }),
       analyticsFoldCache: MemoryEvaluationAnalyticsFoldCacheRepository.create(),
       defaultRetentionDays: () => 49,

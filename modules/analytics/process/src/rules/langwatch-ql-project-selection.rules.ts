@@ -3,6 +3,8 @@ import {
   type LangWatchQLCaller,
   type LangWatchQLMemberWindow,
 } from "@langwatch/analytics-contract";
+import type { AuthzApi, AuthzPrincipalRef } from "@langwatch/authz-contract";
+import type { ProjectIdentity } from "@langwatch/project-contract";
 
 /** The members an aggregate's statement runs over, and where each is read from. */
 export type MemberScope = Readonly<{
@@ -55,6 +57,46 @@ export function narrowAggregate({
       memberWindows: aggregate.memberWindows.filter((window) => wanted.has(window.projectId)),
     },
   };
+}
+
+type MaybePersonal = Pick<ProjectIdentity, "id" | "isPersonal" | "ownerUserId">;
+
+/** Whether a project's own row names somebody else, or nobody, as its owner. */
+const isAnothersPersonal = ({
+  project: { isPersonal, ownerUserId },
+  userId,
+}: {
+  project: MaybePersonal;
+  userId: string | null;
+}): boolean => isPersonal && (userId === null || ownerUserId !== userId);
+
+/**
+ * Other people's personal projects among these that a key looks inside (ADR-272), asked once for
+ * all of them so a run writes one row, not one per project. Not a filter: one left out here is
+ * still asked about by a check of `analytics:view`. An outage propagates.
+ */
+export async function findQueryablePersonal({
+  authz,
+  projects,
+  principal,
+  userId,
+  organizationId,
+}: {
+  authz: Pick<AuthzApi, "findPersonalProjectLooks">;
+  projects: readonly MaybePersonal[];
+  principal: AuthzPrincipalRef;
+  /** The key's user; null for a key with none. */
+  userId: string | null;
+  organizationId: string;
+}): Promise<ReadonlySet<string>> {
+  const others = projects.filter((project) => isAnothersPersonal({ project, userId }));
+  if (others.length === 0) return new Set();
+  return authz.findPersonalProjectLooks({
+    principal,
+    organizationId,
+    projectIds: others.map(({ id }) => id),
+    permission: "analytics:view",
+  });
 }
 
 /** Every project a key or member reads, in id order so the echoed list is stable. */

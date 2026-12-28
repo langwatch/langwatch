@@ -55,6 +55,11 @@ function stores() {
     appendEvaluationAnalyticsRollup: async (input) => {
       analyticsEvaluationRollupAppendInputSchema.parse(input);
     },
+    appendEvaluationAnalyticsRollupBatch: async ({ rows, retentionDays }) => {
+      rows.forEach((row) =>
+        analyticsEvaluationRollupAppendInputSchema.parse({ row, retentionDays }),
+      );
+    },
   });
   return EvaluationProcessingStoresAdapter.create({
     runs: EvaluationRunProjectionService.create({

@@ -1,5 +1,6 @@
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
 import type { GatewayServerConfig } from "@langwatch/gateway-contract";
+import type { RateLimiter } from "@langwatch/process-stores";
 import type { RedisConnection } from "@langwatch/redis-client";
 
 import { GatewayBudgetClickHouseRepository } from "../clickhouse/clickhouse.gateway-budget.repository.ts";
@@ -20,6 +21,7 @@ import { PostgresGatewayRepositories } from "../prisma/prisma.gateway.repositori
 import { RedisGatewayAgentCacheEntryRepository } from "../redis/redis.gateway-agent-cache.repository.ts";
 import { RedisGatewayBudgetChangeDedupeRepository } from "../redis/redis.gateway-budget-change-dedupe.repository.ts";
 import { RedisGatewayInternalNonceRepository } from "../redis/redis.gateway-internal-nonce.repository.ts";
+import { RedisGatewayModelsOrgLimitRepository } from "../redis/redis.gateway-models-org-limit.repository.ts";
 import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spend-fold-cache.repository.ts";
 
 /**
@@ -28,15 +30,29 @@ import { RedisGatewaySpendFoldCacheRepository } from "../redis/redis.gateway-spe
  * private server are swept once. Read per sweep, never at boot.
  */
 function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickHouseInstance[] {
-  const organizationByServer = new Map<string, string>();
-  for (const [organizationId, url] of clickhouse.privateRoutes()) {
-    if (!organizationByServer.has(url)) organizationByServer.set(url, organizationId);
+  // Copied: the client changes its routes in place while an organization moves.
+  const routes = new Map(clickhouse.privateRoutes());
+  const organizationsByServer = new Map<string, [string, ...string[]]>();
+  for (const [organizationId, url] of routes) {
+    const known = organizationsByServer.get(url);
+    if (known) known.push(organizationId);
+    else organizationsByServer.set(url, [organizationId]);
   }
   return [
-    { target: "shared", client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }) },
-    ...[...organizationByServer.values()].map((organizationId) => ({
-      target: organizationId,
-      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "", organizationId }),
+    {
+      target: "shared",
+      client: ClickHouseGatewaySession.create({ clickhouse, tenantId: "" }),
+      served: { kind: "all_except" as const, organizationIds: [...routes.keys()] },
+    },
+    ...[...organizationsByServer].map(([serverUrl, organizationIds]) => ({
+      target: organizationIds[0],
+      client: ClickHouseGatewaySession.create({
+        clickhouse,
+        tenantId: "",
+        organizationId: organizationIds[0],
+        serverUrl,
+      }),
+      served: { kind: "only" as const, organizationIds },
     })),
   ];
 }
@@ -46,13 +62,20 @@ function everyClickHouseServer(clickhouse: ClickHouseQueryClient): GatewayClickH
  * process's cipher seals tokens and agent-cache values at rest.
  */
 export class LiveGatewayRepositories {
-  static readonly requires = ["prisma", "clickhouse", "encryption", "redis"] as const;
+  static readonly requires = [
+    "prisma",
+    "clickhouse",
+    "encryption",
+    "redis",
+    "rateLimiter",
+  ] as const;
 
   static create({
     prisma,
     clickhouse,
     encryption,
     redis,
+    rateLimiter,
     config,
   }: Readonly<{
     prisma: Parameters<typeof PostgresGatewayRepositories.create>[0]["prisma"];
@@ -60,6 +83,7 @@ export class LiveGatewayRepositories {
     clickhouse: ClickHouseQueryClient;
     encryption: GatewayCipher;
     redis: RedisConnection;
+    rateLimiter: RateLimiter;
     config: Pick<GatewayServerConfig, "foldCacheTtlSeconds">;
   }>): GatewayRepositories {
     // `Promise.resolve`: there is nothing to open, the routing client already exists.
@@ -87,6 +111,7 @@ export class LiveGatewayRepositories {
       }),
       budgetChangeDedupe: RedisGatewayBudgetChangeDedupeRepository.create(redis),
       internalNonces: RedisGatewayInternalNonceRepository.create(redis),
+      modelsOrgLimit: RedisGatewayModelsOrgLimitRepository.create({ limiter: rateLimiter }),
     };
   }
 }

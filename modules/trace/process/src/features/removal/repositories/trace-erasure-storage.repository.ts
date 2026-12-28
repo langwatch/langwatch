@@ -5,6 +5,7 @@ export const TRACE_ERASURE_TABLES = [
   "span_analytics",
   "trace_analytics",
   "trace_evaluation_analytics",
+  "trace_labels",
 ] as const;
 
 /**
@@ -14,4 +15,10 @@ export const TRACE_ERASURE_TABLES = [
  */
 export abstract class TraceErasureStorageRepository {
   abstract eraseTraces(params: { tenantId: string; traceIds: readonly string[] }): Promise<void>;
+
+  /** Per trace that still has any, its rows in those tables and its events. */
+  abstract countRows(params: {
+    tenantId: string;
+    traceIds: readonly string[];
+  }): Promise<Map<string, number>>;
 }

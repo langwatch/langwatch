@@ -25,7 +25,7 @@ export { BLOB_SWEEP_LUA, BLOB_SWEEP_OUTCOMES, type BlobSweepOutcome } from "./bl
 export type { BlobSweepReport, BlobSweepTally } from "./blobSweeper.ts";
 export { BlobSweeper } from "./blobSweeper.ts";
 export { backfillTenantClaims } from "./tenantClaims.ts";
-export { CachedLuaScript, isNoScriptResult } from "./cachedLuaScript.ts";
+export { CachedLuaScript, isNoScriptResult, type LuaScriptRedis } from "./cachedLuaScript.ts";
 export {
   DISCARD_FROM_DLQ_LUA,
   DLQ_INDEX_PRUNE_LUA,
@@ -64,12 +64,15 @@ export {
 } from "./drainAudit.ts";
 export { RedisJobBlobStore } from "./redisJobBlobStore.ts";
 export {
+  dueOfLimitedScore,
   GROUP_QUEUE_REGISTRY_KEY,
   GroupStagingScripts,
+  limitedEntryOf,
   PARK_HELPER_LUA,
   PENDING_INDEX_HELPER_LUA,
   pendingDriftKey,
   pendingGroupsKey,
+  tenantOfParkedEntry,
   TTL_HELPER_LUA,
 } from "./scripts.ts";
 export {

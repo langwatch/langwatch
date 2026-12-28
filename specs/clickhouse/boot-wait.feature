@@ -39,6 +39,28 @@ Feature: Migrations wait for a ClickHouse that is still starting
     Then it fails on the first attempt
 
   @unit
+  Scenario: A busy ClickHouse is waited for with a growing backoff
+    Given ClickHouse answers the first checks with Code 202, too many simultaneous queries
+    When the migration step checks the server
+    Then it retries with a backoff that doubles from two seconds up to ten
+    And it succeeds once ClickHouse takes the query
+
+  @unit
+  Scenario: A ClickHouse that stays busy fails after the wait with a clear next step
+    Given ClickHouse answers every check with Code 202
+    When the configured wait passes
+    Then the migration step fails in the preflight phase saying ClickHouse stayed too busy
+    And it names CLICKHOUSE_MIGRATE_WAIT_SECONDS and how to get past it
+
+  @unit
+  Scenario: A migration statement refused by a busy ClickHouse is run again
+    Given goose fails a statement with Code 202, which ClickHouse refuses before running it
+    When the migration runs
+    Then it runs again after a backoff until ClickHouse takes it
+    And past the wait it fails saying ClickHouse stayed too busy
+    But a dropped connection or a timeout on a write is not replayed, since the write may still run
+
+  @unit
   Scenario: A zero wait fails on the first refused connection
     Given CLICKHOUSE_MIGRATE_WAIT_SECONDS is 0
     And ClickHouse refuses connections

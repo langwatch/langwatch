@@ -17,6 +17,7 @@ const entry = (overrides: Partial<FeedbackEntry>): FeedbackEntry => ({
   runId: "run-1",
   verdict: "up",
   comment: null,
+  category: null,
   author: { id: "user-1", name: "Ana" },
   createdAt: 1,
   updatedAt: 1,
@@ -83,8 +84,25 @@ describe("result feedback index", () => {
       entry({ id: "c", verdict: "down" }),
     ];
 
-    expect(summariseFeedback(entries)).toEqual({ up: 1, down: 2, hasComment: true });
+    expect(summariseFeedback(entries)).toEqual({
+      up: 1,
+      down: 2,
+      hasComment: true,
+      categories: [],
+    });
     expect(ownFeedbackOf(entries)?.id).toBe("a");
+  });
+
+  /** @scenario Colleagues' categories are read in the list of people */
+  it("names each category once whatever its letter case, in the order of the entries", () => {
+    const entries = [
+      entry({ id: "a", category: "Wrong tone" }),
+      entry({ id: "b", category: "too long" }),
+      entry({ id: "c", category: "wrong tone" }),
+      entry({ id: "d", category: null }),
+    ];
+
+    expect(summariseFeedback(entries).categories).toEqual(["Wrong tone", "too long"]);
   });
 
   /** @scenario A cell with no output, an error or a run in progress offers no thumbs */

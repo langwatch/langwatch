@@ -157,7 +157,9 @@ export class LangWatchQLHydrationService {
     parameters,
     calls,
     traceIds,
+    conversationIds,
     window,
+    timeWindow,
     isInstantEvalsEnabled,
   }: LangWatchQLTextHydrationInput): Promise<LangWatchQLTextPage> {
     if (traceIds.length === 0) return { rows: [], isComplete: true };
@@ -167,7 +169,8 @@ export class LangWatchQLHydrationService {
       sql,
       ...(parameters ? { parameters } : {}),
       ...(window ? { window } : {}),
-      pass: { kind: "page", traceIds },
+      ...(timeWindow ? { timeWindow } : {}),
+      pass: { kind: "page", traceIds, ...(conversationIds ? { conversationIds } : {}) },
       isInstantEvalsEnabled,
     });
     const hydrated = await this.hydrate({

@@ -1,8 +1,14 @@
 /** @see modules/evaluation/specs/evaluator-outcome-counts.feature */
+import {
+  evaluatorErrorTextOf,
+  evaluatorFailureCauseSchema,
+  evaluatorFailureHintOf,
+} from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
 import {
   EVALUATOR_ERROR_CODE_PATTERNS,
+  EVALUATOR_ERROR_OTHER_CODE,
   evaluatorErrorCodeOf,
 } from "../evaluator-error-code.rules.ts";
 
@@ -23,13 +29,13 @@ describe("evaluatorErrorCodeOf", () => {
     const codes = messages.map((message) => evaluatorErrorCodeOf(message));
 
     expect(codes).toEqual([
-      "timeout",
-      "rate_limited",
-      "provider_auth",
+      "evaluator_timeout",
+      "evaluator_rate_limited",
+      "evaluator_credential_invalid",
       "other",
       "evaluator_input_too_large",
       "evaluator_missing_field",
-      "evaluator_unavailable",
+      "evaluator_provider_unavailable",
     ]);
     for (const [index, code] of codes.entries()) {
       expect(closedSet.has(code)).toBe(true);
@@ -48,5 +54,18 @@ describe("evaluatorErrorCodeOf", () => {
     expect(evaluatorErrorCodeOf("")).toBe("other");
     expect(evaluatorErrorCodeOf("Missing_Model")).toBe("other");
     expect(evaluatorErrorCodeOf(`${"a".repeat(49)}`)).toBe("other");
+  });
+});
+
+describe("the error code of a stored message", () => {
+  /** @scenario "The error code of a stored message is its cause" */
+  it("reads every cause's stored text as the cause's name", () => {
+    for (const cause of evaluatorFailureCauseSchema.options) {
+      const stored = evaluatorErrorTextOf(evaluatorFailureHintOf(cause));
+      const expected = cause === "evaluator_error" ? EVALUATOR_ERROR_OTHER_CODE : cause;
+
+      expect(evaluatorErrorCodeOf(stored)).toBe(expected);
+    }
+    expect(evaluatorErrorCodeOf("The evaluator failed: ValueError: boom")).toBe("other");
   });
 });

@@ -115,6 +115,7 @@ var hostedModelCatalogs = map[domain.ProviderID]catalogProbe{
 	domain.ProviderGroq:       {modelsURL: "https://api.groq.com/openai/v1/models"},
 	domain.ProviderXAI:        {modelsURL: "https://api.x.ai/v1/models"},
 	domain.ProviderCerebras:   {modelsURL: "https://api.cerebras.ai/v1/models"},
+	domain.ProviderMistral:    {modelsURL: mistralEUBaseURL + "/v1/models"},
 	domain.ProviderDeepSeek:   {modelsURL: deepseekBaseURL + "/v1/models"},
 	domain.ProviderDoubleword: {modelsURL: doublewordBaseURL + "/v1/models"},
 }

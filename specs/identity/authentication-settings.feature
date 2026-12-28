@@ -52,22 +52,64 @@ Feature: Authentication settings - every way in, in one place, with the guards v
 
   # The addresses and the providers are one species to the model - both are
   # identifiers, and the detach guard reasons across the whole set, so the same
-  # refusal can come from either. One list and one row of offers; sub-headings
-  # over each half split a list whose rows already say what they are, and made
-  # one offer look like two.
+  # refusal can come from either. One list; sub-headings over each half split a
+  # list whose rows already say what they are.
   @integration
   Scenario: Email addresses and linked accounts sit under one heading
     When the authentication settings are shown
     Then the addresses and the identity providers are one section
-    And adding an address and connecting a provider are offered on one row
+
+  # One "Connect" button in the section header opens a menu of the providers not
+  # yet linked; the foot of the list holds only "Add email address".
+  @integration
+  Scenario: The Connect menu lists only the configured providers not linked yet, in the sign-in rail's order
+    Given the deployment's own provider is Google and it also offers GitHub, GitLab, Microsoft and Claude
+    And "sam" already has Google linked
+    When "sam" opens the "Connect" menu in the Linked Accounts header
+    Then it lists GitHub, GitLab, Microsoft and Claude, in that order
+    And Google is not listed
 
   @integration
-  Scenario: Each provider that can still be linked has its own connect button
-    Given the deployment offers GitHub, Google and single sign-on
-    And "sam" already has Google linked
+  Scenario: Picking a provider from the Connect menu starts its link flow
+    Given the deployment offers GitHub and GitLab and "sam" has linked neither
+    When "sam" picks GitLab from the "Connect" menu
+    Then GitLab's link flow starts through the account-linking route
+
+  @integration
+  Scenario: With nothing left to link, the Connect button is hidden
+    Given every provider the deployment offers is already linked
     When the authentication settings are shown
-    Then "Connect GitHub" and "Connect single sign-on" are offered on the same row as adding an address
-    And "Connect Google" is not offered
+    Then no "Connect" button is shown in the Linked Accounts header
+
+  @integration
+  Scenario: Connecting a provider is offered only in the header, never beside "Add email address"
+    Given the deployment offers GitHub and "sam" has not linked it
+    When the authentication settings are shown
+    Then no "Connect GitHub" button sits beside "Add email address"
+    And "Add email address" stays at the foot of the list
+
+  # The same mark the Connect menu shows; a provider with no mark keeps the key,
+  # because a guessed logo is worse than none.
+  @integration
+  Scenario: Each linked account shows its identity provider's mark, and the key when it has none
+    Given "sam" has Google, GitHub, GitLab, Microsoft (directly and through Auth0), Claude and a password linked
+    When the authentication settings are shown
+    Then each linked provider's row shows that provider's own mark
+    And the password's row shows the key
+
+  @integration
+  Scenario: Linked accounts are named the way each provider names itself
+    Given "sam" has GitHub, GitLab and Microsoft linked
+    When the authentication settings are shown
+    Then the rows read "GitHub", "GitLab" and "Microsoft"
+
+  # Auth0 strategies and Microsoft's stored id name the same providers the rail offers.
+  @unit
+  Scenario: A provider linked through Auth0 or under another id is not offered again
+    Given the deployment offers Google, Microsoft and GitHub
+    When the Connect menu's providers are worked out
+    Then an account with Google and Microsoft linked through Auth0 is offered only GitHub
+    And an account with Microsoft linked directly is offered Google and GitHub
 
   @integration
   Scenario: A deployment with no federated providers offers no connect buttons
@@ -317,18 +359,18 @@ Feature: Authentication settings - every way in, in one place, with the guards v
   # Both last-way-in repositories decide inside a SERIALIZABLE transaction,
   # which refuses to commit the loser of a race, and both run that transaction
   # again when it lost (`serializable-retry.ts`), so the loser answers with the
-  # refusal the guard computed rather than a raw write conflict. Two
-  # transactions that lose to EACH OTHER restart together and lose together,
-  # though, until the four attempts are gone and the conflict reaches the
-  # person after all — seen in CI as four conflicts three milliseconds apart
-  # (#8200). A short wait drawn at random from a window that doubles each
-  # round pulls the pair apart. The race is not reproduced here; the waits are
+  # refusal the guard computed rather than a raw write conflict. A loser that
+  # runs again while the winner is still open loses again within milliseconds,
+  # until the attempts are gone and the conflict reaches the person after all
+  # (#8200). So it waits first, a random draw from a window that doubles each
+  # round, and six attempts give the winner a few hundred milliseconds to
+  # commit on a busy database. The race is not reproduced here; the waits are
   # pinned directly.
   @unit
   Scenario: A transaction that lost a race is run again after a short random wait
-    Given a serializable transaction that loses three races before it commits
+    Given a serializable transaction that loses five races before it commits
     When it is run with retries
-    Then it is run four times and its answer is returned
+    Then it is run six times and its answer is returned
     And before each retry it waits a random draw from a window that doubles each round
     And nothing waits after the last attempt
 
@@ -336,7 +378,7 @@ Feature: Authentication settings - every way in, in one place, with the guards v
   Scenario: A conflict that outlives the retry budget is thrown as it was
     Given a serializable transaction that loses every race
     When it is run with retries
-    Then it is run four times and the fourth conflict is thrown
+    Then it is run six times and the sixth conflict is thrown
 
   @unit
   Scenario: A failure that is not a lost race is thrown at once

@@ -6,7 +6,9 @@
 import {
   type DataPrivacyApi,
   PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+  PII_REDACTION_MODEL_NO_PRESIDIO_OUTCOMES,
 } from "@langwatch/data-privacy-contract";
+import type { BillingApi, CreditPayer } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { GatewayApi } from "@langwatch/gateway-contract";
@@ -35,12 +37,14 @@ type PiiUsageReadsDeps = Readonly<{
   gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   organizations: Pick<OrganizationApi, "findProvisioningSummary">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
+  billing: Pick<BillingApi, "getCreditPayer">;
 }>;
 
 type OrganizationFacts = {
   slug: string | null;
   plan: string | null;
   paid: boolean | null;
+  payer: CreditPayer;
 };
 
 /** The PII usage read, through data-privacy's, gateway's and organization's `*Api` (§3). */
@@ -78,7 +82,10 @@ export class StaffAccessPiiUsageReadsService {
     const fold = foldPiiUsage({
       ledgerDays: ledger.days,
       usage,
-      answered: PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+      notPresidio: [
+        ...PII_REDACTION_MODEL_ANSWERED_OUTCOMES,
+        ...PII_REDACTION_MODEL_NO_PRESIDIO_OUTCOMES,
+      ],
     });
     const organizations = pageOf({
       rows: fold.organizations,
@@ -121,7 +128,16 @@ export class StaffAccessPiiUsageReadsService {
     };
   }
 
-  /** Each organization's slug and plan; an organization since deleted answers nulls. */
+  /** Who pays through billing; a failed read is "unknown" and never breaks the listing. */
+  private async payerOf(organizationId: string): Promise<CreditPayer> {
+    try {
+      return (await this.deps.billing.getCreditPayer({ organizationId })).payer;
+    } catch {
+      return "unknown";
+    }
+  }
+
+  /** Each organization's slug, plan and payer; an organization since deleted answers nulls. */
   private async organizationFactsOf(
     organizationIds: string[],
   ): Promise<Map<string, OrganizationFacts>> {
@@ -137,6 +153,7 @@ export class StaffAccessPiiUsageReadsService {
           slug: summary.slug,
           plan: plan.type,
           paid: !plan.free,
+          payer: await this.payerOf(organizationId),
         });
       },
     });
@@ -144,8 +161,8 @@ export class StaffAccessPiiUsageReadsService {
   }
 }
 
-const NO_FACTS: OrganizationFacts = { slug: null, plan: null, paid: null };
+const NO_FACTS: OrganizationFacts = { slug: null, plan: null, paid: null, payer: "unknown" };
 
-function figuresOf({ ledger, traceMasking, evaluator }: PiiFigures): PiiFigures {
-  return { ledger, traceMasking, evaluator };
+function figuresOf({ ledger, traceMasking, evaluator, guardrail, api }: PiiFigures): PiiFigures {
+  return { ledger, traceMasking, evaluator, guardrail, api };
 }

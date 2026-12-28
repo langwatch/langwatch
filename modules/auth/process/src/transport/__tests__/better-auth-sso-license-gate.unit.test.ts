@@ -114,6 +114,7 @@ function buildOptions(
     /** No organization has set a threshold, so nothing is ever locked out. */
     signInLockout: signInSecurityFixture({ now: nowInstant }).lockout,
     findGoverningConnections,
+    offeredSocialMethodIds: async () => [],
     signUpPolicy: {
       checkSignUp: async () => ({ allowed: true, via: "open" }),
       recordSignUpRefusal: async () => undefined,

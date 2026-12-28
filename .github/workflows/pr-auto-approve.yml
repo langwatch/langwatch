@@ -11,13 +11,27 @@ name: Auto-approve for validated Low-Risk or Firefighting Check
 # Decision tree, in order:
 #   1. Bot already approved current head_sha → no-op (idempotency).
 #   2. Human already approved current head_sha → no-op.
-#   3. `firefighting` label present → bot APPROVE, skip everything else.
-#   4. Otherwise → low-risk evaluation (size/path/LLM) → label + comment + approve, or remove label + comment.
+#   3. `firefighting` label present → bot APPROVE when a person with write
+#      access added it, skip everything else.
+#   4. A `cve-monitor-signature:` line in the body → cve-monitor-deps checks
+#      (signature, dependency-only diff) → bot APPROVE, skip 5; or a comment
+#      naming the failed rule, then 5 as usual.
+#   5. Otherwise → low-risk evaluation (size/path/LLM) → label + comment + approve, or remove label + comment.
+#      A laze-agents[bot] PR never gets the low-risk approval.
 #
 # A label event runs the jobs only when the label is `firefighting`, the one
 # label this workflow reads. Any other label skips every job, so it takes no
 # runner, and it gets its own concurrency group so it cannot cancel a run in
 # progress.
+#
+# An edit runs the jobs only when it changes the body of a PR that carries a
+# CVE Monitor signature line: CVE Monitor signs each new head after its push
+# by editing the body, and no other edit matters here. Any other edit skips
+# every job, in a concurrency group of its own, like an unread label.
+#
+# A change of the base branch only dismisses the bot's approvals: they were for
+# a PR into the old base. It has a concurrency group of its own, so no later
+# event cancels it.
 #
 # Self-healing on push: branch protection's `dismiss_stale_reviews: true`
 # strips ALL approvals on every push, so this workflow re-walks the tree
@@ -25,14 +39,14 @@ name: Auto-approve for validated Low-Risk or Firefighting Check
 
 on:
   pull_request_target:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
 
 permissions:
   pull-requests: write
   contents: read
 
 concurrency:
-  group: pr-auto-approve-${{ github.event.pull_request.number }}${{ !(github.event.action != 'labeled' && github.event.action != 'unlabeled' || github.event.label.name == 'firefighting') && format('-other-label-{0}', github.run_id) || '' }}
+  group: pr-auto-approve-${{ github.event.pull_request.number }}${{ !((github.event.action != 'labeled' && github.event.action != 'unlabeled' || github.event.label.name == 'firefighting') && (github.event.action != 'edited' || !github.event.changes.base && github.event.changes.body && contains(github.event.pull_request.body, 'cve-monitor-signature:'))) && format('-other-event-{0}', github.run_id) || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -40,7 +54,10 @@ jobs:
     timeout-minutes: 5
     # Fork PRs cannot mutate labels/reviews from pull_request_target without secrets;
     # let other CI run but skip every job here rather than fail noisily.
-    if: github.event.pull_request.head.repo.full_name == github.repository && (github.event.action != 'labeled' && github.event.action != 'unlabeled' || github.event.label.name == 'firefighting')
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      (github.event.action != 'labeled' && github.event.action != 'unlabeled' || github.event.label.name == 'firefighting') &&
+      (github.event.action != 'edited' || !github.event.changes.base && github.event.changes.body && contains(github.event.pull_request.body, 'cve-monitor-signature:'))
     runs-on: ubuntu-latest
     outputs:
       head_sha: ${{ steps.ctx.outputs.head_sha }}
@@ -123,6 +140,36 @@ jobs:
           script: |
             const prNumber = parseInt(process.env.PR_NUMBER, 10);
 
+            // Every Laze agent acts as laze-agents[bot], so the label counts only when a person
+            // with write access put it on; a bot or an outside account never approves this way.
+            const labelEvents = await github.paginate(github.rest.issues.listEvents, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+            });
+            const labelEvent = labelEvents.filter((e) => e.event === "labeled" && e.label?.name === "firefighting").at(-1);
+            const labeler = labelEvent?.actor;
+            const byPerson = labeler?.type === "User" && !labeler.login.endsWith("[bot]") && !labelEvent.performed_via_github_app;
+            let labelerMayApprove = false;
+            if (byPerson) {
+              const { data: access } = await github.rest.repos.getCollaboratorPermissionLevel({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                username: labeler.login,
+              });
+              labelerMayApprove = access.permission === "admin" || access.permission === "write";
+            }
+            if (!labelerMayApprove) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: "**Firefighting label not accepted**\n\nThe `firefighting` label approves only when a person with write access adds it. It was added by `" + (labeler?.login ?? "unknown") + "`, so this PR needs a human review.",
+              });
+              core.warning(`firefighting label on PR #${prNumber} was added by ${labeler?.login ?? "unknown"}; no approval.`);
+              return;
+            }
+
             try {
               await github.rest.issues.removeLabel({
                 owner: context.repo.owner,
@@ -150,6 +197,13 @@ jobs:
                   comment_id: comment.id,
                 });
               }
+            }
+
+            // This run read the PR on the base of its event, so it approves on that base only.
+            const { data: latest } = await github.rest.pulls.get({ owner: context.repo.owner, repo: context.repo.repo, pull_number: prNumber });
+            if (latest.base.ref !== context.payload.pull_request.base.ref) {
+              core.warning(`PR #${prNumber} changed its base during the check; no approval.`);
+              return;
             }
 
             await github.rest.pulls.createReview({
@@ -215,22 +269,244 @@ jobs:
               core.info(`No bot firefighting approvals to dismiss on PR #${prNumber}.`);
             }
 
-  evaluate:
+  # A verdict holds for the base branch it was given on. When a PR gets another base, every approval
+  # the bot gave it is dismissed; a person, or the next push, decides again. No PR code is read.
+  dismiss-approvals-on-base-change:
+    timeout-minutes: 5
+    if: >-
+      github.event.action == 'edited' && github.event.changes.base &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    steps:
+      - name: Dismiss the bot's approvals
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        with:
+          retries: 3
+          script: |
+            const { owner, repo } = context.repo;
+            const prNumber = parseInt(process.env.PR_NUMBER, 10);
+            const botApprovals = async () => {
+              const reviews = await github.paginate(github.rest.pulls.listReviews, { owner, repo, pull_number: prNumber });
+              return reviews.filter((r) => r.state === "APPROVED" && r.user?.login === "github-actions[bot]");
+            };
+            const approvals = await botApprovals();
+            const problems = [];
+            for (const { id } of approvals) {
+              try {
+                await github.rest.pulls.dismissReview({
+                  owner,
+                  repo,
+                  pull_number: prNumber,
+                  review_id: id,
+                  message: "Dismissed: the base branch of this PR changed.",
+                });
+              } catch (error) {
+                core.info(`Review ${id}: ${error.message}`);
+                // 422 = already dismissed, for example by a push at the same time; the list below checks it.
+                if (error.status !== 422) problems.push(`review ${id}: ${error.message}`);
+              }
+            }
+            const left = await botApprovals();
+            if (left.length > 0) problems.push(`still approved: ${left.map((r) => r.id).join(", ")}`);
+            if (problems.length > 0) throw new Error(`PR #${prNumber} has another base branch. ${problems.join("; ")}`);
+            core.info(`PR #${prNumber} has another base branch; the bot's approvals dismissed: ${approvals.length}.`);
+
+  # CVE Monitor's dependency-only PRs ("cve-monitor-deps"). Every Laze agent
+  # opens PRs as the same GitHub App bot (laze-agents[bot]), so the author alone
+  # does not say which agent wrote a PR. CVE Monitor signs
+  # "<owner/repo>#<pr number>:<head sha>" with its Ed25519 key and puts
+  # "cve-monitor-signature: <base64>" in the body. This job verifies that line
+  # with the public key from the default branch and checks the diff with
+  # .github/scripts/cve-monitor-deps.cjs, also from the default branch: same
+  # repo, bot author, dependency files only, manifest lines that only move an
+  # existing dependency's version or pin one the lockfile already has, one exact
+  # version unless a changed lockfile shows what a range installs, never another
+  # image, lockfile sources on the registries only, no major bump except out of
+  # 0.x, new versions at least 7 days old. It runs only for a PR into the default branch
+  # whose body has a signature line. When a rule fails it comments which one and
+  # approves nothing; the low-risk evaluation then runs, which never approves a
+  # laze-agents[bot] PR.
+  cve-monitor-deps:
+    timeout-minutes: 5
     needs: preflight
     if: >-
       github.event.pull_request.head.repo.full_name == github.repository &&
       needs.preflight.outputs.short_circuit != 'true' &&
-      !contains(needs.preflight.outputs.labels, ',firefighting,')
+      !contains(needs.preflight.outputs.labels, ',firefighting,') &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      contains(github.event.pull_request.body, 'cve-monitor-signature:')
+    runs-on: ubuntu-latest
+    outputs:
+      approved: ${{ steps.cve.outputs.approved }}
+    steps:
+      # Default-branch code only: the rules and the public key come from the
+      # default branch, so a PR can never change the check that approves it. No
+      # PR code is checked out or run; the diff is read through the API.
+      - name: Checkout the default branch's CVE Monitor rules and public key
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          path: .cve-monitor-base
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/cve-monitor-deps.cjs
+            .github/cve-monitor-pr-signing.pub.pem
+          sparse-checkout-cone-mode: false
+
+      - name: Verify the signature and the dependency-only diff, then approve or comment
+        id: cve
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        with:
+          script: |
+            const { readFileSync } = require("node:fs");
+            const base = `${process.env.GITHUB_WORKSPACE}/.cve-monitor-base`;
+            const rules = require(`${base}/.github/scripts/cve-monitor-deps.cjs`);
+            const { owner, repo } = context.repo;
+            const prNumber = parseInt(process.env.PR_NUMBER, 10);
+            core.setOutput("approved", "false");
+
+            // Read the PR now, not from the event: the signature, the diff and
+            // the approval are all for the head sha this run sees.
+            const { data: pr } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            const headSha = pr.head.sha;
+
+            // The rules and the key are the default branch's, so they speak only for a PR into it.
+            const defaultBranch = context.payload.repository.default_branch;
+            if (pr.base.ref !== defaultBranch) {
+              core.info(`PR #${prNumber} does not target ${defaultBranch}; no approval from cve-monitor-deps.`);
+              return;
+            }
+
+            // The diff of exactly that head, through the API. The compare file
+            // list stops at 300 files, so a PR that reaches it never qualifies.
+            let diff = "";
+            let diffError = "";
+            let changedFiles = [];
+            let lockfiles = [];
+            try {
+              const basehead = `refs/heads/${defaultBranch}...${headSha}`;
+              const { data: comparison } = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead, per_page: 100 });
+              changedFiles = comparison.files.map((f) => ({ filename: f.filename, status: f.status, additions: f.additions, deletions: f.deletions }));
+              if (changedFiles.length >= 300) {
+                diffError = "the PR changes 300 or more files";
+              } else {
+                const raw = await github.rest.repos.compareCommitsWithBasehead({ owner, repo, basehead, mediaType: { format: "diff" } });
+                diff = String(raw.data);
+                // Each changed lockfile and manifest whole, at the merge base and at the head: a diff
+                // cannot say whether a package is new or which version it resolves to. Also when each
+                // new version was published, from its registry.
+                lockfiles = await rules.readLockfiles({ github, owner, repo, baseSha: comparison.merge_base_commit.sha, headSha, changedFiles, diff });
+              }
+            } catch (error) {
+              diffError = "the API would not serve the diff";
+              core.warning(`Could not read the diff of ${headSha}: ${error.message}`);
+            }
+
+            let publicKeyPem = "";
+            try {
+              publicKeyPem = readFileSync(`${base}/.github/cve-monitor-pr-signing.pub.pem`, "utf8");
+            } catch {
+              core.warning("The default branch has no .github/cve-monitor-pr-signing.pub.pem.");
+            }
+
+            const result = rules.evaluate({
+              repo: `${owner}/${repo}`,
+              headRepo: pr.head.repo?.full_name ?? "",
+              author: pr.user?.login ?? "",
+              prNumber,
+              headSha,
+              body: pr.body ?? "",
+              diff,
+              diffError,
+              changedFiles,
+              lockfiles,
+              publicKeyPem,
+            });
+
+            // Replace this path's earlier verdict, so the thread shows the current one only.
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner,
+              repo,
+              issue_number: prNumber,
+            });
+            for (const comment of comments) {
+              if (comment.user?.login === "github-actions[bot]" && comment.body?.startsWith(rules.COMMENT_HEADER)) {
+                await github.rest.issues.deleteComment({ owner, repo, comment_id: comment.id });
+              }
+            }
+
+            if (!result.approved) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: prNumber,
+                body: rules.failureComment(result.failures, headSha),
+              });
+              core.info(`PR #${prNumber} does not qualify for cve-monitor-deps: ${result.failures.map((f) => f.rule).join(", ")}.`);
+              return;
+            }
+
+            // As on the firefighting path: no stale low-risk verdict next to this approval.
+            try {
+              await github.rest.issues.removeLabel({ owner, repo, issue_number: prNumber, name: "low-risk-change" });
+            } catch (error) {
+              if (error.status !== 404) throw error;
+            }
+            for (const comment of comments) {
+              if (
+                comment.user?.login === "github-actions[bot]" &&
+                comment.body?.startsWith("**Automated low-risk assessment**")
+              ) {
+                await github.rest.issues.deleteComment({ owner, repo, comment_id: comment.id });
+              }
+            }
+
+            // The verdict is for this base and this head: read both again just before approving.
+            const { data: latest } = await github.rest.pulls.get({ owner, repo, pull_number: prNumber });
+            if (latest.base.ref !== defaultBranch || latest.head.sha !== headSha) {
+              core.warning(`PR #${prNumber} changed its base or head during the check; no approval.`);
+              return;
+            }
+
+            await github.rest.pulls.createReview({
+              owner,
+              repo,
+              pull_number: prNumber,
+              commit_id: headSha,
+              event: "APPROVE",
+              body: "Approved by automation: CVE Monitor dependency-only PR (`cve-monitor-deps`). Its signature verifies for this head with the default branch's key, every change only moves or pins dependencies the repository already has, within their major or out of 0.x, and every new version is at least 7 days old.",
+            });
+            core.setOutput("approved", "true");
+            core.info(`PR #${prNumber} approved via cve-monitor-deps at ${headSha}.`);
+
+  # Runs after cve-monitor-deps, whether that ran, was skipped or failed, and
+  # only when it did not approve: `!cancelled()` keeps a skipped or failed
+  # cve-monitor-deps from skipping this job too.
+  evaluate:
+    needs: [preflight, cve-monitor-deps]
+    if: >-
+      !cancelled() &&
+      needs.preflight.result == 'success' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      needs.preflight.outputs.short_circuit != 'true' &&
+      !contains(needs.preflight.outputs.labels, ',firefighting,') &&
+      needs.cve-monitor-deps.outputs.approved != 'true'
     runs-on: ubuntu-latest
     steps:
-      # Deliberately checkout the base branch, not the PR head, because this is
-      # a `pull_request_target` workflow with write permissions and access to
-      # secrets. Reading the policy doc from the base prevents a PR from
-      # changing the policy that evaluates itself.
+      # Deliberately checkout the default branch, not the PR head or its base,
+      # because this is a `pull_request_target` workflow with write permissions
+      # and access to secrets. The policy doc is always the default branch's,
+      # so a PR cannot change the policy that evaluates it.
       - name: Checkout repo (policy doc)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: refs/heads/${{ github.event.repository.default_branch }}
 
       - name: Strip stale low-risk-change label on synchronize
         if: github.event.action == 'synchronize'
@@ -425,9 +701,14 @@ jobs:
           script: |
             const prNumber = parseInt(process.env.PR_NUMBER, 10);
             const headSha = process.env.HEAD_SHA;
-            const qualifies = process.env.QUALIFIES === "true";
+            // A model's verdict never approves an agent's own work: every Laze agent opens PRs as
+            // laze-agents[bot], so those always get a human review.
+            const agentAuthored = context.payload.pull_request?.user?.login === "laze-agents[bot]";
+            const qualifies = process.env.QUALIFIES === "true" && !agentAuthored;
             const scope = process.env.SCOPE;
-            const reasoning = process.env.REASONING;
+            const reasoning = agentAuthored
+              ? "Opened by laze-agents[bot]. The low-risk evaluation never approves an agent's pull request."
+              : process.env.REASONING;
 
             // Drop previous bot assessment comments to keep the PR thread tidy.
             const comments = await github.paginate(github.rest.issues.listComments, {
@@ -449,6 +730,13 @@ jobs:
             }
 
             if (qualifies) {
+              // This run read the PR on the base of its event, so it approves on that base only.
+              const { data: latest } = await github.rest.pulls.get({ owner: context.repo.owner, repo: context.repo.repo, pull_number: prNumber });
+              if (latest.base.ref !== context.payload.pull_request.base.ref) {
+                core.warning(`PR #${prNumber} changed its base during the check; no approval.`);
+                return;
+              }
+
               await github.rest.issues.addLabels({
                 owner: context.repo.owner,
                 repo: context.repo.repo,

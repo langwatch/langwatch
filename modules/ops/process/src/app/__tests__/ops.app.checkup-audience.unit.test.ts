@@ -109,8 +109,13 @@ function checkupService(): OpsCheckupService {
           keys: { signUps: "not_set", companies: "not_set" },
         }),
       }),
+      instantEvals: {
+        ...world.peers().instantEvals,
+        getSelfHostedJudgeAccess: async () => "available",
+      },
       licensing: createApiFixture<LicensingApi>({
         findInstanceIdentity: async () => [],
+        getConnectServiceAccess: async () => "available",
         setUsageReportSwitches: async (input) => {
           switchWrites.push(input);
         },

@@ -9,16 +9,21 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { syntheticRouteTable } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
 import {
   answered,
   call,
   HELD_NANO,
+  MARKUP,
   overriding,
+  PRIMARY_COST_NANO,
   routed,
   routedHoldHarness,
+  ROUTE_PRICING,
   routedPair,
   UNROUTED_HELD_NANO,
 } from "../../__tests__/support/instant-eval-judge-routed-hold.test-fakes.ts";
+import { instantEvalJudgeRouteTableWithout } from "../../rules/instant-eval-judge-route-boot.rules.ts";
 
 const DOLLAR_NANO = INSTANT_EVAL_FREE_BUDGET_USD * 1_000_000_000;
 const OVER_THE_DOLLAR = 900_000_000;
@@ -150,6 +155,42 @@ describe("given a routed call whose plan does not fit the dollar", () => {
   });
 });
 
+describe("given a call that carries no route where no hosted classifier can answer it", () => {
+  const defaultRouted = { hasClassifier: false, isDefaultRouted: true };
+
+  /** @scenario "A call that carries no route is held and refused as a routed one where no classifier is" */
+  it("holds its whole plan while it is out, then charges what it cost", async () => {
+    const { service, decisions, held, charged, seed } = routedHoldHarness(defaultRouted);
+    await seed();
+    const heldWhileOut: number[] = [];
+    decisions.mockImplementation(async () => {
+      heldWhileOut.push(await held());
+      return answered();
+    });
+
+    const answer = await service.judge(call);
+
+    expect(answer).toMatchObject({ outcome: "judged" });
+    expect(heldWhileOut).toEqual([HELD_NANO]);
+    expect(charged).toEqual([PRIMARY_COST_NANO * MARKUP]);
+    expect(await held()).toBe(0);
+  });
+
+  /** @scenario "A call that carries no route is held and refused as a routed one where no classifier is" */
+  it("refuses, sending nothing, when its whole plan does not fit the dollar", async () => {
+    const { service, decisions, llm, held, charged, seed } = routedHoldHarness(defaultRouted);
+    await seed({ spentNanoUsd: BigInt(DOLLAR_NANO - HELD_NANO + 1) });
+
+    const answer = await service.judge(call);
+
+    expect(answer).toMatchObject(REFUSED);
+    expect(decisions).not.toHaveBeenCalled();
+    expect(llm).not.toHaveBeenCalled();
+    expect(charged).toEqual([]);
+    expect(await held()).toBe(0);
+  });
+});
+
 describe("given the hold store itself fails", () => {
   const down = () => Promise.reject(new Error("store down"));
 
@@ -199,5 +240,26 @@ describe("given the hold store itself fails", () => {
     }
 
     await expect(service.judge(routedPair)).rejects.toThrow("backend down");
+  });
+});
+
+describe("given a routed call whose instant backend was switched off for want of a price", () => {
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
+  it("fails it as not configured, never as a refused cost hold, and sends nothing to it", async () => {
+    const offAndUnpriced = instantEvalJudgeRouteTableWithout({
+      table: syntheticRouteTable(),
+      backends: ["decision-a"],
+    });
+    const { "decision-a": _unpriced, ...priced } = ROUTE_PRICING.backends;
+    const { service, decisions, seed } = routedHoldHarness({
+      table: offAndUnpriced,
+      routePricing: { version: "test", backends: priced },
+    });
+    await seed();
+
+    const answer = await service.judge({ ...call, route: { job: "llm_judge", mode: "instant" } });
+
+    expect(decisions).not.toHaveBeenCalled();
+    expect(JSON.stringify(answer)).not.toContain("cost_ceiling");
   });
 });

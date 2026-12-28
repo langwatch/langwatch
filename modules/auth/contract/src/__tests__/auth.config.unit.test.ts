@@ -7,8 +7,8 @@ const read = (environment: Record<string, string | undefined>) =>
   parseProcessConfig({ owners: [{ name: "auth", config: authServerConfig }], environment }).auth;
 
 /** The running module's answer on whether sign-up's Turnstile check runs (ADR-211). */
-const noChallenge = { offersSignUpChallenge: () => false };
-const challengeRuns = { offersSignUpChallenge: () => true };
+const noChallenge = { offersSignUpChallenge: () => false, findMountedSocialMethodIds: () => [] };
+const challengeRuns = { offersSignUpChallenge: () => true, findMountedSocialMethodIds: () => [] };
 
 describe("auth server configuration", () => {
   describe("given the passkey switch is written the way the deployment reads it", () => {
@@ -131,6 +131,36 @@ describe("auth server configuration", () => {
       await expect(providers({ GOOGLE_CLIENT_ID: "g" })).resolves.toEqual([]);
     });
 
+    /** @scenario "The rail and the Connect list offer Claude after Microsoft" */
+    it("offers Claude last among the social providers once it is mounted", async () => {
+      const mounted = { ...noChallenge, findMountedSocialMethodIds: () => ["google", "claude"] };
+      const environment = {
+        AUTH_PROVIDER: "google",
+        GOOGLE_CLIENT_ID: "g",
+        CLAUDE_CLIENT_ID: "c",
+        AZURE_AD_CLIENT_ID: "m",
+        AZURE_AD_TENANT_ID: "t",
+      };
+      await expect(
+        authBrowserConfig.project(read(environment), mounted).then((c) => c.federatedProviders),
+      ).resolves.toEqual(["google", "azure-ad", "claude"]);
+      await expect(providers({ CLAUDE_CLIENT_ID: "c" })).resolves.toEqual([]);
+    });
+
+    /** @scenario "The rail and the Connect list offer Claude after Microsoft" */
+    it("leaves Claude out when its id is set without the secret, so nothing mounted", async () => {
+      await expect(
+        providers({ AUTH_PROVIDER: "google", GOOGLE_CLIENT_ID: "g", CLAUDE_CLIENT_ID: "c" }),
+      ).resolves.toEqual(["google"]);
+    });
+
+    /** @scenario "The rail and the Connect list offer Claude after Microsoft" */
+    it("leaves a named Claude out too while it is not mounted", async () => {
+      await expect(
+        providers({ AUTH_PROVIDER: "claude", GOOGLE_CLIENT_ID: "g", CLAUDE_CLIENT_ID: "c" }),
+      ).resolves.toEqual(["google"]);
+    });
+
     /** @scenario "Cloud's Connect buttons offer the native providers, never Auth0" */
     it("leaves Auth0 out on cloud, and keeps it on a self-hosted install", async () => {
       const cloud = { IS_SAAS: "true", AUTH_PROVIDER: "auth0", GOOGLE_CLIENT_ID: "g" };
@@ -217,6 +247,7 @@ describe("auth server configuration", () => {
               github: undefined,
               gitlab: undefined,
               microsoft: undefined,
+              claude: undefined,
             },
             isSaas: false,
             signUpMode: "open",
@@ -232,6 +263,7 @@ describe("auth server configuration", () => {
               gitlabClientId: undefined,
               azureAdClientId: undefined,
               azureAdTenantId: undefined,
+              claudeClientId: undefined,
               auth0ClientId: undefined,
               auth0Issuer: undefined,
               oktaClientId: undefined,

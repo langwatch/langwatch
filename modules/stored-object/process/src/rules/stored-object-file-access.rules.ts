@@ -1,7 +1,7 @@
 import type { Readable } from "node:stream";
 
 import { HandledError } from "@langwatch/handled-error";
-import type { StoredObjectFileRow } from "@langwatch/stored-object-contract";
+import type { StoredObjectFileRow, StoredObjectRequester } from "@langwatch/stored-object-contract";
 
 /** A probe's answer before the purpose decides the gate and is dropped. */
 export type StoredObjectProbe =
@@ -14,11 +14,12 @@ export type StoredObjectFileStreamRead =
   | { row: StoredObjectFileRow; status: "missing" };
 
 /**
- * Who asked: a project key, pinned to its own project and reading every file
- * there as on main, or a signed-in person held to their project permissions.
+ * Who asked: a project key, pinned to its own project and reading every file there unless it is a
+ * personal project closed to `key`, or a signed-in person held to their project permissions.
  */
 export type StoredObjectFileCaller = Readonly<{
   apiKeyProjectId?: string | undefined;
+  key?: StoredObjectRequester | undefined;
   userId?: string | undefined;
 }>;
 

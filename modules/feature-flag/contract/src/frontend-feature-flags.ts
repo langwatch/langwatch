@@ -60,6 +60,9 @@ export const FRONTEND_FEATURE_FLAGS = [
   "release_dashboards_organization_area",
   // The Insights inbox, its sidebar entry and the topbar bell.
   "release_insights",
+  // On top of release_insights: a card's actions, draft, Comment / Postpone / Done row, and
+  // the directions for an outside agent.
+  "release_insight_actions",
   // The Braids pages and their settings entry; braids already made still apply.
   "release_braids",
   // LangWatchQL; with release_dashboards, the reports page's widget drawer.
@@ -86,6 +89,12 @@ export const FRONTEND_FEATURE_FLAGS = [
   // Long Strict spans go to the model in parts: the picker's small print names the split limit
   // (ADR-207, pii-redaction-level-picker.feature).
   "release_pii_redaction_model_split_enabled",
+  // The Credits box on Plan & billing and the Strict dialogs' credits copy (ADR-250,
+  // enterprise/modules/billing/specs/credits.feature).
+  "release_strict_credits",
+  // Either credits flag shows the Credits box: credits pay for LangWatch models calls too (ADR-252,
+  // enterprise/modules/billing/specs/model-credits.feature).
+  "release_model_credits",
   // The guided onboarding variant, read on the welcome flow with the user's
   // id, which the percentage rollout buckets on (guided-onboarding-variant.feature).
   "experiment_onboarding_langy_guided",

@@ -19,6 +19,18 @@ export function describeProviderRefusal(idp: string | null | undefined): SignInR
   };
 }
 
+/** Claude's `access_denied`: it did not complete, which is all the code says (ADR-268). */
+export const CLAUDE_SIGN_IN_INCOMPLETE: SignInRefusalCopy = {
+  title: "Your Claude sign-in didn't complete",
+  body: "Claude didn't finish signing you in, so nothing changed here. This also happens when your Claude account belongs to a Claude Enterprise organization, or when Sign in with Claude isn't open to your account yet.",
+};
+
+/** A Claude address Claude did not vouch for: no account is made from it (ADR-268). */
+export const CLAUDE_ADDRESS_UNVERIFIED: SignInRefusalCopy = {
+  title: "Claude didn't confirm your email",
+  body: "Claude didn't tell us your email address is confirmed, so we can't create an account or connect Claude with it. Sign in or sign up another way.",
+};
+
 export const SEAT_LIMIT_REFUSAL: SignInRefusalCopy = {
   title: "Waiting for a seat",
   body: "Your organization is over its seat limits. Please contact an administrator to approve your access.",

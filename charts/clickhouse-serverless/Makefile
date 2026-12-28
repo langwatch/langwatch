@@ -25,6 +25,7 @@ template: lint
 	@bash tests/backup-sidecar.sh
 	@bash tests/access.sh
 	@bash tests/keeper.sh
+	@bash tests/async-insert-wait.sh
 
 ## Deploy to Kind and run functional tests (requires: kind, helm, kubectl)
 test-e2e:

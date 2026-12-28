@@ -11,6 +11,7 @@ export const triggerActionSchema = z.enum([
   "ADD_TO_ANNOTATION_QUEUE",
   "SEND_SLACK_MESSAGE",
   "SEND_WEBHOOK",
+  "ADD_LABEL",
 ]);
 export const triggerKindSchema = z.enum(["AUTOMATION", "ALERT", "REPORT"]);
 export const alertTypeSchema = z.enum(["CRITICAL", "WARNING", "INFO"]);
@@ -83,6 +84,8 @@ const triggerSchemaDefinition = z.object({
   deleted: z.boolean(),
   pausedReason: z.string().nullable(),
   pausedAt: z.date().nullable(),
+  /** Who last created or changed it; null on a trigger saved before this was kept. ADR-272. */
+  savedById: z.string().nullish(),
   message: z.string().nullable(),
   alertType: alertTypeSchema.nullable(),
   customGraphId: z.string().nullable(),

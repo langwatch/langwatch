@@ -51,14 +51,12 @@ class PostApiScenarioEventsBodyType2MessagesItemType2PartsItemType7Source:
         d = dict(src_dict)
 
         def _parse_type_(data: object) -> Literal["data"] | Literal["url"]:
-            type_type_0 = cast(Literal["url"], data)
-            if type_type_0 != "url":
-                raise ValueError(f"type_type_0 must match const 'url', got '{type_type_0}'")
-            return type_type_0
-            type_type_1 = cast(Literal["data"], data)
-            if type_type_1 != "data":
-                raise ValueError(f"type_type_1 must match const 'data', got '{type_type_1}'")
-            return type_type_1
+            if data in (
+                "url",
+                "data",
+            ):
+                return cast(Literal["data"] | Literal["url"], data)
+            raise ValueError(f"type must be one of 'url', 'data', got '{data}'")
 
         type_ = _parse_type_(d.pop("type"))
 

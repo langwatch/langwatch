@@ -10,7 +10,7 @@ import { createPublicApiRig, type RigQuery } from "./automation-rest-redaction.f
 
 const VALUE =
   "SELECT countIf(Passed = 0) / count() AS value, count() AS n FROM evaluations " +
-  "WHERE EvaluatorId = 'monitor_1' AND EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}";
+  "WHERE EvaluatorId = 'monitor_1' AND ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}";
 const ROWS = "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0";
 
 const column = (name: string): LangWatchQLExpression => ({ kind: "column", name });
@@ -23,12 +23,12 @@ const isMonitor: LangWatchQLCondition = {
   },
 };
 const inPeriod: LangWatchQLCondition = {
-  text: "EvaluatedAt >= {dashboard_context_period_start:DateTime64(3)}",
+  text: "ScheduledAt >= {dashboard_context_period_start:DateTime64(3)}",
   expression: {
     kind: "call",
     name: "greaterOrEquals",
     arguments: [
-      column("EvaluatedAt"),
+      column("ScheduledAt"),
       { kind: "parameter", name: "dashboard_context_period_start", type: "DateTime64(3)" },
     ],
   },
@@ -257,6 +257,72 @@ describe("Feature: an alert on a query's value written over the API", () => {
       expect(cleared.status).toBe(422);
       expect(await cleared.json()).toMatchObject({ code: "trigger_filters_required" });
       expect(rig.rows.get(id)).toMatchObject({ query: VALUE, matchPlan: { shape: "value" } });
+    });
+
+    /** @scenario "Clearing the only query of a value alert is refused" */
+    it("refuses a null query or a stated filter in place of the query", async () => {
+      const rig = createPublicApiRig({ query: ON });
+      const created = await rig.api.post("/api/triggers", alert);
+      const { id } = (await created.json()) as { id: string };
+
+      for (const body of [{ query: null }, { filterQuery: "status:error" }]) {
+        const refused = await rig.api.patch(`/api/triggers/${id}`, body);
+        expect(refused.status).toBe(422);
+        expect(await refused.json()).toMatchObject({ code: "trigger_filters_required" });
+      }
+      expect(rig.rows.get(id)).toMatchObject({ query: VALUE, filterQuery: null });
+    });
+
+    /** @scenario "A query whose shape would change the automation's kind is refused" */
+    it("refuses a value query on an automation and a rows query on a value alert", async () => {
+      const rig = createPublicApiRig({ query: ON });
+      const value = await rig.api.post("/api/triggers", alert);
+      const { id: valueId } = (await value.json()) as { id: string };
+      const rows = await rig.api.post("/api/triggers", {
+        name: "Failed evaluations",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["a@example.com"] },
+        query: ROWS,
+      });
+      expect(rows.status, await rows.clone().text()).toBe(201);
+      const { id: rowsId } = (await rows.json()) as { id: string };
+
+      const toRows = await rig.api.patch(`/api/triggers/${valueId}`, { query: ROWS });
+      const toValue = await rig.api.patch(`/api/triggers/${rowsId}`, {
+        query: VALUE,
+        valueAlert: { operator: "gt", threshold: 0.2, timePeriod: 60 },
+      });
+
+      expect(await toRows.json()).toMatchObject({ code: "trigger_kind_immutable" });
+      expect(await toValue.json()).toMatchObject({ code: "trigger_kind_immutable" });
+      expect(rig.rows.get(valueId)).toMatchObject({ triggerKind: "ALERT", query: VALUE });
+      expect(rig.rows.get(rowsId)).toMatchObject({ triggerKind: "AUTOMATION", query: ROWS });
+    });
+
+    /** @scenario "A graph rule sent to a graph alert holding a value query is refused" */
+    it("refuses a graphAlert on a graph alert whose condition is a value query", async () => {
+      const rig = createPublicApiRig({ query: ON, graphIds: ["graph_1"] });
+      const created = await rig.api.post("/api/triggers", {
+        name: "Latency",
+        action: "SEND_EMAIL",
+        actionParams: { members: ["a@example.com"] },
+        customGraphId: "graph_1",
+        alertType: "WARNING",
+        graphAlert: { threshold: 5, operator: "gt", timePeriod: 60, seriesName: "0/a/b" },
+      });
+      const { id } = (await created.json()) as { id: string };
+      await rig.api.patch(`/api/triggers/${id}`, { query: VALUE });
+
+      const refused = await rig.api.patch(`/api/triggers/${id}`, {
+        graphAlert: { threshold: 3, operator: "lt", timePeriod: 5, seriesName: "x" },
+      });
+
+      expect(refused.status).toBe(422);
+      expect(await refused.json()).toMatchObject({
+        code: "trigger_query_conflict",
+        meta: { conflictsWith: "graphAlert" },
+      });
+      expect(rig.rows.get(id)?.actionParams).toMatchObject({ threshold: 5, operator: "gt" });
     });
   });
 });

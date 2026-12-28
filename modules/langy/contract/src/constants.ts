@@ -306,7 +306,7 @@ export type LangyTurnToolCallStatus =
  */
 export const LANGY_TITLE_GENERATION = {
   /** Cheap, capable default — the whole point is a low-cost title call. */
-  MODEL: "openai/gpt-5-mini",
+  MODEL: "openai/gpt-6-luna",
   /** Soft character budget for the generated title. */
   MAX_TITLE_CHARS: 60,
   /** Recent messages fed to the title prompt. */

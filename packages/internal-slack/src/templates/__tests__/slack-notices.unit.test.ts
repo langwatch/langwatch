@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import { NOTICE_TONES, type RegisteredNotice, type SlackNoticeMessage } from "../../notice.ts";
 import {
   billingThresholdFailureNotice,
+  creditsPaymentNotice,
   licensePurchaseNotice,
   planLimitReachedNotice,
   resourceLimitReachedNotice,
@@ -402,6 +403,88 @@ describe("the billing threshold failure notice", () => {
     });
     expect(buttonUrlsOf(message)).toEqual([
       "https://dashboard.stripe.com/test/subscriptions/sub_1QxAcmeExample",
+    ]);
+  });
+});
+
+describe("the credits payment notice", () => {
+  /** @scenario "Ops hear of every credits payment event in Slack" */
+  it.each([
+    { event: "purchase_recorded", title: "Credits purchased", tone: "win" },
+    { event: "payment_failed", title: "Credits payment failed", tone: "warning" },
+    { event: "dispute_opened", title: "Credits payment disputed", tone: "failure" },
+    { event: "dispute_won", title: "Credits dispute won", tone: "win" },
+    { event: "dispute_lost", title: "Credits dispute lost", tone: "loss" },
+    { event: "refunded", title: "Credits payment refunded", tone: "loss" },
+    { event: "amount_mismatch", title: "Credits paid a different amount", tone: "failure" },
+    { event: "auto_top_up_on", title: "Auto top-up turned on", tone: "win" },
+    { event: "auto_top_up_charged", title: "Auto top-up charged", tone: "win" },
+    {
+      event: "auto_top_up_needs_confirmation",
+      title: "Auto top-up needs the cardholder",
+      tone: "warning",
+    },
+    { event: "auto_top_up_off", title: "Auto top-up turned off", tone: "warning" },
+    {
+      event: "auto_top_up_limit_reached",
+      title: "Auto top-up monthly limit reached",
+      tone: "warning",
+    },
+    { event: "auto_top_up_daily_max", title: "Auto top-up daily cap reached", tone: "failure" },
+    { event: "auto_top_up_unanswered", title: "Auto top-up never answered", tone: "failure" },
+  ] as const)("titles $event as $title", ({ event, title, tone }) => {
+    const message = render({
+      notice: creditsPaymentNotice,
+      props: {
+        event,
+        organizationId: "organization_KAXYxPR8MU",
+        amount: "$10.00 (EUR 8.50 charged)",
+        stripeId: "pi_1QxAcmeExample",
+        stripeTestMode: true,
+      },
+    });
+
+    expect(headerOf(message)).toBe(`${NOTICE_TONES[tone]} ${title}`);
+    expect(fieldLabelsOf(message)).toEqual(["Organization id", "Amount", "Stripe payment"]);
+    expect(buttonUrlsOf(message)).toEqual([
+      "https://dashboard.stripe.com/test/payments/pi_1QxAcmeExample",
+    ]);
+  });
+
+  it("links a customer id to the customer's page", () => {
+    const message = render({
+      notice: creditsPaymentNotice,
+      props: {
+        event: "auto_top_up_off",
+        organizationId: "organization_KAXYxPR8MU",
+        amount: "$25.00",
+        stripeId: "cus_QxAcmeExample",
+        stripeTestMode: true,
+      },
+    });
+
+    expect(buttonUrlsOf(message)).toEqual([
+      "https://dashboard.stripe.com/test/customers/cus_QxAcmeExample",
+    ]);
+  });
+
+  it("adds Stripe's reason when it gives one", () => {
+    const message = render({
+      notice: creditsPaymentNotice,
+      props: {
+        event: "payment_failed",
+        organizationId: "organization_KAXYxPR8MU",
+        amount: "$10.00",
+        stripeId: "pi_1QxAcmeExample",
+        reason: "insufficient_funds",
+      },
+    });
+
+    expect(fieldLabelsOf(message)).toEqual([
+      "Organization id",
+      "Amount",
+      "Stripe payment",
+      "Reason",
     ]);
   });
 });

@@ -87,6 +87,13 @@ Feature: LLM judges read the tool evidence by default
     And a setting larger than the model's window is capped by the window
 
   @unit
+  Scenario: A thread judge reads the thread's newest traces under a byte budget
+    Given a thread-level LLM judge on a long thread
+    When the thread is read for it
+    Then the read asks for the thread's newest traces under 32 MiB of stored spans
+    And no read of the whole thread is made
+
+  @unit
   Scenario: A long trace is rendered to the judge's budget instead of sent whole
     Given a trace whose digest is larger than the judge's render budget
     When the AI-readable trace is rendered for the judge

@@ -17,6 +17,8 @@ const evaluatorUnavailabilitySchemaDefinition = z.object({
   howToEnable: z.string(),
   /** Upgrading the organization's plan enables it, so the picker links to the plans page. */
   upgrade: z.boolean().optional(),
+  /** Where they do it, when it is neither the plans page nor this server's setup. */
+  link: z.object({ label: z.string(), href: z.string() }).optional(),
 });
 export interface EvaluatorUnavailabilitySchema extends Named<
   typeof evaluatorUnavailabilitySchemaDefinition
@@ -24,6 +26,10 @@ export interface EvaluatorUnavailabilitySchema extends Named<
 export const evaluatorUnavailabilitySchema: EvaluatorUnavailabilitySchema =
   evaluatorUnavailabilitySchemaDefinition;
 export type EvaluatorUnavailability = z.infer<typeof evaluatorUnavailabilitySchema>;
+
+/** Where a member asks to raise the monthly maximum, which only that unavailability links to. */
+export const PII_CHECKS_MAXIMUM_MAIL =
+  "mailto:support@langwatch.ai?subject=Raise%20the%20PII%20checks%20maximum";
 
 /** One evaluator as the picker lists it. */
 const evaluatorCatalogueEntrySchemaDefinition = z.looseObject({

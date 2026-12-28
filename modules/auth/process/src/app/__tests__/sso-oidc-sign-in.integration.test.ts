@@ -97,6 +97,7 @@ async function composedBetterAuth(provider: ServedOidcProvider): Promise<BetterA
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,

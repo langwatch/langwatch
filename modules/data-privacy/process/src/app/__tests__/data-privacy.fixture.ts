@@ -3,6 +3,7 @@ import type {
   DataPrivacyServerConfig,
   ResolvedDataPrivacy,
 } from "@langwatch/data-privacy-contract";
+import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ModuleSecretsScope } from "@langwatch/process";
 import type { Team } from "@langwatch/project-contract";
@@ -82,9 +83,21 @@ export function dataPrivacyTestSecrets({
 
 type DataPrivacyTestDependencies = Parameters<typeof DataPrivacyModule.create>[0]["dependencies"];
 
+/** Billing as a case naming none has it: any payer read throws by name. */
+function billingNeverAsked(): BillingApi {
+  return createApiFixture<BillingApi>();
+}
+
 /** An organization no admin has accepted the PII Redaction Model's price for. */
 function organizationsWithNoAcceptance(): OrganizationApi {
-  return createApiFixture<OrganizationApi>({ isPiiRedactionModelAccepted: async () => false });
+  return createApiFixture<OrganizationApi>({
+    isPiiRedactionModelAccepted: async () => false,
+    getPiiPriceAcceptances: async () => ({
+      organizationAcceptedAt: null,
+      checksAcceptedAt: null,
+      checksSetByStaff: false,
+    }),
+  });
 }
 
 /** The app built directly over memory repositories, for a case that seeds the directory. */
@@ -98,11 +111,15 @@ export async function createDataPrivacyTestApp({
   organizationKeys = [],
   placements,
   projectScopes,
+  repositories = {},
 }: {
   directory?: MemoryDataPrivacyDirectoryRepository;
-  /** `organizations` answers that no admin accepted the model's price when a case names none. */
-  dependencies: Omit<DataPrivacyTestDependencies, "organizations"> &
-    Partial<Pick<DataPrivacyTestDependencies, "organizations">>;
+  /**
+   * `organizations` answers that no admin accepted the model's price when a case names none;
+   * `billing` throws on any read, as credits stay unreleased unless a case's flags say so.
+   */
+  dependencies: Omit<DataPrivacyTestDependencies, "organizations" | "billing"> &
+    Partial<Pick<DataPrivacyTestDependencies, "organizations" | "billing">>;
   enforcement?: string;
   /** Deployment settings over the defaults, such as the analysis endpoints. */
   settings?: Partial<DataPrivacyServerConfig>;
@@ -116,6 +133,8 @@ export async function createDataPrivacyTestApp({
   placements?: DataPrivacyProjectScope[];
   /** A placement store the case keeps, to place a project after a write; wins over `placements`. */
   projectScopes?: MemoryDataPrivacyProjectScopeRepository;
+  /** Stores a case seeds or reads itself, over the memory ones. */
+  repositories?: Partial<Parameters<typeof DataPrivacyModule.create>[0]["repositories"]>;
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });
   const config: DataPrivacyServerConfig = {
@@ -125,6 +144,7 @@ export async function createDataPrivacyTestApp({
     isSaas: true,
     langevalsEndpoint: undefined,
     piiRedactionModelEndpoint: undefined,
+    modelDataResidency: "any" as const,
     ...settings,
   };
   return DataPrivacyModule.create({
@@ -136,6 +156,7 @@ export async function createDataPrivacyTestApp({
         (placements
           ? MemoryDataPrivacyProjectScopeRepository.create({ projects: placements })
           : createDataPrivacyTestScopes()),
+      ...repositories,
     },
     channels: channels
       ? { ...(await channels(config)), apiKeys }
@@ -143,6 +164,7 @@ export async function createDataPrivacyTestApp({
     dependencies: {
       ...dependencies,
       organizations: dependencies.organizations ?? organizationsWithNoAcceptance(),
+      billing: dependencies.billing ?? billingNeverAsked(),
     },
     config,
     secrets: new ScopedSecrets(async (_handle, build) => build(keyPepper ?? undefined)),

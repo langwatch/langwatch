@@ -641,6 +641,8 @@ const EVALUATION_SELECTABLE_COLUMNS = [
   "Label",
   "Status",
   "IsGuardrail",
+  // A late column (goose 00141): read only by a query naming it, never in the unpruned list.
+  "Origin",
 ] as const;
 
 /**

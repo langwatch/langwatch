@@ -16,7 +16,11 @@ export const monitorLevelInputSchema = z.enum(["trace", "thread", "conversation"
 export type MonitorLevelInput = z.infer<typeof monitorLevelInputSchema>;
 
 /** The statement as stored: no LIMIT and no time bounds, which the runtime adds per run. */
-export const monitorQueryStatementSchema = z.string().trim().min(1).max(20_000);
+export const monitorQueryStatementSchema = z
+  .string()
+  .trim()
+  .min(1, "Write a query.")
+  .max(20_000, "A query can be at most 20,000 characters. Shorten it and save again.");
 
 /**
  * When a conversation ends: the reserved span attribute `langwatch.conversation.ended`, a
@@ -78,6 +82,47 @@ export function isFiveFieldCron(cron: string): boolean {
   );
 }
 
+/** Every value the field at `index` of a valid five-field cron names. */
+function cronValuesAt({ fields, index }: { fields: string[]; index: number }): number[] {
+  const field = CRON_FIELDS[index];
+  if (!field) return [];
+  const values = (fields[index] ?? "*").split(",").flatMap((part) => {
+    const [range = "*", step] = part.split("/");
+    const [first = "", last] = range.split("-");
+    const from = range === "*" ? field.min : cronValue(first, field);
+    const isOpen = range === "*" || (last === undefined && step !== undefined);
+    const to = isOpen ? field.max : cronValue(last ?? first, field);
+    const every = Number(step ?? 1);
+    return Array.from(
+      { length: Math.floor((to - from) / every) + 1 },
+      (_, at) => from + at * every,
+    );
+  });
+  return [...new Set(values)];
+}
+
+/** The days of each month in a mean year. */
+const MONTH_DAYS = [31, 28.2425, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * How many times a valid five-field cron fires in a mean year, so two schedules compare the same
+ * whatever day they are read on. A day of month and a weekday together name either, as cron does.
+ */
+export function cronRunsPerYear(cron: string): number {
+  const fields = cron.trim().split(/\s+/);
+  const valuesAt = (index: number) => cronValuesAt({ fields, index });
+  const weekdayShare = new Set(valuesAt(4).map((day) => day % 7)).size / 7;
+  const daysInMonth = (month: number): number => {
+    const length = MONTH_DAYS[month - 1] ?? 0;
+    if (fields[2] === "*") return length * weekdayShare;
+    const parts = valuesAt(2).map((day) => Math.min(1, Math.max(0, length - day + 1)));
+    const named = parts.reduce((sum, part) => sum + part, 0);
+    return fields[4] === "*" ? named : named + (length - named) * weekdayShare;
+  };
+  const days = valuesAt(3).reduce((sum, month) => sum + daysInMonth(month), 0);
+  return days * valuesAt(1).length * valuesAt(0).length;
+}
+
 function isTimeZone(value: string): boolean {
   try {
     new Intl.DateTimeFormat("en-US", { timeZone: value });
@@ -87,17 +132,47 @@ function isTimeZone(value: string): boolean {
   }
 }
 
-/** When a batch runs: a five-field cron in a time zone, over the last `windowDays` days. */
+/**
+ * When a batch runs: a five-field cron in a time zone. Each window runs from the previous slot to
+ * the slot that just passed; `windowDays`, when sent, sets its length back from the slot. ADR-261.
+ */
 const monitorScheduleSchemaDefinition = z
   .object({
     cron: z.string().trim().refine(isFiveFieldCron, "Write a five-field cron, such as 0 9 * * 1."),
     timezone: z.string().refine(isTimeZone, "Name an IANA time zone, such as Europe/Amsterdam."),
-    windowDays: z.number().int().min(1).max(90),
+    windowDays: z.number().int().min(1).max(90).optional(),
   })
   .strict();
 export interface MonitorScheduleSchema extends Named<typeof monitorScheduleSchemaDefinition> {}
 export const monitorScheduleSchema: MonitorScheduleSchema = monitorScheduleSchemaDefinition;
 export type MonitorSchedule = z.infer<typeof monitorScheduleSchema>;
+
+/** An enabled batch-level evaluation the batch clock reads, across projects. ADR-261. */
+export type MonitorBatchSchedule = Readonly<{
+  id: string;
+  projectId: string;
+  schedule: MonitorSchedule;
+  /** Where its first window starts, when set at creation (ADR-266). */
+  batchStartsAtMs?: number | null;
+}>;
+
+/** Where a monitor is, for a clock that walks every project's. */
+export type MonitorPlace = Readonly<{ id: string; projectId: string }>;
+
+/** The periods the editor offers, each one cron; a window is one period long. ADR-261. */
+export const MONITOR_BATCH_PERIODS = {
+  hourly: "0 * * * *",
+  daily: "0 0 * * *",
+  weekly: "0 0 * * 1",
+} as const;
+export type MonitorBatchPeriod = keyof typeof MONITOR_BATCH_PERIODS;
+
+/** The period a stored cron is, when it is one the editor offers; "custom" for any other cron. */
+export function monitorBatchPeriodOf(cron: string): MonitorBatchPeriod | "custom" {
+  const normalised = cron.trim().split(/\s+/).join(" ");
+  const entry = Object.entries(MONITOR_BATCH_PERIODS).find(([, value]) => value === normalised);
+  return entry ? (entry[0] as MonitorBatchPeriod) : "custom";
+}
 
 /** The most an online evaluation may spend in a UTC day; null spends without a cap. */
 export const monitorDailyCapUsdSchema = z
@@ -265,6 +340,48 @@ export interface MonitorQueryIssueSchema extends Named<typeof monitorQueryIssueS
 export const monitorQueryIssueSchema: MonitorQueryIssueSchema = monitorQueryIssueSchemaDefinition;
 export type MonitorQueryIssue = z.infer<typeof monitorQueryIssueSchema>;
 
+/** The longest change "Edit with Langy" reads. */
+export const MONITOR_QUERY_REQUEST_MAX = 2_000;
+
+/** A name the project's traces carry, which a rewrite spells as the project does. */
+const monitorProjectNameSchema = z.string().min(1).max(300);
+
+/** Asking Langy to change a draft query, in plain words; nothing is saved. */
+const monitorRewriteQueryInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    level: monitorLevelInputSchema,
+    query: monitorQueryStatementSchema,
+    schedule: monitorScheduleSchema.nullable().optional(),
+    request: z.string().trim().min(1).max(MONITOR_QUERY_REQUEST_MAX),
+    spanNames: z.array(monitorProjectNameSchema).max(200).optional(),
+    metadataKeys: z.array(monitorProjectNameSchema).max(200).optional(),
+  })
+  .strict();
+export interface MonitorRewriteQueryInputSchema extends Named<
+  typeof monitorRewriteQueryInputSchemaDefinition
+> {}
+export const monitorRewriteQueryInputSchema: MonitorRewriteQueryInputSchema =
+  monitorRewriteQueryInputSchemaDefinition;
+export type MonitorRewriteQueryInput = z.infer<typeof monitorRewriteQueryInputSchema>;
+
+/** The new query, checked as describe checks one; or why the draft stays as it was. */
+const monitorQueryRewriteSchemaDefinition = z.discriminatedUnion("outcome", [
+  z.object({ outcome: z.literal("rewritten"), query: z.string().min(1) }).strict(),
+  z
+    .object({ outcome: z.literal("unchanged"), reason: z.enum(["already_asked", "not_possible"]) })
+    .strict(),
+  z
+    .object({ outcome: z.literal("refused"), issues: z.array(monitorQueryIssueSchema).min(1) })
+    .strict(),
+]);
+export interface MonitorQueryRewriteSchema extends Named<
+  typeof monitorQueryRewriteSchemaDefinition
+> {}
+export const monitorQueryRewriteSchema: MonitorQueryRewriteSchema =
+  monitorQueryRewriteSchemaDefinition;
+export type MonitorQueryRewrite = z.infer<typeof monitorQueryRewriteSchema>;
+
 /** A draft's plan, or why it has none. */
 const monitorQueryDescriptionSchemaDefinition = z.discriminatedUnion("valid", [
   z
@@ -293,6 +410,28 @@ export function storedMonitorLevel(level: MonitorLevelInput): "trace" | "thread"
 export function monitorQueryLevelOf(stored: string): MonitorQueryLevel {
   if (stored === "thread" || stored === "conversation") return "conversation";
   return stored === "batch" ? "batch" : "trace";
+}
+
+/** Whether a stored monitor runs a conversation-level query, so it judges conversation ends. */
+export function monitorRunsConversationQuery(input: {
+  level: string;
+  query?: string | null;
+}): boolean {
+  return monitorQueryLevelOf(input.level) === "conversation" && !!input.query;
+}
+
+/**
+ * Whether a conversation-level query checks its end on each arriving trace: on the reserved
+ * attribute or an "Also ends when" condition, rather than only after quiet minutes. ADR-260.
+ */
+export function monitorEndsOnArrival(input: {
+  level: string;
+  query?: string | null;
+  endRule?: unknown;
+}): boolean {
+  if (!monitorRunsConversationQuery(input)) return false;
+  const parsed = monitorEndRuleSchema.safeParse(input.endRule);
+  return parsed.success && (parsed.data.onEndedAttribute || parsed.data.alsoEndsWhen !== null);
 }
 
 /** A stored JSON query setting a later release may have written in a shape this one cannot read. */

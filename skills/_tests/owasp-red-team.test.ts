@@ -29,6 +29,7 @@ import {
   type PackRunInput,
   configProblem,
   owaspSkill,
+  packEnvironment,
   pythonDir,
   pythonPack,
   repoRoot,
@@ -491,5 +492,20 @@ describe("OWASP red team pack runs", () => {
       expect(text).toContain("-m agent_test");
       expect(text).toContain("owasp.vitest.config.ts");
     }
+  });
+
+  /** @scenario "A vitest that a test starts keeps the job's transform directory" */
+  it("hands the pack's own vitest the transform directory and no other vitest setting", () => {
+    const environment = packEnvironment({
+      PATH: "/bin",
+      LANGWATCH_API_KEY: "secret",
+      VITEST: "true",
+      VITEST_MAX_WORKERS: "4",
+      VITEST_FS_MODULE_CACHE_DIR: "/repo/node_modules/.vitest-cache",
+    });
+    expect(environment).toEqual({
+      PATH: "/bin",
+      VITEST_FS_MODULE_CACHE_DIR: "/repo/node_modules/.vitest-cache",
+    });
   });
 });

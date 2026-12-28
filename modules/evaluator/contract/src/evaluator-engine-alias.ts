@@ -9,13 +9,15 @@ import {
   isJudgeEngine,
   judgeAnswersOf,
   keptFailOnOf,
+  keptJudgeExamplesOf,
   type EvaluatorEngine,
   type EvaluatorJudgeEngine,
   type EvaluatorJudgeResultType,
   QUERY_EVALUATOR_TYPE,
   queryEngineOfSettings,
+  TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "./evaluator-engine.ts";
-import { AVAILABLE_EVALUATORS } from "./evaluators.ts";
+import { AVAILABLE_EVALUATORS, findEvaluatorDefinitions } from "./evaluators.ts";
 
 const JUDGE_TYPE_BY_RESULT: Readonly<Record<EvaluatorJudgeResultType, string>> = {
   pass_fail: "langevals/llm_boolean",
@@ -65,10 +67,106 @@ export function judgeSettingsOfConfig({
   return { ...settings, categories: catalogue?.categories?.default ?? [] };
 }
 
-/** The judge model a config runs: nested settings win, else a saved top-level `model`. */
-function judgeModelOf(fields: Record<string, unknown>): unknown {
+/** The settings a config runs: nested settings win, else the saved top-level fields. */
+function runSettingsOf(fields: Record<string, unknown>): Record<string, unknown> {
   const nested = recordOf(fields.settings);
-  return Object.keys(nested).length > 0 ? nested.model : fields.model;
+  return Object.keys(nested).length > 0 ? nested : fields;
+}
+
+/** The setting names that name a model a built-in evaluator calls and pays for. */
+const MODEL_SETTINGS = ["model", "embeddings_model"] as const;
+
+/** The models a saved evaluator calls, as its config names them; empty for code and workflows. */
+export function evaluatorModelsOf({ type, config }: EvaluatorLegacyFields): string[] {
+  if (type !== "evaluator") return [];
+  const settings = runSettingsOf(recordOf(config));
+  const models = MODEL_SETTINGS.map((name) => settings[name]).filter(
+    (model): model is string => typeof model === "string" && model.length > 0,
+  );
+  return [...new Set(models)];
+}
+
+/** The most tokens of text a judge reads when neither its settings nor the catalogue name any. */
+const UNSET_TEXT_LIMIT = 128_000;
+
+/** The text limit of an evaluator whose settings leave `max_tokens` out: the catalogue's own. */
+function unsetTextLimitOf(evaluatorType: unknown): number {
+  const [definition] =
+    typeof evaluatorType === "string" ? findEvaluatorDefinitions(evaluatorType) : [];
+  const settings: Readonly<Record<string, { default?: unknown }>> = definition?.settings ?? {};
+  const limit = settings.max_tokens?.default;
+  return typeof limit === "number" ? limit : UNSET_TEXT_LIMIT;
+}
+
+/** The settings of an evaluator that decide what one run of it can cost. */
+export type EvaluatorPaidSettings = Readonly<{
+  /** The model that judges; empty when the settings name none. */
+  model: string;
+  embeddingsModel: string;
+  /** The most tokens of text the judge reads. */
+  textLimit: number;
+}>;
+
+/** What a saved evaluator pays for on each run, as its config says it. */
+export function evaluatorPaidSettingsOf({
+  type,
+  config,
+}: EvaluatorLegacyFields): EvaluatorPaidSettings {
+  const fields = type === "evaluator" ? recordOf(config) : {};
+  const { model, embeddings_model, max_tokens } = runSettingsOf(fields);
+  const isLimit = typeof max_tokens === "number" && Number.isFinite(max_tokens) && max_tokens > 0;
+  return {
+    model: typeof model === "string" ? model : "",
+    embeddingsModel: typeof embeddings_model === "string" ? embeddings_model : "",
+    textLimit: isLimit ? max_tokens : unsetTextLimitOf(fields.evaluatorType),
+  };
+}
+
+/** Each way new settings can cost more, as a card names it; `label` is the deploy label moved. */
+export function paidSettingsChangeWords({
+  from,
+  to,
+  label,
+}: {
+  from: EvaluatorPaidSettings;
+  to: EvaluatorPaidSettings;
+  label?: string;
+}): string[] {
+  const of = label === undefined ? "" : ` of ${label}`;
+  const models = [
+    ["the judge model", from.model, to.model],
+    ["the embeddings model", from.embeddingsModel, to.embeddingsModel],
+  ] as const;
+  const tokens = (limit: number) => limit.toLocaleString("en-US");
+  return [
+    ...models.flatMap(([what, before, after]) =>
+      before === after
+        ? []
+        : [`change ${what}${of} from ${modelName(before)} to ${modelName(after)}`],
+    ),
+    ...(to.textLimit <= from.textLimit
+      ? []
+      : [
+          `raise the text limit of the judge${of} from ${tokens(from.textLimit)} to ` +
+            `${tokens(to.textLimit)} tokens`,
+        ]),
+  ];
+}
+
+function modelName(model: string): string {
+  return model || "the default model";
+}
+
+/** Whether an evaluator runs the model at a label; an unknown label, or none, runs the latest. */
+export function runsModelAtLabel({
+  use,
+  label,
+}: {
+  use: Readonly<{ isLatest: boolean; labels: readonly string[]; otherLabels: readonly string[] }>;
+  label: string | null;
+}): boolean {
+  if (label !== null && use.labels.includes(label)) return true;
+  return use.isLatest && (label === null || !use.otherLabels.includes(label));
 }
 
 /**
@@ -89,10 +187,13 @@ export function deriveEvaluatorEngine({
   if (type === "evaluator" && evaluatorType === QUERY_EVALUATOR_TYPE) {
     return { kind: "derived", engine: queryEngineOfSettings(fields.settings) };
   }
+  if (type === "evaluator" && evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE) {
+    return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
+  }
   if (
     type !== "evaluator" ||
     !evaluatorType ||
-    !Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType)
+    findEvaluatorDefinitions(evaluatorType).length === 0
   ) {
     return { kind: "unknown_evaluator_type", evaluatorType };
   }
@@ -100,7 +201,7 @@ export function deriveEvaluatorEngine({
     ? JUDGE_RESULT_BY_TYPE[evaluatorType]
     : undefined;
   if (!resultType) return { kind: "derived", engine: { kind: "specialised", evaluatorType } };
-  const model = judgeModelOf(fields);
+  const model = runSettingsOf(fields).model;
   const decision = typeof model === "string" && isDecisionModel(model);
 
   return { kind: "derived", engine: { kind: decision ? "decision" : "llm_judge", resultType } };
@@ -127,8 +228,8 @@ export function judgeEngineOnSettings({
 }
 
 /**
- * A judge engine moved to the other judge kind, keeping its result type and failing answers; only
- * the decision kind keeps its extra questions and reason codes (ADR-240).
+ * A judge engine moved to the other judge kind, keeping its result type, failing answers and
+ * examples; only the decision kind keeps its extra questions and reason codes (ADR-240).
  */
 function judgeEngineAs({
   engine,
@@ -137,9 +238,13 @@ function judgeEngineAs({
   engine: EvaluatorJudgeEngine;
   kind: EvaluatorJudgeEngine["kind"];
 }): EvaluatorJudgeEngine {
-  const failOn = engine.failOn === undefined ? {} : { failOn: engine.failOn };
-  if (kind === "llm_judge") return { kind, resultType: engine.resultType, ...failOn };
-  return { kind, resultType: engine.resultType, ...failOn, ...decisionAsksOf(engine) };
+  const kept = {
+    resultType: engine.resultType,
+    ...(engine.failOn === undefined ? {} : { failOn: engine.failOn }),
+    ...(engine.examples === undefined ? {} : { examples: engine.examples }),
+  };
+  if (kind === "llm_judge") return { kind, ...kept };
+  return { kind, ...kept, ...decisionAsksOf(engine) };
 }
 
 /** The legacy `evaluatorType` a caller reads: one alias, or none and why. */
@@ -190,8 +295,8 @@ function sameEngine(a: EvaluatorEngine, b: EvaluatorEngine): boolean {
 
 /**
  * The engine read when a stored one differs from the derived one: a stored judge whose result
- * the legacy fields still name keeps the failing answers it can still give, which no legacy field
- * holds (ADR-238), under the kind they derive; anything else stored is stale.
+ * the legacy fields still name keeps the failing answers (ADR-238) and examples (ADR-283) it can
+ * still give, which no legacy field holds, under the kind they derive; the rest is stale.
  */
 function engineReadOver({
   stored,
@@ -208,7 +313,11 @@ function engineReadOver({
   const settings = judgeSettingsOfConfig({ resultType, config });
   const answers = judgeAnswersOf({ resultType, settings });
   const failOn = keptFailOnOf({ failOn: stored.failOn ?? [], answers });
-  const kept = failOn.length > 0 ? { kind: derived.kind, resultType, failOn } : derived;
+  const kept = {
+    ...derived,
+    ...(failOn.length > 0 ? { failOn } : {}),
+    ...keptJudgeExamplesOf({ examples: stored.examples, resultType, settings }),
+  };
   if (kept.kind !== "decision") return kept;
   return { ...kept, ...decisionAsksOf(stored) };
 }
@@ -251,6 +360,18 @@ export function evaluatorRunsQueryEngine(
 ): boolean {
   const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
   return reading.kind === "engine" && reading.engine.kind === "query";
+}
+
+/** Whether an evaluator version runs topic clustering, which only a batch window runs (ADR-262). */
+export function evaluatorRunsTopicClustering(
+  version: EvaluatorLegacyFields & { engine?: unknown },
+): boolean {
+  const reading = readEvaluatorEngine({ ...version, isDecisionModel: () => false });
+  return (
+    reading.kind === "engine" &&
+    reading.engine.kind === "specialised" &&
+    reading.engine.evaluatorType === TOPIC_CLUSTERING_EVALUATOR_TYPE
+  );
 }
 
 /**

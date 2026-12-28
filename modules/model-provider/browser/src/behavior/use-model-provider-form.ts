@@ -77,6 +77,8 @@ export type UseModelProviderFormState = {
   customKeys: Record<string, string>;
   displayKeys: Record<string, unknown>;
   initialKeys: Record<string, unknown>;
+  /** Stored secrets the user chose to remove on save. */
+  removedSecrets: string[];
   extraHeaders: ExtraHeader[];
   customModels: CustomModelEntry[];
   customEmbeddingsModels: CustomModelEntry[];
@@ -126,6 +128,9 @@ export type UseModelProviderFormActions = {
   setProjectTopicClusteringModel: (model: string | null) => void;
   setProjectEmbeddingsModel: (model: string | null) => void;
   setManaged: (managed: boolean) => void;
+  /** Removes a stored secret on save; an emptied field keeps it. */
+  removeSecret: (key: string) => void;
+  keepSecret: (key: string) => void;
   submit: () => Promise<void>;
 };
 
@@ -231,6 +236,7 @@ function hasUnsavedChanges({
   initialKeys,
   name,
   provider,
+  removedSecrets,
   routingHandle,
   scopes,
   useApiGateway,
@@ -242,6 +248,7 @@ function hasUnsavedChanges({
   initialKeys: Record<string, unknown>;
   name: string;
   provider: MaybeStoredModelProvider;
+  removedSecrets: string[];
   routingHandle: string;
   scopes: ScopeSelection[];
   useApiGateway: boolean;
@@ -260,7 +267,7 @@ function hasUnsavedChanges({
   // Emptying a key field is a change too: reading only "a new api key was
   // typed" left removing a credential impossible.
   const credentialsEdited = hasUserModifiedAnyCredential({ customKeys, initialKeys });
-  if (credentialsEdited) return true;
+  if (credentialsEdited || removedSecrets.length > 0) return true;
   if (useApiGateway !== computeInitialUseApiGateway(provider)) return true;
 
   const scopesChanged = scopeSignature(scopes) !== scopeSignature(storedScopesOf(provider));
@@ -352,6 +359,9 @@ export function useModelProviderForm(
       isUsingEnvVars,
       customKeys: credentialKeysHook.customKeys,
       initialKeys: credentialKeysHook.originalStoredKeysRef.current,
+      removedSecrets: credentialKeysHook.removedSecrets,
+      displayKeys: credentialKeysHook.displayKeys,
+      modeSwitched: credentialKeysHook.useApiGateway !== computeInitialUseApiGateway(provider),
       providerKeysSchema: credentialKeysHook.providerDefinition?.keysSchema,
       extraHeaders: extraHeadersHook.extraHeaders,
       customModels: customModelsHook.customModels,
@@ -373,6 +383,9 @@ export function useModelProviderForm(
       isUsingEnvVars,
       credentialKeysHook.customKeys,
       credentialKeysHook.originalStoredKeysRef,
+      credentialKeysHook.removedSecrets,
+      credentialKeysHook.displayKeys,
+      credentialKeysHook.useApiGateway,
       credentialKeysHook.providerDefinition?.keysSchema,
       extraHeadersHook.extraHeaders,
       customModelsHook.customModels,
@@ -416,6 +429,7 @@ export function useModelProviderForm(
         initialKeys: credentialKeysHook.originalStoredKeysRef.current as Record<string, unknown>,
         name,
         provider,
+        removedSecrets: credentialKeysHook.removedSecrets,
         routingHandle,
         scopes,
         useApiGateway: credentialKeysHook.useApiGateway,
@@ -427,6 +441,7 @@ export function useModelProviderForm(
       credentialKeysHook.customKeys,
       credentialKeysHook.originalStoredKeysRef,
       credentialKeysHook.useApiGateway,
+      credentialKeysHook.removedSecrets,
       scopes,
       extraHeadersHook.extraHeaders,
       customModelsHook.customModels,
@@ -485,6 +500,7 @@ export function useModelProviderForm(
       customKeys: credentialKeysHook.customKeys,
       displayKeys: credentialKeysHook.displayKeys,
       initialKeys: credentialKeysHook.initialKeys,
+      removedSecrets: credentialKeysHook.removedSecrets,
       extraHeaders: extraHeadersHook.extraHeaders,
       customModels: customModelsHook.customModels,
       customEmbeddingsModels: customModelsHook.customEmbeddingsModels,
@@ -522,6 +538,8 @@ export function useModelProviderForm(
       setProjectTopicClusteringModel: defaultProviderHook.setProjectTopicClusteringModel,
       setProjectEmbeddingsModel: defaultProviderHook.setProjectEmbeddingsModel,
       setManaged: credentialKeysHook.setManaged,
+      removeSecret: credentialKeysHook.removeSecret,
+      keepSecret: credentialKeysHook.keepSecret,
       submit: formSubmitHook.submit,
     },
   ];

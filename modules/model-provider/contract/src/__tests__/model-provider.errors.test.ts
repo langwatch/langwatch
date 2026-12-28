@@ -11,7 +11,7 @@ import {
   ModelProviderAnchorRequiredError,
   ModelProviderCredentialsRequiredError,
   ModelProviderCredentialsUnreadableError,
-  ModelProviderCredentialsWouldBeDroppedError,
+  ModelProviderHeaderValueRequiredError,
   ModelProviderDeprecatedError,
   ModelProviderInvalidError,
   ModelProviderNotFoundError,
@@ -144,13 +144,16 @@ describe("model provider handled errors", () => {
           "Default models are set per user, and this API key is not tied to one. Use a user API key, or change the default in settings.",
         httpStatus: 403,
       });
-      expectHandledWire(new ModelProviderCredentialsWouldBeDroppedError("azure"), {
-        code: "model_provider_credentials_would_be_dropped",
-        message:
-          "This save would delete the credentials already stored for this provider. Send the credentials with it, or leave them out of the request entirely to keep them.",
-        httpStatus: 400,
-        meta: { provider: "azure" },
-      });
+      expectHandledWire(
+        new ModelProviderHeaderValueRequiredError({ provider: "azure", header: "api-key" }),
+        {
+          code: "model_provider_header_value_required",
+          message:
+            'The extra header "api-key" has no value and names no stored header to keep one from. Send its value, or name the stored header in storedKey.',
+          httpStatus: 400,
+          meta: { provider: "azure", header: "api-key" },
+        },
+      );
       expectHandledWire(new ModelProviderCredentialsRequiredError({ provider: "openai" }), {
         code: "model_provider_credentials_required",
         message: "This provider can't be switched on without credentials. Add them and save again.",

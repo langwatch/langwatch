@@ -64,5 +64,5 @@ export const DEMO_PROMPT_CONFIG_DATA = {
   messages: [],
   inputs: [{ identifier: "input", type: "str" }],
   outputs: [{ identifier: "output", type: "str" }],
-  model: "openai/gpt-5-mini",
+  model: "openai/gpt-6-luna",
 };

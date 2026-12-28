@@ -142,6 +142,7 @@ export class DigestModule implements DigestApiContract {
     const source = DigestSourceService.create({
       projects: dependencies.projects,
       recordProject: (activity) => commands.recordProject(activity),
+      recordProjects: (activities) => commands.recordProjects(activities),
       recordUser: (activity) => commands.recordUser(activity),
     });
     const weeks = DigestWeekService.create({

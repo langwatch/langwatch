@@ -9,3 +9,13 @@ export function setsWebhookDelivery(input: Readonly<Record<string, unknown>>): b
 export function carriesWebhookDestination(input: Readonly<Record<string, unknown>>): boolean {
   return typeof input.webhookDestination === "object" && input.webhookDestination !== null;
 }
+
+/** A follow-up set where any saved action names the webhook channel or a delivery URL. */
+export function savesWebhookFollowUp(input: Readonly<Record<string, unknown>>): boolean {
+  const actions: unknown[] = Array.isArray(input.actions) ? input.actions : [];
+  return actions.some((action) => isRecord(action) && setsWebhookDelivery(action));
+}
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}

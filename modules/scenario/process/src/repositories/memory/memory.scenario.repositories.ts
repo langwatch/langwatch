@@ -7,6 +7,7 @@ import { MemoryScenarioRateLimitRepository } from "./memory.scenario-rate-limit.
 import { MemoryScenarioTabStoreRepository } from "./memory.scenario-tab-store.repository.ts";
 import { MemoryScenarioRepository } from "./memory.scenario.repository.ts";
 import { MemorySimulationRunProcessingRepository } from "./memory.simulation-run-processing.repository.ts";
+import { MemorySimulationStoredErrorRepository } from "./memory.simulation-stored-error.repository.ts";
 import { MemorySimulationRepository } from "./memory.simulation.repository.ts";
 import { MemoryStalledSimulationRunRepository } from "./memory.stalled-simulation-run.repository.ts";
 import { MemoryVoiceNonceRepository } from "./memory.voice-nonce.repository.ts";
@@ -23,6 +24,7 @@ export class MemoryScenarioRepositories {
       scenarios: MemoryScenarioRepository.create(),
       simulationRunProcessing,
       stalledRuns: MemoryStalledSimulationRunRepository.create({ runs }),
+      storedErrors: MemorySimulationStoredErrorRepository.create({ runs }),
       tabs: MemoryScenarioTabStoreRepository.create(),
       resultAtoms: MemoryResultAtomsRepository.create({ runs }),
       runConfigurations: MemoryRunConfigurationsRepository.create({ runs }),

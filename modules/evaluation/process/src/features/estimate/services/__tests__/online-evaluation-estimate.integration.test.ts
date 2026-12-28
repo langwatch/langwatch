@@ -12,15 +12,20 @@ import type {
   LangWatchQLQueryResult,
 } from "@langwatch/analytics-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
+import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
+import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
@@ -154,6 +159,15 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
         },
       ].map((row) => ({ TenantId: "project_1", CapturedOutput: "", ...row })),
     });
+    // The conversations view's columns the estimate reads, grouped over the same traces.
+    await client.command({
+      query:
+        `CREATE VIEW ${DATABASE}.conversations AS SELECT ` +
+        `Attributes['gen_ai.conversation.id'] AS ConversationId, ` +
+        `argMax(TraceId, OccurredAt) AS TraceId, count() AS TraceCount, ` +
+        `max(OccurredAt) AS LastTraceAt FROM ${DATABASE}.traces ` +
+        `WHERE Attributes['gen_ai.conversation.id'] != '' GROUP BY ConversationId`,
+    });
     // The statements name `traces` unqualified, as LangWatchQL's database resolves it.
     inDatabase = createClient({ url: clickHouseUrl, database: DATABASE });
   });
@@ -168,19 +182,35 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
     const monitors = createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: plan }),
     });
+    const judgeRouting = EvaluationJudgeRoutingService.create({
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+    });
     return OnlineEvaluationEstimateService.create({
       analytics: analyticsOver(inDatabase),
+      readers: OnlineEvaluationReaderService.create({
+        analytics: analyticsOver(inDatabase),
+        traces: createApiFixture<TraceApi>({}),
+      }),
       monitors,
       modelProviders: createApiFixture<ModelProviderApi>({
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
         listCosts: async () => [],
+        isManagedProvider: () => false,
       }),
+      routes: EvaluationJudgeRouteService.create({
+        judges: createApiFixture<InstantEvalJudgeApi>(),
+        judgeRouting,
+      }),
+      judgeRouting,
+      judges: createApiFixture<InstantEvalJudgeApi>(),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({
           findOrganizationId: async () => "organization_1",
         }),
       }),
+      preconditions: { pickInTime: async () => ({ ids: [], checked: 0 }) },
       cache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       now: () => NOW,
     });
@@ -224,6 +254,25 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
 
     if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
     expect(estimate.matched.perDay).toBeCloseTo(1 / 7);
+  });
+
+  /** @scenario "A batch over conversations counts conversations, not traces" */
+  it("counts a batch over conversations on the view's own columns and sizes its turns", async () => {
+    const service = serviceOver(planOf(["TraceCount >= 2"]));
+
+    const estimate = await service.estimate(
+      {
+        projectId: "project_1",
+        level: "batch",
+        query: "SELECT TraceId, ConversationId FROM conversations WHERE TraceCount >= 2",
+        engine: { kind: "llm_judge", model: "openai/gpt-5" },
+      },
+      { id: "user_1" },
+    );
+
+    if (!estimate.valid) throw new Error(JSON.stringify(estimate.issues));
+    expect(estimate.matched.perDay * estimate.window.days).toBeCloseTo(1);
+    expect(estimate.pricing.sizedFrom).toBe("sample");
   });
 
   /** @scenario "A conversation call is sized as every turn of the conversation" */

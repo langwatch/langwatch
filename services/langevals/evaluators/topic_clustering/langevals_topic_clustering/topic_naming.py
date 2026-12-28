@@ -18,13 +18,13 @@ from langevals_topic_clustering.utils import (
     generate_embeddings,
 )
 from langevals_topic_clustering._logger import get_logger
-from langevals_topic_clustering.refusals import is_auth_refusal
+from langevals_topic_clustering.refusals import is_refusal
 
 T = TypeVar("T")
 
-# A missing or refused key fails every retry and every batch the same way.
+# A missing or refused key, or a refused endpoint, fails every retry and batch the same way.
 _retry_unless_refused = retry_if_exception(
-    lambda error: isinstance(error, Exception) and not is_auth_refusal(error)
+    lambda error: isinstance(error, Exception) and not is_refusal(error)
 )
 
 logger = get_logger("topic_clustering.naming")
@@ -173,7 +173,7 @@ def generate_topic_names_split(
                 cost["amount"] += cost_["amount"]
                 results += result
             except Exception as e:
-                if is_auth_refusal(e):
+                if is_refusal(e):
                     raise
                 logger.error("Failed to generate topic names for batch", batch_size=len(batch), error=str(e))
                 results += [None] * len(batch)
@@ -185,7 +185,7 @@ def generate_topic_names_split(
             cost["amount"] += cost_["amount"]
             results += result
         except Exception as e:
-            if is_auth_refusal(e):
+            if is_refusal(e):
                 raise
             logger.error("Failed to generate topic names for final batch", batch_size=len(batch), error=str(e))
             results += [None] * len(batch)

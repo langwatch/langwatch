@@ -157,12 +157,14 @@ describe("the LangWatchQL catalog is opt-in", () => {
       ["evaluation_metrics_by_minute", "evaluation_analytics_rollup"],
       ["trace_evaluation_metrics", "trace_evaluation_analytics"],
       ["trace_evaluation_checks", "trace_evaluation_analytics"],
+      ["conversations", "trace_analytics"],
       ["coding_sessions", "coding_agent_sessions"],
       ["coding_session_events", "coding_agent_session_events"],
       ["coding_tool_results", "stored_spans"],
       ["judgments", "instant_eval_judgments"],
       ["billing_events", "billable_events"],
       ["coding_trace_sessions", "coding_agent_trace_sessions"],
+      ["trace_platform_labels", "trace_labels"],
       ["dspy_optimizer_steps", "dspy_steps"],
       ["experiment_items", "experiment_run_items"],
       ["experiment_run_results", "experiment_runs"],
@@ -281,10 +283,10 @@ describe("the LangWatchQL catalog is opt-in", () => {
     ];
 
     /** @scenario "The catalog view names match the pinned list" */
-    it("equals the pinned list of 133 views, in order", () => {
+    it("equals the pinned list of 135 views, in order", () => {
       const actual = LWQL_VIEW_CATALOG.map((view) => [view.name, view.sourceTable] as const);
       expect(actual).toEqual(PINNED_VIEWS);
-      expect(PINNED_VIEWS).toHaveLength(133);
+      expect(PINNED_VIEWS).toHaveLength(135);
     });
   });
 });

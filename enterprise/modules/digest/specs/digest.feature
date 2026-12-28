@@ -255,6 +255,19 @@ Feature: Weekly digest emails
     Then its totals are the sums of the series it kept, each shown as "at least"
     And a week whose series all fit shows its totals without "at least"
 
+  @unit @regression
+  Scenario: A person with more sessions than the digest keeps sees the count shown as a floor
+    Given a person's week that already holds as many coding-agent sessions as it keeps
+    When two more sessions send several facts each
+    Then their coding-agent row shows the kept session count as "at least", not one per fact
+    And a week whose sessions all fit counts a repeated session once, without "at least"
+
+  @unit @regression
+  Scenario: Sessions past the digest's cap do not count toward the busiest repository
+    Given a person's week that already keeps as many session repositories as it holds
+    When two more sessions send several facts naming another repository
+    Then the week's repository counts are unchanged, so the busiest repository stays the kept one
+
   @unit
   Scenario: Impersonating staff can see a person's email choice but not change it
     Given staff impersonating a person
@@ -295,6 +308,35 @@ Feature: Weekly digest emails
     Given a project that names no organization
     When its evaluation completes
     Then no week is folded for it
+
+  @integration
+  Scenario: A reported evaluation folds into its project's week
+    Given a project of an enrolled organization
+    When evaluation reports results for it, one passing and one failing
+    Then the project's week counts both under their evaluator type, one passed and one failed
+
+  @integration
+  Scenario: A reported evaluation that is also recorded as settled is counted once
+    Given an evaluation whose reported fact and settled fact both reach digest
+    When both have been handled
+    Then the project's week counts the evaluation once
+
+  @integration
+  Scenario: A redelivered reported evaluation is counted once
+    When the same reported evaluation reaches digest twice
+    Then the project's week counts it once
+
+  @integration
+  Scenario: A failed evaluation attempt is not counted
+    When an evaluation attempt fails and is retried later
+    Then the project's week counts nothing for it
+
+  @unit
+  Scenario: A project's backed-up evaluations are recorded in one batch
+    Given digest's evaluation lanes
+    Then each queues per project and coalesces a backed-up project's evaluations
+    And a batch of evaluations is sent as one batch of activity records, one per evaluation
+    And an evaluation of a project with no organization is left out of the batch
 
   @integration
   Scenario: A fold holds numbers and ids, never personal data

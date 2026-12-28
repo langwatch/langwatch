@@ -136,6 +136,69 @@ describe("goose on a replicated ClickHouse", () => {
     });
   });
 
+  describe("when goose fails a statement because ClickHouse is busy", () => {
+    const busy = new Error(
+      "Goose migration failed:\ncode: 202, message: Too many simultaneous queries. Maximum: 50",
+    );
+    const reset = new Error("Goose migration failed:\nread tcp: connection reset by peer");
+
+    /** @scenario "A migration statement refused by a busy ClickHouse is run again" */
+    it("runs it again after a backoff until ClickHouse takes it", async () => {
+      const run = refusedRun({ refusals: 2, error: busy });
+
+      expect(
+        await retryWhileReplicasMissing({ ...run.deps, waitSeconds: 180, phase: "migrate" }),
+      ).toBe("applied");
+
+      expect(run.runs()).toBe(3);
+      expect(run.sleeps).toEqual([2_000, 4_000]);
+      expect(run.logs[0]).toContain("too busy to run a migration statement");
+    });
+
+    it("starts no new attempt once the run is aborted", async () => {
+      const controller = new AbortController();
+      const run = refusedRun({ refusals: Number.POSITIVE_INFINITY, error: busy });
+      const sleep = async (ms: number) => {
+        await run.deps.sleep(ms);
+        controller.abort(new Error("upgrade lease lost"));
+      };
+
+      await expect(
+        retryWhileReplicasMissing({
+          ...run.deps,
+          sleep,
+          waitSeconds: 180,
+          phase: "migrate",
+          signal: controller.signal,
+        }),
+      ).rejects.toThrow("upgrade lease lost");
+      expect(run.runs()).toBe(1);
+    });
+
+    it("does not replay a write after a dropped connection, which may still be running", async () => {
+      const run = refusedRun({ refusals: 1, error: reset });
+
+      await expect(
+        retryWhileReplicasMissing({ ...run.deps, waitSeconds: 180, phase: "migrate" }),
+      ).rejects.toBe(reset);
+      expect(run.runs()).toBe(1);
+    });
+
+    it("fails past the wait saying ClickHouse stayed too busy", async () => {
+      const run = refusedRun({ refusals: Number.POSITIVE_INFINITY, error: busy });
+
+      const failure = await retryWhileReplicasMissing({
+        ...run.deps,
+        waitSeconds: 20,
+        phase: "migrate",
+      }).catch((error: unknown) => error);
+
+      expect((failure as MigrationError).phase).toBe("migrate");
+      expect((failure as MigrationError).message).toContain("stayed too busy");
+      expect((failure as MigrationError).message).toContain("CLICKHOUSE_MIGRATE_WAIT_SECONDS");
+    });
+  });
+
   describe("when ClickHouse fails a write for any other reason", () => {
     it("throws any other failure at once, without a retry", async () => {
       const other = new Error("Code: 60. DB::Exception: Unknown table expression identifier");

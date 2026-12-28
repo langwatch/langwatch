@@ -39,6 +39,7 @@ const twoPagesJudged: InstantEvalProcessState = {
   requests: 1_000,
   costNanoUsd: 5_000,
   routedInputTokens: 300,
+  outputTokens: 90,
 };
 
 const failedFinishOf = (overrides: Record<string, unknown>) => ({
@@ -70,6 +71,7 @@ describe("given a run whose first two pages were judged", () => {
         failedFinishOf({
           errorCode: "internal_error",
           inputTokens: 1_700,
+          outputTokens: 90,
           requests: 1_000,
           costNanoUsd: 5_000,
           routedInputTokens: 300,
@@ -91,6 +93,7 @@ describe("given a run whose first two pages were judged", () => {
         failedFinishOf({
           errorCode: "internal_error",
           inputTokens: 1_700,
+          outputTokens: 90,
           requests: 1_000,
           costNanoUsd: 5_000,
           routedInputTokens: 300,
@@ -114,6 +117,7 @@ describe("given a run whose first two pages were judged", () => {
         failedFinishOf({
           errorCode: "instant_eval_gateway_budget_exceeded",
           inputTokens: 1_700,
+          outputTokens: 90,
           requests: 1_000,
           costNanoUsd: 5_000,
           routedInputTokens: 300,
@@ -155,6 +159,7 @@ describe("given a run whose first page fails", () => {
         failedFinishOf({
           errorCode: "internal_error",
           inputTokens: 0,
+          outputTokens: 0,
           requests: 0,
           costNanoUsd: 0,
           routedInputTokens: 0,

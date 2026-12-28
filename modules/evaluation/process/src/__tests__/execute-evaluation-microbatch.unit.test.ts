@@ -5,20 +5,11 @@ import { QUERY_EVALUATOR_TYPE, type EvaluatorApi } from "@langwatch/evaluator-co
  * ADR-246.
  * @see modules/evaluation/specs/online-evaluation-microbatch.feature
  */
-import type { EventingCommands, EventingCommandSender } from "@langwatch/eventing";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { nowEpochMs } from "@langwatch/time";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import type { RecordOnlineEvaluationCappedCommandData } from "../eventing/evaluation-lifecycle.events.ts";
-import type { EvaluationLifecyclePipeline } from "../eventing/evaluation-lifecycle.pipeline.ts";
-import { EvaluationDailyCapService } from "../features/execution/services/evaluation-daily-cap.service.ts";
-import { EvaluationEditorFlagService } from "../features/execution/services/evaluation-editor-flag.service.ts";
 import { MonitorErrorRateService } from "../features/monitors/services/monitor-error-rate.service.ts";
-import { MemoryEvaluationCostRepository } from "../repositories/memory/memory.evaluation-cost.repository.ts";
-import { MemoryEvaluationDailySpendRepository } from "../repositories/memory/memory.evaluation-daily-spend.repository.ts";
 import { MemoryMonitorErrorRateRepository } from "../repositories/memory/memory.monitor-error-rate.repository.ts";
-import { DAILY_CAP_SKIP, dailyCapDayOf, toNanoUsd } from "../rules/evaluation-daily-cap.rules.ts";
 import { MICROBATCH_SKIP } from "../rules/evaluation-microbatch.rules.ts";
 import { EvaluationLifecycleService } from "../services/evaluation-lifecycle.service.ts";
 import { buildMonitor } from "./support/evaluation-execution.fixtures.ts";
@@ -33,6 +24,7 @@ import {
   queryMonitor,
   skippedBecause,
 } from "./support/evaluation-query-match.fixtures.ts";
+import { budgetHarness, dailyCapSpent } from "./support/online-evaluation-budget.fixtures.ts";
 
 const PROJECT = "project-evaluation-test";
 const MONITOR = "monitor-test";
@@ -44,27 +36,6 @@ const TEXT_SEARCH = call(
   { kind: "literal", value: 0 },
 );
 const QUESTION = { text: "CapturedInput", alias: "question", appFunction: null };
-
-/** The module's own daily cap over a memory spend store, every flag on. */
-function dailyCapOver(spend: MemoryEvaluationDailySpendRepository): EvaluationDailyCapService {
-  const lifecycle = EvaluationLifecycleService.create();
-  lifecycle.connect(
-    createApiFixture<EventingCommands<EvaluationLifecyclePipeline>>({
-      recordOnlineEvaluationCapped: createApiFixture<
-        EventingCommandSender<RecordOnlineEvaluationCappedCommandData>
-      >({ send: async () => undefined }),
-    }),
-  );
-  return EvaluationDailyCapService.create({
-    spend,
-    costs: MemoryEvaluationCostRepository.create(),
-    lifecycle,
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: { isEnabled: async () => true },
-      projects: { findOrganizationId: async () => "organization-test" },
-    }),
-  });
-}
 
 const microbatchMonitor = (input: { sample?: number } = {}) =>
   queryMonitor({ plan: planOf([TEXT_SEARCH], [QUESTION]), ...input });
@@ -219,22 +190,14 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
     /** @scenario "A matched run counts toward the daily cap" */
     it("skips the run once today's spend has reached the monitor's cap", async () => {
       const harness = matchHarness({ withMicrobatch: true });
-      const spend = MemoryEvaluationDailySpendRepository.create();
-      const day = dailyCapDayOf(nowEpochMs());
-      await spend.seed({
-        projectId: PROJECT,
-        monitorId: MONITOR,
-        day: day.day,
-        spentNanoUsd: toNanoUsd(1),
-        calls: 10,
-      });
+      const { budgets } = budgetHarness({ answer: dailyCapSpent() });
 
       const { deps, events } = await prepare({
         monitor: queryMonitor({ plan: planOf([TEXT_SEARCH], [QUESTION]), dailyCapUsd: 1 }),
         harness,
         attempt: 1,
         overrides: { microbatch: { variables: { question: "where is my refund?" } } },
-        dailyCap: dailyCapOver(spend),
+        budgets,
       });
 
       expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
@@ -242,7 +205,7 @@ describe("a trace whose online evaluation runs on the micro-batch", () => {
         expect.objectContaining({
           data: expect.objectContaining({
             status: "skipped",
-            details: DAILY_CAP_SKIP.details,
+            reason: "daily_cap_reached",
           }),
         }),
       ]);

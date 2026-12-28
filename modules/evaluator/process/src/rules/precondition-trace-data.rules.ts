@@ -1,5 +1,10 @@
 import type { PreconditionTraceData } from "@langwatch/analytics-contract";
-import type { CheckPreconditions, Span, Trace } from "@langwatch/trace-contract";
+import {
+  customMetadataOfTraceMetadata,
+  type CheckPreconditions,
+  type Span,
+  type Trace,
+} from "@langwatch/trace-contract";
 
 import {
   checkEvaluatorRequiredFields,
@@ -13,6 +18,7 @@ type PreconditionTrace = Readonly<{
   expected_output?: { value: string } | null;
   origin?: string | null;
   error?: Trace["error"];
+  events?: Trace["events"];
 }>;
 
 /** A collector trace and its spans, as the precondition matchers read them. */
@@ -23,10 +29,7 @@ function buildPreconditionTraceDataFromTrace({
   trace: PreconditionTrace;
   spans: readonly Span[];
 }): PreconditionTraceData {
-  const customMetadata: Record<string, string | null> = {};
-  for (const [key, val] of Object.entries(trace.metadata?.custom ?? {})) {
-    customMetadata[key] = val != null ? String(val) : null;
-  }
+  const customMetadata = customMetadataOfTraceMetadata(trace.metadata ?? {});
 
   return {
     input: trace.input?.value ?? null,
@@ -47,7 +50,12 @@ function buildPreconditionTraceDataFromTrace({
     customMetadata: Object.keys(customMetadata).length > 0 ? customMetadata : null,
     attributes: null,
     annotationIds: [],
-    events: null,
+    events:
+      trace.events?.map((event) => ({
+        event_type: event.event_type,
+        metrics: Object.entries(event.metrics).map(([key, value]) => ({ key, value })),
+        event_details: Object.entries(event.event_details).map(([key, value]) => ({ key, value })),
+      })) ?? null,
   };
 }
 

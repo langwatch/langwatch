@@ -21,6 +21,8 @@ import {
   seatCheckoutsAbandonedEventDataSchema,
   OVER_PLAN_CHANGED_EVENT_TYPE,
   overPlanChangedEventDataSchema,
+  CREDITS_PURCHASED_EVENT_TYPE,
+  creditsPurchasedEventDataSchema,
   checkoutCompletedEventDataSchema,
   subscriptionChangedEventDataSchema,
   subscriptionStartedEventDataSchema,
@@ -197,6 +199,19 @@ export const overPlanChangedEventSchema = z.object({
 });
 export type OverPlanChangedEvent = z.infer<typeof overPlanChangedEventSchema>;
 
+export const RECORD_CREDITS_PURCHASED_COMMAND_TYPE = "lw.billing.record_credits_purchased" as const;
+export const recordCreditsPurchasedCommandDataSchema = creditsPurchasedEventDataSchema;
+export type RecordCreditsPurchasedCommandData = z.infer<
+  typeof recordCreditsPurchasedCommandDataSchema
+>;
+export const creditsPurchasedEventSchema = z.object({
+  ...EventSchema.shape,
+  type: z.literal(CREDITS_PURCHASED_EVENT_TYPE),
+  version: z.literal(BILLING_LIFECYCLE_EVENT_VERSION),
+  data: creditsPurchasedEventDataSchema,
+});
+export type CreditsPurchasedEvent = z.infer<typeof creditsPurchasedEventSchema>;
+
 export type BillingLifecycleEvent =
   | SubscriptionChangedEvent
   | SubscriptionStartedEvent
@@ -209,4 +224,5 @@ export type BillingLifecycleEvent =
   | SeatCheckoutPaidEvent
   | SeatCheckoutsAbandonedEvent
   | SeatInvoicePaidEvent
-  | OverPlanChangedEvent;
+  | OverPlanChangedEvent
+  | CreditsPurchasedEvent;

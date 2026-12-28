@@ -24,6 +24,7 @@ import {
   LangwatchModelsDoorService,
   type LangwatchModelsOperation,
 } from "../langwatch-models-door.service.ts";
+import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 type PricedFact = Readonly<{ projectId: string; requestKey: string | undefined }>;
 
@@ -122,7 +123,10 @@ function doorOver({
   const door = LangwatchModelsDoorService.create({
     judge: judge.api,
     pii: pii.api,
+    payer: modelCreditsNotReleased(),
     isInstantRouted: async () => false,
+    isModelsApiReleased: async () => true,
+    licenceOf: async () => "none" as const,
   });
   const call = (operation: LangwatchModelsOperation, raw: string) =>
     door.answer({ operation, raw });
@@ -392,6 +396,40 @@ describe("the LangWatch models door", () => {
       expect(answered?.body).toMatchObject({
         error: { code: "budget_exceeded", message: expect.stringContaining("LangWatch models") },
       });
+      expect(JSON.stringify(answered?.body)).not.toMatch(/Instant Evals|classifier/);
+      expect(judge.facts).toHaveLength(0);
+    });
+  });
+
+  describe("when a hosted model switch of the organization refuses the call", () => {
+    /** @scenario "The LangWatch models API names the switch" */
+    it.each([
+      { refusal: "instant_eval_hosted_disabled", status: 403, code: "hosted_models_disabled" },
+      {
+        refusal: "instant_eval_hosted_classifier_only",
+        status: 403,
+        code: "hosted_model_restricted",
+      },
+      {
+        refusal: "instant_eval_hosted_unreadable",
+        status: 503,
+        code: "hosted_service_unavailable",
+      },
+    ] as const)("answers $refusal with $status $code", async ({ refusal, status, code }) => {
+      const judge = judgeDouble(() => ({
+        outcome: "refused",
+        code: refusal,
+        message: "Instant Evals words",
+      }));
+      const { call } = doorOver({ judge });
+
+      const answered = await call(
+        "systemone",
+        envelope({ payload: systemOne("langwatch/instant-preview") }),
+      );
+
+      expect(answered?.status).toBe(status);
+      expect(answered?.body).toMatchObject({ error: { code } });
       expect(JSON.stringify(answered?.body)).not.toMatch(/Instant Evals|classifier/);
       expect(judge.facts).toHaveLength(0);
     });

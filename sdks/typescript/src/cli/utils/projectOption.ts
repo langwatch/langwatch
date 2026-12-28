@@ -157,6 +157,8 @@ export const COMMANDS_WITHOUT_PROJECT: Record<string, string> = {
   "gateway-budgets list": "answers for the organization",
   "gateway-budgets reset": "answers for the organization",
   "gateway-budgets update": "answers for the organization",
+  // The organisation's credits: no project answers them.
+  "models credits": "answers for the organization",
 
   // Names projects rather than running inside one.
   "projects create": "names projects rather than running inside one",

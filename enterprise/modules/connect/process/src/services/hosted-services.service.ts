@@ -18,9 +18,12 @@ import {
   type ContractTerms,
   type LicensingApi,
 } from "@langwatch/enterprise-licensing-contract";
-import type {
-  InstantEvalJudgement,
-  InstantEvalQuestion,
+import {
+  isInstantEvalSpendBillable,
+  type InstantEvalJudgement,
+  InstantEvalJudgeStoppedError,
+  type InstantEvalLateSpend,
+  type InstantEvalQuestion,
 } from "@langwatch/instant-eval-judge-contract";
 
 import {
@@ -68,24 +71,24 @@ export class HostedServicesService {
     // organization, and a key with none falls back to itself.
     const projectId = caller.projectId ?? caller.virtualKeyId;
 
-    const judgement = await this.collaborators.judge.classify(
-      { projectId, text: request.text, questions: request.questions },
-      signal,
-    );
-    const { costUsd, priceUsd } = this.collaborators.judge.priceOf({
-      inputTokens: judgement.inputTokens,
-    });
-
-    // A skipped judgement billed no tokens, so there is nothing to meter.
-    if (judgement.inputTokens > 0) {
-      this.collaborators.spend.add({
-        virtualKeyId: caller.virtualKeyId,
-        projectId,
-        inputTokens: judgement.inputTokens,
-        costUsd,
-        priceUsd,
+    const billedTo = { virtualKeyId: caller.virtualKeyId, projectId };
+    const judgement = await this.collaborators.judge
+      .classify(
+        {
+          projectId,
+          ...(caller.projectId ? {} : { organizationId: caller.organizationId }),
+          text: request.text,
+          questions: request.questions,
+          onLateSpend: (spent) => void this.#meter({ billedTo, spent }),
+        },
+        signal,
+      )
+      .catch((error: unknown) => {
+        // A routed call stopped part way still paid for the calls before the stop.
+        if (error instanceof InstantEvalJudgeStoppedError) this.#meter({ billedTo, spent: error });
+        throw error;
       });
-    }
+    const { priceUsd } = this.#meter({ billedTo, spent: judgement });
 
     // The list price is what the customer is charged and all it is told. What
     // the judge costs LangWatch stays on the spend row.
@@ -96,6 +99,24 @@ export class HostedServicesService {
       is_text_truncated: judgement.isTextTruncated,
       charged_usd: priceUsd,
     };
+  }
+
+  /** Prices what a judgement spent and meters it; a skip billed nothing, so it meters nothing. */
+  #meter({
+    billedTo,
+    spent: { inputTokens, costNanoUsd },
+  }: {
+    billedTo: Pick<ConnectSpendEntry, "virtualKeyId" | "projectId">;
+    spent: Pick<InstantEvalJudgement, "inputTokens" | "costNanoUsd">;
+  }): { priceUsd: number } {
+    const { costUsd, priceUsd } = this.collaborators.judge.priceOf({
+      inputTokens,
+      ...(costNanoUsd === undefined ? {} : { costNanoUsd }),
+    });
+    if (isInstantEvalSpendBillable({ inputTokens, costNanoUsd })) {
+      this.collaborators.spend.add({ ...billedTo, inputTokens, costUsd, priceUsd });
+    }
+    return { priceUsd };
   }
 
   async usage({ caller }: { caller: HostedCaller }): Promise<HostedUsageAnswer> {
@@ -179,9 +200,19 @@ function budgetWire(budget: HostedBudgetUsage): HostedBudgetWire {
  */
 export interface HostedJudge {
   classify(
-    input: { projectId: string; text: string; questions: readonly InstantEvalQuestion[] },
+    input: {
+      projectId: string;
+      /** Named only for a key with no project, whose `projectId` is its rate share alone. */
+      organizationId?: string;
+      text: string;
+      questions: readonly InstantEvalQuestion[];
+      onLateSpend: (spend: InstantEvalLateSpend) => void;
+    },
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement>;
   /** What one judgement cost LangWatch, and what the customer is charged. */
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  };
 }

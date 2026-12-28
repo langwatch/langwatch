@@ -21,8 +21,8 @@ const (
 	upgradelabWhenSet = "needs.changes.outputs.upgradelab == 'true'"
 )
 
-// UpgradelabTrigger checks that a pull request declaring a migration step runs upgradelab's
-// coverage test: go-ci's changes job filters and outputs every step-declaring path under
+// UpgradelabTrigger checks that a pull request that declares a migration step or changes the
+// evaluator list runs upgradelab's tests: go-ci's changes job filters and outputs those paths under
 // `upgradelab`, and the upgradelab job runs the tests unless the full test job runs.
 // The path-filter guard's R1 already holds on.pull_request.paths to that filter.
 func UpgradelabTrigger(root string) ([]string, error) {
@@ -59,12 +59,12 @@ func upgradelabFilter(changes ciscan.Job) ([]string, error) {
 	return nil, nil
 }
 
-// missingGlobs names each step-declaring glob the upgradelab filter leaves out.
+// missingGlobs names each path upgradelab's tests read that the upgradelab filter leaves out.
 func missingGlobs(filter []string) []string {
 	var problems []string
-	for _, glob := range seed.StepDeclarationGlobs {
+	for _, glob := range append(slices.Clone(seed.StepDeclarationGlobs), seed.EvaluatorListFile) {
 		if !slices.Contains(filter, glob) {
-			problems = append(problems, fmt.Sprintf("%s: the upgradelab filter misses %s, so the coverage test skips on it", goCIWorkflow, glob))
+			problems = append(problems, fmt.Sprintf("%s: the upgradelab filter misses %s, so upgradelab's tests skip on it", goCIWorkflow, glob))
 		}
 	}
 	return problems

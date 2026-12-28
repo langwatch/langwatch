@@ -70,6 +70,7 @@ class AttributeKey:
     LangWatchCustomerId = "langwatch.customer.id"
     LangWatchThreadId = "langwatch.thread.id"
     LangWatchSessionId = "langwatch.session.id"  # Groups a coding agent's runs into one session
+    LangWatchConversationEnded = "langwatch.conversation.ended"  # True on a span ends its conversation
     LangWatchEventEvaluationCustom = "langwatch.evaluation.custom"  # read by LangWatch, no longer sent
 
     # OpenTelemetry's GenAI evaluation event, and LangWatch's extension of it

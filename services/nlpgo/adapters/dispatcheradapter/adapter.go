@@ -188,7 +188,7 @@ func toDomainCredential(ic inlineCreds) (domain.Credential, error) {
 		return vertexCred(ic.VertexAI), nil
 	case "gemini":
 		return apiKeyCred(domain.ProviderGemini, ic.Gemini), nil
-	case "xai", "groq", "cerebras", "deepseek", "doubleword":
+	case "xai", "groq", "cerebras", "mistral", "deepseek", "doubleword":
 		// Plain api-key providers share the Generic slot. DeepSeek and
 		// Doubleword route through the gateway's openai-compat (vLLM) path
 		// with their public endpoint as the default base URL; the rest are

@@ -137,6 +137,14 @@ export interface LangWatchSpan extends Span {
   setAttribute(key: keyof SemConvAttributes, value: AttributeValue): this;
 
   /**
+   * Marks this span's conversation as ended, so a conversation-level online evaluation
+   * judges the conversation when this trace arrives instead of waiting for the quiet minutes.
+   * Sets the reserved `langwatch.conversation.ended` attribute to true.
+   * @returns this
+   */
+  endConversation(): this;
+
+  /**
    * Sets the span type (e.g. 'llm', 'rag', 'tool') for downstream filtering and analytics.
    * @param type - The span type (see SpanType)
    * @returns this

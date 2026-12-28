@@ -1,12 +1,13 @@
+import { OFFLOADED_INPUTS_MARKER_KEY } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import type { EvaluationInputRepository } from "../../../repositories/evaluation-input.repository.ts";
 import type { EvaluationRetentionLookup } from "../../../repositories/evaluation.repository.ts";
 import {
+  inputsPreviewOf,
   isSha256Hex,
   legacyEvaluationInputKey,
-  OFFLOADED_INPUTS_MARKER_KEY,
   retentionClassOf,
 } from "../../../rules/evaluation-input-object.rules.ts";
 
@@ -117,7 +118,7 @@ export class EvaluationInputsOffloadService {
         {
           tenantId: input.tenantId,
           evaluationId: input.evaluationId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Evaluation inputs offload failed",
       );
@@ -170,7 +171,7 @@ export class EvaluationInputsOffloadService {
         {
           tenantId: input.tenantId,
           objectKey: key,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "Failed to resolve offloaded evaluation inputs; returning marker with preview",
       );
@@ -208,16 +209,7 @@ export class EvaluationInputsOffloadService {
   }
 
   private preview(serialized: string): { value: string; truncated: boolean } {
-    if (Buffer.byteLength(serialized, "utf8") <= this.config.previewBytes) {
-      return { value: serialized, truncated: false };
-    }
-
-    return {
-      value: Buffer.from(serialized.slice(0, this.config.previewBytes), "utf8")
-        .subarray(0, this.config.previewBytes)
-        .toString("utf8"),
-      truncated: true,
-    };
+    return inputsPreviewOf({ serialized, previewBytes: this.config.previewBytes });
   }
 
   private marker(input: {

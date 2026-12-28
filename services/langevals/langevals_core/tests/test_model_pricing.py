@@ -3,6 +3,7 @@ downloads LiteLLM's price list. No API keys and no network."""
 
 import json
 import os
+import socket
 import subprocess
 import sys
 
@@ -73,6 +74,65 @@ class TestToLitellmCostMap:
         )
 
         assert list(cost_map) == ["acme/embed"]
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_skips_a_router_priced_at_minus_one(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "acme/router": model("acme/router", -1, -1),
+                "acme/priced": model("acme/priced", 0.001, 0.002, inputCacheReadPerToken=-1),
+            }
+        )
+
+        assert list(cost_map) == ["acme/priced"]
+        assert "cache_read_input_token_cost" not in cost_map["acme/priced"]
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_skips_a_negative_rate_in_a_long_context_tier(self):
+        cost_map = to_litellm_cost_map(
+            {
+                "acme/tiered": model(
+                    "acme/tiered",
+                    1e-7,
+                    5e-7,
+                    tiers=[
+                        {
+                            "promptTokensAbove": 100000,
+                            "inputCostPerToken": -1,
+                            "outputCostPerToken": 2.5e-6,
+                        }
+                    ],
+                )
+            }
+        )
+
+        entry = cost_map["acme/tiered"]
+        assert "input_cost_per_token_above_100000_tokens" not in entry
+        assert entry["output_cost_per_token_above_100000_tokens"] == 2.5e-6
+
+    # @scenario "LangEvals never registers a router's negative rate with LiteLLM"
+    def test_the_app_catalog_registers_no_negative_rate(self, monkeypatch):
+        monkeypatch.delenv(PRICING_DIR_ENV, raising=False)
+        directory = pricing_dir()
+        assert directory is not None, "the app catalog should be found in a checkout"
+        catalog = load_catalog(directory)
+        routers = [
+            model_id
+            for model_id, entry in catalog.items()
+            if entry["pricing"].get("inputCostPerToken", 0) < 0
+        ]
+        assert routers, "the app catalog should list at least one router"
+
+        cost_map = to_litellm_cost_map(catalog)
+
+        assert not set(routers) & set(cost_map)
+        negative = [
+            f"{model_id}.{field}"
+            for model_id, entry in cost_map.items()
+            for field, rate in entry.items()
+            if isinstance(rate, (int, float)) and rate < 0
+        ]
+        assert negative == []
 
 
 class TestRegisterLangwatchModelPricing:
@@ -181,3 +241,42 @@ class TestOfflineDefaults:
 
         assert default == "true"
         assert self.run({"RAGAS_DO_NOT_TRACK": "false"})[1] == "false"
+
+    # @scenario "LangEvals does not wait for the public suffix list"
+    def test_does_not_wait_for_the_public_suffix_list(self):
+        env = {k: v for k, v in os.environ.items() if k != "TLDEXTRACT_CACHE_TIMEOUT"}
+        code = (
+            "import os, langevals_core.offline_defaults;"
+            "print(os.environ['TLDEXTRACT_CACHE_TIMEOUT'])"
+        )
+
+        def timeout(extra):
+            return subprocess.run(
+                [sys.executable, "-c", code],
+                env={**env, **extra},
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout.strip()
+
+        assert float(timeout({})) <= 0.5
+        assert timeout({"TLDEXTRACT_CACHE_TIMEOUT": "3"}) == "3"
+
+        # A server that accepts the connection and never answers, as a blocked
+        # network that drops packets does. Without the default this lookup hangs.
+        with socket.create_server(("127.0.0.1", 0)) as silent:
+            lookup = (
+                "import langevals_core.offline_defaults, tldextract;"
+                "extract = tldextract.TLDExtract(cache_dir=None, suffix_list_urls=["
+                f"'http://127.0.0.1:{silent.getsockname()[1]}/list']);"
+                "print(extract('mail.example.co.uk').suffix)"
+            )
+            answer = subprocess.run(
+                [sys.executable, "-c", lookup],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=30,
+            )
+        assert answer.stdout.strip() == "co.uk"

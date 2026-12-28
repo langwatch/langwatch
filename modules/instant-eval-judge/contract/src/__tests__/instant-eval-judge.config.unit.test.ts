@@ -40,7 +40,7 @@ describe("instant eval judge server configuration", () => {
   });
 
   describe("given a deployment names a gateway origin", () => {
-    /** @scenario "The gateway origin must be https" */
+    /** @scenario "The app starts with a plaintext gateway origin and its gateway legs stay shut" */
     it("carries an https origin and leaves it unset otherwise", () => {
       expect(read({}).gatewayBaseUrl).toBeUndefined();
       expect(
@@ -48,11 +48,13 @@ describe("instant eval judge server configuration", () => {
       ).toBe("https://gateway.example.com");
     });
 
-    /** @scenario "The gateway origin must be https" */
-    it("refuses a plaintext origin, because the virtual key would travel in clear", () => {
-      expect(() => read({ INSTANT_EVAL_GATEWAY_BASE_URL: "http://gateway.example.com" })).toThrow(
-        /INSTANT_EVAL_GATEWAY_BASE_URL/,
-      );
+    /** @scenario "The app starts with a plaintext gateway origin and its gateway legs stay shut" */
+    it("reads a plaintext or malformed origin as given, so it never stops the app starting", () => {
+      expect(
+        read({ INSTANT_EVAL_GATEWAY_BASE_URL: "http://gateway.example.com" }).gatewayBaseUrl,
+      ).toBe("http://gateway.example.com");
+      expect(read({ INSTANT_EVAL_GATEWAY_BASE_URL: "not a url" }).gatewayBaseUrl).toBe("not a url");
+      expect(read({ INSTANT_EVAL_GATEWAY_BASE_URL: "  " }).gatewayBaseUrl).toBeUndefined();
     });
   });
 });

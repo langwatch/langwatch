@@ -14,6 +14,12 @@ export type LangWatchQLAppFunctionOption = string | number | readonly string[];
  */
 export const LWQL_HYDRATION_TRACE_IDS_PARAMETER = "lwql_hydration_trace_ids";
 
+/** The parameter a page binds its conversations to, when given them. Reserved the same way. */
+export const LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER = "lwql_hydration_conversation_ids";
+
+/** The column a page's conversations restrict: a statement given them must output it. */
+export const LWQL_PASS_CONVERSATION_COLUMN = "ConversationId";
+
 /**
  * The extraction call nested inside an eval call, the usual way to write one.
  * The identity UDFs leave the inner function's key in the column, so hydration

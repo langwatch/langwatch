@@ -16,14 +16,6 @@ import {
 import { lwqlLogComment } from "../../rules/langwatch-ql-tenant-capability.rules.ts";
 import { LangWatchQLFlooredReadService } from "../../services/langwatch-ql-floored-read.service.ts";
 import {
-  described,
-  expectAnswered,
-  median,
-  mib,
-  readQueryLogRun,
-  type Run,
-} from "./attribution-widgets-measurement.ts";
-import {
   type LangWatchQLClickHouseHarness,
   selectRows,
   startLangWatchQLClickHouse,
@@ -48,6 +40,14 @@ import {
   VIEWS,
   VIEWS_WITH_TRACES_AS_WRITTEN,
 } from "./lwql-latest-in-order-memory-seed.ts";
+import {
+  described,
+  expectAnswered,
+  median,
+  mib,
+  readQueryLogRun,
+  type Run,
+} from "./stock-widgets-measurement.ts";
 
 const flooredRead = LangWatchQLFlooredReadService.create();
 

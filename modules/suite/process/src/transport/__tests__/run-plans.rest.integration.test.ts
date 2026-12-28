@@ -1,7 +1,10 @@
 /**
  * @vitest-environment node
  * @see specs/api-reference/run-plans-rest-api.feature
+ * @see specs/suites/test-suites.feature
  */
+import type { EvaluatorWithFields } from "@langwatch/evaluator-contract";
+import type { EvaluatorAttachment } from "@langwatch/scenario-contract";
 import { beforeEach, describe, expect, it } from "vitest";
 
 import { errorCodeOf, mountSuiteFamilies } from "./suite-rest.harness.ts";
@@ -497,5 +500,106 @@ describe("given the family's addresses", () => {
     const response = await api.get(`${BASE}/2020-01-01/`);
 
     expect(response.status).toBe(404);
+  });
+});
+
+const capitalMatch: EvaluatorWithFields = {
+  id: "evaluator_capital",
+  projectId: "project-1",
+  name: "Capital answer match",
+  slug: "capital-answer-match",
+  type: "evaluator",
+  config: null,
+  workflowId: null,
+  copiedFromEvaluatorId: null,
+  archivedAt: null,
+  createdAt: new Date("2026-01-01T00:00:00.000Z"),
+  updatedAt: new Date("2026-01-01T00:00:00.000Z"),
+  fields: [{ identifier: "output", type: "str" }],
+  outputFields: [],
+};
+
+const suiteCopy: EvaluatorAttachment = {
+  id: "suite-attachment-1",
+  evaluatorId: capitalMatch.id,
+  required: true,
+  mappings: { output: { type: "source", sourceId: "conversation", path: ["last_agent_message"] } },
+};
+
+describe("given a test suite that attaches an evaluator mapped to the last agent message", () => {
+  describe("when a run of it sends its own copy mapped to a tool call's output", () => {
+    /** @scenario "The run plan REST run answers the evaluators a suite shadows" */
+    it("answers the evaluator and the suite under shadowedEvaluators", async () => {
+      const { api, world } = mountSuiteFamilies({ evaluators: [capitalMatch] });
+      const scenario = world.addScenario({ name: "Capital of France" });
+      const testSuite = world.addTestSuite({ scenarioIds: [scenario.id], evaluators: [suiteCopy] });
+      const agent = world.addAgent();
+
+      const response = await api.post(`${BASE}/run`, {
+        name: "Capitals",
+        config: {
+          scope: { mode: "test_suites", testSuiteIds: [testSuite.id] },
+          targets: [{ type: "http", referenceId: agent.id }],
+          evaluators: [
+            {
+              ...suiteCopy,
+              id: "plan-attachment-1",
+              mappings: {
+                output: {
+                  type: "source",
+                  sourceId: "trace",
+                  path: ["tool_calls", "lookup_capital", "output"],
+                },
+              },
+            },
+          ],
+        },
+      });
+
+      expect(response.status).toBe(200);
+      const body = (await response.json()) as { shadowedEvaluators?: unknown };
+      expect(body.shadowedEvaluators).toEqual([
+        { evaluatorId: capitalMatch.id, suiteId: testSuite.id },
+      ]);
+    });
+  });
+
+  describe("when the stored plan holding that copy is run again by id", () => {
+    /** @scenario "Re-running a stored plan answers the evaluators a suite shadows" */
+    it("answers the evaluator and the suite under shadowedEvaluators", async () => {
+      const { api, world } = mountSuiteFamilies({ evaluators: [capitalMatch] });
+      const scenario = world.addScenario({ name: "Capital of France" });
+      const testSuite = world.addTestSuite({ scenarioIds: [scenario.id], evaluators: [suiteCopy] });
+      const agent = world.addAgent();
+      const first = await api.post(`${BASE}/run`, {
+        name: "Capitals",
+        config: {
+          scope: { mode: "test_suites", testSuiteIds: [testSuite.id] },
+          targets: [{ type: "http", referenceId: agent.id }],
+          evaluators: [
+            {
+              ...suiteCopy,
+              id: "plan-attachment-1",
+              mappings: {
+                output: {
+                  type: "source",
+                  sourceId: "trace",
+                  path: ["tool_calls", "lookup_capital", "output"],
+                },
+              },
+            },
+          ],
+        },
+      });
+      const { runPlanId } = (await first.json()) as { runPlanId: string };
+
+      const rerun = await api.post(`${BASE}/${runPlanId}/run`, {});
+
+      expect(rerun.status).toBe(200);
+      const body = (await rerun.json()) as { shadowedEvaluators?: unknown };
+      expect(body.shadowedEvaluators).toEqual([
+        { evaluatorId: capitalMatch.id, suiteId: testSuite.id },
+      ]);
+    });
   });
 });

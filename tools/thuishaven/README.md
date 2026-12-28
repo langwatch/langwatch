@@ -750,10 +750,14 @@ The daemon's JSON, which the console reads:
   degrades to "slower" rather than expanding into whatever room the machine
   happens to have (`dev/docs/adr/100-the-typecheck-memory-ceiling.md`). On a
   machine already under memory pressure (ADR-090's levels) the queue goes
-  further: the derived slot limit narrows to one, `GOMEMLIMIT` drops to its
-  3 GiB floor and `GOMAXPROCS` is halved, so the check pays for the shortage
-  instead of everything else swapping. `CHECK_PRESSURE=green|amber|red`
-  forces the level; explicit `GOMEMLIMIT`/`GOMAXPROCS`/`CHECK_SLOTS` win. The
+  further: the unit budget halves on amber and quarters on red, never below
+  one check, and `GOMEMLIMIT` drops to its 3 GiB floor, so the check pays for
+  the shortage instead of everything else swapping. A load above one task per
+  core cuts the budget too, down to two thirds of the cores and no further. A queued run
+  re-reads memory and load every second and its waiting line says which one
+  holds it. `CHECK_PRESSURE=green|amber|red` only hints the level a run starts
+  with: haven's own reading replaces it, and memory haven cannot read means one
+  check at a time. Explicit `GOMEMLIMIT`/`GOMAXPROCS`/`CHECK_SLOTS` win. The
   same watch observes gopls, oxlint, vitest workers, node, bun and claude
   agents (never touched — observed only) and ships every class's footprint to
   the local Grafana as `haven_proc_*` metrics. See
@@ -844,7 +848,9 @@ refuse`. That one line is the whole point: a quieter isolation posture than the 
   In the container tiers the worker reaches the control plane + gateway back on the
   host via `host.docker.internal` (haven injects `LANGY_WORKER_CALLBACK_URL` /
   `LANGY_WORKER_GATEWAY_URL`), and the host reaches the manager over a published
-  loopback port. Production is never any of these — it always runs sandboxed under
+  loopback port. On the host tier haven sets `LANGY_WORKER_CALLBACK_URL` to the
+  API's loopback port: the API refuses `/api/internal/*` calls that come through
+  the portless proxy. Production is never any of these — it always runs sandboxed under
   gVisor.
 
 - **`haven machine clean`.** One cleanup command, and **two pickers in turn** — worktrees

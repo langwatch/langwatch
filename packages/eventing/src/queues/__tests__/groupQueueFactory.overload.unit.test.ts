@@ -1,3 +1,7 @@
+import {
+  ClickHouseMutationRunningError,
+  ClickHouseWritesHeldError,
+} from "@langwatch/clickhouse-client";
 import { GroupQueueError } from "@langwatch/group-queue";
 import { HandledError } from "@langwatch/handled-error";
 import { describe, expect, it } from "vitest";
@@ -33,21 +37,62 @@ const expectNoSlotWait = (error: unknown) => {
   expect(wait).toBeLessThan(5_000);
 };
 
+/** A server out of memory is waited out for a randomised 30 to 60 seconds. */
+const expectMemoryOverloadWait = (error: unknown) => {
+  const wait = retryAfterMsOf(error);
+  expect(wait).toBeGreaterThanOrEqual(30_000);
+  expect(wait).toBeLessThan(60_000);
+};
+
 describe("backOffWhenOverloaded", () => {
-  describe.each([
-    ["241", "MEMORY_LIMIT_EXCEEDED"],
-    ["241", "(total) memory limit exceeded: would use 2.50 GiB, maximum: 4.25 GiB"],
-    ["159", "TIMEOUT_EXCEEDED"],
-  ])("when ClickHouse answers code %s", (code, message) => {
+  describe("when ClickHouse answers code 159", () => {
     it("names a retry delay so the queue backs the batch off whole", async () => {
-      const cause = clickHouseError(code, message);
+      const cause = clickHouseError("159", "TIMEOUT_EXCEEDED");
 
       const error = await failed(cause);
 
       expect(error).toBeInstanceOf(GroupQueueError);
       expect(error).toMatchObject({ retryable: true, retryAfterMs: 0, cause });
-      expect(error).toMatchObject({ message: expect.stringContaining(`code ${code}`) });
+      expect(error).toMatchObject({ message: expect.stringContaining("code 159") });
     });
+  });
+
+  describe.each([
+    ["MEMORY_LIMIT_EXCEEDED"],
+    ["(total) memory limit exceeded: would use 2.50 GiB, maximum: 4.25 GiB"],
+    ["Memory limit (total) exceeded: would use 7.90 GiB, maximum: 7.80 GiB"],
+  ])("when the server is out of memory (code 241, %s)", (message) => {
+    /** @scenario "A server out of memory backs the work off for at least half a minute" */
+    it("names a wait of 30 to 60 seconds, so the refused work does not storm the server", async () => {
+      const cause = clickHouseError("241", message);
+
+      const error = await failed(cause);
+
+      expect(error).toBeInstanceOf(GroupQueueError);
+      expect(error).toMatchObject({ retryable: true, cause });
+      expect(error).toMatchObject({ message: expect.stringContaining("code 241") });
+      expectMemoryOverloadWait(error);
+    });
+  });
+
+  /** @scenario "A server out of memory backs the work off for at least half a minute" */
+  it("floors a single job's wait the same way, under the resilient client's refusal", async () => {
+    const handled = new ShedStatement({
+      reasons: [clickHouseError("241", "Memory limit (total) exceeded: would use 7.90 GiB")],
+    });
+
+    const errors = await Promise.all(
+      Array.from({ length: 20 }, () =>
+        backOffWhenOverloaded({
+          queueName: "{event-sourcing/jobs}",
+          unit: "job",
+          run: () => Promise.reject(handled),
+        }).catch((caught: unknown) => caught),
+      ),
+    );
+
+    errors.forEach(expectMemoryOverloadWait);
+    expect(new Set(errors.map(retryAfterMsOf)).size).toBeGreaterThan(1);
   });
 
   describe("when ClickHouse has no statement slot for the batch (code 202)", () => {
@@ -81,7 +126,8 @@ describe("backOffWhenOverloaded", () => {
 
     const error = await failed(wrapped);
 
-    expect(error).toMatchObject({ retryAfterMs: 0, cause: wrapped });
+    expect(error).toMatchObject({ cause: wrapped });
+    expectMemoryOverloadWait(error);
   });
 
   describe("when one statement outgrows its own memory limit", () => {
@@ -145,6 +191,34 @@ describe("backOffWhenOverloaded", () => {
 
       expect(error).toMatchObject({ retryable: true, operation: "process" });
       expectNoSlotWait(error);
+    });
+  });
+
+  describe("when a write is held while its organization moves between servers", () => {
+    /** @scenario "A job that writes for a held organization goes back to the queue" */
+    it("names a planned wait of a second or two, so the job spends no attempt", async () => {
+      const held = new ClickHouseWritesHeldError("org_1");
+
+      const error = await failed(new Error("the fold store refused", { cause: held }));
+
+      expect(error).toMatchObject({ retryable: true, waiting: true });
+      expect(retryAfterMsOf(error)).toBeGreaterThanOrEqual(1_000);
+      expect(retryAfterMsOf(error)).toBeLessThan(2_000);
+    });
+  });
+
+  describe("when a job waits for a delete the server still runs", () => {
+    /** @scenario A queued job whose delete still runs waits without spending an attempt */
+    it("names a planned wait with the delay the delete asked for", async () => {
+      const running = new ClickHouseMutationRunningError({
+        tables: ["event_log"],
+        runningForMs: 60_000,
+      });
+
+      const error = await failed(new Error("the erasure stopped", { cause: running }));
+
+      expect(error).toMatchObject({ retryable: true, waiting: true });
+      expect(retryAfterMsOf(error)).toBe(running.retryAfterMs);
     });
   });
 

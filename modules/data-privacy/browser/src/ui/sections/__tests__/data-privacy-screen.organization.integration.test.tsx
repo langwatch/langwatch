@@ -143,6 +143,7 @@ class OrganizationOnlyHost extends DataPrivacyHostApi {
     return "USD";
   }
   async refreshBillingCurrency(): Promise<void> {}
+  navigate(): void {}
 }
 
 function renderScreen(host: DataPrivacyHostApi) {

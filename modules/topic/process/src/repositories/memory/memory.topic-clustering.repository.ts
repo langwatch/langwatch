@@ -1,3 +1,6 @@
+import { nowInstant } from "@langwatch/time";
+
+import { maxDailySpend } from "../../rules/topic-move.rules.ts";
 import {
   TopicClusteringRepository,
   type TopicClusteringModelRow,
@@ -46,8 +49,15 @@ export class MemoryTopicClusteringRepository extends TopicClusteringRepository {
     subtopicsCount: number;
     isIncremental: boolean;
   }): Promise<void> {
-    this.store.costs.push({ ...params });
+    this.store.costs.push({ ...params, recordedAtMs: nowInstant().epochMilliseconds });
     return Promise.resolve();
+  }
+
+  findMaxDailyClusteringSpend(params: { projectId: string; sinceMs: number }): Promise<number> {
+    const rows = this.store.costs
+      .filter((cost) => cost.projectId === params.projectId && cost.recordedAtMs >= params.sinceMs)
+      .map((cost) => ({ amount: cost.amount, atMs: cost.recordedAtMs }));
+    return Promise.resolve(maxDailySpend(rows));
   }
 
   findTopicModelCursor(projectId: string): Promise<{ id: string; occurredAtMs: number } | null> {

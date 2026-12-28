@@ -5,9 +5,11 @@
  * @see modules/staff-access/specs/staff-access-use.feature
  */
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type { AutomationApi } from "@langwatch/automation-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
+import { PLATFORM_HEALTH_DEFAULT_PROBE_MODEL } from "@langwatch/platform-health-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { ScenarioApi } from "@langwatch/scenario-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
@@ -62,8 +64,9 @@ async function staffKeyProbes() {
       suites: createApiFixture<SuiteApi>(),
       langy: createApiFixture<LangyApi>(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      authorization: createApiFixture<AuthzApi>(),
     },
-    config: { publicBaseUrl: undefined },
+    config: { publicBaseUrl: undefined, probeModel: PLATFORM_HEALTH_DEFAULT_PROBE_MODEL },
     resources: { own: () => void 0, ownService: () => void 0 },
     channels: { canaries },
     secrets: new ScopedSecrets(async (_handle, build) => build(undefined)),

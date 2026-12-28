@@ -7,6 +7,7 @@ import {
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_TRACE_ROWS_ERASE_FAILED_EVENT_TYPE,
   EVALUATION_TRACE_ROWS_ERASED_EVENT_TYPE,
+  OFFLOADED_INPUTS_MARKER_KEY,
 } from "@langwatch/evaluation-contract";
 import { MemoryEventing } from "@langwatch/eventing/testing";
 import { memoryObjectStorage } from "@langwatch/process-stores";
@@ -17,12 +18,10 @@ import {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
+import { MemoryEvaluationDailyCheckRepository } from "../../repositories/memory/memory.evaluation-daily-check.repository.ts";
 import { MemoryEvaluationRunRepository } from "../../repositories/memory/memory.evaluation-run.repository.ts";
 import { ObjectStorageEvaluationInputRepository } from "../../repositories/object-storage/object-storage.evaluation-input.repository.ts";
-import {
-  legacyEvaluationInputKey,
-  OFFLOADED_INPUTS_MARKER_KEY,
-} from "../../rules/evaluation-input-object.rules.ts";
+import { legacyEvaluationInputKey } from "../../rules/evaluation-input-object.rules.ts";
 import { EvaluationLifecycleService } from "../evaluation-lifecycle.service.ts";
 import { EvaluationTraceErasureService } from "../evaluation-trace-erasure.service.ts";
 
@@ -142,9 +141,11 @@ async function evaluated({
   const eventing = MemoryEventing.create();
   const lifecycle = EvaluationLifecycleService.create();
   lifecycle.connect(eventing.runtime.register(lifecycle.pipeline).commands);
+  const audits = MemoryEvaluationDailyCheckRepository.create();
   const service = EvaluationTraceErasureService.create({
     runs,
     inputs,
+    audits,
     record: (fact) => lifecycle.traceRowsErased(fact),
     recordFailed: (fact) => lifecycle.traceRowsEraseFailed(fact),
   });
@@ -169,7 +170,7 @@ async function evaluated({
       aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
       aggregateId: "request-1",
     });
-  return { service, left, facts };
+  return { service, left, facts, audits };
 }
 
 const erasedFact = {
@@ -193,6 +194,55 @@ describe("EvaluationTraceErasureService", () => {
       await service.eraseMarkedTraces(delivery);
 
       expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toMatchObject([erasedFact]);
+    });
+
+    /** @scenario "Deleting a trace forever deletes what was judged again on it" */
+    it("deletes what a stronger model answered on them, and keeps the other traces' answers", async () => {
+      const { service, audits } = await evaluated();
+      for (const [projectId, traceId] of [
+        ["project-1", "trace-1"],
+        ["project-1", "trace-kept"],
+        ["project-2", "trace-1"],
+      ] as const) {
+        await audits.saveAuditResult({
+          projectId,
+          monitorId: "monitor-1",
+          evaluationId: `${projectId}/${traceId}`,
+          traceId,
+          evaluatorVersion: 1,
+          model: "openai/gpt-6.3-astra",
+          day: "2026-12-26",
+          agreement: "agrees",
+          passed: true,
+          label: null,
+          error: null,
+          costUsd: 0.01,
+          createdAtMs: 1,
+        });
+      }
+
+      await service.eraseMarkedTraces(delivery);
+
+      expect(audits.results.map(({ evaluationId }) => evaluationId)).toEqual([
+        "project-1/trace-kept",
+        "project-2/trace-1",
+      ]);
+    });
+
+    it("deletes the runs also while those answers cannot be deleted, and a retry finishes", async () => {
+      const { service, left, facts, audits } = await evaluated();
+      const remove = audits.deleteAuditResultsOfTraces.bind(audits);
+      audits.deleteAuditResultsOfTraces = async () => {
+        throw new Error("Postgres is down");
+      };
+
+      await expect(service.eraseMarkedTraces(delivery)).rejects.toThrow("Postgres is down");
+      expect(await left()).toEqual(LEFT_AFTER_ERASURE);
+      expect(await facts()).toEqual([]);
+
+      audits.deleteAuditResultsOfTraces = remove;
+      await service.eraseMarkedTraces(delivery);
       expect(await facts()).toMatchObject([erasedFact]);
     });
 

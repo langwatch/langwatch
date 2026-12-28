@@ -66,7 +66,15 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
    */
   .query("listDecisionModelsForProject")
   .withInput(modelProviderProjectTrpcInputSchema)
-  .withOutput(z.array(z.object({ value: z.string(), label: z.string() })))
+  .withOutput(
+    z.array(
+      z.object({
+        value: z.string(),
+        label: z.string(),
+        onlyIfPicked: z.literal(true).optional(),
+      }),
+    ),
+  )
 
   /**
    * The decision models a Default models config on these scopes may hold: only those that run
@@ -98,7 +106,7 @@ export const modelProviderTrpc = defineTrpcContract("modelProvider")
   .withInput(modelProviderTestConnectionTrpcInputSchema)
   .withOutput(modelProviderCredentialVerdictSchema)
 
-  /** Codex step 1: request a device code. Nothing stored; round-trips via the client. */
+  /** Codex step 1: the project's one live device code, bound to the caller (ADR-002). */
   .mutation("codexSignInStart")
   .withInput(modelProviderProjectTrpcInputSchema)
   .withOutput(modelProviderCodexSignInStartSchema)

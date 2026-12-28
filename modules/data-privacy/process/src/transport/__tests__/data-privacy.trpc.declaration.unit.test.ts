@@ -56,6 +56,8 @@ describe("the data privacy tRPC declaration", () => {
         ["setForOrganizationScope", "mutation", "permission-by-input"],
         ["removeForOrganizationScope", "mutation", "permission-by-input"],
         ["acceptPiiRedactionModel", "mutation", "permission:organization:manage"],
+        ["getPiiRedactionLevel", "query", "permission:project:view"],
+        ["turnOnPiiRedaction", "mutation", "permission:project:manage"],
       ]);
     });
 

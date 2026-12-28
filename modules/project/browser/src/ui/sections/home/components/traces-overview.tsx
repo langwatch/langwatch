@@ -193,7 +193,7 @@ export function TracesOverview() {
       <HomeSectionHeader title="Traces overview" qualifier={periodLabel}>
         <HStack gap={2} align="center">
           <Link
-            href={`/${project.slug}/analytics`}
+            href={`/${project.slug}/${host.isDashboardsEnabled() ? "dashboards" : "analytics"}`}
             fontSize="xs"
             color="fg.muted"
             _hover={{ color: "orange.fg" }}

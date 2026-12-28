@@ -4,7 +4,7 @@ The browser half of [workflow](../README.md). What a browser installs when it in
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/workflow.web.ts:17` (`defineBrowserModule("workflow")`), exported as `workflowWeb` at `./declaration`.
+Declared in `src/workflow.web.ts:18` (`defineBrowserModule("workflow")`), exported as `workflowWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 
@@ -25,8 +25,8 @@ None.
 ## Calls
 
 - `withApi(workflowApi)`, tRPC contracts: `workflow.*`, `optimization.*`.
-- Client packages (package.json): `@langwatch/agent-client`, `@langwatch/api-key-client`, `@langwatch/dataset-client`, `@langwatch/evaluator-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/scenario-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
-- Lends: `HoverableBigTextToken`, `RedactedFieldToken`, `VersionBoxToken`, `RunExperimentViaApiDialogToken`.
+- Client packages (package.json): `@langwatch/agent-client`, `@langwatch/api-key-client`, `@langwatch/dataset-client`, `@langwatch/evaluator-client`, `@langwatch/gateway-client`, `@langwatch/model-provider-client`, `@langwatch/monitor-client`, `@langwatch/prompt-client`, `@langwatch/scenario-client`, `@langwatch/trace-client`, `@langwatch/workflow-client`.
+- Lends: `HoverableBigTextToken`, `CodeBlockEditorToken`, `RedactedFieldToken`, `VersionBoxToken`, `RunExperimentViaApiDialogToken`.
 - Host APIs it requires: `WorkflowHostApi`.
 
 <!-- readme:generated:end -->

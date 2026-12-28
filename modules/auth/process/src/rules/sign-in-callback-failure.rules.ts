@@ -174,6 +174,14 @@ function errorPageTargetOf({
 const SEAT_LIMIT_CODE = "seat_limit_reached";
 
 /**
+ * Claude answers `access_denied` for a cancel, a Claude Enterprise account and an app still in
+ * testing alike, so its refusal says only that the sign-in did not complete (ADR-268 decision 8).
+ */
+const INCOMPLETE_SIGN_IN_CODES: Readonly<Record<string, string>> = {
+  claude: "claude_sign_in_incomplete",
+};
+
+/**
  * A provider refusal's redirect, once classified: the seat-limit code when the organization would
  * hold the person for a seat, else `access_denied` with the provider kind when it is admitted.
  * The reference replaces any trace id, so the card and the log line carry the same one.
@@ -183,14 +191,25 @@ export function refusedSignInLocationOf({
   location,
   verdict,
   reference,
+  providerId,
 }: {
   location: string;
   verdict: Pick<RefusedSignInClassification, "outcome" | "idp"> | undefined;
   reference: string;
+  /** The installation provider whose callback carried the refusal, when one did. */
+  providerId?: string | undefined;
 }): string {
   const target = new URL(location);
   target.searchParams.delete("idp");
   target.searchParams.set("trace", reference);
+  const incomplete =
+    providerId !== undefined && Object.hasOwn(INCOMPLETE_SIGN_IN_CODES, providerId)
+      ? INCOMPLETE_SIGN_IN_CODES[providerId]
+      : undefined;
+  if (incomplete) {
+    target.searchParams.set("error", incomplete);
+    return target.toString();
+  }
   if (verdict?.outcome === "seat_limit") {
     target.searchParams.set("error", SEAT_LIMIT_CODE);
     return target.toString();

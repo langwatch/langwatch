@@ -9,7 +9,10 @@ import { describe, expect, it } from "vitest";
 
 import { MemoryModelProviderCodexGatewayPingChannel } from "../../../../channels/memory/memory.model-provider-codex-gateway-ping.channel.ts";
 import { MemoryModelProviderConnectionPingChannel } from "../../../../channels/memory/memory.model-provider-connection-ping.channel.ts";
-import type { ModelProviderPingReply } from "../../../../channels/model-provider-connection-ping.channel.ts";
+import type {
+  ModelProviderPingReply,
+  ModelProviderPingRequest,
+} from "../../../../channels/model-provider-connection-ping.channel.ts";
 import { ModelProviderConnectionPingService } from "../model-provider-connection-ping.service.ts";
 
 const VERIFIED: ModelProviderCredentialVerdict = { outcome: "verified", valid: true };
@@ -27,12 +30,14 @@ function failed(overrides: Partial<Extract<ModelProviderPingReply, { outcome: "f
 }
 
 function setup(
-  reply?: ModelProviderPingReply,
+  reply?: ModelProviderPingReply | ((request: ModelProviderPingRequest) => ModelProviderPingReply),
   storedSecrets: Record<string, string> = { [LANGY_VK_SECRET_NAME]: "vk-langy" },
   canSign = true,
 ) {
   const channel = MemoryModelProviderConnectionPingChannel.create(reply);
-  const codexChannel = MemoryModelProviderCodexGatewayPingChannel.create(reply);
+  const codexChannel = MemoryModelProviderCodexGatewayPingChannel.create(
+    typeof reply === "function" ? undefined : reply,
+  );
   const secrets = createApiFixture<SecretApi>({ getValues: async () => storedSecrets });
   const prepared: { id: string; model: string; projectId: string }[] = [];
   const execution = {
@@ -160,6 +165,35 @@ describe("ModelProviderConnectionPingService", () => {
 
       expect(verdict).toMatchObject({ outcome: "refused", valid: false, domainError: { code } });
       expect(JSON.stringify(verdict)).not.toContain("sk-secret-key");
+    });
+
+    /** @scenario "A model the provider retired does not fail the connection test" */
+    it("walks past a model the provider no longer knows to the next cheapest", async () => {
+      const retired = new Set<string>();
+      const { pings, channel } = setup((request) => {
+        if (retired.size > 0) return { outcome: "generated" };
+        retired.add(request.model);
+        return failed({ status: 404, responseBody: `model ${request.model} not found` });
+      });
+
+      const verdict = await pings.verify({
+        row: ROW,
+        projectId: "project_1",
+        credential: VERIFIED,
+      });
+
+      expect(verdict).toEqual(VERIFIED);
+      expect(channel.sent).toHaveLength(2);
+      expect(channel.sent[0]?.model).not.toBe(channel.sent[1]?.model);
+    });
+
+    it("stops at the first refusal that is not a missing model", async () => {
+      const { pings, channel } = setup(failed({ status: 401, responseBody: "bad key" }));
+
+      await expect(
+        pings.verify({ row: ROW, projectId: "project_1", credential: VERIFIED }),
+      ).resolves.toMatchObject({ domainError: { code: "provider_key_invalid" } });
+      expect(channel.sent).toHaveLength(1);
     });
 
     /** @scenario "A generation that never reached the provider is not read as a refusal" */

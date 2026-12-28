@@ -78,6 +78,20 @@ Feature: Run Plan CLI Commands
     And no mapping names a scenario field
 
   @unit
+  Scenario: Run with a plan evaluator a test suite already maps differently
+    Given the platform answers the run naming one evaluator a test suite shadows
+    When I run "langwatch run-plan run --all --target http:agent_abc --evaluators-json <file>"
+    Then I see one line naming the evaluator and the test suite
+    And the line says the test suite's mapping is the one used, and how to change it
+
+  @unit
+  Scenario: Run against a server that predates shadowed evaluators
+    Given the platform answers the run without a shadowedEvaluators field
+    When I run "langwatch run-plan run --all --target http:agent_abc"
+    Then the run is reported as scheduled
+    And no shadowed evaluator line is printed
+
+  @unit
   Scenario: Read a run plan shows its evaluators
     Given a run plan with one evaluator attached
     When I run "langwatch run-plan get <id>"

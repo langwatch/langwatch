@@ -1,16 +1,10 @@
-import { createClient } from "@clickhouse/client";
 import type { LangWatchQLResourceLimits } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
 import { LangWatchQLViewProvisioningService } from "../../features/provisioning/services/langwatch-ql-view-provisioning.service.ts";
 import { SHIPPED_LWQL_DEDUP } from "../../features/provisioning/services/langwatch-ql-view-statements.service.ts";
 import { LWQL_VIEW_CATALOG } from "../../rules/lwql-view-catalog.rules.ts";
 import { LangWatchQLCapabilityService } from "../../services/langwatch-ql-capability.service.ts";
-import {
-  ADMIN_PASSWORD,
-  ADMIN_USER,
-  type LangWatchQLClickHouseHarness,
-  selectRows,
-} from "./lwql-clickhouse-harness.ts";
+import { type LangWatchQLClickHouseHarness, selectRows } from "./lwql-clickhouse-harness.ts";
 
 const viewProvisioning = LangWatchQLViewProvisioningService.create();
 const capabilities = LangWatchQLCapabilityService.create();
@@ -261,12 +255,7 @@ export async function seedAttributionTenants({
 }): Promise<number> {
   const facts = harness.factDatabase;
   // One INSERT ... SELECT can outlast the driver's default 30 s on a slow runner.
-  const seeder = createClient({
-    url: harness.container.getHttpUrl(),
-    username: ADMIN_USER,
-    password: ADMIN_PASSWORD,
-    request_timeout: SEED_BUDGET_SECONDS * 1000,
-  });
+  const seeder = harness.openAdminClient({ requestTimeoutMs: SEED_BUDGET_SECONDS * 1000 });
   const seedStartedAt = performance.now();
   for (const tenant of tenants) {
     for (const query of tenantStatements({ facts, tenant })) {

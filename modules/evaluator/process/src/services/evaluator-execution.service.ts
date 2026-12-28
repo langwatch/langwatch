@@ -7,21 +7,21 @@ import {
   parseEvaluatorAddress,
   resolvedEvaluatorExecutionSchema,
   readVerdictEngine,
+  savedEvaluatorSettingsOf,
   type Evaluator,
   type EvaluatorIdOrSlugInput,
   type ResolvedEvaluatorExecution,
 } from "@langwatch/evaluator-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
-import {
-  getWorkflowEntryOutputs,
-  parseStudioWorkflow,
-  WorkflowNotFoundError,
-} from "@langwatch/workflow-contract";
+import { WorkflowNotFoundError } from "@langwatch/workflow-contract";
 
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import type { EvaluatorVersionService } from "./evaluator-version.service.ts";
+import { EvaluatorWorkflowVersionService } from "./evaluator-workflow-version.service.ts";
 
 export class EvaluatorExecutionService {
+  private readonly workflowVersions: EvaluatorWorkflowVersionService;
+
   static create(options: {
     repository: EvaluatorRepository;
     workflows: WorkflowApi;
@@ -36,7 +36,9 @@ export class EvaluatorExecutionService {
       workflows: WorkflowApi;
       versions: EvaluatorVersionService;
     },
-  ) {}
+  ) {
+    this.workflowVersions = EvaluatorWorkflowVersionService.create(options);
+  }
 
   /** `toxicity`, `toxicity:production` or `toxicity:2`: the suffix picks the version run. */
   async resolve(addressed: EvaluatorIdOrSlugInput): Promise<ResolvedEvaluatorExecution> {
@@ -52,6 +54,7 @@ export class EvaluatorExecutionService {
         evaluatorId: evaluator.id,
         name: evaluator.name,
         workflowId: evaluator.workflowId,
+        workflowVersionId: evaluator.workflowVersionId ?? null,
         settings,
         version,
       });
@@ -80,7 +83,7 @@ export class EvaluatorExecutionService {
       checkType: config.success
         ? (config.data.evaluatorType ?? `evaluators/${input.idOrSlug}`)
         : `evaluators/${input.idOrSlug}`,
-      settings,
+      settings: config.success ? savedEvaluatorSettingsOf(evaluator.config).settings : undefined,
       version,
       verdictEngine: verdict.kind === "fails_on_answers" ? verdict.engine : null,
     });
@@ -106,6 +109,7 @@ export class EvaluatorExecutionService {
     evaluatorId,
     name,
     workflowId,
+    workflowVersionId,
     settings,
     version,
   }: {
@@ -113,17 +117,17 @@ export class EvaluatorExecutionService {
     evaluatorId: string;
     name: string;
     workflowId: string;
+    workflowVersionId: string | null;
     settings: Record<string, unknown> | undefined;
     version: number | null;
   }): Promise<ResolvedEvaluatorExecution> {
     try {
-      const workflow = await this.options.workflows.getById({
-        id: workflowId,
+      // The fields the run asks for are the ones of the version it runs.
+      const { fields } = await this.workflowVersions.fieldsAt({
+        workflowId,
         projectId: input.projectId,
-        includeVersion: true,
+        versionId: workflowVersionId,
       });
-      const dsl = workflow.currentVersion?.dsl;
-      const fields = dsl ? getWorkflowEntryOutputs(parseStudioWorkflow(dsl)) : [];
 
       return resolvedEvaluatorExecutionSchema.parse({
         evaluatorId,

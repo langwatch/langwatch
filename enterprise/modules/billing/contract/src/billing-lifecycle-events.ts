@@ -22,6 +22,7 @@ export const SEAT_CHECKOUT_PAID_EVENT_TYPE = "lw.billing.seat_checkout_paid" as 
 export const SEAT_CHECKOUTS_ABANDONED_EVENT_TYPE = "lw.billing.seat_checkouts_abandoned" as const;
 export const SEAT_INVOICE_PAID_EVENT_TYPE = "lw.billing.seat_invoice_paid" as const;
 export const OVER_PLAN_CHANGED_EVENT_TYPE = "lw.billing.over_plan_changed" as const;
+export const CREDITS_PURCHASED_EVENT_TYPE = "lw.billing.credits_purchased" as const;
 export const BILLING_LIFECYCLE_EVENT_VERSION = "2026-09-30" as const;
 
 /**
@@ -235,3 +236,24 @@ export interface OverPlanChangedEventDataSchema extends Named<
 export const overPlanChangedEventDataSchema: OverPlanChangedEventDataSchema =
   overPlanChangedEventDataSchemaDefinition;
 export type OverPlanChangedEventData = z.infer<typeof overPlanChangedEventDataSchema>;
+
+/**
+ * A prepaid credits purchase was paid and recorded (ADR-250); `occurredAt` is when billing
+ * recorded it. One fact per purchase, however often Stripe delivers the paid checkout.
+ */
+const creditsPurchasedEventDataSchemaDefinition = z.object({
+  ...organizationRowFactSchema.shape,
+  purchaseId: z.string().min(1),
+  amountUsdCents: z.number().int().positive(),
+  /** What the card was charged, in the minor unit of `chargedCurrency`, before tax. */
+  chargedAmountMinor: z.number().int().positive(),
+  chargedCurrency: currencySchema,
+  /** The member who opened the checkout; absent when it was not a signed-in member. */
+  purchasedByUserId: z.string().min(1).optional(),
+});
+export interface CreditsPurchasedEventDataSchema extends Named<
+  typeof creditsPurchasedEventDataSchemaDefinition
+> {}
+export const creditsPurchasedEventDataSchema: CreditsPurchasedEventDataSchema =
+  creditsPurchasedEventDataSchemaDefinition;
+export type CreditsPurchasedEventData = z.infer<typeof creditsPurchasedEventDataSchema>;

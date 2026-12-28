@@ -1,5 +1,5 @@
 // Where a run reads and writes Nx remote cache entries. The trust rule is in
-// specs/ci/nx-remote-cache.feature: main trusts only CI, a laptop writes only its branch.
+// specs/ci/nx-remote-cache.feature: main trusts only main, a laptop writes only its branch.
 // The bucket policy enforces the same split, so a bug here cannot widen it.
 const MAIN = "main/";
 const PR = "pr/";
@@ -15,7 +15,7 @@ const ciScope = (env) => {
   if (env.GITHUB_REF === "refs/heads/main" && event === "push") {
     return {
       tier: "main",
-      read: [{ prefix: MAIN }, { prefix: PR }],
+      read: [{ prefix: MAIN }],
       write: MAIN,
       taintedWrite: null,
     };

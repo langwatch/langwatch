@@ -23,6 +23,7 @@ const entryOf = (verdict: FeedbackEntry["verdict"]): FeedbackEntry => ({
   runId: "run-1",
   verdict,
   comment: null,
+  category: null,
   author: { id: "me", name: "Me" },
   createdAt: Date.now(),
   updatedAt: Date.now(),

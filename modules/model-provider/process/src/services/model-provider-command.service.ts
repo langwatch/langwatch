@@ -1,5 +1,5 @@
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
-import type { AuthzApi } from "@langwatch/authz-contract";
+import { type AuthzApi, deriveKeyPrincipal } from "@langwatch/authz-contract";
 import { HandledError } from "@langwatch/handled-error";
 import {
   ModelProviderAnchorRequiredError,
@@ -18,6 +18,7 @@ import {
   modelProviderWriteInputSchema,
   type ModelDefaultScope,
   type ModelProvider,
+  type ModelProviderCreateRequest,
   type ModelProviderSave,
   type ModelProviderApiKeyValidation,
   type ModelProviderApiKeyValidationInput,
@@ -99,7 +100,7 @@ export class ModelProviderCommandService {
     this.assertValidSkipPermissionsPatterns(parsed.langySkipPermissionsModels);
     const existing = await this.getExistingProvider(parsed);
     const scopes = this.scopesForWrite(parsed, existing);
-    await this.authorizeWrite(parsed.actorId, existing?.scopes, scopes);
+    await this.authorizeWrite({ input: parsed, existing, scopes });
     const organizationId = await this.resolveOrganizationId(parsed, existing, scopes);
     const privateEndpoints = await this.bindingsOf(organizationId);
     const lineage = existing
@@ -141,6 +142,14 @@ export class ModelProviderCommandService {
   /** A key's write that names a provider by string, landed on the row its scope already holds. */
   async upsertByProviderKey(input: ModelProviderWriteInput): Promise<ModelProviderSave> {
     return this.upsert(await this.keyTargets.resolve(input));
+  }
+
+  /** A key's new row: always added, whatever rows of that provider its scopes already hold. */
+  async createForKey(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    const target = this.keyTargets.resolveNew(input);
+    await this.options.writeAuthorization.assertRequesterCanWrite(target);
+
+    return this.upsert(target);
   }
 
   async delete(input: ModelProviderDeleteInput): Promise<void> {
@@ -332,19 +341,31 @@ export class ModelProviderCommandService {
     throw new ModelProviderScopesRequiredError();
   }
 
-  private async authorizeWrite(
-    actorId: string | undefined,
-    oldScopes: ModelDefaultScope[] | undefined,
-    scopes: ModelDefaultScope[],
-  ): Promise<void> {
-    if (!actorId) {
-      return;
+  /** A key's permission was checked at the door, so only whose project it is is left to ask. */
+  private async authorizeWrite({
+    input: { actorId, requestedBy, defaultModel, projectId },
+    existing,
+    scopes,
+  }: {
+    input: ModelProviderWriteInput;
+    existing: ModelProvider | null;
+    scopes: ModelDefaultScope[];
+  }): Promise<void> {
+    const { writeAuthorization } = this.options;
+    const written = [...(existing?.scopes ?? []), ...scopes];
+    // A save naming a default model sets it on the project it names, whatever its scopes are.
+    const defaulted: ModelDefaultScope[] =
+      defaultModel !== undefined && projectId ? [{ scopeType: "PROJECT", scopeId: projectId }] : [];
+    if (actorId) {
+      await writeAuthorization.assertCanWrite(actorId, written);
+      await writeAuthorization.assertPassesOwnerOnlyRule({ type: "user", id: actorId }, defaulted);
+    } else if (requestedBy) {
+      const { apiKeyId, userId } = requestedBy;
+      await writeAuthorization.assertPassesOwnerOnlyRule(
+        deriveKeyPrincipal({ apiKeyId, ownerUserId: userId }),
+        [...written, ...defaulted],
+      );
     }
-
-    await this.options.writeAuthorization.assertCanWrite(actorId, [
-      ...(oldScopes ?? []),
-      ...scopes,
-    ]);
   }
 
   private async resolveOrganizationId(
@@ -385,9 +406,11 @@ export class ModelProviderCommandService {
     privateEndpoints: readonly PrivateEndpointBindingWire[];
   }): Promise<ModelProvider> {
     const { parsed, existing, scopes, organizationId, routingHandle, privateEndpoints } = input;
-    const write = { input: parsed, existing };
-    const { customKeys } = await this.credentials.keysForWrite({ ...write, privateEndpoints });
-    const extraHeaders = this.credentials.headersForWrite(write);
+    const { customKeys, extraHeaders } = await this.credentials.credentialsForWrite({
+      input: parsed,
+      existing,
+      privateEndpoints,
+    });
     const models = modelsForWrite(parsed, existing);
     const rateLimits = rateLimitsForWrite(parsed, existing);
     const now = toDate(nowInstant());

@@ -25,6 +25,20 @@ export interface GroupQueueDefinition<
   readonly coalescing?: GroupQueueCoalescing<Payload>;
   /** Absent blocks the group, as before; "dead-letter" parks only the job and drains on. */
   readonly onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  /** A job that waits or retries keeps its place: the group's other jobs stay behind it. */
+  readonly keepsPlace?: (payload: Payload) => boolean;
+  /**
+   * The limited groups, read before each claim: together they hold at most 80% of a tenant's
+   * cap (specs/limited-groups.feature).
+   */
+  readonly limitedGroups?: () => readonly LimitedGroup[];
+}
+
+/** One kind of limited group, named by what follows the tenant in its id. */
+export interface LimitedGroup {
+  readonly prefix: string;
+  /** Takes a free slot of the share before the limited groups that do not. */
+  readonly goesFirst: boolean;
 }
 
 export interface GroupQueueCoalescing<Payload> {
@@ -43,6 +57,8 @@ export interface DeduplicationConfig<Payload> {
 export interface QueueSendOptions<Payload> {
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;
+  /** Owed work for data already held, such as an erasure refold: the backlog bound skips it. */
+  exemptFromBacklogBound?: boolean;
 }
 
 /**
@@ -100,6 +116,11 @@ export interface GroupQueuePolicy {
   drainTimeoutMs?: number;
   tenantConcurrencyCap?: number;
   globalConcurrencyBudget?: number;
+  /**
+   * Parked groups one tenant may hold before a fresh send opening a new group is refused
+   * (default 20000); 0 is off.
+   */
+  tenantBacklogBound?: number;
   confirmedDeathThreshold?: number;
   quarantineFailureThreshold?: number;
   bisectionSplitBudget?: number;
@@ -201,6 +222,8 @@ export interface GroupQueueRuntimeDefinition<Payload extends Record<string, unkn
   coalesceMaxBatch?: (payload: Payload) => number | undefined;
   coalesceMaxBytes?: (payload: Payload) => number | undefined;
   onExhausted?: (payload: Payload) => ExhaustedOutcome;
+  keepsPlace?: (payload: Payload) => boolean;
+  limitedGroups?: () => readonly LimitedGroup[];
   options?: { globalConcurrency?: number };
   delay?: number;
   deduplication?: DeduplicationConfig<Payload>;

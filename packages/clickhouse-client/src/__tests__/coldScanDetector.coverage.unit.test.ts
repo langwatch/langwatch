@@ -30,6 +30,12 @@ const NOT_ON_A_READ_PATH = new Set<string>([
 ]);
 
 /**
+ * Partitioned by time only so a bounded LangWatchQL read prunes; the app reads them by sort key
+ * across every month on purpose, and LangWatchQL bounds its own reads (lwql-history-bound).
+ */
+const READ_BY_KEY_ACROSS_MONTHS = new Set<string>(["trace_labels"]);
+
+/**
  * A migration's Up section, with `--` line comments removed. Split on the Down marker
  * first: it is itself a `--` line, so stripping first would leave the whole file as "Up",
  * and a commented-out CREATE is not a live table.
@@ -133,6 +139,7 @@ describe("cold-scan detector coverage", () => {
         .filter((table) => !known.has(table))
         .filter((table) => !DROPPED.has(table))
         .filter((table) => !NOT_ON_A_READ_PATH.has(table))
+        .filter((table) => !READ_BY_KEY_ACROSS_MONTHS.has(table))
         .toSorted();
 
       expect(uncovered).toEqual([]);

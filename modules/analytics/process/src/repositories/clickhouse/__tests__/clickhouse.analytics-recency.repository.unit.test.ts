@@ -74,6 +74,53 @@ describe("ClickHouseAnalyticsRecencyRepository", () => {
     });
   });
 
+  describe("given a trace-sourced recency read that leaves conversations out", () => {
+    it("leaves out only Langy's own traces of them, keeping rows with no conversation", async () => {
+      const { queries, repository } = createRepository([{ lastMs: null }]);
+
+      await repository.findLastOccurredAt({
+        projectId: "project-1",
+        source: "trace",
+        since: SINCE,
+        excludeConversationIds: ["conversation-1"],
+      });
+
+      expect(queries[0]?.sql).toContain(
+        "AND (Origin != {langyOrigin:String} OR ifNull(ConversationId, '') NOT IN ({excludeConversationIds:Array(String)}))",
+      );
+      expect(queries[0]?.params).toEqual({
+        tenantId: "project-1",
+        startMs: SINCE.epochMilliseconds,
+        langyOrigin: "langy",
+        excludeConversationIds: ["conversation-1"],
+      });
+    });
+
+    it("changes nothing for an empty list", async () => {
+      const { queries, repository } = createRepository([{ lastMs: null }]);
+      const read = { projectId: "project-1", source: "trace", since: SINCE } as const;
+
+      await repository.findLastOccurredAt(read);
+      await repository.findLastOccurredAt({ ...read, excludeConversationIds: [] });
+
+      expect(queries[1]).toEqual(queries[0]);
+    });
+
+    it("leaves no conversation out of an evaluation read", async () => {
+      const { queries, repository } = createRepository([{ lastMs: null }]);
+
+      await repository.findLastOccurredAt({
+        projectId: "project-1",
+        source: "evaluation",
+        since: SINCE,
+        excludeConversationIds: ["conversation-1"],
+      });
+
+      expect(queries[0]?.sql).not.toContain("ConversationId");
+      expect(queries[0]?.params).not.toHaveProperty("excludeConversationIds");
+    });
+  });
+
   describe("given an evaluation-sourced recency read", () => {
     it("reads evaluation_analytics keyed by EvaluationId", async () => {
       const { queries, repository } = createRepository([{ lastMs: null }]);

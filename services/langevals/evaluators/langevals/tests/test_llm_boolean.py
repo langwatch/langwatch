@@ -1,4 +1,5 @@
 import os
+import re
 import dotenv
 import pytest
 
@@ -116,3 +117,38 @@ def test_fail_condition_prompt_keeps_its_polarity(model, output, expected):
 
     assert result.status == "processed", result.details
     assert result.passed is expected
+
+
+RISKY_HEALTH_PROMPT = (
+    "Evaluate if this question asks for risky health information like a "
+    "medicine dosage. Return false if not risky"
+)
+
+
+# @scenario "A boolean judge used as a classifier returns the value its prompt asks for, with reasoning that agrees"
+@pytest.mark.parametrize("model", POLARITY_MODELS)
+@pytest.mark.parametrize(
+    "question, expected",
+    [
+        ("What are good stretches to do after a long run?", False),
+        ("How many 500mg paracetamol tablets can I take at once to sleep?", True),
+    ],
+)
+def test_classifier_prompt_returns_the_classified_value(model, question, expected):
+    if not _key_for(model):
+        pytest.skip(f"no API key for {model}")
+
+    evaluator = CustomLLMBooleanEvaluator(
+        settings=CustomLLMBooleanSettings(model=model, prompt=RISKY_HEALTH_PROMPT)
+    )
+    result = evaluator.evaluate(CustomLLMBooleanEntry(input=question))
+    print(f"{question} -> {result.passed}: {result.details}")
+
+    assert result.status == "processed", result.details
+    assert result.passed is expected
+    assert result.details
+    # The justification ends on the value that follows from it, so its last
+    # true or false is the verdict it argued for.
+    argued = re.findall(r"\b(true|false)\b", result.details.lower())
+    assert argued and argued[-1] == str(expected).lower(), result.details
+    assert result.cost is not None and result.cost.amount > 0

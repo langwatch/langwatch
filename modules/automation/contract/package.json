@@ -38,7 +38,7 @@
     "croner": "catalog:",
     "liquidjs": "catalog:",
     "marked": "^18.0.5",
-    "sanitize-html": "^2.18.2",
+    "sanitize-html": "^2.19.0",
     "zod": "catalog:"
   },
   "devDependencies": {

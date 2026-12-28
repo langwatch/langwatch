@@ -2,6 +2,7 @@
  * @vitest-environment node
  * @see specs/scenarios/pre-compiled-child-process.feature
  * @see specs/scenarios/remote-trace-judging.feature
+ * @see specs/scenarios/child-execution-contract.feature
  */
 import { execSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
@@ -63,6 +64,90 @@ describe("Pre-compiled Scenario Child Process", () => {
       });
 
       expect(boot.stdout?.toString() ?? "").toContain("Failed to parse job data");
+    }, 70_000);
+
+    /** @scenario "A scenario run that fails logs its error without its text" */
+    it("logs a failed run by its facts and answers with its whole text", () => {
+      const boot = spawnSync("node", [BUNDLE_PATH], {
+        cwd: path.dirname(BUNDLE_PATH),
+        input: "zq7marka",
+        stdio: "pipe",
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          LANGWATCH_API_KEY: "test-key",
+          LANGWATCH_ENDPOINT: "http://localhost:9999",
+        },
+        timeout: 60_000,
+      });
+      const written = `${boot.stdout.toString()}${boot.stderr.toString()}`.trim().split("\n");
+      const logged = written.filter((line) => !line.startsWith('{"success"')).join("\n");
+
+      expect(written.find((line) => line.startsWith('{"success"'))).toContain("zq7marka");
+      expect(logged).toContain("scenario execution failed");
+      expect(logged).toContain("scenario-child-process.mjs:");
+      expect(logged).not.toContain("zq7marka");
+    }, 70_000);
+
+    /** @scenario "A long reason for a failed run reaches the parent whole" */
+    it("writes a failure line longer than a pipe holds before it exits", () => {
+      const fields = Object.fromEntries(
+        Array.from({ length: 4_000 }, (_, index) => [`header_${index}`, index]),
+      );
+      const boot = spawnSync("node", [BUNDLE_PATH], {
+        cwd: path.dirname(BUNDLE_PATH),
+        input: JSON.stringify({ kind: "agent-test-turn", privateEndpointsHeaders: fields }),
+        stdio: "pipe",
+        maxBuffer: 16 * 1024 * 1024,
+        env: {
+          ...process.env,
+          NODE_ENV: "production",
+          SKIP_ENV_VALIDATION: "1",
+          LANGWATCH_API_KEY: "test-key",
+          LANGWATCH_ENDPOINT: "http://localhost:9999",
+        },
+        timeout: 60_000,
+      });
+      const line = boot.stdout
+        .toString()
+        .split("\n")
+        .find((written) => written.startsWith('{"success"'));
+
+      expect(boot.status).toBe(1);
+      expect(line?.length).toBeGreaterThan(65_536);
+      expect(JSON.parse(line ?? "")).toMatchObject({
+        success: false,
+        error: expect.stringContaining("header_3999") as string,
+      });
+    }, 70_000);
+
+    /** @scenario "No log line lands inside the child's answer" */
+    it("writes its log lines on the thread that writes its answer", () => {
+      // Any logger, also one a module makes at import, starts its worker when it is made.
+      const reportWorkers = `import threads from "node:worker_threads";
+        threads.Worker = class extends threads.Worker {
+          constructor(...given) { super(...given); process.stderr.write("worker started\\n"); }
+        };`;
+      const boot = spawnSync(
+        "node",
+        [`--import=data:text/javascript,${encodeURIComponent(reportWorkers)}`, BUNDLE_PATH],
+        {
+          cwd: path.dirname(BUNDLE_PATH),
+          input: "{}",
+          stdio: "pipe",
+          env: {
+            PATH: process.env.PATH,
+            NODE_ENV: "production",
+            LANGWATCH_API_KEY: "test-key",
+            LANGWATCH_ENDPOINT: "http://localhost:9999",
+          },
+          timeout: 60_000,
+        },
+      );
+
+      expect(boot.stdout.toString()).toContain("scenario execution failed");
+      expect(boot.stderr.toString()).not.toContain("worker started");
     }, 70_000);
 
     /** @scenario 'A simulation still reports its spans' */

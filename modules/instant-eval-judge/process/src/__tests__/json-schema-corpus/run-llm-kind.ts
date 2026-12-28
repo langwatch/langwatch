@@ -7,7 +7,7 @@
 import type { InstantEvalJudgeLlmKind } from "@langwatch/instant-eval-judge-contract";
 import type { MockAgent } from "undici";
 
-import { checkAnswerInput } from "./answer-input-check.ts";
+import { answers } from "./answers.ts";
 import { installReply, type LlmBadCase, MODEL, type UpstreamLog } from "./fake-upstreams.ts";
 import { llmJudgeOnFake } from "./llm-judge-on-fake.ts";
 import { TOOL } from "./run-constants.ts";
@@ -54,7 +54,7 @@ export async function runLlmKind({ kind, agent, schema, reply }: LlmRunInput): P
   if (answer.outcome === "skipped") {
     return { outcome: { outcome: "failed", failure: "no_answer" }, log, sentParameters };
   }
-  const checked = checkAnswerInput({ schema, input: answer.input });
+  const checked = answers.checkAnswerInput({ schema, input: answer.input });
   if (checked.outcome === "failed") {
     return { outcome: { outcome: "failed", failure: checked.failure }, log, sentParameters };
   }

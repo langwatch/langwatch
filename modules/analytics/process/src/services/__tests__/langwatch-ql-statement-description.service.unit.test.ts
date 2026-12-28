@@ -32,11 +32,14 @@ const PROJECT: LangWatchQLProtections = {
 
 const descriptions = LangWatchQLStatementDescriptionService.create();
 
-function describeStatement(sql: string): LangWatchQLStatementDescription {
+function describeStatement(
+  sql: string,
+  protections: LangWatchQLProtections = PROJECT,
+): LangWatchQLStatementDescription {
   return descriptions.describe({
     sql,
     validate: ({ timeWindow }) =>
-      langWatchQL.validate({ projectId: "project-1", protections: PROJECT, sql, timeWindow }),
+      langWatchQL.validate({ projectId: "project-1", protections, sql, timeWindow }),
   });
 }
 
@@ -45,6 +48,24 @@ function issueCodes(description: LangWatchQLStatementDescription): string[] {
 }
 
 describe("describeLangWatchQLStatement", () => {
+  describe("when the project's data privacy rules restrict captured input", () => {
+    /** @scenario "A refusal for hidden content names what the project lacks" */
+    it("names input on the column and on the function that returns it", () => {
+      const restricted = { ...PROJECT, canSeeCapturedInput: false };
+      const refusals = [
+        "SELECT TraceId, CapturedInput FROM traces",
+        "SELECT TraceId, llm_readable_trace(TraceId, 8000) AS trace FROM traces",
+      ].map((sql) => describeStatement(sql, restricted));
+
+      for (const refusal of refusals) {
+        expect(refusal).toMatchObject({ valid: false, issues: [{ missingGates: ["input"] }] });
+      }
+      expect(describeStatement("SELECT TraceId, Nope FROM traces", restricted)).not.toHaveProperty(
+        "issues.0.missingGates",
+      );
+    });
+  });
+
   describe("when a statement over traces filters on metadata and a span", () => {
     /** @scenario "A statement over traces is described condition by condition" */
     it("splits the WHERE into its conditions and names the projection's app function", () => {
@@ -307,6 +328,26 @@ describe("describeLangWatchQLStatement", () => {
 
       expect(codes.length).toBeGreaterThan(0);
       expect(codes).not.toContain("NOT_ONE_VIEW");
+    });
+  });
+
+  describe("when the statement is one an online evaluation's follow-up actions write", () => {
+    // Kept in step with modules/automation/browser/src/model/follow-up-statement.ts.
+    const statements = [
+      "SELECT TraceId FROM evaluations WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      "SELECT TraceId, Passed, Score, Label, Reason FROM evaluations " +
+        "WHERE EvaluatorId = 'monitor_1' AND Passed = 0",
+      "SELECT countIf(Passed = 1) / count() AS value, count() AS n FROM evaluations " +
+        "WHERE EvaluatorId = 'monitor_1' AND Passed IS NOT NULL " +
+        "AND ScheduledAt >= {dashboard_context_period_start:DateTime64}",
+    ];
+
+    /** @scenario "The statements an online evaluation's follow-up actions write are valid" */
+    it.each(statements)("describes %s as valid", (statement) => {
+      const description = describeStatement(statement);
+
+      expect(issueCodes(description)).toEqual([]);
+      expect(description.valid && description.view).toBe("evaluations");
     });
   });
 });

@@ -67,6 +67,13 @@ Feature: Sharded span-command processing
     When the recordSpan command's group key is derived for any span of a trace
     Then the group key is the trace id alone, identical to before sharding existed
 
+  @unit
+  Scenario: A coalesced batch of a trace's spans is redacted in one pass
+    Given a coalesced batch of several recordSpan commands of one trace
+    When the batch is handled
+    Then PII redaction is asked once, with every span of the batch
+    And each span still gets its own span_received event, in order
+
   # Correctness here is structural: the fold runs on its own trace-keyed queue,
   # unaffected by the command shard key (see the scenario above), and existing
   # fold coverage (fold-coalescing.feature) already proves the accumulated count

@@ -95,6 +95,31 @@ describe("given a Redis that cannot be reached", () => {
 });
 
 describe("given the memory tier", () => {
+  describe("when a claim is presented again after later dispatches were counted", () => {
+    /** @scenario "A retried digest keeps each match's first admission" */
+    it("answers the count the claim was first admitted at", async () => {
+      const slots = MemoryAutomationPersistCapRepository.create({ admission: true });
+
+      const first = await slots.consumeSlot(slot("trace-1"));
+      await slots.consumeSlot(slot("trace-2"));
+      const retried = await slots.consumeSlot(slot("trace-1"));
+
+      expect(first.count).toBe(1);
+      expect(retried.count).toBe(1);
+    });
+
+    /** @scenario "A retried persist claim reads the day's live count" */
+    it("answers the persist ceiling's live count, as the Redis persist keys do", async () => {
+      const slots = MemoryAutomationPersistCapRepository.create();
+
+      await slots.consumeSlot(slot("trace-1"));
+      await slots.consumeSlot(slot("trace-2"));
+      const retried = await slots.consumeSlot(slot("trace-1"));
+
+      expect(retried.count).toBe(2);
+    });
+  });
+
   describe("when a dispatch is consumed and its retry presented", () => {
     it("counts the dispatch once and reads it back", async () => {
       const slots = MemoryAutomationPersistCapRepository.create();

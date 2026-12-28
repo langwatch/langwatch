@@ -5,6 +5,8 @@ from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
 
+from ..types import UNSET, Unset
+
 T = TypeVar("T", bound="PatchApiMonitorsByIdBodyScheduleType0")
 
 
@@ -14,12 +16,12 @@ class PatchApiMonitorsByIdBodyScheduleType0:
     Attributes:
         cron (str):
         timezone (str):
-        window_days (int):
+        window_days (int | Unset):
     """
 
     cron: str
     timezone: str
-    window_days: int
+    window_days: int | Unset = UNSET
 
     def to_dict(self) -> dict[str, Any]:
         cron = self.cron
@@ -34,9 +36,10 @@ class PatchApiMonitorsByIdBodyScheduleType0:
             {
                 "cron": cron,
                 "timezone": timezone,
-                "windowDays": window_days,
             }
         )
+        if window_days is not UNSET:
+            field_dict["windowDays"] = window_days
 
         return field_dict
 
@@ -47,7 +50,7 @@ class PatchApiMonitorsByIdBodyScheduleType0:
 
         timezone = d.pop("timezone")
 
-        window_days = d.pop("windowDays")
+        window_days = d.pop("windowDays", UNSET)
 
         patch_api_monitors_by_id_body_schedule_type_0 = cls(
             cron=cron,

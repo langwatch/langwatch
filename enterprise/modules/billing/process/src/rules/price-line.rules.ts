@@ -115,3 +115,8 @@ export function meterBilledSince({
     ? { outcome: "since", startMs: Math.max(...starts) }
     : { outcome: "whole_month" };
 }
+
+/** Whether a bill with this line can charge usage at `atMs`: a line is there and already added. */
+export function isLinePayableAt({ line, atMs }: { line: PriceLine; atMs: number }): boolean {
+  return line.carried && (line.addedAtMs === null || line.addedAtMs <= atMs);
+}

@@ -23,11 +23,17 @@ export function parseTraceQuerySyntax(query: string): LiqeQuery {
   return parseWithApostrophes(query);
 }
 
-/** A private-use character absent from `query`, standing in for an in-word apostrophe. */
+/** A private-use character absent from `query`, also as a `\uXXXX` escape liqe would decode. */
 function standInFor(query: string): string {
+  const lowered = query.toLowerCase();
   let code = 0xe000;
-  while (query.includes(String.fromCharCode(code))) code += 1;
+  while (isTaken({ query, lowered, code })) code += 1;
   return String.fromCharCode(code);
+}
+
+function isTaken({ query, lowered, code }: { query: string; lowered: string; code: number }) {
+  if (query.includes(String.fromCharCode(code))) return true;
+  return lowered.includes(`\\u${code.toString(16)}`);
 }
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 
@@ -77,25 +83,104 @@ function nextQuoteChar({ ch, quoteChar }: { ch: string; quoteChar: string }): st
   return ch === quoteChar ? "" : quoteChar;
 }
 
-function restoreApostrophes<T>({ node, standIn }: { node: T; standIn: string }): T {
-  if (typeof node === "string") return node.replaceAll(standIn, "'") as T;
+function restoreMasked<T>({
+  node,
+  standIn,
+  original,
+}: {
+  node: T;
+  standIn: string;
+  original: string;
+}): T {
+  if (typeof node === "string") return node.replaceAll(standIn, original) as T;
   if (Array.isArray(node))
-    return node.map((item) => restoreApostrophes({ node: item, standIn })) as T;
+    return node.map((item) => restoreMasked({ node: item, standIn, original })) as T;
   if (node && typeof node === "object") {
     const record = node as Record<string, unknown>;
     for (const key of Object.keys(record)) {
-      record[key] = restoreApostrophes({ node: record[key], standIn });
+      record[key] = restoreMasked({ node: record[key], standIn, original });
     }
   }
   return node;
 }
 
-/** liqe, reading an in-word apostrophe as a letter. @see specs/traces-v2/search.feature */
+/** Characters before a `/` that make it the opening of a regex, not part of a value. */
+const REGEX_OPENERS = new Set(["", "(", ":", "<", ">", "="]);
+/** What liqe lets follow a regex's closing `/`: its flags, then a break, a `)` or the end. */
+const REGEX_CLOSE = /^\/[dgimsuy]*(?:[\s)]|$)/;
+
+function opensTerm(ch: string): boolean {
+  return REGEX_OPENERS.has(ch) || /\s/.test(ch);
+}
+
+/** Whether the `/` at `index` opens a regex: at a term's start, also after a unary `-`. */
+function opensRegex({ text, index }: { text: string; index: number }): boolean {
+  const before = text.charAt(index - 1);
+  if (opensTerm(before)) return true;
+  return before === "-" && opensTerm(text.charAt(index - 2));
+}
+
+type SlashScan = { quoteChar: string; inRegex: boolean };
+
+/** One character of `maskValueSlashes`: what it writes, how many it reads, and the next state. */
+function scanSlashChar({
+  text,
+  index,
+  state,
+  standIn,
+}: {
+  text: string;
+  index: number;
+  state: SlashScan;
+  standIn: string;
+}): { written: string; read: number; state: SlashScan } {
+  const ch = text.charAt(index);
+  if (ch === "\\" && (state.quoteChar || state.inRegex)) {
+    return { written: ch + text.charAt(index + 1), read: 2, state };
+  }
+  if (state.inRegex) {
+    const closes = ch === "/" && REGEX_CLOSE.test(text.slice(index));
+    return { written: ch, read: 1, state: closes ? { ...state, inRegex: false } : state };
+  }
+  if (!state.quoteChar && ch === "/") {
+    if (!opensRegex({ text, index })) return { written: standIn, read: 1, state };
+    return { written: ch, read: 1, state: { ...state, inRegex: true } };
+  }
+  const quoteChar = nextQuoteChar({ ch, quoteChar: state.quoteChar });
+  return { written: ch, read: 1, state: { ...state, quoteChar } };
+}
+
+/**
+ * Masks a `/` inside an unquoted value (`langevals/llm_boolean`), which liqe
+ * would read as a regex. A `/` that opens a token still starts a regex.
+ */
+function maskValueSlashes({ text, standIn }: { text: string; standIn: string }): string {
+  let out = "";
+  let state: SlashScan = { quoteChar: "", inRegex: false };
+  for (let index = 0; index < text.length;) {
+    const step = scanSlashChar({ text, index, state, standIn });
+    out += step.written;
+    index += step.read;
+    state = step.state;
+  }
+  return out;
+}
+
+/**
+ * liqe, reading an in-word apostrophe or slash as part of the word.
+ * @see specs/traces-v2/search.feature
+ */
 function parseWithApostrophes(query: string): LiqeQuery {
   const standIn = standInFor(query);
-  const masked = maskWordApostrophes({ text: query, standIn });
+  const slashStandIn = standInFor(query + standIn);
+  const masked = maskValueSlashes({
+    text: maskWordApostrophes({ text: query, standIn }),
+    standIn: slashStandIn,
+  });
   const ast = liqeParse(masked);
-  return masked === query ? ast : restoreApostrophes({ node: ast, standIn });
+  if (masked === query) return ast;
+  const restored = restoreMasked({ node: ast, standIn, original: "'" });
+  return restoreMasked({ node: restored, standIn: slashStandIn, original: "/" });
 }
 
 /**

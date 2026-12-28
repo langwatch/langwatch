@@ -21,8 +21,15 @@ const secrets = new ScopedSecrets(async (handle, build) =>
   build(handle.id === "LW_VIRTUAL_KEY_PEPPER" ? "test-virtual-key-pepper" : undefined),
 );
 
-/** `updateAt` names the project the caller holds `virtualKeys:update` at. */
-async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
+/** `updateAt` names the project the caller holds `virtualKeys:update` at; `closed` says that
+ *  project is somebody else's personal one. */
+async function gatewayHolding({
+  updateAt,
+  closed = false,
+}: {
+  updateAt: string[];
+  closed?: boolean;
+}) {
   const store = MemoryGatewayStore.create({
     teams: [{ id: "team_1", organizationId: ORGANIZATION_ID, name: "Platform", slug: "platform" }],
   });
@@ -41,7 +48,10 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
   const app = await GatewayModule.create({
     channels: MemoryGatewayChannels.create(),
     dependencies: {
-      authz: createApiFixture<AuthzApi>({ hasPermission }),
+      authz: createApiFixture<AuthzApi>({
+        hasPermission,
+        passesOwnerOnlyRule: async () => !closed,
+      }),
       projects: createApiFixture<ProjectApi>({
         findIdentity: async (id) => ({
           id,
@@ -68,6 +78,7 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories,
     config: {
@@ -85,6 +96,7 @@ async function gatewayHolding({ updateAt }: { updateAt: string[] }) {
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets,
@@ -142,5 +154,110 @@ describe("given a virtual key scoped to a project", () => {
         ?.name,
     ).toBe("demo");
     expect(store.auditEntries).toEqual([]);
+  });
+});
+
+describe("given two people who read a virtual key at the same revision", () => {
+  const attaching = (guardrailId: string) => ({
+    id: "vk_demo",
+    organizationId: ORGANIZATION_ID,
+    actorUserId: ACTOR.user.id,
+    config: { guardrailAttachments: [{ direction: "pre" as const, guardrailIds: [guardrailId] }] },
+  });
+
+  async function readOnce() {
+    const { app, repositories } = await gatewayHolding({ updateAt: ["demo"] });
+    const read = () =>
+      repositories.virtualKeys.findById({ id: "vk_demo", organizationId: ORGANIZATION_ID });
+    const seenRevision = (await read())!.revision.toString();
+    return { app, read, seenRevision };
+  }
+
+  /** @scenario "The second of two updates from one revision is refused" */
+  it("refuses the second save and keeps the first one's guardrail", async () => {
+    const { app, read, seenRevision } = await readOnce();
+
+    await app.updateVirtualKey({ ...attaching("gr_first"), seenRevision });
+    await expect(
+      app.updateVirtualKey({ ...attaching("gr_second"), seenRevision }),
+    ).rejects.toMatchObject({ code: "virtual_key_changed", httpStatus: 409 });
+
+    expect((await read())?.config).toMatchObject(attaching("gr_first").config);
+  });
+
+  /** @scenario "A key revoked since it was read is refused as changed" */
+  it("refuses a stale revision as changed, and the current one as revoked", async () => {
+    const { app, read, seenRevision } = await readOnce();
+    const key = { id: "vk_demo", organizationId: ORGANIZATION_ID, actorUserId: ACTOR.user.id };
+
+    await app.revokeVirtualKey(key);
+
+    await expect(
+      app.updateVirtualKey({ ...key, name: "late", seenRevision }),
+    ).rejects.toMatchObject({ code: "virtual_key_changed", httpStatus: 409 });
+    const revision = (await read())!.revision.toString();
+    await expect(
+      app.updateVirtualKey({ ...key, name: "late", seenRevision: revision }),
+    ).rejects.toMatchObject({ httpStatus: 400 });
+  });
+
+  it("keeps the saved one when two updates that also set the scopes run at once", async () => {
+    const { app, read, seenRevision } = await readOnce();
+    const scopes = [{ scopeType: "PROJECT" as const, scopeId: "demo" }];
+
+    const results = await Promise.allSettled([
+      app.updateVirtualKey({ ...attaching("gr_first"), scopes, seenRevision }),
+      app.updateVirtualKey({ ...attaching("gr_second"), scopes, seenRevision }),
+    ]);
+
+    expect(results.map(({ status }) => status)).toEqual(["fulfilled", "rejected"]);
+    const saved = await read();
+    expect(saved?.config).toMatchObject(attaching("gr_first").config);
+    expect(saved?.revision.toString()).toBe((BigInt(seenRevision) + 1n).toString());
+  });
+
+  /** @scenario "An update that names no revision is saved as before" */
+  it("saves an update that names no revision over a key saved since", async () => {
+    const { app, read, seenRevision } = await readOnce();
+
+    await app.updateVirtualKey({ ...attaching("gr_first"), seenRevision });
+    await app.updateVirtualKey(attaching("gr_script"));
+
+    expect((await read())?.config).toMatchObject(attaching("gr_script").config);
+  });
+});
+
+describe("given the virtual key of a personal project", () => {
+  const redirect = {
+    actor: ACTOR,
+    organizationId: ORGANIZATION_ID,
+    id: "vk_demo",
+    routingMode: "FALLBACK_ALL",
+  } as const;
+
+  /** @scenario "PP08 Only its owner sends a personal project's gateway key elsewhere" */
+  it("refuses an admin to change its routing once closed", async () => {
+    const { app } = await gatewayHolding({ updateAt: ["demo"], closed: true });
+
+    await expect(app.authorizeVirtualKeyUpdate(redirect)).rejects.toMatchObject({
+      code: "personal_project_gateway_key_owner_only",
+    });
+  });
+
+  /** @scenario "PP08c An admin still names, limits and stops the key" */
+  it("lets an admin rename, disable and enable it once closed", async () => {
+    const { app } = await gatewayHolding({ updateAt: ["demo"], closed: true });
+    const key = { organizationId: ORGANIZATION_ID, id: "vk_demo" };
+    const write = { ...key, actorUserId: ACTOR.user.id };
+
+    await app.authorizeVirtualKeyUpdate({ ...key, actor: ACTOR });
+    expect((await app.updateVirtualKey({ ...write, name: "renamed" })).name).toBe("renamed");
+    await app.authorizeVirtualKeyOperation({
+      ...key,
+      actor: ACTOR,
+      permission: "virtualKeys:update",
+    });
+    expect((await app.disableVirtualKey({ ...write, reason: null })).status).toBe("DISABLED");
+    expect((await app.enableVirtualKey(write)).status).toBe("ACTIVE");
   });
 });

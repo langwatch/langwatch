@@ -7,12 +7,15 @@ import { MANAGED_PROMPT_VERSION_REPLAY_STEP_ID } from "../../rules/managed-promp
 import { SPAN_ANALYTICS_REPLAY_STEP_ID } from "../../rules/trace-widget-columns.rules.ts";
 import { ClickHouseTraceAttributeSpendRepository } from "../clickhouse/clickhouse.trace-attribute-spend.repository.ts";
 import { ClickHouseTraceAttributedRollupRepository } from "../clickhouse/clickhouse.trace-attributed-rollup.repository.ts";
+import { ClickHouseTraceCandidateRepository } from "../clickhouse/clickhouse.trace-candidate.repository.ts";
 import { ClickHouseTraceClusteringSampleRepository } from "../clickhouse/clickhouse.trace-clustering-sample.repository.ts";
 import { ClickHouseTraceErasureStorageRepository } from "../clickhouse/clickhouse.trace-erasure-storage.repository.ts";
 import { ClickHouseTraceIndexMaterialisationRepository } from "../clickhouse/clickhouse.trace-index-materialisation.repository.ts";
+import { ClickHouseTraceLabelRepository } from "../clickhouse/clickhouse.trace-label.repository.ts";
 import { MemberTraceClickHouseClientRepository } from "../clickhouse/clickhouse.trace-member-client.repository.ts";
 import { ClickHouseTraceModelSpendRepository } from "../clickhouse/clickhouse.trace-model-spend.repository.ts";
 import { ClickHouseTraceRemovalRepository } from "../clickhouse/clickhouse.trace-removal.repository.ts";
+import { ClickHouseTraceStoredContentRepository } from "../clickhouse/clickhouse.trace-stored-content.repository.ts";
 import { LogRecordStorageClickHouseRepository } from "../clickhouse/log-record-storage.repository.ts";
 import { SessionGroupsClickHouseRepository } from "../clickhouse/session-groups.repository.ts";
 import { SpanAnalyticsClickHouseRepository } from "../clickhouse/span-analytics.repository.ts";
@@ -75,6 +78,7 @@ export class PostgresTraceRepositories {
     return {
       editOverlay: PrismaTraceEditOverlayRepository.create(members.prisma),
       removals: ClickHouseTraceRemovalRepository.create(members.clickhouse),
+      labels: ClickHouseTraceLabelRepository.create(members.clickhouse),
       erasureStorage: ClickHouseTraceErasureStorageRepository.create(members.clickhouse),
       erasureRequests: PrismaTraceErasureRequestRepository.create(members.prisma),
       ingestSourceBilling: PrismaTraceIngestSourceBillingRepository.create({
@@ -106,6 +110,7 @@ export class PostgresTraceRepositories {
         resolveClient: traceClickHouse,
         clickhouse: members.clickhouse,
       }),
+      candidates: ClickHouseTraceCandidateRepository.create({ resolveClient: traceClickHouse }),
       derivationSpans: TraceDerivationSpanClickHouseRepository.create({
         resolveClient: traceClickHouse,
       }),
@@ -129,6 +134,7 @@ export class PostgresTraceRepositories {
         resolveClient: traceClickHouse,
       }),
       usageCount: TraceUsageCountClickHouseRepository.create(members.clickhouse),
+      storedContent: ClickHouseTraceStoredContentRepository.create(members.clickhouse),
       agentTraffic: TraceAgentTrafficClickHouseRepository.create(members.clickhouse),
       indexMaterialisation: ClickHouseTraceIndexMaterialisationRepository.create(
         members.clickhouse,

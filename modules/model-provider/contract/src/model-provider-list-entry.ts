@@ -26,6 +26,11 @@ const modelProviderListEntrySchemaDefinition = z
     embeddingsModels: z.array(z.string()).nullable(),
     customModels: z.array(customModelEntrySchema),
     customEmbeddingsModels: z.array(customModelEntrySchema),
+    /** Header names with masked values, so the drawer can show and keep them. */
+    extraHeaders: z
+      .array(z.object({ key: z.string(), value: z.string() }))
+      .nullable()
+      .optional(),
     /**
      * Regex sources for models allowed to skip Langy's permission checks, or null for
      * the registry default (ADR-129). Carried so the drawer can seed from the listed row.

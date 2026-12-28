@@ -102,6 +102,12 @@ export const ATTR_LANGWATCH_CUSTOMER_ID = "langwatch.customer.id";
 export const ATTR_LANGWATCH_THREAD_ID = "langwatch.thread.id";
 
 /**
+ * LangWatch conversation ended attribute key
+ * Set to true on any span of a trace to mark that trace as the end of its conversation
+ */
+export const ATTR_LANGWATCH_CONVERSATION_ENDED = "langwatch.conversation.ended";
+
+/**
  * LangWatch user ID attribute key
  * Used to store the user ID for a span or event
  */

@@ -245,6 +245,8 @@ const eSBatchEvaluationSchemaDefinition = z.object({
       name: z.string().optional().nullable(),
       /** For Evaluations V3: identifies which target this evaluation is for */
       target_id: z.string().optional().nullable(),
+      /** The trace the judged output came from; older SDKs leave it to the dataset row. */
+      trace_id: z.string().optional().nullable(),
       status: z.union([z.literal("processed"), z.literal("skipped"), z.literal("error")]),
       index: z.number(),
       duration: z.number().optional().nullable(),

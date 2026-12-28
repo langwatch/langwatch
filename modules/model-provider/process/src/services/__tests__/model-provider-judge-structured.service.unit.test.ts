@@ -4,9 +4,11 @@
  * @see modules/model-provider/specs/model-provider-judge-structured.feature
  */
 import {
+  type AiCallFailedError,
   findMatchingModelCost,
   getStaticModelCostRates,
   type JudgeMessage,
+  type ModelCost,
   ModelNotConfiguredError,
   type ModelProviderApi,
   type ModelProviderExecution,
@@ -14,18 +16,26 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { APICallError } from "ai";
 import { MockLanguageModelV3 } from "ai/test";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 
 import { createModelProviderTestProjects } from "../../app/__tests__/model-provider.fixture.ts";
+import { MemoryModelProviderSpendChannel } from "../../channels/memory/memory.model-provider-spend.channel.ts";
+import { askedToolInstruction } from "../../rules/judge-verdict-wire.rules.ts";
 import { AiCallFailureService } from "../ai-call-failure.service.ts";
 import { ModelProviderExecutionHandleService } from "../model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../model-provider-judge-structured.service.ts";
+import { ModelProviderPlatformSpendHandOffService } from "../model-provider-platform-spend-hand-off.service.ts";
+import { ModelProviderUsageMeteringService } from "../model-provider-usage-metering.service.ts";
 
 const MULTIMODAL_MODEL = "gemini/gemini-2.5-flash";
 const TEXT_ONLY_MODEL = "deepseek/deepseek-chat";
 const UNPRICED_MODEL = "acme/in-house-judge";
+/** Catalogued with and without temperature among its supported parameters. */
+const TEMPERATURE_MODEL = "anthropic/claude-haiku-4-5";
+const NO_TEMPERATURE_MODEL = "anthropic/claude-haiku-5-5";
 
 const verdictSchema = z.object({ reasoning: z.string(), verdict: z.boolean() });
 
@@ -48,10 +58,18 @@ function answering(input: string): MockLanguageModelV3 {
 
 /** A model that answers prose and never calls the verdict tool. */
 function chatting(): MockLanguageModelV3 {
+  return writing("It looks polite to me.");
+}
+
+/** A model that writes this text, calls no tool, and ends for this reason. */
+function writing(
+  text: string,
+  unified: "stop" | "length" | "content-filter" = "stop",
+): MockLanguageModelV3 {
   return new MockLanguageModelV3({
     doGenerate: async () => ({
-      content: [{ type: "text", text: "It looks polite to me." }],
-      finishReason: { unified: "stop", raw: "stop" },
+      content: [{ type: "text", text }],
+      finishReason: { unified, raw: unified },
       usage: USAGE,
       warnings: [],
     }),
@@ -62,10 +80,12 @@ function harness({
   model = MULTIMODAL_MODEL,
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
   listCosts = async () => [],
+  temperatureRefusalLimit,
 }: {
   model?: string;
   provider?: MockLanguageModelV3;
   listCosts?: ModelProviderApi["listCosts"];
+  temperatureRefusalLimit?: number;
 } = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
@@ -78,14 +98,18 @@ function harness({
       handle: provider,
       model: input.model ?? model,
       dialect: "chat",
+      // The customer's own account: the handle hands back the rules it was given.
+      projectRates: input.projectRates ?? [],
     }));
+  const { logger, lines } = createTestLogger();
   const service = ModelProviderJudgeStructuredService.create({
     execution,
     aiCallFailures: AiCallFailureService.create(),
     costRules: createApiFixture<ModelProviderApi>({ listCosts }),
-    logger: createTestLogger().logger,
+    logger,
+    ...(temperatureRefusalLimit === undefined ? {} : { temperatureRefusalLimit }),
   });
-  return { judge: service.judge.bind(service), provider, resolveWithModel };
+  return { judge: service.judge.bind(service), provider, resolveWithModel, lines };
 }
 
 const textMessage: JudgeMessage = {
@@ -207,6 +231,48 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(provider.doGenerateCalls).toHaveLength(0);
   });
 
+  /** @scenario "Media sent to an Azure deployment is left to the provider" */
+  it("sends an image to an Azure deployment even when its name is a text-only catalogue model", async () => {
+    const { judge, provider } = harness({ model: "azure/gpt-4" });
+
+    await judge({
+      ...request,
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "Is this screenshot an error page?" },
+            { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
+          ],
+        },
+      ],
+    });
+
+    expect(provider.doGenerateCalls).toHaveLength(1);
+  });
+
+  /** @scenario "Media sent to a Bedrock profile of a text-only model is refused before the call" */
+  it("refuses an image for a Bedrock profile of a text-only model without calling the provider", async () => {
+    const model = "bedrock/eu.amazon.nova-micro-v1:0";
+    const { judge, provider } = harness({ model });
+
+    await expect(
+      judge({
+        ...request,
+        messages: [
+          {
+            role: "user",
+            content: [
+              { type: "text", text: "Is this screenshot an error page?" },
+              { type: "image", data: "aW1hZ2U=", mediaType: "image/png" },
+            ],
+          },
+        ],
+      }),
+    ).rejects.toMatchObject({ code: "model_input_unsupported", meta: { model, kinds: ["image"] } });
+    expect(provider.doGenerateCalls).toHaveLength(0);
+  });
+
   /** @scenario "Audio the model call cannot carry is refused before the call" */
   it("refuses an ogg clip even for a model that reads audio, without calling the provider", async () => {
     const { judge, provider } = harness();
@@ -257,10 +323,35 @@ describe("ModelProviderJudgeStructuredService", () => {
     const invalid = harness({
       provider: answering(JSON.stringify({ reasoning: "Fine.", verdict: "yes" })),
     });
-    await expect(invalid.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(invalid.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
+    const refused = await invalid.judge(request).catch((error: unknown) => error);
+    expect((refused as AiCallFailedError).originalErrorMessage).toMatch(
+      /^The judge model returned no verdict the tool schema accepts \(.*verdict: /,
+    );
+
+    const twoBroken = harness({
+      provider: answering(JSON.stringify({ reasoning: 4242, verdict: "secret-value" })),
+    });
+    const both = await twoBroken.judge(request).catch((error: unknown) => error);
+    const reason = (both as AiCallFailedError).originalErrorMessage;
+    expect(reason).toContain("reasoning: ");
+    expect(reason).toContain("verdict: ");
+    expect(reason).not.toContain("secret-value");
+    expect(reason).not.toContain("4242");
+    expect(twoBroken.lines.findLine("warn", "The judge gave no valid verdict")).toMatchObject({
+      featureKey: request.featureKey,
+      verdict: "refused",
+      reasonLength: expect.any(Number),
+    });
 
     const prose = harness({ provider: chatting() });
-    await expect(prose.judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+    await expect(prose.judge(request)).rejects.toMatchObject({
+      code: "ai_call_failed",
+      retryable: false,
+    });
   });
 
   /** @scenario "The verdict schema reaches the model as a forced tool call" */
@@ -278,6 +369,95 @@ describe("ModelProviderJudgeStructuredService", () => {
         inputSchema: expect.objectContaining({ required: ["reasoning", "verdict"] }),
       }),
     ]);
+  });
+
+  /** @scenario "A Claude judge that refuses a forced tool is asked to call it instead" */
+  it.each([
+    ["anthropic/claude-sonnet-5-5", "auto"],
+    ["anthropic/claude-opus-5-6", "auto"],
+    ["bedrock/eu.anthropic.claude-opus-5-5", "auto"],
+    ["anthropic/claude-haiku-5-5", "tool"],
+    ["anthropic/claude-opus-5", "tool"],
+    ["anthropic/claude-sonnet-4-5-20250929", "tool"],
+  ])("offers %s the verdict tool with the choice %s", async (model, choice) => {
+    const { judge, provider } = harness({ model });
+
+    const answer = await judge(request);
+
+    const call = provider.doGenerateCalls[0];
+    expect(call?.toolChoice?.type).toBe(choice);
+    expect(call?.tools).toHaveLength(1);
+    const system = JSON.stringify(call?.prompt.find(({ role }) => role === "system"));
+    expect(system.includes(askedToolInstruction("submit_verdict"))).toBe(choice === "auto");
+    expect(answer.object).toEqual({ reasoning: "Polite and correct.", verdict: true });
+  });
+
+  /** @scenario "An OpenAI or Azure judge that cannot stop reasoning answers JSON of the verdict's schema" */
+  it("asks for the schema as the response format, and refuses JSON the schema rejects", async () => {
+    for (const model of ["openai/gpt-6.2-sol", "azure/gpt-6.2-sol", "custom/gpt-6.2-sol"]) {
+      const verdict = { reasoning: "Polite.", verdict: true };
+      const given = harness({ model, provider: writing(JSON.stringify(verdict)) });
+
+      const answer = await given.judge(request);
+
+      const call = given.provider.doGenerateCalls[0];
+      expect(call?.tools).toBeUndefined();
+      expect(call?.responseFormat).toMatchObject({
+        type: "json",
+        schema: { required: ["reasoning", "verdict"] },
+      });
+      expect(answer.object).toEqual(verdict);
+      expect(answer.costUsd).toBeGreaterThan(0);
+
+      const text = JSON.stringify({ reasoning: "Polite.", verdict: "secret-value" });
+      const refused = await harness({ model, provider: writing(text) })
+        .judge(request)
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({ code: "ai_call_failed", retryable: false });
+      expect((refused as AiCallFailedError).originalErrorMessage).not.toContain("secret-value");
+    }
+  });
+
+  /** @scenario "An answer that is cut short or filtered is not asked for again" */
+  it("refuses an answer that ended early, naming why and the model that ran", async () => {
+    for (const model of ["openai/gpt-6.2-sol", TEMPERATURE_MODEL]) {
+      for (const [finishReason, reason] of [
+        ["length", /cut short at its output limit, so it holds no verdict/],
+        ["content-filter", /content filter stopped the judge model's answer/],
+      ] as const) {
+        const { judge, provider } = harness({
+          model,
+          provider: writing('{"reasoning":"The secret-value', finishReason),
+        });
+
+        const refused = await judge(request).catch((error: unknown) => error);
+
+        expect(refused).toMatchObject({ code: "ai_call_failed", retryable: false, model });
+        expect((refused as AiCallFailedError).originalErrorMessage).toMatch(reason);
+        expect((refused as AiCallFailedError).originalErrorMessage).not.toContain("secret-value");
+        expect(provider.doGenerateCalls).toHaveLength(1);
+      }
+    }
+  });
+
+  /** @scenario "A judge call refused for its verdict still says what it cost" */
+  it("carries the cost of a paid call whose verdict was missing, invalid or cut short", async () => {
+    const paid = await harness().judge(request);
+    const invalid = JSON.stringify({ reasoning: "Fine.", verdict: "yes" });
+    for (const provider of [chatting(), answering(invalid), writing("", "length")]) {
+      const refused = await harness({ provider })
+        .judge(request)
+        .catch((error: unknown) => error as AiCallFailedError);
+
+      expect(refused).toMatchObject({ code: "ai_call_failed", costUsd: paid.costUsd });
+      expect(JSON.stringify((refused as AiCallFailedError).toResponseBody())).not.toContain("cost");
+    }
+
+    const byJson = "openai/gpt-6.2-sol";
+    const refused = await harness({ model: byJson, provider: writing(invalid) })
+      .judge(request)
+      .catch((error: unknown) => error as AiCallFailedError);
+    expect((refused as AiCallFailedError).costUsd).toBeGreaterThan(0);
   });
 
   /** @scenario "A caller's label enum and deadline reach the model call" */
@@ -301,6 +481,279 @@ describe("ModelProviderJudgeStructuredService", () => {
       provider: answering(JSON.stringify({ reasoning: "Unsure.", label: "maybe" })),
     });
     await expect(invented.judge(labelled)).rejects.toMatchObject({ code: "ai_call_failed" });
+  });
+
+  describe("when the provider refuses the verdict tool because the model reasons", () => {
+    const refusal = (message: string, statusCode = 400) =>
+      new APICallError({
+        message,
+        url: "https://nlp.example.test",
+        requestBodyValues: { messages: "the trace's text" },
+        statusCode,
+        responseHeaders: { "retry-after-ms": "1" },
+      });
+    const verdict = { reasoning: "Polite.", verdict: true };
+    /** The project's own price for the deployment, which the catalogue does not know. */
+    const ownRate: ModelCost = {
+      id: "cost_1",
+      organizationId: "organization_1",
+      scopeType: "PROJECT",
+      scopeId: "project_1",
+      model: "our-judge",
+      regex: "our-judge$",
+      inputCostPerToken: 2e-6,
+      outputCostPerToken: 1e-5,
+      cacheReadCostPerToken: 1e-6,
+      cacheCreationCostPerToken: null,
+      cacheCreation1hCostPerToken: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+    };
+    /** A deployment that refuses every call with a tool, and answers JSON without one. */
+    const refusingTools = (message: string) =>
+      new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          if (options.tools?.length) throw refusal(message);
+          return {
+            content: [{ type: "text", text: JSON.stringify(verdict) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it.each([
+      ["a renamed Azure deployment", "azure/our-judge"],
+      ["an alias on a custom provider", "custom/our-judge"],
+    ])("asks once more for JSON on %s, and prices the answer", async (_place, model) => {
+      const provider = refusingTools(
+        "On this model, function tools conflict with the default 'reasoning_effort' in Chat Completions.",
+      );
+      const { judge } = harness({ model, provider, listCosts: async () => [ownRate] });
+
+      const answer = await judge(request);
+
+      expect(answer.object).toEqual(verdict);
+      expect(answer.costUsd).toBeCloseTo(1_000 * 2e-6 + 200 * 1e-6 + 80 * 1e-5, 12);
+      expect(provider.doGenerateCalls.map((call) => call.responseFormat?.type ?? "tool")).toEqual([
+        "tool",
+        "json",
+      ]);
+    });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it("asks for JSON when the refusal follows a passing failure, and logs no request", async () => {
+      let calls = 0;
+      const provider = new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          calls += 1;
+          if (calls === 1) throw refusal("Overloaded.", 503);
+          if (options.tools?.length) {
+            throw refusal("function tools conflict with 'reasoning_effort'");
+          }
+          return {
+            content: [{ type: "text", text: JSON.stringify(verdict) }],
+            finishReason: { unified: "stop", raw: "stop" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+      const { judge, lines } = harness({ model: "custom/our-judge", provider });
+
+      expect((await judge(request)).object).toEqual(verdict);
+
+      expect(calls).toBe(3);
+      expect(JSON.stringify(lines)).toContain("custom/our-judge");
+      expect(JSON.stringify(lines)).not.toContain("the trace's text");
+    });
+
+    /** @scenario "A judge whose deployment name hides a reasoning model still answers" */
+    it("does not ask again after any other refusal", async () => {
+      const provider = refusingTools("Unknown parameter: 'tools'.");
+      const { judge } = harness({ model: "azure/our-judge", provider });
+
+      await expect(judge(request)).rejects.toMatchObject({ code: "ai_call_failed" });
+
+      expect(provider.doGenerateCalls).toHaveLength(1);
+    });
+  });
+
+  describe("when the provider refuses the evaluator's temperature", () => {
+    const DEFAULT_ONLY =
+      "Unsupported value: 'temperature' does not support 0.2 with this model. Only the default (1) value is supported.";
+    const verdict = { reasoning: "Polite.", verdict: true };
+    /** A deployment that answers only when `accepts` the temperature sent. */
+    const refusing = ({
+      message,
+      accepts,
+    }: {
+      message: string;
+      accepts: (t?: number) => boolean;
+    }) =>
+      new MockLanguageModelV3({
+        doGenerate: async (options) => {
+          if (!accepts(options.temperature)) {
+            throw new APICallError({
+              message,
+              url: "https://nlp.example.test",
+              requestBodyValues: { messages: "the trace's text" },
+              statusCode: 400,
+            });
+          }
+          return {
+            content: [
+              {
+                type: "tool-call",
+                toolCallId: "call_1",
+                toolName: "submit_verdict",
+                input: JSON.stringify(verdict),
+              },
+            ],
+            finishReason: { unified: "tool-calls", raw: "tool_calls" },
+            usage: USAGE,
+            warnings: [],
+          };
+        },
+      });
+    const sentTo = (provider: MockLanguageModelV3) =>
+      provider.doGenerateCalls.map(({ temperature }) => temperature);
+
+    /** @scenario "A judge whose model takes only its default temperature is asked again at 1" */
+    it("asks once more with temperature 1, and logs no request", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge, lines } = harness({ model: "azure/our-judge", provider });
+
+      const answer = await judge({ ...request, temperature: 0.2 });
+
+      expect(answer.object).toEqual(verdict);
+      expect(sentTo(provider)).toEqual([0.2, 1]);
+      expect(JSON.stringify(lines)).toContain("azure/our-judge");
+      expect(JSON.stringify(lines)).not.toContain("the trace's text");
+    });
+
+    /** @scenario "A model that refused a temperature is asked at 1 from then on" */
+    it("starts at temperature 1 for that project and model only", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge } = harness({ provider });
+      const asked = { ...request, model: "azure/our-judge", temperature: 0.2 };
+
+      await judge(asked);
+      await judge(asked);
+      await judge({ ...asked, projectId: "project_2" });
+      await judge({ ...asked, model: "azure/our-other-judge" });
+
+      expect(sentTo(provider)).toEqual([0.2, 1, 1, 0.2, 1, 0.2, 1]);
+    });
+
+    /** @scenario "A model that refused a temperature is asked at 1 from then on" */
+    it("forgets the oldest refusal past the limit", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge } = harness({ provider, temperatureRefusalLimit: 2 });
+      const asked = { ...request, temperature: 0.2 };
+      for (const model of ["azure/first", "azure/second", "azure/third"]) {
+        await judge({ ...asked, model });
+      }
+      const before = provider.doGenerateCalls.length;
+
+      await judge({ ...asked, model: "azure/third" });
+      await judge({ ...asked, model: "azure/first" });
+
+      expect(sentTo(provider).slice(before)).toEqual([1, 0.2, 1]);
+    });
+
+    /** @scenario "A judge whose model takes only its default temperature is asked again at 1" */
+    it.each([
+      ["another refusal", "temperature must be between 0 and 2", 3],
+      ["a refusal at temperature 1", DEFAULT_ONLY, 1],
+    ])("does not ask again after %s", async (_case, message, temperature) => {
+      const provider = refusing({ message, accepts: () => false });
+      const { judge } = harness({ model: "azure/our-judge", provider });
+
+      await expect(judge({ ...request, temperature })).rejects.toMatchObject({
+        code: "ai_call_failed",
+      });
+
+      expect(sentTo(provider)).toEqual([temperature]);
+    });
+  });
+
+  describe("when a caller asks for a deterministic verdict", () => {
+    /** @scenario "A deterministic judge call runs at temperature 0 on a model that accepts one" */
+    it("runs at temperature 0 on a model the catalogue lists with temperature", async () => {
+      const { judge, provider } = harness({ model: TEMPERATURE_MODEL });
+
+      await judge({ ...request, deterministic: true });
+
+      expect(provider.doGenerateCalls[0]?.temperature).toBe(0);
+    });
+
+    /** @scenario "A deterministic judge call on a model that refuses or may refuse a temperature sends none" */
+    it("sends no temperature to a model that refuses one or that the catalogue does not know", async () => {
+      for (const model of [NO_TEMPERATURE_MODEL, UNPRICED_MODEL]) {
+        const { judge, provider } = harness({ model });
+
+        await judge({ ...request, deterministic: true });
+
+        expect(provider.doGenerateCalls[0]?.temperature).toBeUndefined();
+      }
+    });
+  });
+
+  describe("when a deterministic judge runs on a Bedrock or Azure id", () => {
+    /** @scenario "A deterministic judge call on a Bedrock or Azure id reads the catalogue entry of the model it serves" */
+    it("runs at temperature 0 where the served model accepts one and sends none where it refuses", async () => {
+      const cases = [
+        ["bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0", 0],
+        ["bedrock/global.openai.gpt-6-luna", undefined],
+        ["bedrock/eu.amazon.nova-micro-v1:0", 0],
+        ["azure/gpt-6-luna", undefined],
+        ["custom/openai/gpt-6-luna", undefined],
+        ["custom/openai/gpt-4.1-mini", 0],
+      ] as const;
+      for (const [model, temperature] of cases) {
+        const { judge, provider } = harness({ model });
+
+        await judge({ ...request, deterministic: true });
+
+        expect({ model, temperature: provider.doGenerateCalls[0]?.temperature }).toEqual({
+          model,
+          temperature,
+        });
+      }
+    });
+  });
+
+  /** @scenario "A Nova judge on Bedrock is priced from the catalogue" */
+  it("prices a Nova judge on a Bedrock inference profile at the catalogue's Nova rate", async () => {
+    const { judge } = harness({ model: "bedrock/eu.amazon.nova-micro-v1:0" });
+
+    const answer = await judge(request);
+
+    const [rate] = findMatchingModelCost("amazon/nova-micro-v1", getStaticModelCostRates());
+    expect(rate).toBeDefined();
+    const expected =
+      1_000 * (rate?.inputCostPerToken ?? 0) +
+      200 * (rate?.cacheReadCostPerToken ?? rate?.inputCostPerToken ?? 0) +
+      80 * (rate?.outputCostPerToken ?? 0);
+    expect(answer.costUsd).not.toBeNull();
+    expect(answer.costUsd).toBeCloseTo(expected, 10);
+  });
+
+  describe("when a caller names a temperature", () => {
+    /** @scenario "A temperature the catalogue says the model refuses is left out of the call" */
+    it("leaves it out for a model that refuses one and keeps it for one the catalogue does not know", async () => {
+      const refusing = harness({ model: NO_TEMPERATURE_MODEL });
+      const unknown = harness({ model: UNPRICED_MODEL });
+
+      await refusing.judge({ ...request, temperature: 0 });
+      await unknown.judge({ ...request, temperature: 0 });
+
+      expect(refusing.provider.doGenerateCalls[0]?.temperature).toBeUndefined();
+      expect(unknown.provider.doGenerateCalls[0]?.temperature).toBe(0);
+    });
   });
 
   /** @scenario "A caller's signal stops the judge call" */
@@ -521,12 +974,12 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
 
   /** @scenario "An OpenAI judge asking for prompt caching sends its prompt cache key" */
   it("sends the key as prompt_cache_key, a long one as its 64 character digest", async () => {
-    const { judge, sent } = wired({ model: "openai/gpt-5-mini" });
+    const { judge, sent } = wired({ model: "openai/gpt-6-luna" });
 
-    await judge({ ...cached, model: "openai/gpt-5-mini" });
+    await judge({ ...cached, model: "openai/gpt-6-luna" });
     await judge({
       ...cached,
-      model: "openai/gpt-5-mini",
+      model: "openai/gpt-6-luna",
       promptCache: { key: `${"p".repeat(40)}:${"m".repeat(40)}` },
     });
 
@@ -537,6 +990,78 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(sent[0]?.body.prompt_cache_key).toBe("p_1:m_1");
     expect(sent[1]?.body.prompt_cache_key).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(sent[0]?.body.messages)).not.toContain("cache_control");
+  });
+
+  /** @scenario "An OpenAI judge on a model that bills cache writes marks its stable part" */
+  it("marks the stable part only on the OpenAI models that bill cache writes", async () => {
+    const { judge, sent } = wired({ model: "openai/gpt-6-luna" });
+    await judge({ ...cached, model: "openai/gpt-6-luna" });
+    await judge({ ...cached, model: "openai/gpt-6-luna", promptCache: { key: "p_1:m_1" } });
+
+    const [stable, trace] = userParts(sent[0]?.body);
+    expect(stable).toMatchObject({ prompt_cache_breakpoint: { mode: "explicit" } });
+    expect(trace).not.toHaveProperty("prompt_cache_breakpoint");
+    expect(sent[0]?.body.prompt_cache_options).toEqual({ mode: "explicit" });
+    expect(JSON.stringify(sent[1]?.body)).not.toContain("explicit");
+    vi.unstubAllGlobals();
+
+    const older = wired({ model: "openai/gpt-5.4-mini" });
+    await older.judge({ ...cached, model: "openai/gpt-5.4-mini" });
+    expect(JSON.stringify(older.sent[0]?.body)).not.toContain("explicit");
+  });
+
+  /** @scenario "An OpenAI or Azure judge on a reasoning model turns reasoning off for the verdict tool" */
+  it("sends reasoning effort none only on OpenAI's models whose entry can turn it off", async () => {
+    const cases = [
+      ["openai/gpt-6-luna", "none"],
+      ["azure/gpt-6-luna", "none"],
+      ["custom/openai/gpt-6-luna", "none"],
+      ["custom/gpt-6-luna", "none"],
+      ["custom/openai/gpt-oss-120b", undefined],
+      ["custom/anthropic/claude-haiku-5-5", undefined],
+      ["custom/in-house-judge", undefined],
+      ["openai/gpt-4.1-mini", undefined],
+      ["bedrock/global.openai.gpt-6-luna", undefined],
+    ] as const;
+    for (const [model, effort] of cases) {
+      const { judge, sent } = wired({ model });
+
+      await judge({ ...request, projectId: "project-1", model });
+
+      expect({ model, effort: sent[0]?.body.reasoning_effort }).toEqual({ model, effort });
+      vi.unstubAllGlobals();
+    }
+
+    const { judge, sent } = wired({ model: "openai/gpt-6-luna" });
+    await judge({ ...cached, model: "openai/gpt-6-luna" });
+    expect(sent[0]?.body).toMatchObject({ reasoning_effort: "none", prompt_cache_key: "p_1:m_1" });
+  });
+
+  /** @scenario "An OpenAI judge that always reasons takes the effort the caller names" */
+  it("sends the caller's effort to a model that always reasons, when its entry lists it", async () => {
+    for (const [reasoningEffort, effort] of [
+      ["low", "low"],
+      ["none", undefined],
+      [undefined, undefined],
+    ] as const) {
+      const provider = writing(JSON.stringify({ reasoning: "Polite.", verdict: true }));
+      const { judge } = harness({ model: "openai/gpt-6.1-sol", provider });
+
+      await judge({ ...request, ...(reasoningEffort ? { reasoningEffort } : {}) });
+
+      const options = provider.doGenerateCalls[0]?.providerOptions?.openai;
+      expect(options?.reasoningEffort).toBe(effort);
+    }
+  });
+
+  /** @scenario "An OpenAI judge that always reasons takes the effort the caller names" */
+  it("still turns reasoning off where the model can, whatever the caller names", async () => {
+    const model = "openai/gpt-6-luna";
+    const { judge, sent } = wired({ model });
+
+    await judge({ ...request, projectId: "project-1", model, reasoningEffort: "low" });
+
+    expect(sent[0]?.body.reasoning_effort).toBe("none");
   });
 
   /** @scenario "A five-minute cache lifetime marks the stable prefix for five minutes" */
@@ -589,5 +1114,174 @@ describe("ModelProviderJudgeStructuredService prompt caching", () => {
     expect(answer.costUsd).toBeCloseTo(expected, 10);
     const shortWrite = rate?.cacheCreationCostPerToken ?? 0;
     expect(fiveMinutes.costUsd).toBeCloseTo(expected - 1_000 * (hourWrite - shortWrite), 10);
+  });
+});
+
+describe("given the project's own cost rule for a judge model the catalogue does not list (10986)", () => {
+  const OWN_MODEL = "openai/acme-judge";
+  const ownRule: ModelCost = {
+    id: "cost_acme",
+    organizationId: "organization_1",
+    scopeType: "PROJECT",
+    scopeId: "project_1",
+    model: OWN_MODEL,
+    regex: "^openai/acme-judge$",
+    inputCostPerToken: 3.5e-6,
+    outputCostPerToken: 1e-5,
+    cacheReadCostPerToken: 1e-6,
+    cacheCreationCostPerToken: null,
+    cacheCreation1hCostPerToken: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
+  function providerAnswer(
+    promptDetails: Record<string, number> = { cached_tokens: 200 },
+  ): Response {
+    const body = {
+      id: "chatcmpl-acme",
+      object: "chat.completion",
+      created: 0,
+      model: "acme-judge",
+      choices: [
+        {
+          index: 0,
+          finish_reason: "tool_calls",
+          message: {
+            role: "assistant",
+            content: null,
+            tool_calls: [
+              {
+                id: "call_1",
+                type: "function",
+                function: {
+                  name: "submit_verdict",
+                  arguments: JSON.stringify({ reasoning: "Polite.", verdict: true }),
+                },
+              },
+            ],
+          },
+        },
+      ],
+      usage: {
+        prompt_tokens: 1_200,
+        completion_tokens: 80,
+        total_tokens: 1_280,
+        prompt_tokens_details: promptDetails,
+      },
+    };
+    return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
+  }
+
+  /** The judge over the real execution handle, metered to a memory ledger; only fetch is faked. */
+  function meteredJudge({
+    isManaged,
+    model = OWN_MODEL,
+    promptDetails,
+  }: {
+    isManaged: boolean;
+    model?: string;
+    promptDetails?: Record<string, number>;
+  }) {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => providerAnswer(promptDetails)),
+    );
+    const ledger = MemoryModelProviderSpendChannel.create();
+    const openai: ModelProviderExecution = {
+      id: "mp_openai",
+      organizationId: "organization-1",
+      provider: "openai",
+      name: "OpenAI",
+      enabled: true,
+      routingHandle: null,
+      scopes: [],
+      customKeys: null,
+      customModels: [],
+      customEmbeddingsModels: [],
+      extraHeaders: [],
+      rateLimitRpm: null,
+      rateLimitTpm: null,
+      rateLimitRpd: null,
+      fallbackPriorityGlobal: null,
+      providerConfig: null,
+      createdAt: new Date(0),
+      updatedAt: new Date(0),
+      models: [model.replace("openai/", "")],
+      embeddingsModels: null,
+      isSystem: false,
+      embeddingsUnsupported: false,
+    };
+    const modelProviders = createApiFixture<ModelProviderApi>({
+      getExecutionProviders: async () => ({ openai }),
+      prepareExecution: async () => ({ model }),
+      isManagedProvider: () => isManaged,
+      listCosts: async () => [ownRule],
+    });
+    const execution = ModelProviderExecutionHandleService.create({
+      modelProviders,
+      projects: createModelProviderTestProjects(),
+      executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
+      metering: ModelProviderUsageMeteringService.create({
+        spend: ledger,
+        handOff: ModelProviderPlatformSpendHandOffService.create(),
+      }),
+    });
+    const service = ModelProviderJudgeStructuredService.create({
+      execution,
+      aiCallFailures: AiCallFailureService.create(),
+      costRules: modelProviders,
+    });
+    return { judge: service.judge.bind(service), ledger };
+  }
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  /** @scenario A judge call priced by the project's own cost rule is charged to the ledger at that price */
+  it("charges the spend row the run's cost, to the nano-dollar", async () => {
+    const { judge, ledger } = meteredJudge({ isManaged: false });
+
+    const answer = await judge({ ...request, model: OWN_MODEL });
+
+    // 1,000 x 3.5e-6 + 200 x 1e-6 + 80 x 1e-5 = 0.0045 USD.
+    expect(answer.costUsd).toBeCloseTo(0.0045, 12);
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toEqual({
+      costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
+      rateVersion: "project-cost-rule",
+    });
+  });
+
+  /** @scenario "Audio a judge listened to is priced at the model's audio rate" */
+  it("prices the audio tokens OpenAI reports, on the run and on the spend row", async () => {
+    const model = "openai/gpt-audio";
+    const { judge, ledger } = meteredJudge({
+      isManaged: true,
+      model,
+      promptDetails: { text_tokens: 700, audio_tokens: 500, cached_tokens: 0 },
+    });
+
+    const answer = await judge({ ...request, model });
+
+    // 700 x 2.5e-6 + 500 x 3.2e-5 + 80 x 1e-5 = 0.01855 USD.
+    expect(answer.costUsd).toBeCloseTo(0.01855, 12);
+    expect(ledger.recorded[0]?.usage).toMatchObject({
+      input_tokens: 700,
+      input_audio_tokens: 500,
+    });
+  });
+
+  /** @scenario A judge call on a provider LangWatch supplies keeps the catalogue price */
+  it("prices neither the run nor the row by the rule when the provider is LangWatch's", async () => {
+    const { judge, ledger } = meteredJudge({ isManaged: true });
+
+    const answer = await judge({ ...request, model: OWN_MODEL });
+
+    expect(answer.costUsd).toBeNull();
+    expect(ledger.recorded).toHaveLength(1);
+    expect(ledger.recorded[0]?.projectPrice).toBeUndefined();
   });
 });

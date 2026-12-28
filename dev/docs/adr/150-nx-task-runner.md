@@ -253,9 +253,9 @@ leaf charts and depends on them. Without helm the targets fail with an install
 hint. `helm package`, `push` and the release workflows stay as they are.
 
 **Generators are cached targets.** `generate:langy-skills`,
-`generate:feature-map`, `generate:setup-skill-bodies`, `generate:evaluators`
-(the langevals copy) and the SDK's `generate` (openapi types, feature map,
-evaluators) each declare exact inputs and outputs in `nx.json`.
+`generate:feature-map`, `generate:setup-skill-bodies` and the SDK's
+`generate` (openapi types, feature map, evaluators) each declare exact inputs and
+outputs in `nx.json`.
 `start:prepare:files` is `ensure:ai-gateway-secrets` and `generate:modules`
 (never cached: secrets, and a Go run that is already fast) followed by one
 `nx run-many` over them and `prisma:generate`.
@@ -691,3 +691,41 @@ that `production` leaves out.
 
 `nx show projects --affected` follows the dependency graph, so it still selects every dependant;
 they replay from the cache.
+
+## Amendment, 2026-12-24: a single package's tests replay too
+
+`pnpm --filter <package> test [files...]` calls Vitest directly, so it never met the Nx
+cache. Calling Nx instead was measured on a 12-core machine at load 125: a replay of the
+smallest package took 45 s and 15 CPU seconds, most of it building the project graph, and
+every miss would have paid the same.
+
+The patched Vitest launcher now looks for an earlier pass before it waits for a machine slot
+(`dev/nx/test-results.mjs`), so a replay takes no slot and a miss still queues once. The key
+holds:
+
+- the git blob of every tracked or untracked file in the package and in every workspace
+  package it reaches by any dependency field, its `testReads`, `sharedGlobals`, the root
+  configuration, `patches/` and `dev/nx/`. These are whole directories, so the key holds more
+  than Nx's; a unit test compares the two for every package that runs Vitest;
+- the content of what git ignores in the same places (`dist`, generated sources), and the
+  installed lockfile. An `.env` file counts by size and time, and is never read;
+- the exact Node.js version, the directory, the arguments, and the value of every environment
+  variable. A variable that only names the shell or the session counts as set or unset.
+
+Only a run that exits 0 with Vitest's own summary saying that files passed is kept, and only
+when no file in the key was written after the run started. A pass counts for a day, because a
+test can read the clock, and only in the checkout that ran it: the key holds its absolute path.
+
+**Always runs.** CI, a run started by Nx, a watcher, the projects `nx.json` does not cache, any
+option outside a short list (coverage, `-u` and `--config` are not on it), and anything that can
+reach a live store: a datastore variable that is set, a package with its own `.env`, or a run
+that can collect a `*.integration.test.ts` file. `LANGWATCH_TEST_REUSE=0` runs the tests anyway.
+
+Haven still chooses how many workers a run gets after this lookup, from the room it has then.
+The key holds a `VITEST_MAX_WORKERS` the caller set, not the number haven chose.
+
+**Not covered.** As with Nx, a file read outside the key that no `testReads` row names, and a
+file edited by hand inside `node_modules`.
+
+The lookup costs about 1 CPU second, and about as much again when a pass is kept: together 8 s
+of wall time at load 90 on 12 cores.

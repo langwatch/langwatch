@@ -1,3 +1,4 @@
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Monitor } from "@langwatch/monitor-contract";
 import type { Instant } from "@langwatch/time";
@@ -13,15 +14,17 @@ import type {
 } from "./automation.ops.ts";
 import type {
   AutomationListRow,
+  PublicTrigger,
   CustomGraphNameRef,
   AutomationPersistCapStatus,
   SlackChannelListing,
 } from "./automation.responses.ts";
 import type {
+  AutomationApiPreviewQueryMatchesInput,
   AutomationApiCreateInput,
   AutomationApiFireHistoryInput,
   AutomationApiListSlackChannelsInput,
-  AutomationApiPreviewEmailInput,
+  AutomationApiPreviewMatchedEmailInput,
   AutomationApiTestFireInput,
   AutomationEmailPreview,
   AutomationApiToggleTriggerInput,
@@ -40,6 +43,12 @@ import type {
   EmailSuppressionRow,
   UnsubscribeView,
 } from "./automation.ts";
+import type {
+  AutomationApiCopyFollowUpActionsInput,
+  AutomationApiDescribeQueryInput,
+  AutomationApiSaveFollowUpActionsInput,
+  TriggerQueryDescription,
+} from "./follow-up-actions.ts";
 import type { AutomationPersistCapCount } from "./persist-cap.ts";
 import type { TestFireInput, TestFireResult, TestFireTemplateDraft } from "./test-fire.ts";
 import type { CreateTriggerCommand, UpdateTriggerCommand } from "./trigger.commands.ts";
@@ -48,6 +57,7 @@ import type {
   ReportSchedule,
   TriggerFire,
   TriggerFireStats,
+  TriggerMatchPreview,
 } from "./trigger.queries.ts";
 import type { Trigger } from "./trigger.ts";
 import type { WebhookDeliveryRow } from "./webhook-delivery.ts";
@@ -85,6 +95,11 @@ export interface AutomationApi {
   getAllForProject(input: { projectId: string }): Promise<Trigger[]>;
   /** Every automation the list renders: redacted, with its monitors and graph. */
   listAutomations(input: { projectId: string }): Promise<AutomationListRow[]>;
+  /** The ids, of the triggers given, whose online evaluation is paused or capped right now. */
+  findPausedWithEvaluation(input: {
+    projectId: string;
+    triggers: readonly { id: string; monitorId?: string | null }[];
+  }): Promise<string[]>;
   findById(input: { triggerId: string; projectId: string }): Promise<Trigger | null>;
   /** One automation with every secret stripped, for a browser to read. */
   findRedactedById(input: { triggerId: string; projectId: string }): Promise<Trigger | null>;
@@ -99,6 +114,8 @@ export interface AutomationApi {
     projectId: string;
   }): Promise<CustomGraphNameRef[]>;
   getMonitorsByIds(input: { monitorIds: string[]; projectId: string }): Promise<Monitor[]>;
+  /** How many undeleted automations follow up on this online evaluation, for its delete prompt. */
+  countFollowUpActions(input: { projectId: string; monitorId: string }): Promise<number>;
   resolvePersistDailyCap(projectId: string): Promise<number>;
   readPersistCapCounts(input: {
     projectId: string;
@@ -128,8 +145,32 @@ export interface AutomationApi {
   createAutomation(input: AutomationApiCreateInput, author: AutomationAuthor): Promise<Trigger>;
   /** The authoring drawer's save: one row, whichever of the three kinds it is. */
   saveAutomation(input: AutomationApiUpsertInput, author: AutomationAuthor): Promise<Trigger>;
-  /** Pausing and resuming, including the report's calendar entry. */
-  setAutomationActive(input: AutomationApiToggleTriggerInput): Promise<Trigger>;
+  /** Parse only: the plan a save of this query would store, or why it would be refused. */
+  describeTriggerQuery(
+    input: AutomationApiDescribeQueryInput,
+    author: AutomationAuthor,
+  ): Promise<TriggerQueryDescription>;
+  /** Runs the query as the member over the last 7 days: at most 5 trace ids, never their text. */
+  previewTriggerQueryMatches(
+    input: AutomationApiPreviewQueryMatchesInput,
+    member: AutomationAuthor,
+  ): Promise<TriggerMatchPreview>;
+  /** An online evaluation's live follow-up actions, redacted, oldest first. */
+  findFollowUpActions(input: { projectId: string; monitorId: string }): Promise<Trigger[]>;
+  /** Replaces an evaluation's follow-up actions; one refused action writes nothing. */
+  saveFollowUpActions(
+    input: AutomationApiSaveFollowUpActionsInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger[]>;
+  /** A replicated evaluation's copy of its source's follow-up actions. */
+  copyFollowUpActions(
+    input: AutomationApiCopyFollowUpActionsInput,
+  ): Promise<{ copied: number; skipped: number }>;
+  /** Pausing and resuming, a report's calendar entry included; a resume checks the query too. */
+  setAutomationActive(
+    input: AutomationApiToggleTriggerInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger>;
   /**
    * Suspension (ADR-209): pauses every active trigger of the projects through
    * `setAutomationActive`'s path. Answers how many were active; a rerun, 0.
@@ -138,29 +179,38 @@ export interface AutomationApi {
     input: AutomationApiDeactivateProjectTriggersInput,
   ): Promise<{ deactivated: number }>;
   /** Replaces one automation's condition, keeping it from matching everything. */
-  replaceAutomationFilters(input: AutomationApiUpdateTriggerFiltersInput): Promise<Trigger>;
+  replaceAutomationFilters(
+    input: AutomationApiUpdateTriggerFiltersInput,
+    author: AutomationAuthor,
+  ): Promise<Trigger>;
   update(input: UpdateTriggerCommand): Promise<Trigger>;
   /** Main's public-API read: one live automation, redacted; `trigger_not_found` on a miss. */
-  getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<Trigger>;
+  getPublicTrigger(input: { projectId: string; triggerId: string }): Promise<PublicTrigger>;
   /** Main's public-API create: held to the dashboard's rules, credentials never read back. */
   createPublicTrigger(input: {
     projectId: string;
     actorId: string;
+    /** The key the request came on: a query may read only what that key may. */
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestCreateInput;
-  }): Promise<Trigger>;
+  }): Promise<PublicTrigger>;
   /** Main's public-API update: channel and kind fixed, a sent-back placeholder keeps the secret. */
   updatePublicTrigger(input: {
     projectId: string;
     triggerId: string;
     actorId: string;
+    /** The key the request came on: a query may read only what that key may. */
+    saver: LangWatchQLStatementSaver;
     input: AutomationRestUpdateInput;
-  }): Promise<Trigger>;
+  }): Promise<PublicTrigger>;
   /** Main's public-API pause/resume: `trigger_not_found` on a miss; a resumed report re-syncs. */
   setPublicTriggerActive(input: {
     projectId: string;
     triggerId: string;
     active: boolean;
-  }): Promise<Trigger>;
+    /** Who a stored query is checked for before it is switched on. */
+    saver: LangWatchQLStatementSaver;
+  }): Promise<PublicTrigger>;
   /** Main's public-API delete: `trigger_not_found` on a miss; a report's schedule retires too. */
   deletePublicTrigger(input: { projectId: string; triggerId: string }): Promise<void>;
   /** One keyset page of an automation's fires, newest first; `trigger_not_found` on a miss. */
@@ -191,7 +241,7 @@ export interface AutomationApi {
     triggerId: string;
     active: boolean;
   }): Promise<void>;
-  /** An operator's run-now: one extra send, the cadence unchanged. */
+  /** An operator's run-now: one extra send. Throws `ReportHeldForOwnerError` for a held report. */
   requestReportRun(input: { projectId: string; triggerId: string }): Promise<void>;
   /** An operator's release of a run held past staleness; only the run it names is released. */
   clearReportRun(input: { projectId: string; triggerId: string; requestId: string }): Promise<void>;
@@ -210,7 +260,9 @@ export interface AutomationApi {
     author: AutomationTestFireAuthor,
   ): Promise<TestFireResult>;
   /** Renders the email an authoring draft would send, without delivering it. */
-  previewTriggerEmail(input: AutomationApiPreviewEmailInput): Promise<AutomationEmailPreview>;
+  previewTriggerEmail(
+    input: AutomationApiPreviewMatchedEmailInput,
+  ): Promise<AutomationEmailPreview>;
   findUnsubscribeView(input: {
     token: string;
   }): Promise<{ projectName: string; triggerName: string | null; email: string } | null>;

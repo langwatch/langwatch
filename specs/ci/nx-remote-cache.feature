@@ -1,17 +1,17 @@
 @ci @unit
 Feature: Nx remote cache shared by CI and laptops
   Nx task results live in a private S3 bucket in the dev AWS account, so a
-  pull request replays what a laptop or an earlier push already built, and the
-  run on main after a merge replays what the pull request ran. Who may write
-  where decides who main trusts: main trusts only entries CI wrote. CI uses
+  pull request replays what a laptop or an earlier push already built. Who may
+  write where decides who main trusts: main trusts only entries main wrote, since
+  a pull request runs dependency code nobody has reviewed yet. CI uses
   its OIDC roles; a laptop uses its GitHub login through the cache gate.
 
-  Scenario: Main reads and writes only CI namespaces
+  Scenario: Main reads and writes only its own namespace
     Given a CI run on a push to main
     When the cache scope is resolved
-    Then it reads main/ and then pr/
+    Then it reads main/ only
     And it writes main/
-    And it never reads a branch/ namespace
+    And it never reads pr/ or a branch/ namespace
 
   Scenario: A pull request writes pr/ and reads its own branch last
     Given a CI run for a pull request from branch feat/x

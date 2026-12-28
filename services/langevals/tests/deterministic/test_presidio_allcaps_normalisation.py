@@ -20,6 +20,7 @@ from langevals_presidio.pii_detection import (
     PresidioPIIDetectionEntry,
     PresidioPIIDetectionEvaluator,
 )
+from langevals_presidio.surname_first import surname_start, with_whole_surnames
 from presidio_analyzer import RecognizerResult
 from presidio_person_name_support import (
     MIN_THRESHOLD,
@@ -555,3 +556,136 @@ def test_the_score_counts_distinct_names():
     assert result.score == 1, f"one name, so score 1, got {result.score}"
     assert result.details is not None
     assert result.details.count("PERSON") == 1, result.details
+
+
+
+
+# ---------------------------------------------------------------------------
+# A surname written first: SURNAME, Forename
+# ---------------------------------------------------------------------------
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (
+            "Ticket from GONZALEZ, Maria about the late refund.",
+            {("PERSON", "GONZALEZ, Maria")},
+        ),
+        (
+            "Ticket from WHITFIELD, Marcus about the late refund.",
+            {("LOCATION", "WHITFIELD"), ("PERSON", "Marcus")},
+        ),
+        (
+            "OKONKWO, Tobias; LEE, Amy.",
+            {("PERSON", "OKONKWO, Tobias"), ("PERSON", "LEE, Amy")},
+        ),
+        (
+            "Ticket from DE LA CRUZ, Ana about the late refund.",
+            {("PERSON", "DE LA CRUZ, Ana")},
+        ),
+        (
+            "Ticket from O'BRIEN, Sean about the late refund.",
+            {("PERSON", "O'BRIEN, Sean")},
+        ),
+    ],
+)
+def test_capitalised_surname_before_a_comma_and_a_person_is_reported(
+    text: str, expected: set[tuple[str, str]]
+):
+    assert set(names_and_places(text)) == expected
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+def test_a_surname_and_its_forename_count_as_one_person():
+    result = name_and_place_evaluator().evaluate(
+        PresidioPIIDetectionEntry(
+            input="Ticket from DE LA CRUZ, Ana about the late refund."
+        )
+    )
+
+    assert result.score == 1, result.details
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+@pytest.mark.parametrize(
+    "text, words",
+    [
+        ("Moved the ERP, then the CFO signed off.", ("ERP", "CFO")),
+        ("Rolled out the ERP, then Maria signed off.", ("ERP",)),
+        ("Migrated to the CRM, Maria approved it.", ("CRM",)),
+        ("Can you do Friday, Maria?", ("do", "Friday")),
+        ("Migrated to the SAP CRM, Maria approved it.", ("SAP", "CRM")),
+        ("Escalated to HR SUPPORT, Maria confirmed.", ("HR", "SUPPORT")),
+        ("PLEASE NOTE, Maria will call back.", ("PLEASE", "NOTE")),
+        ("Call IT SUPPORT, Ana", ("IT", "SUPPORT")),
+        ("THE END, Maria", ("THE", "END")),
+        ("Sent to ACME CORP, Maria", ("ACME", "CORP")),
+    ],
+)
+def test_words_before_a_comma_that_are_no_surname_are_not_reported(
+    text: str, words: tuple[str, ...]
+):
+    covered = [covered for _, covered in names_and_places(text)]
+
+    assert not [span for span in covered if any(word in span for word in words)], covered
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+@pytest.mark.parametrize(
+    "text, surname",
+    [
+        ("DE LA CRUZ, Ana", "DE LA CRUZ"),
+        ("from GARCIA LOPEZ, Maria", "GARCIA LOPEZ"),
+        ("O'BRIEN, Sean", "O'BRIEN"),
+        ("van der BERG, Anna", "van der BERG"),
+        ("FROM DE LA CRUZ, Ana", "DE LA CRUZ"),
+    ],
+)
+def test_surname_start_takes_the_whole_surname(text: str, surname: str):
+    start = surname_start(text, text.index(","))
+
+    assert start is not None and text[start : text.index(",")] == surname
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+@pytest.mark.parametrize(
+    "text",
+    [
+        "the CRM, Maria",
+        "IT SUPPORT, Maria",
+        "Moreau, Lucie",
+        "the erp, Maria",
+        "Can you do Friday, Maria",
+        "the SAP CRM, Maria",
+        "HR SUPPORT, Maria",
+        "PLEASE NOTE, Maria",
+        "THE END, Maria",
+        "ACME CORP, Maria",
+        "Moved to E-MAIL, Maria",
+    ],
+)
+def test_surname_start_leaves_words_that_are_no_whole_surname(text: str):
+    assert surname_start(text, text.index(",")) is None
+
+
+# @scenario "A capitalised surname before a comma and a forename is harvested"
+def test_whole_surnames_join_each_surname_and_forename_once():
+    text = "DE LA CRUZ, Ana; VAN DER BERG, Jo; GONZALEZ, Maria"
+
+    def at(needle: str, entity: str = "PERSON") -> RecognizerResult:
+        start = text.index(needle)
+        return RecognizerResult(entity, start, start + len(needle), 0.85)
+
+    results = [at("DE", "LOCATION"), at("Ana"), at("Jo"), at("GONZALEZ"), at("Maria")]
+
+    found = with_whole_surnames(
+        content=text, results=results, case_sensitive=("PERSON", "LOCATION")
+    )
+
+    assert sorted(text[result.start : result.end] for result in found) == [
+        "DE LA CRUZ, Ana",
+        "GONZALEZ, Maria",
+        "VAN DER BERG, Jo",
+    ]

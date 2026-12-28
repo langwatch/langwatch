@@ -19,8 +19,11 @@ import {
   runEvaluatorDefinitionOf,
 } from "../features/run/scenario-run-evaluators.ts";
 import type { RecordEvaluationsCommandData } from "../features/simulation/simulation.commands.ts";
+import type {
+  RecordedScenarioEvaluation,
+  ScenarioEvaluationResult,
+} from "../scenario-evaluation-result.ts";
 import type { Scenario } from "../scenario.ts";
-import type { ScenarioEvaluationResult } from "../schemas/event-schemas.ts";
 import { parseScenarioFieldValues, type ScenarioFieldValues } from "../suite-fields.ts";
 import {
   attachmentsReadTrace,
@@ -64,9 +67,14 @@ export interface TraceEvaluationReport {
   label?: string;
   details?: string;
   error?: string;
+  /** Why it failed, when the place that failed said so. */
+  reason?: string;
   inputs?: Record<string, unknown>;
   occurredAt: number;
 }
+
+/** An evaluator's result, its error with the cause the place that failed set. */
+type CausedResult = SingleEvaluationResult & { reason?: string | undefined };
 
 export interface RunScenarioEvaluationsDeps {
   scenarios: {
@@ -102,7 +110,7 @@ export interface RunScenarioEvaluationsDeps {
     workflowId?: string | null;
     /** The judge engine whose failing answers decide `passed` (ADR-238). */
     verdictEngine?: EvaluatorEngine | null;
-  }) => Promise<SingleEvaluationResult>;
+  }) => Promise<CausedResult>;
   /** Writes one evaluation on a trace, so it shows in the trace drawer. */
   reportEvaluation: (report: TraceEvaluationReport) => Promise<void>;
   /** The record evaluations command of the simulation pipeline. */
@@ -245,13 +253,15 @@ export function buildTraceForEvaluation({
 
 /**
  * The verdict fields of a processed result: a pass reads as passed or
- * failed, a result with no pass reads as scored.
+ * failed, a score or label with no pass reads as scored, and a result with
+ * none of them measured nothing, so it reads as skipped rather than as 0.
  */
 function processedFieldsOf(
   result: Extract<SingleEvaluationResult, { status: "processed" }>,
 ): Pick<ScenarioEvaluationResult, "status" | "passed" | "score" | "label" | "details" | "cost"> {
   // The runner spells an absent value as null; the stored result leaves it out.
-  let status: ScenarioEvaluationResult["status"] = "scored";
+  let status: ScenarioEvaluationResult["status"] =
+    result.score != null || result.label != null ? "scored" : "skipped";
   if (result.passed != null) {
     status = result.passed ? "passed" : "failed";
   }
@@ -265,6 +275,10 @@ function processedFieldsOf(
   };
 }
 
+function causeOf({ status, reason }: CausedResult): { reason?: string } {
+  return status === "error" && reason ? { reason } : {};
+}
+
 /** One evaluator's result as the run records it. */
 export function toScenarioEvaluationResult({
   attachment,
@@ -274,9 +288,9 @@ export function toScenarioEvaluationResult({
 }: {
   attachment: Pick<EvaluatorAttachment, "evaluatorId" | "required">;
   name: string;
-  result: SingleEvaluationResult;
+  result: CausedResult;
   inputs: Record<string, string>;
-}): ScenarioEvaluationResult {
+}): RecordedScenarioEvaluation {
   const base = {
     evaluatorId: attachment.evaluatorId,
     name,
@@ -293,7 +307,7 @@ export function toScenarioEvaluationResult({
         ...(result.details != null && { details: result.details }),
       };
     case "error":
-      return { ...base, status: "error", details: result.details };
+      return { ...base, status: "error", details: result.details, ...causeOf(result) };
   }
 }
 
@@ -313,7 +327,7 @@ function traceReportOf({
   attachment: Pick<EvaluatorAttachment, "evaluatorId">;
   evaluatorType: string;
   evaluatorName: string;
-  result: SingleEvaluationResult;
+  result: CausedResult;
   inputs: Record<string, ResolvedValue>;
   occurredAt: number;
 }): TraceEvaluationReport {
@@ -331,6 +345,7 @@ function traceReportOf({
     ...(processed?.label != null && { label: processed.label }),
     ...(result.status !== "error" && result.details != null && { details: result.details }),
     ...(result.status === "error" && { error: result.details }),
+    ...causeOf(result),
     inputs,
     occurredAt,
   };
@@ -383,7 +398,7 @@ async function runOne({
   evaluator: RunEvaluatorDefinition;
   checkType: string;
   data: Record<string, ResolvedValue>;
-}): Promise<SingleEvaluationResult> {
+}): Promise<CausedResult> {
   try {
     return await deps.runEvaluation({
       projectId: context.projectId,
@@ -414,7 +429,7 @@ async function runOne({
  * skipped or failed), waiting on trace data, or ready to run with its inputs.
  */
 type PreparedAttachment =
-  | { kind: "settled"; result: ScenarioEvaluationResult }
+  | { kind: "settled"; result: RecordedScenarioEvaluation }
   | { kind: "pending"; details: string }
   | {
       kind: "ready";
@@ -494,7 +509,7 @@ async function executeAttachment({
   deps: Pick<RunScenarioEvaluationsDeps, "runEvaluation" | "reportEvaluation">;
   context: RunContext;
   ready: Extract<PreparedAttachment, { kind: "ready" }>;
-}): Promise<ScenarioEvaluationResult> {
+}): Promise<RecordedScenarioEvaluation> {
   const { attachment, evaluator, checkType, data } = ready;
   const occurredAt = nowInstant().epochMilliseconds;
   const result = await runOne({ deps, context, evaluator, checkType, data });
@@ -547,7 +562,7 @@ async function evaluateAttachments({
   context: RunContext;
   attachments: readonly EvaluatorAttachment[];
   evaluatorsById: ReadonlyMap<string, RunEvaluatorDefinition>;
-}): Promise<ScenarioEvaluationResult[]> {
+}): Promise<RecordedScenarioEvaluation[]> {
   const prepared = attachments.map((attachment) => {
     const entry = prepareAttachment({
       context,
@@ -558,7 +573,7 @@ async function evaluateAttachments({
     return entry;
   });
 
-  const evaluations: ScenarioEvaluationResult[] = [];
+  const evaluations: RecordedScenarioEvaluation[] = [];
   for (const entry of prepared) {
     evaluations.push(
       entry.kind === "ready"
@@ -627,7 +642,7 @@ export async function runScenarioEvaluations({
   deps: RunScenarioEvaluationsDeps;
   payload: ScenarioEvaluationsJobPayload;
   isFinalAttempt: boolean;
-}): Promise<ScenarioEvaluationResult[]> {
+}): Promise<RecordedScenarioEvaluation[]> {
   const { tenantId: projectId, scenarioRunId, scenarioId, planId } = payload;
 
   const scenario = await deps.scenarios

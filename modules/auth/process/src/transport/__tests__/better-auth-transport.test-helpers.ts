@@ -94,6 +94,7 @@ export function betterAuthTransportFor(
       reportError: () => undefined,
       ssoAutoAddNurturing: () => undefined,
       sessionNurturing: () => undefined,
+      sessionRenewalNurturing: () => undefined,
     } as never,
     shadow: {
       mode: () => "off",
@@ -117,6 +118,8 @@ export function betterAuthTransportFor(
     /** No organization has set a threshold, so nothing is ever locked out. */
     signInLockout: signInSecurityFixture({ now: nowInstant }).lockout,
     findGoverningConnections: async () => [],
+    /** Every mounted social method is offered: no release flag holds one back. */
+    offeredSocialMethodIds: async () => ["google", "github", "gitlab", "microsoft", "claude"],
     /** Sign-up is open, as on an installation that sets neither variable. */
     signUpPolicy: {
       checkSignUp: async () => ({ allowed: true, via: "open" }),

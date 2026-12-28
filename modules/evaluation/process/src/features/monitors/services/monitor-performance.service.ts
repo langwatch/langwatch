@@ -30,6 +30,9 @@ export class MonitorPerformanceService {
     const buckets = await this.repository.findBuckets({
       tenantId: query.tenantId,
       evaluatorIds: query.monitors.map((monitor) => monitor.id),
+      conversationEvaluatorIds: query.monitors
+        .filter((monitor) => monitor.latestPerConversation === true)
+        .map((monitor) => monitor.id),
       previousStartMs: query.previousStartMs,
       currentStartMs: query.currentStartMs,
       endMs: query.endMs,

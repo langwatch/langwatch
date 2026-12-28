@@ -6,7 +6,7 @@ The server half of [billing](../README.md). Billing: subscriptions, invoices and
 
 ## Installation
 
-`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:47`.
+`defineProcessModule("billing").withRepositories(billingRepositories).withChannels(billingChannels).withApi(BillingModule).withTransports(connectedBillingTrpcTransport, billingStripeWebhookRest, currencyTrpcTransport, subscriptionTrpcTransport, creditsTrpcTransport, creditsRest).withEventing(connectedBillingEventing).withEventing(billingReportingEventing).withEventing(billingLifecycleEventing).withEventing(seatLineRepairEventing).withEventing(billingFixedNoticeEventing).withEventing(paymentRecoveryEventing).withEventing(creditAutoTopUpEventing).withMigrations(…).withTasks(…)`, `src/billing.module.ts:50`.
 
 Installed by api, worker, tasks, from each app's generated module list (`pnpm generate:modules`).
 
@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 What the billing module answers other modules: invoice billing for a connected self-hosted customer (ADR-156 section 7). Every operation refuses off LangWatch Cloud, and where no payment provider is configured. The admin console operations trust the platform door (Q43): staff only, writes need ops:manage.
 
-Peers call these through the token, declared at `../contract/src/billing.api.ts:49`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/billing.api.ts:50`; nothing else in this package is public.
 
 #### `getConnectedBillingOverview`
 
@@ -180,6 +180,62 @@ Every price in the Stripe account, with its tax behaviour; read through billing'
 findStripePriceFacts(): Promise<BillingStripePriceFact[]>;
 ```
 
+#### `getCreditPayer`
+
+Who pays for the organization's billable Strict checks now (ADR-250): credits, the monthly bill, or nobody. A failed balance read is `unknown` (`monthly_bill` when usage-billed), never a throw; it throws only when the organization itself cannot be read.
+
+```typescript
+getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead>;
+```
+
+#### `noticeCreditsRanOut`
+
+Strict routing found nobody paying: emails the organization's admins and Billing members once per newest purchase when billing also reads `none` (ADR-250 decision 7). Never throws.
+
+```typescript
+noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
+```
+
+#### `noticePiiFinancingCapReached`
+
+What LangWatch pays for the organization's PII model nears or passed the month's cap: tells operators on the plan-limit Slack channel. False when nothing was sent; a failed send never throws.
+
+```typescript
+noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
+```
+
+#### `noticePiiChecksMaximum`
+
+An organization's PII checks near their monthly maximum, or paused at it: tells operators on the plan-limit Slack channel. False when nothing was sent; a failed send never throws.
+
+```typescript
+noticePiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean>;
+```
+
+#### `getPiiChargeability`
+
+Whether the organization's PII model use could be charged now: usable credits where they are released, or a bill that carries the PII price. Read strictly: anything unread is `unknown`.
+
+```typescript
+getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability>;
+```
+
+#### `noticePiiNotChargeable`
+
+An admin accepted the PII price and no bill could charge it: tells operators to contact the organization, at most once a day. Never throws.
+
+```typescript
+noticePiiNotChargeable(input: { organizationId: string }): Promise<void>;
+```
+
+#### `getModelCallPayer`
+
+Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a usage-billed organisation, nobody, `unknown` when the balance could not be read, or the `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
+
+```typescript
+getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
+```
+
 ## REST transport
 
 ### `billingStripeWebhookRest`
@@ -204,6 +260,28 @@ type Headers = z.infer<typeof billingStripeWebhookHeadersSchema>; // ../contract
 interface Response {
   received: true;
 }
+```
+
+### `creditsRest`
+
+|             |                                        |
+| ----------- | -------------------------------------- |
+| Declared at | `src/transport/credits.rest.ts:17`     |
+| Base URL    | `/api/credits`, twin `/api/v1/credits` |
+| Addressing  | dated                                  |
+| Credential  | project                                |
+| Versions    | `2026-08-07`                           |
+
+#### `GET /` · `getApiCredits`
+
+Read the organisation's credits
+
+Permission `organization:view`. Credential `api_key`. Declared at `src/transport/credits.rest.ts:20`.
+
+Answers at `/api/credits`, `/api/v1/credits`; also, undocumented, `/api/credits/2026-08-07`, `/api/v1/credits/2026-08-07`, `/api/credits/latest`, `/api/v1/credits/latest`.
+
+```typescript
+type Response = z.infer<typeof creditsApiReadSchema>; // ../contract/src/credits.ts:184
 ```
 
 ## tRPC transport
@@ -276,13 +354,60 @@ interface Input {
 type Output = z.infer<typeof connectedInvoiceTargetSchema>; // ../contract/src/connected-billing.schemas.ts:78
 ```
 
+### `credits`
+
+Contract `../contract/src/credits.trpc.ts:21`, router `src/transport/credits.trpc.ts:57`.
+
+| Procedure                  | Kind     | Gate                             | Input                         | Output                         |
+| -------------------------- | -------- | -------------------------------- | ----------------------------- | ------------------------------ |
+| `credits.summary`          | query    | Permission `organization:view`   | `creditsSummaryInputSchema`   | `creditsSummarySchema`         |
+| `credits.buy`              | mutation | Permission `subscription:manage` | `creditsBuyInputSchema`       | `creditsCheckoutSchema`        |
+| `credits.turnOffAutoTopUp` | mutation | Permission `subscription:manage` | `autoTopUpTurnOffInputSchema` | `autoTopUpTurnOffResultSchema` |
+
+```typescript
+// credits.summary
+// Input: creditsSummaryInputSchema, ../contract/src/credits.ts:133
+interface Input {
+  organizationId: string;
+}
+type Output = z.infer<typeof creditsSummarySchema>; // ../contract/src/credits.ts:125
+
+// credits.buy
+// Input: creditsBuyInputSchema, ../contract/src/credits.ts:146
+interface Input {
+  organizationId: string;
+  amountUsd: number;
+  currency?: "USD" | "EUR";
+  returnTo?: "billing" | "data_privacy";
+  autoTopUp?: {
+    thresholdUsd: number;
+    monthlyLimitUsd: number;
+  };
+}
+// Output: creditsCheckoutSchema, ../contract/src/credits.ts:152
+interface Output {
+  url: string;
+}
+
+// credits.turnOffAutoTopUp
+// Input: autoTopUpTurnOffInputSchema, ../contract/src/credits-auto-top-up.ts:141
+interface Input {
+  organizationId: string;
+}
+// Output: autoTopUpTurnOffResultSchema, ../contract/src/credits-auto-top-up.ts:148
+interface Output {
+  status: "never" | "on" | "paused" | "off";
+}
+```
+
 ### `currency`
 
-Contract `../contract/src/currency.trpc.ts:22`, router `src/transport/currency.trpc.ts:47`.
+Contract `../contract/src/currency.trpc.ts:22`, router `src/transport/currency.trpc.ts:49`.
 
 | Procedure                 | Kind  | Gate                                                                                                                                     | Input                       | Output                   |
 | ------------------------- | ----- | ---------------------------------------------------------------------------------------------------------------------------------------- | --------------------------- | ------------------------ |
 | `currency.detectCurrency` | query | No permission: answers which of the two currencies a reader's prices are shown in; public reference data, no scope id and no tenant read | `detectCurrencyInputSchema` | `detectedCurrencySchema` |
+| `currency.billedCurrency` | query | Permission `organization:view`                                                                                                           | inline                      | inline                   |
 
 ```typescript
 // currency.detectCurrency
@@ -292,6 +417,16 @@ type Input = Record<string, unknown>;
 interface Output {
   currency: "USD" | "EUR";
   country: string | null;
+}
+
+// currency.billedCurrency
+// Input: inline, ../contract/src/currency.trpc.ts:29
+interface Input {
+  organizationId: string;
+}
+// Output: inline, ../contract/src/currency.trpc.ts:30
+interface Output {
+  currency: "USD" | "EUR" | null;
 }
 ```
 
@@ -477,24 +612,25 @@ Declared at `src/eventing/billing-fixed-notice.pipeline.ts:45`.
 
 ### Pipeline `billing_lifecycle` (aggregate `billing_lifecycle`)
 
-Declared at `src/eventing/billing-lifecycle.pipeline.ts:93`. Events: `subscriptionChangedEventSchema`, `subscriptionStartedEventSchema`, `checkoutCompletedEventSchema`, `usageBillingChangedEventSchema`, `billingAuditRecordedEventSchema`, `planLimitAlertSentEventSchema`, `checkoutCurrencySelectedEventSchema`, `pricingModelChangedEventSchema`, `seatCheckoutPaidEventSchema`, `seatCheckoutsAbandonedEventSchema`, `seatInvoicePaidEventSchema`, `overPlanChangedEventSchema`.
+Declared at `src/eventing/billing-lifecycle.pipeline.ts:97`. Events: `subscriptionChangedEventSchema`, `subscriptionStartedEventSchema`, `checkoutCompletedEventSchema`, `usageBillingChangedEventSchema`, `billingAuditRecordedEventSchema`, `planLimitAlertSentEventSchema`, `checkoutCurrencySelectedEventSchema`, `pricingModelChangedEventSchema`, `seatCheckoutPaidEventSchema`, `seatCheckoutsAbandonedEventSchema`, `seatInvoicePaidEventSchema`, `overPlanChangedEventSchema`, `creditsPurchasedEventSchema`.
 
 | Kind            | Name                             | Handles               | Declared at                                      |
 | --------------- | -------------------------------- | --------------------- | ------------------------------------------------ |
-| command         | `recordSubscriptionChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:111` |
-| command         | `recordSubscriptionStarted`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:112` |
-| command         | `recordCheckoutCompleted`        | –                     | `src/eventing/billing-lifecycle.pipeline.ts:113` |
-| command         | `recordUsageBillingChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:114` |
-| command         | `recordAudit`                    | –                     | `src/eventing/billing-lifecycle.pipeline.ts:115` |
-| command         | `recordPlanLimitAlertSent`       | –                     | `src/eventing/billing-lifecycle.pipeline.ts:116` |
-| command         | `recordCheckoutCurrencySelected` | –                     | `src/eventing/billing-lifecycle.pipeline.ts:117` |
-| command         | `recordPricingModelChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:118` |
-| command         | `recordSeatCheckoutPaid`         | –                     | `src/eventing/billing-lifecycle.pipeline.ts:119` |
-| command         | `recordSeatCheckoutsAbandoned`   | –                     | `src/eventing/billing-lifecycle.pipeline.ts:120` |
-| command         | `recordSeatInvoicePaid`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:121` |
-| command         | `recordOverPlanChanged`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:122` |
-| peer subscriber | `organizationSeatLimitReached`   | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:123` |
-| peer subscriber | `usageLimitReached`              | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:127` |
+| command         | `recordSubscriptionChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:116` |
+| command         | `recordSubscriptionStarted`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:117` |
+| command         | `recordCheckoutCompleted`        | –                     | `src/eventing/billing-lifecycle.pipeline.ts:118` |
+| command         | `recordUsageBillingChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:119` |
+| command         | `recordAudit`                    | –                     | `src/eventing/billing-lifecycle.pipeline.ts:120` |
+| command         | `recordPlanLimitAlertSent`       | –                     | `src/eventing/billing-lifecycle.pipeline.ts:121` |
+| command         | `recordCheckoutCurrencySelected` | –                     | `src/eventing/billing-lifecycle.pipeline.ts:122` |
+| command         | `recordPricingModelChanged`      | –                     | `src/eventing/billing-lifecycle.pipeline.ts:123` |
+| command         | `recordSeatCheckoutPaid`         | –                     | `src/eventing/billing-lifecycle.pipeline.ts:124` |
+| command         | `recordSeatCheckoutsAbandoned`   | –                     | `src/eventing/billing-lifecycle.pipeline.ts:125` |
+| command         | `recordSeatInvoicePaid`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:126` |
+| command         | `recordOverPlanChanged`          | –                     | `src/eventing/billing-lifecycle.pipeline.ts:127` |
+| command         | `recordCreditsPurchased`         | –                     | `src/eventing/billing-lifecycle.pipeline.ts:128` |
+| peer subscriber | `organizationSeatLimitReached`   | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:129` |
+| peer subscriber | `usageLimitReached`              | ≈ event type not read | `src/eventing/billing-lifecycle.pipeline.ts:133` |
 
 ### Pipeline `billing_reporting` (aggregate `billing_report`)
 
@@ -517,6 +653,16 @@ Declared at `src/eventing/connected-billing.pipeline.ts:73`. Events: `connectedC
 | command         | `recordConnectedTermRenewed`       | –                                                                                         | `src/eventing/connected-billing.pipeline.ts:79` |
 | process manager | `connectedBillingTick`             | every 5 min (`CONNECTED_BILLING_FIRST_DELAY_MS = 5 * 60 * 1000`); intents `tick` (outbox) | `src/eventing/connected-billing.pipeline.ts:80` |
 | process manager | `seatInvoicing`                    | every 1 min (`SEAT_INVOICING_INTERVAL_MS = 60 * 1000`); intents `pass` (outbox)           | `src/eventing/connected-billing.pipeline.ts:97` |
+
+### Pipeline `billing_credit_auto_top_up` (aggregate `credit_auto_top_up`)
+
+Declared at `src/eventing/credit-auto-top-up.pipeline.ts:136`.
+
+| Kind            | Name                       | Handles                                                                            | Declared at                                       |
+| --------------- | -------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------- |
+| command         | –                          | –                                                                                  | `src/eventing/credit-auto-top-up.pipeline.ts:141` |
+| process manager | `creditAutoTopUpSweep`     | every 15 min (`SWEEP_INTERVAL_MS = 15 * 60 * 1000`); intents `sweep` (outbox)      | `src/eventing/credit-auto-top-up.pipeline.ts:169` |
+| peer subscriber | `creditPaidSpendConfirmed` | `lw.gateway.spend.confirmed` from [gateway](../../../../modules/gateway/README.md) | `src/eventing/credit-auto-top-up.pipeline.ts:156` |
 
 ### Pipeline `billing_payment_recovery` (aggregate `global`)
 
@@ -548,12 +694,12 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                                | Environment variable                           | Declared at                            |
 | ------ | ----------------------------------- | ---------------------------------------------- | -------------------------------------- |
-| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:284`           |
-| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:285`           |
-| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:286`           |
-| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:287`           |
-| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:288`           |
-| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:289`           |
+| secret | `stripeSecretKey`                   | `STRIPE_SECRET_KEY`                            | `src/app/billing.app.ts:361`           |
+| secret | `stripeWebhookSecret`               | `STRIPE_WEBHOOK_SECRET`                        | `src/app/billing.app.ts:362`           |
+| secret | `internalSlackPlanLimitWebhook`     | `SLACK_PLAN_LIMIT_CHANNEL`                     | `src/app/billing.app.ts:363`           |
+| secret | `internalSlackSubscriptionsWebhook` | `SLACK_CHANNEL_SUBSCRIPTIONS`                  | `src/app/billing.app.ts:364`           |
+| secret | `internalSlackSelfHostedWebhook`    | `SLACK_CHANNEL_SELF_HOSTED`                    | `src/app/billing.app.ts:365`           |
+| secret | `internalSlackSignupsWebhook`       | ≈ `billingSecrets.internalSlackSignupsWebhook` | `src/app/billing.app.ts:366`           |
 | config | `licensePaymentLinkId`              | `STRIPE_LICENSE_PAYMENT_LINK_ID`               | `../contract/src/billing.config.ts:13` |
 | config | `licensePaymentUrl`                 | `STRIPE_LICENSE_PAYMENT_LINK_URL`              | `../contract/src/billing.config.ts:15` |
 | config | `hubspotPortalId`                   | `HUBSPOT_PORTAL_ID`                            | `../contract/src/billing.config.ts:23` |

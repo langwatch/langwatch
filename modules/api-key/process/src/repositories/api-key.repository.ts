@@ -43,6 +43,7 @@ export type ApiKeyUpdateRecord = {
   lastUsedAt?: Instant;
   hashedSecret?: string;
   lookupId?: string;
+  createdByUserId?: string;
 };
 
 /** A key a suspension revoked: enough to forget its answer and release its grants. */
@@ -104,12 +105,14 @@ export abstract class ApiKeyRepository {
   /**
    * Swaps a live key's secret for a new lookup id and hash, fenced on `revokedAt` like
    * `revoke`. Throws `ApiKeyAlreadyRevokedError` when no live key of that id is in the org.
+   * `createdByUserId` names a new maker in the same write; left out, the maker stays.
    */
   abstract rotateSecret(input: {
     id: string;
     organizationId: string;
     lookupId: string;
     hashedSecret: string;
+    createdByUserId?: string;
   }): Promise<ApiKeyRow>;
   abstract updateLastUsedAt(input: { id: string }): Promise<void>;
   abstract upgradeHash(input: { id: string; hashedSecret: string }): Promise<void>;

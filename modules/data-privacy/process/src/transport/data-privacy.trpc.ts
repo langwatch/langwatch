@@ -73,6 +73,7 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       scope: input.scope,
       personalOnly: input.personalOnly,
       config: input.config,
+      acceptPaidPii: input.acceptPaidPii,
       userId: actor.id,
     }),
   )
@@ -84,6 +85,7 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       projectId: input.projectId,
       scope: input.scope,
       personalOnly: input.personalOnly,
+      acceptPaidPii: input.acceptPaidPii,
       userId: actor.id,
     });
   })
@@ -103,17 +105,20 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
       scope: input.scope,
       personalOnly: input.personalOnly,
       config: input.config,
+      acceptPaidPii: input.acceptPaidPii,
       userId: actor.id,
     }),
   )
 
   .procedure("removeForOrganizationScope")
   .withPermission(WRITE_ON_ORGANIZATION_SCOPE)
-  .handle(async ({ app, input }) => {
+  .handle(async ({ app, input, actor }) => {
     await app.removeOrganizationScopeRule({
       organizationId: input.organizationId,
       scope: input.scope,
       personalOnly: input.personalOnly,
+      acceptPaidPii: input.acceptPaidPii,
+      userId: actor.id,
     });
   })
 
@@ -123,4 +128,19 @@ export const dataPrivacyTrpcTransport: TrpcRouterDeclaration<
   .handle(async ({ app, input, actor }) => {
     await app.acceptPiiRedactionModel({ organizationId: input.organizationId, userId: actor.id });
   })
+
+  /** A project read, as the privacy snapshot is. */
+  .procedure("getPiiRedactionLevel")
+  .withPermission("project:view")
+  .handle(async ({ app, input }) => ({
+    level: await app.getPiiRedactionLevel({ projectId: input.projectId }),
+  }))
+
+  /** Writes the project's own rule, so it asks what a project rule write asks: project:manage. */
+  .procedure("turnOnPiiRedaction")
+  .refusedOnAggregate()
+  .withPermission("project:manage")
+  .handle(async ({ app, input }) => ({
+    level: await app.turnOnPiiRedaction({ projectId: input.projectId }),
+  }))
   .build();

@@ -9,10 +9,13 @@ import { microbatchPlan, tracesRowsPlan } from "../../__tests__/testing.ts";
 import {
   matchedTriggerMicrobatchSlots,
   parseTriggerMicrobatchEntry,
+  selectsEvaluationId,
   selectsTraceId,
+  TRIGGER_MICROBATCH_TICK_MS,
   TRIGGER_MICROBATCH_WINDOW_LEAD_MS,
   triggerMicrobatchFate,
   triggerMicrobatchPassSplit,
+  triggerMicrobatchRetryAt,
   triggerMicrobatchSlotOf,
   triggerMicrobatchWindowOf,
 } from "../automation-microbatch.rules.ts";
@@ -26,6 +29,19 @@ const entry = (traceId: string, evaluationId: string | null = null, occurredAt =
 });
 
 describe("trigger micro-batch rules", () => {
+  /** @scenario "An id kept for the next trigger tick is due by it, however late the run started" */
+  it.each([0, 1_000, 31_000, 59_998])(
+    "keeps an id until after a run that started %i ms late and no longer than the next tick",
+    (lateMs) => {
+      const tickAt = Date.UTC(2026, 11, 24, 9, 15);
+      const startedAt = tickAt + lateMs;
+      const retryAt = triggerMicrobatchRetryAt({ tickAt, startedAt });
+
+      expect(retryAt).toBeGreaterThan(startedAt);
+      expect(retryAt).toBeLessThanOrEqual(tickAt + TRIGGER_MICROBATCH_TICK_MS);
+    },
+  );
+
   it("runs a rows plan that needs ClickHouse on the micro-batch, and no other", () => {
     expect(runsOnTriggerMicrobatch(microbatchPlan())).toBe(true);
     expect(runsOnTriggerMicrobatch(tracesRowsPlan("metadata.cost:>1"))).toBe(false);
@@ -50,8 +66,13 @@ describe("trigger micro-batch rules", () => {
     expect(selectsTraceId([{ text: "TraceId", alias: "id" }])).toBe(false);
   });
 
+  it("knows whether a statement outputs EvaluationId", () => {
+    expect(selectsEvaluationId([{ text: "EvaluationId", alias: null }])).toBe(true);
+    expect(selectsEvaluationId([{ text: "TraceId", alias: null }])).toBe(false);
+  });
+
   /** @scenario "A result row matches only its own queued result" */
-  it("matches a row to its queued result by EvaluationId only, else to every slot of its trace", () => {
+  it("matches a queued result by its EvaluationId only, and a queued trace by its TraceId", () => {
     const queued = [
       { slot: "e1", entry: entry("t1", "e1") },
       { slot: "e2", entry: entry("t1", "e2") },
@@ -60,25 +81,35 @@ describe("trigger micro-batch rules", () => {
     const match = (rows: Record<string, unknown>[]) =>
       matchedTriggerMicrobatchSlots({ rows, queued });
 
-    expect(match([{ TraceId: "t1", EvaluationId: "e2" }])).toEqual({
-      matched: new Set(["e2"]),
-      checked: new Set(["e2"]),
-    });
-    expect(match([{ TraceId: "t1", EvaluationId: "e-old" }])).toEqual({
-      matched: new Set(),
-      checked: new Set(),
-    });
-    expect(match([{ TraceId: "t1" }])).toEqual({
-      matched: new Set(["e1", "e2"]),
-      checked: new Set(),
-    });
-    expect(match([{ Other: 1 }]).matched).toEqual(new Set());
+    expect(match([{ TraceId: "t1", EvaluationId: "e2" }])).toEqual(new Set(["e2"]));
+    expect(match([{ TraceId: "t1", EvaluationId: "e-old" }])).toEqual(new Set());
+    expect(match([{ TraceId: "t1", EvaluationId: null }])).toEqual(new Set());
+    expect(match([{ Other: 1 }])).toEqual(new Set());
+  });
+
+  /** @scenario "A stored statement that selects no EvaluationId still matches its trace's results" */
+  it("matches every queued result of a trace for a row with no EvaluationId column", () => {
+    const queued = [
+      { slot: "e1", entry: entry("t1", "e1") },
+      { slot: "e2", entry: entry("t1", "e2") },
+      { slot: "e3", entry: entry("t2", "e3") },
+    ];
+
+    expect(matchedTriggerMicrobatchSlots({ rows: [{ TraceId: "t1" }], queued })).toEqual(
+      new Set(["e1", "e2"]),
+    );
+  });
+
+  /** @scenario "A result row matches only its own queued result" */
+  it("matches a queued trace whose row names an EvaluationId no result is queued under", () => {
+    const queued = [{ slot: "t1", entry: entry("t1", null) }];
+
     expect(
-      matchedTriggerMicrobatchSlots({
-        rows: [{ TraceId: "t1" }],
-        queued: [{ slot: "t1", entry: entry("t1", null) }],
-      }),
-    ).toEqual({ matched: new Set(["t1"]), checked: new Set(["t1"]) });
+      matchedTriggerMicrobatchSlots({ rows: [{ TraceId: "t1", EvaluationId: "x" }], queued }),
+    ).toEqual(new Set(["t1"]));
+    expect(matchedTriggerMicrobatchSlots({ rows: [{ TraceId: "t1" }], queued })).toEqual(
+      new Set(["t1"]),
+    );
   });
 
   it("lets a projected trace go, and retries the rest up to the third tick", () => {

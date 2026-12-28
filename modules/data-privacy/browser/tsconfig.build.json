@@ -24,10 +24,16 @@
       "path": "../../../packages/redaction/tsconfig.build.json"
     },
     {
+      "path": "../../../packages/handled-error/tsconfig.build.json"
+    },
+    {
       "path": "../../feature-flag/contract/tsconfig.build.json"
     },
     {
       "path": "../../entitlement/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../enterprise/modules/billing/client/tsconfig.build.json"
     },
     {
       "path": "../../../packages/design-system/tsconfig.build.json"

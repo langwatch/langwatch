@@ -1,35 +1,28 @@
 /**
- * The editor's "When it runs and what happens" section: which version an existing evaluation
- * uses, whether it judges every match or a sample, and the follow-up actions still to come. The
- * daily cap sits on the cost strip.
+ * The editor's "When it runs and what happens" section: whether it judges every match or a
+ * sample, and the follow-up actions a peer lends. The daily cap sits on the cost strip; the
+ * version an evaluation follows is pinned from History.
  * @see modules/monitor/specs/online-evaluation-editor-how-to-judge.feature
  */
 import { Checkbox } from "@langwatch/design-system/checkbox";
-import { DeployLabelSelect } from "@langwatch/design-system/deploy-label-select";
 import { InputGroup } from "@langwatch/design-system/input-group";
 import { Box, Field, HStack, Input, Text, VStack } from "@langwatch/design-system/primitives";
 import { SegmentedControl } from "@langwatch/design-system/segmented-control";
 import { SimpleSlider } from "@langwatch/design-system/slider";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
-import { EditorRow, RowField } from "../elements/editor-row.tsx";
+import type { LangyMark } from "../../behavior/langy/langy-marks.ts";
+import { EditorRow } from "../elements/editor-row.tsx";
 import { EditorSection } from "../elements/editor-section.tsx";
-
-/** The labels the Uses version picker offers, with the version each points at. */
-export type UsesVersion = Readonly<{
-  value: string | undefined;
-  onChange: (label: string | undefined) => void;
-  labels: { label: string; version: number }[];
-  latestVersion: number | null;
-}>;
+import { LangyLight } from "../elements/langy-light.tsx";
 
 const RUN_MODES = [
   { value: "every", label: "Every match" },
   { value: "sample", label: "Sample" },
 ];
 
-/** What a result can set off once the editor writes it; none is offered yet. */
-const FOLLOW_UPS = ["Send alert", "Add to dataset", "Add a label", "Ask Langy to investigate"];
+/** What a result can set off, drawn disabled while no module lends the row. */
+const FOLLOW_UPS = ["Send alert", "Add to dataset", "Add a label"];
 
 function percentText(sample: number): string {
   return Number.isNaN(sample) ? "" : String(Number((sample * 100).toFixed(2)));
@@ -47,7 +40,13 @@ function SampleControl({
   onChange: (sample: number) => void;
   error?: string | undefined;
 }) {
-  const [text, setText] = useState(percentText(sample));
+  // The text as typed, shown while it is this sample's: one written from elsewhere shows instead.
+  const [typed, setTyped] = useState({ text: percentText(sample), sample });
+  const text = Object.is(typed.sample, sample) ? typed.text : percentText(sample);
+  const write = (next: { text: string; sample: number }) => {
+    setTyped(next);
+    onChange(next.sample);
+  };
   const percent = Number.isNaN(sample) ? 0 : Math.min(100, Math.max(0, sample * 100));
   return (
     <Field.Root invalid={!!error} width="auto">
@@ -64,8 +63,7 @@ function SampleControl({
             aria-label={["Share of matches judged, slider"]}
             onValueChange={({ value }) => {
               const next = value[0] ?? 100;
-              setText(String(next));
-              onChange(next / 100);
+              write({ text: String(next), sample: next / 100 });
             }}
           />
         </Box>
@@ -78,9 +76,11 @@ function SampleControl({
               aria-label="Share of matches judged"
               value={text}
               onChange={(event) => {
-                setText(event.target.value);
-                const typed = Number(event.target.value);
-                onChange(Number.isFinite(typed) ? typed / 100 : Number.NaN);
+                const percentage = Number(event.target.value);
+                write({
+                  text: event.target.value,
+                  sample: Number.isFinite(percentage) ? percentage / 100 : Number.NaN,
+                });
               }}
               data-testid="sample-percent"
             />
@@ -99,9 +99,9 @@ function SampleControl({
 function FollowUpActions() {
   return (
     <EditorRow
-      label="Follow-up actions"
+      label="Follow-up"
       testId="follow-up-actions"
-      helper="Follow-up actions cannot be set up here yet."
+      helper="These cannot be set up here yet."
     >
       {FOLLOW_UPS.map((action) => (
         <HStack
@@ -131,56 +131,76 @@ export function WhenItRunsSection({
   sample,
   onSampleChange,
   sampleError,
-  uses,
+  sampleMark,
+  followUps,
+  batchItems,
+  batchLimitNote,
+  batchOverlapNote,
 }: {
   sample: number;
   onSampleChange: (sample: number) => void;
   sampleError?: string | undefined;
-  /** Present only for a saved evaluation, which has versions to pick from. */
-  uses?: UsesVersion | undefined;
+  /** Whether the sample is what Langy wrote, with its Keep and Undo. */
+  sampleMark: LangyMark;
+  /** The follow-up actions row a peer lends; absent, the row says it cannot be set up yet. */
+  followUps?: ReactNode;
+  /** At batch level, what a batch judges ("traces"): every match, never a sample. */
+  batchItems?: string | undefined;
+  /** At batch level, said when a window matches more than one batch judges. */
+  batchLimitNote?: string | undefined;
+  /** At batch level, said when windows overlap and an item is judged more than once. */
+  batchOverlapNote?: string | undefined;
 }) {
   const mode = sample < 1 || Number.isNaN(sample) ? "sample" : "every";
   return (
     <EditorSection number={3} title="When it runs and what happens" testId="when-it-runs">
       <VStack align="stretch" gap={2}>
-        {uses && (
-          <RowField label="Uses version">
-            <HStack gap={3} flexWrap="wrap">
-              <DeployLabelSelect
-                aria-label="Uses version"
-                value={uses.value}
-                onChange={uses.onChange}
-                labels={uses.labels}
-                latestVersion={uses.latestVersion}
-                data-testid="uses-version"
-              />
-              <Text textStyle="xs" color="fg.muted">
-                {uses.value
-                  ? `Follows ${uses.value} from the next trace; a removed label runs the latest version.`
-                  : "Runs the latest version, every save."}
+        {batchItems ? (
+          <EditorRow label="Runs on" testId="batch-runs-on">
+            <VStack align="start" gap={1}>
+              <Text textStyle="sm" color="fg.muted">
+                {`Every match in the batch, up to 10,000 ${batchItems}.`}
               </Text>
-            </HStack>
-          </RowField>
+              {batchLimitNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-limit-note">
+                  {batchLimitNote}
+                </Text>
+              )}
+              {batchOverlapNote && (
+                <Text textStyle="sm" color="fg.warning" data-testid="batch-overlap-note">
+                  {batchOverlapNote}
+                </Text>
+              )}
+            </VStack>
+          </EditorRow>
+        ) : (
+          <EditorRow label="Runs on">
+            <LangyLight mark={sampleMark} label="sample" testId="langy-sample">
+              <SegmentedControl
+                size="xs"
+                aria-label="Runs on"
+                items={RUN_MODES}
+                value={mode}
+                onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
+              />
+              <SampleControl
+                key={mode}
+                sample={sample}
+                isSample={mode === "sample"}
+                onChange={onSampleChange}
+                error={sampleError}
+              />
+            </LangyLight>
+          </EditorRow>
         )}
 
-        <EditorRow label="Runs on">
-          <SegmentedControl
-            size="xs"
-            aria-label="Runs on"
-            items={RUN_MODES}
-            value={mode}
-            onValueChange={({ value }) => onSampleChange(value === "sample" ? 0.5 : 1)}
-          />
-          <SampleControl
-            key={mode}
-            sample={sample}
-            isSample={mode === "sample"}
-            onChange={onSampleChange}
-            error={sampleError}
-          />
-        </EditorRow>
-
-        <FollowUpActions />
+        {followUps ? (
+          <EditorRow label="Follow-up" testId="follow-up-actions">
+            {followUps}
+          </EditorRow>
+        ) : (
+          <FollowUpActions />
+        )}
       </VStack>
     </EditorSection>
   );

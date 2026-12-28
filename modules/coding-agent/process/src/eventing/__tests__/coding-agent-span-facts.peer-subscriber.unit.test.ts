@@ -6,7 +6,7 @@ import {
   contributeSpanFactsCommandDataSchema,
 } from "@langwatch/coding-agent-contract";
 import { createTenantId, type Event, type EventSubscriberDefinition } from "@langwatch/eventing";
-import type * as Observability from "@langwatch/observability";
+import { createTestLogger } from "@langwatch/test-harness";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   BLANK_TRACE_ID_SKIPPED,
@@ -15,7 +15,7 @@ import {
   type SpanReceivedEventData,
   type TraceApi,
 } from "@langwatch/trace-contract";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import {
   buildTestCodingAgentProcessingPipeline,
@@ -24,15 +24,9 @@ import {
 import type { CodingAgentCommandDispatcherService } from "../../services/coding-agent-command-dispatcher.service.ts";
 import { CodingAgentReceivedFactsService } from "../../services/coding-agent-received-facts.service.ts";
 
-const logged = await vi.hoisted(async () => {
-  const { createTestLogger } = await import("@langwatch/test-harness");
-  return createTestLogger();
-});
-
-vi.mock("@langwatch/observability", async (importActual) => {
-  const actual = await importActual<typeof Observability>();
-  return { ...actual, createLogger: () => logged.logger };
-});
+// Injected, not module-mocked: this package runs without isolation, so an
+// earlier file can load the service with the real logger first.
+const logged = createTestLogger();
 
 const SPAN_LANE = "coding_agent_processing.codingAgentSpanFactsDispatch";
 const MODEL = "claude-sonnet-4-5";
@@ -116,6 +110,7 @@ function spanLane({
 } = {}): EventSubscriberDefinition {
   const receivedFacts = CodingAgentReceivedFactsService.create({
     traces,
+    logger: logged.logger,
     commands: createApiFixture<CodingAgentCommandDispatcherService>({
       // Parses as the contributeSpanFacts command does, so a refused trace id throws here too.
       contributeSpanFacts: async (data) => {

@@ -16,6 +16,8 @@ import { EMPTY_FEEDBACK_INDEX } from "../../model/result-feedback.ts";
 import { useResultFeedbackHandle } from "../result-feedback-context.ts";
 import { useHeldWhile } from "./use-held-while.ts";
 
+const NO_CATEGORIES: readonly string[] = [];
+
 export const useReviewScope = ({
   view,
   pinned,
@@ -31,7 +33,8 @@ export const useReviewScope = ({
   results: EvaluationResults;
   rowCount: number;
 }) => {
-  const index = useResultFeedbackHandle()?.index ?? EMPTY_FEEDBACK_INDEX;
+  const handle = useResultFeedbackHandle();
+  const index = handle?.index ?? EMPTY_FEEDBACK_INDEX;
   const heldIndex = useHeldWhile({ value: index, freezes: holdsRows });
   const settledIndex = useDeferredValue(index);
   // Only verdicts on a cell of the table count: one on an earlier result offers nobody.
@@ -50,5 +53,7 @@ export const useReviewScope = ({
     menuScope: reviewScopeOf({ view, index: holdsRows ? heldIndex : settledIndex, pinned }),
     reviewers: stableReviewers,
     hasFeedback: onTable.length > 0,
+    /** The categories the suggestion chips offer: the ones used in this experiment. */
+    categories: handle?.categories ?? NO_CATEGORIES,
   };
 };

@@ -58,6 +58,38 @@ function datasetEvaluation(overrides: Partial<Evaluations> = {}) {
   return { service, calls, names: () => calls.map(([name]) => name) };
 }
 
+const KEY_REJECTED = "Error code: 401 - Incorrect API key provided: sk-proj-abcd****wxyz.";
+
+describe("given a dataset evaluation whose judge provider rejects its key", () => {
+  /** @scenario "A batch evaluation error is stored with its hint and no key text" */
+  it.each([
+    [
+      "answers",
+      async () => ({
+        status: "error" as const,
+        error_type: "AuthError",
+        details: KEY_REJECTED,
+        traceback: [`openai.AuthenticationError: ${KEY_REJECTED}`],
+      }),
+    ],
+    [
+      "throws",
+      async (): Promise<never> => {
+        throw new Error(KEY_REJECTED);
+      },
+    ],
+  ])("records and answers no key text when the evaluator %s it", async (_how, runEvaluator) => {
+    const { service, calls } = datasetEvaluation({ runEvaluator });
+
+    const outcome = await service.evaluate(INPUT);
+
+    expect(JSON.stringify(outcome)).not.toMatch(/sk-proj|abcd\*/);
+    expect(JSON.stringify(calls)).not.toMatch(/sk-proj|abcd\*/);
+    const [, row] = calls.find(([name]) => name === "recordDatasetEvaluationRow")!;
+    expect((row as { details: string }).details).toMatch(/Settings > Model Providers/);
+  });
+});
+
 const INPUT = {
   projectId: PROJECT_ID,
   evaluation: "langevals/basic",
@@ -107,6 +139,67 @@ describe("given a dataset evaluation names an experiment by slug", () => {
     });
     expect(names()).toContain("runEvaluator");
     expect(names()).not.toContain("recordDatasetEvaluationRow");
+  });
+});
+
+describe("given an evaluator that gives no score or verdict", () => {
+  /** @scenario "A dataset evaluation with no score or verdict stores both as empty" */
+  it("stores the category result with no score and no verdict", async () => {
+    const { service, calls } = datasetEvaluation({
+      runEvaluator: async (input) => {
+        calls.push(["runEvaluator", input]);
+
+        return { status: "processed", score: null, passed: null, label: "billing" } as never;
+      },
+    });
+
+    await service.evaluate(INPUT);
+
+    expect(Object.fromEntries(calls).recordDatasetEvaluationRow).toMatchObject({
+      status: "processed",
+      score: null,
+      passed: null,
+      label: "billing",
+    });
+  });
+
+  /** @scenario "A dataset evaluation with no score or verdict stores both as empty" */
+  it("stores an errored evaluation with no score and no verdict", async () => {
+    const { service, calls } = datasetEvaluation({
+      runEvaluator: async () => {
+        throw new Error("langevals unreachable");
+      },
+    });
+
+    await service.evaluate(INPUT);
+
+    expect(Object.fromEntries(calls).recordDatasetEvaluationRow).toMatchObject({
+      status: "error",
+      score: null,
+      passed: null,
+    });
+  });
+});
+
+describe("given an entry with a field only the judge's prompt names", () => {
+  /** @scenario "A dataset evaluation fills the judge's prompt as the evaluate API does" */
+  it("hands the run that field beside the canonical ones", async () => {
+    const { service, calls } = datasetEvaluation();
+
+    await service.evaluate({
+      ...INPUT,
+      evaluation: "langevals/llm_boolean",
+      data: { ...INPUT.data, policy: "Refunds take 5 days" },
+    });
+
+    expect(Object.fromEntries(calls).runEvaluator).toMatchObject({
+      evaluatorType: "langevals/llm_boolean",
+      data: {
+        type: "default",
+        data: { input: "hi", output: "hello" },
+        placeholders: { policy: "Refunds take 5 days" },
+      },
+    });
   });
 });
 

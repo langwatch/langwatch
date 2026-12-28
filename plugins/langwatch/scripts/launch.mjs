@@ -30,7 +30,12 @@ const CLI_COMMANDS = {
   "session-guidance": ["ingest", "guidance", "claude-code"],
   "session-end": ["ingest", "hook", "claude-code"],
   "session-attributes": ["ingest", "hook", "claude-code"],
+  "tool-context": ["ingest", "hook", "claude-code"],
 };
+
+// The Bash command a tool-context hook passes on; every other call ends in the
+// launcher, so a Claude Code that ignores the hook's `if` filter pays no CLI start.
+const CONTEXT_COMMAND = /\b(?:langwatch|lw)\s+ingest\s+context\b/;
 
 // Executables other tools install so each prompt carries their attributes
 // (relative to the config directory, moved by the variable).
@@ -144,6 +149,29 @@ async function reportSessionEnd(cli, command) {
   child.unref();
 }
 
+// The Bash call that just declared the session's context: the CLI records each
+// declaration it printed for the thread (main or which subagent) that ran it.
+async function reportToolContext(cli, command) {
+  const raw = await readStdin();
+  let toolCommand;
+  try {
+    toolCommand = JSON.parse(raw).tool_input?.command;
+  } catch {
+    return;
+  }
+  if (typeof toolCommand !== "string" || !CONTEXT_COMMAND.test(toolCommand)) return;
+  const child = spawn(cli[0], [...cli.slice(1), ...command], {
+    stdio: ["pipe", "ignore", "ignore"],
+    shell: cli[0].endsWith(".cmd"),
+    windowsHide: true,
+  });
+  await new Promise((resolve) => {
+    child.on("error", resolve).on("close", resolve);
+    child.stdin.on("error", () => undefined);
+    child.stdin.end(raw);
+  });
+}
+
 // The namespaces the CLI keeps for itself; a provider named after one is never run.
 const RESERVED_NAMESPACES = new Set([
   "langwatch",
@@ -200,6 +228,7 @@ async function main() {
     return;
   }
   if (hook === "session-end") return reportSessionEnd(cli, command);
+  if (hook === "tool-context") return reportToolContext(cli, command);
   const child = spawn(cli[0], [...cli.slice(1), ...command], {
     stdio: "inherit",
     shell: cli[0].endsWith(".cmd"),

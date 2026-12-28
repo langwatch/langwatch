@@ -1,4 +1,5 @@
 import {
+  isBatchAlertRule,
   parseValueAlertRule,
   type GraphTriggerSweepCandidate,
 } from "@langwatch/automation-contract";
@@ -38,7 +39,7 @@ export class ValueAlertSweepService {
         candidates.push(...(await this.dueInProject({ projectId, now })));
       } catch (error) {
         this.deps.logger.error(
-          { projectId, error: error instanceof Error ? error.message : String(error) },
+          { projectId, error },
           "value alert sweep: project failed, continuing with the other projects",
         );
       }
@@ -59,7 +60,7 @@ export class ValueAlertSweepService {
     for (const trigger of triggers) {
       if (!isValueQueryTrigger(trigger)) continue;
       const rule = parseValueAlertRule(trigger.actionParams);
-      if (!rule) continue;
+      if (!rule || isBatchAlertRule(rule)) continue;
       const [latest] = await this.deps.latestEvaluations.findByTriggerId({
         projectId,
         triggerId: trigger.id,

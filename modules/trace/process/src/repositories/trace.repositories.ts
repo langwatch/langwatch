@@ -6,6 +6,7 @@ import type { TraceExportSlotRepository } from "../features/export/repositories/
 import type { TraceIngestSourceBillingRepository } from "../features/ingestion/repositories/trace-ingest-source-billing.repository.ts";
 import type { TracePlanLimitRefusalsRepository } from "../features/ingestion/repositories/trace-plan-limit-refusals.repository.ts";
 import type { TraceRateLimitRepository } from "../features/ingestion/repositories/trace-rate-limit.repository.ts";
+import type { TraceLabelRepository } from "../features/label/repositories/trace-label.repository.ts";
 import type { TraceLegacyReadRepository } from "../features/legacy/repositories/trace-legacy-read.repository.ts";
 import type { TraceErasureRequestRepository } from "../features/removal/repositories/trace-erasure-request.repository.ts";
 import type { TraceErasureStorageRepository } from "../features/removal/repositories/trace-erasure-storage.repository.ts";
@@ -26,6 +27,7 @@ import type { TraceAnnotationScoresReadRepository } from "./trace-annotation-sco
 import type { TraceAnnotationsReadRepository } from "./trace-annotations.repository.ts";
 import type { TraceAttributeSpendRepository } from "./trace-attribute-spend.repository.ts";
 import type { TraceAttributedRollupRepository } from "./trace-attributed-rollup.repository.ts";
+import type { TraceCandidateRepository } from "./trace-candidate.repository.ts";
 import type { TraceDerivationSpanReaderRepository } from "./trace-derivation-span-reader.repository.ts";
 import type { TraceEvaluationAnalyticsRepository } from "./trace-evaluation-analytics.repository.ts";
 import type { TraceEvaluationRunsReadRepository } from "./trace-evaluation-runs.repository.ts";
@@ -37,6 +39,7 @@ import type { TracePayloadReaderRepository } from "./trace-payload-reader.reposi
 import type { TraceProjectedReadRepository } from "./trace-projected-read.repository.ts";
 import type { TraceSpanDedupRepository } from "./trace-span-dedup.repository.ts";
 import type { TraceSpoolObjectsRepository } from "./trace-spool-objects.repository.ts";
+import type { TraceStoredContentRepository } from "./trace-stored-content.repository.ts";
 import type { TraceSummaryFoldCacheRepository } from "./trace-summary-fold-cache.repository.ts";
 import type { TraceSummaryProjectionRepository } from "./trace-summary-projection.repository.ts";
 import type { TraceSummaryRepository } from "./trace-summary.repository.ts";
@@ -51,6 +54,8 @@ export interface TraceRepositories {
   readonly editOverlay: TraceEditOverlayRepository;
   /** Archive, restore and erasure markers (`trace_removals`) and removal's reads (ADR-217). */
   readonly removals: TraceRemovalRepository;
+  /** Labels the platform writes on a trace (`trace_labels`), beside the SDK's. */
+  readonly labels: TraceLabelRepository;
   /** Erases a trace's own rows and events on a GDPR request. */
   readonly erasureStorage: TraceErasureStorageRepository;
   /** The erasure requests' folded rows (`TraceErasureRequest`). */
@@ -77,6 +82,7 @@ export interface TraceRepositories {
   /** The span tree's summary rows, read under the route's proof (ADR-177). */
   readonly spanTree: TraceProjectedReadRepository;
   readonly existence: TraceExistenceRepository;
+  readonly candidates: TraceCandidateRepository;
   /** The braid dialog's, Braids page's and header's reads (ADR-201 §7). */
   readonly braidReads: TraceBraidReadsRepository;
   readonly derivationSpans: TraceDerivationSpanReaderRepository;
@@ -99,6 +105,8 @@ export interface TraceRepositories {
   readonly eventPayloads: TracePayloadReaderRepository;
   readonly clusteringSample: TraceClusteringSampleRepository;
   readonly usageCount: TraceUsageCountRepository;
+  /** Counts of stored spans by the attribute names they hold, for staff investigations. */
+  readonly storedContent: TraceStoredContentRepository;
   readonly agentTraffic: TraceAgentTrafficRepository;
   /** Goose 00103's `idx_updated_at` materialisation, which a background step waits on. */
   readonly indexMaterialisation: TraceIndexMaterialisationRepository;

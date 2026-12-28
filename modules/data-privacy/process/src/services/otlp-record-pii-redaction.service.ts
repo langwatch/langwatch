@@ -3,12 +3,16 @@
  * The span half lives in `otlp-span-pii-redaction.service.ts`, which composes this one.
  */
 
-import type { PiiLevel, ResolvedDataPrivacy } from "@langwatch/data-privacy-contract";
+import type {
+  PiiLevel,
+  PiiReadAround,
+  ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { TenantId } from "@langwatch/eventing";
 import {
   isHeldOutIdentifierAttribute,
-  redactAttributeNative,
-  redactStringNative,
+  redactAttributeInTurns,
+  redactStringInTurns,
   reservesModelOrToolName,
 } from "@langwatch/redaction/pii";
 import type { PIIRedactionLevel } from "@langwatch/trace-contract";
@@ -19,11 +23,14 @@ import {
   scopedTextOf,
   UNSCOPED_PII_MODEL,
 } from "../rules/pii-model-scope.rules.ts";
+import { maskNationalIdsInText } from "../rules/pii-national-id-findings.rules.ts";
 import {
   budgetedTextOf,
+  analysisItemOf,
   budgetUsedAfter,
   storedTextOf,
 } from "../rules/pii-redaction-budget.rules.ts";
+import { PiiCheckStoppedError } from "./pii-redaction-model.service.ts";
 import type {
   OtlpSpanPiiRedactionServiceDependencies,
   PiiAnalysisItem,
@@ -65,7 +72,7 @@ export class OtlpRecordPiiRedactionService {
    * `record` may be keyed by an addressing path rather than by the attribute name (the log and
    * metric pipelines flatten a decoded OTLP tree into one).
    */
-  private redactRecordNative({
+  private async redactRecordNative({
     record,
     policy,
     compiled,
@@ -78,11 +85,11 @@ export class OtlpRecordPiiRedactionService {
       piiExceptions: readonly RegExp[] | undefined;
     };
     attributeNames?: Record<string, string>;
-  }): void {
+  }): Promise<void> {
     for (const key of Object.keys(record)) {
       const value = record[key];
       if (value && value.length > 0) {
-        const { text } = redactAttributeNative({
+        const { text } = await redactAttributeInTurns({
           key: attributeNames?.[key] ?? key,
           value,
           policy,
@@ -97,7 +104,7 @@ export class OtlpRecordPiiRedactionService {
   }
 
   /** Native pass over a log record's body + attribute records. */
-  private applyNativeLogPass(
+  private async applyNativeLogPass(
     log: {
       body: string;
       attributes: Record<string, string>;
@@ -105,14 +112,14 @@ export class OtlpRecordPiiRedactionService {
       attributeNames?: Record<string, string>;
     },
     policy: ResolvedDataPrivacy,
-  ): void {
+  ): Promise<void> {
     if (!this.policy.nativePassActive(policy)) {
       return;
     }
 
     const compiled = this.policy.compileNativePatterns(policy);
     if (log.body) {
-      const { text } = redactStringNative({
+      const { text } = await redactStringInTurns({
         text: log.body,
         policy,
         compiledSecretPatterns: compiled.secrets,
@@ -123,13 +130,13 @@ export class OtlpRecordPiiRedactionService {
       }
     }
 
-    this.redactRecordNative({
+    await this.redactRecordNative({
       record: log.attributes,
       policy,
       compiled,
       attributeNames: log.attributeNames,
     });
-    this.redactRecordNative({
+    await this.redactRecordNative({
       record: log.resourceAttributes,
       policy,
       compiled,
@@ -159,6 +166,11 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.nationalIdFloor) {
+        log.body = maskNationalIdsInText(log.body);
+        maskRecordNationalIds(log.attributes);
+        maskRecordNationalIds(log.resourceAttributes);
+      }
       await this.lambdaRedactLog(log, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -167,7 +179,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    this.applyNativeLogPass(log, native.policy);
+    await this.applyNativeLogPass(log, native.policy);
     const lambda = this.policy.deriveLambdaAfterNative(native.policy);
     if (lambda) {
       await this.lambdaRedactLog(log, "STRICT", {
@@ -175,6 +187,7 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        readAround: lambda.readAround,
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
@@ -194,6 +207,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      readAround?: PiiReadAround | undefined;
       levelUnresolved?: true | undefined;
       scope?: PiiModelScope;
     },
@@ -204,6 +218,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
@@ -250,6 +265,10 @@ export class OtlpRecordPiiRedactionService {
   ): Promise<void> {
     const native = await this.policy.resolveNativeContext(tenantId, piiRedactionLevel);
     if (native.kind === "analysis") {
+      if (native.nationalIdFloor) {
+        maskRecordNationalIds(metric.attributes);
+        maskRecordNationalIds(metric.resourceAttributes);
+      }
       await this.lambdaRedactMetricAttributes(metric, piiRedactionLevel, {
         projectId: tenantId,
         levelUnresolved: native.levelUnresolved,
@@ -258,20 +277,7 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    if (this.policy.nativePassActive(native.policy)) {
-      const compiled = this.policy.compileNativePatterns(native.policy);
-      this.redactRecordNative({
-        record: metric.attributes,
-        policy: native.policy,
-        compiled,
-        attributeNames: metric.attributeNames,
-      });
-      this.redactRecordNative({
-        record: metric.resourceAttributes,
-        policy: native.policy,
-        compiled,
-      });
-    }
+    await this.applyNativeMetricPass(metric, native.policy);
 
     const lambda = this.policy.deriveLambdaAfterNative(native.policy);
     if (lambda) {
@@ -280,9 +286,29 @@ export class OtlpRecordPiiRedactionService {
         exceptPatterns: lambda.exceptPatterns,
         projectId: tenantId,
         effectivePiiLevel: native.level,
+        readAround: lambda.readAround,
         scope: piiModelScopeOf(native.policy.pii),
       });
     }
+  }
+
+  private async applyNativeMetricPass(
+    metric: {
+      attributes: Record<string, string>;
+      resourceAttributes: Record<string, string>;
+      attributeNames?: Record<string, string>;
+    },
+    policy: ResolvedDataPrivacy,
+  ): Promise<void> {
+    if (!this.policy.nativePassActive(policy)) return;
+    const compiled = this.policy.compileNativePatterns(policy);
+    await this.redactRecordNative({
+      record: metric.attributes,
+      policy,
+      compiled,
+      attributeNames: metric.attributeNames,
+    });
+    await this.redactRecordNative({ record: metric.resourceAttributes, policy, compiled });
   }
 
   private async lambdaRedactMetricAttributes(
@@ -299,6 +325,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns?: readonly string[];
       projectId?: string | undefined;
       effectivePiiLevel?: PiiLevel | undefined;
+      readAround?: PiiReadAround | undefined;
       levelUnresolved?: true | undefined;
       scope?: PiiModelScope;
     },
@@ -309,6 +336,7 @@ export class OtlpRecordPiiRedactionService {
       exceptPatterns: lambda?.exceptPatterns,
       projectId: lambda?.projectId,
       effectivePiiLevel: lambda?.effectivePiiLevel,
+      readAround: lambda?.readAround,
       levelUnresolved: lambda?.levelUnresolved,
     });
     if (redaction.kind === "skip_redaction") {
@@ -335,10 +363,13 @@ export class OtlpRecordPiiRedactionService {
       writes,
       tryPush({ name, value, isNameExempt, write }) {
         const scoped = scopedTextOf({ key: name, value, scope });
-        const parts = scoped.pieces.map((text) => {
+        const exempt = scoped.whole && isNameExempt;
+        const parts = scoped.pieces.map((text, index) => {
           const budgeted = budgetedTextOf({ text, used: used.characters, budget });
           used.characters = budgetUsedAfter({ budgeted, used: used.characters, budget });
-          return { budgeted, stored: storedTextOf({ budgeted, cleared: null }) };
+          const field = scoped.fields[index];
+          const item = analysisItemOf({ budgeted, isNameExempt: exempt, field });
+          return { budgeted, item, stored: storedTextOf({ budgeted, cleared: null }) };
         });
         const store = () => {
           const stored = scoped.rebuild(parts.map((part) => part.stored));
@@ -348,7 +379,7 @@ export class OtlpRecordPiiRedactionService {
         for (const part of parts) {
           if (part.budgeted.sent.length === 0) continue;
           pending++;
-          items.push({ text: part.budgeted.sent, isNameExempt: scoped.whole && isNameExempt });
+          items.push(part.item);
           writes.push((cleared) => {
             part.stored = storedTextOf({ budgeted: part.budgeted, cleared });
             pending--;
@@ -399,13 +430,29 @@ export class OtlpRecordPiiRedactionService {
       return;
     }
 
-    const results = await this.policy.clearBatch(
-      batch.items,
-      recordKey === undefined ? options : { ...options, recordKey },
-    );
+    this.policy.countAroundPatterns(batch.items, options);
+    let results: (string | null)[];
+    try {
+      results = await this.policy.clearBatch(
+        batch.items,
+        recordKey === undefined ? options : { ...options, recordKey },
+      );
+    } catch (error) {
+      // Stopped on purpose: the record is stored with the native floor.
+      if (error instanceof PiiCheckStoppedError) return;
+      throw error;
+    }
 
     batch.writes.forEach((write, index) => {
       write(results[index] ?? null);
     });
+  }
+}
+
+/** Masks check-digit-valid national IDs in every value of a flattened attribute record. */
+function maskRecordNationalIds(record: Record<string, string>): void {
+  for (const key of Object.keys(record)) {
+    const value = record[key];
+    if (value) record[key] = maskNationalIdsInText(value);
   }
 }

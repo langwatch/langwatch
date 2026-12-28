@@ -215,6 +215,31 @@ describe("one hosted service's state", () => {
       await off.service.getServiceState({ organizationId: ORGANIZATION, service: "instant_evals" }),
     ).toEqual({ isEntitled: false, isSwitchedOn: false });
   });
+
+  /** @scenario "A hosted service's access is available, or the one reason it is not" */
+  it("answers available, or the one reason managed models are not, without calling LangWatch", async () => {
+    const accessOf = ({ service }: ReturnType<typeof install>) =>
+      service.getServiceAccess({ organizationId: ORGANIZATION, service: "managed_models" });
+    const available = install({ license: licenseNaming(["managed_models"]) });
+
+    expect(await accessOf(available)).toBe("available");
+    expect(
+      await accessOf(install({ license: licenseNaming(["managed_models"]), permitted: false })),
+    ).toBe("not_connected");
+    expect(await accessOf(install({ license: licenseNaming(["instant_evals"]) }))).toBe(
+      "not_in_license",
+    );
+    expect(await accessOf(install({ license: null }))).toBe("not_in_license");
+    expect(
+      await accessOf(
+        install({
+          license: licenseNaming(["managed_models"]),
+          servicesDisabled: ["managed_models"],
+        }),
+      ),
+    ).toBe("switched_off");
+    expect(available.gateway.classifications).toEqual([]);
+  });
 });
 
 describe("switching a hosted service", () => {

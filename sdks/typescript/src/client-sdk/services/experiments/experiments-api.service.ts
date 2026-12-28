@@ -241,7 +241,7 @@ export interface ExperimentRunResultsResponse {
   /** How many times the run repeated every dataset row; absent or null ran each once. */
   repeat?: number | null;
   /** Resolves the targetId each dataset row and evaluation carries. */
-  targets?: { id: string; name: string }[] | null;
+  targets?: { id: string; name: string; type?: string }[] | null;
   dataset: ExperimentRunDatasetEntry[];
   evaluations: ExperimentRunEvaluation[];
   timestamps: {
@@ -277,6 +277,8 @@ export interface ExperimentResultFeedback {
   traceId: string | null;
   verdict: "up" | "down";
   comment: string | null;
+  /** The label the author gave the output, such as "Wrong tone"; null when none. */
+  category: string | null;
   /** Null once the author's account is erased. */
   author: { id: string; name: string | null } | null;
   /** Epoch milliseconds. */

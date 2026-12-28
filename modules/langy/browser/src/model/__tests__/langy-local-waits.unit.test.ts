@@ -5,6 +5,7 @@ import {
   langyAnswerStartsNextTurn,
   langyPermissionCards,
   langyQuestionWaitsByToolCall,
+  langyToolCallsAwaitingApproval,
   mergeLangyWaitStatus,
   routeLangyChoiceAnswer,
   routeLangyQuestionRefusal,
@@ -38,6 +39,44 @@ const toolCall = (over: Record<string, unknown> = {}) => ({
   status: "initiated" as const,
   wait: permissionWait(),
   ...over,
+});
+
+describe("langyToolCallsAwaitingApproval", () => {
+  /** @scenario "The command card says it waits for approval while its permission card is open" */
+  it("names the tool call a pending permission card holds", () => {
+    const held = langyToolCallsAwaitingApproval({ toolCalls: [toolCall()] as never });
+
+    expect([...held]).toEqual(["call-local-1"]);
+  });
+
+  /** @scenario "The command card says it waits for approval while its permission card is open" */
+  it("lets the call go once the card is answered on either side", () => {
+    const live: Record<string, LangyLiveWait> = {
+      "wait-1": { waitId: "wait-1", kind: "permission", status: "answered" },
+    };
+
+    expect(langyToolCallsAwaitingApproval({ toolCalls: [toolCall()] as never, live }).size).toBe(0);
+    expect(
+      langyToolCallsAwaitingApproval({
+        toolCalls: [toolCall({ wait: permissionWait({ status: "answered" }) })] as never,
+      }).size,
+    ).toBe(0);
+  });
+
+  /** @scenario "The command card says it waits for approval while its permission card is open" */
+  it("reads the held call off a live entry before the turn document has it", () => {
+    const live: Record<string, LangyLiveWait> = {
+      "wait-2": {
+        waitId: "wait-2",
+        kind: "permission",
+        status: "pending",
+        toolCallId: "call-live",
+        summary: "rm -rf build",
+      },
+    };
+
+    expect([...langyToolCallsAwaitingApproval({ live })]).toEqual(["call-live"]);
+  });
 });
 
 describe("langyPermissionCards", () => {
@@ -404,9 +443,8 @@ describe("langyAnswerStartsNextTurn", () => {
     const card = { blockId: "question:wait_1:0", waitId: "wait_1" };
 
     /** @scenario "A click after the turn ended still counts in the next turn" */
-    it("starts the next turn when no turn runs, and not while one does", () => {
-      expect(langyAnswerStartsNextTurn({ ...card, turnRunning: false })).toBe(true);
-      expect(langyAnswerStartsNextTurn({ ...card, turnRunning: true })).toBe(false);
+    it("starts the next turn", () => {
+      expect(langyAnswerStartsNextTurn(card)).toBe(true);
     });
   });
 
@@ -416,7 +454,6 @@ describe("langyAnswerStartsNextTurn", () => {
         langyAnswerStartsNextTurn({
           blockId: "question:call_1:0",
           waitId: "wait_1",
-          turnRunning: false,
         }),
       ).toBe(false);
     });

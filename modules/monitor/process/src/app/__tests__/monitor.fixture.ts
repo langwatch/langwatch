@@ -5,13 +5,21 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
+import type {
+  DataPrivacyApi,
+  PiiCheckTerms,
+  PiiEvaluationAccess,
+} from "@langwatch/data-privacy-contract";
 import {
   EvaluatorNotFoundError,
   evaluatorSchema,
   type Evaluator,
   type EvaluatorApi,
+  type EvaluatorField,
+  type EvaluatorWithFields,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { ResourceScope } from "@langwatch/process";
 import type { ProjectApi } from "@langwatch/project-contract";
@@ -19,6 +27,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { MonitorChannels } from "../../channels/monitor.channels.ts";
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
 import type { MonitorRepositories } from "../../repositories/monitor.repositories.ts";
 import { MonitorModule } from "../monitor.app.ts";
@@ -66,6 +75,25 @@ export class FakeMonitorEvaluators {
 
   async findById(input: { id: string; projectId: string }): Promise<Evaluator | undefined> {
     return this.#known.has(input.id) ? this.getById(input) : undefined;
+  }
+
+  /** Evaluators that read named inputs: their type and the input fields they declare. */
+  readonly withInputs: Record<string, { type: "workflow" | "code"; fields: EvaluatorField[] }> = {};
+
+  async findByIdWithFields(input: {
+    id: string;
+    projectId: string;
+  }): Promise<EvaluatorWithFields | undefined> {
+    const row = await this.findById(input);
+    if (!row) return undefined;
+    const declared = this.withInputs[input.id];
+
+    return {
+      ...row,
+      ...(declared ? { type: declared.type } : {}),
+      fields: declared?.fields ?? [],
+      outputFields: [],
+    };
   }
 
   /** Config each evaluator holds at a deploy label, as `labelled[evaluatorId][label]`. */
@@ -164,11 +192,24 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
+    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
+    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
     /** Describes a statement; absent, every describe refuses by name. */
     analytics?: AnalyticsApi;
+    modelProviders?: ModelProviderApi;
+    /** What an estimate quoted a moment ago; nothing when absent. */
+    estimates?: MonitorChannels["estimates"];
+    /** Whether the plan includes PII detection; absent, it does. */
+    piiAccess?: () => PiiEvaluationAccess;
+    /** Whether the organization's terms leave PII checks on in the move; absent, they do not. */
+    piiLeftOn?: DataPrivacyApi["isPiiCheckLeftOn"];
+    /** The terms its PII checks run under; absent, the price is accepted. */
+    piiTerms?: () => PiiCheckTerms["terms"];
+    /** Replaces the reads above for what a test asks data privacy itself. */
+    privacy?: Partial<DataPrivacyApi>;
   }> = {},
 ): MonitorModule {
   const evaluators = input.evaluators ?? new FakeMonitorEvaluators();
@@ -178,7 +219,13 @@ export function createMonitorTestApp(
 
   return MonitorModule.create({
     repositories: input.repositories ?? createMonitorTestRepositories(),
-    config: { publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test" },
+    channels: {
+      estimates: input.estimates ?? { findCachedOnlineEvaluationCosts: async () => [] },
+    },
+    config: {
+      publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
+      isSaas: input.isSaas ?? false,
+    },
     dependencies: {
       permissions:
         input.permissions ?? createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
@@ -187,12 +234,18 @@ export function createMonitorTestApp(
         createApiFixture<EvaluatorApi>({
           getById: (scope) => evaluators.getById(scope),
           findById: (scope) => evaluators.findById(scope),
+          findByIdWithFields: (scope) => evaluators.findByIdWithFields(scope),
           atLabelOrLatest: (pinned) => evaluators.atLabelOrLatest(pinned),
           archive: (scope) => evaluators.archive(scope),
           copy: (copy) => replication.copy(copy),
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
+        resolveEnabledState: async (flagKey) =>
+          recoverySwitch.isEnabled(flagKey).then(
+            (on) => (on ? "on" : "off"),
+            () => "unreadable",
+          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),
@@ -203,6 +256,18 @@ export function createMonitorTestApp(
       users: input.users ?? createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: input.notifications ?? createApiFixture<NotificationService>(),
       analytics: input.analytics ?? createApiFixture<AnalyticsApi>(),
+      modelProviders: input.modelProviders ?? createApiFixture<ModelProviderApi>(),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => input.piiAccess?.() ?? { kind: "available" },
+        isPiiCheckLeftOn: input.piiLeftOn ?? (async () => false),
+        getPiiCheckTerms: async () => ({
+          terms: input.piiTerms?.() ?? { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+        ...input.privacy,
+      }),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorTestSetup["secrets"]>(),

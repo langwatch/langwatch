@@ -9,6 +9,7 @@ import {
   recordingMicrobatchQueue,
   tracesRowsPlan,
 } from "../../__tests__/testing.ts";
+import { triggerQueryDigest } from "../../rules/trigger-settlement.rules.ts";
 import { handleTraceAlertTriggerMatch } from "../trace-alert-trigger-match.subscriber.ts";
 
 function trigger(id: string, filters: Record<string, unknown>): TriggerSummary {
@@ -197,34 +198,40 @@ describe("handleTraceAlertTriggerMatch", () => {
         { occurredAt: 1_000 },
         { tenantId: "project-1", aggregateId: "trace-1" },
       );
-      return sent.map((match) => match.triggerId);
+      return { ids: sent.map((match) => match.triggerId), sent };
     }
+
+    describe("when a statement trigger's match is recorded", () => {
+      /** @scenario "A match checked against an earlier query is not confirmed by it" */
+      it("records the digest of the query it was checked against", async () => {
+        const { sent } = await settle({ flagOn: true, triggers: [overTraces] });
+
+        expect(sent[0]?.checkedQuery).toBe(triggerQueryDigest(overTraces.query));
+      });
+    });
 
     describe("when the editor flag is on and a trace settles", () => {
       /** @scenario "An evaluations trigger fires only from the evaluation event, never from the trace event" */
       it("records the traces statement and not the evaluations one", async () => {
-        await expect(
-          settle({ flagOn: true, triggers: [overTraces, overEvaluations] }),
-        ).resolves.toEqual(["over-traces"]);
+        const { ids } = await settle({ flagOn: true, triggers: [overTraces, overEvaluations] });
+        expect(ids).toEqual(["over-traces"]);
       });
     });
 
     describe("when the editor flag is off and a trace settles", () => {
       /** @scenario "With the flag off a trigger that has only a query matches nothing" */
       it("records nothing for a trigger with only a query, never reading its empty filters as every trace", async () => {
-        await expect(
-          settle({ flagOn: false, triggers: [overTraces, overEvaluations] }),
-        ).resolves.toEqual([]);
+        const { ids } = await settle({ flagOn: false, triggers: [overTraces, overEvaluations] });
+        expect(ids).toEqual([]);
       });
 
       /** @scenario "With the flag off a trigger that also has filterQuery keeps matching by it" */
       it("records a trigger that also has a filterQuery, as before", async () => {
-        await expect(
-          settle({
-            flagOn: false,
-            triggers: [{ ...overTraces, filterQuery: "metadata.cost:>1" }],
-          }),
-        ).resolves.toEqual(["over-traces"]);
+        const { ids } = await settle({
+          flagOn: false,
+          triggers: [{ ...overTraces, filterQuery: "metadata.cost:>1" }],
+        });
+        expect(ids).toEqual(["over-traces"]);
       });
     });
   });

@@ -191,12 +191,47 @@ Feature: Instant Evals decision model column in Default models
     And "Inception Mercury Decide" is not offered
 
   @unit
+  Scenario: A check chooses no model that may not answer where the provider is set up
+    Given the flag is on for the organization
+    And the project's OpenAI row names an address other than api.openai.com
+    And the project's Azure OpenAI row names no deployment for a decision model
+    And no decision model is set for Instant Evals and no other provider offers one
+    When the project's pickable decision models are listed
+    Then the Decisions API models are offered, marked as only for a pick by a person
+    And a check that names no model asks the project's normal evaluator model instead
+    And with a second provider that is fully set up, it asks that provider's decision model
+    And a decision model already set for Instant Evals is still the one asked
+
+  @unit
   Scenario: A provider is asked for once however many of its models the catalogue holds
     Given the flag is on for the organization
     And the project has an enabled Perplexity row with a key
     When the project's pickable decision models are listed
     Then both Perplexity models are offered
     And the Perplexity row is read once
+
+  @unit
+  Scenario: A retired decision model is not offered for a new pick
+    Given the flag is on for the organization
+    And the project has enabled TypeSafe and OpenRouter rows with keys
+    When the project's pickable decision models are listed
+    Then no model running Jev is offered
+    And the OpenRouter models that are not retired are offered
+
+  @unit
+  Scenario: A judge already holding a retired decision model still runs
+    Given the flag is on for the organization
+    And the project's column holds TypeSafe's retired Jev model with a TypeSafe key
+    When the column is resolved
+    Then it runs on that model with the project's key
+
+  @unit
+  Scenario: The judge editor never shows a saved model it does not offer by its raw id
+    Given a judge saved on a decision model the picker does not offer
+    When the editor shows the decision model picker
+    Then a LangWatch model reads by its product name
+    And a model still offered but missing its key reads by its catalog name and "(needs a key)"
+    And a retired or unknown model reads "Model no longer offered"
 
   @unit
   Scenario: A config row offers the models its own scope runs, not the page's project
@@ -300,6 +335,17 @@ Feature: Instant Evals decision model column in Default models
     And the provider's error text is not read
 
   @unit
+  Scenario: A dead Gemini key answered with a 400 names the key as the reason
+    When the provider answers 400 with the machine reason "API_KEY_INVALID"
+    Then the text is skipped as "classifier_key_invalid" after one attempt
+    And the provider's error text is not read
+
+  @unit
+  Scenario: Any other 400 stays a failed read
+    When the provider answers 400 with any other reason
+    Then the text is skipped as "classifier_failed" after one attempt
+
+  @unit
   Scenario: A model or deployment the account does not hold is skipped as not configured
     When the provider answers 404
     Then the text is skipped as "classifier_not_configured" after one attempt
@@ -314,6 +360,13 @@ Feature: Instant Evals decision model column in Default models
   Scenario: A provider outage is retried, then named as unavailable
     When the provider answers 503 on every attempt
     Then the text is skipped as "classifier_provider_unavailable"
+
+  @unit
+  Scenario: A transcript past 64k tokens is cut to fit and judged, never skipped for its length
+    Given a conversation whose text runs past 64,000 tokens, its deciding reply last
+    When an own decision model judges it
+    Then one request is sent, within the text budget, keeping the first and the last turns
+    And the verdict is read, with the text marked as truncated
 
   # --- Metering ---
 
@@ -382,6 +435,14 @@ Feature: Instant Evals decision model column in Default models
     Then the run fails with "instant_eval_decision_model_key_invalid"
     And nothing is written for that page
 
+  @unit
+  Scenario: A run whose own decision model was not found for every row fails
+    Given a run page whose own decision model's provider answered that the model or deployment does not exist, for every row
+    When the page is judged
+    Then the run fails with "instant_eval_decision_model_not_found"
+    And nothing is written for that page, so no later page is sent
+    But a page on LangWatch's judge with no classifier for every row is recorded as skips
+
   @integration
   Scenario: The search bar stays on LangWatch's classifier with an own decision model
     Given the project resolves to an own decision model
@@ -440,6 +501,7 @@ Feature: Instant Evals decision model column in Default models
     Given a self-hosted install whose answer is not in the license, switched off, not connected, or off for the operator
     When I edit the Instant Evals column
     Then a line under the row says why LangWatch Instant (preview) is not offered and where to turn it on
+    And for an install whose license lacks it the line asks for a license that includes it, not for an admin to activate it
     And no LangWatch Instant (preview) row is listed
     And where it is one switch away, or the answer is a word with us, no line is shown
 
@@ -450,6 +512,35 @@ Feature: Instant Evals decision model column in Default models
     And when my organization, or its admin, can switch Instant Evals on
     And not when the answer is a word with us or a self-hosted reason
     And while the answer is still loading it stays offered, so a released organization never sees it flicker
+
+  @integration
+  Scenario: The Instant Evals picker is wide enough to read LangWatch Instant (preview) whole
+    Given the Instant Evals column is set to LangWatch Instant (preview)
+    When I open the Default models drawer
+    Then the picker's trigger shows the whole name, not "LangWatch Instant (..."
+    # jsdom has no layout: the integration test guards the 340px container width only; the whole
+    # name is proven by the browser screenshot in the PR.
+
+  @integration
+  Scenario: A project with no model provider does not see the empty Default models table flash while the offer loads
+    Given my project has no model provider and no default model rule
+    When I open Settings, Model providers and the offer is still loading
+    Then the Default models table stays hidden until the answer arrives
+
+  @integration
+  Scenario: A project with no model provider still sees Default models where LangWatch Instant (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is released for my organization or one switch away
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change what runs Instant Evals
+    But where LangWatch Instant (preview) is not offered, the empty table stays hidden
+
+  @integration
+  Scenario: A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is not offered, but the judge preview flag is on for my organization
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change the Judge default
 
   @unit
   Scenario: A decision model is described in a line a picker can show whole

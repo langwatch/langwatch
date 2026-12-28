@@ -76,6 +76,14 @@ class AnalyticsHostInProject extends AnalyticsHostApi {
     return this.host.addressNow();
   }
 
+  pathname(): string {
+    return this.host.pathname();
+  }
+
+  switchOrganization(target: { organizationSlug: string; path: string }): void {
+    this.host.switchOrganization(target);
+  }
+
   setQuery(
     next: Readonly<Record<string, string | undefined>>,
     options?: { replace?: boolean },

@@ -1,11 +1,11 @@
 /** The columns a public-API create or update writes, each refused before any secret persists. */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   buildGraphAlertTriggerData,
   buildReportTriggerData,
   GraphAlertIncompleteError,
   GraphNotFoundError,
   hasActionableTriggerFilters,
-  ReportIncompleteError,
   TriggerAction,
   TriggerFiltersRequiredError,
   TriggerMonitorMismatchError,
@@ -26,18 +26,19 @@ import type { AutomationProviderSecrets } from "../app/automation.app.ts";
 import type { AutomationSlackConnectionService } from "../features/slack/services/automation-slack-connection.service.ts";
 import {
   createdKind,
-  findGraphAlertRule,
-  findReportRule,
   getNotifyingAction,
   readReportAction,
   sanitizeFilters,
+  readStatedRule,
   storedRule,
   templateColumns,
 } from "../rules/automation-public-api.rules.ts";
+import { assertLabelRemovalNamesEvaluation } from "../rules/trigger-label.rules.ts";
 import {
   assertQueryStandsAlone,
   normaliseStatedQuery,
 } from "../rules/trigger-query-condition.rules.ts";
+import { assertPersistActionHasSource } from "../rules/trigger-query-save.rules.ts";
 import {
   assertActionParamsFieldsAreThisChannels,
   assertHeaderValuesTravelWithTheirDestination,
@@ -45,11 +46,16 @@ import {
   resolveCredentialPlaceholders,
   splitStoredRuleFromDelivery,
 } from "../rules/trigger-redaction.rules.ts";
-import { readValueAlertRule, valueAlertActionParamsUpdate } from "../rules/value-alert.rules.ts";
+import {
+  assertNoGraphRuleBesideValue,
+  readValueAlertRule,
+  valueAlertActionParams,
+  valueAlertActionParamsUpdate,
+} from "../rules/value-alert.rules.ts";
 import {
   AutomationRestConditionService,
   type AutomationRestConditionCollaborators,
-  type QueryUpdate,
+  type CheckedQueryUpdate,
 } from "./automation-rest-condition.service.ts";
 import type { AutomationService } from "./automation.service.ts";
 
@@ -80,7 +86,9 @@ export class AutomationRestColumnsService {
   }
 
   /** The query columns an update writes; see AutomationRestConditionService.queryUpdate. */
-  queryUpdate(input: UpdateArgs): Promise<QueryUpdate> {
+  queryUpdate(
+    input: UpdateArgs & { saver: LangWatchQLStatementSaver },
+  ): Promise<CheckedQueryUpdate> {
     return this.condition.queryUpdate(input);
   }
 
@@ -97,14 +105,17 @@ export class AutomationRestColumnsService {
     projectId,
     input,
     actorId,
+    saver,
   }: {
     id: string;
     projectId: string;
     input: AutomationRestCreateInput;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<RowColumns> {
     const query = normaliseStatedQuery(input.query);
-    if (query) return this.queryColumns({ projectId, input, query, actorId });
+    if (query) return this.queryColumns({ projectId, input, query, actorId, saver });
+    assertPersistActionHasSource({ action: input.action, actionParams: input.actionParams, query });
     if (input.monitorId !== undefined) throw new TriggerMonitorMismatchError();
     if (input.valueAlert !== undefined) {
       throw new TriggerValueAlertRuleError({ reason: "not_a_value_query" });
@@ -183,11 +194,13 @@ export class AutomationRestColumnsService {
     input,
     query,
     actorId,
+    saver,
   }: {
     projectId: string;
     input: AutomationRestCreateInput;
     query: string;
     actorId: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<RowColumns> {
     assertQueryStandsAlone({
       filterQuery: input.filterQuery,
@@ -204,12 +217,20 @@ export class AutomationRestColumnsService {
       projectId,
       query,
       monitorId: input.monitorId ?? null,
+      saver,
+    });
+    assertLabelRemovalNamesEvaluation({
+      action: input.action,
+      actionParams: input.actionParams,
+      matchPlan: planned.matchPlan,
+      monitorId: planned.monitorId,
     });
     const rule = readValueAlertRule({
       isValue: planned.matchPlan.shape === "value",
       action: input.action,
       stated: input.valueAlert,
       stored: undefined,
+      owner: { monitorId: planned.monitorId, customGraphId: input.customGraphId ?? null },
     });
     const delivery = await this.persistedDelivery({
       action: input.action,
@@ -225,7 +246,7 @@ export class AutomationRestColumnsService {
       alertType: input.alertType ?? null,
       filters: {},
       filterQuery: null,
-      actionParams: { ...delivery, ...rule },
+      actionParams: valueAlertActionParams({ base: delivery, rule }),
       ...templateColumns(input.templates),
     };
   }
@@ -323,6 +344,7 @@ export class AutomationRestColumnsService {
     input,
     actorId,
     matchPlan,
+    monitorId,
   }: {
     projectId: string;
     stored: Trigger;
@@ -330,9 +352,12 @@ export class AutomationRestColumnsService {
     actorId: string;
     /** The plan this save writes: null clears it, undefined keeps the stored one. */
     matchPlan?: TriggerMatchPlan | null;
+    /** The evaluation the trigger follows once this save is stored, null when none. */
+    monitorId: string | null;
   }): Promise<Pick<UpdateTriggerCommand, "actionParams">> {
     const plan = matchPlan === undefined ? stored.matchPlan : matchPlan;
     if (plan?.shape === "value" || input.valueAlert !== undefined) {
+      assertNoGraphRuleBesideValue({ plan, graphAlert: input.graphAlert });
       const incoming = input.actionParams;
       if (incoming !== undefined) {
         assertActionParamsFieldsAreThisChannels({
@@ -351,13 +376,20 @@ export class AutomationRestColumnsService {
               actorId,
               stored: stored.actionParams,
             });
-      return valueAlertActionParamsUpdate({ stored, plan, matchPlan, input, delivery });
+      return valueAlertActionParamsUpdate({
+        stored,
+        plan,
+        matchPlan,
+        monitorId,
+        input,
+        delivery,
+      });
     }
-    const statedRule = this.statedRule({ stored, input });
+    const statedRule = readStatedRule({ stored, input });
     const rule =
-      statedRule === undefined && input.actionParams === undefined
+      !statedRule.stated && input.actionParams === undefined
         ? undefined
-        : { ...storedRule(stored), ...statedRule };
+        : { ...storedRule(stored), ...(statedRule.stated ? statedRule.rule : {}) };
 
     if (input.actionParams !== undefined) {
       const kind: TriggerKind = stored.customGraphId !== null ? "ALERT" : stored.triggerKind;
@@ -377,35 +409,6 @@ export class AutomationRestColumnsService {
     }
     if (rule === undefined) return {};
     return { actionParams: { ...stored.actionParams, ...rule } };
-  }
-
-  /** The rule half an update states: the incoming one, else the stored. None for a trace one. */
-  private statedRule({
-    stored,
-    input,
-  }: {
-    stored: Trigger;
-    input: AutomationRestUpdateInput;
-  }): Record<string, unknown> | undefined {
-    const isAlert = stored.customGraphId !== null;
-    if (!isAlert && stored.triggerKind !== "REPORT") return undefined;
-    const stated = isAlert ? input.graphAlert : input.report;
-    if (stated === undefined && input.actionParams === undefined) return undefined;
-    if (isAlert) {
-      const rule = input.graphAlert ?? findGraphAlertRule(stored);
-      if (!rule) {
-        throw new GraphAlertIncompleteError({
-          field: "graphAlert",
-          reason:
-            "This alert has no rule to fire by. State the series, the operator, the threshold and the time window.",
-        });
-      }
-      return { ...rule };
-    }
-    const report = input.report ?? findReportRule(stored);
-    if (!report) throw new ReportIncompleteError();
-    readReportAction({ action: stored.action });
-    return { ...report };
   }
 
   /**

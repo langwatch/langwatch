@@ -8,6 +8,7 @@ import type { AgentApi } from "@langwatch/agent-contract";
 import type { ApiKeyApi } from "@langwatch/api-key-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DatasetApi } from "@langwatch/dataset-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { NLP_INTERNAL_SECRET_HEADER } from "@langwatch/process/nlp-internal-secret";
@@ -111,7 +112,10 @@ async function lambdaApp() {
   const channels = await HttpWorkflowChannels.create({
     config,
     secrets,
-    bound: { spend: createApiFixture<GatewayApi>() },
+    bound: {
+      spend: createApiFixture<GatewayApi>(),
+      evaluators: createApiFixture<EvaluatorApi>(),
+    },
   });
   if (channels.engine.kind !== "lambda") throw new Error("expected the Lambda engine");
   const repositories = MemoryWorkflowRepositories.create();

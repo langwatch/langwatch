@@ -29,7 +29,7 @@ export function useUpstreamEvaluationChoices({
   /** The evaluation being edited; absent for a new one. */
   monitorId: string | undefined;
 }): UpstreamEvaluations {
-  const isMicrobatchOn = useMonitorHost().isMicrobatchEnabled() === true;
+  const isMicrobatchOn = useMonitorHost().isEditorEnabled() === true;
   const monitors = monitorApi.monitors.getAllForProject.useQuery(
     { projectId },
     { enabled: isMicrobatchOn },

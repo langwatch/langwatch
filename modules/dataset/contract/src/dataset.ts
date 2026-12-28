@@ -522,6 +522,8 @@ export type DatasetPageInput = z.input<typeof datasetPageInputSchema>;
 
 const createDatasetRecordsInputSchemaDefinition = datasetRecordLookupInputSchema.safeExtend({
   entries: z.array(datasetRecordInputSchema),
+  /** A redelivered write: an entry whose id this dataset already holds is kept as stored. */
+  skipExistingIds: z.boolean().optional(),
 });
 export interface CreateDatasetRecordsInputSchema extends Named<
   typeof createDatasetRecordsInputSchemaDefinition

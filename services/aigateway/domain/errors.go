@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/langwatch/langwatch/pkg/herr"
+	"github.com/langwatch/langwatch/pkg/logsafe"
 )
 
 // UpstreamError carries a provider's terminal HTTP response so the gateway
@@ -38,6 +39,8 @@ type UpstreamError struct {
 	// provider id), so a multi-provider chain's surviving error says which
 	// account to look at. Empty when the dispatch layer has not stamped it.
 	Provider string
+	// Model is the model the call was made with, stamped with Provider.
+	Model string
 	// Headers carries the upstream's retry-signaling response headers
 	// (Retry-After, x-should-retry) so the client can honor the provider's
 	// backoff hint and terminal-vs-retryable signal instead of guessing.
@@ -48,10 +51,25 @@ func (e *UpstreamError) Error() string {
 	return fmt.Sprintf("upstream error (status %d): %s", e.StatusCode, e.Message)
 }
 
+// LogRefusal states the answer for a log line.
+func (e *UpstreamError) LogRefusal() logsafe.Refusal {
+	return logsafe.Refusal{
+		Status: e.StatusCode, Provider: e.Provider, Model: e.Model, Type: e.ErrorType, Code: e.ErrorCode,
+		Message: e.Message, Body: e.Body,
+	}
+}
+
 // Gateway-specific error codes.
 const (
 	ErrInvalidAPIKey  = herr.Code("invalid_api_key")
 	ErrBudgetExceeded = herr.Code("budget_exceeded")
+	// ErrCreditsRequired means nobody pays for a LangWatch models call and the
+	// organization never bought prepaid credits (ADR-252). 402 like
+	// budget_exceeded, and the customer's to fix by buying credits.
+	ErrCreditsRequired = herr.Code("credits_required")
+	// ErrCreditsExhausted means nobody pays for a LangWatch models call and the
+	// organization's prepaid credits are spent, expired or stopped (ADR-252).
+	ErrCreditsExhausted = herr.Code("credits_exhausted")
 	// A per-end-user budget template is active on this key and the request
 	// carried no end-user id: fail closed, a cap evadable by omitting a
 	// field is not a cap.
@@ -257,6 +275,27 @@ func WithNoFallback(err error) error {
 func IsNoFallback(err error) bool {
 	var nf noFallbackError
 	return errors.As(err, &nf)
+}
+
+// notDialedError marks an error the gateway answered itself before calling
+// any provider, so it says nothing about the slot's health. The client still
+// sees the error it wraps.
+type notDialedError struct{ error }
+
+func (e notDialedError) Unwrap() error { return e.error }
+
+// WithNotDialed marks err as answered before dialing. nil stays nil.
+func WithNotDialed(err error) error {
+	if err == nil {
+		return nil
+	}
+	return notDialedError{err}
+}
+
+// IsNotDialed reports whether err was answered before any provider was called.
+func IsNotDialed(err error) bool {
+	var nd notDialedError
+	return errors.As(err, &nd)
 }
 
 // ConfigProblem names what a provider slot is missing when a request fails

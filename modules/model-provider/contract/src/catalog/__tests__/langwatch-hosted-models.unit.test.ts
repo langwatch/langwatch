@@ -169,8 +169,8 @@ describe("given the hosted model list", () => {
     );
   });
 
-  /** @scenario "Only the models a public call can reach are offered on the gateway" */
-  it("offers Instant, Evals and PII on the gateway and not Judge", () => {
+  /** @scenario "Every model a public call can reach is offered on the gateway" */
+  it("offers Instant, Evals, Judge and PII on the gateway", () => {
     const offered = LANGWATCH_HOSTED_MODELS.filter((model) => model.offeredOnGateway).map(
       (model) => model.id,
     );
@@ -178,9 +178,9 @@ describe("given the hosted model list", () => {
     expect(offered).toEqual([
       "langwatch/instant-preview",
       "langwatch/evals-preview",
+      "langwatch/judge-preview",
       "langwatch/pii-redaction-1",
     ]);
-    expect(hosted("langwatch/judge-preview")?.offeredOnGateway).toBe(false);
   });
 });
 

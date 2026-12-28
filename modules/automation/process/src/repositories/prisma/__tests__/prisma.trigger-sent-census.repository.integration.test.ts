@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * The staff census over TriggerSent against Postgres (`LANGWATCH_TEST_DATABASE_URL`). The table is
- * shared with every other suite, so the platform-wide counts are asserted as what this suite added.
+ * shared with suites running beside this one, so each count is read in one rolled-back snapshot.
  * Spec: modules/staff-access/specs/staff-access-functions-platform.feature
  */
 import { randomUUID } from "node:crypto";
@@ -13,7 +13,7 @@ import {
   PrismaShutdownService,
   PrismaTenancyGuardService,
 } from "@langwatch/prisma-client";
-import type { PrismaClient } from "@langwatch/prisma-client/generated";
+import type { Prisma, PrismaClient } from "@langwatch/prisma-client/generated";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { nowInstant, Temporal } from "@langwatch/time";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -41,6 +41,25 @@ const now = nowInstant().epochMilliseconds;
 const daysAgo = (days: number) => new Date(now - days * DAY_MS);
 const instant = (ms: number) => Temporal.Instant.fromEpochMilliseconds(ms);
 
+type Writer = Pick<Prisma.TransactionClient, "$executeRaw" | "$queryRaw">;
+
+class RolledBack extends Error {}
+
+/** Runs `work` in one REPEATABLE READ snapshot and rolls it back: other suites' rows never show. */
+async function inSnapshot(work: (tx: Writer) => Promise<void>): Promise<void> {
+  try {
+    await database().$transaction(
+      async (tx) => {
+        await work(tx);
+        throw new RolledBack();
+      },
+      { isolationLevel: "RepeatableRead" },
+    );
+  } catch (error) {
+    if (!(error instanceof RolledBack)) throw error;
+  }
+}
+
 describe.skipIf(!databaseUrl)(
   "given TriggerSent rows of an evaluation alert and a trace alert",
   () => {
@@ -50,13 +69,13 @@ describe.skipIf(!databaseUrl)(
     const before = instant(now - TRIGGER_SENT_RETENTION_MS);
     let organizationId = "";
     let projectId = "";
-    let baseline: TriggerSentRetentionCount;
 
     const seed = async (
       name: string,
       row: { trigger: string; traceId: string | null; createdAt: Date; openIncidentKey?: string },
+      writer: Writer = database(),
     ) => {
-      await database().$executeRaw`
+      await writer.$executeRaw`
       INSERT INTO "TriggerSent" ("id", "triggerId", "traceId", "customGraphId", "projectId",
         "resolvedAt", "openIncidentKey", "createdAt", "updatedAt")
       VALUES (${rowId(name)}, ${rowId(row.trigger)}, ${row.traceId}, NULL, ${projectId}, NULL,
@@ -68,8 +87,9 @@ describe.skipIf(!databaseUrl)(
     const seedGraphIncident = async (
       name: string,
       row: { createdAt: Date; resolvedAt: Date | null },
+      writer: Writer,
     ) => {
-      await database().$executeRaw`
+      await writer.$executeRaw`
       INSERT INTO "TriggerSent" ("id", "triggerId", "traceId", "customGraphId", "projectId",
         "resolvedAt", "openIncidentKey", "createdAt", "updatedAt")
       VALUES (${rowId(name)}, ${rowId("graph-trigger")}, NULL, ${rowId("graph")}, ${projectId},
@@ -92,7 +112,6 @@ describe.skipIf(!databaseUrl)(
       });
 
     beforeAll(async () => {
-      baseline = await repository().countRetention({ before });
       const organization = await database().organization.create({
         data: { name: namespace, slug: namespace },
       });
@@ -176,34 +195,69 @@ describe.skipIf(!databaseUrl)(
 
     /** @scenario "automation.trigger_sent_retention counts rows past ninety days by the prune's own rule" */
     it("adds every seeded row, both expired ones, and only the prunable expired one", async () => {
-      const count = await repository().countRetention({ before });
+      let added: TriggerSentRetentionCount | undefined;
+      await inSnapshot(async (tx) => {
+        const census = PrismaTriggerSentCensusRepository.create(tx);
+        const baseline = await census.countRetention({ before });
+        const rows = [
+          { name: "new", trigger: "evaluation", createdAt: new Date(now - HOUR_MS) },
+          { name: "older", trigger: "evaluation", createdAt: new Date(now - 2 * HOUR_MS) },
+          { name: "expired", trigger: "evaluation", createdAt: daysAgo(120) },
+          { name: "trace", trigger: "trace", createdAt: new Date(now - HOUR_MS) },
+        ];
+        for (const row of rows) {
+          await seed(`counted-${row.name}`, { ...row, traceId: `counted-${row.name}` }, tx);
+        }
+        await seed(
+          "counted-report-open",
+          {
+            trigger: "trace",
+            traceId: null,
+            createdAt: daysAgo(200),
+            openIncidentKey: `graph-alert:${rowId("counted-open")}`,
+          },
+          tx,
+        );
+        const count = await census.countRetention({ before });
+        added = {
+          rows: count.rows - baseline.rows,
+          expiredRows: count.expiredRows - baseline.expiredRows,
+          prunableRows: count.prunableRows - baseline.prunableRows,
+          oldestCreatedAt: count.oldestCreatedAt,
+        };
+      });
 
-      expect(count.rows - baseline.rows).toBe(5);
-      expect(count.expiredRows - baseline.expiredRows).toBe(2);
-      expect(count.prunableRows - baseline.prunableRows).toBe(1);
-      expect(count.oldestCreatedAt?.epochMilliseconds).toBeLessThanOrEqual(daysAgo(200).getTime());
+      expect(added).toMatchObject({ rows: 5, expiredRows: 2, prunableRows: 1 });
+      expect(added?.oldestCreatedAt?.epochMilliseconds).toBeLessThanOrEqual(daysAgo(200).getTime());
     });
 
     /** @scenario "automation.trigger_sent_retention counts rows past ninety days by the prune's own rule" */
     it("counts one more prunable graph incident: the older resolved one, not the newest or the open one", async () => {
-      const countBefore = await repository().countRetention({
-        before: instant(now - TRIGGER_SENT_RETENTION_MS),
-      });
-      await seedGraphIncident("graph-older-resolved", {
-        createdAt: daysAgo(120),
-        resolvedAt: daysAgo(119),
-      });
-      await seedGraphIncident("graph-newest-resolved", {
-        createdAt: daysAgo(100),
-        resolvedAt: daysAgo(99),
-      });
-      await seedGraphIncident("graph-unresolved", { createdAt: daysAgo(110), resolvedAt: null });
-      const countAfter = await repository().countRetention({
-        before: instant(now - TRIGGER_SENT_RETENTION_MS),
+      const added = { rows: 0, prunableRows: 0 };
+      await inSnapshot(async (tx) => {
+        const census = PrismaTriggerSentCensusRepository.create(tx);
+        const countBefore = await census.countRetention({ before });
+        await seedGraphIncident(
+          "graph-older-resolved",
+          { createdAt: daysAgo(120), resolvedAt: daysAgo(119) },
+          tx,
+        );
+        await seedGraphIncident(
+          "graph-newest-resolved",
+          { createdAt: daysAgo(100), resolvedAt: daysAgo(99) },
+          tx,
+        );
+        await seedGraphIncident(
+          "graph-unresolved",
+          { createdAt: daysAgo(110), resolvedAt: null },
+          tx,
+        );
+        const countAfter = await census.countRetention({ before });
+        added.rows = countAfter.rows - countBefore.rows;
+        added.prunableRows = countAfter.prunableRows - countBefore.prunableRows;
       });
 
-      expect(countAfter.rows - countBefore.rows).toBe(3);
-      expect(countAfter.prunableRows - countBefore.prunableRows).toBe(1);
+      expect(added).toEqual({ rows: 3, prunableRows: 1 });
     });
 
     /** @scenario "automation.alert_fire_lag reads the sent alerts of triggers that read evaluations" */

@@ -163,3 +163,46 @@ Feature: An online evaluation runs when the result it reads lands
     When "Task resolved" reports a processed result on a trace
     Then the trace waits in the micro-batch queue for "Why not resolved" with the upstream result
     And a second delivery of the same result keeps the first entry
+
+  # Queue jobs per result: a result nothing runs after mints no dependentEvaluations job.
+
+  @unit
+  Scenario: A recorded result says whether an online evaluation runs after its evaluator
+    When "Task resolved" records a result
+    Then its reported event says an evaluation runs after it
+    And a result of an evaluator nothing runs after says none does
+
+  @unit
+  Scenario: A result nothing runs after queues no dependent job
+    When a reported event says no evaluation runs after its evaluator
+    Then the dependentEvaluations subscriber is not queued for it
+
+  @unit
+  Scenario: A result that does not say whether anything runs after it is offered as before
+    When a reported event carries no word on what runs after it, as an older event or an SDK report does
+    Then the dependentEvaluations subscriber is queued for it
+
+  @unit
+  Scenario: Monitors that cannot be read leave the result offered to its dependents
+    When "Task resolved" records a result and the monitors cannot be read
+    Then its reported event says nothing about what runs after it
+    And the dependentEvaluations subscriber is queued for it
+
+  @unit
+  Scenario: A project with the micro-batch off records results without reading its monitors
+    Given the project's online evaluation micro-batch is off
+    When "Task resolved" records a result
+    Then no monitor is read for it
+    And its reported event says nothing runs after it
+
+  @unit
+  Scenario: A micro-batch flag that cannot be read leaves the result offered to its dependents
+    When "Task resolved" records a result and the micro-batch flag cannot be read
+    Then its reported event says nothing about what runs after it
+    And the dependentEvaluations subscriber is queued for it
+
+  @unit
+  Scenario: An evaluation that starts reading a result is offered the next result
+    Given "Task resolved" recorded a result while nothing ran after it
+    When "Why not resolved" is saved to read its result and "Task resolved" records the next one
+    Then the next reported event says an evaluation runs after it

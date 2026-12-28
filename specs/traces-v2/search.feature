@@ -1538,6 +1538,14 @@ Rule: Enter routes a sentence
     And contractions, possessives and a trailing plural possessive stay words too
     And a value in single quotes is still a quoted value
 
+  # Evaluator types and model names carry a slash (langevals/llm_boolean,
+  # openai/gpt-5). A value opened with a slash is still a regex.
+  @unit
+  Scenario: A slash inside an unquoted value is part of the value
+    When the user types "evaluator:langevals/llm_boolean AND evaluatorVerdict:fail"
+    Then the query parses with "langevals/llm_boolean" as one value
+    And "traceName:/check/" is still a regex
+
   # A quoted value still missing its closing quote does not parse, so its chip
   # is drawn without the parser. An open quote reads as it will once closed:
   # everything after it is the value.
@@ -1643,6 +1651,33 @@ Rule: Enter routes a sentence
     And it reads "No model is connected for search" when that is the problem instead
     And it carries a "Configure models" button to the model provider settings
     And a phrase search another route fell back to gets the same strip, reading "Interpreted as a phrase. No model is connected for search, so your words are matched as typed."
+
+  @integration
+  Scenario: A refused key says so, and where to look
+    Given the search model's provider refused the key, with a 401 or 403, or a 400 saying the key is invalid
+    And the sentence was searched as a phrase
+    Then the strip says the sentence was not read as a question
+    And it points at the default model's key in Settings > Model providers
+    And it shows neither the key nor the provider's own message
+
+  @integration
+  Scenario: A question that was read as an Instant Eval never says it was not read
+    Given the search model's provider refused the key
+    And the sentence was judged as typed as an Instant Eval
+    Then the strip points at the key and does not say the sentence was not read as a question
+
+  @integration
+  Scenario: A server error or rate limit does not blame the key
+    Given the search model's provider failed with any other error
+    Then the strip says the search model failed and to try again
+    And it does not mention the key
+
+  @unit
+  Scenario: The router tells a refused key from other provider failures
+    Given a provider error with status 401, 403, or 400 saying API_KEY_INVALID
+    When the router falls back
+    Then the model trouble is "key_refused"
+    And any other status leaves it "model_failed"
 
   @integration
   Scenario: The way to fix it can be dismissed

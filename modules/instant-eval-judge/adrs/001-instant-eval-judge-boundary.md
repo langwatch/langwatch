@@ -43,9 +43,9 @@ slice and the priced event's schema. There is no transport.
   which may call a decision model, Jev and an LLM judge, and answers with a judgement that carries
   its cost and the input tokens that cost covers (`routedInputTokens`). A call without one takes
   the single hosted classifier call.
-- `queryHoldPricing` returns the rate a judged query is held at: the dearest input rate any backend
-  a search or LLM-judge route can reach (a scenario-only backend is left out), never below the
-  classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
+- `queryHoldPricing` returns the rate a judged query is held at: the classifier rate where the
+  hosted classifier answers it, else the dearest input rate any backend a search or LLM-judge route
+  can reach (a scenario-only backend is left out), never below the classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
   (ADR-190 decision 7). A routed query is held at its cost ceiling, which every routed send
   holds its worst case against before it is sent (ADR-190 decision 13).
 - `routedSearchCall` answers whether a call of yes or no questions really routes with the search
@@ -54,6 +54,11 @@ slice and the priced event's schema. There is no transport.
   classifier never has a kept classifier answer named as a routed one (ADR-190 decision 14). A
   free organization's call with the search route holds that worst case, at the markup, before
   anything is sent; when it does not fit, the call runs unrouted under the classifier's own hold.
+- `routedJudgeEstimate` answers what a routed call is expected to be charged before it runs, for
+  the online evaluation cost estimate (ADR-243 decision 7): the legs the plan sends first at the
+  table's prices, summed and marked up with the charge's own functions, so the estimate matches
+  the charge. It counts no escalation. A call with no route is estimated on the one it would be
+  given. Unrouted off Cloud, with no question and for a kind the table skips.
 - `judgeScenario` is the metered scenario judge call (ADR-002), behind the same checks as `judge`:
   a verdict routes each criterion as its own `scenario_judge` question, and a turn decision is the
   judge's own call on the table's `scenarioDecision` backend. Each paid verdict and turn decision
@@ -73,6 +78,11 @@ text cuts that need trace's helper live in the process half. The process half re
 contract, never its Api: billing's `lw.billing.usage_billing_changed`. A peer subscriber is not a
 dependency edge. It reads project's `Project` and organization's `Team` rows through their declared
 Postgres shares to place a project (round 46 E1, R40); a share is not an Api edge either.
+
+Its registry binds one channel to feature-flag's `*Api` to read an organization's two hosted model
+switches (`instant_evals_hosted_disabled`, `instant_evals_hosted_classifier_only`). A binding is not
+a peer, and feature-flag reaches no module that depends on the judge, so no cycle closes. The judge
+reads them because every hosted call passes through it, whichever door it came in by.
 
 ## Persistence
 
@@ -104,9 +114,11 @@ subscribers fold project's created fact and billing's usage-billing fact into th
 
 The pipeline `instant_eval_judge_spend` (aggregate per organization) has one command,
 `recordSpendPriced`, which appends `lw.instant_eval_judge.spend_priced` keyed by organization and
-request id. Its own subscriber writes the spend row from it. Gateway's peer subscriber writes the
-ledger row from the same fact (ADR-174 decision 13), so the two never disagree on a price. Gateway
-reads only this contract, so the request type lives here rather than in Instant Evals' contract.
+request id. A fact the queue does not take waits in the pipeline's outbox, which sends it again
+(ADR-250 decision 10). Its own subscriber writes the spend row from it. Gateway's peer subscriber
+writes the ledger row from the same fact (ADR-174 decision 13), so the two never disagree on a
+price. Gateway reads only this contract, so the request type lives here rather than in Instant
+Evals' contract.
 A fact whose project has no team is logged and dropped; one gateway cannot write yet is retried.
 
 The cloud classifier is an HTTP channel built only when the key is set, wrapped in a Redis token
@@ -143,8 +155,13 @@ Added by the router (ADR-190), all read on LangWatch cloud only:
 - `INSTANT_EVAL_JUDGE_ROUTES` (JSON, optional): the route table. Unset, every slot asks the hosted
   classifier alone.
 - `INSTANT_EVAL_JUDGE_PRICING` (JSON, optional): per-backend input and output prices, with an
-  optional long-context tier and a version. A backend a route can reach with no price refuses boot.
+  optional long-context tier and a version. A backend a route can reach with no price, or with
+  nothing on this install to call it, is logged at error and switched off; it never refuses start.
   Unset, the hosted classifier is priced at its published rate.
+- Either variable set to a value that is not JSON or that its schema refuses never refuses start
+  (ADR-190 decision 17): an error is logged once under `routes_malformed` or `pricing_malformed`,
+  naming the variable and the parse reason but never the value, and both are set aside, so the
+  judge runs unrouted as if neither were set.
 - `INSTANT_EVAL_DECISIONS_API_KEY`, `INSTANT_EVAL_ANTHROPIC_API_KEY`,
   `INSTANT_EVAL_OPENAI_API_KEY` and `INSTANT_EVAL_GEMINI_API_KEY` (secrets, optional):
   LangWatch's keys for the router's decision model, Anthropic, OpenAI and Gemini legs. Each one
@@ -169,10 +186,15 @@ Added by ADR-190 decision 15, read on the same hosts:
 - `INSTANT_EVAL_GATEWAY_BASE_URL` (https only, optional) and `INSTANT_EVAL_GATEWAY_API_KEY`
   (secret, optional): when both are set, the decisions, OpenAI, Anthropic and Gemini legs call the
   LangWatch gateway with this one virtual key instead of the four provider keys. The classifier
-  leg is untouched. Only one set refuses boot, never falls back to the provider keys.
+  leg is untouched. **The gateway config never blocks startup.** Only one set (`half_set`), an
+  origin that is not https (`base_url_not_https`) or a host that does not run the judge
+  (`not_a_judging_host`) is logged at error and keeps the gateway legs shut, never falling back
+  to the provider keys.
 - **Mint the key with `traceContent: structural`**, its own budget and one credential per provider.
   The gateway otherwise copies every judged text and verdict into the key's trace project. The judge
-  checks the key at boot and once a minute: boot is refused, or the legs skip, if it is not structural.
+  checks the key when the process starts (never while it is constructing) and once a minute, never
+  refusing start: while it is not structural (`key_not_structural`) or unreadable
+  (`key_unreadable`), an error is logged and the legs skip; they open once a read finds it structural.
 - Charges and recorded spend stay priced from `INSTANT_EVAL_JUDGE_PRICING`. The gateway's own spend
   is internal only and nothing bills from it. Rollback: unset both settings.
 

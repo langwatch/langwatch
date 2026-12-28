@@ -18,9 +18,11 @@ function boot({
   isSaas,
   blockLocalHttpCalls,
   nodeEnvironment = "production",
+  allowedProxyHosts = [],
 }: {
   isSaas: boolean;
   blockLocalHttpCalls: boolean;
+  allowedProxyHosts?: string[];
   nodeEnvironment?: string;
 }) {
   return GatewayModule.create({
@@ -40,6 +42,7 @@ function boot({
       licensing: createApiFixture({}),
       instantEvalJudge: createApiFixture({}),
       dataPrivacy: createApiFixture({}),
+      billing: createApiFixture({}),
     },
     repositories: MemoryGatewayRepositories.create(),
     config: {
@@ -54,9 +57,10 @@ function boot({
       nodeEnvironment,
       allowLoopbackVoiceProviders: false,
       blockLocalHttpCalls,
-      allowedProxyHosts: [],
+      allowedProxyHosts,
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,
@@ -90,6 +94,30 @@ describe("GatewayModule boot on a hosted production deployment", () => {
         GatewayModule,
       );
     });
+  });
+});
+
+describe("GatewayModule boot with an .internal host in ALLOWED_PROXY_HOSTS", () => {
+  /** @scenario "The control plane refuses to start on a hosted deployment that allowlists an .internal host" */
+  it.each(["llm.corp.internal", " LLM.Corp.Internal. "])(
+    "refuses %s on a hosted deployment, naming the variable",
+    async (host) => {
+      await expect(
+        boot({ isSaas: true, blockLocalHttpCalls: true, allowedProxyHosts: ["10.0.5.3", host] }),
+      ).rejects.toMatchObject({
+        name: "GatewayEgressConfigurationError",
+        env: "ALLOWED_PROXY_HOSTS",
+      });
+    },
+  );
+
+  /** @scenario "The control plane refuses to start on a hosted deployment that allowlists an .internal host" */
+  it("starts on a self-hosted deployment, and on a hosted one that names another host", async () => {
+    const internal = { blockLocalHttpCalls: true, allowedProxyHosts: ["llm.corp.internal"] };
+    const other = { blockLocalHttpCalls: true, allowedProxyHosts: ["llm.internal.example.com"] };
+
+    await expect(boot({ isSaas: false, ...internal })).resolves.toBeInstanceOf(GatewayModule);
+    await expect(boot({ isSaas: true, ...other })).resolves.toBeInstanceOf(GatewayModule);
   });
 });
 

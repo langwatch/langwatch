@@ -1,4 +1,5 @@
 import {
+  type CodingAgentSessionBranchRepository,
   EVENTS_FOLD_TOOL_RUNS_AGENT_IDS,
   LOGS_ONLY_AGENT_IDS,
   WRAPPER_TOOL_NAMES_BY_AGENT_ID,
@@ -9,6 +10,7 @@ import {
   SESSION_PLACEHOLDER_NAME_FACT_KEY,
   SESSION_TITLE_FACT_KEY,
   SESSION_TITLE_FALLBACK_FACT_KEY,
+  SUBAGENT_ID_ATTR,
   type SessionWorkingContext,
   toolDecisionOutcome,
 } from "@langwatch/coding-agent-contract";
@@ -16,6 +18,7 @@ import {
 import {
   type CodingAgentSessionStateProjection,
   type CodingAgentSessionData,
+  MAX_BRANCH_REPOSITORIES,
 } from "./coding-agent-session-state.projection.ts";
 
 const CLAUDE = {
@@ -64,6 +67,12 @@ interface CodingAgentSessionLogProjectionInput {
    */
   context?: SessionWorkingContext | null;
 }
+
+/** The repository a declaration names, each field falling back to the session's. */
+type DeclaredRepository = Pick<
+  CodingAgentSessionData,
+  "repositoryHost" | "repositoryOwner" | "repositoryName"
+>;
 
 /** What one log record's fold reads: the identity-stamped state and the record itself. */
 type LogFoldStep = {
@@ -302,18 +311,24 @@ export class CodingAgentSessionLogProjection {
     // every branch the session passed through also joins the set: it
     // still drove the branch it left, and the pull request opened there.
     const branch = this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.BRANCH]);
+    // A subagent's declaration names where that subagent works, not where the session is: the
+    // branch joins the set with only the repository it named (none, unknown), and the row stays.
+    if (this.stateProjection.coerceString(attrs[SUBAGENT_ID_ATTR])) {
+      const named = this.declaredRepository({ base: null, attrs });
+      return branch === null
+        ? base
+        : {
+            ...base,
+            gitBranches: this.stateProjection.addToBoundedSet(base.gitBranches, branch),
+            gitBranchRepositories: this.withBranchRepository({ base, branch, repository: named }),
+          };
+    }
+    // The main thread's names where the session is now: a fact it leaves out stays as it was.
+    const repository = this.declaredRepository({ base, attrs });
     const placed: CodingAgentSessionData = {
       ...base,
+      ...repository,
       agent: base.agent ?? agent ?? null,
-      repositoryHost:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_HOST]) ??
-        base.repositoryHost,
-      repositoryOwner:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_OWNER]) ??
-        base.repositoryOwner,
-      repositoryName:
-        this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.REPOSITORY_NAME]) ??
-        base.repositoryName,
       gitWorktree:
         this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.WORKTREE]) ?? base.gitWorktree,
       gitBranch: branch ?? base.gitBranch,
@@ -321,6 +336,10 @@ export class CodingAgentSessionLogProjection {
         branch !== null
           ? this.stateProjection.addToBoundedSet(base.gitBranches, branch)
           : base.gitBranches,
+      gitBranchRepositories:
+        branch !== null
+          ? this.withBranchRepository({ base, branch, repository })
+          : (base.gitBranchRepositories ?? []),
     };
     // The context title is codex's prompt-derived name and fills an empty row only. The session
     // NAME is what the harness holds (claude's --name, codex's thread name); the newest replaces
@@ -334,6 +353,64 @@ export class CodingAgentSessionLogProjection {
       value: this.stateProjection.coerceString(attrs[LANGWATCH.ATTR.NAME]),
       source: "name",
     });
+  }
+
+  /** The record's repository facts; a missing one is the base's, or null with no base. */
+  private declaredRepository({
+    base,
+    attrs,
+  }: {
+    base: CodingAgentSessionData | null;
+    attrs: LogFoldStep["attrs"];
+  }): DeclaredRepository {
+    const declared = (key: string): string | null => this.stateProjection.coerceString(attrs[key]);
+    return {
+      repositoryHost: declared(LANGWATCH.ATTR.REPOSITORY_HOST) ?? base?.repositoryHost ?? null,
+      repositoryOwner: declared(LANGWATCH.ATTR.REPOSITORY_OWNER) ?? base?.repositoryOwner ?? null,
+      repositoryName: declared(LANGWATCH.ATTR.REPOSITORY_NAME) ?? base?.repositoryName ?? null,
+    };
+  }
+
+  /** A branch with no known repository keeps an unknown one; readers give it the session's. */
+  private withBranchRepository({
+    base,
+    branch,
+    repository,
+  }: {
+    base: CodingAgentSessionData;
+    branch: string;
+    repository: DeclaredRepository;
+  }): CodingAgentSessionBranchRepository[] {
+    const known = repository.repositoryOwner !== null && repository.repositoryName !== null;
+    return this.stateProjection.addBranchRepository(
+      this.pairsKeepingUnpairedNames(base),
+      {
+        repositoryHost: known ? (repository.repositoryHost ?? "") : "",
+        repositoryOwner: known ? (repository.repositoryOwner ?? "") : "",
+        repositoryName: known ? (repository.repositoryName ?? "") : "",
+        branch,
+      },
+      base.gitBranch === null ? base.gitBranches : [...base.gitBranches, base.gitBranch],
+    );
+  }
+
+  /**
+   * Names with no pair (cached before 00149, re-folded by an older image, declared with no
+   * repository) keep an unknown repository before a new pair can cover them. Never the
+   * session's: it may have moved, or the name may be a subagent's (pull-request-linkage.feature).
+   */
+  private pairsKeepingUnpairedNames(
+    base: CodingAgentSessionData,
+  ): CodingAgentSessionBranchRepository[] {
+    const pairs = base.gitBranchRepositories ?? [];
+    const paired = new Set(pairs.map((entry) => entry.branch));
+    // Only free room: an unknown name never evicts a declared pair (readers already give it the
+    // session's repository).
+    const unpaired = base.gitBranches
+      .filter((branch) => !paired.has(branch))
+      .slice(0, Math.max(0, MAX_BRANCH_REPOSITORIES - pairs.length))
+      .map((branch) => ({ repositoryHost: "", repositoryOwner: "", repositoryName: "", branch }));
+    return [...pairs, ...unpaired];
   }
 
   private foldToolResult({

@@ -1,4 +1,10 @@
-import type { LiqeQuery, LiteralExpressionToken, RangeExpressionToken, TagToken } from "liqe";
+import type {
+  LiqeQuery,
+  LiteralExpressionToken,
+  LogicalExpressionToken,
+  RangeExpressionToken,
+  TagToken,
+} from "liqe";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -25,6 +31,10 @@ import {
   toggleFacetInQuery,
 } from "../trace-query-mutations.ts";
 import { ParseError, parse, serialize, stripAtSigils } from "../trace-query-parser.ts";
+
+function expressionValueOf(tag: TagToken): unknown {
+  return "value" in tag.expression ? tag.expression.value : undefined;
+}
 
 function locationOf(query: string, fragment: string): { start: number; end: number } {
   const start = query.indexOf(fragment);
@@ -320,6 +330,72 @@ describe("parse operator matrix", () => {
       // Pinned to surface if liqe ever loosens this — users currently MUST
       // quote `user:"foo+a@bar.com"` for plus-addressing to round-trip.
       expect(() => parse("user:foo+a@bar.com")).toThrow(ParseError);
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it.each([
+      ["evaluator:langevals/llm_boolean", "langevals/llm_boolean"],
+      ["model:openai/gpt-5", "openai/gpt-5"],
+      ["evaluator:ragas/faithfulness/v2", "ragas/faithfulness/v2"],
+    ])("reads `%s` as one value", (query, expected) => {
+      const tag = parseLiteralTag(query);
+      expect(tag.expression.value).toBe(expected);
+      expect(tag.location).toEqual({ start: 0, end: query.length });
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("keeps a slashed value as one term next to another", () => {
+      const ast = parse("evaluator:langevals/llm_boolean AND evaluatorVerdict:fail");
+      expect(ast.type).toBe("LogicalExpression");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("still reads a value opened with a slash as a regex", () => {
+      const tag = parse("traceName:/check/") as TagToken;
+      expect(tag.expression.type).toBe("RegexExpression");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it.each([
+      ["traceName:/a\\/b/", "/a\\/b/"],
+      ["traceName:/api/v1/", "/api/v1/"],
+      ["traceName:/[/]/", "/[/]/"],
+      ["traceName:/check/i", "/check/i"],
+    ])("keeps `%s` a regex with its whole body", (query, expected) => {
+      const tag = parse(query) as TagToken;
+      expect(tag.expression.type).toBe("RegexExpression");
+      expect(expressionValueOf(tag)).toBe(expected);
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("reads a quoted value with a slash as a quoted literal", () => {
+      const tag = parseLiteralTag('model:"openai/gpt-5"');
+      expect(tag.expression.value).toBe("openai/gpt-5");
+      expect(tag.expression.quoted).toBe(true);
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("reads a regex, then a slashed value beside it", () => {
+      const ast = parse("traceName:/check/ AND model:openai/gpt-5") as LogicalExpressionToken;
+      const left = ast.left as TagToken;
+      const right = ast.right as TagToken;
+      expect(left.expression.type).toBe("RegexExpression");
+      expect(right.expression.type).toBe("LiteralExpression");
+      expect(expressionValueOf(right)).toBe("openai/gpt-5");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("keeps a regex after a unary minus, and a hyphen inside a value literal", () => {
+      const negated = parse("-traceName:/check/");
+      expect(JSON.stringify(negated)).toContain("RegexExpression");
+      expect(parseLiteralTag("model:gpt-/mini").expression.value).toBe("gpt-/mini");
+    });
+
+    /** @scenario "A slash inside an unquoted value is part of the value" */
+    it("leaves a quoted value that spells the stand-in as an escape untouched", () => {
+      const ast = parse('model:openai/gpt AND user:"\\ue000"') as LogicalExpressionToken;
+      expect(expressionValueOf(ast.left as TagToken)).toBe("openai/gpt");
+      expect(expressionValueOf(ast.right as TagToken)).not.toBe("/");
     });
 
     it("accepts `.` and `_` in field names (e.g. attribute paths)", () => {

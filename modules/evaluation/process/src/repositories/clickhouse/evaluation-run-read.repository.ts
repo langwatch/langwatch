@@ -27,7 +27,10 @@ import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 import { z } from "zod";
 
-import { DEFAULT_SCHEDULED_AT_SLACK_MS } from "../../rules/evaluation-run-lookup.rules.ts";
+import {
+  DEFAULT_SCHEDULED_AT_SLACK_MS,
+  DEFAULT_TRACE_LOOKBACK_DAYS,
+} from "../../rules/evaluation-run-lookup.rules.ts";
 import type {
   EvaluationInputsRead,
   EvaluationRunFloorLookup,
@@ -37,7 +40,7 @@ import type { ClickHouseEvaluationRunRecord } from "./evaluation-run-write.repos
 
 const TABLE_NAME = "evaluation_runs" as const;
 const RESOLVER_RECENT_WINDOW_MS = 35 * 24 * 60 * 60 * 1000;
-const TRACE_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
 /** How long before its last event a finished run may have been scheduled and still be paged. */
 const OUTCOME_SCHEDULE_SLACK_MS = 24 * 60 * 60 * 1000;
 const outcomeFlagSchema = z.union([z.boolean(), z.number(), z.string()]);
@@ -140,6 +143,7 @@ type TraceEvaluationRow = {
   Details: string | null;
   Error: string | null;
   Inputs?: string | null;
+  EvaluatorVersion?: number | string | null;
   ScheduledAtMs: number | string | null;
   StartedAtMs: number | string | null;
   CompletedAt: number | string | null;
@@ -195,14 +199,20 @@ export class EvaluationRunClickHouseReadRepository {
   ) {}
 
   /** The attempt columns the reader's own target answers, the missing ones as defaults. */
-  private async attemptColumns({
+  private attemptColumns(input: { authorization: Authorization; alias: string }): Promise<string> {
+    return this.lateColumns({ ...input, columns: LATE_COLUMNS });
+  }
+
+  private async lateColumns({
     authorization,
     alias,
+    columns,
   }: {
     authorization: Authorization;
     alias: string;
+    columns: Readonly<Record<string, string>>;
   }): Promise<string> {
-    const input = { table: TABLE_NAME, alias, columns: LATE_COLUMNS };
+    const input = { table: TABLE_NAME, alias, columns };
     const { resolveQueryClient } = this.options;
     if (!resolveQueryClient) return ClickHouseColumns.named(input);
     const tenantId = ownProjectIdOf({ authorization, reads: "traces" });
@@ -312,7 +322,9 @@ export class EvaluationRunClickHouseReadRepository {
   async findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]> {
+    const lookbackDays = input.lookbackDays ?? DEFAULT_TRACE_LOOKBACK_DAYS;
     try {
       const client = this.options.clickhouse.as(input.authorization, { reads: "traces" });
       const attempts = await this.attemptColumns({
@@ -334,25 +346,25 @@ export class EvaluationRunClickHouseReadRepository {
             toUnixTimestamp64Milli(${RUNS}.LastEventOccurredAt) AS LastEventOccurredAt
           FROM ${TABLE_NAME} AS ${RUNS}
           WHERE ${tenantSet()}
-            AND ${RUNS}.ScheduledAt >= now() - INTERVAL 7 DAY
+            AND ${RUNS}.ScheduledAt >= now() - INTERVAL {lookbackDays:UInt32} DAY
             AND ${RUNS}.TraceId = {traceId:String}
             {{idBound:evaluation_runs.TraceId:traceId:${RUNS}}}
             AND (${RUNS}.TenantId, ${RUNS}.EvaluationId, ${RUNS}.UpdatedAt) IN (
               SELECT TenantId, EvaluationId, max(UpdatedAt)
               FROM ${TABLE_NAME}
               WHERE ${tenantScope("ScheduledAt")}
-                AND ScheduledAt >= now() - INTERVAL 7 DAY
+                AND ScheduledAt >= now() - INTERVAL {lookbackDays:UInt32} DAY
                 AND TraceId = {traceId:String}
                 {{idBound:evaluation_runs.TraceId:traceId}}
               GROUP BY TenantId, EvaluationId
             )
           ORDER BY ${RUNS}.UpdatedAt DESC
         `,
-        query_params: { traceId: input.traceId },
+        query_params: { traceId: input.traceId, lookbackDays },
         format: "JSONEachRow",
         idBound: {
           occurredAtHint: nowInstant().epochMilliseconds,
-          windowMs: TRACE_LOOKBACK_MS,
+          windowMs: lookbackDays * DAY_MS,
           fallback: "none",
         },
       });
@@ -436,11 +448,18 @@ export class EvaluationRunClickHouseReadRepository {
    * Each trace's latest evaluation versions, unordered, with no time bound of their own: only
    * the trace id index narrows the read. A memory-limit failure retries without the inputs.
    */
-  async findTraceEvaluations(input: {
+  async findTraceEvaluations({
+    withoutInputs = false,
+    ...input
+  }: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     if (input.traceIds.length === 0) return [];
+    if (withoutInputs) {
+      return this.queryTraceEvaluations({ ...input, columns: TRACE_EVALUATION_COLUMNS_LIGHT });
+    }
     try {
       return await this.queryTraceEvaluations({
         ...input,
@@ -468,9 +487,14 @@ export class EvaluationRunClickHouseReadRepository {
     columns: string;
   }): Promise<TraceEvaluationData[]> {
     const client = this.options.clickhouse.as(input.authorization, { reads: "traces" });
+    const version = await this.lateColumns({
+      authorization: input.authorization,
+      alias: RUNS,
+      columns: { EvaluatorVersion: LATE_COLUMNS.EvaluatorVersion },
+    });
     const result = await client.query<TraceEvaluationRow>({
       query: `
-        SELECT ${input.columns}
+        SELECT ${input.columns}, ${version}
         FROM ${TABLE_NAME} AS ${RUNS}
         WHERE ${tenantSet()}
           AND ${RUNS}.TraceId IN ({traceIds:Array(String)})
@@ -505,6 +529,7 @@ export class EvaluationRunClickHouseReadRepository {
               details: row.Details,
               error: row.Error,
               ...(row.Inputs === undefined ? {} : { inputs: parseObject(row.Inputs) }),
+              evaluatorVersion: row.EvaluatorVersion == null ? null : Number(row.EvaluatorVersion),
               timestamps: {
                 scheduledAt: toNumberOrNull(row.ScheduledAtMs),
                 startedAt: toNumberOrNull(row.StartedAtMs),

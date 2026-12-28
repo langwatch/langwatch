@@ -13,26 +13,34 @@ import {
   Textarea,
   VStack,
 } from "@langwatch/design-system/primitives";
+import {
+  conditionField,
+  type ConditionFieldKey,
+  type ConditionScope,
+  type ConditionWords,
+  CONVERSATION_ENDED_FIELD_KEY,
+  CUSTOM_FIELD_KEY,
+  customConditionWords,
+  describeConditionProblem,
+  detectProblemInput,
+  EVALUATION_FIELD_KEY,
+  isApplicationField,
+  isMicrobatchField,
+  offeredConditionFields,
+  type QueryCondition,
+} from "@langwatch/monitor-contract/draft";
 import { useId, useState } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import {
-  CONVERSATION_ENDED_FIELD_KEY,
-  CUSTOM_FIELD_KEY,
-  EVALUATION_FIELD_KEY,
-  conditionField,
-  customConditionWords,
-  conditionWordsProblem,
-  conditionWordsProblemInput,
-  type ConditionFieldKey,
-  type ConditionWords,
-  isMicrobatchField,
-  offeredConditionFields,
-  type QueryCondition,
-} from "../../model/online-evaluation-query-words.ts";
 
 const EMPTY_WORDS: ConditionWords = { field: "metadata", op: "=", value: "", key: "" };
+
+function emptyWordsFor(scope: ConditionScope): ConditionWords {
+  return scope === "conversation"
+    ? { ...EMPTY_WORDS, field: "conversation_metadata" }
+    : EMPTY_WORDS;
+}
 
 /** A condition the words cannot say: its SQL as written, and Remove. */
 function ConditionSql({
@@ -44,9 +52,6 @@ function ConditionSql({
 }) {
   return (
     <VStack align="stretch" gap={3} data-testid="condition-sql">
-      <Text textStyle="xs" color="fg.muted">
-        This condition is kept as written. Change it in the Query tab.
-      </Text>
       <Code whiteSpace="pre-wrap" wordBreak="break-word" fontSize="xs" padding={2}>
         {condition.text}
       </Code>
@@ -128,7 +133,7 @@ function UpstreamSelect({
   );
 }
 
-/** The operator and value of a draft, the SQL box of a custom one, or a note when none is taken. */
+/** The operator and value of a draft, or the SQL box of a custom one; nothing if none is taken. */
 function ConditionValue({
   draft,
   onDraft,
@@ -140,13 +145,12 @@ function ConditionValue({
 }) {
   const field = conditionField(draft.field);
   const takesValue = field.key !== EVALUATION_FIELD_KEY || draft.op === "=";
-  if (field.key === CONVERSATION_ENDED_FIELD_KEY) {
-    return (
-      <Text textStyle="xs" color="fg.muted" data-testid="conversation-ended-note">
-        Runs once a span of the trace marks its conversation as over.
-      </Text>
-    );
-  }
+  if (
+    field.key === CONVERSATION_ENDED_FIELD_KEY ||
+    field.key === "error" ||
+    isApplicationField(field.key)
+  )
+    return null;
   if (field.key === CUSTOM_FIELD_KEY) {
     return (
       <Textarea
@@ -200,15 +204,19 @@ function ConditionInputs({
   onDraft,
   invalid,
   allowsCustom,
+  scope,
 }: {
   draft: ConditionWords;
   onDraft: (draft: ConditionWords) => void;
   /** The input a shown problem is about, and the id of the problem text. */
   invalid?: { input: "key" | "value"; errorId: string };
   allowsCustom: boolean;
+  scope: ConditionScope;
 }) {
   const field = conditionField(draft.field);
-  const fields = offeredConditionFields({ isMicrobatchOn: allowsCustom });
+  const offered = offeredConditionFields({ isMicrobatchOn: allowsCustom, scope });
+  // A saved condition on a field this scope does not offer still shows what it is.
+  const fields = offered.some((option) => option.key === field.key) ? offered : [field, ...offered];
   return (
     <>
       <HStack gap={2} align="stretch">
@@ -254,6 +262,8 @@ export function ConditionForm({
   words,
   onDone,
   onRemove,
+  scope = "trace",
+  title = "Only when",
 }: {
   /** The condition being edited; absent when adding one. */
   condition?: QueryCondition;
@@ -261,10 +271,13 @@ export function ConditionForm({
   words?: ConditionWords;
   onDone: (words: ConditionWords) => void;
   onRemove?: () => void;
+  /** Which fields are offered: a trace's, a conversation's or an end condition's. */
+  scope?: ConditionScope;
+  title?: string;
 }) {
-  const allowsCustom = useMonitorHost().isMicrobatchEnabled() === true;
+  const allowsCustom = useMonitorHost().isEditorEnabled() === true;
   const [draft, setDraft] = useState<ConditionWords>(
-    words ?? (condition ? customConditionWords(condition) : EMPTY_WORDS),
+    words ?? (condition ? customConditionWords(condition) : emptyWordsFor(scope)),
   );
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
@@ -273,8 +286,8 @@ export function ConditionForm({
   if (condition && !isOffered && !allowsCustom) {
     return <ConditionSql condition={condition} onRemove={onRemove} />;
   }
-  const problem = conditionWordsProblem(draft);
-  const problemInput = isTried ? conditionWordsProblemInput(draft) : undefined;
+  const problem = describeConditionProblem(draft);
+  const problemInput = isTried ? detectProblemInput(draft) : undefined;
 
   return (
     <VStack
@@ -289,13 +302,14 @@ export function ConditionForm({
       }}
     >
       <Text textStyle="xs" color="fg.subtle">
-        Only when
+        {title}
       </Text>
       <ConditionInputs
         draft={draft}
         onDraft={setDraft}
         invalid={problemInput && { input: problemInput, errorId }}
         allowsCustom={allowsCustom}
+        scope={scope}
       />
       {isTried && problem && (
         <Text id={errorId} textStyle="xs" color="fg.error" role="alert">

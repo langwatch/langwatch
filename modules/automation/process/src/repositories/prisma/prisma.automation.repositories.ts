@@ -16,6 +16,7 @@ import { PrismaEmailSuppressionRepository } from "./prisma.email-suppression.rep
 import { PrismaGraphTriggerSentRepository } from "./prisma.graph-trigger-sent.repository.ts";
 import { PrismaTriggerFireHistoryRepository } from "./prisma.trigger-fire-history.repository.ts";
 import { PrismaTriggerLatestEvaluationRepository } from "./prisma.trigger-latest-evaluation.repository.ts";
+import { PrismaTriggerQueryRefusalRepository } from "./prisma.trigger-query-refusal.repository.ts";
 import { PrismaTriggerSentCensusRepository } from "./prisma.trigger-sent-census.repository.ts";
 import { PrismaTriggerSentRetentionRepository } from "./prisma.trigger-sent-retention.repository.ts";
 import { PrismaTriggerRepository } from "./prisma.trigger.repository.ts";
@@ -41,6 +42,7 @@ export class PostgresAutomationRepositories {
 
     return {
       triggers: PrismaTriggerRepository.create(database, clock, members.encryption),
+      queryRefusals: PrismaTriggerQueryRefusalRepository.create(database, clock),
       history: PrismaTriggerFireHistoryRepository.create(database),
       latestEvaluations: PrismaTriggerLatestEvaluationRepository.create(database),
       suppressions: PrismaEmailSuppressionRepository.create(database),
@@ -51,6 +53,10 @@ export class PostgresAutomationRepositories {
       triggerSentRetention: PrismaTriggerSentRetentionRepository.create(database),
       triggerSentCensus: PrismaTriggerSentCensusRepository.create(database),
       persistCaps: RedisAutomationPersistCapRepository.create({ connection: members.redis }),
+      notifyCaps: RedisAutomationPersistCapRepository.create({
+        connection: members.redis,
+        namespace: "notify-cap",
+      }),
       callCounter: RedisAutomationCallCounterRepository.create({ connection: members.redis }),
       containmentClaims: RedisAutomationContainmentClaimRepository.create({
         connection: members.redis,

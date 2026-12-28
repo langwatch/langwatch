@@ -19,12 +19,12 @@ type Statement = { query: string; query_params?: Record<string, unknown> };
 describe("TraceLegacyReadClickHouseRepository.findTraceIdsByThreadIds", () => {
   describe("when a caller asks for the trace ids of two threads", () => {
     /** @scenario "A thread trace id read runs one keys-only statement" */
-    it("runs one fenced keys-only statement and groups its rows by thread", async () => {
+    it("runs one fenced keys-only statement and groups its rows by thread, oldest first", async () => {
       const query = vi.fn(async (_statement: Statement) => ({
         json: async (): Promise<unknown[]> => [
-          { ThreadId: "thread-a", TraceId: "trace-1" },
-          { ThreadId: "thread-b", TraceId: "trace-2" },
-          { ThreadId: "thread-a", TraceId: "trace-3" },
+          { ThreadId: "thread-a", TraceId: "trace-3", FirstOccurredAtMs: "3000" },
+          { ThreadId: "thread-b", TraceId: "trace-2", FirstOccurredAtMs: "2000" },
+          { ThreadId: "thread-a", TraceId: "trace-1", FirstOccurredAtMs: "1000" },
         ],
       }));
       const repository = TraceLegacyReadClickHouseRepository.create({

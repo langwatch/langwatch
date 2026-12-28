@@ -10,6 +10,8 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -41,9 +43,12 @@ type relayVendor struct {
 	mu       sync.Mutex
 	requests []*http.Request
 	refuse   int
-	conns    chan *websocket.Conn
-	frames   chan relayFrame
-	closed   chan error
+	// refusal is the body and Retry-After a refused handshake carries.
+	refusal    string
+	retryAfter string
+	conns      chan *websocket.Conn
+	frames     chan relayFrame
+	closed     chan error
 }
 
 func newRelayVendor(t *testing.T) *relayVendor {
@@ -65,7 +70,11 @@ func (v *relayVendor) serve(w http.ResponseWriter, r *http.Request) {
 	refuse := v.refuse
 	v.mu.Unlock()
 	if refuse != 0 {
+		if v.retryAfter != "" {
+			w.Header().Set("Retry-After", v.retryAfter)
+		}
 		w.WriteHeader(refuse)
+		_, _ = w.Write([]byte(v.refusal))
 		return
 	}
 	conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"realtime"}})
@@ -218,7 +227,13 @@ func (r *relayRig) serve(w http.ResponseWriter, req *http.Request) {
 // dial opens the client's side and answers it with the vendor's.
 func (r *relayRig) dial() (*websocket.Conn, *websocket.Conn) {
 	r.t.Helper()
+	return r.dialWith(nil)
+}
+
+func (r *relayRig) dialWith(httpClient *http.Client) (*websocket.Conn, *websocket.Conn) {
+	r.t.Helper()
 	client, _, err := websocket.Dial(context.Background(), r.gateway.URL, &websocket.DialOptions{
+		HTTPClient:   httpClient,
 		Subprotocols: []string{"realtime"},
 	})
 	require.NoError(r.t, err)
@@ -377,6 +392,101 @@ func TestRelayBudgetBreachSendsTheErrorFrameThenCloses(t *testing.T) {
 	require.Error(t, r.vendor.closeError(), "the vendor socket is closed too")
 	assert.Equal(t, ReasonBudgetExceeded, r.metrics.awaitEnded(t))
 	assert.True(t, r.registry.awaitReports(t, 3)[2].Final)
+}
+
+// The first report is held until the pump has a response in hand that the client
+// has not got yet, which is where the close used to overtake it.
+//
+// @scenario "A response already on its way reaches the client before the budget error frame"
+func TestRelayBudgetBreachKeepsTheResponseOnItsWay(t *testing.T) {
+	t.Parallel()
+	r := newRelayRig(t, domain.RealtimeKindRealtime, nil)
+	breach := make(chan struct{})
+	r.registry.receipt = func(int, domain.RealtimeUsageReport) domain.RealtimeUsageReceipt {
+		<-breach
+		return domain.RealtimeUsageReceipt{
+			Status: domain.RealtimeReportRecorded, Budget: domain.RealtimeBudgetState{Exceeded: true},
+		}
+	}
+	// One response is being reported and 64 wait for it, so the last one is
+	// held between the vendor and the client.
+	const responses = 66
+	turns := make(chan struct{}, responses)
+	r.shape = func(call *RelayCall) { call.clientTurnTaken = func() { turns <- struct{}{} } }
+	client, vendor := r.dial()
+
+	for i := range responses {
+		send(t, vendor, websocket.MessageText, []byte(responseDone(fmt.Sprintf("resp_%d", i))))
+	}
+	for i := range responses - 1 {
+		require.JSONEq(t, responseDone(fmt.Sprintf("resp_%d", i)), string(readFrame(t, client).data))
+	}
+	for range responses {
+		awaitTurn(t, turns)
+	}
+	close(breach)
+
+	assert.JSONEq(t, responseDone(fmt.Sprintf("resp_%d", responses-1)), string(readFrame(t, client).data))
+	assert.JSONEq(t, relayBudgetFrame, string(readFrame(t, client).data))
+	assert.Equal(t, websocket.StatusPolicyViolation, readClose(t, client).Code)
+	assert.Equal(t, ReasonBudgetExceeded, r.metrics.awaitEnded(t))
+	assert.Len(t, r.registry.snapshot(), responses+1, "every response is reported, then the close")
+}
+
+// @scenario "A client that stopped reading holds a budget close up for two seconds at most"
+func TestRelayBudgetBreachDropsAClientThatStoppedReading(t *testing.T) {
+	t.Parallel()
+	for name, frame := range map[string][]byte{
+		"with nothing on its way": nil,
+		// More than the socket buffers hold, so the write to the client is stuck.
+		"with a frame it does not take": make([]byte, 6<<20),
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			r := newRelayRig(t, domain.RealtimeKindRealtime, nil)
+			breach := make(chan struct{})
+			r.registry.receipt = func(int, domain.RealtimeUsageReport) domain.RealtimeUsageReceipt {
+				<-breach
+				return domain.RealtimeUsageReceipt{
+					Status: domain.RealtimeReportRecorded, Budget: domain.RealtimeBudgetState{Exceeded: true},
+				}
+			}
+			turns := make(chan struct{}, 2)
+			r.shape = func(call *RelayCall) { call.clientTurnTaken = func() { turns <- struct{}{} } }
+			_, vendor := r.dialWith(&http.Client{Transport: &http.Transport{DialContext: smallReadBuffer}})
+
+			send(t, vendor, websocket.MessageText, []byte(responseDone("resp_0")))
+			awaitTurn(t, turns)
+			if frame != nil {
+				go func() { _ = vendor.Write(context.Background(), websocket.MessageBinary, frame) }()
+				awaitTurn(t, turns)
+			}
+			start := time.Now()
+			close(breach)
+
+			assert.Equal(t, ReasonBudgetExceeded, r.metrics.awaitEnded(t))
+			assert.InDelta(t, relayClientCloseWait.Seconds(), time.Since(start).Seconds(), 1.5)
+		})
+	}
+}
+
+// smallReadBuffer dials a socket that takes little while nobody reads it.
+func smallReadBuffer(ctx context.Context, network, addr string) (net.Conn, error) {
+	conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		err = tcp.SetReadBuffer(16 << 10)
+	}
+	return conn, err
+}
+
+// awaitTurn waits until one more vendor frame is on its way to the client.
+func awaitTurn(t *testing.T, turns <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-turns:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the relay had no frame on its way to the client")
+	}
 }
 
 // @scenario "A relayed socket closes when its key is revoked"

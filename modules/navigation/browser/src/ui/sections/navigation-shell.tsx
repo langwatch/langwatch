@@ -23,6 +23,7 @@ import { useNavigationHost } from "../../model/navigation-host.ts";
 import { LANGY_DOCK_TRANSITION, shellContentMaxWidth } from "../../model/shell-layout.ts";
 import { ProductIconRail } from "./icon-rail.tsx";
 import { MobileShell } from "./mobile-shell.tsx";
+import { PrivateProjectGate } from "./private-project-gate.tsx";
 import { detourSurface, ProductSidebar } from "./product-sidebar.tsx";
 import { ShellPageBody } from "./shell-page-body.tsx";
 import { ShellTopBar } from "./shell-top-bar.tsx";
@@ -72,7 +73,8 @@ export function NavigationShell({
   if (settled === null) return <>{host.waiting()}</>;
   const page =
     reading.status === "loading" ? null : <SeatGate state={reading}>{children}</SeatGate>;
-  if (settled.status === "chromeless" || fullScreen) return <>{page}</>;
+  if (settled.status === "chromeless") return <>{page}</>;
+  if (fullScreen) return <PrivateProjectGate>{page}</PrivateProjectGate>;
   const state = { ...settled, ...sidebarLayout };
 
   const isIconRail = mode === "icon-rail";

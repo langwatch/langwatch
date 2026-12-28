@@ -4,6 +4,7 @@ import { nowInstant, type Instant } from "@langwatch/time";
 import {
   ValueAlertIncidentRepository,
   type ValueAlertIncident,
+  type ValueAlertReclaim,
   type ValueAlertResolution,
 } from "../value-alert-incident.repository.ts";
 import type { MemoryAutomationStore } from "./memory.automation.store.ts";
@@ -30,7 +31,7 @@ export class MemoryValueAlertIncidentRepository extends ValueAlertIncidentReposi
     return Promise.resolve(
       this.ofTrigger(input)
         .filter((row) => row.resolvedAt === null)
-        .map((row) => ({ id: row.id, groupKey: row.groupKey })),
+        .map(({ id, groupKey, sendPendingAt }) => ({ id, groupKey, sendPendingAt })),
     );
   }
 
@@ -65,6 +66,7 @@ export class MemoryValueAlertIncidentRepository extends ValueAlertIncidentReposi
     projectId: string;
     triggerId: string;
     groupKey: string;
+    sendPendingAt?: Instant;
   }): Promise<ValueAlertIncident | "already-claimed"> {
     const open = this.ofTrigger(input).some(
       (row) => row.resolvedAt === null && row.groupKey === input.groupKey,
@@ -72,18 +74,48 @@ export class MemoryValueAlertIncidentRepository extends ValueAlertIncidentReposi
     if (open) return Promise.resolve("already-claimed");
     const row = {
       id: generate("triggersent").toString(),
-      ...input,
+      projectId: input.projectId,
+      triggerId: input.triggerId,
+      groupKey: input.groupKey,
       createdAt: nowInstant(),
       resolvedAt: null,
+      sendPendingAt: input.sendPendingAt ?? null,
     };
     this.memory.valueAlertIncidents.push(row);
-    return Promise.resolve({ id: row.id, groupKey: row.groupKey });
+    return Promise.resolve({
+      id: row.id,
+      groupKey: row.groupKey,
+      sendPendingAt: row.sendPendingAt,
+    });
   }
 
-  deleteOpenClaim(input: { id: string; projectId: string }): Promise<void> {
-    const index = this.memory.valueAlertIncidents.findIndex(
-      (row) => row.id === input.id && row.projectId === input.projectId,
+  reclaimStale(input: {
+    projectId: string;
+    triggerId: string;
+    groupKey: string;
+    staleBefore: Instant;
+    now: Instant;
+  }): Promise<ValueAlertReclaim> {
+    const row = this.ofTrigger(input).find(
+      (candidate) => candidate.resolvedAt === null && candidate.groupKey === input.groupKey,
     );
+    if (!row?.sendPendingAt) return Promise.resolve("sent");
+    if (row.sendPendingAt.epochMilliseconds >= input.staleBefore.epochMilliseconds) {
+      return Promise.resolve("pending");
+    }
+    row.sendPendingAt = input.now;
+    return Promise.resolve({ id: row.id, groupKey: row.groupKey, sendPendingAt: input.now });
+  }
+
+  markSent(input: { id: string; projectId: string; claimedAt: Instant }): Promise<void> {
+    for (const row of this.memory.valueAlertIncidents) {
+      if (isClaim({ row, ...input })) row.sendPendingAt = null;
+    }
+    return Promise.resolve();
+  }
+
+  deleteOpenClaim(input: { id: string; projectId: string; claimedAt: Instant }): Promise<void> {
+    const index = this.memory.valueAlertIncidents.findIndex((row) => isClaim({ row, ...input }));
     if (index >= 0) this.memory.valueAlertIncidents.splice(index, 1);
     return Promise.resolve();
   }
@@ -100,4 +132,23 @@ export class MemoryValueAlertIncidentRepository extends ValueAlertIncidentReposi
       (row) => row.projectId === input.projectId && row.triggerId === input.triggerId,
     );
   }
+}
+
+/** The row is still the claim made at `claimedAt`, not one a later check took over. */
+function isClaim({
+  row,
+  id,
+  projectId,
+  claimedAt,
+}: {
+  row: { id: string; projectId: string; sendPendingAt: Instant | null };
+  id: string;
+  projectId: string;
+  claimedAt: Instant;
+}): boolean {
+  return (
+    row.id === id &&
+    row.projectId === projectId &&
+    row.sendPendingAt?.epochMilliseconds === claimedAt.epochMilliseconds
+  );
 }

@@ -6,8 +6,10 @@
 import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
 import { subtractProtectedRanges } from "@langwatch/redaction/pii";
 
+import { overlappingIn } from "./covering-ranges.rules.ts";
 import {
   codeUnitToCodepointConverter,
+  isPronounName,
   mergeOverlapping,
   type PresidioFinding,
   presidioFindingsSchema,
@@ -16,6 +18,7 @@ import {
   layoutOf,
   type Range,
   readsAsEscapedJson,
+  type Segment,
   type TextLayout,
   trimmedRange,
 } from "./pii-line-layout.rules.ts";
@@ -32,12 +35,39 @@ import {
   type Unplaceable,
   withoutNamesAndPlaces,
 } from "./pii-redaction-split.rules.ts";
+import { withWholeSurnames } from "./pii-surname-first.rules.ts";
 
 /** How long a line's answer is reused: an agent's prompt repeats all day. */
 export const PII_LINE_ANSWER_TTL_MS = 24 * 60 * 60_000;
 
-/** A line's answer to keep: its findings in its own code points, as the model gives them. */
-export type LineAnswer = Readonly<{ text: string; findings: readonly PresidioFinding[] }>;
+/**
+ * A line's answer to keep: its findings in its own code points, as the model gives them, and the
+ * listed field it was a value of, under which alone it is kept.
+ */
+export type LineAnswer = Readonly<{
+  text: string;
+  findings: readonly PresidioFinding[];
+  field?: string | undefined;
+}>;
+
+/**
+ * Whether a line is asked for and kept: one long enough to reuse alone, or a listed field's whole
+ * value on one line, which follows its key in the packed text. A short line of a multi-line value
+ * reaches the model bare, so it is always sent (ADR-207 decisions 16 and 18).
+ */
+export function isKeptLine({
+  layout,
+  segment,
+  field,
+}: {
+  layout: TextLayout;
+  segment: Segment;
+  field: string | undefined;
+}): boolean {
+  if (segment.kind === "cacheable") return true;
+  if (segment.kind !== "short" || field === undefined) return false;
+  return layout.segments.length === 1;
+}
 
 /** A cleared batch, how many ranges it masked, and the line answers worth keeping. */
 export type ClearedBatch = Readonly<{
@@ -57,12 +87,15 @@ export function clearPlannedBatch({
   plan,
   answers,
   spareNamesAndPlaces,
+  fields,
 }: {
   texts: readonly string[];
   layouts: readonly TextLayout[];
   plan: BatchPlan;
   answers: readonly PieceAnswer[];
   spareNamesAndPlaces?: readonly boolean[] | undefined;
+  /** Per text, the listed field it is the value of: its short lines are kept too. */
+  fields?: readonly (string | undefined)[] | undefined;
 }): ClearedBatch | Unplaceable {
   const cleared: (string | null)[] = [];
   const lines: LineAnswer[] = [];
@@ -78,6 +111,7 @@ export function clearPlannedBatch({
       held: textPlan?.kind === "lines" ? textPlan.held : [],
       placed,
       spared: spareNamesAndPlaces?.[index] ?? false,
+      field: fields?.[index],
     });
     cleared.push(one.text);
     findings += one.findings;
@@ -91,13 +125,18 @@ export function clearPlannedBatch({
  * model found in only one place is kept.
  */
 export function unitedLineAnswers(lines: readonly LineAnswer[]): LineAnswer[] {
-  const byText = new Map<string, PresidioFinding[]>();
-  for (const { text, findings } of lines) {
-    const kept = byText.get(text);
-    if (kept) kept.push(...findings);
-    else byText.set(text, [...findings]);
+  const byText = new Map<string, LineAnswer & { findings: PresidioFinding[] }>();
+  for (const { text, findings, field } of lines) {
+    const key = JSON.stringify([field ?? null, text]);
+    const kept = byText.get(key);
+    if (kept) kept.findings.push(...findings);
+    else byText.set(key, { text, field, findings: [...findings] });
   }
-  return [...byText].map(([text, findings]) => ({ text, findings: mergeOverlapping(findings) }));
+  return [...byText.values()].map(({ text, field, findings }) => ({
+    text,
+    findings: mergeOverlapping(findings),
+    ...(field === undefined ? {} : { field }),
+  }));
 }
 
 /** One text cleared from its placed pieces and held lines, or from the model's masked text. */
@@ -107,12 +146,14 @@ function clearText({
   held,
   placed,
   spared,
+  field,
 }: {
   text: string;
   layout: TextLayout;
   held: readonly HeldLine[];
   placed: PlacedText;
   spared: boolean;
+  field: string | undefined;
 }): ClearedText & Readonly<{ lines: LineAnswer[] }> {
   if (placed.kind === "masked") {
     const whole = clearWholeText({ text, answer: placed.answer, spared });
@@ -121,7 +162,10 @@ function clearText({
   }
   const pieces = [...held, ...placed.pieces];
   const raw = pieces.flatMap((piece) => piece.findings);
-  const spread = placed.whole ? raw : withNamesAcrossPieces({ text, pieces });
+  const spread = withWholeSurnames({
+    text,
+    findings: placed.whole ? raw : withNamesAcrossPieces({ text, pieces }),
+  });
   const kept = spared ? withoutNamesAndPlaces(raw) : spread;
   const ranges = mergeOverlapping(
     unprotected({ findings: kept, ranges: [...layout.markers, ...layout.skipped] }),
@@ -129,7 +173,7 @@ function clearText({
   return {
     text: ranges.length === 0 ? null : maskRanges({ text, ranges, marker: formatPiiMarker }),
     findings: ranges.length,
-    lines: lineAnswersOf({ text, layout, held, sent: placed.pieces }),
+    lines: lineAnswersOf({ text, layout, held, sent: placed.pieces, field }),
   };
 }
 
@@ -137,6 +181,22 @@ function clearText({
 type PlacedText =
   | Readonly<{ kind: "placed"; pieces: PlacedPiece[]; whole: boolean }>
   | Readonly<{ kind: "masked"; answer: PieceAnswer }>;
+
+/**
+ * What the model found in a text from all its pieces' answers, in its UTF-16 offsets; `unplaced`
+ * when they do not index its characters.
+ */
+export function placedTextFindings({
+  text,
+  answers,
+}: {
+  text: string;
+  answers: readonly PieceAnswer[];
+}): Readonly<{ kind: "placed"; findings: PresidioFinding[] }> | Readonly<{ kind: "unplaced" }> {
+  const placed = placedPiecesOf({ text, answers });
+  if ("unplaceable" in placed || placed.kind === "masked") return { kind: "unplaced" };
+  return { kind: "placed", findings: placed.pieces.flatMap((piece) => piece.findings) };
+}
 
 function placedPiecesOf({
   text,
@@ -187,11 +247,17 @@ function placedWhole({
   if (rebuilt.kind !== "rebuilt" || rebuilt.masked !== answer.anonymized) {
     return { kind: "unplaced" };
   }
-  const findings = rebuilt.findings.map((finding) => ({
-    ...finding,
-    start: finding.start + range.start,
-    end: finding.end + range.start,
-  }));
+  const findings = rebuilt.findings
+    .filter(
+      (finding) =>
+        finding.entity_type !== "PERSON" ||
+        !isPronounName(content.slice(finding.start, finding.end)),
+    )
+    .map((finding) => ({
+      ...finding,
+      start: finding.start + range.start,
+      end: finding.end + range.start,
+    }));
   return { kind: "placed", findings };
 }
 
@@ -204,8 +270,13 @@ function unprotected({
   ranges: readonly Range[];
 }): PresidioFinding[] {
   if (ranges.length === 0) return [...findings];
+  const protectedAt = overlappingIn(ranges);
   return findings.flatMap((finding) =>
-    subtractProtectedRanges(finding, ranges).map(({ start, end }) => ({ ...finding, start, end })),
+    subtractProtectedRanges(finding, protectedAt(finding)).map(({ start, end }) => ({
+      ...finding,
+      start,
+      end,
+    })),
   );
 }
 
@@ -251,19 +322,22 @@ function heldWrapped({
 }
 
 /**
- * The answers of a text's sent cacheable lines: each one wholly inside the sent pieces, with the
- * model's findings that fall in it, cut to it and in its own code points.
+ * The answers of a text's sent lines worth keeping (`isKeptLine`): each one
+ * wholly inside the sent pieces, with the model's findings that fall in it, cut to it and in its
+ * own code points.
  */
 function lineAnswersOf({
   text,
   layout,
   held,
   sent,
+  field,
 }: {
   text: string;
   layout: TextLayout;
   held: readonly HeldLine[];
   sent: readonly PlacedPiece[];
+  field: string | undefined;
 }): LineAnswer[] {
   if (sent.length === 0) return [];
   const covered = mergeOverlapping(
@@ -272,7 +346,7 @@ function lineAnswersOf({
   const found = sent.flatMap((piece) => piece.findings);
   const isHeld = new Set(held.map(({ start }) => start));
   return layout.segments.flatMap((segment) => {
-    if (segment.kind !== "cacheable" || isHeld.has(segment.start)) return [];
+    if (!isKeptLine({ layout, segment, field }) || isHeld.has(segment.start)) return [];
     if (!covered.some((range) => range.start <= segment.start && segment.end <= range.end)) {
       return [];
     }
@@ -291,6 +365,6 @@ function lineAnswersOf({
       start: toCodePoint(finding.start),
       end: toCodePoint(finding.end),
     }));
-    return [{ text: line, findings: inLine }];
+    return [{ text: line, findings: inLine, ...(field === undefined ? {} : { field }) }];
   });
 }

@@ -6,6 +6,8 @@ import { createContext, useContext } from "react";
 /** The project every clustering read is scoped to. */
 export type TopicHostProject = {
   id: string;
+  /** The project's slug, for links into its other pages. */
+  slug?: string;
 };
 
 /** A short confirmation of a run the reader just asked for. */

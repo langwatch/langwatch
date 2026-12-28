@@ -95,6 +95,58 @@ describe("WorkflowNlpExecutionService", () => {
     expect(dispatchNlp.mock.calls[0]?.[0].signal).toBe(caller.signal);
   });
 
+  /** @scenario "A queued online evaluation says that nobody waits for it" */
+  it.each([
+    [{ waitForPendingGrant: false }, true],
+    [{}, undefined],
+  ])("dispatches a run started with %j as background: %s", async (options, isBackground) => {
+    const dispatchNlp = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      statusText: "OK",
+      json: async () => ({ result: {}, status: "success" }),
+    });
+
+    await WorkflowNlpExecutionService.create({
+      ids: new FixedWorkflowId(),
+      modelProviders: new TestModelProviderService(),
+      nlpRuntime: new TestWorkflowNlpRuntime(dispatchNlp),
+      studioEvents: {
+        enrich: async ({ event }: { event: StudioClientEvent }) => event,
+        prepare: async ({ event }: { event: StudioClientEvent }) => event,
+      },
+    }).execute({ ...input, ...options });
+
+    expect(dispatchNlp.mock.calls[0]?.[0].isBackground).toBe(isBackground);
+  });
+
+  it("tells the run key's mint not to wait when the caller retries a pending key itself", async () => {
+    const enriched: { waitForPendingGrant?: boolean }[] = [];
+    const studioEvents = {
+      enrich: async (event: { event: StudioClientEvent; waitForPendingGrant?: boolean }) => {
+        enriched.push(event);
+        return event.event;
+      },
+      prepare: async (event: { event: StudioClientEvent }) => event.event,
+    };
+
+    await WorkflowNlpExecutionService.create({
+      ids: new FixedWorkflowId(),
+      modelProviders: new TestModelProviderService(),
+      nlpRuntime: new TestWorkflowNlpRuntime(
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          statusText: "OK",
+          json: async () => ({ result: {}, status: "success" }),
+        }),
+      ),
+      studioEvents,
+    }).execute({ ...input, waitForPendingGrant: false });
+
+    expect(enriched[0]).toMatchObject({ waitForPendingGrant: false });
+  });
+
   it("dispatches the already-resolved version without a persistence dependency", async () => {
     const dispatchNlp = vi.fn().mockResolvedValue({
       ok: true,
@@ -115,13 +167,14 @@ describe("WorkflowNlpExecutionService", () => {
     const result = await WorkflowNlpExecutionService.create({
       ...runtime,
       studioEvents,
-    }).execute(input);
+    }).execute({ ...input, timeoutMs: 12_000.7 });
 
     expect(result).toEqual({ result: {}, status: "success" });
     expect(dispatchNlp).toHaveBeenCalledWith(
       expect.objectContaining({
         projectId: "project_1",
         origin: "workflow",
+        timeoutMs: 12_000,
         body: expect.objectContaining({
           payload: expect.objectContaining({ trace_id: "trace_generated" }),
         }),

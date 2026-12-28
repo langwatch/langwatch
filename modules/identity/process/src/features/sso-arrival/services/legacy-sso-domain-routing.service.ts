@@ -16,7 +16,7 @@ export class LegacySsoDomainRoutingService
 {
   static create(deps: {
     organizations: Pick<LegacySsoOrganizationRepository, "findByDomain">;
-    /** The federated methods this deployment mounts: none in email mode, else its one. */
+    /** The named provider, if it can be dialled: none in email mode or while held back. */
     mountedMethods: () => Promise<readonly SignInMethod[]>;
   }): LegacySsoDomainRoutingService {
     return new LegacySsoDomainRoutingService(deps.organizations, deps.mountedMethods);

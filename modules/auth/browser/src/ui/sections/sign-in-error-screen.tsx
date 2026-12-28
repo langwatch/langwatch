@@ -4,12 +4,22 @@ import { Button, HStack, Spinner, Text, VStack } from "@langwatch/design-system/
 import { explainHandledError } from "@langwatch/handled-error/presentation";
 import { useEffect, useState } from "react";
 
-import { isSameOrigin, signIn, useSession } from "../../behavior/auth-client.tsx";
+import {
+  isSameOrigin,
+  type SessionStatus,
+  signIn,
+  useSession,
+} from "../../behavior/auth-client.tsx";
 import { hardNavigate } from "../../behavior/browser-navigation.ts";
 import { UI_SIGN_OUT_PATH } from "../../behavior/ui-session-client.ts";
 import { usePublicEnv } from "../../behavior/use-public-env.ts";
 import { useSearchParams } from "../../behavior/use-route.ts";
-import { describeProviderRefusal, SEAT_LIMIT_REFUSAL } from "../../model/refused-sign-in-copy.ts";
+import {
+  CLAUDE_ADDRESS_UNVERIFIED,
+  CLAUDE_SIGN_IN_INCOMPLETE,
+  describeProviderRefusal,
+  SEAT_LIMIT_REFUSAL,
+} from "../../model/refused-sign-in-copy.ts";
 import {
   bounceConnectionFrom,
   cutoverSignInRefusal,
@@ -42,6 +52,12 @@ function admittedCopyFor(code: string): { title: string; description: string } |
   return { title: explained.title, description: explained.description };
 }
 
+/** The Claude refusals, each with its own words (ADR-268 decision 8). */
+const CLAUDE_REFUSALS: Readonly<Record<string, typeof CLAUDE_SIGN_IN_INCOMPLETE>> = {
+  claude_sign_in_incomplete: CLAUDE_SIGN_IN_INCOMPLETE,
+  claude_address_unverified: CLAUDE_ADDRESS_UNVERIFIED,
+};
+
 /**
  * Friendly heading for known error codes. An unknown code gets generic copy,
  * never itself: `?error=` is caller-controlled, and echoing it made this
@@ -66,6 +82,9 @@ const errorTitle = (error: string, idp: string | null): string => {
       return describeProviderRefusal(idp).title;
     case "seat_limit_reached":
       return SEAT_LIMIT_REFUSAL.title;
+    case "claude_sign_in_incomplete":
+    case "claude_address_unverified":
+      return CLAUDE_REFUSALS[error]?.title ?? "Something went wrong signing you in";
     default:
       return (
         cutoverSignInRefusal(error)?.title ??
@@ -198,11 +217,14 @@ function SignInErrorDescription({
   callbackUrl,
   governingConnection,
   idp,
+  sessionStatus,
 }: {
   error: string;
   callbackUrl: string | undefined;
   governingConnection: string | null;
   idp: string | null;
+  /** A refused link lands here signed in, so it goes back to Settings, once the session answers. */
+  sessionStatus: SessionStatus;
 }) {
   if (governingConnection) {
     return (
@@ -353,6 +375,32 @@ function SignInErrorDescription({
     );
   }
 
+  const claudeRefusal = Object.hasOwn(CLAUDE_REFUSALS, error) ? CLAUDE_REFUSALS[error] : undefined;
+  if (claudeRefusal) {
+    return (
+      <VStack gap={4} align="stretch">
+        <Text data-testid="claude-refusal">{claudeRefusal.body}</Text>
+        {sessionStatus === "loading" ? (
+          <Button
+            {...FRONT_DOOR_PRIMARY_STYLE}
+            loading
+            disabled
+            aria-label="One moment"
+            data-testid="claude-refusal-wait"
+          />
+        ) : (
+          <Button {...FRONT_DOOR_PRIMARY_STYLE} asChild>
+            {sessionStatus === "authenticated" ? (
+              <Link href="/settings/security">Back to Settings</Link>
+            ) : (
+              <Link href="/auth/signin">Sign in another way</Link>
+            )}
+          </Button>
+        )}
+      </VStack>
+    );
+  }
+
   if (error === "seat_limit_reached") {
     return (
       <VStack gap={4} align="stretch">
@@ -414,6 +462,7 @@ export function SignInError({ error: rawError }: { error: string }) {
   // The handle on a cause we deliberately did not name, so the person has something to quote.
   const trace = query?.get("trace") ?? null;
   const idp = query?.get("idp") ?? null;
+  const { status: sessionStatus } = useSession();
 
   return (
     <AuthCard title={errorTitle(error, idp)}>
@@ -422,6 +471,7 @@ export function SignInError({ error: rawError }: { error: string }) {
         callbackUrl={callbackUrl}
         governingConnection={governingConnection}
         idp={idp}
+        sessionStatus={sessionStatus}
       />
       {trace && (
         <Text textStyle="monoSm" color="fg.subtle" data-testid="sign-in-error-trace">

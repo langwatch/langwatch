@@ -9,6 +9,7 @@ interface FacetItemAggregates {
   passedCount: number;
   failedCount: number;
   erroredCount: number;
+  skippedCount?: number;
   scoreMin: number | null;
   scoreMax: number | null;
   hasScore: boolean;

@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   analysisWindowsOf,
   clearingOfAnswer,
+  isPronounName,
+  withoutPronounNames,
   redactSparingNamesAndPlaces,
 } from "../pii-analysis.rules.ts";
 
@@ -155,5 +157,71 @@ describe("clearingOfAnswer", () => {
         expect(clearing).toEqual({ kind: "redacted", text: stored });
       },
     );
+  });
+});
+
+describe("first-person pronouns", () => {
+  /** @scenario "A first-person pronoun the analysis service reads as a person is not redacted" */
+  it.each(["I", "I'm", "I\u2019m", "I've", "I'll", "I'd", " I "])(
+    "%j is never a person",
+    (span) => {
+      expect(isPronounName(span)).toBe(true);
+    },
+  );
+
+  it.each(["Ida", "Ian", "Iris", "Ivy Lee", "I am"])("%j may be a person", (span) => {
+    expect(isPronounName(span)).toBe(false);
+  });
+
+  /** @scenario "A first-person pronoun the analysis service reads as a person is not redacted" */
+  it("keeps the pronoun and redacts a real name beside it", () => {
+    const input = "I'm sorry, Maria Silva. I've checked.";
+    const person = (start: number, end: number) => ({
+      entity_type: "PERSON",
+      start,
+      end,
+      score: 0.85,
+    });
+
+    const clearing = clearingOfAnswer({
+      input,
+      rawResponse: {
+        results: [person(0, 1), person(11, 22), person(24, 25)],
+        anonymized: "[PERSON]'m sorry, [PERSON]. [PERSON]'ve checked.",
+      },
+      spareNamesAndPlaces: false,
+    });
+
+    expect(clearing).toEqual({ kind: "redacted", text: "I'm sorry, [PERSON]. I've checked." });
+  });
+
+  it("drops only PERSON findings that are a pronoun", () => {
+    const found = [
+      { entity_type: "PERSON", start: 0, end: 1, score: 0.8 },
+      { entity_type: "LOCATION", start: 0, end: 1, score: 0.8 },
+    ];
+
+    expect(withoutPronounNames({ text: "I live", findings: found })).toEqual([found[1]]);
+  });
+
+  /** @scenario "A finding that cannot be placed keeps the service's full redaction" */
+  it("keeps the service's own mask when a retained finding falls outside the text", () => {
+    const person = (start: number, end: number) => ({
+      entity_type: "PERSON",
+      start,
+      end,
+      score: 0.85,
+    });
+
+    const clearing = clearingOfAnswer({
+      input: "I met Ana Silva",
+      rawResponse: {
+        results: [person(0, 1), person(6, 100)],
+        anonymized: "<PERSON> met <PERSON>",
+      },
+      spareNamesAndPlaces: false,
+    });
+
+    expect(clearing).toEqual({ kind: "redacted", text: "[PERSON] met [PERSON]" });
   });
 });

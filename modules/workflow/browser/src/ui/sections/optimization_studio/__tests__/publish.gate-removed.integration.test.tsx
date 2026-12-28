@@ -144,6 +144,10 @@ vi.mock("../version-to-be-used.tsx", () => ({
   VersionToBeUsed: () => null,
 }));
 
+vi.mock("../publish-impact.tsx", () => ({
+  PublishImpact: () => null,
+}));
+
 vi.mock("../../../elements/optimization_studio/add-model-provider-key.tsx", () => ({
   AddModelProviderKey: () => null,
 }));

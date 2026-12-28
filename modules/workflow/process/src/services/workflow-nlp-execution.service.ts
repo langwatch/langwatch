@@ -7,6 +7,7 @@ import {
   type ModelProviderApi,
 } from "@langwatch/model-provider-contract";
 import { createLogger } from "@langwatch/observability";
+import { wholeTimerMs } from "@langwatch/time";
 import {
   getEntryInputs,
   llmConfigSchema,
@@ -134,34 +135,54 @@ export class WorkflowNlpExecutionService {
         event,
         projectId: input.projectId,
         principal: input.principal,
+        ...(input.waitForPendingGrant === undefined
+          ? {}
+          : { waitForPendingGrant: input.waitForPendingGrant }),
       }),
       origin,
       causalityDepth: input.causalityDepth,
       parentTrace: input.parentTrace,
       ...(input.signal === undefined ? {} : { signal: input.signal }),
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: wholeTimerMs(input.timeoutMs) }),
+      ...(input.waitForPendingGrant === false ? { isBackground: true } : {}),
+      ...(input.onlineEvaluation ? { onlineEvaluation: input.onlineEvaluation } : {}),
     });
     if (!response.ok) {
-      const failure = await WorkflowNlpExecutionService.engineFailureOf(response);
-      // The function ran and its answer was bigger than a synchronous call carries: the
-      // workflow's own output is the cause, the sender's to shrink, not an engine fault.
-      const isOversizedAnswer = failure.errorType === ENGINE_RESPONSE_TOO_LARGE;
-      logger[isOversizedAnswer ? "warn" : "error"](
-        {
-          status: response.status,
-          statusText: response.statusText,
-          ...failure,
-          projectId: input.projectId,
-          workflowId: input.workflowId,
-        },
-        "nlpgo execute_sync returned a non-OK response",
-      );
-
-      throw isOversizedAnswer
-        ? new WorkflowResultTooLargeError()
-        : new WorkflowExecutionFailedError();
+      throw await WorkflowNlpExecutionService.failedCallErrorOf({ response, input });
     }
 
     return workflowRunAnswerSchema.parse(await response.json());
+  }
+
+  /** The error of a call the engine did not answer with a run, logged with what it said. */
+  private static async failedCallErrorOf({
+    response,
+    input,
+  }: {
+    response: { status: number; statusText: string; text(): Promise<string> };
+    input: Pick<WorkflowExecutionInput, "projectId" | "workflowId">;
+  }): Promise<WorkflowResultTooLargeError | WorkflowExecutionFailedError> {
+    const failure = await WorkflowNlpExecutionService.engineFailureOf(response);
+    // The function ran and its answer was bigger than a synchronous call carries: the
+    // workflow's own output is the cause, the sender's to shrink, not an engine fault.
+    const isOversizedAnswer = failure.errorType === ENGINE_RESPONSE_TOO_LARGE;
+    logger[isOversizedAnswer ? "warn" : "error"](
+      {
+        status: response.status,
+        statusText: response.statusText,
+        ...failure,
+        projectId: input.projectId,
+        workflowId: input.workflowId,
+      },
+      "nlpgo execute_sync returned a non-OK response",
+    );
+    if (isOversizedAnswer) return new WorkflowResultTooLargeError();
+    return new WorkflowExecutionFailedError({
+      meta: {
+        upstreamStatus: response.status,
+        ...(failure.errorType === undefined ? {} : { errorType: failure.errorType }),
+      },
+    });
   }
 
   /**
@@ -169,7 +190,7 @@ export class WorkflowNlpExecutionService {
    * error's type and message, and without them a 502 "Unhandled" says nothing about the cause.
    * Only those two fields are read, capped; the message only for a runtime error type.
    */
-  private static async engineFailureOf(response: {
+  static async engineFailureOf(response: {
     text(): Promise<string>;
   }): Promise<{ errorType?: string; errorMessage?: string }> {
     let parsed: unknown;

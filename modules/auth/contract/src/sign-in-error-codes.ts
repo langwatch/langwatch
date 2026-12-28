@@ -85,6 +85,11 @@ export const STABLE_AUTH_ERRORS = [
   // usually because its administrator has not assigned them to the LangWatch app. Their IT
   // administrator has to grant access; a retry or a bounce gets the same answer.
   "access_denied",
+  // Claude's `access_denied`: a cancel, a Claude Enterprise account or an app still in testing
+  // (ADR-268). Another way in is the remedy; a bounce would ask Claude the same question.
+  "claude_sign_in_incomplete",
+  // Claude did not vouch for the address, so no account is made from it (ADR-268).
+  "claude_address_unverified",
   // The provider refused the person, and their organization is out of seats for them: the
   // administrators were asked to approve one, so only their answer changes the outcome.
   "seat_limit_reached",

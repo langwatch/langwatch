@@ -14,7 +14,7 @@ import {
 } from "../../../behavior/experiments-v3/use-results-view.ts";
 import { useTargetNames } from "../../../behavior/experiments-v3/use-target-name.ts";
 import { rerunQuestion } from "../../../model/experiments-v3/results-view-rerun.ts";
-import { reviewPhrase } from "../../../model/experiments-v3/results-view-review.ts";
+import { categoryPhrase, reviewPhrase } from "../../../model/experiments-v3/results-view-review.ts";
 import {
   DEFAULT_RESULTS_VIEW,
   gradableTargets,
@@ -22,7 +22,9 @@ import {
   gradedKeysOfTarget,
   type ResultsStatusFilter,
   type ResultsSort,
+  type ResultsView,
 } from "../../../model/experiments-v3/results-view.ts";
+import { CategoryChoices } from "./results-view-category-menu.tsx";
 import { ChoiceGroup } from "./results-view-choice-group.tsx";
 import { ReviewChoices } from "./results-view-review-menu.tsx";
 
@@ -120,11 +122,15 @@ const scopeLabel = ({
   ...input
 }: Parameters<typeof statusScopeLabel>[0] & { reviewerName?: (id: string) => string }): string => {
   const { view } = input.api;
-  const review = reviewPhrase({
-    view,
-    reviewerLabel: view.reviewerId === undefined ? undefined : reviewerName?.(view.reviewerId),
-  });
-  if (!review) return statusScopeLabel(input);
+  const said = [
+    reviewPhrase({
+      view,
+      reviewerLabel: view.reviewerId === undefined ? undefined : reviewerName?.(view.reviewerId),
+    }),
+    categoryPhrase({ view }),
+  ].filter((phrase): phrase is string => phrase !== undefined);
+  if (said.length === 0) return statusScopeLabel(input);
+  const review = said.join(", ");
   if (view.status === "all" && view.evaluatorId === undefined) {
     const phrase = `${review.charAt(0).toUpperCase()}${review.slice(1)}`;
     return input.targetName ? `${phrase} on ${input.targetName}` : phrase;
@@ -171,7 +177,12 @@ const summaryParts = ({
   reviewerName,
 }: ResultsViewSummaryInput): { scope: string; detail: string } => {
   const { view, visibleRows, rowCount } = api;
-  const filtered = view.status !== "all" || view.evaluatorId !== undefined || view.review !== "any";
+  const filtered =
+    view.status !== "all" ||
+    view.evaluatorId !== undefined ||
+    view.review !== "any" ||
+    view.categories.length > 0 ||
+    view.noCategory;
   if (!filtered && view.targetId === undefined) {
     if (view.sort.type === "score") {
       return { scope: `Sorted by ${evaluatorName(view.sort.evaluatorId)}`, detail: "" };
@@ -186,6 +197,13 @@ const summaryParts = ({
   const sorted = sortLabel({ sort: view.sort, evaluatorName });
   return { scope, detail: ` · ${count}${sorted ? ` · ${sorted}` : ""}` };
 };
+
+/** A rerun ignores the review and the category: its label says so, as it does for the evaluator. */
+const rerunIgnores = (view: ResultsView): string =>
+  [
+    view.review === "any" ? "" : ", any review",
+    view.categories.length > 0 || view.noCategory ? ", any category" : "",
+  ].join("");
 
 function MenuLine({
   value,
@@ -342,8 +360,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
   const { view, setView, clearView, counts, isActive, hasResults, isRunning } = api;
   const chosenTargetName = view.targetId === undefined ? undefined : targetName(view.targetId);
   const onTarget = chosenTargetName === undefined ? "" : ` on ${chosenTargetName}`;
-  // A rerun ignores the review: it says so, as it does for the evaluator.
-  const anyReview = view.review === "any" ? "" : ", any review";
+  const anyReview = rerunIgnores(view);
   const rerunLabel =
     view.evaluatorId === undefined
       ? `Rerun failed${onTarget}${anyReview} (${counts.failed})`
@@ -467,6 +484,7 @@ function ResultsViewMenu({ api }: { api: ResultsViewApi }) {
             ))}
           </ChoiceGroup>
           <ReviewChoices api={api} />
+          <CategoryChoices api={api} />
           {targetChoices.length > 1 && (
             <ChoiceGroup
               title="Target"
@@ -547,7 +565,10 @@ export function ResultsViewEmpty({ columnCount }: { columnCount: number }) {
   const api = useResultsViewContext();
   if (!api) return null;
   const message =
-    api.view.status === "failed" && api.view.review === "any"
+    api.view.status === "failed" &&
+    api.view.review === "any" &&
+    api.view.categories.length === 0 &&
+    !api.view.noCategory
       ? "No failed rows"
       : "No rows match this filter";
   return (

@@ -179,7 +179,7 @@ Rule: The agent can declare its working context itself
     Given a session whose context the hook already posted
     When the declare command runs in the same checkout for the same session
     Then nothing is posted
-    And the command says the context was already declared
+    And a declaration delivered at once says the context was already declared
 
   @unit
   Scenario: A live traceparent rides the record
@@ -206,7 +206,7 @@ Rule: The agent can declare its working context itself
     Then nothing is posted
     And the declaration is queued for the next session report
     And the fingerprint is not written
-    And the command says the declaration is queued
+    And a declaration delivered at once says the declaration is queued
     And the exit code is zero
 
   @unit
@@ -290,6 +290,122 @@ Rule: The agent can declare its working context itself
     When a session reports its context
     Then every queued declaration is posted
     And nothing is left queued
+
+Rule: A Claude Code subagent declares for itself
+
+  # A subagent shares its parent's session id and its shell carries nothing
+  # that names the subagent. Inside Claude Code the declaration prints a
+  # reference and waits; the PostToolUse hook of the Bash call that ran it,
+  # which carries that call's agent_id and output, records exactly the
+  # references in its own output (PostToolUseFailure when a later step
+  # failed). A fallback records a declaration no hook took, for the main
+  # thread, once the Bash call has ended (an interrupted call fires no hook).
+  # Design: langwatch/tasks#1452.
+
+  @unit
+  Scenario: A subagent's declaration is recorded by the call that ran it
+    Given a subagent runs the declaration in a Bash call
+    When the declaration runs
+    Then nothing is posted yet
+    When that call's PostToolUse hook runs with the declaration's output
+    Then the posted record carries that subagent's agent_id
+
+  @unit
+  Scenario: A main-thread declaration names no subagent
+    Given the main thread runs the declaration in a Bash call
+    When that call's PostToolUse hook runs with the declaration's output
+    Then the posted record carries no agent_id
+
+  @unit
+  Scenario: Overlapping subagent calls each keep their own declaration
+    Given two subagents each run a declaration before either call ends
+    When each call's PostToolUse hook runs, in the opposite order
+    Then each posted record carries the agent_id of the subagent that ran it
+
+  @unit
+  Scenario: Every declaration in one Bash call names the subagent
+    Given a subagent chains two declarations in one Bash call
+    When that call's PostToolUse hook runs
+    Then both declarations are posted with that subagent's agent_id
+
+  @unit
+  Scenario: A rejected declaration leaves nothing for the next one
+    Given a subagent's declaration call was rejected before it ran
+    When the main thread then runs a declaration
+    Then the main thread's record carries no agent_id
+
+  @unit
+  Scenario: A declaration no hook attributes is recorded for the main thread
+    Given a declaration whose Bash call never fires a PostToolUse hook
+    When the settle wait ends
+    Then the declaration is posted with no agent_id
+
+  @unit
+  Scenario: A declaration the hook and the settle wait both reach posts once
+    Given a declaration recorded by its call's PostToolUse hook
+    When the settle wait ends
+    Then nothing more is posted
+
+  @unit
+  Scenario: A held declaration is sent where the declaring command would have sent it
+    Given a declaration run with its own telemetry endpoint
+    When its call's PostToolUse hook runs with a different endpoint
+    Then the declaration is posted to the endpoint the declaration resolved
+
+  @unit
+  Scenario: A held declaration is sent even when the fallback finds no telemetry configured
+    Given a declaration no hook attributes
+    When the settle wait ends in an environment with no telemetry configured
+    Then the declaration is posted to the endpoint the declaration resolved
+
+  @unit
+  Scenario: The fallback waits for a Bash call that is still running
+    Given a declaration whose Bash call keeps running past the settle wait
+    When the call ends and its PostToolUse hook runs
+    Then the declaration is posted once, with the subagent's agent_id
+
+  @unit
+  Scenario: Only the call that ran the declaration records it
+    Given a declaration whose output a later Bash call prints
+    When the later call's PostToolUse hook runs
+    Then nothing is posted for it
+
+  @unit
+  Scenario: A declaration the hook was sending when it was cut off keeps its subagent
+    Given a subagent's call hook that claimed a declaration and never finished sending it
+    When the settle wait ends
+    Then the declaration is posted with that subagent's agent_id
+
+  @unit
+  Scenario: A fallback that cannot start does not break the declaration
+    Given the fallback process cannot be started
+    When the declaration starts it
+    Then the failure is handled and the declaration stays for its call's hook
+
+  @unit
+  Scenario: A plugin that still sends PreToolUse posts nothing before the call
+    Given a plugin from before PostToolUse attribution
+    When its PreToolUse hook runs for a declaration
+    Then nothing is posted
+
+  @unit
+  Scenario: The fallback is this CLI run again on the settle path
+    Given a declaration held for its call's hook
+    When the declaration starts its fallback
+    Then the fallback runs the hidden settle command with the ref, the session and the Bash call
+    And that command reaches the settle path with the same values
+
+  @unit
+  Scenario: A declaration in a Bash call that fails afterwards still names the subagent
+    Given a subagent's Bash call that declares and then fails
+    When Claude Code fires PostToolUseFailure with the call's output
+    Then the declaration is posted with that subagent's agent_id
+
+  @unit
+  Scenario: A subagent's declaration does not silence the main thread's
+    Given the main thread declared its context
+    When a subagent declares the same context
+    Then the subagent's declaration is posted too, under its own fingerprint
 
 Rule: The agent is told when to declare
 

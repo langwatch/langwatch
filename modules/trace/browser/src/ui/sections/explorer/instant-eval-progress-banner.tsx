@@ -8,7 +8,7 @@
 import { useOrganizationTeamProject } from "../../../behavior/use-organization-team-project.ts";
 import { useCancelInstantEval } from "../../../behavior/writes/use-trace-writes.ts";
 import {
-  selectInstantEvalRunPhase,
+  bannerInstantEvalChip,
   useInstantEvalRunStore,
 } from "../../../features/instant-eval/behavior/instant-eval-run.store.ts";
 import { useInstantEvalRuns } from "../../../features/instant-eval/behavior/use-instant-eval-runs.ts";
@@ -26,15 +26,10 @@ export function InstantEvalProgressBanner() {
   const markStopped = useInstantEvalRunStore((s) => s.markStopped);
   const cancel = useCancelInstantEval();
 
-  // The last chip whose run still has something to show: a settled run has no bar,
-  // and a failed run never settles, so it stays reachable behind a later settled one.
-  const chip = [...chips].reverse().find((entry) => {
-    if (!entry.runId) return false;
-    const entryPhase = selectInstantEvalRunPhase({ runs, stoppedByUser, settled }, entry.runId);
-    return entryPhase !== null && entryPhase !== "settled";
-  });
-  const runId = chip?.runId ?? null;
-  const phase = runId ? selectInstantEvalRunPhase({ runs, stoppedByUser, settled }, runId) : null;
+  const shown = bannerInstantEvalChip({ chips, state: { runs, stoppedByUser, settled } });
+  const chip = shown?.chip;
+  const runId = shown?.runId ?? null;
+  const phase = shown?.phase ?? null;
 
   const retry = useRetryInstantEval();
   const onStop = () => {
@@ -43,7 +38,7 @@ export function InstantEvalProgressBanner() {
     cancel.mutate({ projectId: project.id, runId });
   };
 
-  if (!chip || !runId || phase === null || phase === "settled") return null;
+  if (!chip || !runId || phase === null) return null;
   const run = runs[runId];
   if (!run) return null;
   if (phase === "failed") {

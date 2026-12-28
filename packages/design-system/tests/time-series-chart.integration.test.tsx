@@ -115,6 +115,59 @@ describe("given a series of seven daily readings", () => {
       expect(reading?.textContent).toContain("1,420 requests");
     });
   });
+
+  describe("when the reader clicks the third day", () => {
+    /** @scenario Clicking a moment hands it to the screen */
+    it("calls back with that moment's index", async () => {
+      const onPointClick = vi.fn();
+      renderWithDesignSystem(
+        <TimeSeriesChart
+          label="Requests per day"
+          series={[daily({ name: "Requests", values: REQUESTS })]}
+          formatValue={requests}
+          onPointClick={onPointClick}
+        />,
+      );
+
+      const surface = document.querySelector(".recharts-wrapper");
+      if (!surface) throw new Error("The chart drew no plot");
+      fireEvent.mouseMove(surface, { clientX: 56 + 2 * 96, clientY: 100 });
+      await waitFor(() => expect(document.querySelector("[data-chart-tooltip]")).not.toBeNull());
+      fireEvent.click(surface, { clientX: 56 + 2 * 96, clientY: 100 });
+
+      await waitFor(() => expect(onPointClick).toHaveBeenCalledWith({ index: 2 }));
+    });
+
+    /** @scenario Clicking a moment hands it to the screen */
+    it("offers each moment as a button for a keyboard or screen reader", () => {
+      const onPointClick = vi.fn();
+      renderWithDesignSystem(
+        <TimeSeriesChart
+          label="Requests per day"
+          series={[daily({ name: "Requests", values: REQUESTS })]}
+          formatValue={requests}
+          onPointClick={onPointClick}
+        />,
+      );
+
+      fireEvent.click(screen.getByRole("button", { name: "Open Wed 7 Oct" }));
+
+      expect(onPointClick).toHaveBeenCalledWith({ index: 2 });
+    });
+
+    /** @scenario Clicking a moment hands it to the screen */
+    it("offers no buttons when the screen opens nothing", () => {
+      renderWithDesignSystem(
+        <TimeSeriesChart
+          label="Requests per day"
+          series={[daily({ name: "Requests", values: REQUESTS })]}
+          formatValue={requests}
+        />,
+      );
+
+      expect(screen.queryByRole("button", { name: /^Open / })).toBeNull();
+    });
+  });
 });
 
 describe("given two series sharing the same days", () => {

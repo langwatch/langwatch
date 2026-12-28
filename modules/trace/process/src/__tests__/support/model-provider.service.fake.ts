@@ -9,6 +9,10 @@ export class TestModelProviderService implements ModelProviderApi {
     return Promise.resolve({ providers: [] });
   }
 
+  countDefaultsByModel(): Promise<never[]> {
+    return Promise.resolve([]);
+  }
+
   findOpsFactsForOrganization(): Promise<never[]> {
     return Promise.resolve([]);
   }
@@ -87,6 +91,9 @@ export class TestModelProviderService implements ModelProviderApi {
   }> {
     return Promise.resolve({ parameters: {}, headers: {} });
   }
+  assertEvaluatorModelEnabled(): Promise<void> {
+    return Promise.resolve();
+  }
   prepareEvaluatorModelEnv(): Promise<{
     env: Record<string, string>;
     headers: Record<string, string>;
@@ -100,6 +107,9 @@ export class TestModelProviderService implements ModelProviderApi {
 
   generateStructured(): Promise<never> {
     throw new Error("Not used by Trace tests.");
+  }
+  embedTexts(): Promise<never> {
+    throw new Error("Not used by these tests.");
   }
   judgeStructured(): Promise<never> {
     throw new Error("Not used by Trace tests.");
@@ -220,6 +230,10 @@ export class TestModelProviderService implements ModelProviderApi {
     throw new Error("Not used by Trace tests.");
   }
 
+  createUnattributed(): Promise<never> {
+    throw new Error("Not used by Trace tests.");
+  }
+
   validateStoredKey(): Promise<ModelProviderCredentialVerdict> {
     return Promise.resolve({
       outcome: "unchecked",
@@ -229,10 +243,6 @@ export class TestModelProviderService implements ModelProviderApi {
   }
 
   startCodexDeviceSignIn(): Promise<never> {
-    throw new Error("Not used by Trace tests.");
-  }
-
-  pollCodexDeviceSignIn(): Promise<never> {
     throw new Error("Not used by Trace tests.");
   }
 

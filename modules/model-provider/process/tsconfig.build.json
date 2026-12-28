@@ -24,6 +24,9 @@
   ],
   "references": [
     {
+      "path": "../../user/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/upgrade/tsconfig.build.json"
     },
     {
@@ -58,6 +61,9 @@
     },
     {
       "path": "../../../packages/observability/tsconfig.build.json"
+    },
+    {
+      "path": "../../notification/contract/tsconfig.build.json"
     },
     {
       "path": "../contract/tsconfig.build.json"

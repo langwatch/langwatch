@@ -3,6 +3,7 @@ import {
   type EvaluationReportedEvent,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
+  isAuditEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
@@ -68,9 +69,17 @@ const evaluationRollupEvents = [
   evaluationReportedEventSchema,
 ] as const;
 
+/** Most rows of one tenant and minute written by one insert. */
+const EVALUATION_ROLLUP_COALESCE_MAX_BATCH = 128;
+
+/** The unix-ms start of the minute holding `unixMs`. */
+function minuteBucketOf(unixMs: number): number {
+  return Math.floor(unixMs / 60_000) * 60_000;
+}
+
 /** Floor a unix-ms timestamp to the minute boundary (toStartOfMinute equivalent). */
 function toStartOfMinute(unixMs: number): ClickHouseMoment {
-  return clickHouseMomentOf(Math.floor(unixMs / 60_000) * 60_000);
+  return clickHouseMomentOf(minuteBucketOf(unixMs));
 }
 
 /**
@@ -118,10 +127,12 @@ export class EvaluationAnalyticsRollupMapProjection
   protected readonly events = evaluationRollupEvents;
 
   override options = {
-    // Per-event parallelism — rollup rows are independent of each other
-    // and of sibling evaluations on the same trace (the rollup is dim-keyed,
-    // not eval-keyed).
-    groupKeyFn: (event: { id: string }): string => `evalRollup:${event.id}`,
+    // One group per tenant and minute bucket (the queue prefixes the tenant), so a busy
+    // tenant's rows coalesce into one insert, and a stuck minute holds only its own rows.
+    groupKeyFn: (event: { occurredAt: number }): string =>
+      `evalRollup:${minuteBucketOf(event.occurredAt)}`,
+    coalesceMaxBatch: EVALUATION_ROLLUP_COALESCE_MAX_BATCH,
+    limitedSlots: "first" as const,
     // Eval terminal events are re-reported by design (deterministic ids,
     // SDK retries); without this, every duplicate append double-counts the
     // bucket. See the class doc.
@@ -131,6 +142,11 @@ export class EvaluationAnalyticsRollupMapProjection
   constructor(deps: { store: AppendStore<EvaluationAnalyticsRollupRow> }) {
     super();
     this.store = deps.store;
+  }
+
+  /** An audit judges a counted result again, so it adds no row. */
+  override map(event: { type: string; data?: unknown }): EvaluationAnalyticsRollupRow | null {
+    return isAuditEvaluationReport(event) ? null : super.map(event);
   }
 
   mapEvaluationCompleted(event: EvaluationCompletedEvent): EvaluationAnalyticsRollupRow {

@@ -25,7 +25,10 @@ import {
 import type { NurturingSignal } from "@langwatch/enterprise-nurturing-contract";
 import {
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
+  EVALUATION_REPORTED_EVENT_TYPE,
   evaluationLifecycleCompletedEventDataSchema,
+  evaluationReportedEventDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   EVALUATOR_CREATED_EVENT_TYPE,
@@ -116,6 +119,7 @@ import {
   SPAN_RECEIVED_EVENT_TYPE,
   type SpanReceivedEventData,
   spanReceivedEventDataSchema,
+  SYNTHETIC_TRACE_SPAN_NAMES,
   TRACE_FAILED_EVENT_TYPE,
   TRACE_RECEIVED_EVENT_TYPE,
   traceFailedEventDataSchema,
@@ -357,9 +361,9 @@ function extractAttribute(
   return value ? value : undefined;
 }
 
-/** What the trace-day count reads of a span: whether it is a root, and its origins; no body. */
+/** What the trace-day count reads of a span: whether it is a trace's root, and its origins. */
 export type NurturingTraceSpanData = Readonly<{
-  span: Pick<SpanReceivedEventData["span"], "parentSpanId">;
+  span: Pick<SpanReceivedEventData["span"], "parentSpanId"> & { name?: string };
   /** The explicit origin, the span's own before its resource's, as trace hoists it. */
   origin?: string;
   /** The span's own `langwatch.origin.kind`, the one key trace hoists governance ingest by. */
@@ -370,11 +374,11 @@ const traceSpanDataSchema = z
   .object({
     span: spanReceivedEventDataSchema.shape.span
       .pick({ parentSpanId: true })
-      .extend({ attributes: originAttributesSchema }),
+      .extend({ name: z.string().optional(), attributes: originAttributesSchema }),
     resource: z.object({ attributes: originAttributesSchema }).nullish(),
   })
-  .transform(({ span: { parentSpanId, attributes }, resource }): NurturingTraceSpanData => ({
-    span: { parentSpanId },
+  .transform(({ span: { parentSpanId, name, attributes }, resource }): NurturingTraceSpanData => ({
+    span: { parentSpanId, ...(name !== undefined && { name }) },
     origin:
       extractAttribute(attributes, ORIGIN_ATTRIBUTE) ??
       extractAttribute(resource?.attributes, ORIGIN_ATTRIBUTE),
@@ -394,9 +398,12 @@ function isGovernanceIngest(originKind: string | undefined): boolean {
   return originKind === GOVERNANCE_ORIGIN_KIND_VALUE;
 }
 
-/** A root span: one per trace, the only span the trace-day count takes. */
-export function isRootSpan(data: NurturingTraceSpanData): boolean {
-  return !data.span.parentSpanId;
+/**
+ * A root span: one per trace, the only span the trace-day count takes. Feedback has no parent
+ * either, but is an event on a trace that is already counted.
+ */
+export function isRootSpan({ span }: NurturingTraceSpanData): boolean {
+  return !span.parentSpanId && !SYNTHETIC_TRACE_SPAN_NAMES.has(span.name ?? "");
 }
 
 /** A customer's trace: its root span, unless a sample's, Langy's own turn or governance ingest. */
@@ -440,7 +447,7 @@ const NO_LAST_EVENT_OCCURRED_AT = "LastEventOccurredAt";
 
 /**
  * One project's traces per UTC day of append, from trace's span_received (§9): a customer root
- * span is one trace. Child, sample, Langy and governance-ingest spans mint no job (the enqueue
+ * span is one trace. Child, feedback, sample, Langy and governance spans mint no job (the enqueue
  * filter), and apply skips any a replay hands it. A redelivered batch folds once; a root span
  * stored again under a new event id counts again (issue 9378). Counts every organization's
  * traces: the read gates them.
@@ -684,6 +691,9 @@ function nurturingProjectUsageHost({
     .withPeerMapProjection(nurturingLastTracesMap(lastTraces))
     .withPeerMapProjection(
       nurturingEvaluationDaysMap(sync ? evaluationDays : KEEP_NO_EVALUATION_DAYS),
+    )
+    .withPeerMapProjection(
+      nurturingEvaluationReportedDaysMap(sync ? evaluationDays : KEEP_NO_EVALUATION_DAYS),
     )
     .withPeerFoldProjection(
       nurturingTraceDaySpansFold(sync ? traceDays.forSource("spans") : KEEP_NO_TRACE_DAYS),
@@ -1356,6 +1366,17 @@ const EVALUATION_DAY_EVENTS = [
   },
 ] as const;
 
+/** Lane of the evaluation days read off evaluation's own reported fact. */
+export const NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME = "evaluationReportedDays" as const;
+
+/** Evaluation's reported fact names its project only as the event's tenant. */
+const EVALUATION_REPORTED_DAY_EVENTS = [
+  {
+    type: EVALUATION_REPORTED_EVENT_TYPE,
+    data: evaluationReportedEventDataSchema.pick({ evaluationId: true, origin: true }),
+  },
+] as const;
+
 /**
  * Where the evaluation-day replay starts: 31 days before 2026-11-19, the earliest this release can
  * ship. The usage read reaches 30 days back, so a later release only replays days it never reads.
@@ -1392,6 +1413,36 @@ export function nurturingEvaluationDaysMap(
         bulkAppend: (days) => evaluationDays.recordDays(days),
       },
       options: {
+        groupKeyFn: evaluationDayGroupOf,
+        coalesceMaxBatch: EVALUATION_DAY_COALESCE_MAX_BATCH,
+      },
+    },
+  };
+}
+
+/**
+ * The same evaluation days off evaluation's reported fact: its tenant and instant are the project
+ * and day the settled fact stated, so both maps write the same row, insert-ignore. The settled
+ * fact's map stays so facts already queued still land; its deploy replay reads only that log.
+ */
+export function nurturingEvaluationReportedDaysMap(
+  evaluationDays: Pick<NurturingEvaluationDayRepository, "recordDays">,
+): PeerMapProjectionDeclaration<NurturingEvaluationDay, typeof EVALUATION_REPORTED_DAY_EVENTS> {
+  return {
+    events: EVALUATION_REPORTED_DAY_EVENTS,
+    map: {
+      name: NURTURING_EVALUATION_REPORTED_DAYS_PROJECTION_NAME,
+      eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
+      map: ({ tenantId, occurredAt, data }) =>
+        isUnreactedEvaluationOrigin(data.origin)
+          ? null
+          : { projectId: String(tenantId), day: utcDayOf(occurredAt) },
+      store: {
+        append: (day) => evaluationDays.recordDays([day]),
+        bulkAppend: (days) => evaluationDays.recordDays(days),
+      },
+      options: {
+        limitedSlots: "first",
         groupKeyFn: evaluationDayGroupOf,
         coalesceMaxBatch: EVALUATION_DAY_COALESCE_MAX_BATCH,
       },

@@ -35,6 +35,7 @@ export {
   langevalsStagingThresholdBytes,
   langevalsStagingTtlSeconds,
   langwatchDefaultModel,
+  modelDataResidency,
   idpSimulatorUrl,
   installMethod,
   LOCAL_GATEWAY_URL,
@@ -86,4 +87,3 @@ export {
   SAAS_DOCS_ORIGIN,
 } from "./docs-origins.ts";
 export { zodErrorMessage } from "./zod-error-message.ts";
-export { mapZodIssuesToLogContext } from "./zod-issues.ts";

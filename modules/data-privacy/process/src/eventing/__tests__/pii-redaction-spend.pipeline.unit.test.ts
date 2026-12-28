@@ -10,8 +10,10 @@ import {
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
+import type { PiiRedactionSpendService } from "../../services/pii-redaction-spend.service.ts";
 import { buildPiiRedactionSpendPipeline } from "../pii-redaction-spend.pipeline.ts";
 
 const ORGANIZATION_ID = "organization-1";
@@ -36,7 +38,12 @@ function harness() {
     eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
   });
-  const registered = eventing.register(buildPiiRedactionSpendPipeline());
+  const registered = eventing.register(
+    buildPiiRedactionSpendPipeline({
+      spend: createApiFixture<Pick<PiiRedactionSpendService, "recordKept">>(),
+      pruneRecorded: async () => void 0,
+    }),
+  );
   const stored = () =>
     eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,
@@ -61,6 +68,16 @@ describe("given data-privacy's PII redaction spend pipeline", () => {
       idempotencyKey: `${ORGANIZATION_ID}:pii-redaction-spend-priced:piiredaction_a`,
       data: fact("piiredaction_a"),
     });
+  });
+
+  /** @scenario "A failed priced spend write is retried under the same request id" */
+  it("keeps a replayed request as one fact, keyed by its request id", async () => {
+    const { send, stored } = harness();
+
+    await send.send(fact("piiredaction_a"));
+    await send.send(fact("piiredaction_a"));
+
+    expect(await stored()).toHaveLength(1);
   });
 
   it("stores two requests as two events", async () => {

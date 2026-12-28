@@ -99,6 +99,13 @@ Feature: An online evaluation runs and records the evaluator version its monitor
     Then the code of version 3 runs
     And the reported result records evaluator version 3
 
+  @unit
+  Scenario: A workflow evaluator runs the workflow version its evaluator version records
+    Given a monitor on a workflow evaluator whose version records workflow version 1
+    And the workflow has since published version 2
+    When an evaluation runs for a trace
+    Then the workflow runs at version 1, not the published version 2
+
   @integration
   Scenario: A guardrail called by monitor slug records the evaluator version it ran
     Given a monitor whose evaluator resolves to version 4

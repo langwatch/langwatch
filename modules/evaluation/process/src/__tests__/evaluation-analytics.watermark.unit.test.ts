@@ -68,6 +68,7 @@ const fold = EvaluationAnalyticsFoldProjection.create({
 });
 
 const bareState = (): EvaluationAnalyticsData => fold.init();
+const scheduledState = (): EvaluationAnalyticsData => ({ ...bareState(), evaluationId: "eval-1" });
 
 const context = (appliedEventIds?: string[]): ProjectionStoreContext =>
   ({
@@ -92,27 +93,36 @@ describe("EvaluationAnalyticsStore — write path", () => {
     it("persists the applied-event-id watermark next to the row", async () => {
       const { analytics, store } = makeStore();
 
-      await store.store(bareState(), context(["evt-9"]));
+      await store.store(scheduledState(), context(["evt-9"]));
 
       expect(analytics.written).toHaveLength(1);
       expect(analytics.written[0]!.appliedEventIds).toEqual(["evt-9"]);
     });
   });
 
-  describe("when the state carries no identity of its own", () => {
-    // The old gate refused such a state; the aggregate-id stamp makes one, so
-    // nothing is gated and absence stays authoritative for trustAbsentMiss.
-    /** @scenario no state is unwritable, identity falls back to the aggregate id */
-    it("writes it anyway, stamped from the aggregate id", async () => {
+  describe("when the state folded an event that names its evaluation", () => {
+    it("writes it at the current version, with no other signal needed", async () => {
       const { analytics, store } = makeStore();
 
-      await store.store(bareState(), context());
+      await store.store(scheduledState(), context());
 
       expect(analytics.written).toHaveLength(1);
       expect(analytics.written[0]!.row.evaluationId).toBe("eval-1");
       expect(analytics.written[0]!.row.version).toBe(
         EVALUATION_ANALYTICS_PROJECTION_VERSION_LATEST,
       );
+    });
+  });
+
+  describe("when the fold applied none of the events", () => {
+    /** @scenario an evaluation fold writes no row for a state no event reached */
+    it("writes nothing, one at a time or in a batch", async () => {
+      const { analytics, store } = makeStore();
+
+      await store.store(bareState(), context());
+      await store.storeBatch([{ state: bareState(), context: context() }]);
+
+      expect(analytics.written).toEqual([]);
     });
   });
 });

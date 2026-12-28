@@ -33,6 +33,7 @@ func usd(v float64) *float64 { return &v }
 // OpenAI slot, so a refusal of a provider model is the policy and not a
 // missing credential.
 func langWatchKeyBundle() *domain.Bundle {
+	below := 8000
 	b := testBundle()
 	b.LangWatchModelsOnly = true
 	b.Config.HostedModels = []domain.HostedModel{
@@ -41,6 +42,14 @@ func langWatchKeyBundle() *domain.Bundle {
 		{ID: "langwatch/evals-preview", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{InputPer1MTokensUSD: usd(0.37), OutputPer1MTokensUSD: usd(0),
 				IsAverage: true, PricingVersion: "2026-11-27.prod-1"}},
+		{ID: "langwatch/judge-preview", OwnedBy: "langwatch",
+			Pricing: domain.HostedModelPricing{
+				InputPer1MTokensUSD: usd(0.24), OutputPer1MTokensUSD: usd(0), IsAverage: true,
+				Tiers: []domain.HostedModelPriceTier{
+					{BelowInputTokens: &below, InputPer1MTokensUSD: 0.24, PricingVersion: "2026-11-27.prod-1"},
+					{InputPer1MTokensUSD: 1.57, ChargedFrom: "2027-01-01"},
+				},
+			}},
 		{ID: "langwatch/pii-redaction-1", OwnedBy: "langwatch",
 			Pricing: domain.HostedModelPricing{Per1MCharactersUSD: usd(0.5)}},
 	}
@@ -49,22 +58,31 @@ func langWatchKeyBundle() *domain.Bundle {
 
 // countingProvider stands in for every model provider and counts what reached it.
 type countingProvider struct {
-	mu   sync.Mutex
-	hits int
+	mu        sync.Mutex
+	hits      int
+	providers []domain.ProviderID
 }
 
 func (c *countingProvider) mock() *mockProvider {
 	return &mockProvider{
-		dispatchFn: func(context.Context, *domain.Request, domain.Credential) (*domain.Response, error) {
+		dispatchFn: func(_ context.Context, _ *domain.Request, cred domain.Credential) (*domain.Response, error) {
 			c.mu.Lock()
 			defer c.mu.Unlock()
 			c.hits++
+			c.providers = append(c.providers, cred.ProviderID)
 			return successResponse(), nil
 		},
 		listFn: func(context.Context, []domain.Credential) ([]domain.Model, []domain.ModelDiscoveryGap, error) {
 			return []domain.Model{{ID: "gpt-5-mini", ProviderID: domain.ProviderOpenAI}}, nil, nil
 		},
 	}
+}
+
+// dispatchedTo is the provider of each credential a call was dispatched on, in order.
+func (c *countingProvider) dispatchedTo() []domain.ProviderID {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]domain.ProviderID(nil), c.providers...)
 }
 
 func (c *countingProvider) count() int {
@@ -163,7 +181,7 @@ const systemOneBody = `{"model":"langwatch/instant-preview","text":"Release the 
 func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.T) {
 	listed := listModels(t, lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: &countingProvider{}}))
 
-	for _, id := range []string{"langwatch/instant-preview", "langwatch/evals-preview", "langwatch/pii-redaction-1"} {
+	for _, id := range []string{"langwatch/instant-preview", "langwatch/evals-preview", "langwatch/judge-preview", "langwatch/pii-redaction-1"} {
 		require.Contains(t, listed, id)
 		assert.Equal(t, "langwatch", listed[id].OwnedBy, id)
 	}
@@ -172,6 +190,12 @@ func TestModelsList_LangWatchKey_ShowsTheHostedModelsWithTheirPrices(t *testing.
 	assert.InDelta(t, 0.37, listed["langwatch/evals-preview"].Pricing["input_per_1m_tokens_usd"], 1e-9)
 	assert.InDelta(t, 0.0, listed["langwatch/evals-preview"].Pricing["output_per_1m_tokens_usd"], 1e-9)
 	assert.Equal(t, map[string]any{"per_1m_characters_usd": 0.5, "is_average": false}, listed["langwatch/pii-redaction-1"].Pricing)
+	judge := listed["langwatch/judge-preview"].Pricing
+	assert.InDelta(t, 0.24, judge["input_per_1m_tokens_usd"], 1e-9)
+	assert.Equal(t, []any{
+		map[string]any{"below_input_tokens": 8000.0, "input_per_1m_tokens_usd": 0.24, "pricing_version": "2026-11-27.prod-1"},
+		map[string]any{"input_per_1m_tokens_usd": 1.57, "charged_from": "2027-01-01"},
+	}, judge["tiers"])
 }
 
 // @scenario "The model list marks the Evals price as an average"
@@ -225,22 +249,24 @@ func TestModelsList_VirtualKey_HidesTheHostedModels(t *testing.T) {
 	}
 }
 
-// @scenario "A chat call naming a LangWatch model is refused by name"
-func TestChat_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
+// @scenario "A messages call naming a LangWatch model is refused by name"
+func TestMessages_LangWatchModel_IsRefusedAsOperationUnsupported(t *testing.T) {
 	provider := &countingProvider{}
 	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
 
-	rec := lwCall(router, http.MethodPost, "/v1/chat/completions",
-		`{"model":"langwatch/evals-preview","messages":[{"role":"user","content":"hi"}]}`)
+	rec := lwCall(router, http.MethodPost, "/v1/messages",
+		`{"model":"langwatch/evals-preview","max_tokens":10,"messages":[{"role":"user","content":"hi"}]}`)
 
 	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "/v1/chat/completions", "the refusal names the routes that answer it")
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
-// supports: "A chat call naming a LangWatch model is refused by name"
-func TestChat_LangWatchModel_GzipBody_IsRefusedAsOperationUnsupported(t *testing.T) {
+// supports: "A LangWatch key's chat completion on a LangWatch model goes to LangWatch"
+func TestChat_LangWatchModel_GzipBody_GoesToTheModelsDoor(t *testing.T) {
 	provider := &countingProvider{}
-	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
+	hosted := ok200()
+	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), hosted: hosted, provider: provider})
 	var compressed bytes.Buffer
 	zw := gzip.NewWriter(&compressed)
 	// Long and repetitive, so gzip compresses it instead of storing it verbatim.
@@ -252,11 +278,13 @@ func TestChat_LangWatchModel_GzipBody_IsRefusedAsOperationUnsupported(t *testing
 	rec := lwCall(router, http.MethodPost, "/v1/chat/completions", compressed.String(),
 		"Content-Encoding", "gzip")
 
-	assert.Equal(t, string(domain.ErrOperationUnsupported), errorCode(t, rec), rec.Body.String())
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Len(t, hosted.calls, 1, "the door gets the decoded body")
+	assert.Contains(t, string(hosted.calls[0].Body), `"langwatch/evals-preview"`)
 	assert.Zero(t, provider.count(), "no provider receives the call")
 }
 
-// supports: "A chat call naming a LangWatch model is refused by name"
+// supports: "A LangWatch key's chat completion on a LangWatch model goes to LangWatch"
 func TestChat_LangWatchKey_BrokenGzipBody_IsAnsweredAsABadBody(t *testing.T) {
 	provider := &countingProvider{}
 	router := lwModelsRouter(lwModelsSetup{bundle: langWatchKeyBundle(), provider: provider})
@@ -283,7 +311,7 @@ func TestDecisions_LangWatchModel_IsAnsweredByTheModelsDoor(t *testing.T) {
 	assert.Zero(t, provider.count(), "OpenAI is not called")
 }
 
-// supports: "A chat call naming a LangWatch model is refused by name"
+// supports: "A messages call naming a LangWatch model is refused by name"
 func TestOperationUnsupported_IsAGatewayErrorCodeAnswered400(t *testing.T) {
 	registerErrorStatusesOnce()
 	rec := httptest.NewRecorder()
@@ -414,6 +442,7 @@ func TestSystemOne_VirtualKeyWithIdempotencyKey_IsStillRelayed(t *testing.T) {
 }
 
 // @scenario "A virtual key cannot call System One on a LangWatch model"
+// @scenario "A virtual key without LangWatch models switched on is refused as today"
 func TestSystemOne_VirtualKey_IsRefusedAsModelNotAllowed(t *testing.T) {
 	hosted := ok200()
 	router := lwModelsRouter(lwModelsSetup{bundle: testBundle(), hosted: hosted})

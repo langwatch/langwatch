@@ -23,6 +23,10 @@ import type { TraceListItem } from "../../../../../../../behavior/explorer/types
 import { useTimeFormatStore } from "../../../../../../../features/explorer/behavior/time-format.store.ts";
 import { useOpenTraceDrawer } from "../../../../../../../features/trace-drawer/behavior/use-open-trace-drawer.ts";
 import { formatISOTimestamp } from "../../../../../../../model/display-formatters.ts";
+import {
+  tallyEvaluationVerdicts,
+  verdictDotColor,
+} from "../../../../../../../model/explorer/evaluation-verdict-tally.ts";
 import { truncateText } from "../../../../../../../model/explorer/trace-table/chat-content.ts";
 import {
   EXPANDED_BG,
@@ -461,16 +465,16 @@ const CountChip: React.FC<{
   </HStack>
 );
 
-const EvaluationChip: React.FC<{
+export const EvaluationChip: React.FC<{
   evaluations: TraceListItem["evaluations"];
 }> = ({ evaluations }) => {
-  const passed = evaluations.filter((e) => e.passed === true).length;
-  const failed = evaluations.some((e) => e.passed === false);
+  const tally = tallyEvaluationVerdicts({ evaluations });
+  if (tally.judged === 0) return null;
   return (
     <HStack gap={0.5} flexShrink={0}>
-      <Circle size="6px" bg={failed ? "red.solid" : "green.solid"} />
+      <Circle size="6px" bg={verdictDotColor({ tally })} />
       <Text textStyle="2xs" color="fg.subtle">
-        {passed}/{evaluations.length}
+        {tally.passed}/{tally.judged}
       </Text>
     </HStack>
   );

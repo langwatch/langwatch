@@ -23,6 +23,7 @@ import type {
   ConnectedRenewRequest,
 } from "./connected-billing.schemas.ts";
 import type { RenewalCompletion } from "./connected-billing.ts";
+import type { CreditPayerRead, ModelCallPayerRead } from "./credits.ts";
 import type { RetentionStorageOutcome, RetentionStorageReport } from "./growth-seat-event.ts";
 import type { SubscriptionWrite } from "./one-live-plan.ts";
 import type { Currency } from "./pricing.ts";
@@ -182,6 +183,74 @@ export interface BillingApi {
    * @throws {BillingFactsUnavailableError} off LangWatch Cloud or with no payment provider
    */
   findStripePriceFacts(): Promise<BillingStripePriceFact[]>;
+  /**
+   * Who pays for the organization's billable Strict checks now (ADR-250): credits, the monthly
+   * bill, or nobody. A failed balance read is `unknown` (`monthly_bill` when usage-billed), never
+   * a throw; it throws only when the organization itself cannot be read.
+   */
+  getCreditPayer(input: { organizationId: string }): Promise<CreditPayerRead>;
+  /**
+   * Strict routing found nobody paying: emails the organization's admins and Billing members
+   * once per newest purchase when billing also reads `none` (ADR-250 decision 7). Never throws.
+   */
+  noticeCreditsRanOut(input: { organizationId: string }): Promise<void>;
+  /**
+   * What LangWatch pays for the organization's PII model nears or passed the month's cap: tells
+   * operators on the plan-limit Slack channel. False when nothing was sent; a failed send never
+   * throws.
+   */
+  noticePiiFinancingCapReached(input: PiiFinancingCapNotice): Promise<boolean>;
+  /**
+   * An organization's PII checks near their monthly maximum, or paused at it: tells operators on
+   * the plan-limit Slack channel. False when nothing was sent; a failed send never throws.
+   */
+  noticePiiChecksMaximum(input: PiiChecksMaximumNotice): Promise<boolean>;
+  /**
+   * Whether the organization's PII model use could be charged now: usable credits where they are
+   * released, or a bill that carries the PII price. Read strictly: anything unread is `unknown`.
+   */
+  getPiiChargeability(input: { organizationId: string }): Promise<PiiChargeability>;
+  /**
+   * An admin accepted the PII price and no bill could charge it: tells operators to contact the
+   * organization, at most once a day. Never throws.
+   */
+  noticePiiNotChargeable(input: { organizationId: string }): Promise<void>;
+  /**
+   * Who pays for an API call to LangWatch models now (ADR-252): credits, the monthly bill for a
+   * usage-billed organisation, nobody, `unknown` when the balance could not be read, or the
+   * `licence` off LangWatch Cloud. Throws only when the organisation itself cannot be read.
+   */
+  getModelCallPayer(input: { organizationId: string }): Promise<ModelCallPayerRead>;
 }
+
+export type PiiChargeability = "chargeable" | "not_chargeable" | "unknown";
+
+/** What LangWatch paid for an organization's PII model in a UTC month, and the most it pays. */
+export type PiiFinancingCapNotice = Readonly<{
+  organizationId: string;
+  /** `warning`: the cost nears the cap. `cap`: it passed it, and the check stopped. */
+  alert: "warning" | "cap";
+  /** When, to the minute in UTC, as `2026-12-25T16:30Z`: for `cap`, when the check stopped. */
+  at: string;
+  /** The UTC month, as `2026-12`. */
+  month: string;
+  spentNanoUsd: number;
+  capNanoUsd: number;
+}>;
+
+/** What an organization's PII checks used in a UTC month at list price, and their maximum. */
+export type PiiChecksMaximumNotice = Readonly<{
+  organizationId: string;
+  /** `warning`: at 80 percent, checks still run. `maximum`: they paused. */
+  alert: "warning" | "maximum";
+  /** When, to the minute in UTC, as `2026-12-25T16:30Z`. */
+  at: string;
+  /** The UTC month, as `2026-12`. */
+  month: string;
+  usedNanoUsd: number;
+  maximumNanoUsd: number;
+  /** Whether a guardrail ran this month: its texts pass unchecked while paused. */
+  guardrails: boolean;
+}>;
 
 export const BillingApi = moduleApi<BillingApi>()("billing");

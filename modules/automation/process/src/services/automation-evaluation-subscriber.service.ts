@@ -19,16 +19,17 @@ import { handleEvaluationAlertTriggerMatch } from "../eventing/evaluation-alert-
 import { handleGraphTriggerActivity } from "../eventing/graph-trigger-activity.subscriber.ts";
 import { handleTraceAlertTriggerMatch } from "../eventing/trace-alert-trigger-match.subscriber.ts";
 import type { AutomationGraphActivity } from "../features/graph-alert/services/automation-graph-activity.service.ts";
+import type { TriggerLabelRemovalService } from "../features/label/services/trigger-label-removal.service.ts";
 import type { AutomationMicrobatchQueue } from "../features/microbatch/services/automation-microbatch-queue.service.ts";
 import type { AutomationMatchRecordMetricsSink } from "../features/runaway/services/automation-match-record-metrics.service.ts";
 import type { AutomationTriggerMatchRecorder } from "../features/settlement/services/automation-trigger-match-dispatcher.service.ts";
 import type { AutomationTraceTriggerCatalogueRepository } from "../repositories/automation-trace-trigger-catalogue.repository.ts";
 import {
   triggerEvaluationRowOf,
-  triggerEvaluationRowOfRun,
   type EvaluationSettledResult,
 } from "../rules/trigger-evaluation-row.rules.ts";
 import type { AutomationEvaluationTriggerFilter } from "./automation-evaluation-trigger-filter.service.ts";
+import type { TriggerMonitorGateService } from "./trigger-monitor-gate.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 
 export type { EvaluationSettledResult };
@@ -47,9 +48,11 @@ export class AutomationEvaluationSubscriberService {
     evaluationFilters: AutomationEvaluationTriggerFilter;
     triggerMatches: AutomationTriggerMatchRecorder;
     matchRecordMetrics: AutomationMatchRecordMetricsSink;
-    runs: Pick<EvaluationApi, "findRunByEvaluationId" | "findRunsByTraceId">;
+    runs: Pick<EvaluationApi, "findRunByEvaluationId">;
     queryFlag: TriggerQueryFlag;
     microbatchQueue: AutomationMicrobatchQueue;
+    monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
+    labels: Pick<TriggerLabelRemovalService, "removeTriggerLabel">;
   }): AutomationEvaluationSubscriberService {
     return new AutomationEvaluationSubscriberService(input);
   }
@@ -62,9 +65,11 @@ export class AutomationEvaluationSubscriberService {
       evaluationFilters: AutomationEvaluationTriggerFilter;
       triggerMatches: AutomationTriggerMatchRecorder;
       matchRecordMetrics: AutomationMatchRecordMetricsSink;
-      runs: Pick<EvaluationApi, "findRunByEvaluationId" | "findRunsByTraceId">;
+      runs: Pick<EvaluationApi, "findRunByEvaluationId">;
       queryFlag: TriggerQueryFlag;
       microbatchQueue: AutomationMicrobatchQueue;
+      monitorGate: Pick<TriggerMonitorGateService, "findWithLiveSubject">;
+      labels: Pick<TriggerLabelRemovalService, "removeTriggerLabel">;
     },
   ) {}
 
@@ -158,13 +163,8 @@ export class AutomationEvaluationSubscriberService {
         metrics: this.deps.matchRecordMetrics,
         queryFlag: this.deps.queryFlag,
         microbatchQueue: this.deps.microbatchQueue,
-        traceResults: {
-          findTraceResultRows: async ({ tenantId, traceId }) =>
-            (await this.deps.runs.findRunsByTraceId({ tenantId, traceId })).map((run) => ({
-              evaluationId: run.evaluationId,
-              row: triggerEvaluationRowOfRun(run),
-            })),
-        },
+        monitorGate: this.deps.monitorGate,
+        labels: this.deps.labels,
       },
       event,
       context,

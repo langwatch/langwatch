@@ -24,6 +24,33 @@ export function generate(resource: string): Ksuid {
   return node.generate(resource);
 }
 
+/**
+ * A KSUID derived instead of drawn at random: the same environment, resource, second and seed
+ * bytes always give the same id, so callers that must all target one row agree on its id. The
+ * first 12 seed bytes (a hash of what names the row) fill the instance and sequence fields.
+ */
+export function derive({
+  environment,
+  resource,
+  timestamp,
+  seed,
+}: {
+  environment: string;
+  resource: string;
+  timestamp: number;
+  seed: Uint8Array;
+}): Ksuid {
+  if (seed.length < 12) throw new RangeError("A derived KSUID needs at least 12 seed bytes");
+  const sequence = new DataView(seed.buffer, seed.byteOffset + 8, 4);
+  return new Ksuid({
+    environment,
+    resource,
+    timestamp,
+    instance: new Instance(Instance.schemes.RANDOM, seed.slice(0, 8)),
+    sequenceId: sequence.getUint32(0),
+  });
+}
+
 export function getEnvironment(): string {
   return node.environment;
 }

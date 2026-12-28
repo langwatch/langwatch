@@ -1,4 +1,9 @@
-import { HANDOFF_PROCESS_NAME, type ProcessRef, type ProcessStore } from "@langwatch/eventing";
+import {
+  COMMAND_HANDOFF_PROCESS_NAME,
+  HANDOFF_PROCESS_NAME,
+  type ProcessRef,
+  type ProcessStore,
+} from "@langwatch/eventing";
 import { createLogger } from "@langwatch/observability";
 import type {
   AggregateProcessManager,
@@ -97,7 +102,7 @@ export class ManagerExplorerService {
           ...c,
           // The hand-off outbox is hosted by eventing itself, not by a pipeline's process managers.
           pipelineName:
-            c.processName === HANDOFF_PROCESS_NAME
+            c.processName === HANDOFF_PROCESS_NAME || c.processName === COMMAND_HANDOFF_PROCESS_NAME
               ? "(eventing hand-off outbox)"
               : "(not registered)",
           scheduled: false,

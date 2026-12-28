@@ -48,6 +48,10 @@ export const WithHint: Story = {
   args: { hint: "Seats in use across the whole organization, lite members not counted." },
 };
 
+export const WithHintLink: Story = {
+  args: { hint: "12 traces failed with an error, 3 traces skipped", onHintClick: () => undefined },
+};
+
 /** Anything can stand in for the figure: a chip, or a muted phrase. */
 export const ChipInPlaceOfFigure: Story = {
   args: { label: "Plan", children: <Badge>Enterprise</Badge> },

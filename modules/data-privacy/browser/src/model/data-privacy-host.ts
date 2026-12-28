@@ -6,6 +6,8 @@
 
 import { createContext, useContext } from "react";
 
+import { NOT_SHOWN_CREDITS, type PrivacyStrictCredits } from "./strict-credits.ts";
+
 /** The organization, team and project the address is about. */
 export type PrivacyHostScope = {
   organizationId: string | undefined;
@@ -72,11 +74,22 @@ export abstract class DataPrivacyHostApi {
   /** Whether this reader may activate a licence, so the advert links there. */
   abstract mayManageLicence(): boolean;
 
-  /** Euros for a euro Growth plan, else dollars; "loading" first, "unknown" if the read failed. */
+  /** What the organization is billed in, else dollars; "loading" first, "unknown" if it failed. */
   abstract billingCurrency(): PrivacyBillingCurrencyReading;
 
-  /** Reads the plan again, for a save waiting on the currency; settles when the read does. */
+  /** Reads the currency again, for a save waiting on the currency; settles when the read does. */
   abstract refreshBillingCurrency(): Promise<void>;
+
+  /** Sends the reader to another page of the application, such as Add credits on Plan & billing. */
+  abstract navigate(to: string): void;
+
+  /** Who pays for Strict, from billing, while prepaid credits are released (ADR-250). */
+  strictCredits(): PrivacyStrictCredits {
+    return NOT_SHOWN_CREDITS;
+  }
+
+  /** Asks billing for the balance again; settles when the read does. */
+  async refreshStrictCredits(): Promise<void> {}
 }
 
 const DataPrivacyHostContext = createContext<DataPrivacyHostApi | undefined>(void 0);

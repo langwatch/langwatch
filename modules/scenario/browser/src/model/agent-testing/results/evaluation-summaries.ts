@@ -1,7 +1,7 @@
 /**
- * What the evaluator results of a run say, read three ways: one result, the
- * failed evaluator, and one evaluator over every scenario. Pass/fail reads
- * Pass/Fail or a pass rate; score reads its number or mean; unreadable is skipped.
+ * What the evaluator results of a run say: one result, the failed evaluator, and
+ * one evaluator over every scenario. Pass/fail reads Pass/Fail or a pass rate;
+ * score reads its number or mean; an error counts apart; the rest is skipped.
  * @see specs/features/agent-testing/results-tabs.feature
  */
 
@@ -82,8 +82,12 @@ export interface EvaluatorSummary {
   meanScore: number | null;
   /** How many scenario runs gave it something to read. */
   counted: number;
-  /** How many scenario runs gave it no verdict and no number: skipped, or an error. */
+  /** How many scenario runs left it nothing to read. */
   skipped: number;
+  /** How many scenario runs it failed on with an error. */
+  errored: number;
+  /** The distinct labels it gave with no score, the most frequent first. */
+  labels: string[];
 }
 
 /** The running count of one evaluator across the runs read so far. */
@@ -93,6 +97,8 @@ interface EvaluatorTally {
   failed: number;
   scores: number[];
   skipped: number;
+  errored: number;
+  labels: Map<string, number>;
 }
 
 function tallyEvaluation({
@@ -103,6 +109,10 @@ function tallyEvaluation({
   evaluation: RunEvaluation;
 }): void {
   tally.name = evaluation.name;
+  if (evaluation.status === "error") {
+    tally.errored += 1;
+    return;
+  }
   const kind = evaluationKind(evaluation);
   if (kind === "passfail") {
     const passed = evaluation.passed ?? evaluation.status === "passed";
@@ -110,6 +120,8 @@ function tallyEvaluation({
     else tally.failed += 1;
   } else if (kind === "score" && evaluation.score !== undefined) {
     tally.scores.push(evaluation.score);
+  } else if (evaluation.label) {
+    tally.labels.set(evaluation.label, (tally.labels.get(evaluation.label) ?? 0) + 1);
   } else {
     tally.skipped += 1;
   }
@@ -138,6 +150,10 @@ function summaryOfTally({
     meanScore: kind === "score" ? scoreSum / tally.scores.length : null,
     counted: verdicts + tally.scores.length,
     skipped: tally.skipped,
+    errored: tally.errored,
+    labels: [...tally.labels.entries()]
+      .toSorted((left, right) => right[1] - left[1])
+      .map(([label]) => label),
   };
 }
 
@@ -161,6 +177,8 @@ export function summarizeEvaluations({
         failed: 0,
         scores: [],
         skipped: 0,
+        errored: 0,
+        labels: new Map<string, number>(),
       };
       tallyEvaluation({ tally, evaluation });
       tallies.set(evaluation.evaluatorId, tally);

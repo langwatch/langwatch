@@ -1,10 +1,23 @@
-import { TRACE_REMOVAL_EVENT_CHUNK_SIZE, type TraceRemovalState } from "@langwatch/trace-contract";
+import {
+  TRACE_ERASURE_OWNER_DELAY_MS,
+  TRACE_REMOVAL_EVENT_CHUNK_SIZE,
+  type TraceRemovalState,
+} from "@langwatch/trace-contract";
 
 /** KSUID resources: the subject's name without hyphens (record §3.2). */
 export const TRACE_REMOVAL_KSUID_RESOURCE = "traceremoval";
 export const TRACE_ERASURE_KSUID_RESOURCE = "traceerasure";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * How old the 'deleted' rows are before trace erases (ADR-217 §9.15): the 60 seconds in which a
+ * process that read before them may still store the trace, and 10 for the rows' own insert.
+ */
+export const TRACE_ERASURE_MARK_AGE_MS = TRACE_ERASURE_OWNER_DELAY_MS + 10_000;
+
+/** When trace's own erase first runs: 20 seconds for the rows to be written, then their age. */
+export const TRACE_ERASURE_FIRST_RUN_MS = TRACE_ERASURE_MARK_AGE_MS + 20_000;
 
 export type TraceRemovalRowState = "archived" | "restored" | "deleted";
 
@@ -18,6 +31,7 @@ export type TraceRemovalRow = {
   removedByUserId: string;
   eraseAt: number | null;
   requestId: string;
+  /** The row's version: the event's time, or for a 'deleted' row when it was written. */
   updatedAt: number;
 };
 

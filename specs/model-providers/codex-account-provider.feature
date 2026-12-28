@@ -43,6 +43,97 @@ Feature: Codex, the sign-in-with-OpenAI model provider
     When the code expires before I approve it
     Then the surface says the sign-in timed out and offers to start again
 
+  @unit
+  Scenario: A code approved by a different OpenAI account stores nothing
+    Given I started a Codex sign-in for my project
+    When an OpenAI account whose email is not my LangWatch email approves the code
+    Then no provider is created and no tokens are stored
+    And the surface says the approving account must use my LangWatch email
+    And nothing about the approving account is shown
+
+  @unit
+  Scenario: A code approved by my own OpenAI account connects
+    Given I started a Codex sign-in for my project
+    When my OpenAI account, with the same verified email as my LangWatch account, approves the code
+    Then the provider is connected and names my account email and plan
+
+  @unit
+  Scenario: An unconfirmed LangWatch email cannot connect a ChatGPT account
+    Given my LangWatch email is not confirmed
+    And I started a Codex sign-in for my project
+    When an OpenAI account with that same email approves the code
+    Then no provider is created and no tokens are stored
+    And the surface asks me to confirm my LangWatch email first
+
+  @unit
+  Scenario: An install without email connects the starter's own ChatGPT account
+    Given the install sends no email, so my LangWatch email cannot be confirmed
+    And I started a Codex sign-in for my project
+    When my OpenAI account with my LangWatch email approves the code
+    Then the provider is connected
+
+  @unit
+  Scenario: An approving account whose email OpenAI has not verified cannot connect
+    Given I started a Codex sign-in for my project
+    When an OpenAI account with my email approves the code, but OpenAI says that email is not verified
+    Then no provider is created and no tokens are stored
+    And the surface says that ChatGPT account isn't mine
+
+  @unit
+  Scenario: A refused sign-in code cannot be retried
+    Given my Codex sign-in was refused because another account approved it
+    When the same code is polled again
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
+  Scenario: A sign-in code finishes only once
+    Given my Codex sign-in finished
+    When the same code is polled again
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
+  Scenario: Only the person who started the sign-in can finish it
+    Given a teammate started a Codex sign-in for our project
+    When I poll that sign-in
+    Then the poll is refused as expired and OpenAI is not asked
+
+  @unit
+  Scenario: A project has one live sign-in code at a time
+    Given I started a Codex sign-in for my project
+    When I start another one
+    Then only the newest code can finish the sign-in
+
+  @unit
+  Scenario: A newer sign-in is never overwritten by an older one
+    Given an earlier Codex sign-in for our provider was approved but has not finished saving
+    When a newer sign-in for the same provider connects
+    And the earlier one then finishes
+    Then the newer connection is the one stored
+
+  @unit
+  Scenario: A completion that lost its claim stores nothing
+    Given my approved Codex sign-in is finishing
+    When its completion claim lapses before the provider is written
+    Then the poll is refused as expired and no tokens are stored
+
+  @unit
+  Scenario: A code replaced while the issuer answers stores nothing
+    Given my approved Codex sign-in is finishing
+    When a newer sign-in is started for the project before the code is spent
+    Then the poll is refused as expired and no tokens are stored
+
+  @unit
+  Scenario: Polling a sign-in is rate limited per person and project
+    Given I started a Codex sign-in for my project
+    When I poll it more often than the sign-in allows
+    Then the extra polls are refused before OpenAI is asked
+
+  @unit
+  Scenario: Starting a sign-in is rate limited per person and project
+    Given I started Codex sign-ins for my project as often as the window allows
+    When I start one more
+    Then the start is refused before OpenAI is asked
+
   Scenario: Tokens are stored encrypted and scoped like any provider credential
     Given I completed the Codex sign-in
     Then the OAuth tokens are stored encrypted on the provider row

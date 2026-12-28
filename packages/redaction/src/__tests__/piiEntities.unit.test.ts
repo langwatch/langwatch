@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { REDACTION_MARKER_ENTITIES, SECRET_MARKER_ENTITY } from "../markers.ts";
 import {
   ESSENTIAL_PII_ENTITIES,
+  NATIONAL_ID_PII_ENTITIES,
   PRESIDIO_STRICT_ENTITIES,
   STRICT_ONLY_PII_ENTITIES,
 } from "../piiEntities.ts";
@@ -35,6 +36,48 @@ describe("given the identifiers the native engine covers", () => {
       "IN_PAN",
       "IN_AADHAAR",
       "BR_CPF",
+      "AR_CUIT",
+      "BR_PIS",
+      "CA_SIN",
+      "CL_RUT",
+      "MX_CURP",
+      "MX_RFC",
+      "ES_NIF",
+      "ES_NIE",
+      "PT_CC",
+      "FR_NIR",
+      "FR_NIF",
+      "NL_BSN",
+      "BE_NRN",
+      "PL_PESEL",
+      "PL_NIP",
+      "SE_PERSONNUMMER",
+      "NO_FNR",
+      "FI_PERSONAL_IDENTITY_CODE",
+      "IS_KENNITALA",
+      "EE_LT_PERSONAL_CODE",
+      "LV_PERSONAL_CODE",
+      "CZ_SK_BIRTH_NUMBER",
+      "RO_CNP",
+      "SI_EMSO",
+      "RS_JMBG",
+      "IT_FISCAL_CODE",
+      "IE_PPS",
+      "UK_NINO",
+      "CH_AHV",
+      "CN_RIC",
+      "HK_HKID",
+      "TW_NATIONAL_ID",
+      "JP_MY_NUMBER",
+      "KR_RRN",
+      "MY_NRIC",
+      "TH_TNIN",
+      "PK_CNIC",
+      "LK_NIC",
+      "TR_TCKN",
+      "AE_EMIRATES_ID",
+      "ZA_ID",
+      "RU_SNILS",
     ]);
   });
 });
@@ -122,8 +165,11 @@ describe("given a redaction marker naming an identifier", () => {
   });
 
   /** @scenario "The settings picker offers each identifier under the level that detects it" */
-  it("keeps the Brazilian CPF as the one native-only identifier", () => {
+  it("keeps the Brazilian CPF and the national ID numbers as the native-only identifiers", () => {
     const analyzer = new Set<string>(PRESIDIO_STRICT_ENTITIES);
-    expect(ESSENTIAL_PII_ENTITIES.filter((entity) => !analyzer.has(entity))).toEqual(["BR_CPF"]);
+    expect(ESSENTIAL_PII_ENTITIES.filter((entity) => !analyzer.has(entity))).toEqual([
+      "BR_CPF",
+      ...NATIONAL_ID_PII_ENTITIES,
+    ]);
   });
 });

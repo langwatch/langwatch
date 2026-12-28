@@ -10,6 +10,8 @@ import {
   datasetProvider,
   emailProvider,
   isAutomationPauseReason,
+  isQueryRefusedPauseReason,
+  withheldWordsOf,
   type NextFiring,
   slackProvider,
   webhookProvider,
@@ -276,6 +278,9 @@ function listLabel(items: string[]): string | null {
 export function nextFiringLine(next: WireOf<NextFiring>): string {
   switch (next.kind) {
     case "paused":
+      if (isQueryRefusedPauseReason(next.pausedReason)) {
+        return `Paused: your privacy settings hide ${withheldWordsOf(next.pausedReason)}`;
+      }
       return isAutomationPauseReason(next.pausedReason)
         ? "Paused by LangWatch for runaway volume"
         : "Paused, so nothing is sent";
@@ -289,6 +294,12 @@ export function nextFiringLine(next: WireOf<NextFiring>): string {
       return "Acts on each matching trace";
     case "alert":
       return "Checked as data arrives";
+    case "value": {
+      const minutes = Math.round(next.checkIntervalMs / 60_000);
+      return `Checks its query every ${minutes} ${minutes === 1 ? "minute" : "minutes"}`;
+    }
+    case "batch":
+      return "Checks each time a batch settles";
     default: {
       const exhaustive: never = next;
       return exhaustive;

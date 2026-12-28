@@ -55,6 +55,12 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     And executeEvaluation is sent for the trace, carrying "question" with the trace's input
     And the trace leaves the queue
 
+  @unit
+  Scenario: A saved evaluation keeps matching in a project that restricts tool calls
+    Given an evaluation whose query selects tool calls, in a project that restricts them
+    When the project's micro-batch runs over a trace the query matches
+    Then executeEvaluation is sent for the trace, as it is without the restriction
+
   @integration
   Scenario: A trace that exists but does not match leaves the queue without a run
     Given a queued trace that is projected but the statement does not match
@@ -83,6 +89,16 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then the trace stays queued for the next tick, up to 3 ticks
 
   @integration
+  Scenario: A dependent run waits for the result it follows before its ticks count
+    Given a dependent run queued for a trace whose upstream result is not readable in evaluations yet
+    When the project's micro-batch runs on 5 ticks
+    Then the run stays queued with no tick counted, up to 60 ticks
+    And an older result of the same evaluation on that trace does not end the wait
+    And the run is never judged on another result while the one it follows is unreadable
+    And once the upstream result is readable and the statement matches, the run is judged
+    And a dependent run whose upstream result is readable but does not match leaves after 3 ticks
+
+  @integration
   Scenario: A pass that fails counts a tick against its traces
     Given the page pass fails
     When the project's micro-batch runs
@@ -101,6 +117,22 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     When the project's micro-batch runs
     Then nothing is judged and the queued traces are kept until the queue expires
     And once they have expired the project leaves the list
+
+  @integration
+  Scenario: A suspended organization's micro-batch judges nothing until the suspension is lifted
+    Given nobody in the organization of a project with queued traces stands
+    When the project's micro-batch runs
+    Then nothing is judged and the queued traces are kept until the queue expires
+    When the suspension is lifted before then and the micro-batch runs
+    Then the queued traces are judged
+
+  @unit
+  Scenario: A micro-batch waits a tick when the organization's standing cannot be read
+    Given the standing of the organization of a project with queued traces cannot be read
+    When the project's micro-batch runs
+    Then the run ends without failing, nothing is judged and the queued traces are kept
+    When the standing can be read on the next tick
+    Then the queued traces are judged
 
   @integration
   Scenario: A pass reads at most 1,000 traces and a run drains up to 10 passes
@@ -144,10 +176,119 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Then no pass reads, the run stops, and every queued trace stays due with no tick counted
     And the next run judges them
 
+  # The run reads as the project itself, which sees trace input and output only where the privacy
+  # settings show them to everybody. The refusal is right; stopping in silence is not.
+  # What monitor does with the report is in modules/monitor/specs/monitor-auto-pause.feature.
+  @unit
+  Scenario: A query that reads hidden content is reported on the second tick in a row that refuses it
+    Given an online evaluation whose query reads trace output, with a queued trace
+    And the privacy settings hide trace output from the project's own runs
+    When two ticks in a row refuse its query
+    Then the second tick, not the first, reports the online evaluation as refused
+    And the report names trace output, the revision that was read and the time it stopped judging
+
+  @unit
+  Scenario: The passes of one run that refuse a query count as one tick
+    Given an online evaluation whose refused query has more queued traces than one pass reads
+    When the project's micro-batch runs once
+    Then nothing is reported
+
+  @unit
+  Scenario: A refused tick that starts late is still a tick of its own
+    Given an online evaluation whose refused tick started most of a minute late
+    When the next tick starts on time, seconds after it, and refuses the query too
+    Then the online evaluation is reported as refused
+
+  @unit
+  Scenario: A trace kept for the next tick is due by that tick when the run started late
+    Given a run that started late for its tick, by less than a tick
+    When it keeps a trace for the next tick
+    Then the trace is due when the next tick starts on time
+    And no later pass of the same run reads it again
+
+  @unit
+  Scenario: A trace kept while a project's runs are behind waits a tick for each check
+    Given a project whose runs start more than a minute after their ticks, one right after the other
+    When each run checks the trace that is due and keeps it for a retry
+    Then the checks of that trace are at least a tick apart
+
+  @unit
+  Scenario: A run is told the tick it is for
+    Given a tick at 09:15 whose run starts late
+    When the project's run is asked for
+    Then it is told 09:15, not the time it started
+
+  @unit
+  Scenario: A refusal is recorded once for each saved revision
+    Given a refusal of an online evaluation's saved revision
+    When it is recorded again on a later tick
+    Then both are one event
+    And a refusal of a revision saved since, or of another online evaluation, is another event
+
+  @unit
+  Scenario: A refusal that cannot be recorded is reported by a later tick
+    Given an online evaluation whose query was refused on one tick
+    When recording the second refusal fails for more ticks than a trace has
+    Then the trace stays due with no more ticks counted
+    And the online evaluation is reported as refused once recording works again
+
+  @unit
+  Scenario: One refused tick between two accepted ones reports nothing
+    Given an online evaluation whose query was refused on one tick
+    When the next tick accepts it and a later tick refuses it once more
+    Then nothing is reported
+
+  @unit
+  Scenario: An accepted tick whose earlier refusal cannot be cleared is read again
+    Given an online evaluation whose query was refused on one tick
+    When the next tick accepts it and the first refusal cannot be cleared
+    Then nothing is judged and every trace stays due with no tick counted
+
+  @unit
+  Scenario: An online evaluation saved after its refused tick starts the count over
+    Given an online evaluation whose query was refused on one tick
+    When it is saved before the next tick refuses it
+    Then nothing is reported on that tick
+
+  @unit
+  Scenario: An unreadable privacy policy reports nothing and counts no tick
+    Given an online evaluation whose query reads trace output, with a queued trace
+    When the privacy policy cannot be read for more ticks than a trace has
+    Then nothing is reported and the trace stays due with no tick counted
+    And it is judged once the policy can be read again
+
+  @unit
+  Scenario: An unreadable privacy policy stops only the online evaluations that read hidden content
+    Given two online evaluations with a queued trace each, the first of which reads trace output
+    When the privacy policy cannot be read
+    Then the trace of the first stays due with no tick counted
+    And the trace of the second is judged on the same tick
+
+  @unit
+  Scenario: A query refused for its own shape is not reported as hidden content
+    Given an online evaluation whose query is refused for something other than what it may read
+    When two ticks in a row refuse it
+    Then nothing is reported
+
+  @unit
+  Scenario: A conversation's end check that reads hidden content is reported too
+    Given a conversation-level online evaluation whose end check reads trace output the privacy settings hide
+    When two ticks in a row refuse its end check
+    Then the online evaluation is reported as refused
+
+  @unit
+  Scenario: A refused end check does not stop conversations that end by quiet minutes
+    Given a conversation-level online evaluation whose end check reads trace output the privacy settings hide
+    And its conversations also end after quiet minutes
+    When two ticks in a row refuse its end check
+    Then nothing is reported
+    And a conversation that ends by quiet minutes is still judged
+
   @integration
   Scenario: The memory and Redis micro-batch queues answer alike
     When the same queue operations run on the memory queue and on Redis
     Then both queue a trace once, take the oldest due first, write back only queued traces, and settle monitors and projects alike
+    And both keep a statement's first refusal until it is cleared, for a day at most
 
   @integration
   Scenario: An unreadable flag keeps the project's queues
@@ -160,6 +301,12 @@ Feature: A trace-level plan that needs ClickHouse runs as a one-minute micro-bat
     Given a queued trace whose project is no longer listed
     When the same trace is queued again
     Then the trace keeps its first entry and its project is listed
+
+  @unit
+  Scenario: A project listing that fails is reported, not answered as queued
+    Given a trace whose slot is written but whose project cannot be listed
+    When the trace is queued
+    Then queueing fails, so the caller's retry lists the project
 
   @integration
   Scenario: A retried trace that left the queue is not written back

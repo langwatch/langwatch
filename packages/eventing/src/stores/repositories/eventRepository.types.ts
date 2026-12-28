@@ -64,6 +64,8 @@ export interface EventRepository {
     aggregateType: string;
     aggregateId: string;
     occurredAtFromMs?: number;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }): Promise<EventRecord[]>;
 
   /**

@@ -1,8 +1,10 @@
 /** What a public-API save says the automation is about: its query, its filter and their checks. */
+import type { LangWatchQLStatementSaver } from "@langwatch/analytics-contract";
 import {
   hasActionableTriggerFilters,
   TriggerFilterQueryInvalidError,
   TriggerFiltersRequiredError,
+  TriggerKindImmutableError,
   TriggerMonitorMismatchError,
   TriggerQueryConflictError,
   type AutomationRestUpdateInput,
@@ -17,11 +19,12 @@ import {
   assertQueryStandsAlone,
   normaliseStatedQuery,
 } from "../rules/trigger-query-condition.rules.ts";
+import { assertValueAlertKeepsACondition } from "../rules/trigger-query-save.rules.ts";
 import type { AutomationLogger } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
 import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
-import type { TriggerQueryPlanner } from "./trigger-query.service.ts";
+import type { TriggerQueryPlanner, TriggerSwitchOnCheck } from "./trigger-query.service.ts";
 
 export interface AutomationRestConditionCollaborators {
   filterValidation: Pick<TriggerFilterValidationService, "assertWritable">;
@@ -39,14 +42,18 @@ export type QueryUpdate = Pick<
   "query" | "matchPlan" | "monitorId" | "triggerKind" | "filters" | "filterQuery" | "queryMigration"
 >;
 
-/** A value alert's query is its only condition unless it also has a graph to fall back on. */
-function assertValueAlertKeepsACondition(stored: Trigger): void {
-  const isValueAlert = stored.matchPlan?.shape === "value" && (stored.query ?? null) !== null;
-  if (isValueAlert && stored.customGraphId === null) throw new TriggerFiltersRequiredError();
-}
+/** The columns to write, and the stored query the write must still find, when one was checked. */
+export type CheckedQueryUpdate = Readonly<{ columns: QueryUpdate }> & TriggerSwitchOnCheck;
 
 /** The columns translate on write adds to a trace automation's save. */
 export type DerivedQuery = Pick<CreateTriggerCommand, "query" | "matchPlan" | "queryMigration">;
+
+type QueryUpdateArgs = {
+  projectId: string;
+  stored: Trigger;
+  input: AutomationRestUpdateInput;
+  saver: LangWatchQLStatementSaver;
+};
 
 export class AutomationRestConditionService {
   static create(
@@ -77,7 +84,7 @@ export class AutomationRestConditionService {
       this.deps.logger.warn(
         {
           projectId: input.projectId,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "could not derive a statement from the trigger's filter; kept on the old path",
       );
@@ -85,35 +92,43 @@ export class AutomationRestConditionService {
     }
   }
 
+  /** The query columns an update writes, and the stored query it switches on, once checked. */
+  async queryUpdate(update: QueryUpdateArgs): Promise<CheckedQueryUpdate> {
+    const { projectId, stored, saver } = update;
+    const columns = await this.queryColumns(update);
+    // A query this save plans was checked for the saver; a stored one is not yet.
+    if (update.input.active !== true || columns.query !== undefined) return { columns };
+    const triggerId = stored.id;
+    const check = await this.deps.queries.assertMaySwitchOn({ projectId, triggerId, saver });
+    return { columns, ...check };
+  }
+
   /**
-   * The query columns an update writes. A new query is planned again; null clears it, which a
-   * trace automation survives only with a filter left; a stated filter replaces the query.
+   * A new query is planned again; null clears it, which a trace automation survives only with a
+   * filter left; a stated filter replaces the query.
    */
-  async queryUpdate({
+  private async queryColumns({
     projectId,
     stored,
     input,
-  }: {
-    projectId: string;
-    stored: Trigger;
-    input: AutomationRestUpdateInput;
-  }): Promise<QueryUpdate> {
+    saver,
+  }: QueryUpdateArgs): Promise<QueryUpdate> {
     const query = normaliseStatedQuery(input.query);
-    if (query) return this.plannedQueryUpdate({ projectId, stored, input, query });
+    if (query) return this.plannedQueryUpdate({ projectId, stored, input, query, saver });
     if (input.monitorId !== undefined && input.monitorId !== null) {
       throw new TriggerMonitorMismatchError();
     }
     const cleared = { query: null, matchPlan: null, monitorId: null, queryMigration: null };
-    if (query === null) return cleared;
-    // `monitorId: null` unlinks the follow-up alone; the query and its plan stay.
-    const unlinked = input.monitorId === null ? { monitorId: null } : {};
-    const touchesFilter = input.filterQuery !== undefined || input.filters !== undefined;
-    if (!touchesFilter) return unlinked;
-    const derived = await this.derivedUpdate({ projectId, stored, input });
-    if (derived) return { ...derived, monitorId: null };
     const statesFilter =
       (input.filterQuery ?? "").trim() !== "" ||
       (input.filters !== undefined && hasActionableTriggerFilters(input.filters));
+    if (query === null || statesFilter) assertValueAlertKeepsACondition(stored);
+    if (query === null) return cleared;
+    // `monitorId: null` unlinks the follow-up alone; the query and its plan stay.
+    const unlinked = input.monitorId === null ? { monitorId: null } : {};
+    if (input.filterQuery === undefined && input.filters === undefined) return unlinked;
+    const derived = await this.derivedUpdate({ projectId, stored, input });
+    if (derived) return { ...derived, monitorId: null };
     const migrated = stored.queryMigration?.status === "adopted";
     if (migrated || (statesFilter && (stored.query ?? null) !== null)) return cleared;
     return unlinked;
@@ -125,11 +140,13 @@ export class AutomationRestConditionService {
     stored,
     input,
     query,
+    saver,
   }: {
     projectId: string;
     stored: Trigger;
     input: AutomationRestUpdateInput;
     query: string;
+    saver: LangWatchQLStatementSaver;
   }): Promise<QueryUpdate> {
     assertQueryStandsAlone({
       filterQuery: input.filterQuery,
@@ -142,11 +159,16 @@ export class AutomationRestConditionService {
       projectId,
       query,
       monitorId,
+      saver,
       triggerId: stored.id,
     });
     // A graph alert keeps its graph for the flag-off path; only a value query can stand in for it.
     if (stored.customGraphId !== null && planned.matchPlan.shape !== "value") {
       throw new TriggerQueryConflictError({ field: "customGraphId" });
+    }
+    // The query's shape decides the kind, and a kind is fixed once the automation exists.
+    if (planned.triggerKind !== stored.triggerKind) {
+      throw new TriggerKindImmutableError(stored.triggerKind.toLowerCase());
     }
     return { ...planned, filters: {}, filterQuery: null, queryMigration: null };
   }
@@ -230,10 +252,7 @@ export class AutomationRestConditionService {
     try {
       this.deps.traceFilters.assertCompiles({ query, projectId });
     } catch (error) {
-      this.deps.logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
-        "trace query refused by the filter translator",
-      );
+      this.deps.logger.warn({ projectId, error }, "trace query refused by the filter translator");
       throw new TriggerFilterQueryInvalidError();
     }
     return query;

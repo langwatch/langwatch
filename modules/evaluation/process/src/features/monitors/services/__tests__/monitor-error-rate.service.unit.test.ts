@@ -15,7 +15,10 @@ import type {
   RecordEvaluationLifecycleCompletedCommandData,
   RecordEvaluationRanCommandData,
   RecordMonitorErrorRateExceededCommandData,
+  RecordMonitorQueryRefusedCommandData,
   RecordOnlineEvaluationCappedCommandData,
+  RecordOnlineEvaluationResumedCommandData,
+  RecordBatchWindowSettledCommandData,
   RecordTraceRowsErasedCommandData,
   RecordTraceRowsEraseFailedCommandData,
 } from "../../../../eventing/evaluation-lifecycle.events.ts";
@@ -62,8 +65,11 @@ function harness({
     recordEvaluationRan: recorder<RecordEvaluationRanCommandData>([]),
     recordEvaluationLifecycleCompleted: recorder<RecordEvaluationLifecycleCompletedCommandData>([]),
     recordMonitorErrorRateExceeded: recorder(reported),
+    recordMonitorQueryRefused: recorder<RecordMonitorQueryRefusedCommandData>([]),
     recordOnlineEvaluationCapped: recorder<RecordOnlineEvaluationCappedCommandData>([]),
+    recordOnlineEvaluationResumed: recorder<RecordOnlineEvaluationResumedCommandData>([]),
     recordTraceRowsErased: recorder<RecordTraceRowsErasedCommandData>([]),
+    recordBatchWindowSettled: recorder<RecordBatchWindowSettledCommandData>([]),
     recordTraceRowsEraseFailed: recorder<RecordTraceRowsEraseFailedCommandData>([]),
   });
   const deps = buildExecutionDeps({
@@ -117,9 +123,139 @@ describe("MonitorErrorRateService", () => {
           windowMs: 60 * 60 * 1000,
           runs: 50,
           errors: 45,
-          topError: "Evaluator timed out",
+          topError: expect.stringContaining("did not answer in time"),
         }),
       ]);
+    });
+  });
+
+  describe("when a quiet monitor's provider refuses its key on every run", () => {
+    const REFUSED: EvaluationExecutionResult = {
+      status: "error",
+      error: "Error code: 401 - Incorrect API key provided: sk-bogus******7890",
+      details: "Error code: 401 - Incorrect API key provided: sk-bogus******7890",
+    };
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("records the fact on the tenth refused run, naming the cause", async () => {
+      const { settle, reported } = harness();
+
+      await settle(REFUSED, 9);
+      expect(reported).toEqual([]);
+
+      await settle(REFUSED, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("rejected its credentials"),
+        }),
+      ]);
+    });
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("waits for the usual volume when the errors are passing ones", async () => {
+      const { settle, reported } = harness();
+
+      await settle(ERROR, 20);
+
+      expect(reported).toEqual([]);
+    });
+
+    /** @scenario "A quiet monitor whose project setup refuses every run is reported at ten runs" */
+    it("waits for the usual volume when the window mixes other errors, whatever the order", async () => {
+      const { settle, reported } = harness();
+
+      await settle(ERROR, 9);
+      await settle(REFUSED, 1);
+      expect(reported).toEqual([]);
+
+      await settle(REFUSED, 9);
+      await settle(ERROR, 1);
+
+      expect(reported).toEqual([]);
+    });
+  });
+
+  describe("when a monitor's own code raises on every run", () => {
+    const RAISED: EvaluationExecutionResult = {
+      status: "error",
+      error: "ValueError: order 401 has no items",
+      reason: "evaluator_error",
+    };
+
+    /** @scenario "A code evaluator's own errors never count as setup errors" */
+    it("waits for the usual volume, then records the code's own message and cause", async () => {
+      const { settle, reported } = harness();
+
+      await settle(RAISED, 49);
+      expect(reported).toEqual([]);
+
+      await settle(RAISED, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 50,
+          errors: 50,
+          topError: "ValueError: order 401 has no items",
+          topCause: "evaluator_error",
+        }),
+      ]);
+    });
+  });
+
+  describe("when a free organization's Instant Evals judge refuses every run", () => {
+    const FREE_EVALS_USED_UP: EvaluationExecutionResult = {
+      status: "error",
+      error:
+        "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals.",
+      details:
+        "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals.",
+    };
+
+    /** @scenario "A monitor whose free Instant Evals are used up is reported at ten runs" */
+    it("records the fact on the tenth refused run, saying the free evals are used up", async () => {
+      const { settle, reported } = harness();
+
+      await settle(FREE_EVALS_USED_UP, 9);
+      expect(reported).toEqual([]);
+
+      await settle(FREE_EVALS_USED_UP, 1);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("free Instant Evals budget is used up"),
+        }),
+      ]);
+    });
+  });
+
+  describe("when a paying organization's Instant Evals judge refuses every run", () => {
+    const LIMIT_REACHED: EvaluationExecutionResult = {
+      status: "error",
+      error:
+        "Instant Evals could not judge this trace: instant_eval_limit_reached. This organization reached its Instant Evals limit.",
+      details:
+        "Instant Evals could not judge this trace: instant_eval_limit_reached. This organization reached its Instant Evals limit.",
+    };
+
+    /** @scenario "A monitor whose paying organization reached the Instant Evals limit still pauses at ten runs" */
+    it("records the fact on the tenth refused run, naming the limit and no upgrade", async () => {
+      const { settle, reported } = harness();
+
+      await settle(LIMIT_REACHED, 10);
+
+      expect(reported).toEqual([
+        expect.objectContaining({
+          runs: 10,
+          errors: 10,
+          topError: expect.stringContaining("reached its Instant Evals limit"),
+        }),
+      ]);
+      expect(JSON.stringify(reported)).not.toMatch(/upgrade/i);
     });
   });
 
@@ -202,7 +338,10 @@ describe("MonitorErrorRateService", () => {
       expect(events).toEqual([
         expect.objectContaining({
           type: "lw.evaluation.reported",
-          data: expect.objectContaining({ status: "error", error: "Evaluator timed out" }),
+          data: expect.objectContaining({
+            status: "error",
+            error: expect.stringContaining("did not answer in time"),
+          }),
         }),
       ]);
       expect(reported).toEqual([]);

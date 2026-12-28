@@ -5,9 +5,16 @@
  */
 
 import { parseVirtualKeyConfig } from "@langwatch/gateway-contract";
+import type { InstantEvalGatewayProblem } from "@langwatch/instant-eval-judge-contract";
 
 /** How long a read of the key is trusted before it is read again. */
 export const INSTANT_EVAL_GATEWAY_KEY_RECHECK_MS = 60_000;
+
+/**
+ * How long one read of the key may take before it counts as unreadable, so a hung read never
+ * holds up start.
+ */
+export const INSTANT_EVAL_GATEWAY_KEY_READ_DEADLINE_MS = 5_000;
 
 export type InstantEvalGatewayKeyState = "structural" | "not_structural" | "unreadable";
 
@@ -18,7 +25,11 @@ export type InstantEvalGatewayKeyRecord = { config: unknown; revokedAt: unknown 
 export interface InstantEvalGatewayKeyEvent {
   readonly level: "error";
   readonly message: string;
-  readonly fields?: Readonly<{ errorClass: string; errorMessage: string | undefined }>;
+  readonly fields: Readonly<{
+    problem: Extract<InstantEvalGatewayProblem, "key_not_structural" | "key_unreadable">;
+    errorClass?: string;
+    errorMessage?: string | undefined;
+  }>;
 }
 
 export interface InstantEvalGatewayKeyVerdict {
@@ -41,6 +52,7 @@ export function instantEvalGatewayKeyVerdictOf(
         level: "error",
         message: `Instant Evals gateway key could not be read (an outage, not a bad key); ${SKIP_NOTE} until it can be`,
         fields: {
+          problem: "key_unreadable",
           errorClass: error instanceof Error ? error.constructor.name : typeof error,
           errorMessage: error instanceof Error ? error.message : void 0,
         },
@@ -63,7 +75,10 @@ export function instantEvalGatewayKeyVerdictOf(
 }
 
 function notStructural(message: string): InstantEvalGatewayKeyVerdict {
-  return { state: "not_structural", event: { level: "error", message } };
+  return {
+    state: "not_structural",
+    event: { level: "error", message, fields: { problem: "key_not_structural" } },
+  };
 }
 
 export function isInstantEvalGatewayKeyFresh({

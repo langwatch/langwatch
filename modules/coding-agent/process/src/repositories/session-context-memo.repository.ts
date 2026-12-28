@@ -1,22 +1,57 @@
-import type { SessionWorkingContext } from "@langwatch/coding-agent-contract";
+import { isStampableContext, type SessionWorkingContext } from "@langwatch/coding-agent-contract";
 
 /**
  * The durable "context the session last declared" the contribute command stamps fact rows
  * from.
  */
 export abstract class CodingAgentSessionContextMemoRepository {
-  /** The one key shape both memo adapters store a session's context under. */
-  static memoKey({ tenantId, sessionId }: { tenantId: string; sessionId: string }): string {
-    return `coding-agent:session-context:${tenantId}:${sessionId}`;
+  /**
+   * The key both memo adapters store a context under. Subagent keys live in a
+   * namespace of their own, with each part encoded, so no session id can
+   * collide with a subagent's key.
+   */
+  static memoKey({
+    tenantId,
+    sessionId,
+    agentId,
+  }: {
+    tenantId: string;
+    sessionId: string;
+    agentId?: string;
+  }): string {
+    if (!agentId) return `coding-agent:session-context:${tenantId}:${sessionId}`;
+    return `coding-agent:subagent-context:${[tenantId, sessionId, agentId].map(encodeURIComponent).join(":")}`;
+  }
+
+  /**
+   * The context to stamp a record with: its subagent's declaration if it made
+   * one, else the session's. Null when the chosen one is missing or incomplete.
+   */
+  async findStampable({
+    tenantId,
+    sessionId,
+    agentId,
+  }: {
+    tenantId: string;
+    sessionId: string;
+    agentId: string;
+  }): Promise<SessionWorkingContext | null> {
+    const own = agentId === "" ? null : await this.find({ tenantId, sessionId, agentId });
+    const context = own ?? (await this.find({ tenantId, sessionId }));
+    return context !== null && isStampableContext(context) ? context : null;
   }
 
   abstract find(params: {
     tenantId: string;
     sessionId: string;
+    /** The subagent whose own declaration to read; absent reads the session's. */
+    agentId?: string;
   }): Promise<SessionWorkingContext | null>;
   abstract set(params: {
     tenantId: string;
     sessionId: string;
+    /** The subagent that declared; absent writes the session's. */
+    agentId?: string;
     context: SessionWorkingContext;
   }): Promise<void>;
 }

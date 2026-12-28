@@ -33,6 +33,7 @@ export const createTriggerCommand = async (
     graphAlert?: string;
     valueAlert?: string;
     report?: string;
+    cadence?: string;
   },
 ): Promise<CommandResult | void> => {
   await resolveCredentials();
@@ -43,6 +44,7 @@ export const createTriggerCommand = async (
     "ADD_TO_ANNOTATION_QUEUE",
     "SEND_SLACK_MESSAGE",
     "SEND_WEBHOOK",
+    "ADD_LABEL",
   ];
   if (!validActions.includes(options.action)) {
     reportCommandError({
@@ -73,6 +75,7 @@ export const createTriggerCommand = async (
         graphAlert: flags.graphAlert,
         valueAlert: flags.valueAlert,
         report: flags.report,
+        notificationCadence: options.cadence,
       },
     });
 

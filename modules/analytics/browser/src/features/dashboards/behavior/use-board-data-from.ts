@@ -154,6 +154,7 @@ export function useBoardDataFrom({
       source &&
       dataFromReading({
         dataFrom: source,
+        aggregateName: board.dataFromAggregateName,
         userId,
         personalProjectId,
         readableProjectIds: mine.sources?.projects.map(({ id }) => id),

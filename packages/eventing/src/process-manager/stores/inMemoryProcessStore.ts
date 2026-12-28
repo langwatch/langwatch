@@ -367,11 +367,13 @@ export class InMemoryProcessStore implements ProcessStore {
     now: number;
     nextAttemptAt: number;
     dead: boolean;
+    refundAttempt?: boolean;
   }): Promise<{ applied: boolean }> {
     const message = this.messages.get(messageKeyOf(params.identity));
     if (!message || message.leaseToken !== params.leaseToken) {
       return { applied: false };
     }
+    if (params.refundAttempt) message.attempts -= 1;
     message.status = params.dead ? "dead" : "pending";
     message.nextAttemptAt = params.nextAttemptAt;
     message.leasedUntil = 0;

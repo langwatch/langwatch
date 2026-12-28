@@ -6,6 +6,8 @@ from typing import Any, TypeVar
 from attrs import define as _attrs_define
 from attrs import field as _attrs_field
 
+from ..types import UNSET, Unset
+
 T = TypeVar("T", bound="PutApiModelProvidersOrganizationByProviderBodyExtraHeadersItem")
 
 
@@ -14,11 +16,13 @@ class PutApiModelProvidersOrganizationByProviderBodyExtraHeadersItem:
     """
     Attributes:
         key (str):
-        value (str):
+        value (str | Unset):
+        stored_key (str | Unset):
     """
 
     key: str
-    value: str
+    value: str | Unset = UNSET
+    stored_key: str | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -26,14 +30,19 @@ class PutApiModelProvidersOrganizationByProviderBodyExtraHeadersItem:
 
         value = self.value
 
+        stored_key = self.stored_key
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update(
             {
                 "key": key,
-                "value": value,
             }
         )
+        if value is not UNSET:
+            field_dict["value"] = value
+        if stored_key is not UNSET:
+            field_dict["storedKey"] = stored_key
 
         return field_dict
 
@@ -42,11 +51,14 @@ class PutApiModelProvidersOrganizationByProviderBodyExtraHeadersItem:
         d = dict(src_dict)
         key = d.pop("key")
 
-        value = d.pop("value")
+        value = d.pop("value", UNSET)
+
+        stored_key = d.pop("storedKey", UNSET)
 
         put_api_model_providers_organization_by_provider_body_extra_headers_item = cls(
             key=key,
             value=value,
+            stored_key=stored_key,
         )
 
         put_api_model_providers_organization_by_provider_body_extra_headers_item.additional_properties = d

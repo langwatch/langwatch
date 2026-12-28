@@ -59,6 +59,11 @@ const sqlSkipped = makeEvaluation({
   passed: undefined,
   details: "no golden_sql on this scenario",
 });
+const sqlErrored = makeEvaluation({
+  status: "error",
+  passed: undefined,
+  details: "provider timeout",
+});
 const latencyScore = makeEvaluation({
   evaluatorId: "eval_latency",
   name: "Reply Latency",
@@ -267,6 +272,71 @@ describe("<RunPlanDetailHeader/> evaluator pills", () => {
     });
   });
 
+  describe("given a run on which an evaluator also failed with an error", () => {
+    /** @scenario "The run header pill says how many evaluations failed with an error" */
+    it("reads the rate over the verdicts and the error count apart", () => {
+      const runs = threeScenarioRuns();
+      runs.push(
+        makeRun({
+          scenarioRunId: "run_d",
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [sqlErrored],
+          },
+        }),
+      );
+      renderHeader(runs);
+
+      const sql = screen.getByTestId("evaluator-pill-eval_sql");
+      expect(sql).toHaveAttribute("data-reading", "rate");
+      expect(sql).toHaveTextContent("67%");
+      expect(sql).toHaveTextContent("1 error");
+      expect(sql).not.toHaveTextContent("Skipped");
+    });
+
+    /** @scenario "An evaluator that only failed with errors reads its error count in the run header" */
+    it("reads the error count, not Skipped", () => {
+      const errored = (scenarioRunId: string) =>
+        makeRun({
+          scenarioRunId,
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [sqlErrored],
+          },
+        });
+      renderHeader([errored("run_a"), errored("run_b")]);
+
+      const sql = screen.getByTestId("evaluator-pill-eval_sql");
+      expect(sql).toHaveAttribute("data-reading", "error");
+      expect(sql).toHaveTextContent("2 errors");
+      expect(sql).not.toHaveTextContent("Skipped");
+    });
+
+    /** @scenario "A score evaluator result that carries no score never reads as 0" */
+    it("reads how many labels an evaluator gave with no score, not Skipped", () => {
+      const labelled = (scenarioRunId: string, label: string) =>
+        makeRun({
+          scenarioRunId,
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [makeEvaluation({ ...latencyScore, score: undefined, label })],
+          },
+        });
+      renderHeader([labelled("run_a", "refund"), labelled("run_b", "tracking")]);
+
+      const latency = screen.getByTestId("evaluator-pill-eval_latency");
+      expect(latency).toHaveAttribute("data-reading", "label");
+      expect(latency).toHaveTextContent("2 labels");
+      expect(latency).not.toHaveTextContent("Skipped");
+    });
+  });
+
   describe("given a run of a plan that carries no evaluators", () => {
     /** @scenario "A run without evaluators shows no evaluator pills" */
     it("draws no pill after the pass block", () => {
@@ -349,6 +419,45 @@ describe("<RunResultsTable/> evaluator cells", () => {
       expect(sql).toHaveAttribute("data-reading", "skipped");
       expect(sql).toHaveStyle({ opacity: "0.7" });
       expect(within(sql).queryByTestId("evaluator-pill-dot")).not.toBeInTheDocument();
+    });
+  });
+
+  describe("given a score evaluator that recorded a result with no score", () => {
+    /** @scenario "A score evaluator result that carries no score never reads as 0" */
+    it("reads Skipped, never 0", () => {
+      renderTable([
+        makeRun({
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [makeEvaluation({ ...latencyScore, score: undefined })],
+          },
+        }),
+      ]);
+
+      const latency = screen.getByTestId("evaluator-pill-eval_latency");
+      expect(latency).toHaveAttribute("data-reading", "skipped");
+      expect(latency).toHaveTextContent("Skipped");
+      expect(latency).not.toHaveTextContent(/\b0(\.0+)?\b/);
+    });
+
+    /** @scenario "A score evaluator result that carries no score never reads as 0" */
+    it("reads the label of a result that carries one instead of a score", () => {
+      renderTable([
+        makeRun({
+          results: {
+            verdict: Verdict.SUCCESS,
+            metCriteria: ["a"],
+            unmetCriteria: [],
+            evaluations: [makeEvaluation({ ...latencyScore, score: undefined, label: "refund" })],
+          },
+        }),
+      ]);
+
+      const latency = screen.getByTestId("evaluator-pill-eval_latency");
+      expect(latency).toHaveAttribute("data-reading", "label");
+      expect(latency).toHaveTextContent("refund");
     });
   });
 

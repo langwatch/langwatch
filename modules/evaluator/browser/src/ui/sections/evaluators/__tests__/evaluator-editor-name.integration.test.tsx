@@ -21,6 +21,9 @@ vi.mock("@langwatch/browser-host/drawer", async (importOriginal) => ({
   useDrawer: () => ({ closeDrawer: vi.fn(), canGoBack: false, goBack: vi.fn() }),
   useDrawerParams: () => ({}),
 }));
+vi.mock("../../../../behavior/use-new-judge-fallback-model.ts", () => ({
+  useNewJudgeFallbackModel: () => ({ fallbackModel: "openai/gpt-5", isLoading: false }),
+}));
 vi.mock("../../../../behavior/evaluator-api.ts", () => ({
   evaluatorApi: {
     modelProvider: {

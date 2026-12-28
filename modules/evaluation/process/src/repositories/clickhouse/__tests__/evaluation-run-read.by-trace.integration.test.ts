@@ -22,6 +22,8 @@ import { createTraceRemovalsTable } from "./support/trace-removals-table.fixture
 const TENANT = "tenant_by_trace";
 const TRACE_ID = "trace_by_trace_1";
 const OTHER_TRACE_ID = "trace_by_trace_2";
+const OLD_TRACE_ID = "trace_by_trace_old";
+const TEN_DAYS_MS = 10 * 24 * 60 * 60 * 1000;
 
 /** The shipped evaluation_runs columns the write and the by-trace read touch. */
 const CREATE_TABLE = `
@@ -129,6 +131,13 @@ describe("given a trace whose evaluation runs are stored", () => {
         updatedAt: NOW + 1000,
       }),
       evaluationRun({ evaluationId: "eval_other_trace", traceId: OTHER_TRACE_ID }),
+      evaluationRun({
+        evaluationId: "eval_old",
+        traceId: OLD_TRACE_ID,
+        createdAt: NOW - TEN_DAYS_MS,
+        updatedAt: NOW - TEN_DAYS_MS,
+        scheduledAt: NOW - TEN_DAYS_MS,
+      }),
     ];
     for (const data of runs) await writes.upsert({ data, tenantId: TENANT });
   }, 120_000);
@@ -152,6 +161,21 @@ describe("given a trace whose evaluation runs are stored", () => {
       });
       expect(result).toHaveLength(3);
       expect(result.every((run) => run.traceId === TRACE_ID)).toBe(true);
+    });
+  });
+
+  describe("when a run older than the default seven days is read", () => {
+    /** @scenario "The judged mark survives a lost claim through the run" */
+    it("is found only with a longer lookback", async () => {
+      const read = (lookbackDays?: number) =>
+        reads.findByTraceId({
+          authorization: ownProof({ projectId: TENANT }),
+          traceId: OLD_TRACE_ID,
+          ...(lookbackDays === undefined ? {} : { lookbackDays }),
+        });
+
+      expect(await read()).toEqual([]);
+      expect((await read(30)).map((run) => run.evaluationId)).toEqual(["eval_old"]);
     });
   });
 

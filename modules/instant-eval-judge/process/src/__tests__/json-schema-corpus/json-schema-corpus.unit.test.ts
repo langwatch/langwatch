@@ -9,7 +9,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { describe, expect, it } from "vitest";
 
-import { checkAnswerText, isValidAgainst } from "./answer-check.ts";
+import { answers } from "./answers.ts";
 import { CORPUS, HAND_MADE_FIXTURES, REAL_FIXTURES } from "./corpus.ts";
 import { expectedVerdictOf } from "./decision-verdict.ts";
 import { fitOfFixture } from "./fixture-fit.ts";
@@ -41,7 +41,7 @@ describe("the corpus itself", () => {
     expect(sendable.filter((fixture) => fixture.examples.length === 0)).toEqual([]);
     const invalid = sendable.filter((fixture) =>
       fixture.examples.some(
-        (example) => !isValidAgainst({ schema: fixture.schema, json: example.json }),
+        (example) => !answers.isValidAgainst({ schema: fixture.schema, json: example.json }),
       ),
     );
     expect(invalid.map((fixture) => fixture.id)).toEqual([]);
@@ -167,7 +167,7 @@ describe("the drafts the rule takes", () => {
     ),
   )("takes %s only when the answer check can read it", ($schema) => {
     const named = { ...schema, $schema };
-    const checked = checkAnswerText({ schema: named, text: '{"ok":true}' });
+    const checked = answers.checkAnswerText({ schema: named, text: '{"ok":true}' });
     const isReadable = checked.outcome === "valid";
     expect(fitOfFixture({ schema: named }).outcome).toBe(isReadable ? "fits" : "refused");
   });

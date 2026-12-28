@@ -16,6 +16,7 @@ const verdict = (overrides: Partial<ExperimentResultFeedback>): ExperimentResult
   traceId: "trace_0",
   verdict: "up",
   comment: null,
+  category: null,
   author: { id: "user_1", name: "Ana" },
   createdAt: 1,
   updatedAt: 1,

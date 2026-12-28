@@ -142,7 +142,7 @@ describe("the Any check failed preset", () => {
 });
 
 describe("the header sort button", () => {
-  /** @scenario "A header's sort button cycles ascending, descending and off" */
+  /** @scenario "Clicking a column's name cycles ascending, descending and off" */
   it("cycles ascending, descending, off, and keeps a target's chosen value", () => {
     const column = { kind: "dataset" as const, column: "q" };
     const first = nextHeaderSort({ current: null, column });

@@ -75,6 +75,7 @@ async function bootAuth({ challenge }: { challenge?: "fails" } = {}) {
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,
@@ -134,6 +135,7 @@ async function bootAuth({ challenge }: { challenge?: "fails" } = {}) {
     recordSignedUp: ignored,
     recordAppPageOpened: ignored,
     recordSignUpBlocked: { send: recordSignUpBlocked },
+    recordSessionRenewed: ignored,
   });
   return { app, sent, facts, recordSignUpBlocked };
 }

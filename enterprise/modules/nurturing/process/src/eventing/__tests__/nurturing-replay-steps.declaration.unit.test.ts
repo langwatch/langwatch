@@ -41,6 +41,7 @@ import {
 } from "./nurturing-project-copies.test-helpers.ts";
 import {
   EVALUATION_DAYS_STEP,
+  EVALUATION_REPORTED_DAYS_STEP,
   IDENTITY_MARKS_STEP,
   KEYS_STEP,
   nurturingReplayStepsOver,
@@ -88,6 +89,13 @@ describe("given the nurturing module installed on a worker", () => {
         customerIoBaseUrl: void 0,
         posthogKey: void 0,
         posthogHost: void 0,
+        emailVerifiedSync: {
+          enabled: false,
+          scope: "list",
+          userIds: [],
+          maxPerRun: 500,
+          laterRunsBeforeAlarm: 4,
+        },
       },
       repositorySelection: { tier: "memory", members: {} },
       role: "worker",
@@ -109,6 +117,7 @@ describe("given the nurturing module installed on a worker", () => {
       IDENTITY_MARKS_STEP,
       KEYS_STEP,
       EVALUATION_DAYS_STEP,
+      EVALUATION_REPORTED_DAYS_STEP,
       PLANS_STEP,
       PLACEMENTS_STEP,
       ORGANIZATIONS_CREATED_STEP,
@@ -137,6 +146,7 @@ describe("given the nurturing module installed on a worker", () => {
       [QUEUE_TENANT_CLAIMS_FILL_STEP],
       [QUEUE_TENANT_CLAIMS_FILL_STEP],
       [USER_MARKS_STEP, IDENTITY_MARKS_STEP, QUEUE_TENANT_CLAIMS_FILL_STEP],
+      [QUEUE_TENANT_CLAIMS_FILL_STEP],
       [QUEUE_TENANT_CLAIMS_FILL_STEP],
       [QUEUE_TENANT_CLAIMS_FILL_STEP],
       [PROJECT_CREATED_FACTS_STEP, QUEUE_TENANT_CLAIMS_FILL_STEP],

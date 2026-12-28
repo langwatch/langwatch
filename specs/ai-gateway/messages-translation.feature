@@ -103,7 +103,7 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And the provider ends the stream without announcing completion
     When the client streams the request
     Then the gateway closes any open content blocks
-    And the client still receives `message_delta` and `message_stop`
+    And the stream ends with an Anthropic-shaped error, never a normal `message_stop`
 
   @bdd @messages-translation @unit
   Scenario: The stop reason survives translation
@@ -244,24 +244,85 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And later cache points without that ttl stay at the default lifetime
 
   @bdd @messages-translation @unit
-  Scenario: Requests without an hour-long breakpoint keep the vendored Converse conversion
-    Given the virtual key resolves to Bedrock or another translated provider
-    And a /v1/messages request has no cache_control with ttl 1h
-    When the gateway translates the request
-    Then no raw request body is set
-
-  @bdd @messages-translation @unit
   Scenario: A Bedrock model that refuses the hour-long lifetime keeps the default one
     Given the virtual key resolves to a Bedrock model other than Claude Opus, Sonnet or Haiku 4.5 and later
-    And a /v1/messages request carries cache_control with ttl 1h
+    And a /v1/messages request carries cache_control with ttl 1h or 5m
     When the gateway translates the request
     Then the cache points carry no ttl, so Bedrock does not refuse the request
+
+  @bdd @messages-translation @unit
+  Scenario: A chat request keeps an hour-long cache breakpoint only on Bedrock models that take it
+    Given the virtual key resolves to Bedrock
+    And a /v1/chat/completions request carries cache_control with ttl 1h
+    When the gateway translates the request to Converse
+    Then the cache point carries ttl 1h for Claude Opus, Sonnet and Haiku 4.5 and later
+    And it stays at the default lifetime for any other model
+
+  @bdd @messages-translation @unit
+  Scenario: A Responses request keeps a cache lifetime only on Bedrock models that take it
+    Given the virtual key resolves to Bedrock
+    And a /v1/responses request carries cache_control with a ttl on its tools, its input or a tool result
+    When the gateway translates the request to Converse
+    Then the cache points carry the ttl for Claude Opus, Sonnet and Haiku 4.5 and later
+    And they carry no ttl for any other model, so Bedrock does not refuse the request
 
   @bdd @messages-translation @unit
   Scenario: Hour-long cache writes on the translated lane are counted apart
     Given a translated provider reports cache writes split by lifetime
     When the gateway reads the usage
     Then the hour-long writes are reported as hour-long writes, within the write total
+
+  # ==========================================================================
+  # Documents given as content blocks
+  # ==========================================================================
+
+  @bdd @messages-translation @unit
+  Scenario: A document given as text blocks reaches every translated provider as its text
+    Given a /v1/messages document whose source is "content", with two text blocks
+    When the model is on Gemini, OpenAI, Azure OpenAI, a custom provider or DeepSeek, streamed or not
+    Then the provider's request carries both texts, in order, where the document was
+    And a document inside a tool result carries them inside the tool result
+    And no empty file is sent in its place
+
+  @bdd @messages-translation @unit
+  Scenario: A document given as text blocks with a title and a context sends its text without them
+    Given a document given as content blocks with a title and a context
+    When it is sent to a translated provider
+    Then its text reaches the provider before the text that follows it
+    And the title and context are not sent, as on Bedrock and Mistral
+
+  @bdd @messages-translation @unit
+  Scenario: Bedrock and Mistral carry an image in a document in a tool result
+    Given a tool result that holds a document given as a text and an image
+    When it is sent to Bedrock or Mistral
+    Then the provider's request carries the text and the image inside the tool result
+
+  @bdd @messages-translation @unit
+  Scenario: An image in a document given as content blocks reaches the model
+    Given a document given as content blocks that holds a text and an image, in a user message
+    When it is sent to a translated provider
+    Then the provider's request carries the text and the image
+
+  @bdd @messages-translation @unit
+  Scenario: A document given as content blocks that cannot be carried is refused by name
+    Given a document given as content blocks that is empty, has no content, holds a text block without text, an image without data or a URL, a block other than text or image, or holds an image inside a tool result on a provider other than Bedrock or Mistral
+    When it is sent to any translated provider, Bedrock and Mistral included
+    Then the request is refused with a 400 in the Anthropic error shape
+    And the message names the part by its path in the body, never by its title
+    And nothing is sent to the provider
+    And the refusal leaves the credential's circuit breaker and fallback chain untouched
+
+  # ==========================================================================
+  # Server tools
+  # ==========================================================================
+
+  @bdd @messages-translation @unit
+  Scenario: A server tool the provider does not run is refused
+    Given a Claude model on Bedrock, Vertex or Azure
+    When a /v1/messages request carries a server tool that provider does not run, such as web search on Bedrock
+    Then the request is refused with a 400 that names the tool
+    And the model behind a deployment name decides, not the name
+    And no answer is given without the tool
 
   # ==========================================================================
   # Non-goals: what this deliberately does not change

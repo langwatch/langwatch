@@ -14,6 +14,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import {
   createTestSlackDestinations,
+  NOTHING_HELD,
   OneProject,
   RecordingDelivery,
 } from "../../__tests__/testing.ts";
@@ -86,6 +87,7 @@ function world() {
     traces: createApiFixture<TraceApi>({}),
     authz: createApiFixture<AuthzApi>({}),
     delivery,
+    holds: NOTHING_HELD,
     slackDestinations: createTestSlackDestinations(),
     suppression: { filterSuppressed: async ({ emails }) => emails },
     baseHost: "https://app.langwatch.test",

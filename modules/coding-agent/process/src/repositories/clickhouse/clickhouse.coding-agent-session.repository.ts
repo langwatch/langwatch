@@ -4,6 +4,8 @@ import type { Authorization } from "@langwatch/authorization";
 import {
   AuthorizedClickHouse,
   type ClickHouseQueryClient,
+  COUNT_SETTINGS,
+  type RequestedMutation,
   idIndexName,
   indexWindow,
   type TenantScopedReader,
@@ -12,6 +14,7 @@ import { tenantScope, tenantSet } from "@langwatch/clickhouse-markers";
 import type {
   CodingAgentSession,
   CodingAgentSessionBranchRecord,
+  CodingAgentSessionBranchRepository,
   CodingAgentSessionContextUsage,
   CodingAgentDailySessionCount,
   CodingAgentUsageCount,
@@ -189,6 +192,8 @@ interface ClickHouseWriteRecord {
   RepositoryName: string;
   GitBranch: string;
   GitBranches: string[];
+  // Array(Tuple(RepositoryHost, RepositoryOwner, RepositoryName, Branch)), migration 00149.
+  GitBranchRepositories: [string, string, string, string][];
   GitWorktree: string;
   Title: string;
   TitleSource: string;
@@ -353,6 +358,12 @@ function toRecord({
     RepositoryName: row.repositoryName,
     GitBranch: row.gitBranch,
     GitBranches: row.gitBranches,
+    GitBranchRepositories: row.gitBranchRepositories.map((entry) => [
+      entry.repositoryHost,
+      entry.repositoryOwner,
+      entry.repositoryName,
+      entry.branch,
+    ]),
     UsageByContext: row.usageByContext.map((usage) => [
       usage.repositoryHost,
       usage.repositoryOwner,
@@ -464,6 +475,12 @@ function toRecord({
   };
 }
 
+interface SessionDeletion {
+  tenantId: string;
+  sessionId: string;
+  erasureId: string;
+}
+
 export class CodingAgentSessionClickHouseRepository implements SessionRepository {
   private readonly clickhouse: ClickHouseQueryClient;
   /** The same client behind the proof-checked reader a fenced read goes through (ADR-177). */
@@ -490,6 +507,18 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     this.defaultTraceRetentionDays = defaultTraceRetentionDays;
     this.metrics = metrics;
     this.clock = clock;
+  }
+
+  /** The deletes of one session's row and its id-index row, as one erasure sends them. */
+  static deletesOf({ tenantId, sessionId, erasureId }: SessionDeletion): RequestedMutation[] {
+    return [TABLE_NAME, `${TABLE_NAME}_id_index`].map((table) => ({
+      tenantId,
+      table,
+      change: "DELETE",
+      where: "TenantId = {tenantId:String} AND SessionId = {sessionId:String}",
+      params: { tenantId, sessionId },
+      requestId: erasureId,
+    }));
   }
 
   private reader(authorization: Authorization): TenantScopedReader {
@@ -523,7 +552,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
       if (whenNotReady === "refuse") throw new SessionIdIndexNotReadyError({ read });
       return UNBOUNDED;
     }
-    const span = await this.sessionSpan({ tenants, overlapping, excludeSessionIds });
+    const span = await this.sessionSpan({
+      tenants,
+      overlapping,
+      excludeSessionIds,
+      isUsageCount: read === "usage_count",
+    });
     return span.n === 0 ? null : startedAtWithin(span);
   }
 
@@ -554,10 +588,12 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     tenants,
     overlapping,
     excludeSessionIds,
+    isUsageCount,
   }: {
     tenants: SpanTenants;
     overlapping?: { fromMs: number; toMs?: number };
     excludeSessionIds?: string[];
+    isUsageCount: boolean;
   }): Promise<SessionSpan> {
     const { tenantId, tenantIds } = tenants;
     const tenantPredicate =
@@ -602,6 +638,7 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
         ...(overlapping === undefined ? {} : { overlapFrom: overlapping.fromMs }),
         ...(overlapping?.toMs === undefined ? {} : { overlapTo: overlapping.toMs }),
       },
+      ...(isUsageCount ? { settings: COUNT_SETTINGS, retryOnTimeout: false as const } : {}),
     });
     return sessionSpanRowsSchema.parse(rows)[0] ?? { n: 0, fromMs: 0, toMs: 0 };
   }
@@ -787,23 +824,10 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
     return record ? toShownSession(record) : null;
   }
 
-  async deleteSession({
-    tenantId,
-    sessionId,
-  }: {
-    tenantId: string;
-    sessionId: string;
-  }): Promise<void> {
-    for (const table of [TABLE_NAME, `${TABLE_NAME}_id_index`]) {
-      await this.clickhouse.command({
-        tenantId,
-        table,
-        kind: "write",
-        sql: `ALTER TABLE ${table} DELETE WHERE TenantId = {tenantId:String} AND SessionId = {sessionId:String}`,
-        params: { tenantId, sessionId },
-        settings: { mutations_sync: 2 },
-      });
-    }
+  async deleteSession(input: SessionDeletion): Promise<void> {
+    await this.clickhouse.mutateOnce({
+      mutations: CodingAgentSessionClickHouseRepository.deletesOf(input),
+    });
   }
 
   /**
@@ -1338,6 +1362,8 @@ export class CodingAgentSessionClickHouseRepository implements SessionRepository
                   ...lifetime.params,
                   ...(since === undefined ? {} : { since }),
                 },
+                settings: COUNT_SETTINGS,
+                retryOnTimeout: false,
               })
             ).rows,
           )[0];
@@ -1519,6 +1545,20 @@ const asContextUsageRows = (value: unknown): CodingAgentSessionContextUsage[] =>
       })
     : [];
 
+/** Parse `GitBranchRepositories`; a row from before 00149 carries the DEFAULT []. */
+const asBranchRepositories = (value: unknown): CodingAgentSessionBranchRepository[] =>
+  Array.isArray(value)
+    ? value.map((entry) => {
+        const tuple: unknown[] = Array.isArray(entry) ? entry : [];
+        return {
+          repositoryHost: asString(tuple[0]),
+          repositoryOwner: asString(tuple[1]),
+          repositoryName: asString(tuple[2]),
+          branch: asString(tuple[3]),
+        };
+      })
+    : [];
+
 const asNumberMap = (value: unknown): Record<string, number> => {
   const parsed = numberMapSchema.safeParse(value);
   if (!parsed.success) {
@@ -1631,6 +1671,7 @@ function fromRecord(record: Record<string, unknown>): CodingAgentSessionRow {
     gitBranch: asString(record.GitBranch),
     usageByContext: asContextUsageRows(record.UsageByContext),
     gitBranches: asStringArray(record.GitBranches),
+    gitBranchRepositories: asBranchRepositories(record.GitBranchRepositories),
     gitWorktree: asString(record.GitWorktree),
     title: asString(record.Title),
     titleSource: asString(record.TitleSource),

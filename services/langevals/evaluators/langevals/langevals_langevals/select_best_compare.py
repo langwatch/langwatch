@@ -24,7 +24,11 @@ import random
 import re
 from typing import Literal, Optional, cast
 
-from langevals_core.litellm_patch import azure_api_version
+from langevals_core.litellm_patch import (
+    azure_api_version,
+    is_temperature_pinned_model,
+    temperature_pinned_models,
+)
 from langevals_core.base_evaluator import (
     BaseEvaluator,
     EvaluationResult,
@@ -320,8 +324,9 @@ class SelectBestCompareEvaluator(
 
     def _effective_temperature(self) -> float:
         """
-        gpt-5-family models require temperature=1.0 and reject any other
-        value; every other model/provider gets the user's configured value
+        Models that accept only their default temperature (the gpt-5 family by
+        name, and any model a refusal pinned at runtime) run at 1.0; every
+        other model/provider gets the user's configured value
         (default 0.0). `drop_params=True` at the call site tells litellm to
         silently strip the param for any other model that doesn't support it,
         rather than raising. Mirrors llm_answer_match.py's
@@ -330,7 +335,9 @@ class SelectBestCompareEvaluator(
         Shared with `_reconcile`, which needs to know whether the judge was
         actually pinned before it attributes a flipped verdict to anything.
         """
-        return 1.0 if "gpt-5" in self.settings.model else self.settings.temperature
+        model = self.settings.model
+        pinned = is_temperature_pinned_model(model) or model in temperature_pinned_models
+        return 1.0 if pinned else self.settings.temperature
 
     def _reconcile(
         self,

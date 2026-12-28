@@ -1,3 +1,4 @@
+import { getTokenType } from "@langwatch/api-key-contract";
 import type { GovernanceRestApi } from "@langwatch/enterprise-governance-contract";
 import { getConfig, runWithConfig } from "@langwatch/mcp-server/config";
 import { createMcpServer } from "@langwatch/mcp-server/create-mcp-server";
@@ -10,7 +11,7 @@ import type {
   McpSessionRecordLookup,
   McpSessionRepository,
 } from "../repositories/mcp-session.repository.ts";
-import type { McpCallerLookup } from "./mcp-caller-auth.service.ts";
+import { ACCESS_TOKEN_PREFIX, type McpCallerLookup } from "./mcp-caller-auth.service.ts";
 
 const logger = createLogger("langwatch:mcp");
 
@@ -84,30 +85,57 @@ export class McpSessionService {
     };
   }
 
-  /** Runs `work` with the MCP server configured for this session's key. */
-  runAs<T>(apiKey: string, work: () => Promise<T>): Promise<T> {
+  /** Runs `work` with the MCP server configured for this session's key and project. */
+  runAs<T>(
+    { apiKey, projectId }: { apiKey: string; projectId: string | undefined },
+    work: () => Promise<T>,
+  ): Promise<T> {
     const baseConfig = getConfig();
     logger.debug(
       { hasApiKey: !!apiKey, endpoint: baseConfig.endpoint },
       "Running with session config",
     );
-    return runWithConfig({ ...baseConfig, apiKey, hosted: true }, work);
+    return runWithConfig({ ...baseConfig, apiKey, projectId, hosted: true }, work);
   }
 
-  /** A fresh MCP server for one session, with the composing process's extra tools installed. */
+  /**
+   * A fresh MCP server for one session, its tools chosen by the bearer's kind, never by whether
+   * the person behind an access token resolved: a signed-in person is capped at the project, and
+   * a token whose person did not resolve is offered no governance tool rather than a key's.
+   */
   async connectServer(input: {
     transport: Transport;
     apiKey: string;
     projectId: string;
     userId: string | undefined;
   }): Promise<void> {
-    const server = createMcpServer();
-    this.#collaborators.sessionTools?.registerMcpTools({
+    const signedIn = input.apiKey.startsWith(ACCESS_TOKEN_PREFIX);
+    const isApiKey = !signedIn && getTokenType(input.apiKey) === "apiKey";
+    const server = createMcpServer({ caller: callerOf({ signedIn, isApiKey }) });
+    await this.#registerSessionTools({ server, ...input, signedIn, isApiKey });
+    await this.runAs(input, () => server.connect(input.transport));
+  }
+
+  /**
+   * Governance's in-process tools: a person's own, or a key's template reads; an API key's are each
+   * held to what the key holds in the project, asked on every call.
+   */
+  async #registerSessionTools(input: {
+    server: ReturnType<typeof createMcpServer>;
+    apiKey: string;
+    projectId: string;
+    userId: string | undefined;
+    signedIn: boolean;
+    isApiKey: boolean;
+  }): Promise<void> {
+    const { server, apiKey, projectId, userId, signedIn, isApiKey } = input;
+    if (signedIn && userId === undefined) return;
+    await this.#collaborators.sessionTools?.registerMcpTools({
       server,
-      projectId: input.projectId,
-      callerUserId: input.userId,
+      projectId,
+      callerUserId: signedIn ? userId : undefined,
+      ...(isApiKey ? { callerApiKey: apiKey } : {}),
     });
-    await this.runAs(input.apiKey, () => server.connect(input.transport));
   }
 
   /**
@@ -290,4 +318,12 @@ function writeToOpenStreams(transport: StreamableHTTPServerTransport, text: stri
     }
   }
   return written;
+}
+
+type McpCaller = NonNullable<NonNullable<Parameters<typeof createMcpServer>[0]>["caller"]>;
+
+/** The tool set a bearer is offered: a person's, an API key's, else a project's own key's. */
+function callerOf(input: { signedIn: boolean; isApiKey: boolean }): McpCaller {
+  if (input.signedIn) return "person";
+  return input.isApiKey ? "apiKey" : "projectKey";
 }

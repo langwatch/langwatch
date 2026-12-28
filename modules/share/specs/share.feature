@@ -158,6 +158,12 @@ Feature: Share a trace behind a secret, scoped, expiring link
       When a different viewer opens the link
       Then access is denied because the link has been consumed
 
+    @unit
+    Scenario: Only a counted viewing is remembered
+      Given a share link with a maximum of one view that a viewer has opened
+      When the link is opened by that viewer and by a different one
+      Then only the viewer whose viewing was counted sees the trace
+
     @integration
     Scenario: One viewing session counts as a single view
       Given a share link with a maximum of one view
@@ -192,6 +198,38 @@ Feature: Share a trace behind a secret, scoped, expiring link
       Given two viewers of the same link whose permissions differ
       When both open the link
       Then each is served the payload built for their own permissions
+
+  Rule: Only someone who may view a trace may share it or list its links
+
+    # A link shows the trace, so making one or reading the list asks to share and to view traces.
+    # A thread is read under the same view permission as its traces.
+
+    @unit
+    Scenario: A member who may share traces but not view them makes no link
+      Given a member whose role may share traces and may not view them
+      When they create a share link for a trace
+      Then they are refused at the door
+      And no link, no grant and no pin is written
+
+    @unit
+    Scenario: A member who may share traces but not view them is shown no links
+      Given a member whose role may share traces and may not view them
+      When they ask for the share links of a trace or of a thread
+      Then they are refused at the door, and no link is read
+
+    @unit
+    Scenario: A member who may share and view traces still makes and lists links
+      Given a member whose role may share and view traces
+      When they create a share link for a trace and ask for its links
+      Then the link is made in their name
+      And the links of a trace or of a thread are answered
+
+    @integration
+    Scenario: The Share button is offered only to a member who may share and view traces
+      Given the trace drawer is open
+      When the member may share and view traces
+      Then the header offers the Share button
+      But a member who may only share, or only view, is offered no Share button
 
   Rule: Authorization is by token possession, not by resource existence
 

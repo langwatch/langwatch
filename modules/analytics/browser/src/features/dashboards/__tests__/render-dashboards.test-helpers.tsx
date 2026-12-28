@@ -44,13 +44,15 @@ export function renderDashboards({
 }) {
   const queryClient = createUiQueryClient({ onMutationError: () => void 0 });
   const blockQueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  const rendered = render(
     <AnalyticsTestHarness host={host}>
       <analyticsApi.Provider client={answeringUiTransport(answer)} queryClient={queryClient}>
         <QueryClientProvider client={blockQueryClient}>{element}</QueryClientProvider>
       </analyticsApi.Provider>
     </AnalyticsTestHarness>,
   );
+  // The tRPC hooks' cache, for a test that has them read again.
+  return { ...rendered, queryClient };
 }
 
 export { RecordingUiAnalytics };

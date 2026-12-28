@@ -21,6 +21,9 @@
       "path": "../../../packages/module/tsconfig.build.json"
     },
     {
+      "path": "../../data-privacy/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/config/tsconfig.build.json"
     }
   ]

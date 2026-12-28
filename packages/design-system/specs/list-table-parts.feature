@@ -32,6 +32,11 @@ Feature: List table parts
     And a modified click is left to the browser
 
   @integration
+  Scenario: A row action cut by its cell ends in an ellipsis
+    Given a cell that truncates and a row action with a longer name, a link or a button
+    Then the name ends in "..." where the cell cuts it
+
+  @integration
   Scenario: A disabled row shares one gate
     Given a disabled row
     Then it never activates and its row action and checkbox are disabled

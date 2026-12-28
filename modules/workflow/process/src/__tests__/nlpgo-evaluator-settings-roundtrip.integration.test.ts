@@ -15,10 +15,6 @@ import {
 } from "@langwatch/workflow-contract";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-// Unique port alongside the other nlpgo subprocess integration tests
-// (55610 / 55611 / 55612 / 55613 / 55614 / 55615 / 55620). 55616 is this one's.
-const NLPGO_PORT = 55616;
-
 const PROJECT_ID = "project_evaluator_settings";
 const TRACE_ID = "evalset0123456789evalset01234567";
 
@@ -199,7 +195,6 @@ describe.skipIf(!hasGo())("the inline evaluator settings round trip", () => {
     const origin = await api.start();
     nlpgo = await startNlpgoSubprocess({
       environment: process.env,
-      port: NLPGO_PORT,
       env: { ENVIRONMENT: "test", NLPGO_ENGINE_LANGWATCH_BASE_URL: origin },
     });
   }, 700_000);

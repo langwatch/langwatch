@@ -1,4 +1,5 @@
 import {
+  LANGY_CONVERSATION_ORIGIN,
   LANGY_CONVERSATION_VISIBILITY,
   LangyConversationNotFoundError,
   langyTurnToolCallSchema,
@@ -413,6 +414,25 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
     return rows.map((row) => row.ConversationId);
   }
 
+  /** Served by the unique index on (projectId, conversationId); the rest filters its rows. */
+  async findRunConversationIds({
+    projectId,
+    sinceMs,
+    limit,
+  }: {
+    projectId: string;
+    sinceMs: number;
+    limit: number;
+  }): Promise<string[]> {
+    const rows = await this.prisma.langyConversationProjection.findMany({
+      where: { projectId, Origin: LANGY_CONVERSATION_ORIGIN.RUN, CreatedAt: { gte: sinceMs } },
+      orderBy: [{ CreatedAt: "desc" }, { ConversationId: "desc" }],
+      take: limit,
+      select: { ConversationId: true },
+    });
+    return rows.map((row) => row.ConversationId);
+  }
+
   async findActiveOwnedIds({
     projectId,
     userId,
@@ -452,6 +472,20 @@ export class PrismaLangyConversationRepository extends LangyConversationReposito
           : null,
       runToken: row.RunToken,
     };
+  }
+
+  async findCurrentTurnId({
+    projectId,
+    conversationId: ConversationId,
+  }: {
+    projectId: string;
+    conversationId: string;
+  }): Promise<string | null> {
+    const row = await this.prisma.langyConversationProjection.findFirst({
+      where: { projectId, ConversationId, ArchivedAt: null },
+      select: { CurrentTurnId: true },
+    });
+    return row?.CurrentTurnId ?? null;
   }
 
   async hasAdmittedTurn({

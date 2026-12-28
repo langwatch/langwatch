@@ -58,6 +58,12 @@ import {
 } from "../../../../rules/trace-evaluation-mapping.rules.ts";
 import { mapEventAttrsToEvent } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
 import { type EventSpanRow } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../../../../rules/trace-span-read-limits.rules.ts";
+import {
+  newestThreadTracesWithinBudget,
+  type ThreadTraceRow,
+} from "../../rules/thread-read-budget.rules.ts";
+import { traceIdSelection } from "../../rules/trace-id-selection.rules.ts";
 import { translateLegacyFilters } from "../../rules/trace-legacy-filter-conditions.rules.ts";
 import {
   type PromptStudioSpanRow,
@@ -73,7 +79,10 @@ import {
 
 const attributeMapSchema = z.record(z.string(), z.unknown());
 const traceIdRowsSchema = z.array(z.looseObject({ TraceId: chString }));
-const threadTraceIdRowsSchema = z.array(z.looseObject({ ThreadId: chString, TraceId: chString }));
+const newestThreadTraceRowsSchema = z.array(
+  z.looseObject({ ThreadId: chString, TraceId: chString, FirstOccurredAtMs: chNumber }),
+);
+const storedSpanBytesRowsSchema = z.array(z.looseObject({ TraceId: chString, Bytes: chNumber }));
 const totalRowsSchema = z.array(z.looseObject({ total: chString }));
 const topicCountRowsSchema = z.array(
   z.looseObject({ TopicId: chString.nullable(), SubTopicId: chString.nullable(), count: chString }),
@@ -211,13 +220,6 @@ function aggregateTopicCounts(rows: TopicCountRow[]): TopicCountsResult {
  * IDs in span names) flooding the response.
  */
 const DISTINCT_FIELD_NAMES_LIMIT = 10_000;
-
-/**
- * Upper bound on spans returned per trace by the spans-join read path — high enough not to
- * truncate a real agentic trace while still bounding a pathologically large one's payload. A
- * trace that reaches this many spans is logged as a potential truncation.
- */
-const MAX_SPANS_PER_TRACE = 10_000;
 
 /** Caps the joined span read's own memory instead of drawing on the server's total budget. */
 const JOINED_SPAN_READ_SETTINGS = {
@@ -409,7 +411,9 @@ function buildPageFilterClauses({
 
   // Explicit trace ID filter — when callers provide specific trace IDs
   const traceIdFilter =
-    traceIds && traceIds.length > 0 ? " AND ts.TraceId IN ({traceIds:Array(String)})" : "";
+    traceIds && traceIds.length > 0
+      ? ` AND ${traceIdSelection({ column: "ts.TraceId", traceIds }).sql}`
+      : "";
   return { extraFilters, traceIdFilter };
 }
 
@@ -486,7 +490,9 @@ function buildPageSharedParams({
     startDate: startDate ?? 0,
     endDate: endDate ?? nowInstant().epochMilliseconds,
     ...filterParams,
-    ...(traceIds && traceIds.length > 0 ? { traceIds } : {}),
+    ...(traceIds && traceIds.length > 0
+      ? traceIdSelection({ column: "ts.TraceId", traceIds }).params
+      : {}),
     ...(effectiveQuery
       ? {
           searchQuery: `%${effectiveQuery.replace(/[%_\\]/g, "\\$&").toLowerCase()}%`,
@@ -497,15 +503,6 @@ function buildPageSharedParams({
     // cursor-scoped binding would leave {scrollStart} unbound there.
     // Only present when the SQL references it.
     ...(scrollStart !== undefined ? { scrollStart } : {}),
-  };
-}
-
-/** What a failed list read logs: the project, and the error's message and stack. */
-function listFailureLogFields({ projectId, error }: { projectId: string; error: unknown }) {
-  return {
-    projectId,
-    error: error instanceof Error ? error.message : error,
-    stack: error instanceof Error ? error.stack : undefined,
   };
 }
 
@@ -912,7 +909,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces from ClickHouse",
           );
@@ -980,7 +977,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               prefix,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to resolve trace ID by prefix from ClickHouse",
           );
@@ -1113,34 +1110,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         this.logger.debug({ projectId, threadId }, "Fetching traces by thread ID from ClickHouse");
 
         try {
-          // Query trace_summaries for traces with matching thread_id
-          // Thread ID can be stored under different attribute keys
-          const result = await reader.query({
-            query: `
-              SELECT DISTINCT TraceId
-              FROM trace_summaries
-              WHERE ${tenantScope("OccurredAt")}
-                AND Attributes['gen_ai.conversation.id'] = {threadId:String}
-              ORDER BY CreatedAt ASC
-              LIMIT 1000
-            `,
-            query_params: {
-              threadId,
-            },
-            format: "JSONEachRow",
+          const newest = await this.newestThreadTraces({
+            reader,
+            threadIds: [threadId],
+            maxTraces: DEFAULT_THREAD_TRACES_LIMIT,
           });
-
-          const rows = traceIdRowsSchema.parse(await result.json());
-          const traceIds = rows.map((r) => r.TraceId);
-
-          if (traceIds.length === 0) {
-            return [];
-          }
+          if (newest.length === 0) return [];
 
           return await this.findTracesWithSpans({
             authorization,
             projectId,
-            traceIds,
+            traceIds: newest.map((trace) => trace.traceId),
             retentionDays,
           });
         } catch (error) {
@@ -1149,7 +1129,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               threadId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces by thread ID from ClickHouse",
           );
@@ -1160,8 +1140,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   }
 
   /**
-   * A trace belongs to the thread its latest summary version among those naming
-   * one of the threads carries; OccurredAt is immutable, so ordering is stable.
+   * Each thread's newest trace ids, listed oldest first.
    * @param maxTraces traces the read may return across every thread asked for.
    */
   async findTraceIdsByThreadIds({
@@ -1181,27 +1160,16 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       async () => {
         if (threadIds.length === 0) return [];
         const reader = this.reader({ authorization, projectId });
-        const result = await reader.query({
-          query: `
-            SELECT
-              argMax(Attributes['gen_ai.conversation.id'], UpdatedAt) AS ThreadId,
-              TraceId,
-              min(OccurredAt) AS FirstOccurredAt
-            FROM trace_summaries
-            WHERE ${tenantScope("OccurredAt")}
-              AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
-            GROUP BY TraceId
-            ORDER BY FirstOccurredAt ASC, TraceId ASC
-            LIMIT {maxTraces:UInt32}
-          `,
-          query_params: { threadIds, maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT },
-          format: "JSONEachRow",
+        const newest = await this.newestThreadTraces({
+          reader,
+          threadIds,
+          maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
         });
         const byThread = new Map<string, string[]>();
-        for (const row of threadTraceIdRowsSchema.parse(await result.json())) {
-          const traceIds = byThread.get(row.ThreadId);
-          if (traceIds) traceIds.push(row.TraceId);
-          else byThread.set(row.ThreadId, [row.TraceId]);
+        for (const row of newest.toReversed()) {
+          const traceIds = byThread.get(row.threadId);
+          if (traceIds) traceIds.push(row.traceId);
+          else byThread.set(row.threadId, [row.traceId]);
         }
         return [...byThread].map(([threadId, traceIds]) => ({ threadId, traceIds }));
       },
@@ -1209,20 +1177,23 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   }
 
   /**
-   * @param maxTraces traces the read may return across every thread asked
-   *   for; a ceiling below what they hold drops the rest without a word.
+   * The threads' newest traces with their spans.
+   * @param maxTraces traces the read may return across every thread asked for.
+   * @param maxBytesPerThread stored span bytes each thread may read; the newest trace always is.
    */
   async findTracesWithSpansByThreadIds({
     authorization,
     projectId,
     threadIds,
     maxTraces,
+    maxBytesPerThread,
     retentionDays,
   }: {
     authorization: Authorization;
     projectId: string;
     threadIds: string[];
     maxTraces?: number | undefined;
+    maxBytesPerThread?: number | undefined;
     retentionDays: RetentionDaysProvider | undefined;
   }): Promise<TraceLegacyRow[]> {
     return this.tracer.withActiveSpan(
@@ -1246,35 +1217,18 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         );
 
         try {
-          // Query trace_summaries for traces with matching thread_ids
-          // Thread ID can be stored under different attribute keys
-          const result = await reader.query({
-            query: `
-              SELECT DISTINCT TraceId
-              FROM trace_summaries
-              WHERE ${tenantScope("OccurredAt")}
-                AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
-              ORDER BY CreatedAt ASC
-              LIMIT {maxTraces:UInt32}
-            `,
-            query_params: {
-              threadIds,
-              maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
-            },
-            format: "JSONEachRow",
+          const newest = await this.newestThreadTraces({
+            reader,
+            threadIds,
+            maxTraces: maxTraces ?? DEFAULT_THREAD_TRACES_LIMIT,
+            maxBytesPerThread,
           });
-
-          const rows = traceIdRowsSchema.parse(await result.json());
-          const traceIds = rows.map((r) => r.TraceId);
-
-          if (traceIds.length === 0) {
-            return [];
-          }
+          if (newest.length === 0) return [];
 
           return await this.findTracesWithSpans({
             authorization,
             projectId,
-            traceIds,
+            traceIds: newest.map((trace) => trace.traceId),
             retentionDays,
           });
         } catch (error) {
@@ -1283,13 +1237,92 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               threadIds,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces by thread IDs from ClickHouse",
           );
           throw new Error("Failed to fetch traces by thread IDs");
         }
       },
+    );
+  }
+
+  /**
+   * The threads' newest traces, newest first, from the summaries' keys. A trace belongs to the
+   * thread its latest version among those naming an asked thread carries; under a byte budget
+   * each thread keeps the newest traces whose stored spans fit, weighed before any span is read.
+   */
+  private async newestThreadTraces({
+    reader,
+    threadIds,
+    maxTraces,
+    maxBytesPerThread,
+  }: {
+    reader: TenantScopedReader;
+    threadIds: readonly string[];
+    maxTraces: number;
+    maxBytesPerThread?: number | undefined;
+  }): Promise<ThreadTraceRow[]> {
+    const result = await reader.query({
+      query: `
+        SELECT
+          argMax(Attributes['gen_ai.conversation.id'], UpdatedAt) AS ThreadId,
+          TraceId,
+          toUnixTimestamp64Milli(minIf(OccurredAt, OccurredAt > 0)) AS FirstOccurredAtMs
+        FROM trace_summaries
+        WHERE ${tenantScope("OccurredAt")}
+          AND Attributes['gen_ai.conversation.id'] IN ({threadIds:Array(String)})
+        GROUP BY TraceId
+        ORDER BY FirstOccurredAtMs DESC, TraceId DESC
+        LIMIT {maxTraces:UInt32}
+      `,
+      query_params: { threadIds, maxTraces },
+      format: "JSONEachRow",
+    });
+    const newest = newestThreadTraceRowsSchema.parse(await result.json()).map((row) => ({
+      threadId: row.ThreadId,
+      traceId: row.TraceId,
+      occurredAtMs: row.FirstOccurredAtMs,
+    }));
+    if (maxBytesPerThread === undefined || newest.length === 0) return newest;
+
+    return newestThreadTracesWithinBudget({
+      traces: newest,
+      bytesOf: await this.storedSpanBytes({ reader, traces: newest }),
+      maxBytesPerThread,
+    });
+  }
+
+  /** What each trace's stored spans weigh, from the size column alone; no span content is read. */
+  private async storedSpanBytes({
+    reader,
+    traces,
+  }: {
+    reader: TenantScopedReader;
+    traces: readonly ThreadTraceRow[];
+  }): Promise<ReadonlyMap<string, number>> {
+    const earliestMs = Math.min(...traces.map((trace) => trace.occurredAtMs));
+    const result = await reader.query({
+      query: `
+        SELECT TraceId, sum(_size_bytes) AS Bytes
+        FROM stored_spans
+        WHERE ${tenantScope("StartTime")}
+          AND TraceId IN ({traceIds:Array(String)})
+          AND StartTime >= fromUnixTimestamp64Milli({fromMs:Int64})
+          {{idBound:stored_spans.TraceId:traceIds}}
+        GROUP BY TraceId
+      `,
+      query_params: {
+        traceIds: traces.map((trace) => trace.traceId),
+        fromMs: Math.max(0, earliestMs - EVENT_PARTITION_WINDOW_MS),
+      },
+      format: "JSONEachRow",
+      idBound: { onMiss: "unbounded" },
+    });
+    return new Map(
+      storedSpanBytesRowsSchema
+        .parse(await result.json())
+        .map((row) => [row.TraceId, row.Bytes] as const),
     );
   }
 
@@ -1326,7 +1359,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         this.logger.warn(
           {
             scrollId,
-            error: e instanceof Error ? e.message : e,
+            error: e,
           },
           "Invalid scrollId, starting from beginning",
         );
@@ -1640,7 +1673,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           };
         } catch (error) {
           this.logger.warn(
-            listFailureLogFields({ projectId: input.projectId, error }),
+            { projectId: input.projectId, error },
             "Failed to fetch all traces from ClickHouse",
           );
           throw error;
@@ -1804,7 +1837,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId: input.projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch topic counts from ClickHouse",
           );
@@ -1892,7 +1925,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId: input.projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch customers and labels from ClickHouse",
           );
@@ -1905,6 +1938,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   async findSpanForPromptStudio({
     projectId,
     spanId,
+    protections,
   }: {
     projectId: string;
     spanId: string;
@@ -1950,14 +1984,14 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           });
 
           const rows = promptStudioSpanRowsSchema.parse(await queryResult.json());
-          return derivePromptStudioSpan({ rows, spanId }) ?? null;
+          return derivePromptStudioSpan({ rows, spanId, protections }) ?? null;
         } catch (error) {
           if (HandledError.isHandled(error)) throw error;
           this.logger.warn(
             {
               projectId,
               spanId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch span for prompt studio from ClickHouse",
           );
@@ -2075,7 +2109,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch distinct field names from ClickHouse",
           );
@@ -2173,12 +2207,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             searchFilter,
             traceIdFilter,
           });
+        // Named ids that fit on one page are all on it, so the page itself is the count.
+        const isWholeOnPage =
+          !cursor && traceIds !== undefined && traceIds.length > 0 && traceIds.length <= pageSize;
         const [countResult, idsResult] = await Promise.all([
-          clickHouseClient.query({
-            query: countQuery,
-            query_params: sharedParams,
-            format: "JSONEachRow",
-          }),
+          isWholeOnPage
+            ? null
+            : clickHouseClient.query({
+                query: countQuery,
+                query_params: sharedParams,
+                format: "JSONEachRow",
+              }),
           clickHouseClient.query({
             query: idQuery,
             query_params: {
@@ -2191,11 +2230,11 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         ]);
 
         const [countRows, idRows] = await Promise.all([
-          countResult.json().then((rows) => totalRowsSchema.parse(rows)),
+          countResult ? countResult.json().then((rows) => totalRowsSchema.parse(rows)) : null,
           idsResult.json().then((rows) => traceIdRowsSchema.parse(rows)),
         ]);
 
-        const totalHits = parseInt(countRows[0]?.total ?? "0", 10);
+        const totalHits = countRows ? parseInt(countRows[0]?.total ?? "0", 10) : idRows.length;
         const pageTraceIds = idRows.map((r) => r.TraceId);
 
         if (pageTraceIds.length === 0) {
@@ -2770,7 +2809,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       this.logger.warn(
         {
           projectId,
-          error: error instanceof Error ? error.message : error,
+          error,
         },
         "OccurredAt resolve for batch trace read failed; falling back to unbounded summary read",
       );

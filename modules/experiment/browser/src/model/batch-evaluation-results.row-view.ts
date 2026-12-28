@@ -3,6 +3,7 @@
  * a reader that says what its cells hold; a new kind adds a reader and the filters it accepts,
  * and the rest follows.
  */
+import { rowCostOf } from "./batch-evaluation-results.row-cost.ts";
 import { asJson, parseJsonPath, selectJsonPath } from "./json-path.ts";
 
 /** The parts of a result evaluator cell this reads. */
@@ -13,6 +14,7 @@ export type ViewEvaluatorCell = {
   score?: number | null;
   passed?: boolean | null;
   label?: string | null;
+  cost?: number | null;
 };
 
 /** The thumbs people gave one output. */
@@ -167,7 +169,8 @@ const COLUMN_READERS: { [K in ResultColumnKind]: ColumnReader<ColumnOf<K>> } = {
     value: (row, column) => targetOf(row, column)?.output,
     sortValue: (row, column, field) => {
       const target = targetOf(row, column);
-      if (field === "cost") return target?.cost;
+      // The cost the row shows: its target plus its evaluations.
+      if (field === "cost") return target ? (rowCostOf(target)?.total ?? null) : undefined;
       if (field === "duration") return target?.duration;
       return target?.output;
     },

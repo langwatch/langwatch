@@ -761,3 +761,37 @@ func TestLoadConfig_RefusesAMalformedSealingKey(t *testing.T) {
 		})
 	}
 }
+
+// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
+func TestLoadConfig_ModelsOrgRPM(t *testing.T) {
+	for _, tc := range []struct {
+		name, env string
+		want      int
+		wantErr   bool
+	}{
+		{name: "unset takes the default", want: DefaultModelsOrgRPM},
+		{name: "an override is kept", env: "120", want: 120},
+		{name: "0 turns the limit off", env: "0", want: 0},
+		{name: "a negative value is refused", env: "-1", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			clearGatewayEnv(t)
+			t.Setenv("LW_GATEWAY_INTERNAL_SECRET", "internal-1")
+			t.Setenv("LW_GATEWAY_JWT_SECRET", "jwt-1")
+			t.Setenv("LW_GATEWAY_MODELS_ORG_RPM", tc.env)
+			cfg, err := LoadConfig(context.Background())
+			if tc.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "LW_GATEWAY_MODELS_ORG_RPM") {
+					t.Fatalf("LoadConfig error = %v, want one naming LW_GATEWAY_MODELS_ORG_RPM", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("LoadConfig: %v", err)
+			}
+			if cfg.ModelsOrgRPM != tc.want {
+				t.Errorf("ModelsOrgRPM = %d, want %d", cfg.ModelsOrgRPM, tc.want)
+			}
+		})
+	}
+}

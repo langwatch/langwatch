@@ -52,6 +52,10 @@ const SKIP_EXPLANATION: Record<string, string> = {
     "The value crossed the threshold, but this automation resolved less than its cooldown ago. Shorten the cooldown to hear about it sooner.",
   query_refused:
     "The automation's query was refused when it ran. Open it in the editor and check the query.",
+  evaluation_paused:
+    "The online evaluation this automation follows up on is paused, so it was not checked. Any open alert stays open until the evaluation runs again.",
+  sweep_budget_spent:
+    "This project ran more alert checks this minute than its limit allows, so this check waits for the next one. Any open alert stays open.",
 };
 
 const FALLBACK_SKIP_EXPLANATION =

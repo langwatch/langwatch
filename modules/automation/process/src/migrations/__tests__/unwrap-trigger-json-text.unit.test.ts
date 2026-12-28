@@ -29,6 +29,7 @@ import {
   isMigrationStep,
   type MigrationStepReport,
 } from "@langwatch/upgrade/step";
+import type { UserApi } from "@langwatch/user-contract";
 import type { WebhookApi } from "@langwatch/webhook-contract";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -86,6 +87,7 @@ async function bootWorker() {
       notification: createApiFixture<NotificationService>(),
       slack: createApiFixture<SlackApi>(),
       webhook: createApiFixture<WebhookApi>(),
+      user: createApiFixture<UserApi>(),
     })
     .boot();
   const steps = runtime.migrationSteps(isDeclaredMigrationStep).filter(isMigrationStep);

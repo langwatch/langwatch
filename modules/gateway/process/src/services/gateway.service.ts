@@ -1,10 +1,10 @@
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import {
-  GatewayBudgetScopeUnreachableError,
-  GatewayScopeOrgMismatchError,
   gatewayBudgetCheckInputSchema,
   createGatewayBudgetInputSchema,
   resetGatewayBudgetInputSchema,
   updateGatewayBudgetInputSchema,
+  type GatewayAttachedGuardrail,
   type GatewayBudgetCheckInput,
   type GatewayBudgetCheckResult,
   type GatewayBudgetDetail,
@@ -24,8 +24,11 @@ import {
   type GatewayCacheRuleResource,
   type GatewayConfigBundlePersistence,
   type GatewayConfigGuardrailAttachment,
+  type GatewayGuardrailEvaluator,
   type GatewayGuardrailResource,
+  type ListedGatewayGuardrail,
   type GatewayResolvedBudget,
+  type GatewayStoppedGuardrail,
   type ResetGatewayBudgetInput,
   type UpdateGatewayCacheRuleInput,
   type UpdateGatewayGuardrailInput,
@@ -34,6 +37,7 @@ import type { OrganizationApi } from "@langwatch/organization-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { nowInstant } from "@langwatch/time";
 
+import { GatewayBudgetScopeCheckService } from "../features/budget/services/gateway-budget-scope-check.service.ts";
 import { GatewayBudgetScopeReadService } from "../features/budget/services/gateway-budget-scope-read.service.ts";
 import {
   type GatewayBudgetRepository,
@@ -45,19 +49,19 @@ import {
   type BudgetPageWithHealth,
   type CreateBudgetInput,
   type UpdateBudgetInput,
-  type GatewayBudgetScope,
 } from "../repositories/gateway-budget.repository.ts";
-import { isGroupNotFound, isMemberNotFound } from "../rules/gateway-organization-peer.rules.ts";
-import { assertProjectInOrganization } from "../rules/gateway-project-scope.rules.ts";
 import type { GatewayCacheRuleService } from "./gateway-cache-rule.service.ts";
-import type { GatewayGuardrailService } from "./gateway-guardrail.service.ts";
+import type {
+  GatewayGuardrailBundle,
+  GatewayGuardrailService,
+} from "./gateway-guardrail.service.ts";
 
 export type { GatewayBudgetScopeReachInput } from "@langwatch/gateway-contract";
 
 /** The organization facts the budget lifecycle reads: groups, and who holds a membership. */
 export type GatewayBudgetOrganizations = Pick<
   OrganizationApi,
-  "getGroup" | "getMember" | "listGroupsForMember"
+  "getGroup" | "getMember" | "listGroupIdsForMember"
 >;
 
 /** The singular process-owned Gateway service for the full budget lifecycle. */
@@ -68,6 +72,7 @@ export class GatewayService {
   private readonly cacheRules: GatewayCacheRuleService;
   private readonly guardrails: GatewayGuardrailService;
   private readonly scopes: GatewayBudgetScopeReadService;
+  private readonly scopeCheck: GatewayBudgetScopeCheckService;
 
   private constructor({
     repository,
@@ -88,6 +93,12 @@ export class GatewayService {
     this.cacheRules = cacheRules;
     this.guardrails = guardrails;
     this.scopes = GatewayBudgetScopeReadService.create({ repository, projects, organizations });
+    this.scopeCheck = GatewayBudgetScopeCheckService.create({
+      repository,
+      projects,
+      organizations,
+      scopes: this.scopes,
+    });
   }
 
   static create(input: {
@@ -240,14 +251,13 @@ export class GatewayService {
     return this.scopes.scopeReach(input);
   }
 
+  listKeyIdsInScope(input: GatewayBudgetScopeReachInput): Promise<string[]> {
+    return this.scopes.listKeyIdsInScope(input);
+  }
+
   async create(input: CreateBudgetInput): Promise<GatewayBudgetResource> {
     const parsed = createGatewayBudgetInputSchema.parse(input);
-    assertOrganizationScopeIsOwn(parsed);
-    await this.assertProjectScopesBelongToOrganization(parsed);
-    // Ownership before reach: a scope from another tenant is refused as that, never as unreachable.
-    await this.repository.assertScopeWithinOrganization(parsed);
-    await this.assertOrganizationScopesBelongToOrganization(parsed);
-    await this.assertScopeIsReachable(parsed);
+    await this.scopeCheck.assertScopeAllowed(parsed);
 
     return this.repository.create(parsed);
   }
@@ -322,7 +332,25 @@ export class GatewayService {
     return this.cacheRules.archive(input);
   }
 
-  guardrailList(projectId: string): Promise<GatewayGuardrailResource[]> {
+  findAttachedGuardrails(evaluatorIds: readonly string[]): Promise<GatewayAttachedGuardrail[]> {
+    return this.guardrails.findAttached({ evaluatorIds });
+  }
+
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]> {
+    return this.guardrails.findStoppedBy(input);
+  }
+
+  guardrailsMayAttach(
+    input: Parameters<GatewayGuardrailService["assertMayAttach"]>[0],
+  ): Promise<void> {
+    return this.guardrails.assertMayAttach(input);
+  }
+
+  guardrailList(projectId: string): Promise<ListedGatewayGuardrail[]> {
     return this.guardrails.list(projectId);
   }
 
@@ -331,6 +359,18 @@ export class GatewayService {
     projectId: string;
   }): Promise<GatewayGuardrailResource | null> {
     return this.guardrails.findById(input);
+  }
+
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]> {
+    return this.guardrails.listEvaluators(projectId);
+  }
+
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator> {
+    return this.guardrails.getEvaluator(input);
   }
 
   guardrailCreate(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource> {
@@ -351,120 +391,14 @@ export class GatewayService {
     guardrailAttachments: GatewayConfigGuardrailAttachment[];
   }): Promise<GatewayConfigBundlePersistence> {
     const cacheRules = await this.cacheRules.listEnabledForOrganization(input.organizationId);
-    if (!input.traceProjectId) {
-      return { cacheRules, guardrails: [], attachments: [] };
-    }
-
-    const guardrails = await this.guardrails.listBundleEntries(input.traceProjectId);
-    const availableGuardrailIds = new Set(guardrails.map((guardrail) => guardrail.id));
-    const attachments = input.guardrailAttachments
-      .map((attachment) => ({
-        direction: attachment.direction,
-        guardrailIds: attachment.guardrailIds.filter((id) => availableGuardrailIds.has(id)),
-      }))
-      .filter((attachment) => attachment.guardrailIds.length > 0);
-
-    return { cacheRules, guardrails, attachments };
+    return { cacheRules, ...(await this.guardrails.bundleFor(input)) };
   }
 
-  /** A PRINCIPAL or GROUP scope must name a person or group of the budget's own organization. */
-  private async assertOrganizationScopesBelongToOrganization(
-    input: CreateBudgetInput,
-  ): Promise<void> {
-    if (input.scope.kind === "PRINCIPAL") {
-      // The named user must belong to the organization, or the budget would never
-      // match their traffic (PRINCIPAL spans only their organization's keys).
-      const isMember = await this.organizations
-        .getMember({ organizationId: input.organizationId, userId: input.scope.principalUserId })
-        .then(
-          () => true,
-          (error: unknown) => {
-            if (isMemberNotFound(error)) return false;
-
-            throw error;
-          },
-        );
-      if (!isMember) {
-        throw new GatewayScopeOrgMismatchError("user");
-      }
-    }
-
-    if (input.scope.kind === "GROUP") {
-      // The scope id is request-supplied: without this a caller could put a
-      // per-member budget on another tenant's group.
-      await this.organizations
-        .getGroup({ organizationId: input.organizationId, groupId: input.scope.groupId })
-        .catch((error: unknown) => {
-          if (isGroupNotFound(error)) throw new GatewayScopeOrgMismatchError("group");
-
-          throw error;
-        });
-    }
-  }
-
-  private async assertScopeIsReachable(input: CreateBudgetInput): Promise<void> {
-    if (input.allowUnreachable) {
-      return;
-    }
-
-    const kind = input.scope.kind;
-    if (kind !== "TEAM" && kind !== "PROJECT" && kind !== "GROUP") {
-      return;
-    }
-
-    const scope = toGatewayBudgetScope(input.scope);
-    const reach = await this.scopeReach({ organizationId: input.organizationId, scope });
-    if (reach.activeKeyCount === 0 || reach.reachable) {
-      return;
-    }
-
-    const scopeType = unreachableScopeTypeOf(kind);
-
-    throw new GatewayBudgetScopeUnreachableError({
-      scopeType,
-      reachableProjectIds: reach.reachableProjectIds,
-    });
-  }
-
-  private async assertProjectScopesBelongToOrganization(input: CreateBudgetInput): Promise<void> {
-    if (input.scope.kind === "PROJECT") {
-      await this.assertProjectBelongsToOrganization(input.scope.projectId, input.organizationId);
-    }
-
-    if (input.scope.kind === "ATTRIBUTED_USER" && input.scope.anchorProjectId) {
-      await this.assertProjectBelongsToOrganization(
-        input.scope.anchorProjectId,
-        input.organizationId,
-      );
-    }
-  }
-
-  private async assertProjectBelongsToOrganization(
-    projectId: string,
-    organizationId: string,
-  ): Promise<void> {
-    const project = await this.projects.findWithTeam(projectId);
-    assertProjectInOrganization({ project, organizationId });
-  }
-}
-
-/** A budget is filed under the caller's organization, so an org scope must name that one. */
-function assertOrganizationScopeIsOwn(input: CreateBudgetInput): void {
-  if (input.scope.kind === "ORGANIZATION" && input.scope.organizationId !== input.organizationId) {
-    throw new GatewayScopeOrgMismatchError("organization");
-  }
-}
-
-function toGatewayBudgetScope(input: CreateBudgetInput["scope"]): GatewayBudgetScope {
-  switch (input.kind) {
-    case "TEAM":
-      return { scopeType: "TEAM", scopeId: input.teamId };
-    case "PROJECT":
-      return { scopeType: "PROJECT", scopeId: input.projectId };
-    case "GROUP":
-      return { scopeType: "GROUP", scopeId: input.groupId };
-    default:
-      throw new Error(`Scope ${input.kind} is not reach-checked`);
+  guardrailBundle(input: {
+    traceProjectId: string | null;
+    guardrailAttachments: readonly GatewayConfigGuardrailAttachment[];
+  }): Promise<GatewayGuardrailBundle> {
+    return this.guardrails.bundleFor(input);
   }
 }
 
@@ -477,8 +411,3 @@ export type {
   GatewayBudgetWithSeats,
   UpdateBudgetInput,
 };
-
-function unreachableScopeTypeOf(kind: "TEAM" | "PROJECT" | "GROUP") {
-  if (kind === "TEAM") return "team";
-  return kind === "PROJECT" ? "project" : "group";
-}

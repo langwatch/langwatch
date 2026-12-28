@@ -40,6 +40,7 @@ export const socialProviderBases = Config.define((c) => ({
   github: c.env("GITHUB_SIGN_IN_BASE", optionalBaseUrl),
   gitlab: c.env("GITLAB_SIGN_IN_BASE", optionalBaseUrl),
   microsoft: c.env("MICROSOFT_SIGN_IN_BASE", optionalBaseUrl),
+  claude: c.env("CLAUDE_SIGN_IN_BASE", optionalBaseUrl),
 }));
 
 export type SocialProviderBases = ConfigOf<typeof socialProviderBases>;
@@ -142,28 +143,33 @@ export const authWebConfigSchema: AuthWebConfigSchema = authWebConfigSchemaDefin
 
 export type AuthWebConfig = z.infer<typeof authWebConfigSchema>;
 
-/** Rail order, as on the sign-in rail: Microsoft keeps its legacy callback id; no cloud Auth0. */
+/**
+ * Rail order, as on the sign-in rail: Microsoft keeps its legacy callback id; no cloud Auth0.
+ * Claude shows only once mounted: its id alone mounts nothing (ADR-268, "Unset is invisible").
+ */
 function federatedProvidersOf({
   authProvider,
   providers,
   isSaas,
+  mounted,
 }: {
   authProvider: string | undefined;
   providers: AuthServerConfig["signInProviders"];
   isSaas: boolean;
+  mounted: readonly string[];
 }): string[] {
   if (!authProvider || authProvider === "email") return [];
-  const named = namedProviderServesOnlyLegacySso({
-    authProvider,
-    selfHosted: !isSaas,
-  })
-    ? []
-    : [authProvider];
+  const unmountedClaude = authProvider === "claude" && !mounted.includes("claude");
+  const named =
+    unmountedClaude || namedProviderServesOnlyLegacySso({ authProvider, selfHosted: !isSaas })
+      ? []
+      : [authProvider];
   const social = [
     providers.googleClientId && "google",
     providers.githubClientId && "github",
     providers.gitlabClientId && "gitlab",
     providers.azureAdClientId && providers.azureAdTenantId && "azure-ad",
+    providers.claudeClientId && mounted.includes("claude") && "claude",
   ].filter((id): id is string => !!id);
   return Array.from(new Set([...named, ...social]));
 }
@@ -171,7 +177,10 @@ function federatedProvidersOf({
 /** The identifier-first screens are the only sign-in front door (ADR-117, bake end). */
 export const authBrowserConfig = defineBrowserConfig({
   schema: authWebConfigSchema,
-  project: (config: AuthServerConfig, auth: Pick<AuthApi, "offersSignUpChallenge">) => {
+  project: (
+    config: AuthServerConfig,
+    auth: Pick<AuthApi, "offersSignUpChallenge" | "findMountedSocialMethodIds">,
+  ) => {
     const authProvider =
       config.signInProviders.authProvider ?? config.signInProviders.legacyProvider;
     const publicUrl = config.sessionUrl?.trim();
@@ -187,6 +196,7 @@ export const authBrowserConfig = defineBrowserConfig({
         authProvider,
         providers: config.signInProviders,
         isSaas: config.isSaas,
+        mounted: auth.findMountedSocialMethodIds(),
       }),
       signUpMode: config.signUpMode,
       ...(authProvider ? { authProvider } : {}),

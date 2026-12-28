@@ -40,12 +40,14 @@ async function piiCaller({
   answer,
   failure,
   thrown,
+  isSpendConnected = true,
 }: {
   accepted?: boolean;
   modelOn?: boolean;
   answer: { anonymized?: string; results?: unknown[] | null };
   failure?: string;
   thrown?: Error;
+  isSpendConnected?: boolean;
 }) {
   const model = MemoryPresidioChannel.create({ endpoint: "http://pii-redaction-model:8080" });
   if (thrown) model.failWith(thrown);
@@ -66,6 +68,11 @@ async function piiCaller({
       permissions: createApiFixture<AuthzApi>(),
       entitlements: createApiFixture<EntitlementApi>(),
       organizations: createApiFixture<OrganizationApi>({
+        getPiiPriceAcceptances: async () => ({
+          organizationAcceptedAt: null,
+          checksAcceptedAt: null,
+          checksSetByStaff: false,
+        }),
         isPiiRedactionModelAccepted: async () => accepted,
       }),
     },
@@ -81,7 +88,7 @@ async function piiCaller({
     eventStore,
     processStore: InMemoryProcessStore.createForTesting(),
   });
-  app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
+  if (isSpendConnected) app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
   const priced = async (): Promise<PiiRedactionSpendPricedEventData[]> => {
     const events = await eventStore.getEvents({
       aggregateId: ORGANIZATION_ID,
@@ -138,7 +145,7 @@ describe("given a public PII detect call", () => {
     { case: "a null list of findings", results: null },
   ])("when the model answers with $case", ({ results }) => {
     /** @scenario "A detect call the model could not answer is not charged" */
-    it("refuses with hosted_service_unavailable and charges nothing", async () => {
+    it("refuses with hosted_service_unavailable, charges nothing and counts an error", async () => {
       const text = "Maria Lopez asked about her order.";
       const { app, priced, modelCalls } = await piiCaller({
         answer: { anonymized: "<PERSON> asked about her order.", results },
@@ -148,6 +155,8 @@ describe("given a public PII detect call", () => {
         app.detectPii({ ...caller, requestKey: "detect-unanswered", text }),
       ).rejects.toMatchObject({ code: "hosted_service_unavailable", httpStatus: 503 });
       expect(modelCalls()).toHaveLength(1);
+      const usage = await app.findPiiRedactionUsage({ since: 0, until: Date.now() + 1 });
+      expect(usage).toMatchObject([{ use: "gateway", outcome: "error", batches: 1 }]);
       expect(await priced()).toEqual([]);
     });
   });
@@ -183,6 +192,23 @@ describe("given a public PII redact call", () => {
     expect(await priced()).toEqual([
       expect.objectContaining({ characters: 2_000, priceNanoUsd: 2_000 * 500 }),
     ]);
+  });
+
+  describe("when its priced fact cannot be recorded", () => {
+    /** @scenario "A PII call whose charge cannot be recorded answers no cost" */
+    it("returns the redaction and answers a cost of zero", async () => {
+      const text = "Maria Lopez asked about her order.";
+      const { app, priced } = await piiCaller({
+        answer: { anonymized: "<PERSON> asked about her order.", results: [] },
+        isSpendConnected: false,
+      });
+
+      const redaction = await app.redactPii({ ...caller, requestKey: "redact-unbilled", text });
+
+      expect(redaction.text).toBe("<PERSON> asked about her order.");
+      expect(redaction.usage.costUsd).toBe(0);
+      expect(await priced()).toEqual([]);
+    });
   });
 
   describe("when the model answers without a redacted text", () => {

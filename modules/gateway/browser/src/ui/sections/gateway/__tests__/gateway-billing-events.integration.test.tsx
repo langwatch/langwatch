@@ -3,7 +3,7 @@
  * RTL coverage: rows render token classes/cost/provider/trace drill-through;
  * filters reset paging and reach the query; load-more needs a next cursor.
  */
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -53,6 +53,7 @@ const SPEND_ROW = {
   tokensCacheWrite: 0,
   tokensReasoning: 0,
   costUsd: "0.004200",
+  rateVersion: "catalog:gpt-5",
   status: "confirmed" as const,
   errorClass: "",
   httpStatus: 200,
@@ -71,6 +72,8 @@ afterEach(() => cleanup());
 describe("BillingEventsPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // jsdom has no Element.scrollTo, which an opening select calls.
+    Object.assign(Element.prototype, { scrollTo: () => undefined });
     listQuery.mockReturnValue({
       data: {
         rows: [SPEND_ROW],
@@ -96,6 +99,46 @@ describe("BillingEventsPage", () => {
     expect(table).toHaveTextContent("$0.0042");
     const link = screen.getByRole("link", { name: /req_/ });
     expect(link).toHaveAttribute("href", "/acme-project/traces/trace_1");
+  });
+
+  /** @scenario A ledger row with no known cost says so */
+  it("shows a cost that is not known in words, never as zero dollars", () => {
+    listQuery.mockReturnValue({
+      data: {
+        rows: [
+          {
+            ...SPEND_ROW,
+            gatewayRequestId: "req_unreported",
+            status: "settled",
+            costUsd: "0",
+            rateVersion: "",
+            tokensInput: 0,
+            tokensOutput: 0,
+            tokensCacheRead: 0,
+          },
+          {
+            ...SPEND_ROW,
+            gatewayRequestId: "req_unpriced",
+            costUsd: "0",
+            rateVersion: "unpriced:catalog",
+          },
+        ],
+        nextCursor: null,
+        virtualKeyNames: {},
+        clickHouseDisabled: false,
+      },
+      isLoading: false,
+      isFetching: false,
+    });
+    renderPage();
+
+    const [, unreported, unpriced] = screen.getAllByRole("row");
+    expect(unreported).toHaveTextContent("Not known");
+    expect(unreported).toHaveTextContent("Not reported");
+    expect(unreported).toHaveTextContent("cost not known");
+    expect(unpriced).toHaveTextContent("Not known");
+    expect(unpriced).toHaveTextContent("120 in / 40 out");
+    expect(screen.getByTestId("billing-events-table")).not.toHaveTextContent("$0");
   });
 
   /** @scenario Changing a ledger filter resets pagination */
@@ -128,6 +171,20 @@ describe("BillingEventsPage", () => {
       filters: { endUserIds: ["enduser-9"] },
     });
     expect(lastCall.cursor).toBeUndefined();
+  });
+
+  /** @scenario "Usage can be narrowed to online evaluations" */
+  it("asks for the rows online evaluations wrote when that source is picked", async () => {
+    const user = userEvent.setup();
+    renderPage();
+
+    await user.click(within(screen.getByTestId("filter-source")).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: "Online evaluations" }));
+
+    expect(listQuery.mock.calls.at(-1)?.[0]).toMatchObject({
+      filters: { labels: ["online_evaluation"] },
+      cursor: undefined,
+    });
   });
 
   /** @scenario A next cursor is the only thing that offers load more */

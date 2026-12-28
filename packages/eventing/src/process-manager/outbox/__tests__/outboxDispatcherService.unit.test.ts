@@ -157,6 +157,61 @@ describe("OutboxDispatcherService", () => {
   describe("given a pending worker-dispatch intent", () => {
     beforeEach(commitStartedTurn);
 
+    describe("when the database pressure gate has no room", () => {
+      /** @scenario "A refused intent spends no attempt" */
+      it("releases the lease, keeps the message's attempts and never runs the handler", async () => {
+        const handler = vi.fn().mockResolvedValue(undefined);
+        const release = vi.fn();
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": handler },
+          admission: { tryAcquire: () => false, release },
+        });
+
+        const report = await dispatcher.runOnce({ now: T0 + 1 });
+
+        expect(report.released).toEqual(["dispatch:turn_1:1"]);
+        expect(report.refused).toEqual(["dispatch:turn_1:1"]);
+        expect(handler).not.toHaveBeenCalled();
+        expect(release).not.toHaveBeenCalled();
+        const [message] = await store.findMessagesByRef({ ref: pilotRef });
+        expect(message).toMatchObject({ attempts: 0, status: "pending" });
+      });
+    });
+
+    describe("when the database pressure gate has room", () => {
+      it("gives the slot back once the handler settles, failed or not", async () => {
+        const release = vi.fn();
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": vi.fn().mockRejectedValue(new Error("refused")) },
+          admission: { tryAcquire: () => true, release },
+        });
+
+        const report = await dispatcher.runOnce({ now: T0 + 1 });
+
+        expect(report.retried).toEqual(["dispatch:turn_1:1"]);
+        expect(release).toHaveBeenCalledTimes(1);
+      });
+
+      /** @scenario "A slot comes back when the acknowledgement cannot be written" */
+      it("gives the slot back when neither outcome can be written and the drain ends", async () => {
+        const release = vi.fn();
+        const failure = new Error("connection terminated");
+        vi.spyOn(store, "markDispatched").mockRejectedValue(failure);
+        vi.spyOn(store, "markFailed").mockRejectedValue(failure);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": vi.fn().mockResolvedValue(undefined) },
+          admission: { tryAcquire: () => true, release },
+        });
+
+        await expect(dispatcher.runOnce({ now: T0 + 1 })).rejects.toBe(failure);
+
+        expect(release).toHaveBeenCalledTimes(1);
+      });
+    });
+
     describe("when the dispatcher runs", () => {
       it("tells the handler when its lease lapses", async () => {
         const handler = vi.fn().mockResolvedValue(undefined);
@@ -1114,6 +1169,42 @@ describe("OutboxDispatcherService", () => {
         // lag on every redelivery and never crossed maxAttempts.
         expect(message.attempt).toBe(2);
         expect(observeDispatchLag).toHaveBeenCalledTimes(1);
+      });
+    });
+  });
+
+  describe("given a delivery ClickHouse refused for want of a statement slot", () => {
+    beforeEach(commitStartedTurn);
+
+    describe("when the refunded message is leased again after its wait", () => {
+      /** @scenario "A capacity wait never reads as outbox lag" */
+      it("observes lag from when the message fell due again, not from its commit", async () => {
+        class Overloaded extends HandledError {
+          constructor() {
+            super("clickhouse_overloaded", "Too many queries in flight", {
+              httpStatus: 503,
+              fault: "platform",
+              retryable: true,
+            });
+          }
+        }
+        const handler = vi
+          .fn()
+          .mockRejectedValueOnce(new Overloaded())
+          .mockResolvedValueOnce(undefined);
+        const dispatcher = new OutboxDispatcherService({
+          store,
+          handlers: { "worker-dispatch": handler },
+          clock: () => 0,
+          random: () => 0,
+        });
+        await dispatcher.runOnce({ now: T0 + 1 });
+        const [refunded] = await store.findMessagesByRef({ ref: pilotRef });
+        expect(refunded!.attempts).toBe(0);
+
+        await dispatcher.runOnce({ now: refunded!.nextAttemptAt + 50 });
+
+        expect(observeDispatchLag).toHaveBeenLastCalledWith(expect.objectContaining({ lagMs: 50 }));
       });
     });
   });

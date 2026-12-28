@@ -23,23 +23,27 @@ export class NurturingErasedPeopleService {
   }
 
   /**
-   * The signal without the people erasure marked: a marked member leaves its members, and a marked
-   * subject (its `userId`) is reported so nothing is sent to them. One read for all of them.
+   * The signal without the people erasure marked: a marked member or admin leaves its list, and a
+   * marked subject (its `userId`) is reported so nothing is sent to them. One read for all of them.
    */
   async withoutErasedPeople(
     signal: NurturingSignal,
   ): Promise<{ signal: NurturingSignal; subjectErased: boolean }> {
-    const subject = "userId" in signal ? [signal.userId] : [];
+    // A credits purchase names its buyer only when a signed-in member bought them.
+    const subject = "userId" in signal && signal.userId ? [signal.userId] : [];
     const members = "memberUserIds" in signal ? signal.memberUserIds : [];
-    const named = [...subject, ...members];
+    const admins = "adminUserIds" in signal ? signal.adminUserIds : [];
+    const named = [...subject, ...members, ...admins];
     if (named.length === 0) return { signal, subjectErased: false };
     const erased = new Set(await this.erasedUsers.findErased({ userIds: named }));
     if (erased.size === 0) return { signal, subjectErased: false };
+    const isKept = (id: string) => !erased.has(id);
     return {
-      signal:
-        "memberUserIds" in signal
-          ? { ...signal, memberUserIds: signal.memberUserIds.filter((id) => !erased.has(id)) }
-          : signal,
+      signal: {
+        ...signal,
+        ...("memberUserIds" in signal && { memberUserIds: signal.memberUserIds.filter(isKept) }),
+        ...("adminUserIds" in signal && { adminUserIds: signal.adminUserIds.filter(isKept) }),
+      },
       subjectErased: subject.some((id) => erased.has(id)),
     };
   }

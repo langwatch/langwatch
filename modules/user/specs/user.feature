@@ -220,6 +220,14 @@ Feature: Canonical user lifecycle
     Then each is recorded once on user_lifecycle with the data its write committed
     And a delivery while the bus is down throws, so the outbox retries it
 
+  # Nurturing's email verified sync walks accounts page by page (enterprise/modules/nurturing/specs/email-verified-sync.feature).
+  @integration
+  Scenario: Paging accounts' address confirmation skips nobody when many share a change time
+    Given more active accounts than one page holds, many changed at the same instant
+    When the pages are read one after another, each strictly after the last row of the one before
+    Then every active account is read exactly once, with its flag and the providers it links
+    And a deactivated account and one changed after the walk's upper bound are not read
+
   # One pass over accounts in id order; each page is read once, its history read once, and its
   # commands sent as batches, created before standing. ARCHITECTURE.md, "Platform operators are a grant".
   @unit

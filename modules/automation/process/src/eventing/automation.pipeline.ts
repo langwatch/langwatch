@@ -9,10 +9,14 @@ import {
   triggerMatchRecordedEventDataSchema,
 } from "@langwatch/automation-contract";
 import {
+  EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
   EVALUATION_COMPLETED_EVENT_TYPE,
   EVALUATION_REPORTED_EVENT_TYPE,
+  evaluationBatchWindowSettledEventDataSchema,
   evaluationCompletedEventDataSchema,
   evaluationReportedEventDataSchema,
+  isUnreactedEvaluationOrigin,
+  isUnreactedEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -23,6 +27,12 @@ import {
   type LaneAlias,
   type RetentionPolicyResolver,
 } from "@langwatch/eventing";
+import {
+  MONITOR_DELETED_EVENT_TYPE,
+  MONITOR_REPLICATED_EVENT_TYPE,
+  monitorDeletedEventDataSchema,
+  monitorReplicatedEventDataSchema,
+} from "@langwatch/monitor-contract";
 import { nowInstant } from "@langwatch/time";
 import {
   ORIGIN_RESOLVED_EVENT_TYPE,
@@ -32,6 +42,7 @@ import {
 } from "@langwatch/trace-contract";
 import { z } from "zod";
 
+import type { BatchAlertService } from "../features/batch-alert/services/batch-alert.service.ts";
 import type { AutomationIntentRetentionRepository } from "../repositories/automation-intent-retention.repository.ts";
 import type { TriggerSentRetentionRepository } from "../repositories/trigger-sent-retention.repository.ts";
 import {
@@ -52,6 +63,7 @@ import {
   settleWindowBucket,
 } from "../rules/trigger-settlement.rules.ts";
 import type { AutomationEvaluationSubscriberService } from "../services/automation-evaluation-subscriber.service.ts";
+import type { TriggerFollowUpLifecycleService } from "../services/trigger-follow-up-lifecycle.service.ts";
 import { pruneAuditIntents, recordAuditIntent } from "./automation-audit.intent.ts";
 import {
   AUTOMATION_AUDIT_INITIAL_STATE,
@@ -201,6 +213,10 @@ export interface AutomationsPipelineDeps {
     AutomationEvaluationSubscriberService,
     "handleTraceActivity" | "handleEvaluationSettled" | "handleEvaluationGraphTriggerActivity"
   >;
+  /** Removes or copies an online evaluation's follow-up actions from monitor's facts. */
+  followUps: Pick<TriggerFollowUpLifecycleService, "deleteForMonitor" | "copyForReplica">;
+  /** Alerts on a settled window of a batch-level online evaluation (ADR-263). */
+  batchAlerts: Pick<BatchAlertService, "handleWindowSettled">;
 }
 
 /** Main's trigger-match settle windows: trace 30s, evaluation 10s with a 30s dedup. */
@@ -219,8 +235,8 @@ function settlePerAggregate(input: { lane: string; delay: number; ttlMs: number 
   };
 }
 
-/** Evaluation matching settles per trace: K settled evaluations of one trace wake it once. */
-function settlePerTrace(input: { lane: string; delay: number; ttlMs: number }) {
+/** Evaluation matching reads every settled result, one at a time per trace. */
+function settlePerResult(input: { lane: string; delay: number; ttlMs: number }) {
   return {
     delay: input.delay,
     deduplication: {
@@ -230,6 +246,7 @@ function settlePerTrace(input: { lane: string; delay: number; ttlMs: number }) {
     },
     groupKeyFn: (event: Event) =>
       evaluationMatchGroupKey({ event, now: nowInstant().epochMilliseconds }),
+    limitedSlots: "first" as const,
   };
 }
 
@@ -243,6 +260,19 @@ const GRAPH_ACTIVITY_OPTIONS = {
     replace: false,
   },
   groupKeyFn: graphTriggerActivityGroupKey,
+};
+
+/** Evaluation reports sweep like any activity; one nothing reacts to has its own dedup slot. */
+const EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS = {
+  ...GRAPH_ACTIVITY_OPTIONS,
+  limitedSlots: "first" as const,
+  deduplication: {
+    ...GRAPH_ACTIVITY_OPTIONS.deduplication,
+    makeId: (event: Event) =>
+      isUnreactedEvaluationReport(event)
+        ? `${graphTriggerActivityGroupKey(event)}:history:${event.aggregateId}`
+        : graphTriggerActivityGroupKey(event),
+  },
 };
 
 /** The whole process-manager topology, factored out so its inferred return type can be named. */
@@ -463,11 +493,15 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("traceOriginTriggerMatch", {
       eventType: ORIGIN_RESOLVED_EVENT_TYPE,
       data: originResolvedEventDataSchema,
-      options: settlePerAggregate({
-        lane: "traceOriginTriggerMatch",
-        delay: TRACE_MATCH_SETTLE_MS,
-        ttlMs: TRACE_MATCH_SETTLE_MS,
-      }),
+      options: {
+        ...settlePerAggregate({
+          lane: "traceOriginTriggerMatch",
+          delay: TRACE_MATCH_SETTLE_MS,
+          ttlMs: TRACE_MATCH_SETTLE_MS,
+        }),
+        // Dated at its trace's start (ADR-087): the settle window counts from when it was written.
+        scoreFn: (event) => event.createdAt,
+      },
       handle: (data, context) =>
         deps.peerReactions.handleTraceActivity({
           projectId: context.tenantId,
@@ -490,7 +524,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         costUsd: true,
         conversationId: true,
       }),
-      options: settlePerTrace({
+      options: settlePerResult({
         lane: "evaluationCompletedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
@@ -523,7 +557,7 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
         costUsd: true,
         conversationId: true,
       }),
-      options: settlePerTrace({
+      options: settlePerResult({
         lane: "evaluationReportedTriggerMatch",
         delay: EVALUATION_MATCH_DELAY_MS,
         ttlMs: EVALUATION_MATCH_DEDUP_TTL_MS,
@@ -562,22 +596,53 @@ const buildAutomationsPipeline = (deps: AutomationsPipelineDeps) => {
     .withPeerSubscriber("evaluationCompletedGraphActivity", {
       eventType: EVALUATION_COMPLETED_EVENT_TYPE,
       data: evaluationCompletedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
+      options: { ...GRAPH_ACTIVITY_OPTIONS, limitedSlots: "first" },
       handle: (_data, context) =>
         deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
         ),
     })
     .withPeerSubscriber("evaluationReportedGraphActivity", {
       eventType: EVALUATION_REPORTED_EVENT_TYPE,
-      data: evaluationReportedEventDataSchema.pick({}),
-      options: GRAPH_ACTIVITY_OPTIONS,
-      handle: (_data, context) =>
-        deps.peerReactions.handleEvaluationGraphTriggerActivity(
-          { occurredAt: context.occurredAt },
+      data: evaluationReportedEventDataSchema.pick({ origin: true }),
+      options: EVALUATION_REPORTED_GRAPH_ACTIVITY_OPTIONS,
+      // A backfill or audit result is no new activity, so it sweeps no graph trigger.
+      handle: async (data, context) => {
+        if (isUnreactedEvaluationOrigin(data.origin)) return;
+        await deps.peerReactions.handleEvaluationGraphTriggerActivity(
+          { occurredAt: context.occurredAt, createdAt: context.createdAt },
           { tenantId: context.tenantId },
-        ),
+        );
+      },
+    })
+    // The delete re-reads the triggers still naming the monitor, so a redelivery writes nothing.
+    .withPeerSubscriber("monitorDeletedFollowUps", {
+      eventType: MONITOR_DELETED_EVENT_TYPE,
+      data: monitorDeletedEventDataSchema,
+      handle: ({ projectId, monitorId }) =>
+        deps.followUps.deleteForMonitor({ projectId, monitorId }),
+    })
+    // The copy skips what the replica already holds, so a redelivery writes nothing new.
+    .withPeerSubscriber("monitorReplicatedFollowUps", {
+      eventType: MONITOR_REPLICATED_EVENT_TYPE,
+      data: monitorReplicatedEventDataSchema,
+      handle: async ({ projectId, monitorId, sourceProjectId, sourceMonitorId, actorId }) => {
+        await deps.followUps.copyForReplica({
+          projectId,
+          monitorId,
+          sourceProjectId,
+          sourceMonitorId,
+          actorId,
+        });
+      },
+    })
+    // A window opens its own incident, so a redelivered fact finds it and sends nothing twice.
+    .withPeerSubscriber("evaluationBatchWindowSettledAlerts", {
+      eventType: EVALUATION_BATCH_WINDOW_SETTLED_EVENT_TYPE,
+      data: evaluationBatchWindowSettledEventDataSchema,
+      handle: ({ tenantId: _tenantId, occurredAt: _occurredAt, ...window }) =>
+        deps.batchAlerts.handleWindowSettled(window),
     })
     .withLaneAliases(MAIN_TRIGGER_LANE_ALIASES);
   return (deps.tenantRetention ? pipeline.withRetention(deps.tenantRetention) : pipeline).build();

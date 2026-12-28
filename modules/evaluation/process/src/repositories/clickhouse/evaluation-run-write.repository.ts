@@ -90,6 +90,8 @@ type ClickHouseWriteRecord = Omit<
   LastAttemptAt: ClickHouseMoment | null;
   NextAttemptAt: ClickHouseMoment | null;
   LastEventOccurredAt: ClickHouseMoment;
+  /** A batch item's window end (goose 00147); NULL for every other run. */
+  BatchPeriodEnd: ClickHouseMoment | null;
 };
 
 type BoundedText = {
@@ -311,6 +313,7 @@ export class EvaluationRunClickHouseWriteRepository {
       CostUsd: data.costUsd ?? null,
       JudgeInputTokens: data.judgeInputTokens ?? null,
       JudgeCacheReadTokens: data.judgeCacheReadTokens ?? null,
+      BatchPeriodEnd: data.batchPeriodEnd == null ? null : clickHouseMomentOf(data.batchPeriodEnd),
       _retention_days: retentionDays ?? DEFAULT_RETENTION_DAYS,
     };
   }

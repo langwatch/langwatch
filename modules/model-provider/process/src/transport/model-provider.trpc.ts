@@ -112,6 +112,7 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
           input.customEmbeddingsModels,
           "embedding",
         ),
+        clearedSecrets: input.clearedSecrets,
         extraHeaders: input.extraHeaders,
         defaultModel: input.defaultModel,
         routingHandle: input.routingHandle,
@@ -177,7 +178,9 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
 
   .procedure("codexSignInStart")
   .withPermission("project:update")
-  .handle(({ app }) => app.startCodexDeviceSignIn())
+  .handle(({ app, input, actor }) =>
+    app.startCodexDeviceSignIn({ projectId: input.projectId }, actor),
+  )
 
   .procedure("codexSignInPoll")
   .withPermission("project:update")
@@ -202,12 +205,15 @@ export const modelProviderTrpcTransport: TrpcRouterDeclaration<
   .procedure("validateKeyWithCustomUrl")
   .spends()
   .withPermission("project:update")
-  .handle(({ app, input }) =>
-    app.validateStoredKey({
-      projectId: input.projectId,
-      provider: input.provider,
-      customBaseUrl: input.customBaseUrl,
-    }),
+  .handle(({ app, input, actor }) =>
+    app.validateStoredKey(
+      {
+        projectId: input.projectId,
+        provider: input.provider,
+        customBaseUrl: input.customBaseUrl,
+      },
+      actor,
+    ),
   )
 
   .procedure("getResolvedDefault")
@@ -295,6 +301,8 @@ type CanonicalProvider = {
   customKeys: Record<string, unknown> | null;
   customModels: { id: string; label: string; type: string }[];
   customEmbeddingsModels: { id: string; label: string; type: string }[];
+  /** Masked by the query service before it gets here. */
+  extraHeaders?: { key: string; value: string }[] | null;
   models?: string[] | null;
   embeddingsModels?: string[] | null;
   /** Where the provider is attached; `filterProvidersByScope` reads it directly. */
@@ -336,6 +344,7 @@ function toListEntry(provider: CanonicalProvider): ModelProviderListEntry {
       displayName: model.label,
       mode: "embedding" as const,
     })),
+    extraHeaders: provider.extraHeaders ?? [],
     langySkipPermissionsModels: provider.langySkipPermissionsModels ?? null,
     rateLimitRpm: provider.rateLimitRpm ?? null,
     rateLimitTpm: provider.rateLimitTpm ?? null,

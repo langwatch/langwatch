@@ -19,11 +19,12 @@ T = TypeVar("T", bound="PatchApiTriggersByIdBodyActionParamsType3DatasetMapping"
 
 @_attrs_define
 class PatchApiTriggersByIdBodyActionParamsType3DatasetMapping:
-    """How a trace becomes a row in that dataset.
+    """How a trace becomes a row in that dataset. Leave it out on an automation with a rows query: the row is then the
+    columns the query selects.
 
-    Attributes:
-        mapping (PatchApiTriggersByIdBodyActionParamsType3DatasetMappingMapping):
-        expansions (list[str] | Unset):
+        Attributes:
+            mapping (PatchApiTriggersByIdBodyActionParamsType3DatasetMappingMapping):
+            expansions (list[str] | Unset):
     """
 
     mapping: PatchApiTriggersByIdBodyActionParamsType3DatasetMappingMapping

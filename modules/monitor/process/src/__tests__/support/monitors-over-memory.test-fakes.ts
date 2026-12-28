@@ -4,8 +4,10 @@
  */
 import type { AnalyticsApi } from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { EvaluatorApi } from "@langwatch/evaluator-contract";
+import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import type { Evaluator, EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorWithEvaluator } from "@langwatch/monitor-contract";
 import type { NotificationService } from "@langwatch/notification-contract";
 import { ResourceScope } from "@langwatch/process";
@@ -23,22 +25,44 @@ type MonitorSetup = Parameters<typeof MonitorModule.create>[0];
 export function monitorsOverMemory({
   evaluators,
   seed,
+  joined = [],
+  isEditorOn = false,
+  analytics = createApiFixture<AnalyticsApi>(),
 }: {
   evaluators: EvaluatorApi;
   seed: MonitorWithEvaluator[];
+  /** The evaluator rows a monitor written here is read back with. */
+  joined?: Evaluator[];
+  /** release_online_evaluations_editor, which a write naming a query needs. */
+  isEditorOn?: boolean;
+  /** Reads the statement of a write that names a query. */
+  analytics?: AnalyticsApi;
 }): MonitorApi {
   return MonitorModule.create({
-    repositories: { monitors: MemoryMonitorRepository.create({ seed }) },
-    config: { publicBaseUrl: "https://app.langwatch.test" },
+    repositories: { monitors: MemoryMonitorRepository.create({ seed, evaluators: joined }) },
+    channels: { estimates: { findCachedOnlineEvaluationCosts: async () => [] } },
+    config: { publicBaseUrl: "https://app.langwatch.test", isSaas: false },
     dependencies: {
       permissions: createApiFixture<AuthzApi>({ hasProjectPermission: async () => true }),
       evaluators,
-      featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+      featureFlags: createApiFixture<FeatureFlagApi>({
+        isEnabled: async (key: string) => isEditorOn && key === "release_online_evaluations_editor",
+      }),
       workflows: createApiFixture<WorkflowApi>(),
-      projects: createApiFixture<ProjectApi>(),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
       users: createApiFixture<UserApi>({ getProfiles: async () => [] }),
       notifications: createApiFixture<NotificationService>(),
-      analytics: createApiFixture<AnalyticsApi>(),
+      analytics,
+      modelProviders: createApiFixture<ModelProviderApi>(),
+      privacy: createApiFixture<DataPrivacyApi>({
+        getPiiEvaluationAccess: async () => ({ kind: "available" }),
+        getPiiCheckTerms: async () => ({
+          terms: { kind: "charged", by: "checks_price", since: 0 },
+          monthlyMaximumNanoUsd: null,
+          usedNanoUsd: 0,
+          pausedUntil: null,
+        }),
+      }),
     },
     resources: new ResourceScope(),
     secrets: createApiFixture<MonitorSetup["secrets"]>(),

@@ -14,10 +14,11 @@ export {
   toDate,
   toEpochMs,
   toZonedDateTime,
+  wholeTimerMs,
   type TimeInput,
   type ZoneOptions,
 } from "./zoned.ts";
-export { nextCronFireAt } from "./cron.ts";
+export { cronFireTimesAtOrBefore, nextCronFireAt } from "./cron.ts";
 export { format } from "./format.ts";
 export {
   compareMoments,

@@ -7,18 +7,29 @@
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
 import { NoDataInfoBlock } from "@langwatch/design-system/no-data-info-block";
 import { PageLayout } from "@langwatch/design-system/page-layout";
-import { Box, HStack, Skeleton, Spacer, Text, VStack } from "@langwatch/design-system/primitives";
+import {
+  Box,
+  Button,
+  HStack,
+  Skeleton,
+  Spacer,
+  Text,
+  VStack,
+} from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
-import { Activity, Layers, Plus, Shield } from "lucide-react";
+import { Activity, Plus, Shield } from "lucide-react";
 
+import { LentDeleteNote } from "../../behavior/lent-follow-up.tsx";
 import { SetupWithAgentButton } from "../../behavior/lent-setup-with-agent-button.tsx";
 import { monitorApi } from "../../behavior/monitor-api.ts";
+import { useAutoPausedPlan } from "../../behavior/use-auto-paused-plan.ts";
 import { useMonitorRowActions } from "../../behavior/use-monitor-row-actions.ts";
 import { useOnlineEvaluationSummaries } from "../../behavior/use-online-evaluation-summaries.ts";
 import { useOnlineEvaluations } from "../../behavior/use-online-evaluations.ts";
+import { usePiiPriceConfirm } from "../../behavior/use-pii-price-confirm.ts";
 import { useToggleMonitor } from "../../behavior/use-toggle-monitor.ts";
+import type { AutoPausedPlan } from "../../model/auto-paused-words.ts";
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import { isEditableInEditor } from "../../model/online-evaluation-edit.ts";
 import { onlineEvaluationListState } from "../../model/online-evaluation-list-state.ts";
 import type { OnlineEvaluationSummaryRow } from "../../model/online-evaluation-results-words.ts";
 import {
@@ -32,12 +43,13 @@ import {
 } from "../blocks/online-evaluations-table.tsx";
 import { FullWidthListPageContent } from "../elements/full-width-list-page-content.tsx";
 import { MonitorReplicateDialog } from "./monitor-replicate-dialog.tsx";
+import { PiiPriceDialog } from "./pii-price-dialog.tsx";
 
 const DOCS_URL = "https://docs.langwatch.ai/evaluations/online-evaluation/overview";
 
 /**
- * The page header's actions: a guardrail, and a new evaluation in the editor where it is on. The
- * editor writes trace evaluations only, so the drawer stays one click away for the other kinds.
+ * The page header's actions. A new evaluation opens the templates while the editor is on, its
+ * drawer while off. A guardrail always opens its drawer: the editor saves only evaluations.
  */
 function HeaderActions({ canManage }: { canManage: boolean }) {
   const host = useMonitorHost();
@@ -54,28 +66,38 @@ function HeaderActions({ canManage }: { canManage: boolean }) {
         <Shield size={16} />
         Set up guardrail
       </PageLayout.HeaderButton>
-      {isEditorOn && (
+      {isEditorOn ? (
+        <Button
+          size="sm"
+          colorPalette="orange"
+          data-testid="monitor-new-open"
+          onClick={() => host.navigate(`/${projectSlug}/online-evaluations/templates`)}
+        >
+          <Plus size={16} />
+          New online evaluation
+        </Button>
+      ) : (
         <PageLayout.HeaderButton
-          data-testid="monitor-new-drawer-open"
+          primary
+          data-testid="monitor-new-open"
           onClick={() => host.openOverlay({ drawer: "onlineEvaluation" })}
         >
-          <Layers size={16} />
-          More evaluation types
+          <Plus size={16} />
+          New online evaluation
         </PageLayout.HeaderButton>
       )}
-      <PageLayout.HeaderButton
-        primary
-        data-testid="monitor-new-open"
-        onClick={() =>
-          isEditorOn
-            ? host.navigate(`/${projectSlug}/online-evaluations/new`)
-            : host.openOverlay({ drawer: "onlineEvaluation" })
-        }
-      >
-        <Plus size={16} />
-        New online evaluation
-      </PageLayout.HeaderButton>
     </>
+  );
+}
+
+/** The line above the list while the editor is off; with it on the table speaks for itself. */
+function LegacyIntro({ editorOn }: { editorOn: boolean }) {
+  if (editorOn) return null;
+  return (
+    <Text color="fg.muted">
+      Online evaluations judge your traces as they arrive. Guardrails check each request or response
+      before it goes through and can block unsafe ones.
+    </Text>
   );
 }
 
@@ -90,18 +112,22 @@ type MonitorTableProps = {
   legacy: { rows: readonly OnlineEvaluationRow[]; canViewAnalytics: boolean };
   projectSlug: string;
   canManage: boolean;
+  plan: AutoPausedPlan;
+  onOpen: (href: string) => void;
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
+  onConfirmPrice: () => void;
   onDelete: (monitorId: string) => void;
 };
 
 /** The list's table: each one's last seven days while the editor is on, the trend before it. */
-function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTableProps) {
+function MonitorTable({ editorOn, summaries, legacy, onOpen, ...shared }: MonitorTableProps) {
   if (editorOn) {
     return (
       <OnlineEvaluationSummariesTable
         {...shared}
+        onOpen={onOpen}
         rows={summaries.rows}
         summariesState={summaries.state}
         canViewCost={summaries.canViewCost}
@@ -120,7 +146,7 @@ function MonitorTable({ editorOn, summaries, legacy, ...shared }: MonitorTablePr
 
 /**
  * An experiment's evaluation is edited in its workbench. Any other opens in the editor when it is
- * on and writes that evaluation in full, else in the drawer.
+ * on, else in the drawer.
  */
 function openEdit({
   host,
@@ -175,7 +201,15 @@ export default function OnlineEvaluationsScreen() {
     onError: (error) => host.failed({ error, fallbackTitle: "Couldn't change the status" }),
   });
 
-  const actions = useMonitorRowActions({ monitorById, setEnabled: toggle.setEnabled });
+  const piiPrice = usePiiPriceConfirm();
+  const actions = useMonitorRowActions({
+    monitorById,
+    setEnabled: toggle.setEnabled,
+    askPrice: piiPrice.ask,
+  });
+  const plan = useAutoPausedPlan({
+    enabled: (monitors.data ?? []).some((monitor) => !!monitor.autoPausedReason),
+  });
 
   const deleteMonitor = monitorApi.monitors.delete.useMutation({
     onSuccess: () => {
@@ -195,8 +229,7 @@ export default function OnlineEvaluationsScreen() {
     const experimentSlug = monitor.experimentId
       ? experimentSlugs.get(monitor.experimentId)
       : undefined;
-    const inEditor = editorOn && isEditableInEditor(monitor);
-    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn: inEditor });
+    openEdit({ host, projectSlug, monitorId, experimentSlug, editorOn });
   };
 
   const listState = onlineEvaluationListState({
@@ -237,12 +270,7 @@ export default function OnlineEvaluationsScreen() {
       {listState === "list" && (
         <FullWidthListPageContent>
           <VStack width="full" gap={4} align="stretch">
-            <VStack align="start" gap={1}>
-              <Text color="fg.muted">
-                Online evaluations judge your traces as they arrive. Guardrails check each request
-                or response before it goes through and can block unsafe ones.
-              </Text>
-            </VStack>
+            <LegacyIntro editorOn={editorOn} />
             {editorOn && summaries.isError && (
               <Box data-testid="summaries-error">
                 <HandledErrorAlert
@@ -267,14 +295,19 @@ export default function OnlineEvaluationsScreen() {
               legacy={{ rows, canViewAnalytics }}
               projectSlug={projectSlug}
               canManage={canManage}
+              plan={plan}
+              onOpen={(href) => host.navigate(href)}
               onEdit={editMonitor}
               onReplicate={actions.replicate}
               onToggle={actions.toggle}
+              onConfirmPrice={piiPrice.offer}
               onDelete={actions.confirmDelete}
             />
           </VStack>
         </FullWidthListPageContent>
       )}
+
+      <PiiPriceDialog projectId={projectId} asked={piiPrice} />
 
       {actions.copyMonitor && (
         <MonitorReplicateDialog
@@ -300,7 +333,11 @@ export default function OnlineEvaluationsScreen() {
           if (!target) return;
           deleteMonitor.mutate({ id: target.id, projectId }, { onSettled: actions.closeDelete });
         }}
-      />
+      >
+        {actions.monitorToDelete && (
+          <LentDeleteNote projectId={projectId} monitorId={actions.monitorToDelete.id} />
+        )}
+      </ConfirmDialog>
     </>
   );
 }

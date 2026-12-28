@@ -155,8 +155,8 @@ describe.skipIf(!clickHouseUrl)("evaluator usage by type across the platform", (
       errors: 2,
       skipped: 1,
       errorsByCode: [
-        { code: "rate_limited", count: 1 },
-        { code: "timeout", count: 1 },
+        { code: "evaluator_rate_limited", count: 1 },
+        { code: "evaluator_timeout", count: 1 },
       ],
     });
     expect(JSON.stringify(usage)).not.toContain("4111");

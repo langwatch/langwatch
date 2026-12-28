@@ -148,7 +148,8 @@ describe.skipIf(!DB_URL)(
         name: "My Endpoint",
         enabled: true,
         customKeys: {
-          CUSTOM_API_KEY: id ? MASKED_KEY_PLACEHOLDER : "sk-local-test",
+          // A stored key stays with its endpoint, so a move types it again.
+          CUSTOM_API_KEY: id && endpointUrl === baseUrl ? MASKED_KEY_PLACEHOLDER : "sk-local-test",
           CUSTOM_BASE_URL: endpointUrl,
         },
         customModels,

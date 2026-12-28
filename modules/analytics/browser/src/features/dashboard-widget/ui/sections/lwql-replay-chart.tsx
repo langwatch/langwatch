@@ -1,12 +1,16 @@
 /**
  * A kept statement replayed over its fixed window, lent through `LwqlReplayChartToken`
  * (§10.1). The run is the reader's own, so a statement the reader may not run shows the
- * door's refusal and never a number.
+ * door's refusal and never a number. Unlike a dashboard's widget, its axes are titled in words.
  * @see modules/insight/specs/insight-inbox.feature
  */
 
 import type { LwqlReplayChartProps } from "@langwatch/analytics-client";
-import type { LangWatchQLDatasetColumn } from "@langwatch/analytics-contract/visualization";
+import {
+  type LangWatchQLDatasetColumn,
+  LWQL_QUERY_RESULT_DATASET,
+  starterVegaLiteSpec,
+} from "@langwatch/analytics-contract/visualization";
 import { Box, HStack, Spinner, Text } from "@langwatch/design-system/primitives";
 import { HandledErrorAlert } from "@langwatch/error-views";
 import { useMemo } from "react";
@@ -21,6 +25,8 @@ export function LwqlReplayChart({
   parameters,
   name,
   isResultNoteHidden = false,
+  yLabel = null,
+  xLabel = null,
 }: LwqlReplayChartProps) {
   const host = useAnalyticsHost();
   const { result, error } = useLwqlReplay({
@@ -34,6 +40,16 @@ export function LwqlReplayChart({
   const columns = useMemo(
     () => (result?.columns ?? []) as readonly LangWatchQLDatasetColumn[],
     [result],
+  );
+  // Titled for a reader who never wrote the query: words for the measure, none for the dates.
+  const vegaLiteSpec = useMemo(
+    () =>
+      starterVegaLiteSpec({
+        columns,
+        datasetName: LWQL_QUERY_RESULT_DATASET,
+        axisTitles: { y: yLabel, x: xLabel },
+      }),
+    [columns, yLabel, xLabel],
   );
 
   if (error) {
@@ -55,6 +71,7 @@ export function LwqlReplayChart({
     <LazyLangWatchQLWidgetChart
       columns={columns}
       rows={result.rows}
+      vegaLiteSpec={vegaLiteSpec}
       ariaLabel={name}
       isResultNoteHidden={isResultNoteHidden}
     />

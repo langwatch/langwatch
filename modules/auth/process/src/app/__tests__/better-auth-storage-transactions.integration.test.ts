@@ -56,6 +56,7 @@ async function storage() {
         github: undefined,
         gitlab: undefined,
         microsoft: undefined,
+        claude: undefined,
       },
       cliRefreshTokenTtlSeconds: undefined,
       turnstileSiteKey: undefined,

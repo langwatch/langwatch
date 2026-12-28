@@ -36,6 +36,13 @@ Feature: Canonical OTLP log processing
     And the retry can persist the record without creating a second logical record
 
   @unit
+  Scenario: A result reported again in its request says so
+    Given one log request with two results of one evaluation, and results of other evaluations
+    When log prepares the request
+    Then the first of the two says a later one replaces it
+    And every other record says nothing, also a result that names no evaluation id
+
+  @unit
   Scenario: A correlated log contributes to Trace without sharing ownership
     Given a durable canonical log has a valid wire or synthesized trace correlation
     When process composition dispatches its trace contribution
@@ -68,3 +75,37 @@ Feature: Canonical OTLP log processing
     Given the queue refuses the canonical batch for another reason
     When the log request finishes
     Then it answers unavailable and the failure is logged at error
+
+  @unit
+  Scenario: Dropped content is in no copy of a stored log record
+    Given a project whose privacy policy drops a record's prompt
+    When the Log service prepares the request
+    Then the drop runs before the record is redacted, flattened and canonicalised
+    And neither its attributes, its flat attributes nor its canonical payload hold the prompt
+
+  @unit
+  Scenario: A log request whose drop rules cannot be read is refused whole
+    Given a project whose privacy policy cannot be read
+    When a log request arrives
+    Then nothing is stored, because the content could be some the project drops
+    And it answers unavailable so the sender retries
+
+  @integration
+  Scenario: Stored log records are counted by the content fields they hold
+    Given a project's log records, some holding a content field, one of them sent twice
+    When the records holding a field looked for are counted from a day on
+    Then each scope, event and set of fields has its count, its count since the change and its oldest date
+    And an entry of a list spelled out by index counts under the list's name
+    And a record the drop already ran on, whatever it still holds, one from before that day and another project's are not counted
+
+  @unit
+  Scenario: Log records in too many groups are not summed
+    Given a project whose log records fall into more than 5,000 groups of scope, event and fields
+    When its kept log content is counted
+    Then the count is refused, as the sum of a cut list would be too low
+
+  @unit
+  Scenario: Kept log content is told apart by who sent it
+    Given a coding agent's and another app's log records that hold a dropped field
+    When a project's kept log content is counted
+    Then each has its own count and oldest date, and records without such a field are in neither

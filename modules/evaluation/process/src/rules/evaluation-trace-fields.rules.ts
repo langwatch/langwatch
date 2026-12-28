@@ -3,7 +3,7 @@
  * summary. Pure; shared by the settle trigger and the dependent-evaluation dispatch.
  */
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
-import type { TraceSummaryData } from "@langwatch/trace-contract";
+import { customTraceMetadataOf, type TraceSummaryData } from "@langwatch/trace-contract";
 
 type TraceEvaluationFields = Pick<
   ExecuteEvaluationCommandData,
@@ -59,31 +59,8 @@ function parseLabels(labelsJson: string | undefined): string[] | undefined {
   return undefined;
 }
 
-const RESERVED_METADATA_PREFIXES = [
-  "langwatch.",
-  "gen_ai.",
-  "metadata.sdk_",
-  "metadata.telemetry_",
-];
-const RESERVED_METADATA_KEYS = new Set([
-  "metadata.thread_id",
-  "metadata.user_id",
-  "metadata.customer_id",
-  "metadata.labels",
-  "metadata.prompt_ids",
-  "metadata.topic_id",
-  "metadata.subtopic_id",
-]);
-
-/** `metadata.*` attributes (reserved keys excluded), keyed without the prefix. */
+/** The custom metadata the trace's own metadata shows; none is no field at all. */
 function extractCustomMetadata(attrs: Record<string, string>): Record<string, string> | undefined {
-  const result: Record<string, string> = {};
-  for (const [key, value] of Object.entries(attrs)) {
-    if (!key.startsWith("metadata.")) continue;
-    if (RESERVED_METADATA_KEYS.has(key)) continue;
-    if (RESERVED_METADATA_PREFIXES.some((p) => key.startsWith(p))) continue;
-    const customKey = key.slice("metadata.".length);
-    if (customKey) result[customKey] = value;
-  }
-  return Object.keys(result).length > 0 ? result : undefined;
+  const custom = customTraceMetadataOf(attrs);
+  return Object.keys(custom).length > 0 ? custom : undefined;
 }

@@ -52,6 +52,7 @@ import {
   hasUserModifiedNonApiKeyFields,
 } from "../../model/model-provider-helpers.ts";
 import { useModelProviderHost } from "../../model/model-provider-host.ts";
+import { keysForValidation } from "../../model/provider-secret-write.ts";
 import { parseZodFieldErrors, type ZodErrorStructure } from "../../model/zod-field-errors.ts";
 import { CodexSignIn } from "./codex-sign-in.tsx";
 import { EmbeddedProviderForm } from "./embedded-provider-form.tsx";
@@ -900,7 +901,11 @@ export const EditModelProviderForm = ({
       isUsingEnvVars: Boolean(isUsingEnvVars),
       keysSchema: providerDefinition?.keysSchema,
       requiredKeys,
-      values: state.customKeys,
+      values: keysForValidation({
+        customKeys: state.customKeys,
+        storedKeys: provider.customKeys as Record<string, unknown> | null,
+        removed: state.removedSecrets,
+      }),
     });
     if (credentialErrors) {
       setFieldErrors(credentialErrors);
@@ -924,6 +929,8 @@ export const EditModelProviderForm = ({
     providerDefinition,
     requiredKeys,
     state.customKeys,
+    state.removedSecrets,
+    provider.customKeys,
     state.displayKeys,
     state.initialKeys,
     actions,

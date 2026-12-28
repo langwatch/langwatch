@@ -33,6 +33,13 @@ Feature: A module reacts to a peer pipeline's events from its own side
     And the handler is handed the event's occurredAt beside its tenant and aggregate
 
   @unit
+  Scenario: A subscriber's delay can count from when the event was written
+    Given a subscriber with a delay on an event dated five minutes before it is written
+    When its queue lane names the instant the delay counts from
+    Then the job is due the full delay after the event is written
+    And a lane that names none is due the delay after the event's own time
+
+  @unit
   Scenario: A peer subscriber is handed the event's idempotency key beside its id
     Given a module declares a peer subscriber
     When the owner's pipeline appends one fact twice under one idempotency key

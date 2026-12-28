@@ -1,7 +1,10 @@
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import { createLogger } from "@langwatch/observability";
 
-import type { EvaluationMicrobatchQueueRepository } from "../../../repositories/evaluation-microbatch-queue.repository.ts";
+import type {
+  EvaluationMicrobatchQueueRepository,
+  MicrobatchEnqueueOutcome,
+} from "../../../repositories/evaluation-microbatch-queue.repository.ts";
 import {
   DEPENDENT_SLOT_MEMORY_MS,
   MICROBATCH_MAX_QUEUED,
@@ -27,7 +30,8 @@ export class EvaluationMicrobatchQueueService {
 
   private constructor(private readonly deps: EvaluationMicrobatchQueueDeps) {}
 
-  async enqueue(data: ExecuteEvaluationCommandData): Promise<void> {
+  /** Whether the queue holds the trace afterwards; `full` means nobody owns it. */
+  async enqueue(data: ExecuteEvaluationCommandData): Promise<MicrobatchEnqueueOutcome> {
     const outcome = await this.deps.queue.enqueue({
       projectId: data.tenantId,
       monitorId: data.evaluatorId,
@@ -44,5 +48,6 @@ export class EvaluationMicrobatchQueueService {
         "The online evaluation's micro-batch queue is full; the trace is not queued",
       );
     }
+    return outcome;
   }
 }

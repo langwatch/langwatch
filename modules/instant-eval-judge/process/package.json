@@ -24,7 +24,9 @@
   "dependencies": {
     "@langwatch/enterprise-billing-contract": "workspace:*",
     "@langwatch/eventing": "workspace:*",
+    "@langwatch/feature-flag-contract": "workspace:*",
     "@langwatch/gateway-contract": "workspace:*",
+    "@langwatch/group-queue": "workspace:*",
     "@langwatch/instant-eval-judge-contract": "workspace:*",
     "@langwatch/ksuid": "workspace:*",
     "@langwatch/observability": "workspace:*",
@@ -33,13 +35,13 @@
     "@langwatch/secrets": "workspace:*",
     "@langwatch/time": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
+    "ajv": "catalog:",
     "undici": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/vitest-config": "workspace:*",
-    "ajv": "catalog:",
     "ioredis": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"

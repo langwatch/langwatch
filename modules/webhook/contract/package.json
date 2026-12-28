@@ -13,6 +13,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./src/index.ts"
+    },
+    "./request": {
+      "types": "./dist/webhook-request.d.ts",
+      "default": "./src/webhook-request.ts"
     }
   },
   "scripts": {

@@ -13,6 +13,8 @@ import {
   instantEvalRateVersion,
   instantEvalSpentCostUsd,
   NANO_USD_PER_USD,
+  type InstantEvalBilledAs,
+  type InstantEvalJudgeCall,
   type InstantEvalJudgeRoutePricing,
   type InstantEvalJudgeSpendPricedEventData,
   type InstantEvalPricing,
@@ -22,17 +24,20 @@ import {
 const KEYED_REQUEST_ID_PREFIX = "instantevaljudge_";
 
 /**
- * A redelivered evaluation carries the same retry key, so it lands on the same request id and
- * every row keyed by it stays one. A call with no key mints a fresh id: a retry is a new call.
+ * A redelivered evaluation the hosted classifier answers again lands on its retry key's one row.
+ * A routed call, or one with no key, mints a fresh id: its providers charge every attempt, so
+ * every attempt has a row (ADR-190 decision 20).
  */
 export function instantEvalJudgeSpendRequestId({
   requestKey,
+  isRouted,
   mint,
 }: {
   requestKey: string | undefined;
+  isRouted: boolean;
   mint: () => string;
 }): string {
-  return requestKey ? `${KEYED_REQUEST_ID_PREFIX}${requestKey}` : mint();
+  return requestKey && !isRouted ? `${KEYED_REQUEST_ID_PREFIX}${requestKey}` : mint();
 }
 
 /** What the call is priced at, and the fact that records it. */
@@ -41,6 +46,7 @@ export function instantEvalJudgeSpendPricedOf({
   projectId,
   requestId,
   inputTokens,
+  outputTokens = 0,
   occurredAt,
   requests,
   runId,
@@ -53,6 +59,8 @@ export function instantEvalJudgeSpendPricedOf({
   projectId: string;
   requestId: string;
   inputTokens: number;
+  /** Output tokens the answer reported: kept on the fact, never in the price. */
+  outputTokens?: number | undefined;
   occurredAt: number;
   /** A run's or query's classifications; a judge call is one and leaves it out. */
   requests?: number | undefined;
@@ -100,6 +108,7 @@ export function instantEvalJudgeSpendPricedOf({
         ? instantEvalJudgeRouteRateVersion({ routePricing: routed.pricing, pricing })
         : instantEvalRateVersion(pricing),
       inputTokens,
+      ...(outputTokens > 0 ? { outputTokens } : {}),
       priceNanoUsd: Math.round(priceUsd * NANO_USD_PER_USD),
       costNanoUsd: Math.round(costUsd * NANO_USD_PER_USD),
       ...(requests === undefined ? {} : { requests }),
@@ -120,4 +129,10 @@ export type InstantEvalJudgeSpendTarget = Readonly<{
   spendModel?: string | undefined;
   holdId?: string | undefined;
   beforeRecord?: ((priceUsd: number) => Promise<void>) | undefined;
+  /** A paid LangWatch models call (ADR-252): its priced fact is marked so the ledger says so. */
+  billedAs?: InstantEvalBilledAs | undefined;
+  /** The gateway key that made the call (ADR-270): its priced fact names it. */
+  virtualKeyId?: string | undefined;
+  /** The online evaluation the call is made for (ADR-275): its priced fact names it. */
+  onlineEvaluation?: InstantEvalJudgeCall["onlineEvaluation"];
 }>;

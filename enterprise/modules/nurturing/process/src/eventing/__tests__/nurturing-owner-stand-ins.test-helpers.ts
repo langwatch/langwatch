@@ -9,6 +9,7 @@ import {
   EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
   EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE,
   EVALUATION_LIFECYCLE_PIPELINE_NAME,
+  EVALUATION_REPORTED_EVENT_TYPE,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -156,6 +157,12 @@ export const nurturingOwnerStandIns = {
       name: EVALUATION_LIFECYCLE_PIPELINE_NAME,
       aggregateType: EVALUATION_LIFECYCLE_AGGREGATE_TYPE,
       eventTypes: [EVALUATION_LIFECYCLE_COMPLETED_EVENT_TYPE],
+    }),
+  evaluationProcessing: () =>
+    standIn({
+      name: "evaluation_processing",
+      aggregateType: "evaluation",
+      eventTypes: [EVALUATION_REPORTED_EVENT_TYPE],
     }),
   billing: () =>
     standIn({

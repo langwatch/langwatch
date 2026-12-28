@@ -50,7 +50,13 @@ describe("useResultsView while results stream", () => {
       initialProps: propsFor(resultsWith([true, false, false, true], executing)),
     });
     act(() =>
-      result.current.setView({ status: "failed", review: "any", sort: { type: "dataset" } }),
+      result.current.setView({
+        status: "failed",
+        review: "any",
+        categories: [],
+        noCategory: false,
+        sort: { type: "dataset" },
+      }),
     );
     rerender(propsFor(resultsWith([true, false, false, true], executing)));
     const before = result.current;

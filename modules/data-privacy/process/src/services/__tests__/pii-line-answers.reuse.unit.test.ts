@@ -49,9 +49,9 @@ class RecordingPieceAnswerRepository extends PiiPieceAnswerRepository {
     return this.#memory.findValues(input);
   }
 
-  setValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
+  mergeValues(input: { entries: readonly KeptPieceAnswer[]; ttlMs: number }): Promise<number> {
     this.writes.push(input);
-    return this.#memory.setValues(input);
+    return this.#memory.mergeValues(input);
   }
 }
 
@@ -60,7 +60,7 @@ class DownPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return Promise.reject(new Error("connection refused"));
   }
-  setValues(): Promise<number> {
+  mergeValues(): Promise<number> {
     return Promise.reject(new Error("connection refused"));
   }
 }
@@ -70,7 +70,7 @@ class HungPieceAnswerRepository extends PiiPieceAnswerRepository {
   findValues(): Promise<KeptPieceAnswer[]> {
     return new Promise(() => undefined);
   }
-  setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
+  mergeValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
     return Promise.resolve(entries.length);
   }
 }
@@ -293,10 +293,25 @@ describe("given a line whose kept answer holds a name", () => {
       const [kept] = await service.recall({ scope, texts: [text] });
       expect(kept?.findings).toEqual([name]);
     });
+
+    /** @scenario "A clean answer never replaces a kept name under the same field" */
+    it("still holds the name under a listed field", async () => {
+      const service = answers(MemoryPiiPieceAnswerRepository.create());
+      const fieldScope = { ...scope, field: "user_name" };
+      const short = "Ana Silva";
+      const found = { ...name, start: 0, end: 9 };
+      const line = (findings: (typeof found)[]) => [{ text: short, field: "user_name", findings }];
+      await service.rememberLines({ scope: fieldScope, lines: line([found]), ttlMs: 60_000 });
+
+      await service.rememberLines({ scope: fieldScope, lines: line([]), ttlMs: 60_000 });
+
+      const [kept] = await service.recall({ scope: fieldScope, texts: [short] });
+      expect(kept?.findings).toEqual([found]);
+    });
   });
 
   describe("when its answer is written", () => {
-    it("counts no hit or miss for the read that serves the write", async () => {
+    it("counts it kept, and no hit or miss", async () => {
       const counted: string[] = [];
       const service = PiiPieceAnswersService.create({
         repository: MemoryPiiPieceAnswerRepository.create(),
@@ -310,29 +325,6 @@ describe("given a line whose kept answer holds a name", () => {
       expect(counted).not.toContain("hit");
       expect(counted).not.toContain("miss");
       expect(counted).toContain("kept");
-    });
-  });
-
-  describe("when the kept answers cannot be read before the write", () => {
-    it("writes nothing", async () => {
-      const writes: KeptPieceAnswer[][] = [];
-      class Unreadable extends PiiPieceAnswerRepository {
-        findValues(): Promise<KeptPieceAnswer[]> {
-          return Promise.reject(new Error("down"));
-        }
-        setValues({ entries }: { entries: readonly KeptPieceAnswer[] }): Promise<number> {
-          writes.push([...entries]);
-          return Promise.resolve(entries.length);
-        }
-      }
-
-      await answers(new Unreadable()).rememberLines({
-        scope,
-        lines: [{ text, findings: [] }],
-        ttlMs: 60_000,
-      });
-
-      expect(writes).toEqual([]);
     });
   });
 });

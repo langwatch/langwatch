@@ -20,6 +20,10 @@ import type {
   SignUpReviewRepository,
   SignUpReviewRow,
 } from "../repositories/sign-up-review.repository.ts";
+import type { SignUpAwaitingReviewService } from "./sign-up-awaiting-review.service.ts";
+
+/** The operator a screening's own release is accepted in: no staff member pressed Accept. */
+const SIGN_UP_SCREENING_OPERATOR_ID = "sign_up_screening";
 
 type SignUpReviewSenders = Readonly<{
   acceptSignUpScreening: Pick<EventingCommandSender<AcceptSignUpScreeningCommandData>, "send">;
@@ -33,6 +37,8 @@ type SignUpReviewDependencies = Readonly<{
   attempts: SignUpAttemptRepository;
   /** The account's review hold (ids only), which outlives the attempt sweep. */
   holds: SignUpReviewRepository;
+  /** An attempt the door never linked, which holds its account by address. */
+  awaiting: Pick<SignUpAwaitingReviewService, "holdingAttemptsAmong">;
   now: () => Instant;
 }>;
 
@@ -44,6 +50,8 @@ export class SignUpReviewService {
   }
 
   #senders: SignUpReviewSenders | undefined;
+  /** Paid-seat releases running in this process, so calls arriving together record one fact. */
+  readonly #releasing = new Map<string, Promise<void>>();
 
   private constructor(private readonly dependencies: SignUpReviewDependencies) {}
 
@@ -86,7 +94,18 @@ export class SignUpReviewService {
         underReview: true,
         review: null,
       }));
-    return [...screened, ...swept];
+    const reviewed = new Set([...listed, ...holds.map((hold) => hold.userId)]);
+    const unlinked = await this.dependencies.awaiting.holdingAttemptsAmong({
+      userIds: userIds.filter((userId) => !reviewed.has(userId)),
+    });
+    const byAddress = [...unlinked].map(([userId, attempt]) => ({
+      userId,
+      screeningId: attempt.screeningId,
+      decision: attempt.decision,
+      underReview: true,
+      review: null,
+    }));
+    return [...screened, ...swept, ...byAddress];
   }
 
   async accept({
@@ -97,7 +116,11 @@ export class SignUpReviewService {
     operatorId: string;
   }): Promise<{ accepted: number }> {
     const senders = this.#connected();
-    const { screenings, hold } = await this.#openScreenings({ userId, settling: "accepted" });
+    const open = await this.#openScreenings({ userId, settling: "accepted" });
+    const { hold } = open;
+    // No review was written: an attempt the door never linked holds the account by its address.
+    const screenings =
+      open.screenings.length > 0 || hold ? open.screenings : await this.#heldByAddress({ userId });
     if (screenings.length === 0 && !(hold && waitsOnStaff(hold))) return { accepted: 0 };
     const now = this.dependencies.now();
     for (const { screeningId } of screenings) {
@@ -122,6 +145,60 @@ export class SignUpReviewService {
     return { accepted: screenings.length };
   }
 
+  /**
+   * A paid seat freed an account its review held: accepted in the screening's name, as every
+   * release is, so nurturing replays what the hold kept back. Once settled, a repeat sends nothing.
+   */
+  acceptPaidSeatRelease({ userId }: { userId: string }): Promise<void> {
+    const running = this.#releasing.get(userId);
+    if (running) return running;
+    const started = this.accept({ userId, operatorId: SIGN_UP_SCREENING_OPERATOR_ID })
+      .then(() => undefined)
+      .finally(() => this.#releasing.delete(userId));
+    this.#releasing.set(userId, started);
+    return started;
+  }
+
+  /**
+   * A newer screening's review is about to free an account an unlinked attempt held by address:
+   * that attempt is accepted first, in the screening's name, so nurturing replays what the hold
+   * kept back, also after an unlinked allow freed it. An account with a review is left alone.
+   */
+  async acceptFreedAddressHold({
+    userId,
+    freedBy,
+    reused = false,
+  }: {
+    userId: string;
+    /** The screening whose review frees the account; a new one never counts as what held it. */
+    freedBy: string;
+    /** `freedBy` answered again from an earlier attempt, which may itself have held the account. */
+    reused?: boolean;
+  }): Promise<void> {
+    if (await this.dependencies.holds.find({ userId })) return;
+    const { awaiting } = this.dependencies;
+    // Inside the reuse window a paid seat frees the very attempt that held the account.
+    const own = reused
+      ? (await awaiting.holdingAttemptsAmong({ userIds: [userId] })).get(userId)
+      : undefined;
+    const held =
+      own?.screeningId === freedBy
+        ? own
+        : (await awaiting.holdingAttemptsAmong({ userIds: [userId], freedBy })).get(userId);
+    if (!held) return;
+    await this.#connected().acceptSignUpScreening.send({
+      tenantId: PLATFORM_TENANT_ID,
+      screeningId: held.screeningId,
+      userId,
+      operatorId: SIGN_UP_SCREENING_OPERATOR_ID,
+      occurredAt: this.dependencies.now().epochMilliseconds,
+    });
+    await this.dependencies.attempts.settleReview({
+      screeningId: held.screeningId,
+      review: "accepted",
+    });
+  }
+
   /** The account was deactivated: each open review records it and keeps waiting for Accept. */
   async switchedOff({ userId, occurredAt }: { userId: string; occurredAt: number }): Promise<void> {
     const senders = this.#connected();
@@ -139,7 +216,8 @@ export class SignUpReviewService {
 
   /**
    * Each open review's screening, oldest first, and a waiting hold's whose attempt was swept or
-   * settled otherwise: a switched-off account still waits for Accept.
+   * settled otherwise: a switched-off account still waits for Accept. An Accept whose settlement
+   * failed after its fact went out publishes it again, so nurturing's replay runs again too.
    */
   async #openScreenings({
     userId,
@@ -161,9 +239,15 @@ export class SignUpReviewService {
       return { screenings, hold };
     }
     const attempt = await this.dependencies.attempts.findState({ screeningId: hold.screeningId });
-    if (attempt?.review === settling) return { screenings, hold };
+    if (settling === "switched_off" && attempt?.review === settling) return { screenings, hold };
     const held = { screeningId: hold.screeningId, decision: hold.decision };
     return { screenings: [...screenings, held], hold };
+  }
+
+  async #heldByAddress({ userId }: { userId: string }): Promise<OpenScreening[]> {
+    const holding = await this.dependencies.awaiting.holdingAttemptsAmong({ userIds: [userId] });
+    const attempt = holding.get(userId);
+    return attempt ? [{ screeningId: attempt.screeningId, decision: attempt.decision }] : [];
   }
 
   #connected(): SignUpReviewSenders {

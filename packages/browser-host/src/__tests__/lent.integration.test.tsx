@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { UiHostServicesContextProvider } from "../capabilities.ts";
 import { type UiDeclarations, type UiLend, uiDeclarations } from "../declarations.ts";
-import { Lent, useLent, useLentAll, useLentHooks } from "../lent.ts";
+import { Lent, LentAll, useLent, useLentAll, useLentHooks } from "../lent.ts";
 import { createUiHostServicesFromHost } from "../testing.ts";
 
 const Peek = uiTokens("trace").component<{ traceId: string }>("traceIdPeek");
@@ -89,6 +89,29 @@ describe("an extension point lent by several modules", () => {
     const { result } = renderHook(() => useLentAll(Cards), { wrapper: within(declarations) });
 
     expect(result.current.map((entry) => entry.owner)).toEqual(["scim", "sso"]);
+  });
+
+  /** @scenario One lender of an extension token that will not load leaves the others drawn */
+  it("draws the lenders that load and nothing for one that does not", async () => {
+    const reported = vi.spyOn(console, "error").mockImplementation(() => {});
+    const Card = ({ organizationId }: { organizationId: string }) => <p>card {organizationId}</p>;
+    const declarations = uiDeclarations([
+      lendsOf("scim", [{ token: Cards, load: () => Promise.reject(new Error("chunk gone")) }]),
+      lendsOf("sso", [{ token: Cards, load: () => Promise.resolve({ default: Card }) }]),
+    ]);
+
+    render(
+      <main>
+        <h1>overview</h1>
+        <LentAll of={Cards} props={{ organizationId: "o1" }} />
+      </main>,
+      { wrapper: within(declarations) },
+    );
+
+    expect(await screen.findByText("card o1")).toBeDefined();
+    await waitFor(() => expect(reported).toHaveBeenCalled(), { timeout: 5_000 });
+    expect(screen.getByRole("main").textContent).toBe("overviewcard o1");
+    vi.restoreAllMocks();
   });
 });
 

@@ -14,6 +14,7 @@ import { billingFixedNoticeEventing } from "./eventing/billing-fixed-notice.pipe
 import { billingLifecycleEventing } from "./eventing/billing-lifecycle.pipeline.ts";
 import { billingReportingEventing } from "./eventing/billing-reporting.pipeline.ts";
 import { connectedBillingEventing } from "./eventing/connected-billing.pipeline.ts";
+import { creditAutoTopUpEventing } from "./eventing/credit-auto-top-up.pipeline.ts";
 import { paymentRecoveryEventing } from "./eventing/payment-recovery.pipeline.ts";
 import { seatLineRepairEventing } from "./eventing/seat-line-repair.pipeline.ts";
 import { SeatChangeOrganizationBackfillService } from "./features/connected-billing/services/seat-change-organization-backfill.service.ts";
@@ -33,11 +34,13 @@ import { detectEnvironment, StripePricesSyncTask } from "./tasks/stripe-prices-s
 import { TieredFreeToSeatEventMigrateTask } from "./tasks/tiered-free-to-seat-event.task.ts";
 import { billingStripeWebhookRest } from "./transport/billing-stripe-webhook.rest.ts";
 import { connectedBillingTrpcTransport } from "./transport/connected-billing.trpc.ts";
+import { creditsRest } from "./transport/credits.rest.ts";
+import { creditsTrpcTransport } from "./transport/credits.trpc.ts";
 import { currencyTrpcTransport } from "./transport/currency.trpc.ts";
 import { subscriptionTrpcTransport } from "./transport/subscription.trpc.ts";
 
 /**
- * Billing as an installed module: the connected-billing, currency and subscription
+ * Billing as an installed module: the connected-billing, currency, subscription and credits
  * doors and the Stripe callback; the factories below serve today's callers.
  */
 export const billingProcessModule: PublishedProcessModule<
@@ -53,6 +56,8 @@ export const billingProcessModule: PublishedProcessModule<
     billingStripeWebhookRest,
     currencyTrpcTransport,
     subscriptionTrpcTransport,
+    creditsTrpcTransport,
+    creditsRest,
   )
   .withEventing(connectedBillingEventing)
   .withEventing(billingReportingEventing)
@@ -60,6 +65,7 @@ export const billingProcessModule: PublishedProcessModule<
   .withEventing(seatLineRepairEventing)
   .withEventing(billingFixedNoticeEventing)
   .withEventing(paymentRecoveryEventing)
+  .withEventing(creditAutoTopUpEventing)
   // Background, after old writers are gone: an older image records no usage-billed fact.
   .withMigrations(({ app, repositories }) => [
     defineMigrationStep({

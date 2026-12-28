@@ -1,7 +1,17 @@
 /** @see specs/experiments-v3/attachment-inputs.feature */
 import { DATASET_ATTACHMENT_MAX_BYTES } from "@langwatch/dataset-contract";
 import type { SsrfValidationResult } from "@langwatch/egress";
-import { describe, expect, it } from "vitest";
+import type * as observability from "@langwatch/observability";
+import { describe, expect, it, vi } from "vitest";
+
+const warned = vi.hoisted(() => vi.fn());
+
+vi.mock("@langwatch/observability", async (importOriginal) => {
+  const actual = await importOriginal<typeof observability>();
+  const createLogger: typeof actual.createLogger = (...args) =>
+    Object.assign(actual.createLogger(...args), { warn: warned });
+  return { ...actual, createLogger };
+});
 
 import {
   type AttachmentLinkResponse,
@@ -145,6 +155,25 @@ describe("the attachment link channel", () => {
         code: "dataset_attachment_unavailable",
         meta: { fileName: "page.html" },
       });
+    });
+
+    /** @scenario "A log line names an outbound address by its origin" */
+    it("logs the address by its origin", async () => {
+      const { channel } = answering({ headers: { "content-type": "text/html" }, chunks: [] });
+      warned.mockClear();
+
+      await channel
+        .fetchAttachment({
+          url: "https://example.com/zq7marka/page.html?signature=zq7marka",
+          columnType: "image",
+          maxBytes,
+        })
+        .catch(() => undefined);
+
+      expect(warned).toHaveBeenCalledExactlyOnceWith(
+        { url: "https://example.com", mediaType: "text/html" },
+        expect.any(String),
+      );
     });
   });
 

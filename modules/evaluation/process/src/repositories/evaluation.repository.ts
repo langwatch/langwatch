@@ -22,7 +22,10 @@ export type OffloadedInputObject = Readonly<{ key: string; sha256: string }>;
 export interface TraceRunsErasure {
   tenantId: string;
   traceIds: readonly string[];
-  /** Runs known to be of these traces, erased even when no read finds them yet. */
+  /**
+   * Runs of these traces stored just now, erased even when no read finds them yet. Their deletes
+   * are sent whatever was sent before, and not waited for: the traces' runs are hidden already.
+   */
   evaluationIds?: readonly string[] | undefined;
 }
 
@@ -48,14 +51,20 @@ export abstract class EvaluationRunRepository {
   ): Promise<void>;
   /** Throws `EvaluationNotFoundError` when no project the proof reads holds the run. */
   abstract getByEvaluationId(input: EvaluationRunFloorLookup): Promise<EvaluationRunData>;
+  /** Runs on the trace scheduled in the last `lookbackDays` (7 by default). */
   abstract findByTraceId(input: {
     authorization: Authorization;
     traceId: string;
+    lookbackDays?: number;
   }): Promise<EvaluationRunData[]>;
-  /** The latest version of each run on any of the traces, unordered; absent traces add nothing. */
+  /**
+   * The latest version of each run on any of the traces, unordered; absent traces add nothing.
+   * `withoutInputs` leaves the heavy inputs out, for a read that needs only the verdicts.
+   */
   abstract findTraceEvaluations(input: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]>;
   /** Finished runs on a trace whose last event is at or after `sinceMs`, after the cursor. */
   abstract findOutcomesSince(input: {

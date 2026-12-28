@@ -1,10 +1,11 @@
-import type {
-  TraceCanonicalisationService,
-  TraceSummaryData,
-  Event,
-  Span,
-  Trace,
-  TraceMetadata,
+import {
+  ORIGIN_FALLBACK_ATTRIBUTE,
+  type TraceCanonicalisationService,
+  type TraceSummaryData,
+  type Event,
+  type Span,
+  type Trace,
+  type TraceMetadata,
 } from "@langwatch/trace-contract";
 
 import {
@@ -122,16 +123,19 @@ function assignCustomMetadata({
     "langwatch.prompt_version_ids",
     // Fold-internal bookkeeping for the metadata.model stamp; not user metadata.
     "langwatch.reserved.model_metadata_stamped",
+    ORIGIN_FALLBACK_ATTRIBUTE,
     ...parsedArrayKeys,
   ]);
 
-  for (const [key, value] of Object.entries(attributes)) {
-    if (knownKeys.has(key)) {
-      continue;
-    }
-
+  // A key sent as `metadata.<key>` wins over the same bare key, whichever folded first.
+  const entries = Object.entries(attributes).filter(([key]) => !knownKeys.has(key));
+  const sentFirst = [
+    ...entries.filter(([key]) => key.startsWith("metadata.")),
+    ...entries.filter(([key]) => !key.startsWith("metadata.")),
+  ];
+  for (const [key, value] of sentFirst) {
     const bareKey = key.startsWith("metadata.") ? key.slice("metadata.".length) : key;
-    if (bareKey && metadata[bareKey] === undefined) {
+    if (bareKey && (!Object.hasOwn(metadata, bareKey) || metadata[bareKey] === undefined)) {
       metadata[bareKey] = value;
     }
   }

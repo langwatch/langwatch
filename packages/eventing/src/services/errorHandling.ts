@@ -12,6 +12,9 @@ const TRANSIENT_NETWORK_CODES: ReadonlySet<string> = new Set([
   "EAI_AGAIN",
 ]);
 
+/** Read by `@langwatch/observability`: the error's sentence is ours and quotes no input. */
+const OWN_SENTENCE_MARKER = Symbol.for("langwatch.own-sentence");
+
 /**
  * Error categories for standardized error handling.
  */
@@ -306,7 +309,33 @@ export class FoldStateNotVisibleError extends RecoverableError {
 }
 
 /**
- * Error thrown when validation fails (invalid data, missing fields, etc.).
+ * Redis refused a fold's new cached state while the older entry is still there. The job runs again
+ * from that entry, which lists the events it holds, so the batch is counted once; completing it
+ * instead would let the next batch continue from a state without it.
+ */
+export class FoldCacheWriteRefusedError extends RecoverableError {
+  override readonly name = "FoldCacheWriteRefusedError";
+
+  constructor({
+    keyPrefix,
+    aggregateId,
+    cause,
+  }: {
+    keyPrefix: string;
+    aggregateId: string;
+    cause: unknown;
+  }) {
+    super(
+      `Redis refused the cached state of fold ${keyPrefix} for aggregate ${aggregateId}, whose older entry is still cached; the batch runs again from that entry`,
+      { keyPrefix, aggregateId },
+      cause,
+    );
+  }
+}
+
+/**
+ * Error thrown when validation fails (invalid data, missing fields, etc.). `reason` is a sentence
+ * of ours that quotes no payload: what refused the payload is the `cause`, logged by its facts.
  */
 export class ValidationError extends CriticalError {
   override readonly name = "ValidationError";
@@ -319,19 +348,17 @@ export class ValidationError extends CriticalError {
     field,
     value,
     context = {},
+    cause,
   }: {
     reason: string;
     field?: string;
     value?: unknown;
     context?: Record<string, unknown>;
+    cause?: unknown;
   }) {
     const message = field ? `[VALIDATION] ${reason} (field: ${field})` : `[VALIDATION] ${reason}`;
-    super(message, {
-      ...context,
-      field,
-      value,
-      reason,
-    });
+    super(message, { ...context, field, value, reason }, cause);
+    Object.defineProperty(this, OWN_SENTENCE_MARKER, { value: true });
     this.field = field;
     this.value = value;
     this.reason = reason;
@@ -533,12 +560,7 @@ export function handleError({
   }
 
   // Fallback for non-BaseEventSourcingError errors
-  const errorMessage = error instanceof Error ? error.message : String(error);
-  const mergedContext = {
-    ...context,
-    error: errorMessage,
-    err: error,
-  };
+  const mergedContext = { ...context, err: error };
 
   switch (category) {
     case ErrorCategory.CRITICAL:
@@ -660,6 +682,7 @@ export function classifyClickHouseError(error: unknown): ErrorCategory {
   if (HandledError.isHandled(error) && TRANSIENT_HANDLED_CODES.has(error.code)) {
     return ErrorCategory.RECOVERABLE;
   }
+  if (isHeldWrite(error)) return ErrorCategory.RECOVERABLE;
 
   // The resilient client's query translation wraps the raw driver error in a
   // HandledError's `reasons` — classify the wrapped causes, not the handled
@@ -674,6 +697,37 @@ export function classifyClickHouseError(error: unknown): ErrorCategory {
     }
   }
   return ErrorCategory.CRITICAL;
+}
+
+/** By name, so an error of another copy of the client or one restored from text still counts. */
+function isHeldWrite(error: unknown): boolean {
+  return error instanceof Error && error.name === "ClickHouseWritesHeldError";
+}
+
+/**
+ * The refusal of a write whose organization is moving to another ClickHouse server, through causes
+ * and handled reasons. Nothing was stored, so the work waits and runs again as it is.
+ * Spec: specs/private-dataplane/clickhouse-live-switch.feature
+ */
+export function heldWriteIn(error: unknown): Error | undefined {
+  return causeGraphOf({ error, depth: 0 }).find((node): node is Error => isHeldWrite(node));
+}
+
+/** A mutation ClickHouse still runs, and when to look again. */
+export type RunningMutation = Error & { retryAfterMs: number };
+
+function isRunningMutation(error: unknown): error is RunningMutation {
+  if (!(error instanceof Error) || error.name !== "ClickHouseMutationRunningError") return false;
+  return typeof Reflect.get(error, "retryAfterMs") === "number";
+}
+
+/**
+ * The wait for a mutation sent and not finished, through causes and handled reasons and by name as
+ * {@link heldWriteIn}: the work runs again later and finds the same mutation.
+ * Spec: packages/clickhouse-client/specs/tracked-mutations.feature
+ */
+export function runningMutationIn(error: unknown): RunningMutation | undefined {
+  return causeGraphOf({ error, depth: 0 }).find(isRunningMutation);
 }
 
 /** ClickHouse's TOO_MANY_SIMULTANEOUS_QUERIES, by code or by the message an HTTP answer carries. */
@@ -867,6 +921,17 @@ const ANY_MEMORY_LIMIT_FRAGMENTS = [
 export function isAnyMemoryLimitExceeded(error: unknown): boolean {
   return memoryLimitAt({ error, fragments: ANY_MEMORY_LIMIT_FRAGMENTS, depth: 0 });
 }
+
+/**
+ * Whether the server as a whole ran out of memory (its `(total)` limit, or MEMORY_LIMIT_EXCEEDED
+ * by name), read through causes and handled reasons. One statement over its own limit is not.
+ */
+export function isServerOutOfMemory(error: unknown): boolean {
+  if (isQueryMemoryLimitExceeded(error)) return false;
+  return memoryLimitAt({ error, fragments: SERVER_MEMORY_LIMIT_FRAGMENTS, depth: 0 });
+}
+
+const SERVER_MEMORY_LIMIT_FRAGMENTS = [...ANY_MEMORY_LIMIT_FRAGMENTS, "MEMORY_LIMIT_EXCEEDED"];
 
 function memoryLimitAt({
   error,

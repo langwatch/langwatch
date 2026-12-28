@@ -64,3 +64,33 @@ export interface TraceTopicLabelCounts {
   windowEndMs: number;
   weeks: TraceTopicLabelWeek[];
 }
+
+/** A page of a project's traces that carry a topic, newest first, after the last one read. */
+export interface TraceTopicAssignmentPageInput {
+  projectId: string;
+  occurredSinceMs: number;
+  occurredBeforeMs: number;
+  /** The last trace of the previous page, as `[occurredAtMs, traceId]`. */
+  after?: readonly [number, string];
+  limit: number;
+}
+
+/** One trace's latest topic label, and the conversation it belongs to. */
+export interface TraceTopicLabelledTrace {
+  traceId: string;
+  conversationId: string | null;
+  topicId: string;
+  subtopicId: string | null;
+  occurredAtMs: number;
+}
+
+export interface TraceTopicAssignmentPage {
+  assignments: TraceTopicLabelledTrace[];
+  /** The page's last trace, to read the next page after; absent when the page was not full. */
+  next: [number, string] | undefined;
+}
+
+/** Whether any trace of `[occurredSinceMs, now)` carries a conversation id. */
+export interface TraceConversationPresence {
+  hasConversations: boolean;
+}

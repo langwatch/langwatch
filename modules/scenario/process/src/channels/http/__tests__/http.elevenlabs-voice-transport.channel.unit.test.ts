@@ -1,3 +1,4 @@
+import { holdsForeignText } from "@langwatch/observability";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
@@ -208,6 +209,22 @@ describe("elevenLabsConvaiTransport.mintSession", () => {
             credential: CREDENTIAL,
           }),
         ).rejects.toThrow(ELEVENLABS_CONNECT_REJECTED_PREFIX);
+      });
+
+      /** @scenario "An error that quotes another service's answer is logged without it" */
+      it("marks the refusal, so a log drops the provider's words", async () => {
+        const answer = () => Response.json({ detail: "no agent called Ana" }, { status: 422 });
+        vi.stubGlobal(
+          "fetch",
+          vi.fn(async () => answer()),
+        );
+
+        const error = await elevenLabsConvaiTransport
+          .mintSession({ agentId: "agent_1", credential: CREDENTIAL })
+          .catch((refusal: unknown) => refusal);
+
+        expect(String(error)).toContain("no agent called Ana");
+        expect(holdsForeignText(error)).toBe(true);
       });
     });
 

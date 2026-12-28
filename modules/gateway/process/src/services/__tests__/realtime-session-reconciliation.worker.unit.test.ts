@@ -78,7 +78,7 @@ describe("GatewayRealtimeSessionReconciliationService", () => {
       confirmed: 1,
       expired: 2,
       settled: 0,
-      estimated: 0,
+      unreported: 0,
     });
     expect(repository.listOpenElevenLabsSessions).toHaveBeenCalledWith({
       mintedBefore: Temporal.Instant.from("2026-08-25T11:58:00.000Z"),
@@ -150,7 +150,7 @@ describe("GatewayRealtimeSessionReconciliationService", () => {
       confirmed: 1,
       expired: 2,
       settled: 0,
-      estimated: 0,
+      unreported: 0,
     });
     expect(repository.confirmSession).toHaveBeenCalledTimes(1);
     expect(repository.releaseMissingVendorConversation).not.toHaveBeenCalled();

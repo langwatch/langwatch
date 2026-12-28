@@ -12,11 +12,12 @@ import (
 	"github.com/langwatch/langwatch/services/nlpgo/app/engine/blocks/codeblock"
 )
 
-// TestMain points the other-process check at the tests' stand-in credential
+// TestMain points the credential checks at the tests' stand-ins
 // in this binary and every child it re-executes, so a machine whose shell
 // exports AWS_* runs the suite the same as CI.
 func TestMain(m *testing.M) {
 	codeblock.LookOnlyForAmbientCredential(roleSecretEnv)
+	codeblock.LookOnlyForCredentialFiles([]string{roleTokenFileEnv}, nil)
 	os.Exit(m.Run())
 }
 

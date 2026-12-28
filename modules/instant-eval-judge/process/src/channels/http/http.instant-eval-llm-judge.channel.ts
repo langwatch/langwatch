@@ -13,7 +13,14 @@ import {
   decisionFailureOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  operatorKeyRefusalLogOf,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
+import {
+  INSTANT_EVAL_OPENAI_EU_ORIGIN,
+  instantEvalDirectRouteOf,
+  type InstantEvalLegRoute,
+} from "../../rules/instant-eval-eu-endpoint.rules.ts";
+import { LATE_USAGE_WAIT_MS } from "../../rules/instant-eval-late-usage.rules.ts";
 import {
   instantEvalLlmJudgeBodyOf,
   instantEvalLlmJudgePromptOf,
@@ -24,11 +31,15 @@ import {
   instantEvalLlmContentBudgetTokensOf,
   instantEvalLlmToolCallBodyOf,
   readInstantEvalLlmToolCall,
+  readInstantEvalLlmUsage,
 } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
+import { untilAborted } from "../instant-eval-late-answer.channel.ts";
 import type {
   InstantEvalLlmJudgeAnswer,
   InstantEvalLlmJudgeChannel,
   InstantEvalLlmJudgeRequest,
+  InstantEvalLlmLateUsage,
   InstantEvalLlmToolCallAnswer,
   InstantEvalLlmToolCallRequest,
 } from "../instant-eval-llm-judge.channel.ts";
@@ -38,30 +49,41 @@ const defaultLogger: Logger = createLogger("langwatch:instant-evals:llm-judge");
 /** The one level the leg logs at, injected so a test can read what a failure was named. */
 type InstantEvalLlmJudgeLogger = Pick<Logger, "warn" | "error">;
 
-const GEMINI_MODELS_URL = "https://generativelanguage.googleapis.com/v1beta/models";
-
-/** Gemini names its model in the path; the key never rides in the URL. */
-function endpointOf({
+/** The gateway's matching surface when set, else the wire's EU host or none (no direct call). */
+function routeOf({
   wire,
   model,
   gatewayBaseUrl,
+  openAiOrigin,
 }: {
   wire: InstantEvalLlmJudgeWire;
   model: string;
   gatewayBaseUrl?: string;
-}): string {
+  openAiOrigin: string;
+}): InstantEvalLegRoute {
   if (gatewayBaseUrl) {
     const origin = gatewayBaseUrl.replace(/\/+$/, "");
-    if (wire === "anthropic_messages") return `${origin}/v1/messages`;
-    if (wire === "openai_responses") return `${origin}/v1/responses`;
-    return `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    if (wire === "anthropic_messages") return { outcome: "send", url: `${origin}/v1/messages` };
+    if (wire === "openai_responses") return { outcome: "send", url: `${origin}/v1/responses` };
+    return {
+      outcome: "send",
+      url: `${origin}/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+    };
   }
-  if (wire === "anthropic_messages") return "https://api.anthropic.com/v1/messages";
-  if (wire === "openai_responses") return "https://api.openai.com/v1/responses";
-  return `${GEMINI_MODELS_URL}/${encodeURIComponent(model)}:generateContent`;
+  return instantEvalDirectRouteOf({ wire, openAiOrigin });
 }
 
 const ANTHROPIC_VERSION = "2023-06-01";
+
+type LlmReply =
+  | Readonly<{ outcome: "sent"; body: unknown }>
+  | Readonly<{ outcome: "cut" }>
+  | Readonly<{
+      outcome: "refused";
+      status: number;
+      isBudgetExceeded: boolean;
+      retryAfterMs: number;
+    }>;
 
 type Keys = Readonly<Partial<Record<InstantEvalLlmJudgeWire, string>>>;
 
@@ -71,6 +93,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
   private readonly logger: InstantEvalLlmJudgeLogger;
   private readonly gatewayBaseUrl: string | undefined;
   private readonly gatewayGuard: (() => Promise<boolean>) | undefined;
+  private readonly openAiOrigin: string;
 
   private constructor(settings: {
     keys: Keys;
@@ -78,12 +101,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     logger: InstantEvalLlmJudgeLogger;
     gatewayBaseUrl: string | undefined;
     gatewayGuard: (() => Promise<boolean>) | undefined;
+    openAiOrigin: string;
   }) {
     this.keys = settings.keys;
     this.dispatcher = settings.dispatcher;
     this.logger = settings.logger;
     this.gatewayBaseUrl = settings.gatewayBaseUrl;
     this.gatewayGuard = settings.gatewayGuard;
+    this.openAiOrigin = settings.openAiOrigin;
   }
 
   /** A wire with no key skips as not configured; `dispatcher` is a suite's stand-in socket. */
@@ -93,6 +118,7 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     logger = defaultLogger,
     gatewayBaseUrl,
     gatewayGuard,
+    openAiOrigin = INSTANT_EVAL_OPENAI_EU_ORIGIN,
   }: {
     keys: Keys;
     dispatcher?: Dispatcher;
@@ -101,13 +127,27 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     gatewayBaseUrl?: string;
     /** Asked before each gateway send; false skips the leg (the key may no longer be safe). */
     gatewayGuard?: () => Promise<boolean>;
+    /** Where the OpenAI leg goes off the gateway; OpenAI's EU host unless an operator names one. */
+    openAiOrigin?: string;
   }): HttpInstantEvalLlmJudgeChannel {
+    const offEu = gatewayBaseUrl
+      ? []
+      : (["anthropic_messages", "gemini_generate_content"] as const).filter(
+          (wire) => keys[wire] !== undefined,
+        );
+    if (offEu.length > 0) {
+      logger.warn(
+        { wires: offEu },
+        "Instant Evals LLM legs with no EU endpoint off the gateway skip; set the gateway to use them",
+      );
+    }
     return new HttpInstantEvalLlmJudgeChannel({
       keys,
       dispatcher,
       logger,
       gatewayBaseUrl,
       gatewayGuard,
+      openAiOrigin,
     });
   }
 
@@ -123,8 +163,11 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       question,
       text,
       timeoutMs,
+      asksSureness,
       reasoningEffort,
       maxOutputTokens,
+      onLateUsage,
+      onSent,
     }: InstantEvalLlmJudgeRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalLlmJudgeAnswer> {
@@ -134,7 +177,12 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       text,
       budgetTokens: instantEvalLlmContentBudgetTokensOf(wire),
     });
-    const prompt = instantEvalLlmJudgePromptOf({ job, question, text: fitted.text });
+    const prompt = instantEvalLlmJudgePromptOf({
+      job,
+      question,
+      text: fitted.text,
+      ...(asksSureness ? { asksSureness } : {}),
+    });
     const body = instantEvalLlmJudgeBodyOf({
       wire,
       model,
@@ -142,10 +190,19 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     });
-    const sent = await this.post({ wire, model, apiKey, body, signal, timeoutMs });
+    const sent = await this.post({
+      wire,
+      model,
+      apiKey,
+      body,
+      signal,
+      timeoutMs,
+      onLateUsage,
+      onSent,
+    });
     if (sent.outcome === "skipped") return sent;
     const reading = readInstantEvalLlmJudgeAnswer({ wire, body: sent.body, question });
-    const { inputTokens, outputTokens } = reading;
+    const { inputTokens, outputTokens } = this.usageOf({ wire, sent: body, answer: sent.body });
     if (reading.outcome === "none") {
       this.logger.warn(
         { wire, kind: question.kind, stoppedBy: reading.stoppedBy, reasoningEffort },
@@ -155,7 +212,14 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       );
       return { outcome: "skipped", reason: "classifier_failed", inputTokens, outputTokens };
     }
-    return { outcome: "answered", ...reading.value, inputTokens, outputTokens };
+    const { statedPercent } = reading;
+    return {
+      outcome: "answered",
+      ...reading.value,
+      ...(statedPercent === undefined ? {} : { statedPercent }),
+      inputTokens,
+      outputTokens,
+    };
   }
 
   async call(
@@ -163,7 +227,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     signal?: AbortSignal,
   ): Promise<InstantEvalLlmToolCallAnswer> {
     const { wire, model, system, user, tools, forcedTool, timeoutMs, reasoningEffort } = request;
-    const { maxOutputTokens } = request;
+    const { maxOutputTokens, onLateUsage, onSent } = request;
+    const told = { onLateUsage, onSent };
     const apiKey = this.keys[wire];
     if (!apiKey || !model) return skipped("classifier_not_configured");
     const fitted = prepareInstantEvalText({
@@ -178,11 +243,11 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       ...(reasoningEffort ? { reasoningEffort } : {}),
       ...(maxOutputTokens === undefined ? {} : { maxOutputTokens }),
     });
-    const sent = await this.post({ wire, model, apiKey, body, signal, timeoutMs });
+    const sent = await this.post({ wire, model, apiKey, body, signal, timeoutMs, ...told });
     if (sent.outcome === "skipped") return sent;
     const offered = forcedTool ? [forcedTool] : tools.map((tool) => tool.name);
     const reading = readInstantEvalLlmToolCall({ wire, body: sent.body, tools: offered });
-    const { inputTokens, outputTokens } = reading;
+    const { inputTokens, outputTokens } = this.usageOf({ wire, sent: body, answer: sent.body });
     if (reading.outcome === "none") {
       this.logger.warn(
         { wire, stoppedBy: reading.stoppedBy },
@@ -196,7 +261,11 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     return { outcome: "answered", tool, input, inputTokens, outputTokens };
   }
 
-  /** One send, never a retry: the parsed answer, or the platform's skip for what went wrong. */
+  /**
+   * One send, never a retry: the parsed answer, or the platform's skip for what went wrong. The key
+   * check counts in `timeoutMs`, so a slow one never holds a guardrail past its limit. A send given
+   * up on while `onLateUsage` is set is left to finish, and its tokens are told there.
+   */
   private async post({
     wire,
     model,
@@ -204,6 +273,8 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     body,
     signal,
     timeoutMs,
+    onLateUsage,
+    onSent,
   }: {
     wire: InstantEvalLlmJudgeWire;
     model: string;
@@ -211,61 +282,180 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     body: Record<string, unknown>;
     signal: AbortSignal | undefined;
     timeoutMs: number;
+    onLateUsage: InstantEvalLlmLateUsage | undefined;
+    onSent: (() => void) | undefined;
   }): Promise<Readonly<{ outcome: "sent"; body: unknown }> | SkippedAnswer> {
-    if (this.gatewayGuard && !(await this.gatewayGuard())) {
-      return this.skip({ wire, reason: "classifier_provider_unavailable" });
+    const route = routeOf({
+      wire,
+      model,
+      openAiOrigin: this.openAiOrigin,
+      ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
+    });
+    const timeout = AbortSignal.timeout(timeoutMs);
+    const giveUp = requestSignal({ signal, timeout });
+    const isOpen = await this.isGatewayOpen(giveUp);
+    signal?.throwIfAborted();
+    if (!isOpen) {
+      const skip = this.skip({ wire, reason: "classifier_provider_unavailable" });
+      return { ...skip, ...timedOutBy(timeout) };
     }
-    let response: Awaited<ReturnType<typeof undiciFetch>>;
+    if (route.outcome === "no_eu_endpoint") {
+      return this.skip({ wire, reason: "classifier_not_configured" });
+    }
+    onSent?.();
+    const sending = this.exchange({
+      url: route.url,
+      wire,
+      apiKey,
+      body,
+      signal: onLateUsage ? AbortSignal.timeout(timeoutMs + LATE_USAGE_WAIT_MS) : giveUp,
+    });
+    let reply: LlmReply;
     try {
-      response = await undiciFetch(
-        endpointOf({
-          wire,
-          model,
-          ...(this.gatewayBaseUrl ? { gatewayBaseUrl: this.gatewayBaseUrl } : {}),
-        }),
-        {
-          method: "POST",
-          // A redirect would carry the key to another host; undici keeps custom key headers.
-          redirect: "error",
-          headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
-          body: JSON.stringify(body),
-          signal: requestSignal({ signal, timeoutMs }),
-          ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
-        },
-      );
+      reply = await untilAborted({ answer: sending, signal: giveUp });
     } catch (error) {
+      if (giveUp.aborted && onLateUsage) {
+        void this.tellLateUsage({ wire, model, sent: body, sending, onLateUsage });
+      } else {
+        this.logUnreadUsage({ wire, model });
+      }
       if (signal?.aborted) throw error;
       return {
         ...this.skip({ wire, reason: "classifier_provider_unavailable" }),
-        isUsageUnread: true,
+        ...unreadOf(timeout),
       };
     }
-    if (response.status !== 200) {
-      const isGateway = Boolean(this.gatewayBaseUrl);
+    if (reply.outcome === "refused") {
+      return this.refused({ wire, ...reply });
+    }
+    // A body cut off mid-read carries no usage either.
+    if (reply.outcome === "cut") {
+      this.logUnreadUsage({ wire, model });
+      return { ...this.skip({ wire, reason: "classifier_failed" }), ...unreadOf(timeout) };
+    }
+    return reply;
+  }
+
+  /** Whether the gateway may be sent to: the key check's answer, or no once `giveUp` fires. */
+  private async isGatewayOpen(giveUp: AbortSignal): Promise<boolean> {
+    if (!this.gatewayGuard) return true;
+    const isOpen = await untilAborted({ answer: this.gatewayGuard(), signal: giveUp }).catch(
+      () => false,
+    );
+    return isOpen && !giveUp.aborted;
+  }
+
+  /** The request and its whole answer; rejects when the socket fails or `signal` ends it. */
+  private async exchange({
+    url,
+    wire,
+    apiKey,
+    body,
+    signal,
+  }: {
+    url: string;
+    wire: InstantEvalLlmJudgeWire;
+    apiKey: string;
+    body: Record<string, unknown>;
+    signal: AbortSignal;
+  }): Promise<LlmReply> {
+    const response = await undiciFetch(url, {
+      method: "POST",
+      // A redirect would carry the key to another host; undici keeps custom key headers.
+      redirect: "error",
+      headers: { ...authHeadersOf({ wire, apiKey }), "content-type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+      ...(this.dispatcher ? { dispatcher: this.dispatcher } : {}),
+    });
+    const { status } = response;
+    if (status !== 200) {
       const isBudgetExceeded =
-        isGateway && response.status === 402 && isGatewayBudgetRefusal(await readJson(response));
+        Boolean(this.gatewayBaseUrl) &&
+        status === 402 &&
+        isGatewayBudgetRefusal(await readJson(response));
       await response.body?.cancel().catch(() => undefined);
-      const { reason } = decisionFailureOf({
-        status: response.status,
-        isOwnModel: false,
-        isGatewayMetered: isGateway,
-        isBudgetExceeded,
-        isOperatorGatewayKey: isGateway,
+      const retryAfterMs = instantEvalRetryAfterMsOf({
+        header: response.headers.get("retry-after"),
       });
-      if (isGateway && isKeyRefusal(response.status)) {
-        this.logger.error(
-          { wire, status: response.status },
-          "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
-        );
-      }
-      return this.skip({ wire, reason, status: response.status });
+      return { outcome: "refused", status, isBudgetExceeded, retryAfterMs };
     }
-    const parsed: unknown = await response.json().catch(() => undefined);
-    // A body cut off mid-read (the timeout fires after the headers) carries no usage either.
-    if (parsed === undefined) {
-      return { ...this.skip({ wire, reason: "classifier_failed" }), isUsageUnread: true };
+    const parsed = await readJson(response);
+    return parsed === undefined ? { outcome: "cut" } : { outcome: "sent", body: parsed };
+  }
+
+  private refused({
+    wire,
+    status,
+    isBudgetExceeded,
+    retryAfterMs,
+  }: {
+    wire: InstantEvalLlmJudgeWire;
+    status: number;
+    isBudgetExceeded: boolean;
+    retryAfterMs: number;
+  }): SkippedAnswer {
+    const isGateway = Boolean(this.gatewayBaseUrl);
+    const { kind, reason } = decisionFailureOf({
+      status,
+      isOwnModel: false,
+      isGatewayMetered: isGateway,
+      isBudgetExceeded,
+      isOperatorGatewayKey: isGateway,
+    });
+    if (isGateway && isKeyRefusal(status)) {
+      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
     }
-    return { outcome: "sent", body: parsed };
+    const refusal = this.skip({ wire, reason, status });
+    if (kind !== "retry") return refusal;
+    return { ...refusal, isRetryable: true, ...(retryAfterMs ? { retryAfterMs } : {}) };
+  }
+
+  /** A given-up send's tokens once its answer lands; one that never lands is logged unbilled. */
+  private async tellLateUsage({
+    wire,
+    model,
+    sent,
+    sending,
+    onLateUsage,
+  }: {
+    wire: InstantEvalLlmJudgeWire;
+    model: string;
+    sent: unknown;
+    sending: Promise<LlmReply>;
+    onLateUsage: InstantEvalLlmLateUsage;
+  }): Promise<void> {
+    const reply = await sending.catch(() => undefined);
+    if (reply?.outcome === "sent") {
+      onLateUsage(this.usageOf({ wire, sent, answer: reply.body }));
+      return;
+    }
+    // A refusal charges nothing; an outage may have come after the provider ran the call.
+    if (reply?.outcome === "refused" && reply.status < 500) return;
+    this.logUnreadUsage({ wire, model });
+  }
+
+  /** A send that may have been charged and names no usage: LangWatch's cost, so it is an error. */
+  private logUnreadUsage(sent: { wire: InstantEvalLlmJudgeWire; model: string }): void {
+    this.logger.error(
+      sent,
+      "Instant Evals LLM send never reported its usage; any charge for it is unbilled",
+    );
+  }
+
+  /** What an answer billed; one that reports no tokens is counted from its bytes, and logged. */
+  private usageOf(answered: { wire: InstantEvalLlmJudgeWire; sent: unknown; answer: unknown }): {
+    inputTokens: number;
+    outputTokens: number;
+  } {
+    const { isEstimated, ...usage } = readInstantEvalLlmUsage(answered);
+    if (isEstimated) {
+      this.logger.error(
+        { wire: answered.wire, ...usage },
+        "Instant Evals LLM answer reported no usage; it is billed from its size",
+      );
+    }
+    return usage;
   }
 
   private skip({
@@ -292,6 +482,25 @@ function skipped(reason: InstantEvalSkipReason): SkippedAnswer {
   return { outcome: "skipped", reason, inputTokens: 0, outputTokens: 0 };
 }
 
+/** Read from the send's own timer, never from the clock: a slow refusal is not a timeout. */
+function unreadOf(timeout: AbortSignal): Pick<SkippedAnswer, "isUsageUnread" | "isTimedOut"> {
+  return { isUsageUnread: true, ...timedOutBy(timeout) };
+}
+
+function timedOutBy(timeout: AbortSignal): Pick<SkippedAnswer, "isTimedOut"> {
+  return timeout.aborted ? { isTimedOut: true } : {};
+}
+
+function requestSignal({
+  signal,
+  timeout,
+}: {
+  signal: AbortSignal | undefined;
+  timeout: AbortSignal;
+}): AbortSignal {
+  return signal ? AbortSignal.any([signal, timeout]) : timeout;
+}
+
 function authHeadersOf({
   wire,
   apiKey,
@@ -304,15 +513,4 @@ function authHeadersOf({
   }
   if (wire === "gemini_generate_content") return { "x-goog-api-key": apiKey };
   return { authorization: `Bearer ${apiKey}` };
-}
-
-function requestSignal({
-  signal,
-  timeoutMs,
-}: {
-  signal: AbortSignal | undefined;
-  timeoutMs: number;
-}): AbortSignal {
-  const timeout = AbortSignal.timeout(timeoutMs);
-  return signal ? AbortSignal.any([signal, timeout]) : timeout;
 }

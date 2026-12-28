@@ -393,6 +393,13 @@ Feature: AI Gateway — Budgets
     # The debit records the provider it was dispatched to, so a filtered
     # budget accrues its own spend and nobody else's.
 
+  @unit
+  Scenario: A request refused before dialing attributes spend to no provider
+    Given a virtual key with two credentials in its fallback chain
+    When the gateway refuses the request on a credential before dialing it
+    Then the trace names only a credential that was actually dialed
+    And names none when no credential was dialed
+
   # ============================================================================
   # Where spend is read from
   # ============================================================================

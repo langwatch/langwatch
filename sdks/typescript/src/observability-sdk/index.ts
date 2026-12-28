@@ -24,6 +24,7 @@ export {
 
 export {
   createLangWatchSpan,
+  endConversation,
   type LangWatchSpan,
   type SpanType,
   spanTypes,

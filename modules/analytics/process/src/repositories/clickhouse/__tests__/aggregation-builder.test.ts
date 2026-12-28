@@ -1202,7 +1202,7 @@ describe("aggregation-builder", () => {
         expect(result.sql).toContain("group_key");
         // When handlesUnknown=true the column expression itself handles unknown values,
         // so no outer if(... IS NULL, 'unknown', toString(...)) wrapper is added.
-        expect(result.sql).not.toContain("IS NULL, 'unknown'");
+        expect(result.sql).not.toContain("'unknown', toString(");
       });
 
       it("buckets score-only evaluator rows as 'unknown' under groupByKey instead of dropping them (issue #2674)", () => {
@@ -1220,11 +1220,10 @@ describe("aggregation-builder", () => {
         };
         const result = buildTimeseriesQuery(input);
 
-        expect(result.sql).toMatch(
-          /EvaluatorId = \{groupByKey:String\} AND \w+\.Status = 'processed' AND \w+\.Passed IS NULL THEN 'unknown'/,
-        );
-        // Foreign-evaluator isolation sentinel is preserved — other evaluators still hit ELSE NULL
-        expect(result.sql).toContain("ELSE NULL");
+        expect(result.sql).toMatch(/if\(\w+\.EvaluatorId = \{groupByKey:String\}, multiIf\(/);
+        expect(result.sql).toMatch(/\w+\.Passed IS NULL, 'unknown'/);
+        // Other evaluators' rows still land in NULL, outside every bucket.
+        expect(result.sql).toMatch(/'failed'\s*\), NULL\)/);
       });
     });
 

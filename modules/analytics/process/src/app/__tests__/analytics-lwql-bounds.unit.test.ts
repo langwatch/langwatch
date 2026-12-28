@@ -4,6 +4,13 @@
  * reaches the executor.
  * @vitest-environment node
  */
+import {
+  LWQL_ALERT_SWEEP_PER_MINUTE,
+  LWQL_BACKFILL_PER_MINUTE,
+  LWQL_BACKFILL_PREVIEW_PER_MINUTE,
+  LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE,
+  type LangWatchQLRateBudget,
+} from "@langwatch/analytics-contract";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
@@ -70,12 +77,13 @@ async function harness() {
     secrets: analyticsTestSecrets(),
   });
 
-  const execute = (projectId: string) =>
+  const execute = (projectId: string, rateBudget?: LangWatchQLRateBudget) =>
     app
       .executeLangWatchQL({
         project: { id: projectId, lwqlKey: "lwql-key" },
         protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
         sql: "SELECT 1",
+        ...(rateBudget === undefined ? {} : { rateBudget }),
       })
       .then(
         () => "executed",
@@ -118,6 +126,86 @@ describe("AnalyticsModule.executeLangWatchQL", () => {
       }
 
       expect(await execute("project-enterprise")).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("given the value alert sweep's own budget", () => {
+    it("still runs an alert statement once the members' window is spent", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < FREE_QUERIES_PER_MINUTE; index++) {
+        await execute("project-free");
+      }
+
+      expect(await execute("project-free", "alert_sweep")).toBe("lwql_unavailable");
+    });
+
+    it("refuses an alert statement past its own bound and leaves members' runs alone", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < LWQL_ALERT_SWEEP_PER_MINUTE; index++) {
+        expect(await execute("project-free", "alert_sweep")).toBe("lwql_unavailable");
+      }
+
+      expect(await execute("project-free", "alert_sweep")).toBe("lwql_rate_limited");
+      expect(await execute("project-free")).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("given an evaluation backfill's own budget", () => {
+    /** @scenario "A backfill's queries never take a live evaluation's" */
+    it("refuses the backfill past its bound and leaves the project's own window alone", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < LWQL_BACKFILL_PER_MINUTE; index++) {
+        expect(await execute("project-free", "backfill")).toBe("lwql_unavailable");
+      }
+
+      expect(await execute("project-free", "backfill")).toBe("lwql_rate_limited");
+      expect(await execute("project-free")).toBe("lwql_unavailable");
+    });
+  });
+
+  describe("given the previews of backfills' own budget", () => {
+    /** @scenario "A preview draws on its own limit and says so in its own words" */
+    it("still runs a preview while a backfill has used up its window, up to its own bound", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index <= LWQL_BACKFILL_PER_MINUTE; index++) {
+        await execute("project-free", "backfill");
+      }
+
+      for (let index = 0; index < LWQL_BACKFILL_PREVIEW_PER_MINUTE; index++) {
+        expect(await execute("project-free", "backfill_preview")).toBe("lwql_unavailable");
+      }
+      expect(await execute("project-free", "backfill_preview")).toBe("lwql_rate_limited");
+    });
+  });
+
+  describe("given the insights board check's own budget", () => {
+    /** @scenario "The check takes nothing from the limit Langy and members share" */
+    it("leaves the members' and the sweep's whole windows once its own is spent", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < LWQL_INSIGHT_BOARD_CHECK_PER_MINUTE; index++) {
+        expect(await execute("project-free", "insight_board_check")).toBe("lwql_unavailable");
+      }
+      expect(await execute("project-free", "insight_board_check")).toBe("lwql_rate_limited");
+
+      for (let index = 0; index < FREE_QUERIES_PER_MINUTE; index++) {
+        expect(await execute("project-free")).toBe("lwql_unavailable");
+      }
+      for (let index = 0; index < LWQL_ALERT_SWEEP_PER_MINUTE; index++) {
+        expect(await execute("project-free", "alert_sweep")).toBe("lwql_unavailable");
+      }
+    });
+
+    /** @scenario "The check takes nothing from the limit Langy and members share" */
+    it("still runs once the members' and the sweep's windows are spent", async () => {
+      const { execute } = await harness();
+      for (let index = 0; index < FREE_QUERIES_PER_MINUTE; index++) {
+        await execute("project-free");
+      }
+      for (let index = 0; index < LWQL_ALERT_SWEEP_PER_MINUTE; index++) {
+        await execute("project-free", "alert_sweep");
+      }
+
+      expect(await execute("project-free", "insight_board_check")).toBe("lwql_unavailable");
     });
   });
 });

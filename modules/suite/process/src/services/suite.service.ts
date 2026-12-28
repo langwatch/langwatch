@@ -35,6 +35,7 @@ import {
   type SuiteRunAllResult,
   type SuiteRunInput,
   type SuiteRunResult,
+  type ShadowedEvaluator,
   type SuiteRunPlanInput,
   type SuiteRunPlanResult,
   type UpdateSuiteCommand,
@@ -324,7 +325,9 @@ export class SuiteService {
     });
   }
 
-  async run(input: SuiteRunInput): Promise<SuiteRunResult & { planSlug: string }> {
+  async run(
+    input: SuiteRunInput,
+  ): Promise<SuiteRunResult & { planSlug: string; shadowedEvaluators: ShadowedEvaluator[] }> {
     return this.runs.run(input);
   }
 

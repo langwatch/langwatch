@@ -1,4 +1,7 @@
-import type { CodingAgentSession } from "@langwatch/coding-agent-contract";
+import type {
+  CodingAgentSession,
+  CodingAgentSessionListPullRequest as ListedPullRequest,
+} from "@langwatch/coding-agent-contract";
 import type { GithubPullRequest, GithubApi } from "@langwatch/github-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 
@@ -25,7 +28,7 @@ export class CodingAgentSessionListPullRequestService {
   async findForProject(input: {
     projectId: string;
     sessions: CodingAgentSession[];
-  }): Promise<Map<string, { number: number; url: string; title: string }[]>> {
+  }): Promise<Map<string, ListedPullRequest[]>> {
     const drives = this.listBranchDrives(input.sessions);
     if (drives.length === 0) {
       return new Map();
@@ -51,18 +54,14 @@ export class CodingAgentSessionListPullRequestService {
   private listBranchDrives(sessions: readonly CodingAgentSession[]): ListBranchDrive[] {
     const drives: ListBranchDrive[] = [];
     for (const session of sessions) {
-      if (!session.repositoryOwner || !session.repositoryName) {
-        continue;
-      }
-
-      for (const headBranch of this.dependencies.assignments.branchesOf(session)) {
+      for (const branch of this.dependencies.assignments.branchRepositoriesOf(session)) {
         drives.push({
           tenantId: session.tenantId,
           sessionId: session.sessionId,
           startedAtMs: session.startedAtMs,
-          repositoryHost: this.dependencies.github.normalizeRepositoryHost(session.repositoryHost),
-          repositoryFullName: `${session.repositoryOwner}/${session.repositoryName}`.toLowerCase(),
-          headBranch,
+          repositoryHost: this.dependencies.github.normalizeRepositoryHost(branch.repositoryHost),
+          repositoryFullName: `${branch.repositoryOwner}/${branch.repositoryName}`.toLowerCase(),
+          headBranch: branch.branch,
         });
       }
     }
@@ -91,8 +90,8 @@ export class CodingAgentSessionListPullRequestService {
   private linkedPullRequests(
     drives: readonly ListBranchDrive[],
     candidates: readonly GithubPullRequest[],
-  ): Map<string, { number: number; url: string; title: string }[]> {
-    const found = new Map<string, Map<number, { number: number; url: string; title: string }>>();
+  ): Map<string, ListedPullRequest[]> {
+    const found = new Map<string, Map<string, ListedPullRequest>>();
     const byRepository = new Map<string, ListBranchDrive[]>();
     for (const drive of drives) {
       const key = `${drive.repositoryHost.toLowerCase()} ${drive.repositoryFullName.toLowerCase()}`;
@@ -130,10 +129,12 @@ export class CodingAgentSessionListPullRequestService {
         }
 
         const rows = found.get(sessionListKey(drive)) ?? new Map();
-        rows.set(candidate.prNumber, {
+        rows.set(`${bucket} ${candidate.prNumber}`, {
           number: candidate.prNumber,
           url: candidate.htmlUrl,
           title: candidate.title,
+          repositoryHost: candidate.repositoryHost,
+          repositoryFullName: candidate.repositoryFullName,
         });
         found.set(sessionListKey(drive), rows);
       }
@@ -142,7 +143,7 @@ export class CodingAgentSessionListPullRequestService {
     return new Map(
       [...found].map(([key, rows]) => [
         key,
-        [...rows.values()].toSorted((a, b) => a.number - b.number),
+        [...rows.values()].toSorted((a, b) => a.number - b.number || a.url.localeCompare(b.url)),
       ]),
     );
   }

@@ -139,7 +139,7 @@ func TestExtractTranscriptionUsage_SplitsAudioOutOfTheInputTotal(t *testing.T) {
 
 // whisper-1 bills by duration and states no token details at all.
 func TestExtractTranscriptionUsage_KeepsTheDurationShapeUntouched(t *testing.T) {
-	seconds := 7
+	seconds := float64(7)
 	u := extractTranscriptionUsage(&bfschemas.BifrostTranscriptionResponse{
 		Usage: &bfschemas.TranscriptionUsage{Type: "duration", Seconds: &seconds},
 	})
@@ -161,7 +161,7 @@ func TestStreamIterator_KeepsAudioTokensAcrossChunks(t *testing.T) {
 	for range usages {
 		ch <- &bfschemas.BifrostStreamChunk{
 			BifrostPassthroughResponse: &bfschemas.BifrostPassthroughResponse{
-				Body: []byte("{}"),
+				Body: []byte("data: {}\n\n"),
 			},
 		}
 	}

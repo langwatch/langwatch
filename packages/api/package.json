@@ -61,6 +61,14 @@
     "./hosting/mux": {
       "types": "./dist/hosting/http-mux.d.ts",
       "default": "./src/hosting/http-mux.ts"
+    },
+    "./hosting/door": {
+      "types": "./dist/hosting/api-door.d.ts",
+      "default": "./src/hosting/api-door.ts"
+    },
+    "./protocol-connection": {
+      "types": "./dist/protocol-connection.d.ts",
+      "default": "./src/protocol-connection.ts"
     }
   },
   "scripts": {
@@ -99,7 +107,7 @@
   "peerDependencies": {
     "react": "^19.2.7"
   },
-  "packageManager": "pnpm@12.6.0",
+  "packageManager": "pnpm@12.10.1",
   "langwatch": {
     "group": "framework"
   }

@@ -137,7 +137,7 @@ export class LangWatchQLUnknownIdentifierError extends HandledError {
 /**
  * ClickHouse refused the statement as written (an aggregate in WHERE, a type clash) for a
  * reason the static validator cannot see. The fault is the caller's SQL: a 400, never a 500.
- * The refusal echoes the query, so it rides in `reasons` for the logs only.
+ * The refusal echoes the query, so it rides in `reasons`, which logs state by facts.
  */
 export class LangWatchQLInvalidQueryError extends HandledError {
   declare readonly code: "lwql_invalid_query";
@@ -579,6 +579,29 @@ export class LangWatchQLTableModifierError extends HandledError {
       meta: { modifiers: [...input.modifiers] },
     });
     this.name = "LangWatchQLTableModifierError";
+  }
+}
+
+/**
+ * A page given conversations restricts the statement's ConversationId, which this statement does
+ * not output. Refused before anything runs, a customer fault, 400.
+ */
+export class LangWatchQLPassColumnMissingError extends HandledError {
+  declare readonly code: "lwql_pass_column_missing";
+
+  constructor(input: { column: string }) {
+    super(
+      "lwql_pass_column_missing",
+      `The query must output the ${input.column} column for this read.`,
+      {
+        httpStatus: 400,
+        fault: "customer",
+        // Named consumer: the online evaluation editor, which points at the missing column.
+        meta: { column: input.column },
+        ...remediation("lwql_pass_column_missing"),
+      },
+    );
+    this.name = "LangWatchQLPassColumnMissingError";
   }
 }
 

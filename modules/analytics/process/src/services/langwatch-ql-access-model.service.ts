@@ -11,6 +11,10 @@ import {
 
 import { LangWatchQLAppFunctionStatementsService } from "../features/provisioning/services/langwatch-ql-app-function-statements.service.ts";
 import { clickHouseLiteral } from "../rules/langwatch-ql-sql-literal.rules.ts";
+import {
+  isAcceptedTenantSetting,
+  LWQL_MANAGED_TENANT_SETTING,
+} from "../rules/lwql-managed-server.rules.ts";
 import { keyMapEngineFor } from "../rules/lwql-pushed-key-map-engine.rules.ts";
 import { LangWatchQLSqlTextService } from "../services/langwatch-ql-sql-text.service.ts";
 
@@ -36,8 +40,19 @@ export interface LangWatchQLNames {
   /** Table (in `database`) mapping an API-key hash to its tenant. */
   keyMapTable: string;
   /**
+   * The key map may hold older rows of a tenant, of which only the last counts, so a read that
+   * decides access names it with `FINAL`. No PostgreSQL-engine table takes that word.
+   */
+  isKeyMapVersioned?: boolean;
+  /**
+   * The key map of the server's other mode, which no row policy of a dataset reads. The reader sees
+   * its own rows of it, so processes of both modes run while a server changes. It may not exist.
+   */
+  otherKeyMapTable?: string;
+  /**
    * Custom setting carrying the per-query tenant capability. Must start with
-   * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}.
+   * `custom_` to match {@link CLICKHOUSE_CUSTOM_SETTINGS_PREFIX_CONFIG_XML}, or be the one
+   * name a managed server takes, which declares no prefix.
    */
   tenantSetting: string;
 }
@@ -57,9 +72,9 @@ export interface LangWatchQLTable {
 }
 
 /**
- * The tenant predicate, byte-identical to the Go renderer's `lwqlTenantPredicate.sql` (ADR-101).
- * A row's tenant must be the one, and only the one, an in-set hash maps to; grouping by the hash
- * fails a conflicting hash closed without starving the rest.
+ * The tenant predicate, byte-identical to the Go renderer's `lwqlTenantPredicate.sql` (ADR-101)
+ * but for a local key map's `FINAL`. A row's tenant must be the one, and only the one, an in-set
+ * hash maps to; grouping by the hash fails a conflicting hash closed without starving the rest.
  */
 const LWQL_TENANT_PREDICATE_TEMPLATE =
   "{tenantColumn} IN (SELECT any({tenantId}) FROM {keyMap} " +
@@ -103,7 +118,9 @@ function tenantPredicate({
     tenantColumn: sqlText.assertIdentifier(tenantColumn, "tenantColumn"),
     tenantId: KEY_MAP_COLUMNS.tenantId,
     keyHash: KEY_MAP_COLUMNS.keyHash,
-    keyMap: qualifiedName(names, names.keyMapTable, sourceDatabase),
+    keyMap:
+      qualifiedName(names, names.keyMapTable, sourceDatabase) +
+      (names.isKeyMapVersioned ? " FINAL" : ""),
     tenantSetting: sqlText.assertIdentifier(names.tenantSetting, "tenantSetting"),
   });
 }
@@ -151,6 +168,15 @@ export class LangWatchQLAccessModelService {
     return policyName(table);
   }
 
+  /**
+   * The LangWatchQL user's policy hiding one system table. Named per user, since the table is
+   * server-wide: two installs sharing a server never replace each other's.
+   */
+  hiddenPolicyName({ names, table }: { names: LangWatchQLNames; table: string }): string {
+    const user = sqlText.assertIdentifier(names.restrictedUser, "restrictedUser");
+    return `${sqlText.assertIdentifier(table, "table")}_hidden_${user}`;
+  }
+
   keyMapPolicyName(keyMapTable: string): string {
     return keyMapPolicyName(keyMapTable);
   }
@@ -166,10 +192,11 @@ export class LangWatchQLAccessModelService {
     sqlText.assertIdentifier(names.settingsProfile, "settingsProfile");
     sqlText.assertIdentifier(names.keyMapTable, "keyMapTable");
     sqlText.assertIdentifier(names.tenantSetting, "tenantSetting");
-    if (!names.tenantSetting.startsWith("custom_")) {
+    if (!isAcceptedTenantSetting(names.tenantSetting)) {
       throw new Error(
         `lwql provisioning: tenantSetting must start with "custom_" to match the declared ` +
-          `custom_settings_prefixes, got "${names.tenantSetting}"`,
+          `custom_settings_prefixes, or be ${LWQL_MANAGED_TENANT_SETTING} on a managed server, ` +
+          `got "${names.tenantSetting}"`,
       );
     }
 

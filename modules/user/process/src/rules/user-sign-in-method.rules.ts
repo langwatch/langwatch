@@ -7,6 +7,7 @@ const NAMED_METHODS: Readonly<Record<string, UserSignInMethod>> = {
   gitlab: "gitlab",
   microsoft: "microsoft",
   "azure-ad": "microsoft",
+  claude: "claude",
 };
 
 /**

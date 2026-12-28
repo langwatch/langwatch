@@ -5,6 +5,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { frozenAt } from "@langwatch/test-harness";
 import type {
   DerivedTraceEvent,
+  TraceOutgoingContent,
+  TraceOutgoingMarker,
   TraceRecord,
   TraceSummaryData,
 } from "@langwatch/trace-contract";
@@ -16,17 +18,26 @@ import {
   type EmailCapSend,
 } from "../../repositories/automation-email-cap.repository.ts";
 import { MemoryAutomationEmailCapRepository } from "../../repositories/memory/memory.automation-email-cap.repository.ts";
+import { MemoryAutomationPersistCapRepository } from "../../repositories/memory/memory.automation-persist-cap.repository.ts";
 import { AutomationNotificationDelivery } from "../../channels/automation-notification-delivery.channel.ts";
 import { AutomationDatasetMapper, AutomationPersistActionService } from "../../features/runaway/services/persist-action.service.ts";
 import { AutomationPersistActionRepository } from "../../repositories/automation-persist-action.repository.ts";
-import { AutomationSettlementTraceRepository } from "../../repositories/automation-settlement-read.repository.ts";
+import {
+  AutomationSettlementEvaluationRepository,
+  AutomationSettlementTraceRepository,
+} from "../../repositories/automation-settlement-read.repository.ts";
+import type { EvaluationRunData } from "@langwatch/evaluation-contract";
 import type { AutomationSettlementMatchConfirmation } from "../../features/settlement/services/automation-settlement-match-confirmation.service.ts";
 import { AutomationSettlementObservability } from "../../features/settlement/services/automation-settlement-observability.service.ts";
 import type { AutomationSettlementLedgerRepository } from "../../repositories/automation-settlement-ledger.repository.ts";
 import { AutomationEmailCapService } from "../../features/runaway/services/email-cap.service.ts";
 import { AutomationSettlementDispatchService } from "../../features/settlement/services/trigger-settlement-dispatch.service.ts";
 import { type Instant, Temporal, toDate } from "@langwatch/time";
+import { contentRestriction } from "./content-restriction.fixture.ts";
 import { sealWith } from "./trigger-secrets.fixture.ts";
+import type { Monitor } from "@langwatch/monitor-contract";
+import type { AutomationHolds } from "../../services/automation-owner-hold.service.ts";
+import { monitorGateOver, NOTHING_HELD } from "../testing.ts";
 
 function unavailable(): never {
   throw new Error("unused test capability");
@@ -191,6 +202,18 @@ class SettlementAutomationService implements AutomationSettlementLedgerRepositor
     return new Set(input.traceIds.filter((traceId) => this.claimed.has(traceId)));
   }
 
+  /** Earlier fires of a reused trace id, by trace id, as the tests set them. */
+  readonly lapsedFires = new Map<string, number>();
+
+  async findLapsedSends(input: { traceIds: string[] }): Promise<Map<string, number>> {
+    return new Map(
+      input.traceIds.flatMap((traceId) => {
+        const at = this.lapsedFires.get(traceId);
+        return at === undefined ? [] : [[traceId, at] as const];
+      }),
+    );
+  }
+
   async updateLastRunAt(input: { triggerId: string; projectId: string }): Promise<void> {
     this.lastRuns.push(input);
   }
@@ -262,12 +285,14 @@ export const SETTLEMENT_PROJECT: Project = {
   lastCodingAgentPullRequestAt: null,
 };
 
-/** The two ProjectApi reads settlement makes, counting project reads. */
+/** The ProjectApi reads settlement makes, counting project reads. */
 export function createSettlementProjects(): SettlementProjects {
   const projects: SettlementProjects = Object.assign<ProjectApi, SettlementProjectReads>(
     createApiFixture<ProjectApi>(
       {
         getOrganizationId: () => Promise.resolve("organization-1"),
+        findPersonalWorkspaceOwner: async () => null,
+        findOrganizationId: () => Promise.resolve("organization-1"),
         findById: (id) => {
           projects.reads += 1;
           return Promise.resolve(id === SETTLEMENT_PROJECT.id ? SETTLEMENT_PROJECT : null);
@@ -289,6 +314,16 @@ class SettlementTraceService extends AutomationSettlementTraceRepository {
   readonly summaries = new Map<string, TraceSummaryData>();
   readonly records = new Map<string, TraceRecord>();
   readonly recordErrors = new Map<string, unknown>();
+  /** Whether the project restricts any part of its trace content. */
+  restricted = false;
+
+  hideRestrictedContent<Content extends TraceOutgoingContent>(input: {
+    projectId: string;
+    contents: readonly Content[];
+    marker: TraceOutgoingMarker;
+  }): Promise<Content[]> {
+    return contentRestriction({ restricted: this.restricted })(input);
+  }
 
   classifyQuery(): never {
     return unavailable();
@@ -323,7 +358,7 @@ class SettlementDelivery extends AutomationNotificationDelivery {
   readonly slackWebhooks: Record<string, unknown>[] = [];
   readonly legacySlackWebhooks: Record<string, unknown>[] = [];
   readonly slackBots: Record<string, unknown>[] = [];
-  readonly webhooks: { eventId: string }[] = [];
+  readonly webhooks: { eventId: string; body?: unknown }[] = [];
 
   async sendLegacyEmail(input: Record<string, unknown>): Promise<void> {
     this.legacyEmails.push(input);
@@ -342,6 +377,7 @@ class SettlementDelivery extends AutomationNotificationDelivery {
   }
   async sendWebhook(input: {
     eventId: string;
+    body?: unknown;
   }): Promise<{ dispatchId: string; status: number }> {
     this.webhooks.push(input);
     return { dispatchId: input.eventId, status: 200 };
@@ -368,16 +404,54 @@ class SettlementMapper extends AutomationDatasetMapper {
   }
 }
 
+/** The selected rows a rows statement answers per trace; each read is kept. */
+class SettlementQueryRows {
+  readonly rows = new Map<string, Record<string, string | number>[]>();
+  readonly reads: { traceId: string; occurredAtMs: number }[] = [];
+  failure: unknown;
+
+  async findSelectedRows(input: {
+    traceId: string;
+    occurredAtMs: number;
+  }): Promise<Record<string, string | number>[]> {
+    this.reads.push({ traceId: input.traceId, occurredAtMs: input.occurredAtMs });
+    if (this.failure) throw this.failure;
+    return this.rows.get(input.traceId) ?? [{ TraceId: input.traceId }];
+  }
+}
+
+/** The stored results of each trace, as the label path reads them before it writes. */
+class SettlementEvaluations extends AutomationSettlementEvaluationRepository {
+  readonly runs = new Map<string, EvaluationRunData[]>();
+
+  async findRunsByTraceId(input: { traceId: string }): Promise<EvaluationRunData[]> {
+    return this.runs.get(input.traceId) ?? [];
+  }
+}
+
 class SettlementWriter extends AutomationPersistActionRepository {
+  readonly labelWrites: Record<string, unknown>[] = [];
   readonly annotationWrites: Record<string, unknown>[] = [];
-  readonly datasetWrites: { datasetRecords: { id: string }[] }[] = [];
+  readonly datasetWrites: {
+    datasetRecords: { id: string }[];
+    matchesLooseNames?: boolean;
+    redelivered?: boolean;
+  }[] = [];
   readonly errors = new Map<string, unknown>();
 
   async addToAnnotationQueue(input: Record<string, unknown>): Promise<void> {
     this.annotationWrites.push(input);
   }
 
-  async addToDataset(input: { datasetRecords: { id: string }[] }): Promise<void> {
+  async setTraceLabels(input: Record<string, unknown>): Promise<void> {
+    this.labelWrites.push(input);
+  }
+
+  async addToDataset(input: {
+    datasetRecords: { id: string }[];
+    matchesLooseNames?: boolean;
+    redelivered?: boolean;
+  }): Promise<void> {
     const recordId = input.datasetRecords[0]?.id ?? "";
     const errorEntry = [...this.errors].find(([traceId]) => recordId.includes(traceId));
     const error = errorEntry?.[1];
@@ -398,7 +472,10 @@ class SettlementObservability extends AutomationSettlementObservability {
   }
 }
 
-export function createSettlementFixture(trigger: TriggerSummary): {
+export function createSettlementFixture(
+  trigger: TriggerSummary,
+  holds: Pick<AutomationHolds, "isHeld"> = NOTHING_HELD,
+): {
   service: AutomationSettlementDispatchService;
   automation: SettlementAutomationService;
   projects: SettlementProjects;
@@ -406,8 +483,13 @@ export function createSettlementFixture(trigger: TriggerSummary): {
   confirmation: SettlementConfirmation;
   delivery: SettlementDelivery;
   writer: SettlementWriter;
+  queryRows: SettlementQueryRows;
+  evaluations: SettlementEvaluations;
   observability: SettlementObservability;
   emailCapStore: SettlementEmailCapStore;
+  notifyCaps: MemoryAutomationPersistCapRepository;
+  monitors: Monitor[];
+  clock: ReturnType<typeof frozenAt>;
 } {
   const automation = new SettlementAutomationService(trigger);
   const projects = createSettlementProjects();
@@ -415,9 +497,13 @@ export function createSettlementFixture(trigger: TriggerSummary): {
   const confirmation = new SettlementConfirmation();
   const delivery = new SettlementDelivery();
   const writer = new SettlementWriter();
+  const queryRows = new SettlementQueryRows();
+  const evaluations = new SettlementEvaluations();
   const observability = new SettlementObservability();
   const clock = frozenAt("2026-01-01T00:00:00.000Z");
   const emailCapStore = new SettlementEmailCapStore();
+  const notifyCaps = MemoryAutomationPersistCapRepository.create({ admission: true });
+  const monitors: Monitor[] = [];
   traces.summaries.set("trace-1", settlementSummary("trace-1"));
   traces.summaries.set("trace-2", settlementSummary("trace-2"));
   traces.records.set("trace-1", settlementTrace("trace-1"));
@@ -429,6 +515,8 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     traces,
     mapper: new SettlementMapper(),
     writer,
+    queryRows,
+    evaluations,
   });
   const service = AutomationSettlementDispatchService.create({
     automation,
@@ -436,6 +524,9 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     traces,
     confirmation,
     persistActions,
+    notifyCaps,
+    holds,
+    monitorGate: monitorGateOver(monitors, () => clock.now()),
     delivery,
     emailCaps: AutomationEmailCapService.create({
       store: emailCapStore,
@@ -461,7 +552,12 @@ export function createSettlementFixture(trigger: TriggerSummary): {
     confirmation,
     delivery,
     writer,
+    queryRows,
+    evaluations,
     observability,
     emailCapStore,
+    notifyCaps,
+    monitors,
+    clock,
   };
 }

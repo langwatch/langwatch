@@ -85,6 +85,25 @@ Feature: The control plane evaluates guardrails for the gateway
       When the gateway posts a request-direction check
       Then the decision is "block"
       And the reason explains that the guardrail could not be evaluated
+      And the reason holds none of the evaluator's own message
+
+    # A judge whose provider key expired blocked live traffic with the provider's
+    # exception as the reason, which can quote part of the key.
+    @unit
+    Scenario: a fail-closed guardrail whose judge key is rejected blocks with a named reason and no key text
+      Given the guardrail's failure mode is FAIL_CLOSED
+      And the bound evaluator returns an error saying its provider rejected the API key
+      When the gateway posts a request-direction check
+      Then the decision is "block"
+      And the reason names the guardrail, the kind evaluator_credential_invalid and the model provider settings
+      And the reason holds no part of the key or the provider's message
+
+    @unit
+    Scenario: a fail-open guardrail whose judge key is rejected lets the request through
+      Given the guardrail's failure mode is FAIL_OPEN
+      And the bound evaluator returns an error saying its provider rejected the API key
+      When the gateway posts a request-direction check
+      Then the decision is "allow"
 
     @integration
     Scenario: a fail-open guardrail allows when its evaluator errors
@@ -92,6 +111,19 @@ Feature: The control plane evaluates guardrails for the gateway
       And the bound evaluator returns status "error"
       When the gateway posts a request-direction check
       Then the decision is "allow"
+
+    @unit
+    Scenario: a guardrail that failed open is reported with its allow
+      Given the control plane allows a check and names a guardrail that failed open, with the reason
+      When the data plane reads the verdict
+      Then it is an allow that carries the guardrail's id and the reason
+
+    @unit
+    Scenario: a guardrail that failed open is recorded on the span
+      Given a verdict that allows because a guardrail failed open
+      When the data plane applies it
+      Then the request proceeds
+      And the span carries "langwatch.guardrail.fail_open" and the reason
 
   Rule: Several guardrails aggregate into one verdict
 
@@ -124,6 +156,7 @@ Feature: The control plane evaluates guardrails for the gateway
       And the virtual key has not opted into fail-open for the request direction
       When the data plane evaluates request-direction guardrails
       Then the request is blocked
+      And the error says the request may be retried
       # Guardrails that silently stop enforcing when the control plane is down
       # are worse than no guardrails, because the UI still shows them as on.
 

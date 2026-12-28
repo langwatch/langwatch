@@ -89,6 +89,18 @@ export class PrismaGroupRepository extends GroupRepository {
     return rows.map((group) => ({ ...group, memberCount: memberCounts.get(group.id) ?? 0 }));
   }
 
+  async findIdsForMember(input: { organizationId: string; userId: string }): Promise<string[]> {
+    const rows = await this.database.group.findMany({
+      where: {
+        organizationId: input.organizationId,
+        members: { some: { userId: input.userId } },
+      },
+      select: { id: true },
+      orderBy: { name: "asc" },
+    });
+    return rows.map((group) => group.id);
+  }
+
   private async countMembers({
     organizationId,
     groupIds,

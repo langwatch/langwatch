@@ -8,7 +8,7 @@ import { usePageVisibility } from "@langwatch/browser-host/page-visibility";
 import { toaster } from "@langwatch/browser-host/toaster";
 import { readHandledError } from "@langwatch/handled-error/read-handled-error";
 import { createLogger } from "@langwatch/observability/browser";
-import { nowInstant } from "@langwatch/time";
+import { nowEpochMs, nowInstant } from "@langwatch/time";
 import type {
   BaseComponent,
   StudioClientEvent,
@@ -31,7 +31,8 @@ let pythonDisconnectedTimeout: NodeJS.Timeout | null = null;
 /** A run's access still being set up while the worker catches up: wait, then send it again. */
 const PENDING_ACCESS_CODE = "authz_grant_not_confirmed";
 const PENDING_ACCESS_RESEND_MS = 5_000;
-const PENDING_ACCESS_MAX_RESENDS = 12;
+/** Total time a run may stay pending, server waits included, before its error shows. */
+const PENDING_ACCESS_BUDGET_MS = 60_000;
 
 /** The engine's code for "somebody pressed stop", not a failure. */
 const STOP_ERROR_TYPE = "context_canceled";
@@ -92,23 +93,28 @@ export const PostEventProvider = ({ children }: { children: React.ReactNode }) =
 
 /**
  * Pending, not failed: shows the run as waiting and sends the same event again later. False once
- * the resends are spent or the error is anything else, so the usual error path runs.
+ * a resend, taking as long as the last send did, would end past the budget, or the error is
+ * anything else, so the usual error path runs.
  */
 function resendWhileAccessPending({
   error,
   event,
-  resends,
+  firstSentAtMs,
+  sentAtMs,
   resend,
   setEvaluationState,
 }: {
   error: Error;
   event: StudioClientEvent;
-  resends: number;
+  firstSentAtMs: number;
+  sentAtMs: number;
   resend: () => void;
   setEvaluationState: WorkflowStore["setEvaluationState"];
 }): boolean {
   if (readHandledError(error)?.code !== PENDING_ACCESS_CODE) return false;
-  if (resends >= PENDING_ACCESS_MAX_RESENDS) return false;
+  const nowMs = nowEpochMs();
+  const nextAnswerAtMs = nowMs + PENDING_ACCESS_RESEND_MS + (nowMs - sentAtMs);
+  if (nextAnswerAtMs - firstSentAtMs > PENDING_ACCESS_BUDGET_MS) return false;
   if (event.type === "execute_evaluation") {
     setEvaluationState({ status: "waiting", run_id: undefined });
   }
@@ -137,8 +143,10 @@ export const usePostEvent = () => {
   const postEventRef = useRef<PostEvent | undefined>(undefined);
 
   const postEvent: PostEvent = useCallback(
-    (event: StudioClientEvent, { resends = 0 }: { resends?: number } = {}) => {
+    (event: StudioClientEvent, { firstSentAtMs }: { firstSentAtMs?: number } = {}) => {
       if (!project) return;
+      const sentAtMs = nowEpochMs();
+      const firstSent = firstSentAtMs ?? sentAtMs;
 
       setIsLoading(true);
       // The heartbeat is nobody's run: what it hears only moves the connection status.
@@ -155,8 +163,16 @@ export const usePostEvent = () => {
         // state behind it is not what the user is looking at.
         if (isHandledByGlobalHandler(error)) return;
 
-        const resend = () => postEventRef.current?.(event, { resends: resends + 1 });
-        if (resendWhileAccessPending({ error, event, resends, resend, setEvaluationState })) return;
+        const resend = () => postEventRef.current?.(event, { firstSentAtMs: firstSent });
+        const isResending = resendWhileAccessPending({
+          error,
+          event,
+          firstSentAtMs: firstSent,
+          sentAtMs,
+          resend,
+          setEvaluationState,
+        });
+        if (isResending) return;
 
         showErrorToast({
           error,
@@ -234,7 +250,7 @@ export const usePostEvent = () => {
   return { postEvent, isLoading, socketStatus };
 };
 
-type PostEvent = (event: StudioClientEvent, options?: { resends?: number }) => void;
+type PostEvent = (event: StudioClientEvent, options?: { firstSentAtMs?: number }) => void;
 
 type AlertOnComponent = ({
   componentId,

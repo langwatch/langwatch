@@ -50,6 +50,8 @@ const KEYED_MESSAGES: Record<string, string> = {
     "LangWatch is set up for a different web address than the one you are using. Check the address and try again.",
   user_already_exists: "An account with that email already exists. Try signing in instead.",
   email_not_verified: "Verify your email address before signing in.",
+  // A page loaded before Claude's release flag went off (ADR-268 decision 11).
+  claude_sign_in_unavailable: "Sign in with Claude isn't available here. Sign in another way.",
 };
 
 /**

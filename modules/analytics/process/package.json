@@ -78,6 +78,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@langwatch/authz-process": "workspace:*",
     "@langwatch/project-process": "workspace:*",
     "@langwatch/test-harness": "workspace:*",
     "@langwatch/trace-process": "workspace:*",

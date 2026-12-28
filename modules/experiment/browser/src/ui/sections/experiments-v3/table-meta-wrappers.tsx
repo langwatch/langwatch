@@ -211,14 +211,16 @@ export const TargetCellFromMeta = ({
                 index: feedbackHandle.index,
                 cell: { rowIndex, targetId, traceId: data?.traceId },
               }),
+              categories: feedbackHandle.categories,
               mayRate: feedbackHandle.mayRate,
               // A row rated under a review filter stays shown: it must not leave under the pointer.
-              onRate: ({ verdict, comment }) => {
+              onRate: ({ verdict, comment, category }) => {
                 resultsView?.pinRow(rowIndex);
                 return feedbackHandle.rate({
                   cell: { rowIndex, targetId, traceId: data?.traceId },
                   verdict,
                   comment,
+                  category,
                 });
               },
               onRemove: (entry) => {

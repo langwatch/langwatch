@@ -1,5 +1,9 @@
 import type { ClickHouseSettings } from "@clickhouse/client";
-import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
+import {
+  type ClickHouseClientResolver,
+  ClickHouseColumns,
+  type ClickHouseQueryClient,
+} from "@langwatch/clickhouse-client";
 
 type EvaluationClickHouseResult = {
   json<T>(): Promise<T[]>;
@@ -37,6 +41,29 @@ export type EvaluationClickHouseClient = {
 export type EvaluationClickHouseResolver = (
   tenantId: string,
 ) => Promise<EvaluationClickHouseClient>;
+
+/**
+ * The late columns the tenant's own target answers, the missing ones as their NULL default. An
+ * unreachable client names every column; the read itself then fails as it would have.
+ */
+export async function lateColumnsOf({
+  resolveQueryClient,
+  tenantId,
+  table,
+  alias,
+  columns,
+}: {
+  resolveQueryClient: ClickHouseClientResolver | undefined;
+  tenantId: string;
+  table: string;
+  alias?: string;
+  columns: Readonly<Record<string, string>>;
+}): Promise<string> {
+  const input = alias === undefined ? { table, columns } : { table, alias, columns };
+  const client = await resolveQueryClient?.(tenantId).catch(() => undefined);
+  if (!client) return ClickHouseColumns.named(input);
+  return client.columns({ tenantId }).select(input);
+}
 
 /**
  * One tenant's view of the process's routing ClickHouse member. A read runs

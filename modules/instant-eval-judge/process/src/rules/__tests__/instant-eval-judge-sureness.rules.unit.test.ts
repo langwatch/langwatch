@@ -13,7 +13,7 @@ import {
   syntheticRouteTable,
   yesNo,
 } from "../../__tests__/support/instant-eval-judge-route.test-fakes.ts";
-import { instantEvalJudgeRouteBootIssues } from "../instant-eval-judge-route-boot.rules.ts";
+import { instantEvalJudgeRouteIssuesOf } from "../instant-eval-judge-route-boot.rules.ts";
 import {
   instantEvalJudgeFirstSendLeadsOf,
   instantEvalJudgeKindGroupsOf,
@@ -25,6 +25,11 @@ import {
   instantEvalVerdictSurenessOf,
   isUnsureAnswer,
 } from "../instant-eval-judge-sureness.rules.ts";
+
+/** The route issues' messages, in order. */
+function routeMessagesOf(input: Parameters<typeof instantEvalJudgeRouteIssuesOf>[0]): string[] {
+  return instantEvalJudgeRouteIssuesOf(input).map((issue) => issue.message);
+}
 
 const table = syntheticRouteTable({ kinds: SYNTHETIC_KINDS });
 const POLITE = rating("polite", "how polite, 1 to 5");
@@ -261,6 +266,7 @@ describe("a call with questions of several kinds", () => {
         { questionId: "topic", label: "other" },
       ],
       inputTokens: 30,
+      outputTokens: 0,
       isTextTruncated: true,
       limiterWaitMs: 7,
       costNanoUsd: 7,
@@ -285,7 +291,7 @@ describe("a call with questions of several kinds", () => {
 });
 
 describe("the boot check over score and category routes", () => {
-  /** @scenario "A route table that cannot bill or call a backend refuses to boot" */
+  /** @scenario "A route table backend this install cannot bill or call is logged and switched off, and the judge starts" */
   it("names a backend only a kind's route reaches when it has no price", () => {
     const kindOnly = syntheticRouteTable({
       backends: { "llm-c": { kind: "anthropic_messages", model: "llm-model-c" } },
@@ -296,7 +302,7 @@ describe("the boot check over score and category routes", () => {
         },
       },
     });
-    const issues = instantEvalJudgeRouteBootIssues({
+    const issues = routeMessagesOf({
       table: kindOnly,
       pricing: {
         version: "t",

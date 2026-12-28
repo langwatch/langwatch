@@ -269,6 +269,7 @@ describe("given a check of a JSON text with escaped characters", () => {
       kind: "answered",
       findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start: 0, end: head.length }],
       anonymized: undefined,
+      priceUsd: expect.any(Number),
     });
   });
 });

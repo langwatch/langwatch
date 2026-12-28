@@ -15,6 +15,12 @@ const ESTIMATE_SAFETY_RATIO = 0.5;
 const MIN_RENDER_TOKENS = 2_000;
 
 /**
+ * Stored span bytes a thread read for a judge may load: its newest traces that fit, so a long
+ * thread is judged on its latest turns and never loads the whole conversation per run.
+ */
+export const EVALUATION_THREAD_READ_MAX_BYTES = 32 * 1024 * 1024;
+
+/**
  * The tokens a trace or thread is rendered under for a judge: the evaluator's
  * max tokens setting, capped by its model's window when the catalogue knows
  * it. The judge's own cut keeping both ends is only the backstop.

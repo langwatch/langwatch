@@ -6,6 +6,7 @@
  */
 import type {
   InstantEvalJudgeApi,
+  InstantEvalJudgeRefusalCode,
   InstantEvalScenarioJudgeAnswer,
 } from "@langwatch/instant-eval-judge-contract";
 import {
@@ -24,12 +25,28 @@ import {
   judgePreviewWaitCompletionOf,
 } from "../../../rules/judge-preview-chat.rules.ts";
 import {
+  JUDGE_PREVIEW_HOSTED_OFF,
   JUDGE_PREVIEW_NOT_ON_CLOUD,
+  JUDGE_PREVIEW_RESTRICTED,
   type JudgePreviewAvailabilityService,
 } from "./judge-preview-availability.service.ts";
 
 const PROJECT_NOT_LEARNED =
   "LangWatch Judge (preview) has not learned this project yet, so it judged nothing. Run it again in a minute.";
+
+/** What each refusal a retry in a moment cannot cure says. */
+const NOT_AVAILABLE: Record<
+  Exclude<
+    InstantEvalJudgeRefusalCode,
+    "instant_eval_free_budget_exhausted" | "instant_eval_hosted_unreadable"
+  >,
+  string
+> = {
+  instant_eval_project_unknown: PROJECT_NOT_LEARNED,
+  classifier_not_configured: JUDGE_PREVIEW_NOT_ON_CLOUD,
+  instant_eval_hosted_disabled: JUDGE_PREVIEW_HOSTED_OFF,
+  instant_eval_hosted_classifier_only: JUDGE_PREVIEW_RESTRICTED,
+};
 
 type JudgePreviewChatServiceDeps = Readonly<{
   judges: Pick<InstantEvalJudgeApi, "judgeScenario">;
@@ -77,13 +94,11 @@ function judgedOrThrow(
   answer: InstantEvalScenarioJudgeAnswer,
 ): Extract<InstantEvalScenarioJudgeAnswer, { outcome: "judged" }> {
   if (answer.outcome === "judged") return answer;
-  if (answer.outcome === "unavailable") throw new JudgePreviewUnavailableError();
+  if (answer.outcome === "unavailable" || answer.code === "instant_eval_hosted_unreadable") {
+    throw new JudgePreviewUnavailableError();
+  }
   if (answer.code === "instant_eval_free_budget_exhausted") {
     throw new JudgePreviewBudgetExhaustedError(answer.message);
   }
-  throw new JudgePreviewNotAvailableError(
-    answer.code === "instant_eval_project_unknown"
-      ? PROJECT_NOT_LEARNED
-      : JUDGE_PREVIEW_NOT_ON_CLOUD,
-  );
+  throw new JudgePreviewNotAvailableError(NOT_AVAILABLE[answer.code]);
 }

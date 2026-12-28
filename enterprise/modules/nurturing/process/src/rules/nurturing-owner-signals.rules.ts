@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: LicenseRef-LangWatch-Enterprise
-import type { SessionStartedEventData, SsoAutoAddedEventData } from "@langwatch/auth-contract";
+import type {
+  SessionRenewedEventData,
+  SessionStartedEventData,
+  SsoAutoAddedEventData,
+} from "@langwatch/auth-contract";
 import type {
   CheckoutCompletedEventData,
+  CreditsPurchasedEventData,
   SubscriptionChangedEventData,
   SubscriptionStartedEventData,
 } from "@langwatch/enterprise-billing-contract";
@@ -23,6 +28,7 @@ import type {
   OrganizationMemberRoleChangedEventData,
   MembersInvitedEventData,
   OrganizationSignedUpEventData,
+  SignUpScreeningAcceptedEventData,
 } from "@langwatch/organization-contract";
 import type { PromptCreatedEventData } from "@langwatch/prompt-contract";
 import {
@@ -251,6 +257,25 @@ export function checkoutCompletedSignal({
   };
 }
 
+/** A paid credits purchase, once per purchase however often billing restates it. */
+export function creditsPurchasedSignal({
+  data,
+  aggregateId,
+}: OwnerEvent<CreditsPurchasedEventData>): NurturingSignal {
+  return {
+    kind: "credits_purchased",
+    sourceEventId: `${aggregateId}:credits_purchased:${data.purchaseId}`,
+    tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    organizationId: data.organizationId,
+    purchaseId: data.purchaseId,
+    amountUsdCents: data.amountUsdCents,
+    chargedAmountMinor: data.chargedAmountMinor,
+    chargedCurrency: data.chargedCurrency,
+    ...(data.purchasedByUserId ? { userId: data.purchasedByUserId } : {}),
+  };
+}
+
 /** A member's session, keyed by the person and its instant as auth's event is. */
 export function sessionStartedSignal({
   data,
@@ -264,6 +289,20 @@ export function sessionStartedSignal({
     userId: data.userId,
     // Auth records only a member of an organization, so nurturing never makes a ghost person.
     hasOrganization: true,
+  };
+}
+
+/** A member's renewed session, keyed by the person and its instant as auth's event is. */
+export function sessionRenewedSignal({
+  data,
+  aggregateId,
+}: OwnerEvent<SessionRenewedEventData>): NurturingSignal {
+  return {
+    kind: "session_renewed",
+    sourceEventId: `${aggregateId}:${data.occurredAt}`,
+    tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
   };
 }
 
@@ -295,6 +334,21 @@ export function userCreatedSignal({
     kind: "user_created",
     sourceEventId: data.userId,
     tenantId: data.tenantId,
+    occurredAt: data.occurredAt,
+    userId: data.userId,
+  };
+}
+
+/** An accepted sign-up, once per person however many screenings one Accept cleared. */
+export function signUpAcceptedSignal({
+  data,
+}: {
+  data: Pick<SignUpScreeningAcceptedEventData, "userId" | "occurredAt">;
+}): NurturingSignal {
+  return {
+    kind: "signup_accepted",
+    sourceEventId: data.userId,
+    tenantId: data.userId,
     occurredAt: data.occurredAt,
     userId: data.userId,
   };

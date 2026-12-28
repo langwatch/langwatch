@@ -1,8 +1,6 @@
-/**
- * @vitest-environment node
- */
 import { generateKeyPairSync } from "crypto";
 
+import type { AuthzApi } from "@langwatch/authz-contract";
 import { type GithubPullRequestEvent } from "@langwatch/github-contract";
 import { createLogger } from "@langwatch/observability";
 import {
@@ -13,6 +11,10 @@ import {
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
 import { type PrismaClient } from "@langwatch/prisma-client/generated";
+/**
+ * @vitest-environment node
+ */
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { cleanupTestRows } from "@langwatch/test-harness/prisma";
 import { fromDate } from "@langwatch/time";
 import { nanoid } from "nanoid";
@@ -178,6 +180,9 @@ function harness(input: { host?: string } = {}) {
     http,
     projects,
     github: GithubModule.composeApi({
+      standing: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       repositories: {
         ...unansweredRedisRepositories(),
         ...PostgresGithubRepositories.create({ prisma: database() }),
@@ -383,7 +388,8 @@ describe.skipIf(!databaseUrl)("GitHub pull-request mapping persistence", () => {
     expect(projects.pullRequestActivity).toHaveLength(0);
   });
 
-  it("records a rate limit as a retryable backoff rather than a branch with no pull request", async () => {
+  /** @scenario A branch whose first mapping request fails is asked again by the sweep */
+  it("records a rate limit as a backoff the sweep asks again once it lapses", async () => {
     const { github, http } = harness();
     http.setPullResponse(() =>
       Promise.resolve(
@@ -404,7 +410,7 @@ describe.skipIf(!databaseUrl)("GitHub pull-request mapping persistence", () => {
     await expect(branchCheck("feat/rate-limited")).resolves.toMatchObject({
       prCount: 0,
       attempts: 1,
-      notFoundAt: null,
+      notFoundAt: expect.any(Date),
       recheckAfter: expect.any(Date),
     });
   });

@@ -43,6 +43,8 @@ import type {
   UserPasswordRotationOutcome,
   UserProfile,
   UserSignInAccount,
+  UserEmailVerification,
+  UserEmailVerificationsInput,
   UserProfilesInput,
   UserSsoStatus,
   UserTourPreference,
@@ -348,6 +350,10 @@ export class UserModule implements UserApi {
     return this.#signInAccounts.findByEmail(input);
   }
 
+  listEmailVerifications(input: UserEmailVerificationsInput): Promise<UserEmailVerification[]> {
+    return this.#signInAccounts.listEmailVerifications(input);
+  }
+
   /** The directory mint: an account row with no sign-in method attached yet. */
   create(input: CreateUserInput): Promise<UserProfile> {
     return this.#users.create(input);
@@ -563,6 +569,10 @@ export class UserModule implements UserApi {
   /** Every sign-in method this person holds. */
   listLinkedAccounts(input: { userId: string }): Promise<UserLinkedAccount[]> {
     return this.#credentials.listLinkedAccounts(input);
+  }
+
+  findHeldBackSignInMethods(): Promise<string[]> {
+    return this.#authReads.findHeldBackSocialMethodIds();
   }
 
   /** Removes one sign-in method, refusing to remove the last one. */

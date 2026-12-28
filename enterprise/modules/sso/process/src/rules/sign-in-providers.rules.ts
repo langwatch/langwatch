@@ -5,6 +5,8 @@
  * pure decision; this file shapes each for Better Auth.
  */
 import {
+  CLAUDE_DISCOVERY_URL,
+  CLAUDE_PROVIDER_ID,
   findConfiguredGenericOAuthProviders,
   findConfiguredSocialProviders,
   MICROSOFT_LEGACY_CALLBACK_ID,
@@ -77,7 +79,7 @@ type SocialProviderHooks = Readonly<{
   onMicrosoftProfile?: (profile: Record<string, unknown>) => Promise<void>;
 }>;
 
-/** Each configured social provider, with the profile fields its API names. */
+/** Each configured social provider better-auth ships natively; Claude mounts through genericOAuth. */
 const socialProviderImplementation = {
   execute(
     configuration: SocialProviderBuildConfiguration,
@@ -420,6 +422,53 @@ async function brokeredAddressProved({
 }): Promise<boolean> {
   if (!email || !hooks.isBrokeredAddressProved) return false;
   return hooks.isBrokeredAddressProved({ subject, email });
+}
+
+/** Plain ASCII only: Anthropic compares addresses by ASCII case, so nothing else may match one. */
+const ASCII_ADDRESS = /^[\x21-\x7e]+$/;
+
+/**
+ * The social providers better-auth has no built-in for, as genericOAuth configs: today Claude,
+ * whose identity is the verified ID token alone. An address Claude did not vouch for, or one
+ * that is not plain ASCII, is reported unverified, which refuses it (ADR-268 decision 3).
+ */
+const socialGenericOAuthImplementation = {
+  build(
+    configuration: SocialProviderConfiguration & { baseUrl: string },
+  ): NonNullable<Parameters<typeof genericOAuth>[0]["config"]> {
+    return findConfiguredSocialProviders(configuration)
+      .filter((provider) => provider.key === CLAUDE_PROVIDER_ID)
+      .map((provider) => ({
+        providerId: CLAUDE_PROVIDER_ID,
+        clientId: provider.clientId,
+        clientSecret: provider.clientSecret,
+        discoveryUrl: CLAUDE_DISCOVERY_URL,
+        scopes: ["openid", "email", "profile"],
+        pkce: true,
+        requireIdTokenVerification: true,
+        tokenEndpointAuth: { method: "client_secret_post" as const },
+        redirectURI: callbackUrlImplementation.build({
+          baseUrl: configuration.baseUrl,
+          providerId: CLAUDE_PROVIDER_ID,
+        }),
+        mapProfileToUser: (profile: Record<string, unknown>) => {
+          const email = typeof profile.email === "string" ? profile.email : undefined;
+          return {
+            name: fallbackName(profile),
+            email,
+            image: pickProfilePicture(profile.picture),
+            emailVerified:
+              profile.email_verified === true && email !== undefined && ASCII_ADDRESS.test(email),
+          };
+        },
+      }));
+  },
+};
+
+export function buildSocialGenericOAuthConfigs(
+  configuration: SocialProviderConfiguration & { baseUrl: string },
+): NonNullable<Parameters<typeof genericOAuth>[0]["config"]> {
+  return socialGenericOAuthImplementation.build(configuration);
 }
 
 /** BetterAuth-specific Enterprise SSO configuration adapter. */

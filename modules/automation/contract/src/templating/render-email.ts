@@ -1,4 +1,10 @@
-import { TEST_FIRE_EMAIL_SUBJECT_PREFIX, testFireEmailCalloutHtml } from "./banner.ts";
+import {
+  type DailyCeilingNotice,
+  dailyCeilingEmailCalloutHtml,
+  deriveDailyCeilingNotice,
+  TEST_FIRE_EMAIL_SUBJECT_PREFIX,
+  testFireEmailCalloutHtml,
+} from "./banner.ts";
 import { DEFAULT_EMAIL_BODY_TEMPLATE, DEFAULT_EMAIL_SUBJECT_TEMPLATE } from "./defaults.ts";
 import { wrapEmailHtml } from "./email-layout.ts";
 import { markdownToEmailHtml } from "./markdown.ts";
@@ -10,6 +16,20 @@ import type {
 } from "./template-context.ts";
 
 export const EMAIL_SUBJECT_MAX_LENGTH = 200;
+
+/** The backend's callouts above the body: test fire first, then the daily ceiling notice. */
+function prefixHtmlOf({
+  testFire,
+  notice,
+}: {
+  testFire: boolean;
+  notice: DailyCeilingNotice | null;
+}): string {
+  return (
+    (testFire ? testFireEmailCalloutHtml() : "") +
+    (notice ? dailyCeilingEmailCalloutHtml(notice) : "")
+  );
+}
 
 export interface RenderedEmail {
   subject: string;
@@ -66,7 +86,7 @@ export async function renderTriggerEmail({
 
   const html = wrapEmailHtml({
     bodyHtml: markdownToEmailHtml(bodyRender.output),
-    prefixHtml: testFire ? testFireEmailCalloutHtml() : "",
+    prefixHtml: prefixHtmlOf({ testFire, notice: deriveDailyCeilingNotice(context) }),
     footer: {
       projectUrl: context.project.url,
       editUrl: context.trigger.editUrl,

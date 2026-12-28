@@ -29,6 +29,8 @@ export interface EvalSummary {
 export interface TraceEvalResult {
   evaluatorId: string;
   evaluatorName: string | null;
+  /** The evaluator's type, so a score is read on the evaluator's own scale. */
+  evaluatorType?: string | null;
   status: "scheduled" | "in_progress" | "processed" | "error" | "skipped";
   score: number | null;
   passed: boolean | null;

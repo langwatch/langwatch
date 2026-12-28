@@ -1,3 +1,4 @@
+import { tallyEvaluationVerdicts } from "../../../model/explorer/evaluation-verdict-tally.ts";
 import type { TraceListItem, TraceStatus } from "../types/trace.ts";
 
 export interface ConversationGroup {
@@ -73,23 +74,18 @@ interface ConversationPullRequest {
   title: string;
 }
 
-/** Evaluation outcomes summed across one conversation's traces. */
+/** Verdicts summed across one conversation's traces; evaluations without one are left out. */
 function tallyEvaluations(traces: TraceListItem[]): {
   totalEvals: number;
   evalsPassedCount: number;
   evalsFailedCount: number;
 } {
-  let totalEvals = 0;
-  let evalsPassedCount = 0;
-  let evalsFailedCount = 0;
-  for (const t of traces) {
-    for (const ev of t.evaluations) {
-      totalEvals++;
-      if (ev.passed === true) evalsPassedCount++;
-      else if (ev.passed === false) evalsFailedCount++;
-    }
-  }
-  return { totalEvals, evalsPassedCount, evalsFailedCount };
+  const tally = tallyEvaluationVerdicts({ evaluations: traces.flatMap((t) => t.evaluations) });
+  return {
+    totalEvals: tally.judged,
+    evalsPassedCount: tally.passed,
+    evalsFailedCount: tally.failed,
+  };
 }
 
 function selectPrimaryModel(traces: TraceListItem[]): string {

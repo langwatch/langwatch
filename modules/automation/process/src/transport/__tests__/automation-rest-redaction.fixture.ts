@@ -8,6 +8,7 @@ import {
   automationRestFirePageSchema,
   automationRestResponseSchema,
   TriggerAction,
+  TriggerQueryChangedError,
   type AutomationApi,
   type CreateTriggerCommand,
   type TestFireInput,
@@ -24,7 +25,7 @@ import { z } from "zod";
 
 import { SilentLogger } from "../../__tests__/fixtures/graph-activity.fixture.ts";
 import { sealWith } from "../../__tests__/fixtures/trigger-secrets.fixture.ts";
-import { fixedQueryFlag } from "../../__tests__/testing.ts";
+import { fixedQueryFlag, followUpMonitor, monitorGateOver } from "../../__tests__/testing.ts";
 import { AutomationSlackConnectionService } from "../../features/slack/services/automation-slack-connection.service.ts";
 import { SlackDestinationService } from "../../features/slack/services/slack-destination.service.ts";
 import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
@@ -35,6 +36,7 @@ import {
   type AutomationPublicApiRows,
 } from "../../services/automation-public-api.service.ts";
 import { TriggerFilterValidationService } from "../../services/trigger-filter-validation.service.ts";
+import type { TriggerMonitorGateService } from "../../services/trigger-monitor-gate.service.ts";
 import type { TriggerQueryMigrationService } from "../../services/trigger-query-migration.service.ts";
 import { TriggerQueryService } from "../../services/trigger-query.service.ts";
 import { mountAutomationRest, TEST_PROJECT } from "./automation-rest.harness.ts";
@@ -170,6 +172,10 @@ export type RigQuery = Readonly<{
   flagOn?: boolean;
   describe?: AnalyticsApi["describeLangWatchQLStatement"];
   monitorIds?: string[];
+  /** Known monitors that are paused by hand. */
+  pausedMonitorIds?: string[];
+  /** Reading whether an evaluation is paused fails, as when the monitor store is down. */
+  pauseReadFails?: boolean;
   /** Translate on write; absent, saves keep today's columns. */
   migration?: Pick<TriggerQueryMigrationService, "decide">;
 }>;
@@ -247,9 +253,10 @@ export function createPublicApiRig(
       rows.set(row.id, row);
       return row;
     },
-    update: async (command) => {
+    update: async (command, checked) => {
       const row = rows.get(command.id);
       if (!row) throw new Error(`no row ${command.id}`);
+      if (checked && checked.query !== (row.query ?? null)) throw new TriggerQueryChangedError();
       const next = updated(row, command);
       rows.set(next.id, next);
       return next;
@@ -271,8 +278,19 @@ export function createPublicApiRig(
   const findEvaluator = vi.fn(async ({ id }: { id: string; projectId: string }) =>
     evaluatorIds.has(id) ? [id] : [],
   );
+  const gateOverMonitors = monitorGateOver([
+    ...(options.query?.monitorIds ?? []).map((id) => followUpMonitor({ id })),
+    ...(options.query?.pausedMonitorIds ?? []).map((id) => followUpMonitor({ id, enabled: false })),
+  ]);
+  const monitorGate: Pick<TriggerMonitorGateService, "classify"> = {
+    classify: async (input) => {
+      if (options.query?.pauseReadFails) throw new Error("monitor store unavailable");
+      return gateOverMonitors.classify(input);
+    },
+  };
   const service = AutomationPublicApiService.create({
     automation,
+    monitorGate,
     rules: { getProjectIdentity: async () => ({ name: "Acme", slug: TEST_PROJECT.slug }) },
     providers: AutomationProviderRegistryService.create(sealWith(MARKING_CRYPTO), {
       allowInsecureLocalUrls: options.allowInsecureLocalUrls ?? false,
@@ -314,11 +332,15 @@ export function createPublicApiRig(
       },
       monitors: {
         findById: async ({ id }) =>
-          (options.query?.monitorIds ?? []).includes(id)
+          [
+            ...(options.query?.monitorIds ?? []),
+            ...(options.query?.pausedMonitorIds ?? []),
+          ].includes(id)
             ? createApiFixture<MonitorWithEvaluator>({ id })
             : undefined,
       },
       triggers: {
+        findById: automation.findById,
         findAllByProjectId: async ({ projectId }) =>
           [...rows.values()].filter((row) => row.projectId === projectId && !row.deleted),
       },
@@ -331,11 +353,23 @@ export function createPublicApiRig(
         }
       : {}),
   });
+  const findPausedWithEvaluation: AutomationApi["findPausedWithEvaluation"] = async (input) => {
+    const states = await monitorGate.classify(input);
+    return input.triggers.filter(({ id }) => states.get(id) === "paused").map(({ id }) => id);
+  };
   const app: Partial<AutomationApi> = {
-    listAutomations: async () =>
-      [...rows.values()]
-        .filter((row) => !row.deleted)
-        .map((row) => ({ ...service.redactForRead(row), checks: [], customGraph: null })),
+    listAutomations: async ({ projectId }) => {
+      const live = [...rows.values()].filter((row) => !row.deleted);
+      const paused = await findPausedWithEvaluation({ projectId, triggers: live });
+      return live.map((row) => ({
+        ...service.redactForRead(row),
+        checks: [],
+        customGraph: null,
+        pausedWithEvaluation: paused.includes(row.id),
+        heldForOwner: false,
+      }));
+    },
+    findPausedWithEvaluation,
     getPublicTrigger: (input) => service.getRedactedById(input),
     deletePublicTrigger: (input) => service.deleteById(input),
     createPublicTrigger: (input) => service.create(input),

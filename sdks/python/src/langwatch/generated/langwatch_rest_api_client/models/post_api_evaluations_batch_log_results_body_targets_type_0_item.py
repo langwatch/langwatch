@@ -218,26 +218,23 @@ class PostApiEvaluationsBatchLogResultsBodyTargetsType0Item:
         ):
             if isinstance(data, Unset):
                 return data
-            type_type_0 = cast(Literal["prompt"], data)
-            if type_type_0 != "prompt":
-                raise ValueError(f"type_type_0 must match const 'prompt', got '{type_type_0}'")
-            return type_type_0
-            type_type_1 = cast(Literal["agent"], data)
-            if type_type_1 != "agent":
-                raise ValueError(f"type_type_1 must match const 'agent', got '{type_type_1}'")
-            return type_type_1
-            type_type_2 = cast(Literal["evaluator"], data)
-            if type_type_2 != "evaluator":
-                raise ValueError(f"type_type_2 must match const 'evaluator', got '{type_type_2}'")
-            return type_type_2
-            type_type_3 = cast(Literal["workflow"], data)
-            if type_type_3 != "workflow":
-                raise ValueError(f"type_type_3 must match const 'workflow', got '{type_type_3}'")
-            return type_type_3
-            type_type_4 = cast(Literal["custom"], data)
-            if type_type_4 != "custom":
-                raise ValueError(f"type_type_4 must match const 'custom', got '{type_type_4}'")
-            return type_type_4
+            if data in (
+                "prompt",
+                "agent",
+                "evaluator",
+                "workflow",
+                "custom",
+            ):
+                return cast(
+                    Literal["agent"]
+                    | Literal["custom"]
+                    | Literal["evaluator"]
+                    | Literal["prompt"]
+                    | Literal["workflow"]
+                    | Unset,
+                    data,
+                )
+            raise ValueError(f"type must be one of 'prompt', 'agent', 'evaluator', 'workflow', 'custom', got '{data}'")
 
         type_ = _parse_type_(d.pop("type", UNSET))
 

@@ -29,8 +29,10 @@ from .schema import (
     HookNotDeclared,
     ParameterConflict,
     analyze_signature,
+    check_changes,
     coerce_state,
     merge_parameters,
+    split_hook_answer,
 )
 
 DEFAULT_TIMEOUT_SECONDS = 120
@@ -99,11 +101,12 @@ class ScenarioRun:
 
 @dataclass
 class CallAnswer:
-    """What one call answers: a turn's output, or a hook's state alone."""
+    """What one call answers: a turn's output, or a hook's state and changes."""
 
     output: Output | None = None
     session: Any = None
     state: dict[str, Any] | None = None
+    changes: list[str] | None = None
 
 
 @dataclass
@@ -121,12 +124,19 @@ class ScenarioHooks:
         self._agent = agent
 
     def setup(self, func: F) -> F:
-        """`setup(run, **params) -> dict`: makes the test data, returns the state."""
+        """`setup(run, **params) -> dict`: makes the test data.
+
+        Returns the state, or `{"changes": [...], "state": {...}}`: what it
+        changed, as plain sentences the judge reads, and the handoff state.
+        """
         self._agent.attach_hook("setup", func)
         return func
 
     def teardown(self, func: F) -> F:
-        """`teardown(run, state, **params) -> dict | None`: removes the test data."""
+        """`teardown(run, state, **params) -> dict | None`: removes the test data.
+
+        May return `{"changes": [...]}`, shown on the run.
+        """
         self._agent.attach_hook("teardown", func)
         return func
 
@@ -389,11 +399,12 @@ class ConnectedAgent:
         run = ScenarioRun.from_frame(call.run)
         args: list[Any] = [run] if kind == "setup" else [run, call.state]
         parameters = hook.signature.resolve_parameters(call.parameters)
-        returned = await _run(hook.func, args, parameters)
-        if kind == "setup" and returned is None:
+        state, changes = split_hook_answer(await _run(hook.func, args, parameters))
+        if kind == "setup" and state is None:
             # The platform needs a setup's state; a setup that only seeds data sends an empty one.
-            returned = {}
-        return CallAnswer(state=coerce_state(returned))
+            state = {}
+        checked = coerce_state(state)
+        return CallAnswer(state=checked, changes=check_changes(changes, state=checked))
 
     async def call(self, input: Any) -> Output:
         """Duck-typed entry for the scenario library's `AgentAdapter.call`.

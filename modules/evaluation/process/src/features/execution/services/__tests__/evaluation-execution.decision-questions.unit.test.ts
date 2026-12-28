@@ -17,7 +17,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
+import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
+import { evaluatorDataOfVariables } from "../../../../rules/evaluation-dispatch.rules.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
@@ -88,6 +90,8 @@ function buildService({
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const results = MemoryEvaluationInstantEvalResultsChannel.create();
   const service = EvaluationExecutionService.create({
+    isSaas: true,
+    media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([buildTrace()]),
       readThreadsTraces: vi.fn().mockResolvedValue([]),
@@ -112,7 +116,11 @@ function buildService({
       },
     },
     judges: { judge: judgeSpy, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -120,9 +128,9 @@ function buildService({
     },
     monitorJudgments: EvaluationMonitorJudgmentsService.create({ results, flags }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
+      media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>(),
       flags,
       projects,
@@ -194,6 +202,33 @@ describe("Feature: A decision model judge asks several questions in one request"
       });
     });
 
+    describe("when a stored judge scores a question from 0 to 100", () => {
+      const wide = { min: 0, max: 100 };
+      const effort = { id: "effort", kind: "score", instructions: "How much effort?" } as const;
+      const stored: EvaluatorEngine = {
+        kind: "decision",
+        resultType: "pass_fail",
+        questions: [{ ...effort, range: wide }],
+      };
+
+      /** @scenario "A stored question scored 0 to 100 keeps running, and only a save refuses it" */
+      /** @scenario "No request asks a score question on more than ten levels" */
+      it("asks it on ten levels and writes the answer on its own range", async () => {
+        const { service, calls } = buildService({
+          judge: answering([
+            { questionId: "judge", probability: 0.9 },
+            { questionId: "effort", score: 5.5 },
+          ]),
+        });
+
+        const result = await service.execute(run(stored));
+
+        expect(calls[0]?.questions[1]).toEqual({ ...effort, range: { min: 1, max: 10 } });
+        expect(result).toMatchObject({ status: "processed", passed: true });
+        expect(result.details?.split("\n\n").at(-1)).toBe("How much effort?\nAnswer: 50");
+      });
+    });
+
     describe("when a decision judge with no questions or reasons, or a run with no monitor, runs", () => {
       /** @scenario Only a monitor's decision engine asks extra questions */
       it("asks the verdict question alone", async () => {
@@ -253,13 +288,13 @@ describe("Feature: A decision model judge asks several questions in one request"
         expect(calls).toHaveLength(0);
         expect(result.status).toBe("skipped");
         expect(JSON.stringify(result)).toContain("classifier_input_too_large");
-        expect(result.reason).toBeUndefined();
+        expect(result.reason).toBe("classifier_input_too_large");
       });
     });
 
     describe("when Instant Evals refuses the request", () => {
-      /** @scenario A run the judge did not answer records no reason and no extra lines */
-      it("returns the refusal as an error with no reason", async () => {
+      /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
+      it("returns the refusal as an error naming its cause", async () => {
         const { service } = buildService({
           judge: async () => ({
             outcome: "refused",
@@ -271,11 +306,11 @@ describe("Feature: A decision model judge asks several questions in one request"
         const result = await service.execute(run(ASKING));
 
         expect(result.status).toBe("error");
-        expect(result.reason).toBeUndefined();
+        expect(result.reason).toBe("evaluator_free_evals_used_up");
       });
 
-      /** @scenario A run the judge did not answer records no reason and no extra lines */
-      it("returns a classifier skip with no reason and no extra lines", async () => {
+      /** @scenario A run the judge did not answer records its cause, no judge reason code and no extra lines */
+      it("returns a classifier skip naming its code, with no extra lines", async () => {
         const { service } = buildService({
           judge: async () => ({
             outcome: "judged",
@@ -292,7 +327,7 @@ describe("Feature: A decision model judge asks several questions in one request"
         const result = await service.execute(run(ASKING));
 
         expect(result.status).toBe("skipped");
-        expect(result.reason).toBeUndefined();
+        expect(result.reason).toBe("classifier_input_too_large");
         expect(result.details).not.toContain("tone");
       });
     });
@@ -324,5 +359,74 @@ describe("Feature: A decision model judge asks several questions in one request"
       expect(questionIdsOf(calls[0])).toEqual(["judge"]);
       expect(result.status).toBe("processed");
     });
+  });
+});
+
+describe("Feature: A conversation-level decision judge reads the transcript", () => {
+  describe("given a statement row holding the conversation as {{conversation}}", () => {
+    /** @scenario "A decision judge reads the conversation its prompt names" */
+    it("judges the transcript instead of skipping with nothing to judge", async () => {
+      const { service, calls } = buildService({
+        judge: answering([{ questionId: "judge", probability: 0.2 }]),
+      });
+      const transcript = "# Conversation `c-1`\n\n## Turn 1\n\n**User:**\n\nWhere is my order?";
+
+      const result = await service.executeForData({
+        projectId: PROJECT_ID,
+        evaluatorType: "langevals/llm_boolean",
+        data: evaluatorDataOfVariables({
+          evaluatorType: "langevals/llm_boolean",
+          variables: { TraceId: "trace-1", ConversationId: "c-1", conversation: transcript },
+        }),
+        settings: {
+          model: INSTANT_EVAL_JUDGE_MODEL_ID,
+          prompt: "Read {{conversation}}.\nAnswer true if the user got frustrated.",
+        },
+      });
+
+      expect(result.status).toBe("processed");
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.text).toContain("Where is my order?");
+    });
+
+    const categories = [
+      { name: "resolved", description: "The agent did what the user came for." },
+      { name: "not_resolved", description: "The user left without what they came for." },
+    ];
+    const judges = [
+      { evaluatorType: "langevals/llm_boolean", settings: {}, answer: { probability: 0.9 } },
+      { evaluatorType: "langevals/llm_score", settings: { min: 1, max: 5 }, answer: { score: 2 } },
+      {
+        evaluatorType: "langevals/llm_category",
+        settings: { categories },
+        answer: { label: "not_resolved", probabilities: { resolved: 0.1, not_resolved: 0.9 } },
+      },
+    ];
+    const prompts = ["Read {{conversation}}.\nSay how it ended.", "Say how it ended."];
+    const cases = judges.flatMap((judge) => prompts.map((prompt) => ({ ...judge, prompt })));
+
+    /** @scenario "A decision judge never skips a conversation that has text" */
+    it.each(cases)(
+      "judges with $evaluatorType and the prompt $prompt",
+      async ({ evaluatorType, settings, answer, prompt }) => {
+        const { service, calls } = buildService({
+          judge: answering([{ questionId: "judge", ...answer }]),
+        });
+        const conversation = "**User:**\n\nMijn bestelling is nog niet binnen.";
+
+        const result = await service.executeForData({
+          projectId: PROJECT_ID,
+          evaluatorType,
+          data: evaluatorDataOfVariables({
+            evaluatorType,
+            variables: { TraceId: "trace-1", ConversationId: "c-1", conversation },
+          }),
+          settings: { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt, ...settings },
+        });
+
+        expect(result.status).toBe("processed");
+        expect(calls[0]?.text).toContain("Mijn bestelling is nog niet binnen.");
+      },
+    );
   });
 });

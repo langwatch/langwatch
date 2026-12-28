@@ -270,3 +270,24 @@ describe("buildEvalSlimTimeseriesQuery percentiles", () => {
     });
   });
 });
+
+describe("buildEvalSlimTimeseriesQuery verdict grouping", () => {
+  describe("when every evaluator is grouped by verdict", () => {
+    const { sql } = buildEvalSlimTimeseriesQuery({
+      projectId: "tenant-eval-slim",
+      ...baseDates,
+      series: [{ metric: "evaluations.evaluation_runs", aggregation: "cardinality" }],
+      groupBy: "evaluations.evaluation_passed",
+      timeScale: 60,
+    });
+
+    /** @scenario "Grouping by verdict on the evaluation slim table keeps result states apart" */
+    it("buckets errored, processing and skipped results before any verdict", () => {
+      const verdict = /multiIf\([^\n]*\)/.exec(sql)?.[0] ?? "";
+      expect(verdict).toContain("'error'");
+      expect(verdict).toContain("'processing'");
+      expect(verdict).toContain("'skipped'");
+      expect(verdict.indexOf("'skipped'")).toBeLessThan(verdict.indexOf("'passed'"));
+    });
+  });
+});

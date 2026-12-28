@@ -101,6 +101,29 @@ export const assignTopicCommandDataSchema: AssignTopicCommandDataSchema =
 export type AssignTopicCommandData = z.infer<typeof assignTopicCommandDataSchema>;
 
 /**
+ * A topic an evaluation found for one trace (ADR-266). Trace stamps the assignment with the
+ * trace's OccurredAt, looked up near `nearMs`, and clears the trace's subtopic.
+ */
+const assignEvaluationTopicInputSchemaDefinition = z
+  .object({
+    projectId: z.string().min(1),
+    traceId: z.string().min(1),
+    topicId: z.string().min(1),
+    topicName: z.string().min(1),
+    /** When the evaluation reported the topic: where the trace's OccurredAt is looked up. */
+    nearMs: z.number().int().nonnegative(),
+    /** The evaluation event the topic came from, which the anchor read is authorized for. */
+    sourceEventId: z.string().min(1),
+  })
+  .strict();
+export interface AssignEvaluationTopicInputSchema extends Named<
+  typeof assignEvaluationTopicInputSchemaDefinition
+> {}
+export const assignEvaluationTopicInputSchema: AssignEvaluationTopicInputSchema =
+  assignEvaluationTopicInputSchemaDefinition;
+export type AssignEvaluationTopicInput = z.infer<typeof assignEvaluationTopicInputSchema>;
+
+/**
  * Records one evaluation's outcome on its trace. `occurredAt` is the trace's OccurredAt, and
  * `idempotencyKey` names the evaluation event (or backfill row) the outcome came from.
  */

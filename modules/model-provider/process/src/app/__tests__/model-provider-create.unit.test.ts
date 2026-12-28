@@ -6,12 +6,14 @@ import { sealAuthorization } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderServerConfig } from "@langwatch/model-provider-contract";
+import type { NotificationService } from "@langwatch/notification-contract";
 import type { OrganizationApi } from "@langwatch/organization-contract";
 import { ResourceScope } from "@langwatch/process";
 import { projectWithTeamSchema, type ProjectApi } from "@langwatch/project-contract";
 import { SecretsChain, SecretsResolver } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
+import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
 /**
@@ -134,6 +136,7 @@ function createRealModelProviderApp(
       organizations: createFullModelProviderTestOrganizations(),
       permissions: createApiFixture<AuthzApi>({
         hasProjectPermission: async () => true,
+        passesOwnerOnlyRule: async () => true,
         getStanding: async () => ({ person: true, organization: true }),
       }),
       dataPrivacy: createModelProviderTestDataPrivacy(),
@@ -141,6 +144,8 @@ function createRealModelProviderApp(
       secrets: createModelProviderTestSecrets(),
       featureFlags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
       apiKeys: createApiFixture<ApiKeyApi>({ findById: async () => null }),
+      users: createApiFixture<UserApi>({}),
+      notifications: createApiFixture<NotificationService>({}),
     },
     config: {
       blockLocalHttpCalls: true,
@@ -160,6 +165,7 @@ function createRealModelProviderApp(
       },
       providerFallbacks: { ...NO_PROVIDER_FALLBACKS, ...deployment.providerFallbacks },
       allowAmbientBedrockCredentials: deployment.allowAmbientBedrockCredentials ?? false,
+      modelDataResidency: "any" as const,
       codexOAuthIssuer: undefined,
     },
     resources: new ResourceScope(),

@@ -66,7 +66,7 @@ func main() {
 	client := bedrockruntime.NewFromConfig(cfg)
 
 	_, err = client.Converse(ctx, &bedrockruntime.ConverseInput{
-		ModelId: aws.String("anthropic.claude-3-5-sonnet-20240620-v1:0"),
+		ModelId: aws.String("global.anthropic.claude-haiku-4-5-20251001-v1:0"),
 		Messages: []types.Message{{
 			Role:    types.ConversationRoleUser,
 			Content: []types.ContentBlock{&types.ContentBlockMemberText{Value: "Hello!"}},
@@ -114,7 +114,7 @@ Every span is a client span with:
 - `gen_ai.operation.name` = `chat`
 - `langwatch.span.type` = `llm`
 - `gen_ai.request.stream` = whether the operation streams
-- span name `"<provider>.<modelId>"`, e.g. `aws.bedrock.anthropic.claude-3-5-sonnet-20240620-v1:0`
+- span name `"<provider>.<modelId>"`, e.g. `aws.bedrock.global.anthropic.claude-haiku-4-5-20251001-v1:0`
 
 ### Converse / ConverseStream
 

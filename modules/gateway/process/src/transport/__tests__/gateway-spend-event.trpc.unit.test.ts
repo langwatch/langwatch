@@ -76,6 +76,7 @@ async function gatewayAppStub() {
       licensing: peer("licensing"),
       instantEvalJudge: peer("instantEvalJudge"),
       dataPrivacy: peer("dataPrivacy"),
+      billing: peer("billing"),
     },
     repositories,
     config: {
@@ -93,6 +94,7 @@ async function gatewayAppStub() {
       allowedProxyHosts: [],
       configSealingPublicKey: undefined,
       internalStrict: false,
+      modelsOrgRpm: 0,
     },
     resources: new ResourceScope(),
     secrets: noSecrets,

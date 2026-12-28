@@ -52,6 +52,7 @@ import { UpgradePlanBlock } from "../../ui/blocks/upgrade-plan-block.tsx";
 import { UpgradeSeatsDialog } from "../../ui/blocks/upgrade-seats-dialog.tsx";
 import { SeatLimitCallout } from "../../ui/elements/seat-limit-callout.tsx";
 import { ContactSalesBlock } from "./contact-sales/index.ts";
+import { CreditsSection } from "./credits-section.tsx";
 import { CurrentPlanBlock } from "./current-plan-block.tsx";
 import { InvoicesBlock } from "./invoices-block.tsx";
 import { PayOpenInvoiceButton } from "./pay-open-invoice-button.tsx";
@@ -590,6 +591,13 @@ export function SubscriptionPage() {
           contactSalesUrl={isEnterprisePlan && !isLicenseOverride ? CONTACT_SALES_URL : undefined}
           fixedSeats={fixedSeats}
           fixedSeatsContactUrl={CONTACT_SALES_URL}
+        />
+
+        <CreditsSection
+          organizationId={organization.id}
+          planName={currentPlanName}
+          currency={effectiveCurrency}
+          canBuy={session?.hasOrganizationPermission("subscription:manage") ?? false}
         />
 
         {offersGrowth && (

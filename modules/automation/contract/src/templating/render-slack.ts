@@ -1,5 +1,11 @@
 import type { SlackTemplateType } from "../providers/slack.ts";
-import { testFireSlackBlock, testFireSlackText } from "./banner.ts";
+import {
+  dailyCeilingSlackBlock,
+  dailyCeilingSlackText,
+  deriveDailyCeilingNotice,
+  testFireSlackBlock,
+  testFireSlackText,
+} from "./banner.ts";
 import { filterBlockKit } from "./block-kit-allowlist.ts";
 import { DEFAULT_SLACK_BLOCK_KIT_TEMPLATE, DEFAULT_SLACK_TEMPLATE } from "./defaults.ts";
 import { renderLiquid } from "./engine.ts";
@@ -33,7 +39,46 @@ export function resolveSlackTemplateType({
   return deliveryMethod === "bot" ? "block_kit" : "string";
 }
 
+/** Slack refuses a message with more blocks than this (`invalid_blocks`), so nothing is posted. */
+const SLACK_MAX_BLOCKS = 50;
+
 export type SlackPayload = { text: string } | { blocks: Record<string, unknown>[] };
+
+/** The text with the backend's banners ahead of it: test fire first, then the ceiling notice. */
+function withBannerText({
+  text,
+  testFire,
+  context,
+}: {
+  text: string;
+  testFire: boolean;
+  context: object;
+}): string {
+  const notice = deriveDailyCeilingNotice(context);
+  const banners = [
+    ...(testFire ? [testFireSlackText()] : []),
+    ...(notice ? [dailyCeilingSlackText(notice)] : []),
+  ];
+  return [...banners, text].join("\n\n");
+}
+
+/** The blocks with the backend's banners ahead of them, as {@link withBannerText} orders them. */
+function withBannerBlocks({
+  blocks,
+  testFire,
+  context,
+}: {
+  blocks: Record<string, unknown>[];
+  testFire: boolean;
+  context: object;
+}): Record<string, unknown>[] {
+  const notice = deriveDailyCeilingNotice(context);
+  const banners = [
+    ...(testFire ? [testFireSlackBlock()] : []),
+    ...(notice ? [dailyCeilingSlackBlock(notice)] : []),
+  ];
+  return [...banners, ...blocks.slice(0, SLACK_MAX_BLOCKS - banners.length)];
+}
 
 export interface RenderedSlack {
   payload: SlackPayload;
@@ -79,7 +124,7 @@ function defaultSlackText({
   defaultSlackString: string;
 }): Promise<{ text: string; missingVariables: string[] }> {
   return renderLiquid({ template: defaultSlackString, context }).then((rendered) => ({
-    text: testFire ? `${testFireSlackText()}\n\n${rendered.output}` : rendered.output,
+    text: withBannerText({ text: rendered.output, testFire, context }),
     missingVariables: rendered.missingVariables,
   }));
 }
@@ -120,7 +165,7 @@ export async function renderTriggerSlack({
       fallback: slackString,
       context,
     });
-    const text = testFire ? `${testFireSlackText()}\n\n${rendered.output}` : rendered.output;
+    const text = withBannerText({ text: rendered.output, testFire, context });
     return {
       payload: { text },
       usedDefault: rendered.usedDefault,
@@ -158,7 +203,7 @@ export async function renderTriggerSlack({
     }
     return {
       payload: {
-        blocks: testFire ? [testFireSlackBlock(), ...blocks] : blocks,
+        blocks: withBannerBlocks({ blocks, testFire, context }),
       },
       usedDefault: usedDefaultTemplate,
       missingVariables: rendered.missingVariables,

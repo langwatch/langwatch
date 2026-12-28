@@ -204,6 +204,26 @@ describe.skipIf(!clickHouseUrl)("one evaluator type's runs per project", () => {
     expect(JSON.stringify(projects)).not.toContain("Secret evaluator name");
   });
 
+  /** @scenario "Evaluation answers when each project's newest run in a range was scheduled" */
+  it("answers each asked project's newest run in the range, and none for one without", async () => {
+    const found = await service.findLastEvaluations({
+      projectIds: [firstProjectId, secondProjectId, `test-project-usage-none-${suffix}`],
+      since,
+      until,
+    });
+    const earlier = await service.findLastEvaluations({
+      projectIds: [firstProjectId, secondProjectId],
+      since: since - 2 * HOUR_MS,
+      until: since,
+    });
+
+    expect(found.toSorted((a, b) => a.lastEvaluationAt - b.lastEvaluationAt)).toEqual([
+      { projectId: firstProjectId, lastEvaluationAt: since + 3 * HOUR_MS },
+      { projectId: secondProjectId, lastEvaluationAt: since + 4 * HOUR_MS },
+    ]);
+    expect(earlier).toEqual([{ projectId: firstProjectId, lastEvaluationAt: since - HOUR_MS }]);
+  });
+
   /** @scenario "Runs of other evaluator types are not counted per project" */
   it("leaves out a project that ran only another evaluator type", async () => {
     const projects = await suiteProjects(evaluatorType);

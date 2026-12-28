@@ -29,3 +29,21 @@ func CarriesAmbientCredential(environ []byte) (string, bool) {
 func LookOnlyForAmbientCredential(names ...string) {
 	ambientCredentialVariables = names
 }
+
+// builtCredentialFileVariables and builtCredentialFilePaths are the file
+// check's lists as the package built them, before TestMain narrows them.
+var (
+	builtCredentialFileVariables = slices.Clone(credentialFileVariables)
+	builtCredentialFilePaths     = slices.Clone(credentialFilePaths)
+)
+
+// BuiltCredentialFiles exposes those lists to the tests.
+func BuiltCredentialFiles() (names, paths []string) {
+	return slices.Clone(builtCredentialFileVariables), slices.Clone(builtCredentialFilePaths)
+}
+
+// LookOnlyForCredentialFiles replaces the variables and paths the file check
+// looks at, so a host's own workload identity does not disable the suite.
+func LookOnlyForCredentialFiles(names, paths []string) {
+	credentialFileVariables, credentialFilePaths = names, paths
+}

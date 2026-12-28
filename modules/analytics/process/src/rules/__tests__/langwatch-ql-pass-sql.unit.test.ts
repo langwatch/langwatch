@@ -5,9 +5,12 @@
  */
 
 import {
+  LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER,
   LWQL_HYDRATION_TRACE_IDS_PARAMETER,
   LWQL_PASS_AFTER_SPAN_PARAMETER,
   LWQL_PASS_AFTER_TRACE_PARAMETER,
+  LWQL_PASS_NEWEST_SINCE_PARAMETER,
+  LWQL_PASS_NEWEST_UNTIL_PARAMETER,
   LWQL_PASS_SAMPLE_BUCKET_PARAMETER,
   type LangWatchQLPassKeyColumn,
 } from "@langwatch/analytics-contract";
@@ -321,6 +324,199 @@ describe("given a pass that reads its keys in two steps", () => {
         [LWQL_PASS_AFTER_SPAN_PARAMETER]: "s0",
         [LWQL_PASS_TRACE_IDS_PARAMETER]: ["t1", "t2"],
       });
+    });
+  });
+});
+
+describe("given a page pass over conversations", () => {
+  const CONVERSATION_SQL =
+    "SELECT TraceId, ConversationId, llm_readable_thread(ConversationId, 8000) AS conversation\n" +
+    "FROM conversations\nWHERE TraceCount >= 2 AND HasError = 0";
+  const page = (sql: string) =>
+    langWatchQLPassSql({
+      sql,
+      pass: { kind: "page", traceIds: ["t9"], conversationIds: ["c1"] },
+    });
+
+  describe("when it is given the conversations its traces end", () => {
+    /** @scenario "A page given conversations restricts the statement by their ids too" */
+    it("restricts the rows by the trace ids and the conversation ids, both bound", () => {
+      const pass = page(CONVERSATION_SQL);
+
+      expect(pass.sql).toContain(CONVERSATION_SQL);
+      expect(pass.sql).toContain(
+        `WHERE q.TraceId IN ({${LWQL_HYDRATION_TRACE_IDS_PARAMETER}:Array(String)}) ` +
+          `AND q.ConversationId IN ({${LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER}:Array(String)})`,
+      );
+      expect(pass.parameters).toEqual({
+        [LWQL_HYDRATION_TRACE_IDS_PARAMETER]: ["t9"],
+        [LWQL_HYDRATION_CONVERSATION_IDS_PARAMETER]: ["c1"],
+      });
+    });
+
+    /** @scenario "A page given conversations restricts the statement by their ids too" */
+    it.each([
+      "SELECT * FROM conversations WHERE TraceCount >= 2",
+      "SELECT TraceId, conversations.ConversationId FROM conversations",
+      "SELECT TraceId, ConversationId AS ConversationId FROM conversations",
+    ])("accepts a statement that outputs ConversationId: %s", (sql) => {
+      expect(() => page(sql)).not.toThrow();
+    });
+  });
+
+  describe("when the statement does not output ConversationId", () => {
+    /** @scenario "A page given conversations refuses a statement without ConversationId" */
+    it.each([
+      "SELECT TraceId FROM conversations",
+      "SELECT TraceId, ConversationId AS thread FROM conversations",
+      "SELECT TraceId, UserId AS ConversationIdish FROM conversations",
+    ])("refuses %s with lwql_pass_column_missing", (sql) => {
+      expect(() => page(sql)).toThrow(
+        expect.objectContaining({
+          code: "lwql_pass_column_missing",
+          meta: { column: "ConversationId" },
+        }),
+      );
+    });
+
+    /** @scenario "A page without conversations reads as before" */
+    it("still composes the trace-only page when no conversations are given", () => {
+      const pass = langWatchQLPassSql({
+        sql: "SELECT TraceId FROM conversations",
+        pass: { kind: "page", traceIds: ["t9"] },
+      });
+
+      expect(pass.sql).not.toContain("ConversationId");
+      expect(pass.parameters).toEqual({ [LWQL_HYDRATION_TRACE_IDS_PARAMETER]: ["t9"] });
+    });
+  });
+});
+
+describe("given a keys pass in spread order", () => {
+  const spread = ({
+    keyColumns,
+    after,
+    sql = SQL,
+  }: {
+    keyColumns: readonly LangWatchQLPassKeyColumn[];
+    after?: { traceId: string; spanId: string | null };
+    sql?: string;
+  }) =>
+    langWatchQLPassSql({
+      sql,
+      pass: { kind: "keys", keyColumns, limit: 501, order: "spread", ...(after ? { after } : {}) },
+    });
+
+  describe("when the newest traces are asked for", () => {
+    it("orders by the row's time, takes each trace once and leaves out rows with none", () => {
+      const { sql, parameters } = langWatchQLPassSql({
+        sql: SQL,
+        pass: { kind: "newest", limit: 6 },
+      });
+
+      expect(sql).toBe(
+        `SELECT q.TraceId AS TraceId\nFROM (\n${SQL}\n) AS q\nWHERE q.TraceId != ''` +
+          "\nORDER BY q.lwql_row_time DESC, q.TraceId\nLIMIT 1 BY q.TraceId\nLIMIT 6",
+      );
+      expect(parameters).toEqual({});
+    });
+  });
+
+  describe("when the first page is composed", () => {
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("orders by the trace id's hash, then the id, and bounds the page", () => {
+      const { sql } = spread({ keyColumns: [] });
+
+      expect(sql).toContain("ORDER BY (cityHash64(q.TraceId), q.TraceId)\nLIMIT 501");
+    });
+  });
+
+  describe("when a later page is composed", () => {
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("starts after the cursor's place in the same hashed order", () => {
+      const pass = spread({ keyColumns: [], after: { traceId: "t0", spanId: null } });
+      const cursor = `{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`;
+
+      expect(pass.sql).toContain(
+        `WHERE (cityHash64(q.TraceId), q.TraceId) > (cityHash64(${cursor}), ${cursor})`,
+      );
+      expect(pass.parameters).toEqual({ [LWQL_PASS_AFTER_TRACE_PARAMETER]: "t0" });
+    });
+
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("hashes the trace and span pair on both sides when the rows are spans", () => {
+      const pass = spread({
+        keyColumns: ["SpanId"],
+        after: { traceId: "t0", spanId: "s0" },
+        sql: SPAN_SQL,
+      });
+      const trace = `{${LWQL_PASS_AFTER_TRACE_PARAMETER}:String}`;
+      const span = `{${LWQL_PASS_AFTER_SPAN_PARAMETER}:String}`;
+
+      expect(pass.sql).toContain(
+        "WHERE (cityHash64(q.TraceId, q.SpanId), q.TraceId, q.SpanId) > " +
+          `(cityHash64(${trace}, ${span}), ${trace}, ${span})`,
+      );
+      expect(pass.sql).toContain("ORDER BY (cityHash64(q.TraceId, q.SpanId), q.TraceId, q.SpanId)");
+    });
+
+    /** @scenario "A window pages its keys in a stable order spread over the whole window" */
+    it("keeps the hashed order in both steps of a two-step read", () => {
+      const pass = {
+        kind: "keys",
+        keyColumns: ["ConversationId"],
+        limit: 501,
+        order: "spread",
+      } as const;
+
+      expect(langWatchQLPassRowIdsSql({ sql: SQL, pass }).sql).toContain(
+        "ORDER BY (cityHash64(k.TraceId), k.TraceId)",
+      );
+      expect(langWatchQLPassKeysOfTracesSql({ sql: SQL, pass, traceIds: ["t1"] }).sql).toContain(
+        "ORDER BY (cityHash64(q.TraceId), q.TraceId)",
+      );
+    });
+  });
+});
+
+describe("given a keys pass asking for the newest traces", () => {
+  const newest = (keyColumns: readonly LangWatchQLPassKeyColumn[]) =>
+    ({ kind: "keys", keyColumns, limit: 21, newestSinceMs: 1_000 }) as const;
+
+  describe("when it reads the trace ids alone", () => {
+    it("orders by the trace's own time and cuts both reads at the start it names", () => {
+      const pass = langWatchQLPassSql({ sql: SQL, pass: newest([]) });
+
+      expect(pass.sql).toContain(SQL);
+      expect(pass.sql).toContain(
+        "ORDER BY t.OccurredAt DESC, t.TraceId DESC\nLIMIT 1 BY t.TraceId\nLIMIT 21",
+      );
+      expect(pass.sql.split(`{${LWQL_PASS_NEWEST_SINCE_PARAMETER}:Int64}`)).toHaveLength(3);
+      expect(pass.parameters).toEqual({ [LWQL_PASS_NEWEST_SINCE_PARAMETER]: 1_000 });
+    });
+  });
+
+  describe("when the window ends before now", () => {
+    it("cuts both reads at that end too", () => {
+      const pass = langWatchQLPassSql({
+        sql: SQL,
+        pass: { ...newest([]), newestUntilMs: 5_000 },
+      });
+
+      expect(pass.sql.split(`{${LWQL_PASS_NEWEST_UNTIL_PARAMETER}:Int64}`)).toHaveLength(3);
+      expect(pass.parameters).toEqual({
+        [LWQL_PASS_NEWEST_SINCE_PARAMETER]: 1_000,
+        [LWQL_PASS_NEWEST_UNTIL_PARAMETER]: 5_000,
+      });
+    });
+  });
+
+  describe("when it reads the conversation too", () => {
+    it("is one read, never the two-step one that orders by id", () => {
+      expect(readsKeysByTraceIds(newest(["ConversationId"]))).toBe(false);
+      expect(langWatchQLPassSql({ sql: SQL, pass: newest(["ConversationId"]) }).sql).toContain(
+        "SELECT q.TraceId AS TraceId, q.ConversationId AS ConversationId",
+      );
     });
   });
 });

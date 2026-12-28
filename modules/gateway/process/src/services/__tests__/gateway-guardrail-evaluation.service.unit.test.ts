@@ -18,6 +18,7 @@ import type { EnabledGuardrailMonitor, MonitorApi } from "@langwatch/monitor-con
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { guardrailEvaluatorsWith } from "../../__tests__/support/guardrail-evaluators.fixture.ts";
 import { MemoryGatewayGuardrailRepository } from "../../repositories/memory/memory.gateway-guardrail.repository.ts";
 import { MemoryGatewayStore } from "../../repositories/memory/memory.gateway.store.ts";
 import { GatewayGuardrailEvaluationService } from "../gateway-guardrail-evaluation.service.ts";
@@ -49,6 +50,12 @@ const answersAfter =
   () =>
     new Promise((resolve) => setTimeout(() => resolve(result), ms));
 
+/** What a guardrail with each failure mode answers when its monitors cannot be read. */
+type FailureModeRow = {
+  failureMode: GatewayGuardrailFailureMode;
+  expected: Record<string, unknown>;
+};
+
 /** The module's own repository over the named live guardrails of the project. */
 function guardrailsOf({
   rows,
@@ -63,6 +70,9 @@ function guardrailsOf({
     const id = `gr-${row.name}`;
     store.guardrails.set(id, {
       ...row,
+      evaluatorLabel: null,
+      variables: null,
+      usesMonitor: true,
       id,
       projectId: PROJECT_ID,
       description: null,
@@ -106,6 +116,7 @@ function serviceWith({
       })),
       direction,
     }),
+    guardrailEvaluators: guardrailEvaluatorsWith(),
     monitors: createApiFixture<MonitorApi>({
       listEnabledGuardrailMonitors: async () =>
         names.map((name) => ({
@@ -146,8 +157,8 @@ const checkOf = ({ names, direction }: { names: string[]; direction: GuardrailWi
 });
 
 /** The directions that have limits, and the one every guardrail but PII detection has. */
-const REQUEST = { direction: "request", stored: "PRE", usualMs: 800 } as const;
-const RESPONSE = { direction: "response", stored: "POST", usualMs: 5_000 } as const;
+const REQUEST = { direction: "request", stored: "PRE", usualMs: 12_000 } as const;
+const RESPONSE = { direction: "response", stored: "POST", usualMs: 12_000 } as const;
 const PII_LIMIT_MS = 15_000;
 
 /** A native Temporal clock is not faked, so a few real milliseconds may be gone from the limit. */
@@ -237,7 +248,7 @@ describe("GatewayGuardrailEvaluationService", () => {
   });
 
   describe("when a request-direction guardrail runs past the deadline", () => {
-    /** @scenario "the control plane stops a request-direction check at its 800ms deadline" */
+    /** @scenario "the control plane stops a request-direction check at 12 seconds" */
     it("answers by the deadline with a retryable unanswered check and aborts the evaluator", async () => {
       const { service, signals } = serviceWith({ runs: { slow: hangsUntilAborted } });
 
@@ -246,13 +257,14 @@ describe("GatewayGuardrailEvaluationService", () => {
         guardrailIds: ["gr-slow"],
         direction: "request",
       });
-      await vi.advanceTimersByTimeAsync(800);
+      await vi.advanceTimersByTimeAsync(12_000);
 
       await expect(verdict).resolves.toEqual({ status: "deadline_exceeded" });
       expect(signals.slow?.aborted).toBe(true);
     });
 
     /** @scenario "a fail-open guardrail allows when the deadline passes" */
+    /** @scenario "an allow that no guardrail granted says why" */
     it("allows a fail-open guardrail even when its evaluator ignores the signal", async () => {
       const { service } = serviceWith({
         runs: { slow: () => new Promise<never>(() => undefined) },
@@ -264,14 +276,16 @@ describe("GatewayGuardrailEvaluationService", () => {
         guardrailIds: ["gr-slow"],
         direction: "request",
       });
-      await vi.advanceTimersByTimeAsync(800);
+      await vi.advanceTimersByTimeAsync(12_000);
 
-      await expect(verdict).resolves.toMatchObject({ verdict: { decision: "allow" } });
+      await expect(verdict).resolves.toMatchObject({
+        verdict: { decision: "allow", reason: "guardrail did not answer in time" },
+      });
     });
   });
 
-  describe("when a response-direction guardrail runs past 5 seconds", () => {
-    /** @scenario "the control plane stops a response-direction check at 5 seconds" */
+  describe("when a response-direction guardrail runs past 12 seconds", () => {
+    /** @scenario "the control plane stops a response-direction check at 12 seconds" */
     it.each([
       ["FAIL_CLOSED", { status: "deadline_exceeded" }],
       ["FAIL_OPEN", { status: "evaluated", verdict: { decision: "allow" } }],
@@ -283,13 +297,13 @@ describe("GatewayGuardrailEvaluationService", () => {
       });
 
       const answer = answerOf(service.check(checkOf({ names: ["judge"], direction: "response" })));
-      await vi.advanceTimersByTimeAsync(4_999);
+      await vi.advanceTimersByTimeAsync(11_999);
       expect(answer.settled()).toBe(false);
       await vi.advanceTimersByTimeAsync(1);
 
       await expect(answer.pending).resolves.toMatchObject(expected);
       expect(signals.judge?.aborted).toBe(true);
-      expectTimeLeft({ leftMs: deadlinesMs.judge, limitMs: 5_000 });
+      expectTimeLeft({ leftMs: deadlinesMs.judge, limitMs: 12_000 });
     });
   });
 
@@ -311,6 +325,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           }
           const service = GatewayGuardrailEvaluationService.create({
             repository,
+            guardrailEvaluators: guardrailEvaluatorsWith(),
             monitors: createApiFixture<MonitorApi>({
               listEnabledGuardrailMonitors: () => new Promise<never>(() => undefined),
             }),
@@ -338,15 +353,15 @@ describe("GatewayGuardrailEvaluationService", () => {
         [passing, "allow"],
         [failing, "block"],
       ] as const)(
-        "waits for an answer after 10 seconds and follows it (%#)",
+        "waits for an answer after 13 seconds and follows it (%#)",
         async (result, decision) => {
           const { service, deadlinesMs } = serviceWith({
             direction: stored,
-            runs: { [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 10_000, result }) },
+            runs: { [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 13_000, result }) },
           });
 
           const answer = answerOf(service.check(check));
-          await vi.advanceTimersByTimeAsync(9_999);
+          await vi.advanceTimersByTimeAsync(12_999);
           expect(answer.settled()).toBe(false);
           await vi.advanceTimersByTimeAsync(1);
 
@@ -401,7 +416,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           const { service, signals, deadlinesMs } = serviceWith({
             direction: stored,
             runs: {
-              [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 10_000, result }),
+              [PII_DETECTION_EVALUATOR]: answersAfter({ ms: 13_000, result }),
               judge: hangsUntilAborted,
             },
             failureModes: { judge: failureMode },
@@ -413,7 +428,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           await vi.advanceTimersByTimeAsync(1);
           expect(signals.judge?.aborted).toBe(true);
           expect(signals[PII_DETECTION_EVALUATOR]?.aborted).toBe(false);
-          await vi.advanceTimersByTimeAsync(10_000 - usualMs - 1);
+          await vi.advanceTimersByTimeAsync(13_000 - usualMs - 1);
           expect(answer.settled()).toBe(false);
           await vi.advanceTimersByTimeAsync(1);
 
@@ -590,7 +605,8 @@ describe("GatewayGuardrailEvaluationService", () => {
 
   describe("when the guardrail's monitor runs a saved workflow evaluator", () => {
     /** @scenario "the gateway hands a workflow evaluator's saved workflow to the guardrail check" */
-    it("hands the monitor's workflow to the guardrail check", async () => {
+    /** @scenario "The evaluate API and guardrails name the saved evaluator they run" */
+    it("hands the monitor's workflow and evaluator to the guardrail check", async () => {
       const seen: GuardrailCheckInput[] = [];
       const { service } = serviceWith({
         workflowId: "workflow_1",
@@ -609,12 +625,53 @@ describe("GatewayGuardrailEvaluationService", () => {
         content: { messages: "hello" },
       });
 
-      expect(seen.map((input) => input.workflowId)).toEqual(["workflow_1"]);
+      expect(seen.map((input) => [input.workflowId, input.evaluatorId])).toEqual([
+        ["workflow_1", "workflow"],
+      ]);
+    });
+  });
+
+  describe("when a guardrail's judge cannot run because its provider key is invalid", () => {
+    const keyRejected: SingleEvaluationResult = {
+      status: "error",
+      error_type: "AuthenticationError",
+      details:
+        "Error code: 401 - Incorrect API key provided: sk-proj-abcd************wxyz. You can find your API key at https://platform.openai.com/account/api-keys.",
+      traceback: [],
+    };
+
+    /** @scenario "a fail-closed guardrail whose judge key is rejected blocks with a named reason and no key text" */
+    it("blocks a fail-closed guardrail with a named reason that echoes nothing of the provider", async () => {
+      const { service } = serviceWith({ runs: { judge: async () => keyRejected } });
+
+      const answer = await service.check(checkOf({ names: ["judge"], direction: "request" }));
+
+      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision: "block" } });
+      const reason = answer.status === "evaluated" ? (answer.verdict.reason ?? "") : "";
+      expect(reason).not.toMatch(/sk-|abcd|wxyz|Incorrect API key/);
+      expect(reason).toContain("could not run");
+      expect(reason).toContain("Model Providers");
+    });
+
+    /** @scenario "a fail-open guardrail whose judge key is rejected lets the request through" */
+    it("allows a fail-open guardrail", async () => {
+      const { service } = serviceWith({
+        runs: { judge: async () => keyRejected },
+        failureMode: "FAIL_OPEN",
+      });
+
+      await expect(
+        service.check(checkOf({ names: ["judge"], direction: "request" })),
+      ).resolves.toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "allow", reason: expect.stringContaining("could not run") },
+      });
     });
   });
 
   describe("when every guardrail passes", () => {
-    it("allows", async () => {
+    /** @scenario "an allow that no guardrail granted says why" */
+    it("allows with no reason", async () => {
       const { service } = serviceWith({
         runs: { a: async () => passing, b: async () => passing },
       });
@@ -625,7 +682,10 @@ describe("GatewayGuardrailEvaluationService", () => {
           guardrailIds: ["gr-a", "gr-b"],
           direction: "request",
         }),
-      ).resolves.toMatchObject({ status: "evaluated", verdict: { decision: "allow" } });
+      ).resolves.toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "allow", reason: null },
+      });
     });
   });
 
@@ -638,6 +698,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           rows: [{ name: "code", evaluatorId: "evaluator_code", failureMode: "FAIL_CLOSED" }],
           direction: "POST",
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             {
@@ -672,6 +733,87 @@ describe("GatewayGuardrailEvaluationService", () => {
     });
   });
 
+  describe("when a guardrail's evaluator has no enabled monitor", () => {
+    /** @scenario "the gateway allows a request whose PII detection is switched off" */
+    it.each([
+      { evaluator: "switched-off PII detection", isSwitchedOff: true, decision: "allow" },
+      { evaluator: "any other evaluator", isSwitchedOff: false, decision: "block" },
+    ])("answers $decision for $evaluator", async ({ isSwitchedOff, decision }) => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [{ name: "check", evaluatorId: "evaluator_check", failureMode: "FAIL_CLOSED" }],
+        }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
+        monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: async ({ evaluatorId }) =>
+            isSwitchedOff && evaluatorId === "evaluator_check",
+        }),
+      });
+
+      const answer = await service.check(checkOf({ names: ["check"], direction: "request" }));
+
+      expect(answer).toMatchObject({ status: "evaluated", verdict: { decision } });
+    });
+
+    /** @scenario "a guardrail whose monitor cannot be read follows its failure mode" */
+    it.each<FailureModeRow>([
+      {
+        failureMode: "FAIL_OPEN",
+        expected: { status: "evaluated", verdict: { decision: "allow" } },
+      },
+      { failureMode: "FAIL_CLOSED", expected: { status: "deadline_exceeded" } },
+    ])("answers $expected.status for $failureMode when the lookup fails", async (row) => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [{ name: "lost", evaluatorId: "lost", failureMode: row.failureMode }],
+        }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
+        monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors: async () => [] }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: async () => {
+            throw new Error("the monitors cannot be read");
+          },
+        }),
+      });
+
+      const answer = await service.check(checkOf({ names: ["lost"], direction: "request" }));
+
+      expect(answer).toMatchObject(row.expected);
+    });
+
+    /** @scenario "a block wins over a guardrail whose monitor is still being read" */
+    it("answers the other guardrail's block while the lookup never answers", async () => {
+      const service = GatewayGuardrailEvaluationService.create({
+        repository: guardrailsOf({
+          rows: [
+            { name: "lost", evaluatorId: "lost", failureMode: "FAIL_CLOSED" },
+            { name: "judge", evaluatorId: "judge", failureMode: "FAIL_CLOSED" },
+          ],
+        }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
+        monitors: createApiFixture<MonitorApi>({
+          listEnabledGuardrailMonitors: async () => [
+            { id: "mon-judge", evaluatorId: "judge", checkType: "judge", parameters: {} },
+          ],
+        }),
+        evaluations: createApiFixture<EvaluationApi>({
+          isPiiGuardrailSwitchedOff: () => new Promise<boolean>(() => {}),
+          checkGuardrail: async () => ({ status: "evaluated", result: failing }),
+        }),
+      });
+
+      const answer = await service.check(
+        checkOf({ names: ["lost", "judge"], direction: "request" }),
+      );
+
+      expect(answer).toMatchObject({
+        status: "evaluated",
+        verdict: { decision: "block", reason: "PII detected" },
+      });
+    });
+  });
+
   describe("when a guardrail's monitor runs an LLM judge whose failOn is true", () => {
     /** @scenario The evaluate API and guardrails read the judge's failing answers too */
     it("checks the guardrail with that judge engine", async () => {
@@ -686,6 +828,7 @@ describe("GatewayGuardrailEvaluationService", () => {
           rows: [{ name: "judge", evaluatorId: "evaluator_judge", failureMode: "FAIL_CLOSED" }],
           direction: "POST",
         }),
+        guardrailEvaluators: guardrailEvaluatorsWith(),
         monitors: createApiFixture<MonitorApi>({
           listEnabledGuardrailMonitors: async () => [
             {

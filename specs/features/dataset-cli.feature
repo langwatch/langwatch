@@ -28,7 +28,12 @@ Feature: Dataset CLI Commands
 
   Scenario: Upload with replace strategy
     When I run langwatch dataset upload my-dataset data.csv --if-exists replace
-    Then existing records are deleted and the file is uploaded
+    Then the file is uploaded and the records that were there before are removed after it
+
+  Scenario: Upload with replace strategy and a refused file
+    When I run langwatch dataset upload my-dataset wrong.csv --if-exists replace
+    And the server refuses the file
+    Then the command fails with the server's reason and the dataset keeps its records
 
   Scenario: Upload with error strategy
     When I run langwatch dataset upload my-dataset data.csv --if-exists error

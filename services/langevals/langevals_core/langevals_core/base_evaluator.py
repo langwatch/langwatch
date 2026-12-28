@@ -61,7 +61,7 @@ MAX_TOKENS_HARD_LIMIT = 1_048_576
 
 class LLMEvaluatorSettings(EvaluatorSettings):
     model: str = Field(
-        default="openai/gpt-5-mini",
+        default="openai/gpt-6-luna",
         description="The model to use for evaluation",
     )
     max_tokens: Optional[int] = Field(
@@ -237,7 +237,12 @@ def never_retried(failure: BaseException) -> bool:
     if litellm is not None and isinstance(failure, litellm.BadRequestError):
         return True
     return isinstance(
-        failure, (EgressDestinationRefusedError, VertexServiceAccountKeyRequiredError)
+        failure,
+        (
+            EgressDestinationRefusedError,
+            VertexServiceAccountKeyRequiredError,
+            EnvMissingException,
+        ),
     )
 
 
@@ -310,6 +315,30 @@ models_providers_env_vars = {
 
 models_env_vars = [env for envs in models_providers_env_vars.values() for env in envs]
 
+_provider_labels = {
+    "openai": "OpenAI",
+    "azure": "Azure OpenAI",
+    "groq": "Groq",
+    "anthropic": "Anthropic",
+    "vertex_ai": "Vertex AI",
+}
+
+
+def missing_env_message(var: str) -> str:
+    """What the user reads when an evaluator's provider setup is missing, and how to fix it."""
+    provider = next(
+        (
+            _provider_labels[name]
+            for name, envs in models_providers_env_vars.items()
+            if var in envs
+        ),
+        "its provider",
+    )
+    return (
+        f"{var} is not set, and this evaluator needs it to call {provider}. "
+        f"Set {var} in the environment LangWatch runs in, then run the evaluation again."
+    )
+
 # Evaluator env vars that choose where the evaluator's own calls are sent.
 ENDPOINT_ENV_SUFFIXES = ("_ENDPOINT", "_BASE_URL", "_API_BASE", "_URL")
 
@@ -371,7 +400,7 @@ class BaseEvaluator(BaseModel, Generic[TEntry, TSettings, TResult], ABC):
         try:
             return os.environ[var]
         except KeyError:
-            raise EnvMissingException(f"Variable {var} not defined in environment.")
+            raise EnvMissingException(missing_env_message(var))
 
     def evaluate(self, entry: TEntry) -> SingleEvaluationResult:
         raise NotImplementedError("This method should be implemented by subclasses.")

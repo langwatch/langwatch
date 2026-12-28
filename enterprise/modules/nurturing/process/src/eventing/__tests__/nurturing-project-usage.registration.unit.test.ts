@@ -46,6 +46,7 @@ const COPY_LANES = [
   "tracedProjectsOfProject",
   "lastTraces",
   "evaluationDays",
+  "evaluationReportedDays",
   "traceDaySpans",
   "traceDayFailures",
   "organizationPlans",

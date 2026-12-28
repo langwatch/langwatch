@@ -11,6 +11,11 @@ import { nowEpochMs } from "@langwatch/time";
  */
 export const MAX_SCORE_PAST_SKEW_MS = 24 * 60 * 60 * 1000;
 
+/** A score below any the queue accepts from a producer, for a job that goes ahead of its group. */
+export function headOfGroupScore(nowMs: number = nowEpochMs()): number {
+  return nowMs - MAX_SCORE_PAST_SKEW_MS - 1;
+}
+
 /**
  * Max future skew: five minutes (tighter than past bound). Clock-skew allowance
  * for unsynchronised producers; deliberate deferral goes via delay parameter.

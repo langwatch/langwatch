@@ -1,0 +1,424 @@
+/**
+ * The move's harness: the memory repositories and scripted peers its suites share.
+ * Spec: modules/topic/specs/topic-move-to-evaluation.feature.
+ */
+import type { EvaluationApi, ReportEvaluationCommandData } from "@langwatch/evaluation-contract";
+import {
+  EvaluatorIdTakenError,
+  type Evaluator,
+  type EvaluatorApi,
+} from "@langwatch/evaluator-contract";
+import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { getEnvironment } from "@langwatch/ksuid";
+import type {
+  Monitor,
+  MonitorApi,
+  MonitorCreateInput,
+  MonitorWithEvaluator,
+} from "@langwatch/monitor-contract";
+import type { ProjectApi } from "@langwatch/project-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
+import { Temporal } from "@langwatch/time";
+import type {
+  TraceApi,
+  TraceTopicAssignmentPageInput,
+  TraceTopicLabelledTrace,
+} from "@langwatch/trace-contract";
+
+import { MemoryEvaluationTopicRepository } from "../../repositories/memory/memory.evaluation-topic.repository.ts";
+import { MemoryTopicClusteringRepository } from "../../repositories/memory/memory.topic-clustering.repository.ts";
+import { MemoryTopicDefaultEvaluationRepository } from "../../repositories/memory/memory.topic-default-evaluation.repository.ts";
+import { TopicMemoryStore } from "../../repositories/memory/topic-memory.store.ts";
+import type { TopicClusteringSeedTopicRow } from "../../repositories/topic-clustering.repository.ts";
+import type { TopicDefaultEvaluationRepository } from "../../repositories/topic-default-evaluation.repository.ts";
+import { topicMoveFirstWindowStartMs, topicMoveObjectId } from "../../rules/topic-move.rules.ts";
+import { TopicMoveBackfillService } from "../topic-move-backfill.service.ts";
+import { TopicMoveProvisioningService } from "../topic-move-provisioning.service.ts";
+import { TopicMoveService } from "../topic-move.service.ts";
+
+export const PROJECT = "project_1";
+
+/** The id every pass derives for the move's online evaluation, or its evaluator, in a project. */
+export function moveObjectId(resource: "monitor" | "evaluator", projectId = PROJECT): string {
+  return topicMoveObjectId({ resource, projectId, environment: getEnvironment() });
+}
+export const MOVE_MONITOR = moveObjectId("monitor");
+export const NOW = Date.UTC(2026, 11, 19, 12, 0, 0);
+export const DAY = 24 * 60 * 60 * 1000;
+/** Where the backfill of an evaluation created at {@link NOW} ends: its first live window. */
+export const BEFORE = topicMoveFirstWindowStartMs({ projectId: PROJECT, createdAtMs: NOW });
+export const MODEL = "openai/text-embedding-3-small";
+
+export function topic(
+  id: string,
+  name: string,
+  parentId: string | null = null,
+  embeddingsModel = MODEL,
+): TopicClusteringSeedTopicRow {
+  return {
+    id,
+    name,
+    parentId,
+    embeddingsModel,
+    centroid: [id.length, 1, 0],
+    p95Distance: 0.3,
+    automaticallyGenerated: true,
+    createdAt: Temporal.Instant.fromEpochMilliseconds(NOW - 40 * DAY),
+  };
+}
+
+export const TOPICS = [
+  topic("topic_billing", "Billing"),
+  topic("topic_shipping", "Shipping"),
+  topic("sub_refunds", "Refunds", "topic_billing"),
+  topic("sub_tracking", "Tracking", "topic_shipping"),
+];
+
+export function assigned(
+  traceId: string,
+  topicId: string,
+  ageDays: number,
+  conversationId: string | null = null,
+): TraceTopicLabelledTrace {
+  return {
+    traceId,
+    topicId,
+    subtopicId: null,
+    conversationId,
+    occurredAtMs: BEFORE - ageDays * DAY,
+  };
+}
+
+/** The monitor the owner would answer for a created input. */
+function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Monitor {
+  return {
+    id,
+    projectId: input.projectId,
+    experimentId: null,
+    evaluatorId: input.evaluatorId ?? null,
+    checkType: input.checkType,
+    name: input.name,
+    slug: id,
+    executionMode: input.executionMode,
+    enabled: input.enabled ?? true,
+    preconditions: input.preconditions,
+    parameters: {},
+    mappings: null,
+    sample: input.sample,
+    level: input.level ?? "trace",
+    threadIdleTimeout: null,
+    createdAt: new Date(NOW),
+    updatedAt: new Date(NOW),
+    query: input.query ?? null,
+    schedule: input.schedule ?? null,
+    dailyCapUsd: input.dailyCapUsd ?? null,
+    systemCreated: input.systemCreated ?? false,
+    batchStartsAt: input.batchStartsAt ?? null,
+  };
+}
+
+type Setup = {
+  flag?: "on" | "off" | "unreadable";
+  topics?: TopicClusteringSeedTopicRow[];
+  traces?: TraceTopicLabelledTrace[];
+  hasConversations?: boolean;
+  pageSize?: number;
+  refuseMonitor?: boolean;
+  costs?: { amount: number; atMs: number }[];
+  /** The project moved; `PROJECT` unless a suite shares a real database. */
+  project?: string;
+  /** The move's saved row; the memory one over the store unless a suite brings its own. */
+  defaults?: TopicDefaultEvaluationRepository;
+  /** The clock; the harness's `state.now` unless a suite moves it per read. */
+  clock?: () => number;
+};
+
+type StoredMonitor = { id: string; input: MonitorCreateInput; deleted: boolean };
+
+type HarnessState = {
+  flag: "on" | "off" | "unreadable";
+  refuseMonitor: boolean;
+  /** Every report is refused while set, as a queue that is down. */
+  failReports: boolean;
+  now: number;
+  /** Runs inside the next monitor create, before it answers, as another pass at the same time. */
+  onMonitorCreate?: (input: MonitorCreateInput) => Promise<void> | void;
+  /** Runs once, right after the next online evaluation is stored. */
+  afterMonitorCreate?: () => Promise<void> | void;
+  /** Runs once, after the move reads what it builds its online evaluation from. */
+  onPresenceRead?: () => Promise<void> | void;
+  /** Runs once, right before the next evaluator is stored. */
+  onEvaluatorCreate?: () => void;
+};
+
+export type TopicMoveHarness = ReturnType<typeof harness>;
+
+/** The memory store with the project's old topics and the daily clustering's cost rows. */
+function storeOf(setup: Setup): TopicMemoryStore {
+  const store = TopicMemoryStore.create();
+  store.clusteringProject(setup.project ?? PROJECT).seedTopics = [...(setup.topics ?? TOPICS)];
+  for (const cost of setup.costs ?? []) {
+    store.costs.push({
+      projectId: setup.project ?? PROJECT,
+      amount: cost.amount,
+      currency: "USD",
+      tracesCount: 1,
+      topicsCount: 1,
+      subtopicsCount: 0,
+      isIncremental: false,
+      recordedAtMs: cost.atMs,
+    });
+  }
+  return store;
+}
+
+/** The trace module over scripted assignments, newest first, in pages of `pageSize`. */
+function tracesOf(
+  setup: Setup,
+  pageReads: TraceTopicAssignmentPageInput[],
+  state: HarnessState,
+): TraceApi {
+  const traces = (setup.traces ?? []).toSorted(
+    (a, b) => b.occurredAtMs - a.occurredAtMs || a.traceId.localeCompare(b.traceId),
+  );
+  const pageSize = setup.pageSize ?? 500;
+  return createApiFixture<TraceApi>({
+    readConversationPresence: async () => {
+      const hook = state.onPresenceRead;
+      state.onPresenceRead = undefined;
+      await hook?.();
+      return {
+        hasConversations: setup.hasConversations ?? traces.some((trace) => trace.conversationId),
+      };
+    },
+    readTopicAssignmentPage: async (input: TraceTopicAssignmentPageInput) => {
+      pageReads.push(input);
+      const after = input.after;
+      const rest = after
+        ? traces.filter(
+            (trace) =>
+              trace.occurredAtMs < after[0] ||
+              (trace.occurredAtMs === after[0] && trace.traceId > after[1]),
+          )
+        : traces;
+      const size = Math.min(pageSize, input.limit);
+      const page = rest
+        .filter(
+          (trace) =>
+            trace.occurredAtMs >= input.occurredSinceMs &&
+            trace.occurredAtMs < input.occurredBeforeMs,
+        )
+        .slice(0, size);
+      const last = page.at(-1);
+      const next: [number, string] | undefined =
+        page.length === size && last ? [last.occurredAtMs, last.traceId] : undefined;
+      return { assignments: page, next };
+    },
+  });
+}
+
+/**
+ * The monitor module over a list of created evaluations; a deleted one is no longer found, and its
+ * id is free again, as a hard delete frees it.
+ */
+function monitorsOf(state: HarnessState) {
+  const stored: StoredMonitor[] = [];
+  let sequence = 0;
+  const nextId = () => `monitor_${++sequence}`;
+  const live = () => stored.filter((monitor) => !monitor.deleted);
+  const add = (input: MonitorCreateInput): Monitor => {
+    const id = input.id ?? nextId();
+    if (live().some((monitor) => monitor.id === id)) throw new Error(`${id} already exists`);
+    stored.push({ id, input, deleted: false });
+    return monitorOf({ id, input });
+  };
+  const api = createApiFixture<MonitorApi>({
+    findByEvaluator: async ({ evaluatorId }) =>
+      live()
+        .filter((monitor) => monitor.input.evaluatorId === evaluatorId)
+        .map((monitor) => ({ id: monitor.id, name: monitor.input.name })),
+    findById: async ({ id }) => {
+      const monitor = live().find((row) => row.id === id);
+      if (!monitor) return undefined;
+      const found: MonitorWithEvaluator = { ...monitorOf(monitor), evaluator: null };
+      return found;
+    },
+    create: async (input) => {
+      if (state.refuseMonitor) throw new Error("The online evaluation was refused");
+      const hook = state.onMonitorCreate;
+      state.onMonitorCreate = undefined;
+      await hook?.(input);
+      const created = add(input);
+      const after = state.afterMonitorCreate;
+      state.afterMonitorCreate = undefined;
+      await after?.();
+      return created;
+    },
+  });
+  function remove(id: string) {
+    for (const monitor of stored) if (monitor.id === id) monitor.deleted = true;
+  }
+  /** A member's in-place edit: the id stays, the fields change. */
+  const update = (id: string, patch: Partial<MonitorCreateInput>) => {
+    for (const monitor of stored) {
+      if (monitor.id === id) monitor.input = { ...monitor.input, ...patch };
+    }
+  };
+  return { api, add, remove, update, stored };
+}
+
+/**
+ * The evaluator module over a list of created evaluators: an id is taken once, and a taken slug
+ * gets a fresh one, as the evaluator store does.
+ */
+function evaluatorsOf(evaluators: Evaluator[], state: HarnessState): EvaluatorApi {
+  return createApiFixture<EvaluatorApi>({
+    findBySlug: async ({ slug, projectId }) =>
+      evaluators.find((row) => row.slug === slug && row.projectId === projectId),
+    findById: async ({ id, projectId }) =>
+      evaluators.find((row) => row.id === id && row.projectId === projectId),
+    create: async (input) => {
+      const hook = state.onEvaluatorCreate;
+      state.onEvaluatorCreate = undefined;
+      hook?.();
+      const id = input.id ?? `evaluator_${evaluators.length}`;
+      if (evaluators.some((row) => row.id === id)) throw new EvaluatorIdTakenError(id);
+      const taken = evaluators.some(
+        (row) => row.slug === input.slug && row.projectId === input.projectId,
+      );
+      const slug = taken ? `${input.slug}-${evaluators.length}` : input.slug;
+      const row = { ...input, id, slug } as Evaluator;
+      evaluators.push(row);
+      return row;
+    },
+  });
+}
+
+/** The evaluation module, recording each report and calling the listeners after it. */
+function evaluationsOf(state: HarnessState, reported: ReportEvaluationCommandData[]) {
+  const listeners: (() => void)[] = [];
+  const api = createApiFixture<EvaluationApi>({
+    reportEvaluation: async (input) => {
+      if (state.failReports) throw new Error("The report was refused");
+      reported.push(input);
+      for (const listener of listeners) listener();
+    },
+  });
+  return { api, onReport: (listener: () => void) => listeners.push(listener) };
+}
+
+/** The move and its collaborators over the harness's stores and scripted peers. */
+function serviceOf({
+  setup,
+  store,
+  evaluationTopics,
+  evaluators,
+  monitors,
+  traces,
+  evaluations,
+  state,
+}: {
+  setup: Setup;
+  store: TopicMemoryStore;
+  evaluationTopics: MemoryEvaluationTopicRepository;
+  evaluators: Evaluator[];
+  monitors: MonitorApi;
+  traces: TraceApi;
+  evaluations: EvaluationApi;
+  state: HarnessState;
+}): TopicMoveService {
+  const clustering = MemoryTopicClusteringRepository.create(store);
+  const defaults = setup.defaults ?? MemoryTopicDefaultEvaluationRepository.create(store);
+  const now = setup.clock ?? (() => state.now);
+  return TopicMoveService.create({
+    clustering,
+    evaluationTopics,
+    defaults,
+    provisioning: TopicMoveProvisioningService.create({
+      clustering,
+      defaults,
+      evaluators: evaluatorsOf(evaluators, state),
+      monitors,
+      traces,
+      now,
+    }),
+    flags: createApiFixture<FeatureFlagApi>({
+      resolveEnabledState: async () => state.flag,
+    }),
+    projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
+    backfill: TopicMoveBackfillService.create({ traces, evaluations }),
+  });
+}
+
+export function harness(setup: Setup = {}) {
+  const store = storeOf(setup);
+  const evaluationTopics = MemoryEvaluationTopicRepository.create();
+  const evaluators: Evaluator[] = [];
+  const reported: ReportEvaluationCommandData[] = [];
+  const pageReads: TraceTopicAssignmentPageInput[] = [];
+  const state: HarnessState = {
+    flag: setup.flag ?? "on",
+    refuseMonitor: setup.refuseMonitor ?? false,
+    failReports: false,
+    now: NOW,
+  };
+  const traces = tracesOf(setup, pageReads, state);
+  const monitors = monitorsOf(state);
+  const evaluations = evaluationsOf(state, reported);
+  const service = serviceOf({
+    setup,
+    store,
+    evaluationTopics,
+    evaluators,
+    monitors: monitors.api,
+    traces,
+    evaluations: evaluations.api,
+    state,
+  });
+
+  return {
+    service,
+    store,
+    evaluationTopics,
+    evaluators,
+    /** The online evaluations created, in order, ones a member deleted included. */
+    get monitors(): MonitorCreateInput[] {
+      return monitors.stored.map((monitor) => monitor.input);
+    },
+    /** The ids of the online evaluations no member deleted. */
+    get liveMonitorIds(): string[] {
+      return monitors.stored.filter((monitor) => !monitor.deleted).map((monitor) => monitor.id);
+    },
+    addMonitor: monitors.add,
+    deleteMonitor: monitors.remove,
+    updateMonitor: monitors.update,
+    onReport: evaluations.onReport,
+    reported,
+    pageReads,
+    state,
+    move: (signal?: AbortSignal) =>
+      service.migrateTenant({
+        tenantId: setup.project ?? PROJECT,
+        ...(signal ? { signal } : {}),
+      }),
+  };
+}
+
+/** Aborts the move once `count` results were reported, as a pass cut short would. */
+export function abortAfterReports(h: TopicMoveHarness, count: number): AbortSignal {
+  const controller = new AbortController();
+  const original = h.reported.push.bind(h.reported);
+  h.reported.push = (...items) => {
+    const length = original(...items);
+    if (length === count) controller.abort();
+    return length;
+  };
+  return controller.signal;
+}
+
+/** A pass cut short before its first page: the evaluation is created and seeded, no history. */
+export function stoppedBeforeHistory(): AbortSignal {
+  const controller = new AbortController();
+  controller.abort();
+  return controller.signal;
+}

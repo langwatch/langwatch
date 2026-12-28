@@ -357,7 +357,9 @@ describe("device session powers data commands with zero env vars", () => {
 
     expect(result.exitCode).toBe(0);
     expect(lastSearchAuth).toBe("Bearer sk-env-key");
-    expect(result.stderr).toContain('Using API key for project "Env Project"');
+    expect(result.stderr).toContain(
+      "Using LANGWATCH_API_KEY from the shell (Env Project), not your login.",
+    );
   });
 
   it("reports the not-logged-in error when there is no session and no env var", async () => {

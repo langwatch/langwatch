@@ -42,18 +42,25 @@ class PatchApiMonitorsByIdResponse200:
         thread_idle_timeout (float | None):
         created_at (str):
         updated_at (str):
-        auto_paused_at (None | str): When the monitor paused itself because its evaluations mostly failed.
-        auto_paused_reason (None | str): Why the monitor paused itself.
+        auto_paused_at (None | str): When the monitor paused itself, because its evaluations mostly failed or because
+            the privacy settings hide what its query reads; for the second, from around when it stopped judging. Null when
+            it did not pause itself.
+        auto_paused_reason (None | str): Why the monitor paused itself, in words.
         evaluator_label (None | str): The evaluator deploy label the monitor runs; null runs the latest version.
         created_by_id (None | str): The user who created the monitor, when recorded.
         updated_by_id (None | str): The user who changed the monitor last.
         platform_url (str):
+        auto_paused_cause (None | str | Unset): The code of why the monitor paused itself: monitor_query_refused when
+            the privacy settings hide what its query reads, else the code of its most common error, such as
+            evaluator_free_evals_used_up. Null when it did not pause itself or the cause is not known.
         query (None | str | Unset): The LangWatchQL statement, where the project has the query fields.
         end_rule (None | PatchApiMonitorsByIdResponse200EndRuleType0 | Unset):
         schedule (None | PatchApiMonitorsByIdResponse200ScheduleType0 | Unset):
         daily_cap_usd (float | None | Unset):
-        capped_until (None | str | Unset): When the online evaluation runs again after reaching its daily cap: the next
-            UTC midnight. Capped while in the future.
+        capped_until (None | str | Unset): While in the future, the online evaluation reads as stopped by its daily cap
+            or a budget until this time, the next UTC midnight at the latest. It records the last stop and is not a timer:
+            the next run or batch window checks the limit again, so a raised budget can end the stop earlier, and a budget
+            still spent after this time stops it again.
         match_plan (None | PatchApiMonitorsByIdResponse200MatchPlanType0 | Unset): Which conditions run on the arriving
             trace and which need the conversation or the window.
     """
@@ -79,6 +86,7 @@ class PatchApiMonitorsByIdResponse200:
     created_by_id: None | str
     updated_by_id: None | str
     platform_url: str
+    auto_paused_cause: None | str | Unset = UNSET
     query: None | str | Unset = UNSET
     end_rule: None | PatchApiMonitorsByIdResponse200EndRuleType0 | Unset = UNSET
     schedule: None | PatchApiMonitorsByIdResponse200ScheduleType0 | Unset = UNSET
@@ -146,6 +154,12 @@ class PatchApiMonitorsByIdResponse200:
         updated_by_id = self.updated_by_id
 
         platform_url = self.platform_url
+
+        auto_paused_cause: None | str | Unset
+        if isinstance(self.auto_paused_cause, Unset):
+            auto_paused_cause = UNSET
+        else:
+            auto_paused_cause = self.auto_paused_cause
 
         query: None | str | Unset
         if isinstance(self.query, Unset):
@@ -216,6 +230,8 @@ class PatchApiMonitorsByIdResponse200:
                 "platformUrl": platform_url,
             }
         )
+        if auto_paused_cause is not UNSET:
+            field_dict["autoPausedCause"] = auto_paused_cause
         if query is not UNSET:
             field_dict["query"] = query
         if end_rule is not UNSET:
@@ -326,6 +342,15 @@ class PatchApiMonitorsByIdResponse200:
 
         platform_url = d.pop("platformUrl")
 
+        def _parse_auto_paused_cause(data: object) -> None | str | Unset:
+            if data is None:
+                return data
+            if isinstance(data, Unset):
+                return data
+            return cast(None | str | Unset, data)
+
+        auto_paused_cause = _parse_auto_paused_cause(d.pop("autoPausedCause", UNSET))
+
         def _parse_query(data: object) -> None | str | Unset:
             if data is None:
                 return data
@@ -426,6 +451,7 @@ class PatchApiMonitorsByIdResponse200:
             created_by_id=created_by_id,
             updated_by_id=updated_by_id,
             platform_url=platform_url,
+            auto_paused_cause=auto_paused_cause,
             query=query,
             end_rule=end_rule,
             schedule=schedule,

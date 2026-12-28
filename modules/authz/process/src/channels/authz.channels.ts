@@ -3,8 +3,8 @@ import type { BoundApis } from "@langwatch/process";
 
 /** Every channel authz holds, as the container hands them to the module class. */
 export interface AuthzChannels {
-  /** Asks whether a release flag, `release_braids` among them, is on for a tenant. */
-  readonly flags: Pick<FeatureFlagApi, "isEnabled">;
+  /** Asks a flag for a tenant: `release_braids` and `personal_projects_overseer`. */
+  readonly flags: Pick<FeatureFlagApi, "isEnabled" | "resolveEnabledState">;
 }
 
 /**

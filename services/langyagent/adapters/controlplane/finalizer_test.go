@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/langwatch/langwatch/services/langyagent/app"
 )
@@ -136,5 +138,94 @@ func TestFinalizer_NoOpWhenMissingRequiredArgs(t *testing.T) {
 	}
 	if err := NewFinalizer("", 0).Finalize(context.Background(), srv.URL, "t1", base); err != nil {
 		t.Errorf("empty secret: got %v", err)
+	}
+}
+
+// fastFinalizer is a Finalizer whose waits are short enough for a unit test.
+func fastFinalizer(window time.Duration) *Finalizer {
+	f := NewFinalizer("s3cr3t", time.Second)
+	f.window = window
+	f.backoffBase = 5 * time.Millisecond
+	f.backoffCap = 20 * time.Millisecond
+	return f
+}
+
+// The control plane restarting as the turn ends: the first posts find nothing
+// listening, then the restarted api accepts the same final.
+//
+// @scenario "A finished answer is delivered once LangWatch is back from a restart"
+func TestFinalizer_RetriesUntilTheRestartedApiAcceptsTheFinal(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	addr := ln.Addr().String()
+	_ = ln.Close() // nothing listens: the api is down
+
+	var calls int32
+	go func() {
+		time.Sleep(60 * time.Millisecond)
+		restarted, err := net.Listen("tcp", addr)
+		if err != nil {
+			return
+		}
+		srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			atomic.AddInt32(&calls, 1)
+			w.WriteHeader(http.StatusAccepted)
+		}))
+		srv.Listener = restarted
+		srv.Start()
+		t.Cleanup(srv.Close)
+	}()
+
+	err = fastFinalizer(5*time.Second).Finalize(context.Background(), "http://"+addr, "turn-1", app.TurnResult{
+		ProjectID: "p", ConversationID: "c", Status: "completed", Text: "done",
+	})
+	if err != nil {
+		t.Fatalf("Finalize must land once the api is back, got %v", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 1 {
+		t.Errorf("accepted posts = %d, want 1", got)
+	}
+}
+
+func TestFinalizer_RetriesOn429(t *testing.T) {
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if atomic.AddInt32(&calls, 1) <= 2 {
+			w.WriteHeader(http.StatusTooManyRequests)
+			return
+		}
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer srv.Close()
+
+	err := fastFinalizer(5*time.Second).Finalize(context.Background(), srv.URL, "turn-1", app.TurnResult{
+		ProjectID: "p", ConversationID: "c", Status: "completed",
+	})
+	if err != nil {
+		t.Fatalf("Finalize returned error after 429s: %v", err)
+	}
+	if got := atomic.LoadInt32(&calls); got != 3 {
+		t.Errorf("attempts = %d, want 3", got)
+	}
+}
+
+func TestFinalizer_GivesUpWhenTheWindowRunsOut(t *testing.T) {
+	var calls int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&calls, 1)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	err := fastFinalizer(100*time.Millisecond).Finalize(context.Background(), srv.URL, "turn-1", app.TurnResult{
+		ProjectID: "p", ConversationID: "c", Status: "completed",
+	})
+	if err == nil {
+		t.Fatal("expected an error once the window ran out")
+	}
+	if got := atomic.LoadInt32(&calls); got < 2 {
+		t.Errorf("attempts = %d, want several inside the window", got)
 	}
 }

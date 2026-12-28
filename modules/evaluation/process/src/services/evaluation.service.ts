@@ -19,6 +19,7 @@ import {
   type EvaluationRunLookup,
   type EvaluatorOutcomeCount,
   type EvaluatorOutcomeCountQuery,
+  type ProjectLastEvaluation,
   type EvaluatorProjectUsageList,
   type EvaluatorProjectUsageQuery,
   type EvaluatorTypeUsage,
@@ -31,12 +32,16 @@ import {
   type EvaluationInputsQuery,
   type EvaluationOutcomePage,
   type EvaluationOutcomesQuery,
+  type EvaluationInputs,
+  type TraceEvaluationData,
+  OFFLOADED_INPUTS_MARKER_KEY,
+  readStoredEvaluationInputs,
 } from "@langwatch/evaluation-contract";
-import { canReadCapturedContent, type TraceApi } from "@langwatch/trace-contract";
+import { canReadEvaluationContent, type TraceApi } from "@langwatch/trace-contract";
 import type { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { StoredInputsResolution } from "../features/batch/services/evaluation-batch-item-inputs.service.ts";
 import type { EvaluationExecutionService } from "../features/execution/services/evaluation-execution.service.ts";
-import type { EvaluationInputsOffloadService } from "../features/execution/services/evaluation-inputs-offload.service.ts";
 import { EvaluatorOutcomeService } from "../features/monitors/services/evaluator-outcome.service.ts";
 import { MonitorPerformanceService } from "../features/monitors/services/monitor-performance.service.ts";
 import type {
@@ -50,7 +55,7 @@ type EvaluationServiceOptions = {
   monitorPerformance: MonitorPerformanceRepository;
   retention: EvaluationRetentionLookup;
   execution: Pick<EvaluationExecutionService, "execute">;
-  inputResolution: Pick<EvaluationInputsOffloadService, "resolveInputs">;
+  inputResolution: StoredInputsResolution;
   workflows: WorkflowApi;
   traces: Pick<TraceApi, "resolveViewerProtections">;
   /** Mints the own-only proof the `*Api` run reads are fenced by (ruling AGG-EVAL-PROOF). */
@@ -135,6 +140,30 @@ export class EvaluationService {
     }
   }
 
+  async resolveRunInputs(input: EvaluationRunLookup): Promise<Record<string, unknown>> {
+    const run = await this.findRunByEvaluationId(input);
+    return this.readStoredInputs({ tenantId: input.tenantId, inputs: run?.inputs });
+  }
+
+  /** Stored inputs with the offloaded ones read back; none where there is nothing to read. */
+  async readStoredInputs({
+    tenantId,
+    inputs: stored,
+  }: {
+    tenantId: string;
+    inputs: Record<string, unknown> | null | undefined;
+  }): Promise<Record<string, unknown>> {
+    if (!stored) return {};
+    // A batch item read that failed is thrown, so the job retries rather than writing no inputs.
+    const inputs = await this.options.inputResolution.resolveInputsForBackgroundJob({
+      tenantId,
+      inputs: stored,
+    });
+
+    // An offload that could not be read back is gone, not a set of variables.
+    return OFFLOADED_INPUTS_MARKER_KEY in inputs ? {} : inputs;
+  }
+
   async findRunsByTraceId(input: {
     tenantId: string;
     traceId: string;
@@ -146,6 +175,27 @@ export class EvaluationService {
         entry: "EvaluationService.findRunsByTraceId",
       }),
       traceId,
+    });
+  }
+
+  /** Every run on any of these traces; without its inputs, which are heavy, unless asked for. */
+  async findRunsOfTraces({
+    tenantId,
+    traceIds,
+    withInputs,
+  }: {
+    tenantId: string;
+    traceIds: readonly string[];
+    withInputs: boolean;
+  }): Promise<TraceEvaluationData[]> {
+    if (traceIds.length === 0) return [];
+    return this.options.repository.findTraceEvaluations({
+      authorization: await this.ownProof({
+        projectId: tenantId,
+        entry: "EvaluationService.findRunsOfTraces",
+      }),
+      traceIds,
+      withoutInputs: !withInputs,
     });
   }
 
@@ -194,7 +244,7 @@ export class EvaluationService {
    */
   async findInputs(
     input: EvaluationInputsQuery & { authorization: Authorization; userId: string | null },
-  ): Promise<Record<string, unknown> | null> {
+  ): Promise<EvaluationInputs> {
     const query = evaluationInputsQuerySchema.parse(input);
     const authorization = narrowAuthorizationOrNotFound({
       authorization: input.authorization,
@@ -207,7 +257,7 @@ export class EvaluationService {
       userId: input.userId,
       authorization,
     });
-    if (!canReadCapturedContent(protections)) return null;
+    if (!canReadEvaluationContent(protections)) return null;
 
     const read = await this.options.repository.findInputs({
       authorization,
@@ -215,10 +265,12 @@ export class EvaluationService {
     });
     if (read === null || read.inputs === null) return null;
 
-    return this.options.inputResolution.resolveInputs({
+    const inputs = await this.options.inputResolution.resolveInputs({
       tenantId: read.tenantId,
       inputs: read.inputs,
     });
+    const readable = readStoredEvaluationInputs(inputs);
+    return readable.kind === "preview" ? readable.preview : readable.inputs;
   }
 
   getMonitorPerformance(input: MonitorPerformanceQuery): Promise<OnlineEvaluationPerformance[]> {
@@ -227,6 +279,10 @@ export class EvaluationService {
 
   countEvaluatorOutcomes(input: EvaluatorOutcomeCountQuery): Promise<EvaluatorOutcomeCount[]> {
     return this.evaluatorOutcomes.countEvaluatorOutcomes(input);
+  }
+
+  findLastEvaluations(input: EvaluatorOutcomeCountQuery): Promise<ProjectLastEvaluation[]> {
+    return this.evaluatorOutcomes.findLastEvaluations(input);
   }
 
   countEvaluatorUsageByType(input: EvaluatorTypeUsageQuery): Promise<EvaluatorTypeUsage[]> {

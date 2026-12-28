@@ -24,10 +24,10 @@ Feature: The worker is the installed module list in the worker role
     And each one's process manager runs on a schedule
 
   @unit
-  Scenario: Online evaluation reports a skipped run when its provider is not configured
+  Scenario: Online evaluation reports a setup error when its provider is not configured
     Given an evaluation names a model provider the project has not configured
     When the evaluation the platform would run itself is dispatched
-    Then the run is reported as skipped, not as an error
+    Then the run is reported as an error filed under its setup cause, and nothing is thrown
     And the reason is carried so the customer can act on it
 
   @unit

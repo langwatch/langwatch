@@ -4,6 +4,7 @@ import type { ExperimentResultFeedbackRepository } from "./experiment-result-fee
 import type { ExperimentRunSizeRepository } from "./experiment-run-size.repository.ts";
 import type { ExperimentRunProcessingStores } from "./experiment-run.repositories.ts";
 import type { ExperimentRunRepository } from "./experiment-run.repository.ts";
+import type { ExperimentStoredErrorRepository } from "./experiment-stored-error.repository.ts";
 import type { ExperimentRepository } from "./experiment.repository.ts";
 
 /** The rows experiment reads and writes, chosen once at boot from one tier. */
@@ -18,4 +19,6 @@ export interface ExperimentRepositories {
   /** People's thumbs and comments on stored outputs. */
   readonly resultFeedback: ExperimentResultFeedbackRepository;
   readonly runProcessing: ExperimentRunProcessingStores;
+  /** Stored results whose error texts may hold a key, for the redaction step. */
+  readonly storedErrors: ExperimentStoredErrorRepository;
 }

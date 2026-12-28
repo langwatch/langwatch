@@ -21,6 +21,13 @@ const rendered = (overrides: Partial<Parameters<typeof formatSeriesGroupName>[0]
 
 describe("formatSeriesGroupName", () => {
   describe("given the evaluation verdict group-by", () => {
+    /** @scenario "Verdict and label buckets are named for what they hold" */
+    it("names the errored, processing and skipped buckets apart from the no-verdict one", () => {
+      expect(rendered({ groupKey: "error" })).toBe("Errored");
+      expect(rendered({ groupKey: "processing" })).toBe("Processing");
+      expect(rendered({ groupKey: "skipped" })).toBe("Skipped");
+    });
+
     it("names the no-verdict bucket for what it is, not 'unknown'", () => {
       expect(rendered({ groupKey: "unknown" })).toBe("No verdict");
     });
@@ -48,7 +55,17 @@ describe("formatSeriesGroupName", () => {
     });
 
     it("leaves a bucket it does not know alone", () => {
-      expect(groupName({ groupKey: "skipped" })).toBe("evaluation passed skipped");
+      expect(groupName({ groupKey: "maybe" })).toBe("evaluation passed maybe");
+    });
+  });
+
+  describe("given the evaluation label group-by", () => {
+    /** @scenario "Verdict and label buckets are named for what they hold" */
+    it("names a result with no label 'No label'", () => {
+      const label = { groupBy: "evaluations.evaluation_label", groupLabel: "Evaluation Label" };
+      expect(rendered({ ...label, groupKey: "unknown" })).toBe("No label");
+      expect(rendered({ ...label, groupKey: "" })).toBe("No label");
+      expect(rendered({ ...label, groupKey: "positive" })).toBe("positive");
     });
   });
 

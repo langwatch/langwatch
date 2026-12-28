@@ -205,6 +205,7 @@ describe("DataPrivacyService", () => {
             return rows;
           },
           findAllInOrganization: (input) => memory.findAllInOrganization(input),
+          findAllInOrganizations: (input) => memory.findAllInOrganizations(input),
           upsertForScope: (input) => memory.upsertForScope(input),
           mergeConfigForScope: (input) => memory.mergeConfigForScope(input),
           deleteForScope: (input) => memory.deleteForScope(input),
@@ -737,6 +738,51 @@ describe("DataPrivacyService", () => {
       });
     });
 
+    /** @scenario "Redaction that is off is turned on at Essential" */
+    it("turns redaction that is off on at Essential, keeping the rest of the project's rule", async () => {
+      const { service, stored } = await withProjectRule({
+        categories: { input: { disposition: "drop" } },
+        pii: { level: "disabled" },
+      });
+
+      await expect(service.turnOnPiiRedaction({ projectId: "project-1" })).resolves.toBe(
+        "ESSENTIAL",
+      );
+
+      const [rule] = await stored();
+      expect(rule?.config).toEqual({
+        categories: { input: { disposition: "drop" } },
+        pii: { level: "essential" },
+      });
+    });
+
+    /** @scenario "Redaction that is already on is left as it is" */
+    it("leaves a level that is already on as it is and writes nothing", async () => {
+      const { service, stored } = await withProjectRule({ pii: { level: "strict" } });
+      const before = await stored();
+
+      await expect(service.turnOnPiiRedaction({ projectId: "project-1" })).resolves.toBe("STRICT");
+
+      expect(await stored()).toEqual(before);
+    });
+
+    /** @scenario "A level set on another server since the last read is left as it is" */
+    it("keeps a level another server set after this one read the level as off", async () => {
+      const { service, repository, stored } = await withProjectRule({ pii: { level: "disabled" } });
+      await expect(service.getPiiRedactionLevel({ projectId: "project-1" })).resolves.toBe(
+        "DISABLED",
+      );
+      await build({ repository }).service.setPiiRedactionLevel({
+        projectId: "project-1",
+        level: "STRICT",
+      });
+
+      await expect(service.turnOnPiiRedaction({ projectId: "project-1" })).resolves.toBe("STRICT");
+
+      const [rule] = await stored();
+      expect(rule?.config.pii?.level).toBe("strict");
+    });
+
     /** @scenario "A level written for a project that is gone is refused by name" */
     it("refuses a project that is gone and writes nothing", async () => {
       const { service, stored } = build({
@@ -749,6 +795,37 @@ describe("DataPrivacyService", () => {
         service.setPiiRedactionLevel({ projectId: "project-gone", level: "STRICT" }),
       ).rejects.toMatchObject({ code: "project_not_found", httpStatus: 404 });
       await expect(stored()).resolves.toHaveLength(0);
+    });
+  });
+
+  describe("when a caller may only keep the patterns the PII model reads around", () => {
+    const readAround = { mode: "redact" as const, patterns: [{ named: "sign_off" as const }] };
+    const target = {
+      organizationId: ORGANIZATION_ID,
+      scope: { scopeType: "PROJECT" as const, scopeId: "project-1" },
+      personalOnly: false,
+    };
+
+    /** @scenario "Patterns staff take off during a save stay off" */
+    it("refuses to write back patterns staff took off after the save began", async () => {
+      const { service, repository, stored } = build();
+      const config: DataPrivacyConfig = { pii: { level: "strict", readAround } };
+      await repository.upsertForScope({ ...target, config });
+      const merge = repository.mergeConfigForScope.bind(repository);
+      vi.spyOn(repository, "mergeConfigForScope").mockImplementationOnce(async (input) => {
+        await repository.upsertForScope({ ...target, config: { pii: { level: "strict" } } });
+        return merge(input);
+      });
+
+      await expect(
+        service.setForScope({
+          ...target,
+          config,
+          mayNameNewKeys: true,
+          mayOnlyKeepReadAround: true,
+        }),
+      ).rejects.toMatchObject({ code: "data_privacy_read_around_staff_only" });
+      expect((await stored()).map((rule) => rule.config)).toEqual([{ pii: { level: "strict" } }]);
     });
   });
 });

@@ -93,6 +93,7 @@ export const signInProviderSecrets = {
   githubClientSecret: Secret.load("GITHUB_CLIENT_SECRET", { optional: true }),
   gitlabClientSecret: Secret.load("GITLAB_CLIENT_SECRET", { optional: true }),
   azureAdClientSecret: Secret.load("AZURE_AD_CLIENT_SECRET", { optional: true }),
+  claudeClientSecret: Secret.load("CLAUDE_CLIENT_SECRET", { optional: true }),
   auth0ClientSecret: Secret.load("AUTH0_CLIENT_SECRET", { optional: true }),
   oktaClientSecret: Secret.load("OKTA_CLIENT_SECRET", { optional: true }),
   cognitoClientSecret: Secret.load("COGNITO_CLIENT_SECRET", { optional: true }),

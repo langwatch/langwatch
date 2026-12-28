@@ -29,7 +29,7 @@ export async function installMetrics() {
     peers: [
       testPeer({
         token: DataPrivacyApi,
-        instance: createApiFixture<DataPrivacyApi>({ redactMetricAttributes: async () => {} }),
+        instance: createApiFixture<DataPrivacyApi>({ dropMetricContent: async () => undefined, redactMetricAttributes: async () => {} }),
       }),
       testPeer({
         token: DataRetentionApi,

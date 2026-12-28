@@ -74,6 +74,8 @@ export class TraceContentReadService {
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** Called when a value stored apart could not be read and its preview is answered. */
+    onPreviewKept?: () => void;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpans({
       authorization: input.authorization,
@@ -84,6 +86,7 @@ export class TraceContentReadService {
       opts: {
         full: true,
         ...(input.withEditOverlay !== undefined ? { withEditOverlay: input.withEditOverlay } : {}),
+        ...(input.onPreviewKept ? { onPreviewKept: input.onPreviewKept } : {}),
       },
     });
   }
@@ -150,6 +153,7 @@ export class TraceContentReadService {
     protections: unknown;
     withEditOverlay?: boolean;
     maxTraces?: number;
+    maxBytesPerThread?: number;
   }): Promise<Trace[]> {
     return this.read.getTracesWithSpansByThreadIds({
       authorization: input.authorization,
@@ -160,6 +164,9 @@ export class TraceContentReadService {
         full: true,
         ...(input.withEditOverlay !== undefined ? { withEditOverlay: input.withEditOverlay } : {}),
         ...(input.maxTraces !== undefined ? { maxTraces: input.maxTraces } : {}),
+        ...(input.maxBytesPerThread !== undefined
+          ? { maxBytesPerThread: input.maxBytesPerThread }
+          : {}),
       },
     });
   }

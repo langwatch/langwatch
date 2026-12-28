@@ -4,27 +4,12 @@
  * at 25.10, its peak no longer grows with older history; the sweep shows main's refused (code 241).
  * @see specs/lwql/stock-widgets-on-trace-metrics.feature
  */
-import {
-  DEFAULT_LWQL_RESOURCE_LIMITS,
-  type LangWatchQLResourceLimits,
-} from "@langwatch/analytics-contract/langwatch-ql-limits";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { ClickHouseLangWatchQLExecutorRepository } from "../../repositories/clickhouse/clickhouse.langwatch-ql-executor.repository.ts";
 import { floorLangWatchQLDedup } from "../../rules/lwql-dedup-floor.rules.ts";
 import {
-  createMeasurer,
-  described,
-  expectAnswered,
-  type Form,
-  median,
-  MEMORY_LIMIT_EXCEEDED,
-  mib,
-  type QueryLabel,
-  type Run,
-  sqlOf,
-} from "./attribution-widgets-measurement.ts";
-import {
+  PARAMETERS,
   PERMANENT_TENANTS,
   provisionAttributionViews,
   SEED_BUDGET_SECONDS,
@@ -41,6 +26,34 @@ import {
   startLangWatchQLClickHouse,
 } from "./lwql-clickhouse-harness.ts";
 import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
+import {
+  createMeasurer,
+  described,
+  expectAnswered,
+  type Form,
+  limitsAt,
+  lowest,
+  MEMORY_LIMIT_EXCEEDED,
+  mib,
+  type Run,
+  stockQueryForms,
+} from "./stock-widgets-measurement.ts";
+
+/** The three queries the fix changed; the cost queries run in the catalogue's form only. */
+const COMPARED_LABELS = ["att-change/change", "att-change/units", "att-table/passRates"] as const;
+type QueryLabel = (typeof COMPARED_LABELS)[number] | (typeof COST_COUNTED_ONCE)[number];
+
+/** Main's SQL for the three, frozen before the fix, and the catalogue's. */
+const sqlOf = stockQueryForms({
+  baseline: "stock-widget-queries.attribution-baseline.json",
+  labels: COMPARED_LABELS,
+  catalogueOnly: COST_COUNTED_ONCE,
+});
+/** Main read traces as written, before its keyed floor was always on, so drop its floor column. */
+const MAIN_VIEWS = VIEWS.map((view) => {
+  const { floorColumn, ...dedup } = view.dedup;
+  return view.name !== "traces" || floorColumn === undefined ? view : { ...view, dedup };
+});
 
 /**
  * C, below the shipped 1 GB: CI cannot seed production-size history in time. Swept at C, the
@@ -50,7 +63,7 @@ import { COST_COUNTED_ONCE } from "./stock-cost-counted-once.ts";
 const ATTRIBUTION_MEMORY_CAP_BYTES = 192 * 2 ** 20;
 /** How far a peak may sit from the no-history tenant's once older history no longer counts. */
 const HISTORY_TOLERANCE = 0.1;
-/** Runs of each new query per tenant; the comparisons read their median. */
+/** Runs of each new query per tenant; the comparisons read their lowest peak. */
 const RUNS = 3;
 /** Up to nine runs a case, each allowed the profile's 60 s. */
 const CASE_TIMEOUT_MS = 600_000;
@@ -67,21 +80,6 @@ const SWEEP_SEED_BUDGET_SECONDS = 900;
 /** Up to twelve runs a sweep case. */
 const SWEEP_CASE_TIMEOUT_MS = 900_000;
 
-const SHIPPED = DEFAULT_LWQL_RESOURCE_LIMITS;
-/** A shipped byte budget, kept in its shipped proportion to the memory cap. */
-const scaledToCap = (bytes: number, cap = ATTRIBUTION_MEMORY_CAP_BYTES) =>
-  Math.floor((bytes * cap) / SHIPPED.maxMemoryUsageBytes);
-
-/** Production's ceilings at `cap` on four threads, its spill and join budgets scaled with it. */
-const limitsAt = (cap: number): LangWatchQLResourceLimits => ({
-  ...SHIPPED,
-  maxMemoryUsageBytes: cap,
-  maxThreads: 4,
-  maxBytesBeforeExternalGroupBy: scaledToCap(SHIPPED.maxBytesBeforeExternalGroupBy, cap),
-  maxBytesBeforeExternalSort: scaledToCap(SHIPPED.maxBytesBeforeExternalSort, cap),
-  maxBytesInJoin: scaledToCap(SHIPPED.maxBytesInJoin, cap),
-});
-
 /** Production's ceilings at C, the cap every describe but units runs under. */
 const LIMITS = limitsAt(ATTRIBUTION_MEMORY_CAP_BYTES);
 /**
@@ -91,6 +89,18 @@ const LIMITS = limitsAt(ATTRIBUTION_MEMORY_CAP_BYTES);
  */
 const UNITS_MEASURE_CAP_BYTES = 1024 * 2 ** 20;
 const UNITS_LIMITS = limitsAt(UNITS_MEASURE_CAP_BYTES);
+
+/**
+ * No spill while att-change/change is measured: half of C is its GROUP BY state size, so timing
+ * would decide whether a run spills and peaks a third higher. Production spills at half of 1 GB.
+ * The cost queries keep the scaled budget, since some fit under C only by spilling.
+ */
+const MEASURED_WITHOUT_SPILL = {
+  max_bytes_before_external_group_by: 0,
+  max_bytes_ratio_before_external_group_by: 0,
+  max_bytes_before_external_sort: 0,
+  max_bytes_ratio_before_external_sort: 0,
+};
 
 /** The tasks#1125 cost queries; ship-rollout/traffic reads prompt_versions, a Postgres view. */
 const COST_QUERIES = COST_COUNTED_ONCE.filter((label) => label !== "ship-rollout/traffic");
@@ -132,10 +142,18 @@ describe("given three tenants' attribution traces, read over a 60-day period and
   let harness: LangWatchQLClickHouseHarness;
   let executor: ClickHouseLangWatchQLExecutorRepository;
   let seedSeconds = Number.NaN;
-  const measurer = createMeasurer({ harness: () => harness, executor: () => executor });
+  const measuring = {
+    harness: () => harness,
+    executor: () => executor,
+    sqlOf,
+    parameters: PARAMETERS,
+    views: VIEWS,
+    mainViews: MAIN_VIEWS,
+  };
+  const measurer = createMeasurer(measuring);
   const { measurements } = measurer;
   /** A separate cache, so units' raised-cap runs never mix with the 192 MiB ones. */
-  const unitsMeasurer = createMeasurer({ harness: () => harness, executor: () => executor });
+  const unitsMeasurer = createMeasurer(measuring);
 
   const measured = ({
     form,
@@ -151,6 +169,7 @@ describe("given three tenants' attribution traces, read over a 60-day period and
     harness = await startLangWatchQLClickHouse({
       suite: "attribution-widgets-memory",
       facts: "migrated",
+      server: "native-when-configured",
     });
     await provisionAttributionViews({ harness, limits: LIMITS });
     seedSeconds = await seedAttributionTenants({
@@ -211,7 +230,19 @@ describe("given three tenants' attribution traces, read over a 60-day period and
     await harness?.stop();
   }, 120_000);
 
-  it("runs the restricted identity at compatibility 25.10, four threads and the cap", async () => {
+  /** The restricted identity's spill budget for GROUP BY, read as it. */
+  const groupBySpill = async () => {
+    const result = await executor.execute({
+      sql:
+        "SELECT toString(getSetting('max_bytes_before_external_group_by')) AS bytes, " +
+        "toString(getSetting('max_bytes_ratio_before_external_group_by')) AS ratio",
+      tenantCapability: TENANTS.LARGE.keyHash,
+      projectIds: [TENANTS.LARGE.tenantId],
+    });
+    return result.rows;
+  };
+
+  it("runs the restricted identity at compatibility 25.10, four threads, the cap and the scaled spill budget", async () => {
     const result = await executor.execute({
       sql:
         "SELECT toString(getSetting('compatibility')) AS compatibility, " +
@@ -223,53 +254,78 @@ describe("given three tenants' attribution traces, read over a 60-day period and
     expect(result.rows).toEqual([
       { compatibility: "25.10", threads: "4", cap: String(ATTRIBUTION_MEMORY_CAP_BYTES) },
     ]);
+    const [spill] = await groupBySpill();
+    expect(spill?.bytes).toBe(String(LIMITS.maxBytesBeforeExternalGroupBy));
   });
 
   it(`seeds the three tenants within ${SEED_BUDGET_SECONDS} seconds`, () => {
     expect(seedSeconds).toBeLessThanOrEqual(SEED_BUDGET_SECONDS);
   });
 
-  describe("when main's att-change/change runs with and without 300 days of older history", () => {
-    it.each([TENANTS.LARGE, TENANTS.BARE])(
-      "answers on $name within the cap",
-      async (tenant) => {
-        const label = "att-change/change";
-        const runs = await measured({ form: "main", label, tenant });
-        expectAnswered({ runs, context: `main's ${label} on ${tenant.name}` });
-      },
-      CASE_TIMEOUT_MS,
-    );
-  });
+  describe("when att-change/change is measured without spill", () => {
+    beforeAll(async () => {
+      await harness.applyAccessModel({
+        views: VIEWS,
+        sourceDatabase: harness.factDatabase,
+        limits: LIMITS,
+        profileOverrides: MEASURED_WITHOUT_SPILL,
+      });
+    }, 120_000);
 
-  describe("when the catalogue's att-change/change runs on each tenant", () => {
-    const label = "att-change/change";
+    afterAll(async () => {
+      await harness.applyAccessModel({
+        views: VIEWS,
+        sourceDatabase: harness.factDatabase,
+        limits: LIMITS,
+      });
+    }, 120_000);
 
-    it(
-      "answers on every tenant within the cap, its peaks printed beside main's",
-      async () => {
-        for (const tenant of [TENANTS.LARGE, TENANTS.SMALL, TENANTS.BARE]) {
-          const runs = await measured({ form: "catalogue", label, tenant });
-          expectAnswered({ runs, context: `${label} on ${tenant.name}` });
-        }
-      },
-      CASE_TIMEOUT_MS,
-    );
+    it("runs the restricted identity with no GROUP BY spill", async () => {
+      expect(await groupBySpill()).toEqual([{ bytes: "0", ratio: "0" }]);
+    });
 
-    /** @scenario "att-change/change's memory no longer grows with the project's older history" */
-    it(
-      "peaks within a tenth of the tenant with no older history, median of three",
-      async () => {
-        const large = await measured({ form: "catalogue", label, tenant: TENANTS.LARGE });
-        const bare = await measured({ form: "catalogue", label, tenant: TENANTS.BARE });
-        expectAnswered({ runs: large, context: `${label} on LARGE` });
-        expectAnswered({ runs: bare, context: `${label} on BARE` });
-        const drift = Math.abs(median(large) - median(bare)) / median(bare);
-        expect(drift, `${described(large)} against ${described(bare)}`).toBeLessThanOrEqual(
-          HISTORY_TOLERANCE,
-        );
-      },
-      CASE_TIMEOUT_MS,
-    );
+    describe("when main's att-change/change runs with and without 300 days of older history", () => {
+      it.each([TENANTS.LARGE, TENANTS.BARE])(
+        "answers on $name within the cap",
+        async (tenant) => {
+          const label = "att-change/change";
+          const runs = await measured({ form: "main", label, tenant });
+          expectAnswered({ runs, context: `main's ${label} on ${tenant.name}` });
+        },
+        CASE_TIMEOUT_MS,
+      );
+    });
+
+    describe("when the catalogue's att-change/change runs on each tenant", () => {
+      const label = "att-change/change";
+
+      it(
+        "answers on every tenant within the cap, its peaks printed beside main's",
+        async () => {
+          for (const tenant of [TENANTS.LARGE, TENANTS.SMALL, TENANTS.BARE]) {
+            const runs = await measured({ form: "catalogue", label, tenant });
+            expectAnswered({ runs, context: `${label} on ${tenant.name}` });
+          }
+        },
+        CASE_TIMEOUT_MS,
+      );
+
+      /** @scenario "att-change/change's memory no longer grows with the project's older history" */
+      it(
+        "peaks within a tenth of the tenant with no older history, lowest of three",
+        async () => {
+          const large = await measured({ form: "catalogue", label, tenant: TENANTS.LARGE });
+          const bare = await measured({ form: "catalogue", label, tenant: TENANTS.BARE });
+          expectAnswered({ runs: large, context: `${label} on LARGE` });
+          expectAnswered({ runs: bare, context: `${label} on BARE` });
+          const drift = Math.abs(lowest(large) - lowest(bare)) / lowest(bare);
+          expect(drift, `${described(large)} against ${described(bare)}`).toBeLessThanOrEqual(
+            HISTORY_TOLERANCE,
+          );
+        },
+        CASE_TIMEOUT_MS,
+      );
+    });
   });
 
   describe("when the tasks#1125 stock cost queries run on the tenant with older history", () => {
@@ -322,14 +378,14 @@ describe("given three tenants' attribution traces, read over a 60-day period and
 
     /** @scenario "att-change/units's memory no longer grows with the project's older history" */
     it(
-      "peaks no more than a tenth above the tenant with no older history, median of three",
+      "peaks no more than a tenth above the tenant with no older history, lowest of three",
       async () => {
         await expectRaisedCap();
         const large = await unitsMeasured({ form: "catalogue", tenant: TENANTS.LARGE });
         const bare = await unitsMeasured({ form: "catalogue", tenant: TENANTS.BARE });
         expectAnswered({ runs: large, context: `${label} on LARGE` });
         expectAnswered({ runs: bare, context: `${label} on BARE` });
-        const growth = (median(large) - median(bare)) / median(bare);
+        const growth = (lowest(large) - lowest(bare)) / lowest(bare);
         expect(growth, `${described(large)} against ${described(bare)}`).toBeLessThanOrEqual(
           HISTORY_TOLERANCE,
         );
@@ -351,7 +407,7 @@ describe("given three tenants' attribution traces, read over a 60-day period and
         const catalogueMaxRows = Math.max(...catalogue.map((run) => run.rowsRead));
         const mainMinRows = Math.min(...main.map((run) => run.rowsRead));
         expect(catalogueMaxRows, context).toBeLessThan(mainMinRows);
-        const growth = (median(catalogue) - median(main)) / median(main);
+        const growth = (lowest(catalogue) - lowest(main)) / lowest(main);
         expect(growth, context).toBeLessThanOrEqual(HISTORY_TOLERANCE);
       },
       CASE_TIMEOUT_MS,
@@ -422,14 +478,14 @@ describe("given three tenants' attribution traces, read over a 60-day period and
     );
 
     it(
-      "keeps the new form within a tenth of no older history at every size, median of three",
+      "keeps the new form within a tenth of no older history at every size, lowest of three",
       async () => {
         const bare = await sweepMeasured({ form: "catalogue", label, tenant: TENANTS.BARE });
         expectAnswered({ runs: bare, context: `${label} on BARE` });
         for (const tenant of SWEEP_TENANTS) {
           const runs = await sweepMeasured({ form: "catalogue", label, tenant });
           expectAnswered({ runs, context: `${label} on ${tenant.name}` });
-          const drift = Math.abs(median(runs) - median(bare)) / median(bare);
+          const drift = Math.abs(lowest(runs) - lowest(bare)) / lowest(bare);
           const context = `${tenant.name}: ${described(runs)} against ${described(bare)}`;
           expect(drift, context).toBeLessThanOrEqual(HISTORY_TOLERANCE);
         }

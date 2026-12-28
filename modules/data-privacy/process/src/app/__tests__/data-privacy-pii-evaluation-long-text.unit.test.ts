@@ -66,6 +66,7 @@ describe("given an evaluator text checked on the PII model", () => {
           { entity_type: "EMAIL_ADDRESS", score: 1, start: characters - 15, end: characters },
         ],
         anonymized: text.replace("ana@example.com", "<EMAIL_ADDRESS>"),
+        priceUsd: expect.closeTo(characters * 0.0000005, 12),
       });
     });
 
@@ -152,6 +153,7 @@ describe("given an evaluator text checked on the PII model", () => {
         kind: "answered",
         findings: [{ entity_type: "EMAIL_ADDRESS", score: 1, start, end: start + 15 }],
         anonymized: `${before}<EMAIL_ADDRESS> and more`,
+        priceUsd: expect.closeTo(text.length * 0.0000005, 12),
       });
     });
 
@@ -166,7 +168,7 @@ describe("given an evaluator text checked on the PII model", () => {
 
       const answer = await org.app.evaluatePiiOnModel({ ...CHECK, text });
 
-      expect(answer).toEqual({ kind: "answered", findings: [], anonymized: text });
+      expect(answer).toEqual({ kind: "answered", findings: [], anonymized: text, priceUsd: 0 });
       expect(org.modelCalls()).toEqual([]);
       expect(await org.priced()).toEqual([]);
     });

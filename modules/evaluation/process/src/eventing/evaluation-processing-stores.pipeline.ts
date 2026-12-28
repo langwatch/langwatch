@@ -30,7 +30,7 @@ interface EvaluationEventingStores {
 
 /** The analytics operations evaluation's folds write through. */
 export type EvaluationAnalyticsWrites = EvaluationAnalyticsFoldWrites &
-  Pick<AnalyticsApi, "appendEvaluationAnalyticsRollup">;
+  Pick<AnalyticsApi, "appendEvaluationAnalyticsRollup" | "appendEvaluationAnalyticsRollupBatch">;
 
 /**
  * The stores evaluation_processing projects into: the run fold over the run

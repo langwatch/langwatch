@@ -20,6 +20,7 @@ describe("browser feature configuration", () => {
         },
         "api-key": { docsOrigins: ["https://app.langwatch.test", "https://langwatch.ai"] },
         authz: {},
+        automation: { allowInsecureLocalUrls: false },
         billing: {},
         evaluator: { hasLangevals: true },
         gateway: { gatewayBaseUrl: "https://gateway.langwatch.test" },

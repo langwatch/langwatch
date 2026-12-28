@@ -79,6 +79,7 @@ class RecordingAnnouncements implements BetterAuthAnnouncements {
   readonly reportError = vi.fn();
   readonly ssoAutoAddNurturing = vi.fn();
   readonly sessionNurturing = vi.fn();
+  readonly sessionRenewalNurturing = vi.fn();
 }
 
 const ACME = { id: "org_acme", name: "Acme", ssoDomain: "acme.com", ssoProvider: "google" };

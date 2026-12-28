@@ -75,6 +75,13 @@ export type TraceLegacyPage = {
   annotations?: Map<string, ProjectedAnnotation[]> | undefined;
 };
 
+/** How much of each thread a read takes, newest traces first. */
+export type ThreadReadLimits = {
+  maxTraces?: number | undefined;
+  /** Stored span bytes each thread may read, newest traces first; the newest always is. */
+  maxBytesPerThread?: number | undefined;
+};
+
 /** The tenant's retention policy, which widens the span read's floor past the platform default. */
 type TraceLegacySpanFloor = { retentionDays: RetentionDaysProvider | undefined };
 
@@ -131,12 +138,8 @@ export abstract class TraceLegacyReadRepository {
   ): Promise<TraceLegacyRow[]>;
 
   abstract findTracesWithSpansByThreadIds(
-    params: TraceLegacySpanFloor & {
-      authorization: Authorization;
-      projectId: string;
-      threadIds: string[];
-      maxTraces?: number | undefined;
-    },
+    params: TraceLegacySpanFloor &
+      ThreadReadLimits & { authorization: Authorization; projectId: string; threadIds: string[] },
   ): Promise<TraceLegacyRow[]>;
 
   /** The named threads' trace ids, one list per thread, oldest first; keys only, no content. */

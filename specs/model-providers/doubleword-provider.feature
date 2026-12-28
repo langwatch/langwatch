@@ -6,7 +6,7 @@ Feature: Doubleword model provider
   its models as "doubleword/<model>".
 
   Doubleword model ids carry the vendor's own slash and casing
-  ("deepseek-ai/DeepSeek-V4.1-Flash", "Qwen/Qwen3-Embedding-8B"), so every
+  ("deepseek-ai/DeepSeek-V4.1-Flash-1017", "Qwen/Qwen3-Embedding-8B"), so every
   place that reads "doubleword/<model>" splits on the first slash only.
 
   The shipped model catalog lists Doubleword's realtime models with their
@@ -33,9 +33,9 @@ Feature: Doubleword model provider
 
   @unit
   Scenario: A Doubleword model id keeps its own vendor slash
-    When a caller asks for "doubleword/deepseek-ai/DeepSeek-V4.1-Flash"
+    When a caller asks for "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017"
     Then the provider is Doubleword
-    And the model sent to Doubleword is "deepseek-ai/DeepSeek-V4.1-Flash"
+    And the model sent to Doubleword is "deepseek-ai/DeepSeek-V4.1-Flash-1017"
 
   @unit
   Scenario: Playground and workflow calls route to Doubleword
@@ -51,7 +51,7 @@ Feature: Doubleword model provider
 
   @unit
   Scenario: A Doubleword call is priced from the catalog
-    When a span for "doubleword/deepseek-ai/DeepSeek-V4.1-Flash" reports its token usage
+    When a span for "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017" reports its token usage
     Then its cost uses Doubleword's realtime price for that model
 
   @unit
@@ -73,6 +73,16 @@ Feature: Doubleword model provider
     Given Doubleword lists a model named "DeepSeek V4.1 Flash 1017" with the alias "deepseek-ai/DeepSeek-V4.1-Flash-1017"
     When the model-registry sync maps it
     Then the catalog entry is "doubleword/deepseek-ai/DeepSeek-V4.1-Flash-1017"
+
+  @unit
+  Scenario: A model Doubleword retired is not offered while its list still carries it
+    Given Doubleword's deprecations page retires Kimi K3 on 21 December 2026
+    And Doubleword's model list still names it, so the sync keeps it in the catalog
+    When the Doubleword model options are built after that day
+    Then Kimi K3 is not offered for Doubleword and its replacement is
+    And its price is still in the catalog
+    And a saved use of it says Doubleword shut it down and to pick a different model
+    And Kimi K3 is still offered from the other providers that serve it
 
   @unit
   Scenario: The catalog sync keeps the Doubleword models when it cannot read the list

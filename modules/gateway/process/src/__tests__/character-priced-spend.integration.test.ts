@@ -30,6 +30,7 @@ function toBudgetRow<
 }
 
 import type { SpendUsage } from "@langwatch/gateway-contract";
+import { llmModels } from "@langwatch/model-provider-contract";
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 import { nanoid } from "nanoid";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -59,14 +60,17 @@ const USER_ID = `usr-tts-${suffix}`;
 const VK_ID = `vk_tts_${suffix}`;
 const BUDGET_ID = `bdg-tts-${suffix}`;
 
-/** What OpenAI charges for 4000 characters of tts-1, in nano-USD. */
+/** 4000 characters of tts-1 at its catalog rate, in nano-USD. */
 const SPEECH_CHARS = 4000;
-const SPEECH_COST_NANO_USD = 60_000_000;
+const SPEECH_COST_NANO_USD = Math.round(
+  SPEECH_CHARS * llmModels.models["openai/tts-1"]!.pricing.inputCostPerCharacter! * 1e9,
+);
 
-/** What ElevenLabs charges for a minute of scribe_v1, in nano-USD:
- *  60 seconds at $0.0000611 per second. */
+/** A minute of scribe_v1 at its catalog rate, in nano-USD. */
 const TRANSCRIPTION_MS = 60_000;
-const TRANSCRIPTION_COST_NANO_USD = 3_666_000;
+const TRANSCRIPTION_COST_NANO_USD = Math.round(
+  60 * llmModels.models["elevenlabs/scribe_v1"]!.pricing.inputCostPerSecond! * 1e9,
+);
 
 let chRepo: GatewayBudgetClickHouseRepository;
 

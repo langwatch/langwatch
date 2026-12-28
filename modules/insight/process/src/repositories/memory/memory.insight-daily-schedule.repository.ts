@@ -1,5 +1,6 @@
 import type { InsightDailyRun, InsightDailyRunSetting } from "@langwatch/insight-contract";
 
+import { insightBoardPointerId } from "../../rules/insight-daily-run.rules.ts";
 import {
   byNewestRun,
   byOnThenId,
@@ -92,6 +93,26 @@ export class MemoryInsightDailyScheduleRepository implements InsightDailySchedul
       .flatMap((row) => decidedScheduleFromState(row))
       .toSorted(byOnThenId)
       .slice(0, take);
+  }
+
+  async findConversation({
+    projectId,
+    userId,
+    boardPointerId,
+  }: {
+    projectId: string;
+    userId: string;
+    boardPointerId: string;
+  }): Promise<string | null> {
+    const schedule = this.everyRow()
+      .filter((row) => row.projectId === projectId && row.state.userId === userId)
+      .filter((row) => row.state.conversationId !== null)
+      .toSorted((a, b) => (a.scheduleId < b.scheduleId ? -1 : 1))
+      .find(
+        ({ state }) =>
+          insightBoardPointerId({ kind: state.boardKind, id: state.boardId }) === boardPointerId,
+      );
+    return schedule?.state.conversationId ?? null;
   }
 
   /** Every row with the project and the schedule its key names, beside its run in flight row. */

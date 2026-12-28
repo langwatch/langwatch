@@ -19,12 +19,14 @@ export class RedisSessionContextMemoRepository extends CodingAgentSessionContext
   async find({
     tenantId,
     sessionId,
+    agentId,
   }: {
     tenantId: string;
     sessionId: string;
+    agentId?: string;
   }): Promise<SessionWorkingContext | null> {
     const raw = await this.redis.get(
-      CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId }),
+      CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId, agentId }),
     );
     if (raw === null) return null;
     try {
@@ -43,14 +45,16 @@ export class RedisSessionContextMemoRepository extends CodingAgentSessionContext
   async set({
     tenantId,
     sessionId,
+    agentId,
     context,
   }: {
     tenantId: string;
     sessionId: string;
+    agentId?: string;
     context: SessionWorkingContext;
   }): Promise<void> {
     await this.redis.set(
-      CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId }),
+      CodingAgentSessionContextMemoRepository.memoKey({ tenantId, sessionId, agentId }),
       JSON.stringify(context),
       "EX",
       SESSION_CONTEXT_MEMO_TTL_SECONDS,

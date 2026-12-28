@@ -44,8 +44,10 @@ describe("monitor runner marks", () => {
   /** @scenario "Every door that reaches the workflow runner carries the runsCode mark" */
   it("marks creating, changing, switching and copying a monitor runsCode", () => {
     expect(runsCode((capture, refuse) => monitorTrpcTransport.router(capture, refuse))).toEqual([
+      "applyTemplates",
       "copy",
       "create",
+      "patch",
       "toggle",
       "update",
     ]);
@@ -53,6 +55,7 @@ describe("monitor runner marks", () => {
       "patchApiMonitorsById",
       "postApiMonitors",
       "postApiMonitorsByIdToggle",
+      "postApiMonitorsTemplatesApply",
     ]);
   });
 });

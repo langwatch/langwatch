@@ -195,7 +195,7 @@ describe.each(backends)("given the $name monitor performance repository", ({ giv
           runs: 5,
           errors: 2,
           skipped: 1,
-          errorsByCode: { rate_limited: 1, timeout: 1 },
+          errorsByCode: { evaluator_rate_limited: 1, evaluator_timeout: 1 },
         },
       ]);
       expect(JSON.stringify(usage)).not.toContain("4111");

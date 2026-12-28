@@ -1,3 +1,5 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { GithubModule } from "../../app/github.app.ts";
@@ -119,6 +121,9 @@ async function harness({
     recordPullRequestChecksCompleted: { send: async (data) => void sent.push(data) },
   });
   const github = GithubModule.composeApi({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     repositories,
     api,
     config: { appSlug: "test-app", webhookSecret: "secret", signingKey: "key" },
@@ -320,6 +325,9 @@ async function turnTokenHarness(granted: Record<string, string>) {
     ],
   });
   const github = GithubModule.composeApi({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     repositories,
     api,
     config: { appSlug: "test-app", webhookSecret: "secret", signingKey: "key" },
