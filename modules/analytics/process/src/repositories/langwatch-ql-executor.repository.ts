@@ -16,8 +16,12 @@ export interface LangWatchQLExecutionRequest {
   readonly tenantCapability: string;
   /** The projects the capability scopes the run to, named in the query log's comment. */
   readonly projectIds: readonly string[];
-  /** Present only on a pushed placement: the projects its key-map check must find covered. */
-  readonly keyMapGuard?: { readonly projectIds: readonly string[] };
+  /** Present only where the server holds key rows: the projects its check must find covered. */
+  readonly keyMapGuard?: {
+    readonly projectIds: readonly string[];
+    /** The rows are the server's own copy of PostgreSQL's, not pushed ones. */
+    readonly isLocalCopy?: boolean;
+  };
 }
 
 /**
