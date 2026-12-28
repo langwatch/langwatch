@@ -70,6 +70,7 @@ export type MonitorQueryMoveNote = z.infer<typeof monitorQueryMoveNoteSchema>;
 export const MONITOR_QUERY_MOVE_HELD_REASONS = [
   "editor_flag_off",
   "editor_flag_unreadable",
+  "statement_refused",
   "changed_during_move",
   "pii_terms_unreadable",
 ] as const;

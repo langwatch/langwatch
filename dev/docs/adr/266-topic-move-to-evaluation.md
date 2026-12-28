@@ -239,3 +239,10 @@ its centroid, so the previous release's incremental clustering can use it.
 - Nothing is deleted. `Topic`, `TopicId` and the daily clustering code remain until row 9.3.
 - Each topic result costs one Postgres read of the move's row and the project's topics and one
   ClickHouse anchor read; a window holds at most 5,000 results a day per project.
+- A Data privacy rule stops neither the move nor the moved evaluation. The daily clustering read
+  each trace's input without asking the policy, and topic names are read by the same members
+  before and after. LangWatch's own statement is saved as the system; the same text saved by a
+  member is judged by the project's rules. Where a rule restricts the saved statement from the
+  project, each window reads the fixed one-item-per-trace statement as the system: inputs only,
+  never a transcript, output or tool call. Results, inputs and previews keep following each
+  reader's own access, and an evaluation a member repurposed is judged as theirs.

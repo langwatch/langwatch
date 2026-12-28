@@ -1512,7 +1512,7 @@ export class AnalyticsModule
 
   /**
    * Judged with the project's own protections, less the cost its saver may not see. The tools gate
-   * is included, unless it is judged as a background run.
+   * is included, unless it is judged as a background run. LangWatch's own statement meets no rule.
    */
   async describeLangWatchQLStatement(
     input: Readonly<{
@@ -1520,14 +1520,17 @@ export class AnalyticsModule
       sql: string;
       saver?: LangWatchQLStatementSaver;
       isBackgroundRun?: boolean;
+      isSystemStatement?: boolean;
     }>,
   ): Promise<LangWatchQLStatementDescription> {
-    const { projectId, sql, saver, isBackgroundRun = false } = input;
-    const protections = await this.#protections.resolveSavedStatementProtections({
-      projectId,
-      saver,
-      isBackgroundRun,
-    });
+    const { projectId, sql, saver, isBackgroundRun = false, isSystemStatement = false } = input;
+    const protections = isSystemStatement
+      ? await this.#protections.resolveSystemStatementProtections({ projectId })
+      : await this.#protections.resolveSavedStatementProtections({
+          projectId,
+          saver,
+          isBackgroundRun,
+        });
     const isInstantEvalsEnabled =
       statementMightCallEvalFunction(sql) && (await this.#isInstantEvalsEnabled(projectId));
     return this.#statementDescription.describe({
@@ -1732,6 +1735,13 @@ export class AnalyticsModule
     input: Readonly<{ projectId: string }>,
   ): Promise<LangWatchQLProtections> {
     return this.#protections.resolveSavedBackgroundQueryProtections({ projectId: input.projectId });
+  }
+
+  /** What a statement whose text is LangWatch's own reads as, for a worker only. */
+  resolveSystemStatementProtections(
+    input: Readonly<{ projectId: string }>,
+  ): Promise<LangWatchQLProtections> {
+    return this.#protections.resolveSystemStatementProtections({ projectId: input.projectId });
   }
 
   /**

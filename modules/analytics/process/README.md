@@ -152,10 +152,10 @@ validateLangWatchQLForRun(input: LangWatchQLValidationInput): Promise<LangWatchQ
 
 #### `describeLangWatchQLStatement`
 
-Judges a stored statement under the project's own view, or as its own runs are judged (`isBackgroundRun`), less the cost a `saver` may not see. Describes its view, WHERE and projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
+Judges a stored statement as the project, as its background run or as LangWatch's own, less the cost a `saver` may not see. Describes its view, WHERE and projection without ClickHouse; a refusal is `valid: false`, never a throw (ADR-235).
 
 ```typescript
-describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver; isBackgroundRun?: boolean; }>): Promise<LangWatchQLStatementDescription>;
+describeLangWatchQLStatement(input: Readonly<{ projectId: string; sql: string; saver?: LangWatchQLStatementSaver; isBackgroundRun?: boolean; isSystemStatement?: boolean; }>): Promise<LangWatchQLStatementDescription>;
 ```
 
 #### `findLangWatchQLUnseenAttributes`
@@ -290,6 +290,14 @@ The project's own view without the tools gate, only for a saved alert, automatio
 
 ```typescript
 resolveSavedBackgroundQueryProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
+```
+
+#### `resolveSystemStatementProtections`
+
+What a statement whose text is LangWatch's own reads as, whatever the project's rules restrict from people. Never for a statement a person can write, and never to answer one: only a worker reads the rows, and what it stores follows each reader's own access (ADR-266).
+
+```typescript
+resolveSystemStatementProtections(input: Readonly<{ projectId: string }>): Promise<LangWatchQLProtections>;
 ```
 
 #### `savedWorkbenchChartPlatformUrl`

@@ -6,6 +6,7 @@ import type {
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ExecuteEvaluationCommandData } from "@langwatch/evaluation-contract";
 import {
+  MONITOR_MOVED_CONVERSATION_QUERY,
   readsConversationsView,
   runsAtConversationLevel,
   type MonitorApi,
@@ -59,6 +60,7 @@ type EvaluationMicrobatchRunDeps = Readonly<{
     AnalyticsApi,
     | "resolveApiKeyRunCaller"
     | "resolveSavedBackgroundQueryProtections"
+    | "resolveSystemStatementProtections"
     | "assertLangWatchQLWithinBounds"
     | "validateLangWatchQL"
     | "hydrateLangWatchQLTextPage"
@@ -370,7 +372,10 @@ export class EvaluationMicrobatchRunService {
     return { sent: sent.length, unsent: unsent.length };
   }
 
-  /** The page pass of a statement over the traces as the project, hydrated with its calls. */
+  /**
+   * The page pass of a statement over the traces as the project, hydrated with its calls. The one
+   * the move wrote names only ids, so it is read as the system and no privacy rule stops it.
+   */
   private async readPage({
     sql,
     traces,
@@ -391,7 +396,8 @@ export class EvaluationMicrobatchRunService {
     } catch (error) {
       throw new MicrobatchRunHaltedError(error);
     }
-    const { project, protections } = caller;
+    const { project } = caller;
+    const protections = await this.protectionsOf({ sql, caller });
     const calls = this.deps.analytics.validateLangWatchQL({
       projectId: project.id,
       protections,
@@ -408,6 +414,19 @@ export class EvaluationMicrobatchRunService {
       window,
       isInstantEvalsEnabled: false,
     });
+  }
+
+  /** The run's own protections, or the system's for the exact statement the move writes. */
+  private async protectionsOf(input: { sql: string; caller: LangWatchQLRunCaller }) {
+    const { sql, caller } = input;
+    if (sql !== MONITOR_MOVED_CONVERSATION_QUERY) return caller.protections;
+    try {
+      return await this.deps.analytics.resolveSystemStatementProtections({
+        projectId: caller.project.id,
+      });
+    } catch (error) {
+      throw new MicrobatchRunHaltedError(error);
+    }
   }
 
   /** Which unmatched traces are in trace_summaries; none when the read fails. */
