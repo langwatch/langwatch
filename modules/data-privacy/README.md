@@ -45,11 +45,12 @@ Anything else data-privacy needs belongs to another module and is reached throug
 
 ## PII redaction model
 
-Strict PII analysis can go to the PII redaction model instead of Presidio, for organizations with
+Strict PII analysis can go to the PII redaction model, for organizations with
 the `release_pii_redaction_model_enabled` flag only, on a deployment that sets
 `PII_REDACTION_MODEL_ENDPOINT`: the Lambda alias ARN (`arn:aws:lambda:...:live`) or an HTTP address.
-Any problem with the model sends the batch to Presidio, then Google DLP, as for every other
-organization.
+Any problem with the model sends the batch to the check in this process, as for every other
+organization. Where `ops_pii_presidio_fallback_enabled` is on and Presidio is set up, it goes to
+Presidio, then Google DLP, instead: read "goes to Presidio" below as that check with the flag off.
 
 - **Billing.** Every batch the model answers is priced at 0.00005 dollars per 100 characters and
   recorded once, as a `gateway_spend` row of request type `pii_redaction`; a fallback is never
