@@ -34,18 +34,13 @@ function isSwitchOffer(offer: string | undefined): offer is keyof typeof NEXT_ST
 export const InstantEvalOffNotice: React.FC = () => {
   const { project } = useOrganizationTeamProject();
   // The read the search bar already made, answered from the same cache.
-  const { optInOffer } = useInstantEvalAccess({ projectId: project?.id });
+  const { isAvailable, optInOffer } = useInstantEvalAccess({ projectId: project?.id });
   const queryText = useFilterStore((s) => s.queryText);
   const notice = useFilterStore((s) => s.instantEvalOffNotice);
 
-  if (
-    !notice ||
-    notice.projectId !== project?.id ||
-    notice.query !== queryText ||
-    !isSwitchOffer(optInOffer)
-  ) {
-    return null;
-  }
+  // The strip speaks only for the query in the bar, and only while Instant Evals are still off.
+  const isAboutThisQuery = notice?.projectId === project?.id && notice?.query === queryText;
+  if (!notice || !isAboutThisQuery || isAvailable || !isSwitchOffer(optInOffer)) return null;
 
   return (
     <HStack
@@ -64,11 +59,11 @@ export const InstantEvalOffNotice: React.FC = () => {
         {NEXT_STEP[optInOffer]}
       </Text>
       {optInOffer === "enable" && (
-        <RoutedLink href={INSTANT_EVALS_SETTINGS_HREF} target="_blank" rel="noopener noreferrer">
-          <Button size="2xs" variant="outline">
+        <Button asChild size="2xs" variant="outline">
+          <RoutedLink href={INSTANT_EVALS_SETTINGS_HREF} target="_blank" rel="noopener noreferrer">
             Turn on Instant Evals
-          </Button>
-        </RoutedLink>
+          </RoutedLink>
+        </Button>
       )}
     </HStack>
   );

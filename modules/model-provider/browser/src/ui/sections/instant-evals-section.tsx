@@ -6,7 +6,7 @@
  */
 import { Link as RoutedLink } from "@langwatch/browser-host/link";
 import { ConfirmDialog } from "@langwatch/design-system/confirm-dialog";
-import { HStack, Text, VStack } from "@langwatch/design-system/primitives";
+import { Button, HStack, Text, VStack } from "@langwatch/design-system/primitives";
 import { Switch } from "@langwatch/design-system/switch";
 import { SectionTitle } from "@langwatch/design-system/typography";
 import {
@@ -36,16 +36,29 @@ const WHAT_IT_DOES =
 const TURN_ON_TITLE = "Turn on Instant Evals for your organization";
 const TURN_OFF_TITLE = "Turn off Instant Evals for your organization?";
 const TURN_OFF_BODY =
-  "Instant Evals stop for every project in your organization until an admin turns them on again. Results already judged stay.";
+  "LangWatch's model stops judging for every project in your organization until an admin turns Instant Evals on again. A project with its own decision model keeps judging with it. Results already judged stay.";
 
-/** Nothing until the access read answers, so the switch never flickers from off to on. */
+/** Nothing until the access read answers, so the switch never flickers; a failed read: Retry. */
 export function InstantEvalsSection({ projectId }: { projectId: string }) {
   // The read Default models already makes, so it is answered from the same cache.
   const access = modelProviderApi.instantEval.access.useQuery(
     { projectId },
     { staleTime: 5 * 60 * 1000 },
   );
-  if (!access.data) return null;
+  if (!access.data) {
+    if (!access.isError) return null;
+    return (
+      <HStack gap={3} data-testid="instant-evals-section-error">
+        <SectionTitle>Instant Evals</SectionTitle>
+        <Text textStyle="body" color="fg.muted">
+          Couldn't load the Instant Evals switch.
+        </Text>
+        <Button size="xs" variant="outline" onClick={() => void access.refetch()}>
+          Retry
+        </Button>
+      </HStack>
+    );
+  }
   return <InstantEvalsCard projectId={projectId} access={access.data} />;
 }
 
@@ -72,6 +85,8 @@ function InstantEvalsCard({
       const next = await (turningOn ? enable : disable).mutateAsync({ projectId });
       utils.instantEval.access.setData({ projectId }, next);
     } catch (error) {
+      // The change may have landed before the failure, so read the switch again either way.
+      void utils.instantEval.access.invalidate();
       host.failed({
         error,
         fallbackTitle: turningOn

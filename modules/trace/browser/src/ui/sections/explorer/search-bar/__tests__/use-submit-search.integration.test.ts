@@ -809,4 +809,46 @@ describe("given Instant Evals are off and the router marks a sentence that would
       expect(useFilterStore.getState().instantEvalOffNotice).toBeNull();
     });
   });
+
+  describe("when a later search lands on the same query without the mark", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
+    it("clears the strip, which spoke for the earlier search", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: false });
+      const filter = { kind: "filter", query: "status:error", decidedBy: "classifier" } as const;
+      act(() => result.current.submitSearch("is the user annoyed"));
+      act(() => lastCall().options.onSuccess?.({ ...filter, instantEvalOff: true }));
+      act(() => result.current.submitSearch("errors"));
+      act(() => lastCall().options.onSuccess?.(filter));
+
+      expect(useFilterStore.getState().instantEvalOffNotice).toBeNull();
+    });
+  });
+
+  describe("when the reader pressed Skip, so the eval was closed by them, not the switch", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
+    it("records no strip even if the route carries the mark", () => {
+      const { result } = renderSubmit({ isInstantEvalAvailable: true });
+      act(() =>
+        result.current.submitWithoutInstantEval({
+          projectId: "project-1",
+          sentence: "is the user annoyed",
+          question: { instructions: "the user is annoyed" },
+          target: "traces",
+          otherQuery: "",
+          fallbackQuery: '"is the user annoyed"',
+          timeRange: { from: 1_000, to: 2_000 },
+        }),
+      );
+      act(() =>
+        lastCall().options.onSuccess?.({
+          kind: "free_text",
+          query: '"is the user annoyed"',
+          decidedBy: "classifier",
+          instantEvalOff: true,
+        }),
+      );
+
+      expect(useFilterStore.getState().instantEvalOffNotice).toBeNull();
+    });
+  });
 });

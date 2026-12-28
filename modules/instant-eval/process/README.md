@@ -294,7 +294,7 @@ Permission `analytics:view`. Declared at `src/transport/instant-eval.rest.ts:128
 Answers at `/api/v1/instant-evals/access`.
 
 ```typescript
-// Response: instantEvalAccessStatusSchema, ../contract/src/instant-eval.schemas.ts:687
+// Response: instantEvalAccessStatusSchema, ../contract/src/instant-eval.schemas.ts:689
 interface Response {
   released: boolean;
   hostedReleased: boolean;

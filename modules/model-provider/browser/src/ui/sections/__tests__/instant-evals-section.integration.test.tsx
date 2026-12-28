@@ -107,6 +107,8 @@ describe("given an organization admin of a self-serve organization with Instant 
       );
       expect(screen.getByRole("dialog")).toBeInTheDocument();
       expect(host.successes).toEqual([]);
+      // The change may have landed before the failure, so the switch is read again.
+      expect(mockInvalidate).toHaveBeenCalled();
     });
   });
 });
@@ -177,5 +179,20 @@ describe("given the access read has not answered yet", () => {
     renderSection();
 
     expect(screen.queryByTestId("instant-evals-section")).toBeNull();
+  });
+});
+
+describe("given the access read failed", () => {
+  /** @scenario "An organization admin turns Instant Evals on and off in Settings" */
+  it("says so and offers Retry, which reads the switch again", async () => {
+    const refetch = vi.fn();
+    mockAccess.mockReturnValue({ data: undefined, isLoading: false, isError: true, refetch });
+    renderSection();
+
+    expect(screen.getByTestId("instant-evals-section-error")).toHaveTextContent(
+      "Couldn't load the Instant Evals switch.",
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalled();
   });
 });

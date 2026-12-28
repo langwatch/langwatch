@@ -16,9 +16,9 @@ T = TypeVar("T", bound="GetInstantEvalAccessResponse200")
 class GetInstantEvalAccessResponse200:
     """
     Attributes:
-        released (bool): Whether a run may start for this project, on LangWatch's model or the project's own decision
-            model.
-        hosted_released (bool): Whether LangWatch's own model may judge for this project.
+        released (bool): Whether Instant Evals are released for this project, on LangWatch's model or the project's own
+            decision model. Released is eligibility: a run still needs its judge configured.
+        hosted_released (bool): Whether LangWatch's own model is released to judge for this project.
         organization_switch (GetInstantEvalAccessResponse200OrganizationSwitch): The organization's own Instant Evals
             switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the
             plan or the install decides instead, and the switch does not apply.

@@ -52,11 +52,12 @@ def sync_detailed(
 ) -> Response[GetInstantEvalAccessResponse200]:
     """Read the project's Instant Evals access
 
-     Read whether Instant Evals may run for the project, and the state of the organization's own switch.
-    On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
-    switches them on in Settings > Model providers, after reading where the judged text goes. Switching
-    them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's licence decides instead.
+     Read whether Instant Evals are released for the project, and the state of the organization's own
+    switch. Released is eligibility, not readiness: a run still needs its judge configured. On LangWatch
+    Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them
+    on in Settings > Model providers, after reading where the judged text goes. Switching them on costs
+    nothing; runs are billed as they judge. organizationSwitch is not_offered where the plan or a self-
+    hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -81,11 +82,12 @@ def sync(
 ) -> GetInstantEvalAccessResponse200 | None:
     """Read the project's Instant Evals access
 
-     Read whether Instant Evals may run for the project, and the state of the organization's own switch.
-    On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
-    switches them on in Settings > Model providers, after reading where the judged text goes. Switching
-    them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's licence decides instead.
+     Read whether Instant Evals are released for the project, and the state of the organization's own
+    switch. Released is eligibility, not readiness: a run still needs its judge configured. On LangWatch
+    Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them
+    on in Settings > Model providers, after reading where the judged text goes. Switching them on costs
+    nothing; runs are billed as they judge. organizationSwitch is not_offered where the plan or a self-
+    hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -106,11 +108,12 @@ async def asyncio_detailed(
 ) -> Response[GetInstantEvalAccessResponse200]:
     """Read the project's Instant Evals access
 
-     Read whether Instant Evals may run for the project, and the state of the organization's own switch.
-    On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
-    switches them on in Settings > Model providers, after reading where the judged text goes. Switching
-    them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's licence decides instead.
+     Read whether Instant Evals are released for the project, and the state of the organization's own
+    switch. Released is eligibility, not readiness: a run still needs its judge configured. On LangWatch
+    Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them
+    on in Settings > Model providers, after reading where the judged text goes. Switching them on costs
+    nothing; runs are billed as they judge. organizationSwitch is not_offered where the plan or a self-
+    hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -133,11 +136,12 @@ async def asyncio(
 ) -> GetInstantEvalAccessResponse200 | None:
     """Read the project's Instant Evals access
 
-     Read whether Instant Evals may run for the project, and the state of the organization's own switch.
-    On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
-    switches them on in Settings > Model providers, after reading where the judged text goes. Switching
-    them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's licence decides instead.
+     Read whether Instant Evals are released for the project, and the state of the organization's own
+    switch. Released is eligibility, not readiness: a run still needs its judge configured. On LangWatch
+    Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them
+    on in Settings > Model providers, after reading where the judged text goes. Switching them on costs
+    nothing; runs are billed as they judge. organizationSwitch is not_offered where the plan or a self-
+    hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.

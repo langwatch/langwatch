@@ -112,6 +112,13 @@ function classificationOf(
 }
 
 /** Puts one router answer on screen: chips, a phrase, a question, or a run. */
+/** The route with no "Instant Evals are off" marker, for a search the member chose not to judge. */
+function withoutOffMarker(result: RouteSearchResult): RouteSearchResult {
+  if (!("instantEvalOff" in result)) return result;
+  const { instantEvalOff: _off, ...rest } = result;
+  return rest;
+}
+
 function useApplyRoute({
   onLangy,
   onInstantEval,
@@ -123,8 +130,10 @@ function useApplyRoute({
   // After the apply, against the text the store settled on, as the other strips are.
   const noteInstantEvalOff = useCallback(
     ({ result, projectId }: { result: { instantEvalOff?: true }; projectId: string }) => {
-      if (!result.instantEvalOff) return;
-      recordInstantEvalOffNotice({ projectId, query: useFilterStore.getState().queryText });
+      // An unmarked search supersedes the last notice, even when it lands on the same query.
+      recordInstantEvalOffNotice(
+        result.instantEvalOff ? { projectId, query: useFilterStore.getState().queryText } : null,
+      );
     },
     [recordInstantEvalOffNotice],
   );
@@ -364,7 +373,14 @@ function useRouteSubmit({
           { ...search, ...classification },
           routeCallbacks({
             isCurrent: () => seq === submitSeqRef.current,
-            onRoute: (result) => applyRoute({ result, text, projectId, timeRange: range }),
+            // After a Skip the eval was closed by the member, not by the organization's switch.
+            onRoute: (result) =>
+              applyRoute({
+                result: withoutInstantEval ? withoutOffMarker(result) : result,
+                text,
+                projectId,
+                timeRange: range,
+              }),
             onPhrase: () => applyQueryText(requoteBareTerms(text)),
           }),
         );

@@ -163,6 +163,41 @@ describe("Feature: The Instant Eval run over REST", () => {
     });
   });
 
+  describe("given a key carrying analytics:view only", () => {
+    describe("when the project's Instant Evals access is read", () => {
+      /** @scenario "The API reads the project's Instant Evals status without a member" */
+      it("answers the status for the credential's own project", async () => {
+        const status = {
+          released: false,
+          hostedReleased: false,
+          organizationSwitch: "off" as const,
+        };
+        const getAccessStatus = vi.fn<InstantEvalApi["getAccessStatus"]>(async () => status);
+        const api = mount({ getAccessStatus }, (permission) => permission === "analytics:view");
+
+        const res = await api.get("/access");
+
+        expect(res.status).toBe(200);
+        expect(await res.json()).toEqual(status);
+        expect(getAccessStatus).toHaveBeenCalledWith({ projectId: PROJECT_ID });
+      });
+    });
+  });
+
+  describe("given a key carrying no analytics permission", () => {
+    describe("when the project's Instant Evals access is read", () => {
+      it("refuses with 403 and reads nothing", async () => {
+        const getAccessStatus = vi.fn<InstantEvalApi["getAccessStatus"]>();
+        const api = mount({ getAccessStatus }, () => false);
+
+        const res = await api.get("/access");
+
+        expect(res.status).toBe(403);
+        expect(getAccessStatus).not.toHaveBeenCalled();
+      });
+    });
+  });
+
   describe("given a run that judged two pages", () => {
     describe("when it is read", () => {
       /** @scenario "A run reports its progress, its matches per question and what it spent" */

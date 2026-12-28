@@ -902,7 +902,8 @@ function StructuredSearchBar({
       </Flex>
       <SearchedAsNotice />
       <SearchFallbackNotice />
-      <InstantEvalOffNotice />
+      {/* About the submitted query, so it steps aside while the member types a new one. */}
+      {!hasUnsubmittedText && <InstantEvalOffNotice />}
       {/* Unified error banner — handles both parse errors and AI errors.
           AI error takes priority when both are present (AI mode is the
           active flow). Rendered outside the Flex row so it spans the

@@ -216609,13 +216609,13 @@ type GetInstantEvalAccessResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *struct {
-		// HostedReleased Whether LangWatch's own model may judge for this project.
+		// HostedReleased Whether LangWatch's own model is released to judge for this project.
 		HostedReleased bool `json:"hostedReleased"`
 
 		// OrganizationSwitch The organization's own Instant Evals switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the plan or the install decides instead, and the switch does not apply.
 		OrganizationSwitch GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch `json:"organizationSwitch"`
 
-		// Released Whether a run may start for this project, on LangWatch's model or the project's own decision model.
+		// Released Whether Instant Evals are released for this project, on LangWatch's model or the project's own decision model. Released is eligibility: a run still needs its judge configured.
 		Released bool `json:"released"`
 	}
 }
@@ -259263,13 +259263,13 @@ func ParseGetInstantEvalAccessResponse(rsp *http.Response) (*GetInstantEvalAcces
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest struct {
-			// HostedReleased Whether LangWatch's own model may judge for this project.
+			// HostedReleased Whether LangWatch's own model is released to judge for this project.
 			HostedReleased bool `json:"hostedReleased"`
 
 			// OrganizationSwitch The organization's own Instant Evals switch on LangWatch Cloud. An organization admin turns it on in Settings > Model providers. not_offered: the plan or the install decides instead, and the switch does not apply.
 			OrganizationSwitch GetInstantEvalAccess200JSONResponseBodyOrganizationSwitch `json:"organizationSwitch"`
 
-			// Released Whether a run may start for this project, on LangWatch's model or the project's own decision model.
+			// Released Whether Instant Evals are released for this project, on LangWatch's model or the project's own decision model. Released is eligibility: a run still needs its judge configured.
 			Released bool `json:"released"`
 		}
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {

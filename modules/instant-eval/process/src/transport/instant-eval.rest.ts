@@ -54,7 +54,7 @@ const SAMPLE_DESCRIPTION =
   "Read a few of the run's rows with the text that was judged beside the verdict it received. The text is re-read through the statement's own extraction functions, so nothing is judged again and reading a sample is free.";
 
 const ACCESS_DESCRIPTION =
-  "Read whether Instant Evals may run for the project, and the state of the organization's own switch. On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them on in Settings > Model providers, after reading where the judged text goes. Switching them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is not_offered where the plan or a self-hosted install's licence decides instead.";
+  "Read whether Instant Evals are released for the project, and the state of the organization's own switch. Released is eligibility, not readiness: a run still needs its judge configured. On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them on in Settings > Model providers, after reading where the judged text goes. Switching them on costs nothing; runs are billed as they judge. organizationSwitch is not_offered where the plan or a self-hosted install's licence decides instead.";
 
 const RUN_NOT_FOUND = {
   status: 404,

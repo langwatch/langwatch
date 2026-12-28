@@ -116,11 +116,12 @@ export class InstantEvalOptInService {
    */
   async getStatus({ projectId }: { projectId: string }): Promise<InstantEvalAccessStatus> {
     const organizationId = await this.organizationOf(projectId);
-    const [released, hostedReleased, switchOffered] = await Promise.all([
-      this.peers.isReleased({ projectId }),
+    const [hostedReleased, switchOffered] = await Promise.all([
       this.peers.isHostedReleased({ projectId }),
       this.offersSwitchTo({ projectId, organizationId }),
     ]);
+    // Read once: a hosted release is a release, so the two fields never disagree mid-switch.
+    const released = hostedReleased || (await this.peers.isReleased({ projectId }));
     if (!switchOffered) return { released, hostedReleased, organizationSwitch: "not_offered" };
     // Where the switch is offered, LangWatch's model is released by the switch alone.
     return { released, hostedReleased, organizationSwitch: hostedReleased ? "on" : "off" };

@@ -194,7 +194,7 @@ export interface QuerySlice {
   recordSearchNotice: (notice: SearchNotice) => void;
 
   /** Say the search that just landed stood in for an Instant Eval, which are off. */
-  recordInstantEvalOffNotice: (notice: { projectId: string; query: string }) => void;
+  recordInstantEvalOffNotice: (notice: { projectId: string; query: string } | null) => void;
 }
 
 /**

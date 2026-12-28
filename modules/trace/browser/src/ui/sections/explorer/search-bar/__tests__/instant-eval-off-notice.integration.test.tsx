@@ -13,10 +13,13 @@ vi.mock("../../../../../behavior/use-organization-team-project.ts", () => ({
   useOrganizationTeamProject: () => ({ project: { id: "project-1" } }),
 }));
 
-const access = vi.hoisted(() => ({ optInOffer: "enable" as string | undefined }));
+const access = vi.hoisted(() => ({
+  isAvailable: false,
+  optInOffer: "enable" as string | undefined,
+}));
 vi.mock("../../../../../features/instant-eval/behavior/use-instant-eval-access.ts", () => ({
   useInstantEvalAccess: () => ({
-    isAvailable: false,
+    isAvailable: access.isAvailable,
     optInOffer: access.optInOffer,
     viaConnect: false,
   }),
@@ -39,6 +42,7 @@ function searchedWhileOff() {
 }
 
 beforeEach(() => {
+  access.isAvailable = false;
   access.optInOffer = "enable";
   useFilterStore.getState().clearAll();
   useFilterStore.setState({ instantEvalOffNotice: null });
@@ -82,6 +86,26 @@ describe("given a sentence that would have been an Instant Eval was searched whi
       searchedWhileOff();
       render(<InstantEvalOffNotice />, { wrapper });
       expect(screen.queryByTestId("instant-eval-off-notice")).toBeNull();
+    });
+  });
+
+  describe("when Instant Evals have since been turned on", () => {
+    /** @scenario "A sentence that would have been an Instant Eval says Instant Evals are off" */
+    it("shows nothing, since they are no longer off", () => {
+      access.isAvailable = true;
+      searchedWhileOff();
+      render(<InstantEvalOffNotice />, { wrapper });
+      expect(screen.queryByTestId("instant-eval-off-notice")).toBeNull();
+    });
+  });
+
+  describe("when the admin's link is rendered", () => {
+    it("is one link, with no button nested inside it", () => {
+      searchedWhileOff();
+      render(<InstantEvalOffNotice />, { wrapper });
+      const link = screen.getByRole("link", { name: "Turn on Instant Evals" });
+      expect(link.querySelector("button")).toBeNull();
+      expect(link.closest("button")).toBeNull();
     });
   });
 

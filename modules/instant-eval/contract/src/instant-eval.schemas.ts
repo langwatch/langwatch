@@ -671,9 +671,11 @@ const instantEvalAccessStatusSchemaDefinition = z.object({
   released: z
     .boolean()
     .describe(
-      "Whether a run may start for this project, on LangWatch's model or the project's own decision model.",
+      "Whether Instant Evals are released for this project, on LangWatch's model or the project's own decision model. Released is eligibility: a run still needs its judge configured.",
     ),
-  hostedReleased: z.boolean().describe("Whether LangWatch's own model may judge for this project."),
+  hostedReleased: z
+    .boolean()
+    .describe("Whether LangWatch's own model is released to judge for this project."),
   organizationSwitch: z
     .enum(["on", "off", "not_offered"])
     .describe(
