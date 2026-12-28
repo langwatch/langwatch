@@ -121,7 +121,7 @@ describe("given a process with private routes", () => {
 
 describe("given a staged route that a switch turns on while a replay reads", () => {
   /** @scenario "A replay asks the server that a switch brought while it read" */
-  it.each([
+  it.each<{ before: string; privateRoutes: Record<string, string> }>([
     { before: "no private route", privateRoutes: {} },
     { before: "another private route", privateRoutes: { organization_own: "http://own.test/own" } },
   ])("lists the tenant on that server, from $before", async ({ privateRoutes: before }) => {
