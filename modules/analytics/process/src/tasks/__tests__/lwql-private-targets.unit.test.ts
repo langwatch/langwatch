@@ -10,6 +10,7 @@ import { privateRouteNameOf } from "@langwatch/process-stores";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { LwqlManagedPostgresLoginError } from "../../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLSelfProvisioningService,
   LwqlPrivateCollectionAbsentError,
@@ -715,6 +716,34 @@ describe("given a managed private server whose database has another reader", () 
       readers: ["langwatch_lwql_0123456789ab"],
     });
     expect(String(warnings[0]?.message)).toContain("already has another reader; drop that user");
+    expect(policyChecks).toEqual([]);
+  });
+});
+
+describe("given a managed private server and a PostgreSQL login that lacks its server's role", () => {
+  /** @scenario "A PostgreSQL login without the role of its server is refused" */
+  it("warns naming the organisation, the login's variable and the role to grant", async () => {
+    const { done } = run({
+      endpoints: [{ organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" }],
+      converge: async ({ postgresRole: role = "" }) => {
+        throw new LwqlManagedPostgresLoginError({
+          gap: "roleless",
+          target: { collection: "lwql_postgres_acme_db", role },
+          cause: new Error("no direct member"),
+        });
+      },
+    });
+    await done;
+
+    const warnings = logCalls.filter((call) => call.level === "warn");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.fields).toMatchObject({
+      organizationId: "org-acme",
+      variable: "LWQL_PRIVATE_POSTGRES_URL__<label>__org-acme",
+      collection: "lwql_postgres_acme_db",
+      role: `lwql_org_${createHash("md5").update("org-acme").digest("hex")}`,
+    });
+    expect(String(warnings[0]?.message)).toContain("no direct member of the named role");
     expect(policyChecks).toEqual([]);
   });
 });
