@@ -44,6 +44,7 @@ import {
   type EvaluatorType,
   type EvaluatorUpdateInput,
   type EvaluatorWithFields,
+  type EvaluatorWorkflowPublish,
   type EvaluatorWorkflowRun,
   type EvaluatorWorkflowFields,
   type NativeEvaluatorExecutionInput,
@@ -97,6 +98,7 @@ import { EvaluatorEngineService } from "../services/evaluator-engine.service.ts"
 import { EvaluatorExampleService } from "../services/evaluator-example.service.ts";
 import { EvaluatorGuardrailCheckService } from "../services/evaluator-guardrail-check.service.ts";
 import { EvaluatorHistoryService } from "../services/evaluator-history.service.ts";
+import { EvaluatorLabelService } from "../services/evaluator-label.service.ts";
 import {
   EvaluatorLifecycleFactsService,
   type EvaluatorLifecycleSenders,
@@ -109,7 +111,9 @@ import { EvaluatorSpendingService } from "../services/evaluator-spending.service
 import { EvaluatorTemplateService } from "../services/evaluator-template.service.ts";
 import { EvaluatorVersionService } from "../services/evaluator-version.service.ts";
 import { EvaluatorWorkflowArchiveService } from "../services/evaluator-workflow-archive.service.ts";
+import { EvaluatorWorkflowPinService } from "../services/evaluator-workflow-pin.service.ts";
 import { EvaluatorWorkflowPublicationService } from "../services/evaluator-workflow-publication.service.ts";
+import { EvaluatorWorkflowPublishCheckService } from "../services/evaluator-workflow-publish-check.service.ts";
 import { EvaluatorWorkflowVersionService } from "../services/evaluator-workflow-version.service.ts";
 import {
   EvaluatorService as EvaluatorRuntimeService,
@@ -155,6 +159,7 @@ type EvaluatorAppParts = Readonly<{
   versions: EvaluatorVersionService;
   /** What a change moves the online evaluations that are on to, asked before it runs. */
   spending: EvaluatorSpendingService;
+  labels: EvaluatorLabelService;
   modelProviders: ModelProviderApi;
   permissions: AuthzApi;
   graph: EvaluatorGraph;
@@ -165,6 +170,8 @@ type EvaluatorAppParts = Readonly<{
   publicBaseUrl: string | undefined;
   templates: EvaluatorTemplateService;
   workflowVersions: EvaluatorWorkflowVersionService;
+  workflowPins: EvaluatorWorkflowPinService;
+  workflowPublishes: EvaluatorWorkflowPublishCheckService;
   restores: EvaluatorRestoreService;
   /** The upgrade's move of langevals-run evaluators onto LangWatch engines. */
   engineMoves: EvaluatorEngineMoveService;
@@ -223,6 +230,11 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       auditLog: dependencies.auditLog,
     });
     const guardrails = EvaluatorGuardrailCheckService.create(channels);
+    const labels = EvaluatorLabelService.create({
+      repository: repositories.evaluators,
+      versions,
+      guardrails,
+    });
     const evaluators = EvaluatorRuntimeService.create({
       versions,
       repository: repositories.evaluators,
@@ -254,6 +266,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
         engines,
         monitors: channels.monitors,
       }),
+      labels,
       creationCaps,
       modelProviders: dependencies.modelProviders,
       permissions: dependencies.permissions,
@@ -274,6 +287,17 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
       workflowVersions: EvaluatorWorkflowVersionService.create({
         repository: repositories.evaluators,
         workflows: dependencies.workflows,
+      }),
+      workflowPins: EvaluatorWorkflowPinService.create({
+        repository: repositories.evaluators,
+        workflows: dependencies.workflows,
+        guardrails,
+      }),
+      workflowPublishes: EvaluatorWorkflowPublishCheckService.create({
+        repository: repositories.evaluators,
+        versions,
+        attached: channels.guardrails,
+        guardrails,
       }),
       restores: EvaluatorRestoreService.create({
         repository: repositories.evaluators,
@@ -450,17 +474,18 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     input: AssignEvaluatorLabelInput & { caller?: EvaluatorCaller },
   ): Promise<EvaluatorLabel> {
     await this.#dependencies.piiStart.assertLabelMove(input);
-    return this.#dependencies.versions.assignLabel(input);
+    return this.#dependencies.labels.assignLabel(input);
   }
 
   async previewLabel(input: AssignEvaluatorLabelInput): Promise<EvaluatorSpendingPreview> {
     await this.#dependencies.piiStart.assertLabelMove(input);
+    await this.#dependencies.labels.assertAssignable(input);
     return this.#dependencies.spending.previewLabel(input);
   }
 
   async removeLabel(input: RemoveEvaluatorLabelInput): Promise<void> {
     await this.#dependencies.piiStart.assertLabelMove({ ...input, version: null });
-    return this.#dependencies.versions.removeLabel(input);
+    return this.#dependencies.labels.removeLabel(input);
   }
 
   /** The evaluator at a label, or the latest when no label is given or the label points nowhere. */
@@ -813,7 +838,7 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     workflowVersionId?: string;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
-    return this.#dependencies.workflowVersions.useWorkflowVersion(input);
+    return this.#dependencies.workflowPins.useWorkflowVersion(input);
   }
 
   /** Unpins a workflow evaluator, so it follows each version its workflow publishes. */
@@ -822,7 +847,19 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     projectId: string;
     caller?: EvaluatorCaller;
   }): Promise<Evaluator> {
-    return this.#dependencies.workflowVersions.followLatestWorkflowVersion(input);
+    return this.#dependencies.workflowPins.followLatestWorkflowVersion(input);
+  }
+
+  /** Refuses an unpublish while a guardrail runs an evaluator on the workflow, pinned or not. */
+  assertWorkflowUnpublishable(
+    input: Omit<EvaluatorWorkflowPublish, "workflowVersionId">,
+  ): Promise<void> {
+    return this.#dependencies.workflowPublishes.assertUnpublishable(input);
+  }
+
+  /** Refuses a publish that would stop a guardrail on an evaluator following the workflow. */
+  assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void> {
+    return this.#dependencies.workflowPublishes.assertPublishable(input);
   }
 
   /** The workflow version a run of the workflow as an evaluator uses. */
