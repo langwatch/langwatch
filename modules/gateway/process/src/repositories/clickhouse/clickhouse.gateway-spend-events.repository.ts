@@ -17,6 +17,7 @@ import {
   type SpendBucket,
   type SpendGroupByKey,
 } from "@langwatch/gateway-contract";
+import { ConcurrencyLimiter } from "@langwatch/limiter";
 /**
  * Gateway spend: the per-request billing record, one row per REQUEST at its
  * latest status, keyed (TenantId, GatewayRequestId) on a ReplacingMergeTree;
@@ -60,6 +61,8 @@ const usageRowsSchema = z.array(
 const TABLE = "gateway_spend" as const;
 /** Project ids per daily statement: about 38 KB of parameter, under the field cap. */
 const DAILY_READ_CHUNK = 1_000;
+/** Projects one read across tenants asks at once, so it never fills ClickHouse's read slots. */
+const TENANT_READS_AT_ONCE = 4;
 /** Request ids per erasure statement: ids may run long, and one parameter caps at 128 KiB. */
 const ERASURE_CHUNK = 500;
 /** A row version still holding what the caller sent about its end user. */
@@ -575,10 +578,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
           ${clauses.join("\n          ")}
         ORDER BY OccurredAt DESC, GatewayRequestId DESC
         LIMIT {limit:UInt32}`;
-    const perTenant = await Promise.all(
-      input.tenantIds.map((tenantId) => this.readTenantSpendRows({ tenantId, query, params })),
-    );
-    const rows = perTenant.flat().toSorted(newestFirst).slice(0, input.limit);
+    const found = await this.readTenantsSpendRows({ tenantIds: input.tenantIds, query, params });
+    const rows = found.toSorted(newestFirst).slice(0, input.limit);
     const last = rows.at(-1);
     return {
       rows,
@@ -598,23 +599,41 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
     statuses: string[];
   }): Promise<SpendEventRow | null> {
     if (input.statuses.length === 0) return null;
-    const perTenant = await Promise.all(
-      input.tenantIds.map((tenantId) =>
-        this.readTenantSpendRows({
-          tenantId,
-          query: `SELECT ${SPEND_ROW_COLUMNS}
+    const found = await this.readTenantsSpendRows({
+      tenantIds: input.tenantIds,
+      query: `SELECT ${SPEND_ROW_COLUMNS}
         FROM ${TABLE} FINAL
         WHERE TenantId = {tenantId:String}
           AND GatewayRequestId = {gatewayRequestId:String}
           AND Status IN {statuses:Array(String)}
           {{idBound:gateway_spend.GatewayRequestId:gatewayRequestId}}
         LIMIT 1`,
-          params: { gatewayRequestId: input.gatewayRequestId, statuses: input.statuses },
-          idBound: { fallback: "unbounded" },
-        }),
+      params: { gatewayRequestId: input.gatewayRequestId, statuses: input.statuses },
+      idBound: { fallback: "unbounded" },
+    });
+    return found[0] ?? null;
+  }
+
+  /** The rows of every tenant, in the order given, a few tenants at a time. */
+  private async readTenantsSpendRows({
+    tenantIds,
+    ...statement
+  }: {
+    tenantIds: readonly string[];
+    query: string;
+    params: Record<string, unknown>;
+    idBound?: IdBoundOptions;
+  }): Promise<SpendEventRow[]> {
+    const reads = new ConcurrencyLimiter({
+      maxConcurrent: TENANT_READS_AT_ONCE,
+      maxQueued: tenantIds.length,
+    });
+    const perTenant = await Promise.all(
+      tenantIds.map((tenantId) =>
+        reads.run({ task: () => this.readTenantSpendRows({ tenantId, ...statement }) }),
       ),
     );
-    return perTenant.flat()[0] ?? null;
+    return perTenant.flat();
   }
 
   /** One statement per project tenant: the tenant guard admits exactly one tenant per read. */
