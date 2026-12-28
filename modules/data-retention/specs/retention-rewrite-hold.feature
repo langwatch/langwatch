@@ -5,10 +5,18 @@ Feature: An operator can hold rewrites of stored data to a new retention period
   those rewrites wait on the shared ClickHouse servers. It is on for LangWatch
   Cloud from the first start and off on a self-hosted install. An organization on
   its own ClickHouse server is never held: its older rows would expire on their
-  old period while a raise waits. New data follows the setting at once either way. Nothing
-  asked for is lost: a waiting rewrite runs once the switch is off, on the
-  period in force at that moment, and the settings page shows the scope as not
-  applied to stored data until it has.
+  old period while a raise waits. New data follows the setting at once either way.
+
+  Every ask is kept and runs once the switch is off, and the settings page shows
+  the scope as not applied to stored data until it has. Stored rows are not all
+  kept: while a longer period waits, rows that reach their old, shorter date can
+  still be deleted if automatic deletion is on, and lifting the hold does not
+  bring them back. So the hold is for a short check, not for long use.
+
+  A raise runs on the period in force when it runs. An apply deletes rows, so it
+  runs on the longer of the period it was asked with and the one in force: a
+  shorter period saved while it waits needs its own apply. A command queued
+  without the period it was asked with runs on the one in force.
 
   Background:
     Given an organization on a paid plan with stored data
@@ -64,6 +72,28 @@ Feature: An operator can hold rewrites of stored data to a new retention period
     Given stored retention rewrites are held
     When a member applies a project's traces period to its existing data
     Then the ask is recorded for that project and category, and no stored row is rewritten
+
+  @unit
+  Scenario: A waiting apply never runs on a shorter period saved after it was asked
+    Given stored retention rewrites are held
+    And an admin applied the organization's 182 days to stored data
+    When the organization's traces are shortened to 91 days and not applied
+    And the hold is lifted
+    Then the project's traces are rewritten to 182 days
+    And the settings page still shows the organization as not applied to stored data
+
+  @unit
+  Scenario: A waiting apply runs on a longer period saved after it was asked
+    Given an apply was asked with 49 days for a project that now keeps traces for 91 days
+    When the apply runs
+    Then the project's traces are rewritten to 91 days
+    And an apply asked with keep forever still keeps the rows forever
+
+  @unit
+  Scenario: An apply queued without the period it was asked with runs on the one in force
+    Given an apply that names no period
+    When the apply runs
+    Then the project's traces are rewritten to the period the project resolves to
 
   @unit
   Scenario: Rewrites are held by default on LangWatch Cloud only

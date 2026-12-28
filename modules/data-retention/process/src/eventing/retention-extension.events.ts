@@ -171,6 +171,8 @@ export const applyRetentionExtensionCommandDataSchema = z.object({
   mode: storedRetentionModeSchema.default("raise"),
   occurredAt: z.number().int().nonnegative(),
   scope: reachedScopeSchema.optional(),
+  /** The period an "apply" was asked with; a shorter one saved later never replaces it. */
+  askedRetentionDays: z.number().int().nonnegative().optional(),
 });
 export type ApplyRetentionExtensionCommandData = z.infer<
   typeof applyRetentionExtensionCommandDataSchema

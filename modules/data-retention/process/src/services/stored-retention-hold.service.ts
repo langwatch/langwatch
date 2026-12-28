@@ -40,8 +40,9 @@ export class StoredRetentionHoldService {
   }
 
   /**
-   * A switch that cannot be read counts as held: waiting loses nothing, a rewrite may. A project
-   * whose server cannot be resolved throws, so its command is retried rather than guessed at.
+   * A switch that cannot be read counts as held. Waiting has a cost: rows whose longer period waits
+   * can still be deleted on their old date. A project whose server cannot be resolved throws, so
+   * its command is retried rather than guessed at.
    */
   async isHeld({ projectId }: { projectId: string }): Promise<boolean> {
     const state = await this.options.featureFlags.resolveEnabledState(HOLD_FLAG, {

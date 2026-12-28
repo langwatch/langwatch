@@ -268,12 +268,18 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     command: Command<ApplyRetentionExtensionCommandData>,
   ): Promise<RetentionAppliedEvent[]> {
     const { organizationId, projectId, extensionId, category, occurredAt, scope } = command.data;
+    const { askedRetentionDays } = command.data;
     const mode = command.data.mode ?? "raise";
     if (await this.hold.isHeld({ projectId })) {
       this.hold.noteHeld({ organizationId, projectId, category, mode, extensionId });
       throw new StoredRetentionRewriteHeldError({ category, retryAfterMs: this.waits.heldMs() });
     }
-    const { tables, retentionDays } = await this.rewrite({ mode, projectId, category });
+    const { tables, retentionDays } = await this.rewrite({
+      mode,
+      projectId,
+      category,
+      askedRetentionDays,
+    });
     return [
       EventUtils.createEvent<RetentionAppliedEvent>({
         aggregateType: RETENTION_EXTENSION_AGGREGATE_TYPE,
@@ -303,14 +309,16 @@ export class ApplyRetentionExtensionCommand implements CommandHandler<
     mode,
     projectId,
     category,
+    askedRetentionDays,
   }: {
     mode: "raise" | "apply";
     projectId: string;
     category: ApplyRetentionExtensionCommandData["category"];
+    askedRetentionDays: number | undefined;
   }): ReturnType<StoredRetentionWriter["raiseStoredRetention"]> {
     try {
       return mode === "apply"
-        ? await this.retention.applyStoredRetention({ projectId, category })
+        ? await this.retention.applyStoredRetention({ projectId, category, askedRetentionDays })
         : await this.retention.raiseStoredRetention({ projectId, category });
     } catch (error) {
       if (!(error instanceof RetroactiveMutationInProgressError)) throw error;

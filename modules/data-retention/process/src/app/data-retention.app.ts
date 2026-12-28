@@ -245,13 +245,15 @@ export class DataRetentionModule implements DataRetentionApiContract {
       billing: dependencies.billing,
     });
 
+    const rewriteHold = StoredRetentionHoldService.create({
+      featureFlags: dependencies.featureFlags,
+      targets: repositories.retroactive,
+    });
+
     return new DataRetentionModule({
       retention,
       storedRetention: StoredRetentionWriteService.create({ retention }),
-      rewriteHold: StoredRetentionHoldService.create({
-        featureFlags: dependencies.featureFlags,
-        targets: repositories.retroactive,
-      }),
+      rewriteHold,
       policy,
       snapshots: DataRetentionSnapshotService.create({
         retention,
@@ -290,6 +292,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
         stamps: repositories.retroactive,
         applyStatus: repositories.applyStatus,
         directory: repositories.directory,
+        hold: rewriteHold,
       }),
       driftRequests: RetentionDriftRequestService.create({ policies: repositories.policies }),
       traceErasure: DataRetentionTraceErasureService.create({ pins: repositories.pins }),

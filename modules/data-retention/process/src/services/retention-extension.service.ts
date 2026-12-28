@@ -24,7 +24,7 @@ type Senders = Readonly<{
 
 type Options = Readonly<{
   seatPolicies: Pick<SeatRetentionPolicyService, "applyActivationRetention">;
-  projects: Pick<DataRetentionService, "findScopeProjectIds">;
+  projects: Pick<DataRetentionService, "findScopeProjectIds" | "getResolvedForProjects">;
 }>;
 
 export class RetentionExtensionService {
@@ -149,7 +149,10 @@ export class RetentionExtensionService {
     });
   }
 
-  /** One command per project and category; a failed send throws, so the outbox retries. */
+  /**
+   * One command per project and category; a failed send throws, so the outbox retries. An apply
+   * may wait for days, so each of its commands names the period it was asked with.
+   */
   async applyToProjects({
     organizationId,
     extensionId,
@@ -169,7 +172,12 @@ export class RetentionExtensionService {
       organizationId,
       scope: scope ?? { scopeType: "ORGANIZATION", scopeId: organizationId },
     });
+    const asked =
+      mode === "apply"
+        ? await this.options.projects.getResolvedForProjects({ projectIds })
+        : undefined;
     for (const projectId of projectIds) {
+      const periods = asked?.get(projectId);
       for (const category of categories) {
         await this.senders().apply({
           tenantId: projectId,
@@ -180,6 +188,7 @@ export class RetentionExtensionService {
           mode: mode ?? "raise",
           occurredAt: at,
           ...(scope ? { scope } : {}),
+          ...(periods ? { askedRetentionDays: periods[category] } : {}),
         });
       }
     }

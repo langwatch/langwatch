@@ -25,6 +25,7 @@ const organization = { scopeType: "ORGANIZATION" as const, scopeId: organization
 const caller = { userId: "user-1" };
 
 function harness(state: FeatureFlagState) {
+  const hold = { state };
   const retroactive = MemoryRetroactiveRetentionRepository.create();
   const app = createDataRetentionTestApp({
     repositories: {
@@ -33,7 +34,7 @@ function harness(state: FeatureFlagState) {
       directory: MemoryRetentionDirectory.create(),
       projectScopes: createDataRetentionTestProjectScopes(),
     },
-    dependencies: { featureFlags: createDataRetentionTestFlags({ state }) },
+    dependencies: { featureFlags: createDataRetentionTestFlags(hold) },
   });
   const eventing = new EventSourcing({
     eventStore: EventStoreMemory.createForTesting(),
@@ -43,7 +44,7 @@ function harness(state: FeatureFlagState) {
     app.retentionExtensionPipeline({ applyRetryDelayMs: () => 10 }),
   );
   app.connectRetentionExtensionCommands(extension.commands);
-  const sendTraces = (mode: "raise" | "apply"): Promise<unknown> =>
+  const sendTraces = (mode: "raise" | "apply", askedRetentionDays?: number): Promise<unknown> =>
     extension.commands.applyRetentionExtension
       .send({
         tenantId: projectId,
@@ -53,12 +54,15 @@ function harness(state: FeatureFlagState) {
         category: "traces",
         mode,
         occurredAt: 1_790_000_000_000,
+        ...(askedRetentionDays === undefined ? {} : { askedRetentionDays }),
       })
       .then(
         () => undefined,
         (error: unknown) => error,
       );
-  return { app, commands: extension.commands, eventing, retroactive, sendTraces };
+  const saveTraces = (retentionDays: number) =>
+    app.setForScope({ organizationId, scope: organization, category: "traces", retentionDays });
+  return { app, commands: extension.commands, eventing, hold, retroactive, saveTraces, sendTraces };
 }
 
 describe("given stored retention rewrites are held", () => {
@@ -142,6 +146,92 @@ describe("given stored retention rewrites are held", () => {
           }),
         );
         expect(retroactive.applies).toHaveLength(0);
+      } finally {
+        await eventing.close();
+      }
+    });
+  });
+});
+
+describe("given an apply waited while the organization's period changed", () => {
+  describe("when a shorter period was saved and not applied", () => {
+    /** @scenario "A waiting apply never runs on a shorter period saved after it was asked" */
+    it("rewrites to the period it was asked with and leaves the scope pending", async () => {
+      const { app, commands, eventing, hold, retroactive, saveTraces } = harness("on");
+      await saveTraces(182);
+      const queued = vi.spyOn(commands.applyRetentionExtension, "send").mockResolvedValue();
+      try {
+        await app.applyScopeRetentionToStoredData({
+          organizationId,
+          scope: organization,
+          ...caller,
+        });
+        const asked = expect.objectContaining({
+          projectId,
+          category: "traces",
+          mode: "apply",
+          askedRetentionDays: 182,
+        });
+        await vi.waitFor(() => expect(queued).toHaveBeenCalledWith(asked), { timeout: 10_000 });
+        const waiting = queued.mock.calls.find(
+          ([command]) => command.mode === "apply" && command.category === "traces",
+        )?.[0];
+        if (!waiting) throw new Error("no apply was queued for the project's traces");
+
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        await app.changeScopeRetention({
+          organizationId,
+          scope: organization,
+          category: "traces",
+          retentionDays: 91,
+          ...caller,
+        });
+        hold.state = "off";
+        queued.mockRestore();
+        await commands.applyRetentionExtension.send(waiting);
+
+        expect(retroactive.applies).toEqual([
+          expect.objectContaining({ projectId, category: "traces", retentionDays: 182 }),
+        ]);
+        const { storedApply } = await app.getPolicySnapshot({ projectId, ...caller });
+        expect(storedApply).toEqual([
+          expect.objectContaining({ ...organization, status: "pending" }),
+        ]);
+      } finally {
+        await eventing.close();
+      }
+    });
+  });
+
+  describe("when a longer period was saved", () => {
+    /** @scenario "A waiting apply runs on a longer period saved after it was asked" */
+    it.each([
+      { asked: 49, rewritten: 91 },
+      { asked: 0, rewritten: 0 },
+    ])("rewrites to $rewritten days when it was asked with $asked", async (days) => {
+      const { eventing, retroactive, saveTraces, sendTraces } = harness("off");
+      try {
+        await saveTraces(91);
+        expect(await sendTraces("apply", days.asked)).toBeUndefined();
+        expect(retroactive.applies).toEqual([
+          expect.objectContaining({ projectId, retentionDays: days.rewritten }),
+        ]);
+      } finally {
+        await eventing.close();
+      }
+    });
+  });
+
+  describe("when the apply was queued without the period it was asked with", () => {
+    /** @scenario "An apply queued without the period it was asked with runs on the one in force" */
+    it("rewrites to the period the project resolves to", async () => {
+      const { eventing, retroactive, saveTraces, sendTraces } = harness("off");
+      try {
+        await saveTraces(91);
+        expect(await sendTraces("apply")).toBeUndefined();
+        expect(retroactive.applies).toEqual([
+          expect.objectContaining({ projectId, retentionDays: 91 }),
+        ]);
       } finally {
         await eventing.close();
       }

@@ -134,7 +134,7 @@ export const FEATURE_FLAGS = [
     defaultValue: true,
     selfHostedDefaultValue: false,
     description:
-      "Holds the rewrites of stored rows to a new retention period on the shared ClickHouse servers (spec: modules/data-retention/specs/retention-rewrite-hold.feature). On, a longer period saved, a plan activation and an Apply on the data retention page are recorded and wait on the worker's queue; new data still follows the setting at once. An organization on its own ClickHouse server is never held. Off, the waiting rewrites run within ten minutes, each on the period in force then, and new ones run at once. A switch that cannot be read counts as on. On by default on LangWatch Cloud until stored data is repaired; off for self-hosted installs.",
+      "Holds the rewrites of stored rows to a new retention period on the shared ClickHouse servers (spec: modules/data-retention/specs/retention-rewrite-hold.feature). On, a longer period saved, a plan activation and an Apply on the data retention page are recorded and wait on the worker's queue; new data still follows the setting at once. An organization on its own ClickHouse server is never held. While a longer period waits, stored rows that reach their old, shorter date can still be deleted if automatic deletion is on, and turning the hold off does not bring them back, so turn it off as soon as the check is done. Off, the waiting rewrites run within ten minutes and new ones run at once; a waiting Apply never runs on a shorter period than it was asked with. A switch that cannot be read counts as on. On by default on LangWatch Cloud; off for self-hosted installs.",
     family: "Data retention",
   },
   // Per-span token estimation kill switches resolve locally on the hot path.
