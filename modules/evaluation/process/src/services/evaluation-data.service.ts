@@ -162,7 +162,7 @@ export class EvaluationDataService {
     protections?: ReadProtections;
     /** Tokens the AI-readable trace and thread sources are rendered under. */
     renderBudgetTokens: number;
-    /** The judge's own prompt, which may name a mapped field its type does not declare. */
+    /** The judge's own text, which may name a mapped field its type does not declare. */
     prompt?: string;
   }): Promise<DataForEvaluation> {
     const {

@@ -29,9 +29,14 @@ export function callEngineReadingOf({
   });
 }
 
-/** Whether a judge's text names the expected output, which langevals would not send it. */
-export function namesExpectedOutput(settings: Record<string, unknown> | undefined): boolean {
-  return judgeTextsOf(settings).some((text) => promptVariablesOf(text).includes("expected_output"));
+/** The fields a judge's text may name that langevals would not send it. */
+const FIELDS_ONLY_SENT_HERE: ReadonlySet<string> = new Set(["expected_output", "conversation"]);
+
+/** Whether a judge's text names a field that only a run in this module sends it. */
+export function namesFieldOnlySentHere(settings: Record<string, unknown> | undefined): boolean {
+  return judgeTextsOf(settings).some((text) =>
+    promptVariablesOf(text).some((name) => FIELDS_ONLY_SENT_HERE.has(name)),
+  );
 }
 
 /** The fields the caller sent: a conversation it left out arrives as an empty list, not absent. */

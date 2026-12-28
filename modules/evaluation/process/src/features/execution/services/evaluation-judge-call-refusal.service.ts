@@ -2,6 +2,7 @@
  * What an LLM judge call is answered before a model is asked: a refusal or a skip.
  * @see modules/evaluation/specs/evaluate-api-llm-judge.feature
  */
+import { judgeTextOf } from "@langwatch/evaluator-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 
 import type { CausedEvaluationResult } from "../../../rules/evaluation-failure-cause.rules.ts";
@@ -38,21 +39,18 @@ export class EvaluationJudgeCallRefusalService {
   }
 
   /**
-   * Throws the refusal of a model the project did not enable, and skips a call whose input,
-   * output, contexts and the conversation the prompt names are empty, whatever else was sent.
-   * With judgesPlaceholders the other fields are content too.
+   * Skips a call whose input, output, contexts and the conversation the judge's text names are
+   * empty, whatever else was sent. With judgesPlaceholders the other fields are content too.
    */
-  async checkCall({
+  checkCall({
+    settings,
     data,
-    ...named
-  }: NamedJudgeModel &
+  }: Pick<NamedJudgeModel, "settings"> &
     Readonly<{
       data: Readonly<{ data: Record<string, unknown>; judgesPlaceholders?: true }>;
-    }>): Promise<JudgeCallCheck> {
-    await this.assertModelEnabled(named);
-    const { settings } = named;
-    const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
+    }>): JudgeCallCheck {
     const sent = sentFieldsOf(data.data);
+    const prompt = judgeTextOf(settings);
     if (data.judgesPlaceholders || hasJudgeContent({ prompt, data: sent })) {
       return { kind: "judgeable" };
     }

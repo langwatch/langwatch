@@ -70,7 +70,7 @@ Feature: A retired evaluator is a judge with a prompt you can read
   @unit
   Scenario: A conversation alone is enough for a check that reads one
     Given a self-hosted install whose project has a normal model and no decision model
-    When a conversation is evaluated by an LLM judge whose question names only the conversation
+    When a conversation is evaluated by an LLM judge whose question names only the conversation, with the editor flag on or off
     Then the normal model is sent the conversation
     And a call with an empty conversation is skipped
 

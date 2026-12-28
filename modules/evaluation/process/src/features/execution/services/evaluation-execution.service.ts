@@ -21,6 +21,7 @@ import {
   isExactCheckType,
   isLlmJudgeEvaluator,
   isNativeEvaluatorType,
+  judgeTextOf,
 } from "@langwatch/evaluator-contract";
 import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
@@ -383,9 +384,7 @@ export class EvaluationExecutionService {
           isThreadLevel,
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
-          ...(typeof normalizedSettings?.prompt === "string"
-            ? { prompt: normalizedSettings.prompt }
-            : {}),
+          prompt: judgeTextOf(normalizedSettings),
         }),
     });
     if (read.kind === "hidden") {

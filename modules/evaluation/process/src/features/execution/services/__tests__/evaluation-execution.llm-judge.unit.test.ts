@@ -101,12 +101,14 @@ function buildService({
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
   stableBlocks = stableBlockMemory(),
+  modelCheck = async () => {},
 }: {
   flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
   stableBlocks?: MonitorErrorRateService;
+  modelCheck?: ModelProviderApi["assertEvaluatorModelEnabled"];
 } = {}) {
   const { judgeStructured, calls } = judgeStructuredAnswering(answer);
   const evaluate = vi
@@ -163,7 +165,7 @@ function buildService({
       media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
-        assertEvaluatorModelEnabled: async () => {},
+        assertEvaluatorModelEnabled: modelCheck,
       }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
       projects,
@@ -589,6 +591,69 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(calls).toHaveLength(0);
       expect(evaluate).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ details: "langevals" });
+    });
+  });
+
+  describe("given a judge that names a field langevals is not sent", () => {
+    const mappings = {
+      mapping: {
+        output: { source: "output" },
+        expected_output: { source: "metadata", key: "expected_output" },
+      },
+      expansions: [],
+    } as never;
+    const messages = [
+      { role: "system", content: "Compare the two answers." },
+      { role: "user", content: "{{output}} or {{expected_output}}?" },
+    ];
+    const settings = { model: MODEL, prompt: "Compare the two answers.", messages };
+
+    /** @scenario A judge that names the expected output or the conversation runs here with the flag off */
+    it("reads the mapped expected output its messages name, with the flag off", async () => {
+      const { service, evaluate, calls } = buildService({
+        flag: async () => false,
+        trace: buildTrace({ metadata: { expected_output: "It left today." } }),
+      });
+
+      await service.execute({ ...judgeRun, settings, mappings });
+
+      expect(evaluate).not.toHaveBeenCalled();
+      expect(JSON.stringify(calls[0]?.messages)).toContain("It ships tomorrow. or It left today.?");
+    });
+
+    /** @scenario A judge written as messages reads the fields its messages name */
+    it("skips a trace without the expected output its messages name", async () => {
+      const { service, calls } = buildService({ trace: buildTrace({ metadata: {} }) });
+
+      await expect(service.execute({ ...judgeRun, settings, mappings })).rejects.toMatchObject({
+        code: "evaluator_missing_field",
+        meta: { field: "expected_output", onTrace: true },
+      });
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("given a model the project did not enable", () => {
+    /** @scenario A judge model the project did not enable is refused online too */
+    it.each([
+      { flag: true, prompt: "Return false when {{output}} is rude" },
+      { flag: false, prompt: "Is {{output}} right{% if expected_output %} here{% endif %}?" },
+    ])("refuses an online run with the flag $flag and asks no model", async ({ flag, prompt }) => {
+      const checked: unknown[] = [];
+      const { service, calls, evaluate } = buildService({
+        flag: async () => flag,
+        modelCheck: async (input) => {
+          checked.push(input);
+          throw new Error("model not enabled");
+        },
+      });
+
+      await expect(
+        service.execute({ ...judgeRun, settings: { model: MODEL, prompt } }),
+      ).rejects.toThrow("model not enabled");
+      expect(checked).toEqual([{ projectId: "proj-1", model: MODEL }]);
+      expect(calls).toEqual([]);
+      expect(evaluate).not.toHaveBeenCalled();
     });
   });
 

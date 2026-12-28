@@ -1,5 +1,5 @@
 /** A variable renamed in What to evaluate, carried into the judge that reads it. Pure. */
-import { renamedPromptConditionsOf } from "@langwatch/evaluator-contract";
+import { isReservedPromptName, renamedPromptConditionsOf } from "@langwatch/evaluator-contract";
 
 export type VariableRename = Readonly<{ from: string; to: string }>;
 
@@ -8,7 +8,8 @@ export type NamedExpression = Readonly<{ name: string; expression: string }>;
 
 /**
  * The rename between two variable lists: the same names in the same places but one, which changed
- * and still reads what it read. Undefined for an added, removed, reordered or replaced variable.
+ * and still reads what it read. Undefined for an added, removed, reordered or replaced variable,
+ * and for one renamed to a word Liquid keeps, which no condition can ask for.
  */
 export function detectVariableRename({
   before,
@@ -22,6 +23,7 @@ export function detectVariableRename({
   if (changed.length !== 1) return undefined;
   const [from, to] = [before[changed[0] ?? 0], after[changed[0] ?? 0]];
   if (from === undefined || to === undefined || from.expression !== to.expression) return undefined;
+  if (isReservedPromptName(to.name)) return undefined;
   if (before.some((one) => one.name === to.name)) return undefined;
   return { from: from.name, to: to.name };
 }

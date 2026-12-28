@@ -49,6 +49,11 @@ const BLOCKS: ReadonlySet<string> = new Set([
 /** Words Liquid keeps for itself, so a condition on one names no variable. */
 const RESERVED: ReadonlySet<string> = new Set(["true", "false", "nil", "null", "empty", "blank"]);
 
+/** Whether a name is one of those words, which a prompt cannot ask for as a variable. */
+export function isReservedPromptName(name: string): boolean {
+  return RESERVED.has(name);
+}
+
 /** The blocks still open, innermost last, with how many there are of each keyword. */
 type OpenBlocks = Readonly<{ stack: Block[]; counts: Map<string, number> }>;
 
@@ -56,7 +61,7 @@ function openBlock({ open, tag, keyword }: { open: OpenBlocks; tag: string; keyw
   const name = CONDITION.exec(tag)?.[1];
   const block: Block = {
     keyword,
-    name: name !== undefined && RESERVED.has(name) ? undefined : name,
+    name: name !== undefined && isReservedPromptName(name) ? undefined : name,
     state: "open",
     hasElse: false,
     end: -1,

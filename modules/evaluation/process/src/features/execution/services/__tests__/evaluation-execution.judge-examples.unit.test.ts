@@ -116,6 +116,7 @@ function buildService({ flag = true, output }: { flag?: boolean; output?: string
     llmJudge: EvaluationLlmJudgeService.create({
       models: createApiFixture<ModelProviderApi>({
         judgeStructured: judgeStructured as ModelProviderApi["judgeStructured"],
+        assertEvaluatorModelEnabled: async () => {},
       }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => flag }),
       projects,

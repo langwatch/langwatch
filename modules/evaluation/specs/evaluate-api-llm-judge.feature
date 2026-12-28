@@ -7,7 +7,8 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
   judge called over the evaluate API, the SDKs, a guardrail, a scenario or an experiment runs on
   the judge in the evaluation module (ADR-238), with the evaluator's own model and the project's
   own provider key. The request and the response keep the shape callers parse today. Off, or when
-  the flag cannot be read, the call goes to langevals.
+  the flag cannot be read, the call goes to langevals, unless the judge's prompt or messages name
+  {{expected_output}} or {{conversation}}: langevals is not sent those, so it runs in the app.
 
   # --- Routing ---
 
@@ -23,6 +24,12 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     Given a project with release_online_evaluations_editor off, or one whose flag read fails
     When an LLM judge is called over the evaluate API
     Then langevals answers it and judgeStructured is never called
+
+  @unit
+  Scenario: A judge that names the expected output or the conversation is not sent to langevals
+    Given a project with release_online_evaluations_editor off
+    When a judge whose prompt or messages name either field is called over the evaluate API
+    Then it is asked through judgeStructured with that field and langevals is never called
 
   @unit
   Scenario: Only an LLM judge call moves

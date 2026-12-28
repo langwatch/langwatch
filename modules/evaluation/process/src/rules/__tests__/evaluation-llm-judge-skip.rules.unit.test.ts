@@ -87,6 +87,35 @@ describe("the skips a judge's settings ask for", () => {
     expect(request).not.toHaveProperty("note");
   });
 
+  /** @scenario A large stable variable is sent whole when the whole request fits */
+  it("does not cut a stable variable to a share of a limit the request is under", () => {
+    const policy = "Refunds take 5 days. ".repeat(15_000);
+    const run = { data: { output: "Hi", policy }, stableVariables: ["policy"] };
+    const settings = { prompt: PROMPT, max_tokens: 100_000 };
+
+    const whole = requestOf({ settings: { ...settings, over_max_tokens: "skip" }, ...run });
+    const cut = requestOf({ settings, ...run });
+
+    expect(askedTextOf(whole)).toContain(policy);
+    expect(askedTextOf(cut)).not.toContain(policy);
+  });
+
+  /** @scenario What is sent without being named counts toward the limit */
+  it.each([
+    { data: { output: "Hi", input: "a".repeat(400) } },
+    { data: { output: "Hi", policy: "a".repeat(400) }, stableVariables: ["policy"] },
+  ])("counts content the prompt does not name: %j", (run) => {
+    const settings = { prompt: PROMPT, max_tokens: 100, over_max_tokens: "skip" };
+
+    expect(requestOf({ settings, ...run })).toMatchObject({
+      kind: "skip",
+      details: "Total tokens exceed the maximum of 100: 101",
+    });
+    expect(requestOf({ settings: { ...settings, named_fields_only: true }, ...run }).kind).toBe(
+      "ask",
+    );
+  });
+
   /** @scenario Content the model cannot be sent whole is skipped, not cut */
   it.each([
     {

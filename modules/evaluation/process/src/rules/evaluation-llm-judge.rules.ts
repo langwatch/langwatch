@@ -37,6 +37,7 @@ import {
   type LlmJudgeListVerdict,
 } from "./evaluation-llm-judge-list.rules.ts";
 import {
+  isLlmJudgeReadWhole,
   llmJudgeSentDataOf,
   llmJudgeSettingsSkipOf,
   type LlmJudgeSkipSettings,
@@ -727,6 +728,34 @@ function unfilledSystemOf({
     : systemOf({ resultType, settings });
 }
 
+/** The stable sections as sent: whole for a judge that reads all or nothing, else cut to fit. */
+function sentStableOf({
+  sections,
+  settings,
+  system,
+  instructions,
+  budget,
+  perTraceContent,
+}: {
+  sections: { name: string; text: string }[];
+  settings: LlmJudgeSettings;
+  system: string;
+  instructions: string;
+  budget: number;
+  perTraceContent: boolean;
+}): { name: string; text: string }[] {
+  // Content read whole is measured with the rest of the request, never cut to a share of its own.
+  if (isLlmJudgeReadWhole(settings)) return sections;
+  // A messages judge's system turn already holds its instructions; its other turns do not.
+  const asked = settings.messages ? turnsTemplateOf(settings.messages) : instructions;
+  return llmJudgeFittedStableOf({
+    sections,
+    budget,
+    reservedTexts: [system, asked],
+    perTraceContent,
+  });
+}
+
 /**
  * The judge call for one run: the evaluator's own prompt as the system turn; the stable context
  * (ADR-249), then the content and the prompt filled with it, as the user turn. Content the prompt
@@ -756,7 +785,13 @@ export function llmJudgeRequestOf({
   const instructions = taskOf({ resultType, settings });
   const template = llmJudgeTemplateOf(settings);
   const data = llmJudgeSentDataOf({ settings, prompt: template, data: given });
-  const refused = llmJudgeSettingsSkipOf({ settings, prompt: template, data: given });
+  const refused = llmJudgeSettingsSkipOf({
+    settings,
+    prompt: template,
+    data: given,
+    sent: data,
+    stableVariables,
+  });
   if (refused.kind === "skip") return refused;
   const system = unfilledSystemOf({ resultType, settings });
   const budget = requestBudgetOf({ settings, mediaTokens: media?.tokens });
@@ -765,14 +800,14 @@ export function llmJudgeRequestOf({
   const traceContent = contentOf(
     Object.fromEntries(Object.entries(data).filter(([name]) => !sectionNames.has(name))),
   );
-  const stable = llmJudgeFittedStableOf({
+  const stable = sentStableOf({
     sections: stableSections,
+    settings,
+    system,
+    instructions,
     budget,
-    // A messages judge's system turn already holds its instructions; its other turns do not.
-    reservedTexts: [system, settings.messages ? turnsTemplateOf(settings.messages) : instructions],
     perTraceContent: !isBlankContent(traceContent),
   });
-  const isStableCut = stableSections.some(({ text }, index) => stable[index]?.text !== text);
   const stableNames = new Set(stable.map(({ name }) => name));
   const perTrace = Object.fromEntries(
     Object.entries(data).filter(([name]) => !stableNames.has(name)),
@@ -815,9 +850,9 @@ export function llmJudgeRequestOf({
   });
   if (fitted.kind === "skip") return fitted;
   const whole = llmJudgeWholeSkipOf({
-    settings,
+    isReadWhole: isLlmJudgeReadWhole(settings),
     budget,
-    isCut: fitted.omittedTokens > 0 || filled.note !== "" || isStableCut,
+    isCut: fitted.omittedTokens > 0 || filled.note !== "",
   });
   if (whole.kind === "skip") return whole;
   const values = {

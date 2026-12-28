@@ -7,7 +7,10 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   While a project has release_online_evaluations_editor on, an online evaluation whose
   evaluator version resolves to the LLM judge engine is judged in the evaluation module through
   `ModelProviderApi.judgeStructured` (ADR-236), not by the langevals service (ADR-238). The
-  variables are the trace data the monitor maps today. Off, every judge runs on langevals.
+  variables are the trace data the monitor maps today. Off, a judge runs on langevals, unless its
+  prompt or messages name {{expected_output}} or {{conversation}}: langevals is not sent those, so
+  such a judge runs here whatever the flag says. A model the project did not enable is refused in
+  both cases.
 
   # --- Routing ---
 
@@ -24,6 +27,26 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a project with release_online_evaluations_editor off
     When an LLM judge evaluation runs for a trace
     Then langevals answers it as before and judgeStructured is never called
+
+  @unit
+  Scenario: A judge that names the expected output or the conversation runs here with the flag off
+    Given a project with release_online_evaluations_editor off
+    And an LLM judge whose prompt or messages name {{expected_output}} or {{conversation}}
+    When an evaluation runs for a trace that has the field
+    Then the judge is asked through judgeStructured with that field
+    And langevals is never called
+
+  @unit
+  Scenario: A judge written as messages reads the fields its messages name
+    Given an LLM judge whose user message names {{expected_output}}, which its mapping fills
+    When an evaluation runs for a trace that has no expected output
+    Then the run is skipped, the skip names the field and no model is asked
+
+  @unit
+  Scenario: A judge model the project did not enable is refused online too
+    Given an online evaluation whose judge model is not enabled for the project
+    When it runs with the flag on, or with the flag off and a prompt that names the expected output
+    Then the run is refused before any model is asked
 
   @unit
   Scenario: A flag that cannot be read keeps the LLM judge on langevals

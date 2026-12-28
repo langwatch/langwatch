@@ -326,14 +326,15 @@ describe("a run that names a retired evaluator", () => {
     };
 
     /** @scenario "A conversation alone is enough for a check that reads one" */
-    it.each([CONVERSATION_JUDGE])(
-      "asks the project's normal model about a conversation as $evaluatorType",
-      async (check) => {
+    it.each([true, false])(
+      "asks the project's normal model about a conversation with the editor flag %s",
+      async (isEditorOn) => {
+        const check = CONVERSATION_JUDGE;
         const { run, sent } = setup({
           isSaas: false,
           judge: notSetUp,
           projectModel: PROJECT_MODEL,
-          isEditorOn: true,
+          isEditorOn,
         });
 
         const judged = await run({ ...check, data: { conversation: CONVERSATION } });
