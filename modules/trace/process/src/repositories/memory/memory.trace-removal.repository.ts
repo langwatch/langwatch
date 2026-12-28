@@ -141,21 +141,69 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     });
   }
 
+  async countTracesBetween({
+    tenantId,
+    fromOccurredAt,
+    toOccurredAt,
+  }: {
+    tenantId: string;
+    fromOccurredAt: number;
+    toOccurredAt: number;
+  }): Promise<number> {
+    const within = this.traces.filter(
+      (trace) =>
+        trace.tenantId === tenantId &&
+        trace.occurredAt >= fromOccurredAt &&
+        trace.occurredAt <= toOccurredAt,
+    );
+    return new Set(within.map((trace) => trace.traceId)).size;
+  }
+
+  async countMarkedBy({
+    tenantId,
+    requestIds,
+  }: {
+    tenantId: string;
+    requestIds: readonly string[];
+  }): Promise<number> {
+    const marked = requestIds.flatMap((requestId) => [...this.markedBy({ tenantId, requestId })]);
+    return new Set(marked).size;
+  }
+
   async findTraceIdsByUserId({
     tenantId,
     userId,
     afterTraceId,
     limit,
+    requestId,
   }: {
     tenantId: string;
     userId: string;
     afterTraceId: string;
     limit: number;
+    requestId: string;
   }): Promise<string[]> {
+    const marked = this.markedBy({ tenantId, requestId });
     const ids = this.traces
-      .filter((trace) => trace.tenantId === tenantId && trace.userId === userId)
+      .filter(
+        (trace) =>
+          trace.tenantId === tenantId && trace.userId === userId && !marked.has(trace.traceId),
+      )
       .map((trace) => trace.traceId)
       .filter((traceId) => traceId > afterTraceId);
     return [...new Set(ids)].toSorted().slice(0, limit);
+  }
+
+  private markedBy({
+    tenantId,
+    requestId,
+  }: {
+    tenantId: string;
+    requestId: string | undefined;
+  }): Set<string> {
+    const marked = this.rows.filter(
+      (row) => row.tenantId === tenantId && row.requestId === requestId && row.state === "deleted",
+    );
+    return new Set(marked.map((row) => row.traceId));
   }
 }

@@ -91,6 +91,6 @@ So keep a breaking change inside one component. If the work has to touch another
 
 ## Additional Notes
 
-Please don't use the issue tracker for support questions. Check whether the [Docs](https://docs.langwatch.ai/) offer any help with your problem.
+Please don't use the issue tracker for support questions. Check whether the [Docs](https://langwatch.ai/docs/) offer any help with your problem.
 
 Thank you for reading through this CONTRIBUTING guide. We look forward to your contribution!

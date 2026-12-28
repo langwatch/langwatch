@@ -73,8 +73,62 @@ export function idIndexBoundsStatement({
   sql: string;
   params: Record<string, unknown>;
 } {
+  const { matches, params } = keyMatchesOf({ table: index, key });
+  const sql =
+    `SELECT count() AS n, ${millisOf({ expression: "min(FromAt)", timeFormat })} AS fromMs, ` +
+    `${millisOf({ expression: "max(ToAt)", timeFormat })} AS toMs ` +
+    `FROM ${assertIdentifier({ name: index })} WHERE ${tenantPredicate} AND ${matches}`;
+  return { sql, params };
+}
+
+/** Whether a source holds a row of an id inside a window: what a read's own columns never cost. */
+export type IdIndexSourceLookup = {
+  source: string;
+  key: IdIndexKey;
+  time: string;
+  timeFormat?: IdIndexTimeFormat | undefined;
+  fromMs: number;
+  /** Absent for a read bounded from below only. */
+  toMs?: number | undefined;
+};
+
+/** One row of the source by key alone, under a tenant predicate the caller owns. */
+export function idIndexSourceStatement({
+  source,
+  key,
+  time,
+  timeFormat = "datetime64",
+  fromMs,
+  toMs,
+  tenantPredicate,
+}: IdIndexSourceLookup & { tenantPredicate: string }): {
+  sql: string;
+  params: Record<string, unknown>;
+} {
+  const { matches, params } = keyMatchesOf({ table: source, key });
+  const column = assertIdentifier({ name: time });
+  const at = (param: string) =>
+    timeFormat === "epoch_ms" ? `{${param}:Int64}` : `fromUnixTimestamp64Milli({${param}:Int64})`;
+  const upper = toMs === undefined ? "" : ` AND ${column} <= ${at("idIndexToMs")}`;
+  return {
+    sql:
+      `SELECT 1 AS held FROM ${assertIdentifier({ name: source })} ` +
+      `WHERE ${tenantPredicate} AND ${matches} AND ${column} >= ${at("idIndexFromMs")}${upper} LIMIT 1`,
+    params: {
+      ...params,
+      idIndexFromMs: fromMs,
+      ...(toMs === undefined ? {} : { idIndexToMs: toMs }),
+    },
+  };
+}
+
+/** Each key column matched to its value or set of values, and the parameters that carry them. */
+function keyMatchesOf({ table, key }: { table: string; key: IdIndexKey }): {
+  matches: string;
+  params: Record<string, unknown>;
+} {
   const entries = Object.entries(key);
-  if (entries.length === 0) throw new Error(`A lookup of ${index} names no key column.`);
+  if (entries.length === 0) throw new Error(`A lookup of ${table} names no key column.`);
   const params: Record<string, unknown> = {};
   const matches = entries.map(([column, value], position) => {
     const param = `idIndexKey${position}`;
@@ -84,11 +138,7 @@ export function idIndexBoundsStatement({
       ? `${name} = {${param}:String}`
       : `${name} IN ({${param}:Array(String)})`;
   });
-  const sql =
-    `SELECT count() AS n, ${millisOf({ expression: "min(FromAt)", timeFormat })} AS fromMs, ` +
-    `${millisOf({ expression: "max(ToAt)", timeFormat })} AS toMs ` +
-    `FROM ${assertIdentifier({ name: index })} WHERE ${tenantPredicate} AND ${matches.join(" AND ")}`;
-  return { sql, params };
+  return { matches: matches.join(" AND "), params };
 }
 
 /** JSONEachRow quotes 64-bit integers, so each field arrives as a number or a numeric string. */

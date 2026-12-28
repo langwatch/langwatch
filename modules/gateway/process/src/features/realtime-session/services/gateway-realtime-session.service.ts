@@ -4,13 +4,14 @@
  * report can land on any replica, and the per-key cap must be counted where every replica sees it.
  */
 
-import type {
-  GatewayRealtimeMetering,
-  GatewayRealtimeSessionRecord,
-  GatewayRealtimeSession,
-  GatewayRealtimeSessionReport,
-  GatewayRealtimeSessionStatus,
-  SpendUsage,
+import {
+  isUnpricedRateVersion,
+  type GatewayRealtimeMetering,
+  type GatewayRealtimeSessionRecord,
+  type GatewayRealtimeSession,
+  type GatewayRealtimeSessionReport,
+  type GatewayRealtimeSessionStatus,
+  type SpendUsage,
 } from "@langwatch/gateway-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant, type Instant } from "@langwatch/time";
@@ -283,7 +284,7 @@ export class GatewayRealtimeSessionService {
     /** The session's reports when the caller already read them; otherwise read after the close. */
     reports?: readonly GatewayRealtimeSessionReport[];
     collaborators: GatewayRealtimeSessionCollaborators;
-  }): Promise<{ closed: boolean; costNanoUsd: number }> {
+  }): Promise<{ closed: boolean; costNanoUsd: number; unpricedModel: string | undefined }> {
     const occurredAt = params.occurredAt ?? nowInstant();
     const usage: SpendUsage = { ...EMPTY_SPEND_USAGE, ...params.usage };
     const { session, collaborators } = params;
@@ -305,6 +306,10 @@ export class GatewayRealtimeSessionService {
       collaborators,
     });
 
+    const confirmed = {
+      costNanoUsd: rated.costNanoUsd,
+      unpricedModel: isUnpricedRateVersion(rated.rateVersion) ? session.model : void 0,
+    };
     const closed = await collaborators.sessions.close({
       sessionId: session.id,
       projectId: session.projectId,
@@ -319,7 +324,7 @@ export class GatewayRealtimeSessionService {
         "a realtime report arrived for a session that was already closed",
       );
 
-      return { closed: false, costNanoUsd: rated.costNanoUsd };
+      return { closed: false, ...confirmed };
     }
 
     // One session, one span, emitted by whichever confirmation won the close, so a resent
@@ -349,7 +354,7 @@ export class GatewayRealtimeSessionService {
       spanIngestion: collaborators.spanIngestion,
     });
 
-    return { closed: true, costNanoUsd: rated.costNanoUsd };
+    return { closed: true, ...confirmed };
   }
 
   /**

@@ -123,6 +123,8 @@ function analyserAnswering({ redacted, calls }: { redacted: string; calls: numbe
 }
 
 const SPAN_TEXT = "Maria Lopez from Rotterdam asked about her order on Tuesday.";
+/** What the rule-based check in the process leaves of SPAN_TEXT. */
+const CHECKED_BY_RULES = "[PERSON] from [LOCATION] asked about her order on Tuesday.";
 
 /**
  * One Cloud organisation with the model flag on and Strict accepted, its usage billing as
@@ -196,7 +198,14 @@ async function cloudOrganisation({
     };
     await spend.commands.recordSpendPriced.send(fact);
   }
+  // Setting the rule reads who pays and keeps the answer for a minute, so set it in the past.
+  const clock = freeListed
+    ? vi
+        .spyOn(Temporal.Now, "instant")
+        .mockReturnValue(Temporal.Now.instant().subtract({ seconds: 61 }))
+    : undefined;
   await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level: "STRICT" });
+  clock?.mockRestore();
   // Listed after its rule is set: a PII change on a listed organisation asks it to pay.
   if (freeListed) flags.add(PII_REDACTION_MODEL_FREE_FLAG);
 
@@ -247,10 +256,10 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
 
   describe("when its priced spend reached $1.00", () => {
     /** @scenario "A free organisation that used its allowance goes back to the rule-based check" */
-    it("sends the batch to Presidio, counted as free_allowance_used", async () => {
+    it("checks the batch by rules, counted as free_allowance_used", async () => {
       const org = await cloudOrganisation({ usageBilled: false, spentNanoUsd: 100 * CENT });
 
-      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.send()).toBe(CHECKED_BY_RULES);
       expect(org.model.batches()).toEqual([]);
       expect(await org.fallbacks()).toContain("free_allowance_used");
     });
@@ -258,7 +267,7 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
 
   describe("when a batch takes its spend past $1.00", () => {
     /** @scenario "The batch that crosses $1.00 runs the model and the next one in the same minute does not" */
-    it("sends the next batch to Presidio without waiting for the routing cache", async () => {
+    it("checks the next batch by rules without waiting for the routing cache", async () => {
       const now = vi.spyOn(Temporal.Now, "instant");
       now.mockReturnValue(Temporal.Instant.fromEpochMilliseconds(T0));
       const org = await cloudOrganisation({
@@ -269,7 +278,7 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
       expect(await org.send()).toBe("<redacted by the model>");
       expect(await org.spent()).toBeGreaterThan(100 * CENT);
 
-      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.send()).toBe(CHECKED_BY_RULES);
       expect(await org.fallbacks()).toContain("free_allowance_used");
     });
   });
@@ -278,7 +287,7 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
     it("is capped as a free organisation", async () => {
       const org = await cloudOrganisation({ spentNanoUsd: 100 * CENT });
 
-      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.send()).toBe(CHECKED_BY_RULES);
     });
   });
 
@@ -322,10 +331,10 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
       const now = vi.spyOn(Temporal.Now, "instant");
       now.mockReturnValue(Temporal.Instant.fromEpochMilliseconds(T0));
       const org = await cloudOrganisation({ usageBilled: false, spentNanoUsd: 100 * CENT });
-      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.send()).toBe(CHECKED_BY_RULES);
 
       await org.recordUsageBilling({ usageBilled: true, occurredAt: T0 + 1_000 });
-      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.send()).toBe(CHECKED_BY_RULES);
       now.mockReturnValue(Temporal.Instant.fromEpochMilliseconds(T0 + 61_000));
 
       expect(await org.send()).toBe("<redacted by the model>");
@@ -334,12 +343,12 @@ describe("given a free organisation on Cloud that accepted Strict's price", () =
 
   describe("when its spend total cannot be read", () => {
     /** @scenario "A failed allowance read keeps the batch off the model" */
-    it("sends the batch to Presidio, counted as routing_error", async () => {
+    it("checks the batch by rules, counted as routing_error", async () => {
       const spendTotals = MemoryPiiRedactionSpendTotalRepository.create();
       const org = await cloudOrganisation({ usageBilled: false, spendTotals });
       vi.spyOn(spendTotals, "findTotal").mockRejectedValue(new Error("postgres unavailable"));
 
-      expect(await org.send()).toBe("<redacted by Presidio>");
+      expect(await org.send()).toBe(CHECKED_BY_RULES);
       expect(org.model.batches()).toEqual([]);
       expect(await org.fallbacks()).toContain("routing_error");
     });

@@ -272,6 +272,13 @@ Feature: Gateway realtime-session metering
       And it is not marked as reported late
 
     @unit
+    Scenario: A late total with no known cost leaves the trace's cost unknown
+      Given a session on a model with no price that closed with no usage report
+      When the session total arrives
+      Then its spend record says the model has no price
+      And the span of the total is not marked as reported late
+
+    @unit
     Scenario: A late report writes its own span
       Given a session that closed with no usage report and wrote its settlement span
       When a late report is recorded

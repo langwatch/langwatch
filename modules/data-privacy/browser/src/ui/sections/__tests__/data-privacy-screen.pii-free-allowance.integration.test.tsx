@@ -122,9 +122,7 @@ describe("given a free organisation on Cloud with the model on offer", () => {
       expect(
         within(banner).getByRole("link", { name: "Upgrade to Growth" }).getAttribute("href"),
       ).toBe("/settings/subscription?checkout=growth");
-      expect(
-        within(picker()).getByText("Currently on rule-based (Presidio), no charge"),
-      ).toBeInTheDocument();
+      expect(within(picker()).getByText("Currently on rule-based, no charge")).toBeInTheDocument();
       expect(screen.queryByText(/billed from the next trace/)).toBeNull();
       expect(screen.queryByText(FOOTNOTE, { exact: false })).toBeNull();
     });

@@ -39,7 +39,11 @@ import type {
   PiiRedactionModelPressure,
   PiiSlotWait,
 } from "../pii-analysis-metrics-otel.service.ts";
-import { PiiAnalysisService, type PresidioCallsLine } from "../pii-analysis.service.ts";
+import {
+  PiiAnalysisService,
+  PRESIDIO_FALLBACK_FLAG,
+  type PresidioCallsLine,
+} from "../pii-analysis.service.ts";
 import { PiiPieceAnswersService } from "../pii-piece-answers.service.ts";
 import type { PiiRedactionModelUsage } from "../pii-redaction-model-usage.service.ts";
 import { PiiRedactionModelService } from "../pii-redaction-model.service.ts";
@@ -245,6 +249,9 @@ function analysisOver({
     }),
     model,
     metrics: { presidioCalled: (level) => seen.presidioLevels.push(level) },
+    featureFlags: createApiFixture<FeatureFlagApi>({
+      isEnabled: async (key) => key === PRESIDIO_FALLBACK_FLAG,
+    }),
     log: { error: (fields, message) => seen.presidioLines.push({ fields, message }) },
     now: () => Date.now(),
     dlp: GoogleDlpRedactionService.create({

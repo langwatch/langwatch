@@ -5443,6 +5443,21 @@ const presentations = {
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
   },
+  pii_names_payment_required: {
+    // `meta.reason` says whether credits help: they do not where the model is not offered.
+    title: "Hiding names needs a paid plan",
+    titleFor: (error) =>
+      error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
+    describe: (error) =>
+      error.meta.reason === "no_credits"
+        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed."
+        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed.",
+  },
+  pii_names_price_not_accepted: {
+    title: "An organization admin must accept the price first",
+    describe: () =>
+      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. The PII rule was not changed.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>

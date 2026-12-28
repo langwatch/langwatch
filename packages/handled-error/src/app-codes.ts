@@ -830,6 +830,8 @@ export const APP_ERROR_CODES = [
   "pii_financing_not_chargeable",
   "pii_free_allowance_used",
   "pii_model_plan_required",
+  "pii_names_payment_required",
+  "pii_names_price_not_accepted",
   "pii_price_not_accepted",
   "pii_text_too_long",
   "platform_health_subsystem_not_found",

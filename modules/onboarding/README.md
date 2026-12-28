@@ -17,7 +17,9 @@ Onboarding: the guided paths a new project follows and the steps it has recorded
 
 ## What onboarding owns
 
-No table, store, secret or config: onboarding declares none.
+| Kind   | Name               | Declared at                           |
+| ------ | ------------------ | ------------------------------------- |
+| Config | `isSaas` (IS_SAAS) | `contract/src/onboarding.config.ts:4` |
 
 Anything else onboarding needs belongs to another module and is reached through its `*Api`.
 
@@ -27,6 +29,7 @@ Anything else onboarding needs belongs to another module and is reached through 
 | ---------------- | --------------------- | --------------------------------------------- |
 | `dashboards`     | `DashboardApi`        | [dashboard](../dashboard/README.md)           |
 | `datasets`       | `DatasetApi`          | [dataset](../dataset/README.md)               |
+| `featureFlags`   | `FeatureFlagApi`      | [feature-flag](../feature-flag/README.md)     |
 | `gateway`        | `GatewayApi`          | [gateway](../gateway/README.md)               |
 | `modelProviders` | `ModelProviderApi`    | [model-provider](../model-provider/README.md) |
 | `monitors`       | `MonitorApi`          | [monitor](../monitor/README.md)               |

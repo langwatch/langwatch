@@ -119,7 +119,7 @@ export function ResultsFilterMenu({ label, options, selected, onChange }: Result
                 {
                   kind: "docs",
                   label: "Learn more",
-                  href: "https://docs.langwatch.ai/agent-testing/results",
+                  href: "https://langwatch.ai/docs/agent-testing/results",
                 },
               ]}
             />

@@ -4,10 +4,11 @@
  * modules/data-privacy/specs/pii-redaction-level-picker.feature
  */
 
-import type {
-  DataPrivacyConfig,
-  DataPrivacyRule,
-  PiiLevel,
+import {
+  type DataPrivacyConfig,
+  type DataPrivacyRule,
+  hidesNames,
+  type PiiLevel,
 } from "@langwatch/data-privacy-contract";
 import {
   PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
@@ -69,18 +70,25 @@ export function strictFallbackNote({ split, free = false }: { split: boolean; fr
   const when = split
     ? "If the model cannot answer a span"
     : `If the model is unavailable or a span's text is over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters in total`;
-  const note = `${when}, that span is redacted by our rule-based detector (Presidio) instead. If that detector fails, the text can be sent to Google Cloud DLP.`;
+  const note = `${when}, that span is redacted by our rule-based detector instead.`;
   if (!split) return note;
   return free
     ? `${note} ${STRICT_SPLIT_NOTE}.`
     : `${note} ${STRICT_SPLIT_NOTE} and billed once on its own characters; the overlap between parts is free.`;
 }
-const STRICT_RULE_BASED = "Strict here uses the rule-based detector.";
+/** What the rule-based detector leaves in the text; alone at Custom, which no model reads. */
+export const RULE_BASED_LIMIT =
+  "The rule-based detector looks for names in Latin, Cyrillic, Greek, Arabic, Hindi and Telugu script, and finds few in Chinese. It does not hide names in any other script, such as Hebrew, Japanese, Korean or Thai. A name inside a file name, a path, a handle or an ID can stay.";
+/** The same where the page knows Strict runs on it and the model could take over. */
+export const RULE_BASED_LIMIT_NOTE = `${RULE_BASED_LIMIT} The ${PII_REDACTION_MODEL_NAME} finds more.`;
+const STRICT_RULE_BASED = `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT_NOTE}`;
 
 /** Self-hosted Strict without the model: why, and what to do. Never names LangWatch Cloud. */
 export const STRICT_RULE_BASED_NOTES = {
   "turn-on": `${STRICT_RULE_BASED} Your Enterprise license includes the ${PII_REDACTION_MODEL_NAME}: ask whoever runs your deployment to turn it on.`,
-  licence: `Strict here uses the rule-based detector (Presidio), even if the ${PII_REDACTION_MODEL_NAME} is deployed: the model needs an Enterprise license.`,
+  licence: STRICT_RULE_BASED,
+  /** Cloud, for an organization the model is not offered to. */
+  cloud: `Strict here uses the rule-based detector. ${RULE_BASED_LIMIT}`,
 } as const;
 export type StrictRuleBasedNote = keyof typeof STRICT_RULE_BASED_NOTES;
 
@@ -89,12 +97,13 @@ export const STRICT_RULES_KEPT_NOTE =
   "Projects or teams with their own Strict rule keep it when the organization moves to Essential.";
 export const STRICT_BILLED_NOTE = `Strict is billed from the next trace. ${STRICT_RULES_KEPT_NOTE}`;
 
-export const STRICT_RULE_BASED_BADGE = "Currently on rule-based (Presidio), no charge";
+export const STRICT_RULE_BASED_BADGE = "Currently on rule-based, no charge";
 export const SWITCH_TO_MODEL_LABEL = "Switch to the PII Redaction Model";
-export const STRICT_ACCEPTANCE_NOTE =
-  "Switching to the model asks an organization admin to accept its price first.";
-export const STRICT_AWAITS_ADMIN_NOTE =
-  "Strict stays rule-based (Presidio), at no charge, until an organization admin accepts the model's price.";
+export const STRICT_ACCEPTANCE_NOTE = `Switching to the model asks an organization admin to accept its price first. ${RULE_BASED_LIMIT_NOTE}`;
+/** Shown for Strict and for a Custom rule that ticks names, until the price is accepted. */
+export const NAMES_AWAIT_ADMIN_NOTE =
+  "A new rule can hide names and places once an organization admin accepts the model's price. A rule that already hides them keeps the rule-based detector, at no charge.";
+export const STRICT_AWAITS_ADMIN_NOTE = `${NAMES_AWAIT_ADMIN_NOTE} ${RULE_BASED_LIMIT_NOTE}`;
 
 /**
  * The model on offer: priced in the subscription's currency; priced before that currency is read,
@@ -137,10 +146,33 @@ export type PiiRedactionModelOffer =
   | { kind: "rule-based"; note: "licence"; activate: boolean }
   | null;
 
+type OfferInput = Parameters<typeof piiRedactionModelOfferOf>[0];
+
+/** On Cloud the flag gates the model and the free list prices it; with no flag, the note. */
+function cloudOfferOf({
+  modelFlag,
+  freeFlag,
+  stoppedUntil,
+  splitFlag,
+  currency,
+  readPrice,
+}: Omit<OfferInput, "isSaaS" | "licence" | "mayManageLicence">): PiiRedactionModelOffer {
+  if (modelFlag === undefined) return null;
+  if (!modelFlag) return { kind: "rule-based", note: "cloud" };
+  if (freeFlag) {
+    const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
+    return stoppedUntil ? { ...free, stoppedUntil } : free;
+  }
+  const priced = { kind: "model", free: false, split: splitFlag } as const;
+  return currency === "unknown" || currency === "loading"
+    ? { ...priced, currency: "unknown", loading: currency === "loading", readPrice }
+    : { ...priced, currency };
+}
+
 /**
- * The Strict offer: on Cloud the flag gates the model and the free list prices it. Self-hosted it
- * comes with the Enterprise license, never priced: licensed with the flag, the model; licensed
- * without it, ask for it; unlicensed, the advert; a plan unanswered or unreadable, nothing.
+ * The Strict offer. Self-hosted, the model comes with the Enterprise license, never priced:
+ * licensed with the flag, the model; licensed without it, ask for it; unlicensed, the advert;
+ * a plan unread, no offer.
  */
 export function piiRedactionModelOfferOf({
   isSaaS,
@@ -168,21 +200,7 @@ export function piiRedactionModelOfferOf({
   readPrice: () => Promise<void>;
 }): PiiRedactionModelOffer {
   if (isSaaS) {
-    if (modelFlag !== true) return null;
-    if (freeFlag) {
-      const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
-      return stoppedUntil ? { ...free, stoppedUntil } : free;
-    }
-    return currency === "unknown" || currency === "loading"
-      ? {
-          kind: "model",
-          free: false,
-          split: splitFlag,
-          currency: "unknown",
-          loading: currency === "loading",
-          readPrice,
-        }
-      : { kind: "model", free: false, split: splitFlag, currency };
+    return cloudOfferOf({ modelFlag, freeFlag, stoppedUntil, splitFlag, currency, readPrice });
   }
   if (licence === "loading" || licence === "unknown" || modelFlag === undefined) return null;
   if (licence === "none")
@@ -271,6 +289,26 @@ export const switchToModelConfirmation = (
   title: "Switch to the PII Redaction Model?",
   description: `${piiRedactionModelPriceIn(currency)} ${piiRedactionModelPriceUnit(currency)}. ${ACCEPTANCE_COVERS}Your organization's level does not change.`,
   confirmLabel: "Accept and switch",
+});
+
+/** A Custom rule never runs the model, but hiding names from now on needs its price accepted. */
+const customNamesConfirmation = (currency: PrivacyBillingCurrency): LevelChangeConfirmation => ({
+  title: "Hide names and places?",
+  description: `Hiding names and places needs your organization to accept the price of the ${PII_REDACTION_MODEL_NAME}: ${piiRedactionModelPriceIn(currency)} ${piiRedactionModelPriceUnit(currency)}. ${ACCEPTANCE_COVERS}A Custom rule keeps the rule-based detector and is not billed.`,
+  confirmLabel: "Accept and save",
+});
+
+/** Asked before a rule or the organization stops hiding names; `note`: what the way back needs. */
+const stopHidingNamesConfirmation = ({
+  note,
+  confirmLabel,
+}: {
+  note: string;
+  confirmLabel: string;
+}): LevelChangeConfirmation => ({
+  title: "Stop hiding names and places?",
+  description: note,
+  confirmLabel,
 });
 
 export function levelChangeConfirmation({
@@ -362,6 +400,7 @@ export function levelChangeStep({
   acceptance,
   credits = NOT_SHOWN_CREDITS,
   afterPayment = false,
+  leavingNote = null,
 }: {
   from: PiiLevel;
   to: OrganizationPiiLevel;
@@ -369,7 +408,17 @@ export function levelChangeStep({
   acceptance: ModelAcceptance;
   credits?: PrivacyStrictCredits;
   afterPayment?: boolean;
+  /** Set when the stored level hides names and hiding them again would need something first. */
+  leavingNote?: string | null;
 }): PiiLevelStep {
+  if (to === "essential" && leavingNote) {
+    const replaces = from === "custom" ? "This replaces your custom PII settings. " : "";
+    const confirmation = stopHidingNamesConfirmation({
+      note: `${replaces}${leavingNote}`,
+      confirmLabel: "Switch to Essential",
+    });
+    return { kind: "ask", confirmation };
+  }
   if (!model.free && model.currency === "unknown") {
     if (to === "strict") return { kind: "wait" };
     const replaces = replaceCustomConfirmation({ from, to });
@@ -393,24 +442,50 @@ export function switchToModelStep(model: PiiRedactionModel): PiiLevelStep {
   return { kind: "ask", confirmation: switchToModelConfirmation(model.currency) };
 }
 
+/** A Custom rule that starts hiding names asks for the model's price, once its currency is read. */
+function customNamesStep(model: PiiRedactionModel): PiiLevelStep {
+  if (model.free) return { kind: "save" };
+  if (model.currency === "unknown") return { kind: "wait" };
+  return { kind: "ask", confirmation: customNamesConfirmation(model.currency) };
+}
+
 /**
- * A rule turned to Strict where the model has a price asks first, quoting it; before the
- * subscription's currency is read it waits rather than saving unasked. A reader who cannot
- * accept the price is not asked: their Strict stays rule-based, unbilled. Anything else saves.
+ * A rule turned to Strict asks first, quoting the model's price, and waits while its currency is
+ * unread; a Custom rule asks only for the acceptance. A reader who cannot accept, or whose
+ * organization cannot pay, is not asked: the server refuses the save and the page says why.
  */
 export function ruleSaveStep({
   offer,
   acceptance,
+  credits = NOT_SHOWN_CREDITS,
+  leavingNote = null,
   before,
+  wider,
   after,
 }: {
   offer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
+  credits?: PrivacyStrictCredits;
+  /** Set when the save stops hiding names and hiding them again would need something first. */
+  leavingNote?: string | null;
   before: DataPrivacyConfig | undefined;
+  /** The PII settings already in force around the rule, under which the server asks no price. */
+  wider?: DataPrivacyConfig["pii"];
   after: DataPrivacyConfig;
 }): PiiLevelStep {
-  if (after.pii?.level !== "strict" || before?.pii?.level === "strict") return { kind: "save" };
+  if (leavingNote) {
+    const confirmation = stopHidingNamesConfirmation({ note: leavingNote, confirmLabel: "Save" });
+    return { kind: "ask", confirmation };
+  }
   if (offer?.kind !== "model" || acceptance === "awaiting-admin") return { kind: "save" };
+  if (!offer.free && credits.kind === "empty") return { kind: "save" };
+  if (after.pii?.level === "custom") {
+    const isAlreadyHiding = hidesNames(before?.pii) || hidesNames(wider);
+    const asks = acceptance === "can-accept" && hidesNames(after.pii) && !isAlreadyHiding;
+    return asks ? customNamesStep(offer) : { kind: "save" };
+  }
+  const isAlreadyStrict = before?.pii?.level === "strict" || wider?.level === "strict";
+  if (after.pii?.level !== "strict" || isAlreadyStrict) return { kind: "save" };
   return levelChangeStep({ from: "essential", to: "strict", model: offer, acceptance });
 }
 
