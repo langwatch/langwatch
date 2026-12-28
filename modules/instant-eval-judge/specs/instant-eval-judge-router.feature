@@ -281,6 +281,31 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     And any other refusal, or a backend that sets no retry, is sent once
 
   @unit
+  Scenario: A routed call says how much of a long text its first models read
+    Given a question whose route asks an LLM first
+    When a call on a text longer than the classifier's cut is read
+    Then its judged tokens count the text as the LLM keeps it, once per question
+    And a question a decision model answers first counts the classifier's cut
+    And a call no LLM is asked first of names no judged tokens
+
+  @unit
+  Scenario: A retry waits as long as the refusal asks
+    Given a backend whose table entry sets one retry
+    When the provider refuses a call with a `Retry-After` that ends within the backend's timeout and a guardrail's limit
+    Then the call is sent again after that wait, on what is left of its time
+    And a refusal that names no wait is sent again at once
+    And when the wait takes all the time left, the call is not sent again and the next step is asked at once
+    And the time left for a guardrail's first step is that step's limit, not the backend's timeout
+    And a call stopped during the wait is not sent again
+
+  @unit
+  Scenario: A wait named as a date is read as the time left until then
+    Given a refusal whose `Retry-After` is a date
+    When the wait is read
+    Then it is the time from now until that date, and none for a date already past
+    And a header that names neither seconds nor a date names no wait
+
+  @unit
   Scenario: A backend can judge an evaluator's yes or no question with the search prompt
     Given an LLM backend whose table entry reads yes or no questions as a search
     When an evaluator's yes or no question reaches it
@@ -764,6 +789,7 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then it asks the same steps as the same check run directly, and answers alike
     And the first step has at most 5 seconds and a second with a third after it ends by 6 seconds into the check, fallbacks included
     And a fallback is asked only in what is left of its step's time, and never takes a later step's turn
+    And the same holds for a fallback asked the questions a first send shared with another kind left out
     And the wait to hold a send's worst case counts in its step's time
 
   @unit
@@ -933,6 +959,13 @@ Feature: Routing an Instant Evals judgement across decision models and LLMs
     Then the channel marks the skip as usage unread, and a provider's refusal is not
     And its send settles on the ceiling at its whole hold, so the room left for the next send shrinks
     And the customer is billed nothing for that call until its usage is known
+
+  @unit
+  Scenario: A classifier answer whose usage was lost keeps its hold on the ceiling
+    Given a routed call that carries a cost ceiling and is answered by the hosted classifier
+    When a send is answered 200 and its body or its usage is lost
+    Then the send settles on the ceiling at its whole hold, even where a later attempt answers
+    And one whose every answer was read settles at its cost
 
   @unit
   Scenario: A send given up on is left to finish and its tokens are reported late

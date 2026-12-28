@@ -4,6 +4,7 @@ import type { RestIdentity } from "@langwatch/api/hosting/door";
  * call, plus the one budget-resolution read the spend graph makes. Replaces
  * the abstract `GatewayService` — an interface plus its token, not a class.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
@@ -69,6 +70,7 @@ import type {
   CreateGatewayGuardrailInput,
   GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
+  ListedGatewayGuardrail,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";
 import type { GatewayInternalSpendCommandRecord } from "./gateway-internal.schemas.ts";
@@ -734,6 +736,9 @@ export type GatewayAttachedGuardrail = Readonly<{
   usesMonitor: boolean;
 }>;
 
+/** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
+export type GatewayStoppedGuardrail = Readonly<Pick<GatewayGuardrailResource, "id" | "name">>;
+
 export interface GatewayApi extends GatewayInternalProtocol {
   /**
    * The door that verifies the Go data plane's signed calls. A peer family the
@@ -882,7 +887,7 @@ export interface GatewayApi extends GatewayInternalProtocol {
     actorUserId: string;
   }): Promise<GatewayA2aTargetDto>;
 
-  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
+  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
   /** Every evaluator of the project as a guardrail may run it, the refused ones included. */
   listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
@@ -899,6 +904,16 @@ export interface GatewayApi extends GatewayInternalProtocol {
   findAttachedGuardrails(input: {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
+  /**
+   * The guardrails on this evaluator that check calls today and could not once it is as given:
+   * those on its latest version, or those on the named label. Evaluator asks before it writes.
+   * `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
+   */
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 

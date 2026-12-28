@@ -631,12 +631,17 @@ export function isOwnDecisionModelId(id: string): boolean {
   return isDecisionModelId(id) && !isLangWatchDecisionModelId(id);
 }
 
+/** The decision model a judge asks when it names none, or the project's normal evaluator model. */
+export type DefaultJudgeModel =
+  | Readonly<{ kind: "decision"; model: string }>
+  | Readonly<{ kind: "project_model" }>;
+
 /**
- * The decision model of a judge that names none (ADR-286): the one the project runs Instant Evals
- * on, else LangWatch Instant on the hosted product, else the first model its own keys run, else
- * LangWatch Instant, whose error says what to set up.
+ * What a judge that names no model asks (ADR-286): the decision model the project runs Instant
+ * Evals on, else LangWatch Instant on the hosted product, else the first one its own keys run.
+ * A self-hosted install has no LangWatch Instant, so with none of these its normal model judges.
  */
-export function defaultJudgeDecisionModelOf({
+export function defaultJudgeModelOf({
   isSaas,
   column,
   available,
@@ -644,11 +649,14 @@ export function defaultJudgeDecisionModelOf({
   isSaas: boolean;
   /** What the project's Instant Evals run on. */
   column: Readonly<{ kind: "langwatch" }> | Readonly<{ kind: string; model: string }>;
-  available: readonly { value: string }[];
-}): string {
-  if ("model" in column) return column.model;
-  const own = isSaas ? undefined : available.find(({ value }) => isOwnDecisionModelId(value));
-  return own?.value ?? LANGWATCH_WRITTEN_MODEL_ID;
+  available: readonly { value: string; onlyIfPicked?: true }[];
+}): DefaultJudgeModel {
+  if ("model" in column) return { kind: "decision", model: column.model };
+  if (isSaas) return { kind: "decision", model: LANGWATCH_WRITTEN_MODEL_ID };
+  const own = available.find(
+    ({ value, onlyIfPicked }) => isOwnDecisionModelId(value) && !onlyIfPicked,
+  );
+  return own ? { kind: "decision", model: own.value } : { kind: "project_model" };
 }
 
 /** Whether an id names one of LangWatch's hosted decision models, under any of its ids. */

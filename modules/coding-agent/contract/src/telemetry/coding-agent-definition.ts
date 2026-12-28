@@ -144,6 +144,12 @@ export interface CodingAgentDefinition {
   namePrefixes: readonly string[];
 
   /**
+   * The exact scopes this agent sends its records under, lowercase. Unlike `matches` it never
+   * mistakes a library's own logger, such as `anthropic._base_client`, for the agent.
+   */
+  scopeNames?: readonly string[];
+
+  /**
    * Vendor-specific event-name aliases (post-strip, dot-flattened) beyond the
    * standard vocabulary the engine owns.
    */
@@ -236,6 +242,11 @@ export const claudeCodeAgent: CodingAgentDefinition = {
   id: "claude_code",
   matches: (signal) => signalSays(signal, "claude_code") || signal.scope.includes("anthropic"),
   namePrefixes: ["claude_code."],
+  scopeNames: [
+    "com.anthropic.claude_code",
+    "com.anthropic.claude_code.events",
+    "com.anthropic.claude_code.tracing",
+  ],
 };
 
 // Claude Cowork (Claude desktop in VM) shares Claude Code's event vocabulary
@@ -259,6 +270,7 @@ export const copilotAgent: CodingAgentDefinition = {
   matches: (signal) => signalSays(signal, "copilot"),
   // Longest first: `github.copilot.` must strip before bare `copilot.`.
   namePrefixes: ["github.copilot.", "copilot."],
+  scopeNames: ["github.copilot", "copilot-chat"],
 
   eventAliases: {
     session_compaction_complete: "compaction",

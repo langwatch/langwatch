@@ -75,6 +75,10 @@ const CASES = [
     "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. To keep judging, pick another model for this judge or contact us.",
     "evaluator_free_evals_used_up",
   ],
+  [
+    "Instant Evals could not judge this trace: instant_eval_hosted_disabled. LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own.",
+    "evaluator_hosted_models_off",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
   ["The security token included in the request is invalid.", "evaluator_credential_invalid"],
@@ -257,6 +261,13 @@ describe("evaluatorResultFailureOf", () => {
 
     expect(evaluatorResultFailureOf({ details, error_type }).cause).toBe("evaluator_error");
     expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
+  });
+
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it("files a check the project has no model for under a disabled model", () => {
+    const result = { details: "column order_401 over quota", error_type: "model_not_configured" };
+
+    expect(evaluatorResultFailureOf(result).cause).toBe("evaluator_model_disabled");
   });
 
   it("still redacts a key a customer's own message quotes", () => {

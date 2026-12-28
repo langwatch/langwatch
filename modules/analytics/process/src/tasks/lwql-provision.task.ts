@@ -13,6 +13,7 @@ import {
   APP_READER_NAMES,
   APP_WRITER_NAMES,
   type AppWriterInput,
+  type BusyWait,
   parseConnectionUrl,
   renderAppReaderDdl,
 } from "@langwatch/clickhouse-migrations";
@@ -43,6 +44,7 @@ import {
   type LwqlCollectionProbe,
 } from "../features/provisioning/services/langwatch-ql-collection-binding.service.ts";
 import { LangWatchQLFilledJoinsService } from "../features/provisioning/services/langwatch-ql-filled-joins.service.ts";
+import { LangWatchQLManagedPostgresLoginService } from "../features/provisioning/services/langwatch-ql-managed-postgres-login.service.ts";
 import {
   LangWatchQLPostgresGapsService,
   type LwqlPostgresGap,
@@ -64,6 +66,7 @@ import type { LwqlProvisioningDatabase } from "../repositories/langwatch-ql-post
 import type {
   LangWatchQLProvisioningRepository,
   LwqlCollectionState,
+  LwqlPostgresCredentials,
   ProvisioningFailureLevel,
   SkippedProvisioningStatement,
 } from "../repositories/langwatch-ql-provisioning.repository.ts";
@@ -98,6 +101,7 @@ import { LangWatchQLSqlModeClusterGuardService } from "../services/langwatch-ql-
 import {
   assertRenderedPrivateServer,
   LwqlPrivateReplicasUnreachableError,
+  PRIVATE_BUSY_WAIT_MS,
   provisionLwqlPrivateTargets,
   readPushedKeyMapTable,
 } from "./lwql-private-targets.task.ts";
@@ -111,6 +115,7 @@ const lwqlProvisioning = LangWatchQLProductionProvisioningService.create();
 const clusterGuard = LangWatchQLSqlModeClusterGuardService.create();
 const managedReader = LangWatchQLManagedReaderService.create();
 const managedGuard = LangWatchQLManagedServerGuardService.create();
+const managedPostgresLogin = LangWatchQLManagedPostgresLoginService.create();
 const selfProvisioning = LangWatchQLSelfProvisioningService.create();
 const removalsGrant = LangWatchQLRemovalsGrantService.create();
 const filledJoins = LangWatchQLFilledJoinsService.create();
@@ -638,6 +643,10 @@ export interface LwqlConvergencePlan {
   readonly keyMapMode?: LwqlKeyMapMode;
   /** A private server's kind; absent is self-run, and the shared server always is. */
   readonly serverKind?: ClickHouseServerKind;
+  /** The PostgreSQL login to write on a managed server; absent keeps the one it holds. */
+  readonly postgresLogin?: LwqlPostgresCredentials;
+  /** The PostgreSQL role a private server's login must be a direct member of. */
+  readonly postgresRole?: string;
   /** `LWQL_ACCESS_MODEL_MODE`, `LWQL_ACCESS_MODEL_SQL_SINGLE_NODE` and `CLICKHOUSE_CLUSTER`. */
   readonly settings: Readonly<Record<string, string | undefined>>;
   readonly openRepository: () => LangWatchQLProvisioningRepository;
@@ -1506,6 +1515,9 @@ export function appWriterInputOf(target: AppReaderTarget): { appWriter?: AppWrit
     : {};
 }
 
+/** Opens one server's admin connection, with how long its statements wait for a query slot. */
+type OpenAppReaderServer = (url: string, busy: BusyWait) => LangWatchQLProvisioningRepository;
+
 /** The reader's DDL on one server, in shadow unless its switch is on (ADR-272 Decided 4). */
 async function convergeAppReaderTarget({
   target,
@@ -1514,7 +1526,7 @@ async function convergeAppReaderTarget({
 }: {
   target: AppReaderTarget;
   source: Readonly<Record<string, string | undefined>>;
-  open: (url: string) => LangWatchQLProvisioningRepository;
+  open: OpenAppReaderServer;
 }): Promise<void> {
   if (target.mode === "rendered") {
     logger.info({ target: target.target }, "app reader is delivered by the rendered access config");
@@ -1531,7 +1543,7 @@ async function convergeAppReaderTarget({
     ...appWriterInputOf(target),
   });
   await withProvisioningRepository({
-    open: () => open(target.adminUrl),
+    open: () => open(target.adminUrl, shared ? {} : { busyWaitMs: PRIVATE_BUSY_WAIT_MS }),
     fn: async (repository) => {
       // The single-node bypass is the shared server's; a private route is judged by its topology.
       await clusterGuard.assertSafe({
@@ -1586,10 +1598,10 @@ function logUnprovisioned(entry: UnprovisionedAppReader): void {
  */
 export async function convergeAppReaders({
   source,
-  open = (url) => ClickHouseLangWatchQLProvisioningRepository.open({ url }),
+  open = (url, busy) => ClickHouseLangWatchQLProvisioningRepository.open({ url, busy }),
 }: {
   source: Readonly<Record<string, string | undefined>>;
-  open?: (url: string) => LangWatchQLProvisioningRepository;
+  open?: OpenAppReaderServer;
 }): Promise<readonly string[]> {
   const walk = planAppReaderWalk({ source });
   const failed: string[] = [];
@@ -1672,8 +1684,8 @@ async function runLangWatchQLProvisioning({
 
 /**
  * One private server's ClickHouse half, after the shared converge and under its lock, so two
- * replicas never interleave; no PostgreSQL work. In postgres mode config's `lwql_postgres` holds
- * the login, and a server without it stays refused. The access model follows the shared run's.
+ * replicas never interleave; no PostgreSQL work. In postgres mode a self-run server's config
+ * holds the login and a managed one's is written here; a server without it stays refused.
  */
 export async function convergeLwqlPrivateClickHouse({
   database,
@@ -1694,16 +1706,15 @@ export async function convergeLwqlPrivateClickHouse({
 }
 
 /**
- * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
- * list proves nothing; a read of the project-keys view through it, on every replica, proves it.
- * Refuses replicas its widest cluster misses; a failed read throws the absent error caused by it.
+ * The cluster through which one read reaches every replica; undefined on a server of one.
+ * Refuses a server that reports more replicas than its widest cluster reaches.
  */
-async function proveRenderedCollectionUsable({
+async function clusterOfEveryReplica({
   repository,
 }: {
   repository: LangWatchQLProvisioningRepository;
-}): Promise<void> {
-  // Each replica mounts its own collection; the cluster name is infra's, not the database's.
+}): Promise<Readonly<{ cluster: string | undefined }>> {
+  // The cluster name is infra's, not the database's.
   const query = (sql: string) => repository.queryRows(sql);
   const own = await clusterGuard.widestOwnCluster(query);
   // system.replicas can see replicas system.clusters does not;
@@ -1713,12 +1724,26 @@ async function proveRenderedCollectionUsable({
   if (replicaCount > reached) {
     throw new LwqlPrivateReplicasUnreachableError({ replicaCount, reached });
   }
+  return { cluster: own.cluster };
+}
+
+/**
+ * Private servers hide the named-collection list (`show_named_collections = 0`), so an empty
+ * list proves nothing; a read of the project-keys view through it, on every replica, proves it.
+ * Each replica mounts its own; a failed read throws the absent error caused by it.
+ */
+async function proveRenderedCollectionUsable({
+  repository,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+}): Promise<void> {
+  const { cluster } = await clusterOfEveryReplica({ repository });
   try {
     await repository.probePostgresCollection({
       collection: LWQL_RENDERED_NAMED_COLLECTION,
       relation: LWQL_PROJECT_KEYS_VIEW,
       schema: LWQL_SCOPED_SCHEMA,
-      cluster: own.cluster,
+      cluster,
     });
   } catch (error) {
     throw new LwqlPrivateCollectionAbsentError({
@@ -1803,6 +1828,41 @@ async function readerTermsOn({
   };
 }
 
+/** A private server's PostgreSQL side: the collection its tables bind to, and its last step. */
+interface PrivatePostgresSource {
+  readonly collection: string;
+  /** Runs once the server is guarded and before any table: writes and proves a managed login. */
+  readonly install: () => Promise<void>;
+}
+
+/**
+ * Shows the server can read PostgreSQL before anything is written on it: a self-run one through
+ * the collection its config mounts, a managed one with the login to write or the one it holds.
+ */
+async function privatePostgresSourceOf({
+  repository,
+  plan,
+}: {
+  repository: LangWatchQLProvisioningRepository;
+  plan: LwqlConvergencePlan;
+}): Promise<PrivatePostgresSource> {
+  const { names, postgresLogin: login, postgresRole: role = "" } = plan;
+  if (plan.serverKind === "managed") {
+    const collection = collectionBinding.namedCollection({ names, mode: "sql" });
+    const { cluster } = await clusterOfEveryReplica({ repository });
+    const target = { repository, collection, login, role, cluster };
+    await managedPostgresLogin.assertAccepted(target);
+    return { collection, install: () => managedPostgresLogin.install(target) };
+  }
+  const collection = LWQL_RENDERED_NAMED_COLLECTION;
+  const server = await repository.readCollectionState({
+    database: names.database,
+    candidates: [collection],
+  });
+  if (!server.available.includes(collection)) await proveRenderedCollectionUsable({ repository });
+  return { collection, install: () => Promise.resolve() };
+}
+
 /**
  * In pushed mode the server reads no PostgreSQL: its collection is neither sought nor proven, and
  * its key map is a local table on the database's own engine, swapped where it holds another.
@@ -1815,24 +1875,20 @@ export async function convergeLwqlPrivateRepository({
   plan: LwqlConvergencePlan;
 }): Promise<void> {
   const { names, request } = plan;
-  const isPushed = plan.keyMapMode === "pushed";
-  if (!isPushed) {
-    const server = await repository.readCollectionState({
-      database: names.database,
-      candidates: [LWQL_RENDERED_NAMED_COLLECTION],
-    });
-    if (!server.available.includes(LWQL_RENDERED_NAMED_COLLECTION)) {
-      await proveRenderedCollectionUsable({ repository });
-    }
-  }
+  const postgres =
+    plan.keyMapMode === "pushed" ? undefined : await privatePostgresSourceOf({ repository, plan });
   const configStoreEntities = await repository.inventoryConfigStore({ names });
   const mode = selfProvisioning.accessModelMode({ source: plan.settings });
   const { includeAppFunctions } = await guardPrivateServer({ repository, plan });
+  await postgres?.install();
   const readerTerms = await readerTermsOn({ repository, plan });
   const sourceDatabase = plan.sourceDatabase();
   const granted = await traceRemovalsGrantedOn({ repository, names, sourceDatabase });
   const filledTables = await filledTablesOn({ repository, sourceDatabase });
-  const pushedKeyMap = isPushed ? await readPushedKeyMapTable({ repository, names }) : undefined;
+  const keyMap =
+    postgres === undefined
+      ? { pushedKeyMap: await readPushedKeyMapTable({ repository, names }) }
+      : { externalCollection: postgres.collection, postgresKeyMap: true };
   const render = ({
     only,
     traceRemovalsGranted,
@@ -1849,9 +1905,7 @@ export async function convergeLwqlPrivateRepository({
       schema: LWQL_SCOPED_SCHEMA,
       includeAppFunctions,
       mode,
-      ...(pushedKeyMap === undefined
-        ? { externalCollection: LWQL_RENDERED_NAMED_COLLECTION, postgresKeyMap: true }
-        : { pushedKeyMap }),
+      ...keyMap,
       traceRemovalsGranted,
       filledTables,
       readerTerms,

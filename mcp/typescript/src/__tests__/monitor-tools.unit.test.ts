@@ -526,6 +526,184 @@ describe("the tools' examples", () => {
   });
 });
 
+const TOTALS = {
+  runs: 10,
+  errors: 2,
+  skipped: 1,
+  passed: 6,
+  passCount: 10,
+  passRate: 0.6,
+  scoreCount: 0,
+  meanScore: null,
+  labels: [],
+  costUsd: 0.42,
+};
+const RESULTS_ROUTE = "GET /api/v1/monitors/monitor_1/results";
+const results = (args: Body = {}) =>
+  call("platform_get_monitor_results", { id: "monitor_1", ...args });
+
+describe("platform_get_monitor_results", () => {
+  /** @scenario Agent reads what an online evaluation answered */
+  it("answers the last 7 days and names the call that lists the failures", async () => {
+    answers[RESULTS_ROUTE] = () => ({
+      metric: "pass_rate",
+      totals: TOTALS,
+      versions: [
+        { version: 1, totals: { ...TOTALS, runs: 4, passRate: 0.25 } },
+        { version: 2, totals: { ...TOTALS, runs: 6, passRate: 0.8 } },
+      ],
+      failureReasons: [{ status: "error", message: "The model timed out.", count: 2 }],
+    });
+
+    const { text, isError } = await results();
+
+    expect(isError).toBe(false);
+    expect(sent[0]?.path).toContain("days=7");
+    expect(text).toContain("60% passed (6 of 10)");
+    expect(text).toContain("10 judged, 2 errors, 1 skipped");
+    expect(text).toContain("0.42 USD");
+    expect(text).toContain("Version 2: 80% passed");
+    expect(text).toContain("Error, 2 times: The model timed out.");
+    expect(text).toContain('view "latest", failed true');
+  });
+
+  /** @scenario Agent reads results with a key that hides content and cost */
+  it("says what the key hides and why", async () => {
+    answers[RESULTS_ROUTE] = () => ({
+      metric: "pass_rate",
+      totals: { ...TOTALS, costUsd: null },
+      versions: [],
+      contentHidden: true,
+      costHidden: true,
+    });
+
+    const { text } = await results();
+
+    expect(text).toContain("10 judged");
+    expect(text).toContain("this API key lacks cost:view");
+    expect(text).toContain("hides captured content from this API key");
+  });
+
+  /** @scenario Agent lists the results that failed */
+  it("asks for the failed ones and names each trace", async () => {
+    answers["GET /api/v1/monitors/monitor_1/results/latest"] = () => ({
+      results: [
+        {
+          traceId: "trace_1",
+          traceName: "Reschedule",
+          occurredAt: 1_766_100_000_000,
+          status: "processed",
+          passed: false,
+          score: null,
+          label: null,
+          details: "Never confirmed the new date.",
+        },
+      ],
+    });
+
+    const { text } = await results({ view: "latest", failed: true, limit: 5 });
+
+    expect(sent[0]?.path).toContain("limit=5&failed=true");
+    expect(text).toContain("fail, trace trace_1 (Reschedule)");
+    expect(text).toContain("Never confirmed the new date.");
+    expect(text).toContain('get_trace with traceId "trace_1"');
+  });
+
+  /** @scenario Agent reads the batches and the topics */
+  it("lists each period and each topic with its counts", async () => {
+    answers["GET /api/v1/monitors/monitor_1/batches"] = () => ({
+      batches: [
+        {
+          periodStart: 1_766_100_000_000,
+          periodEnd: 1_766_186_400_000,
+          status: "judged",
+          matched: 40,
+          sent: 40,
+          judged: 38,
+          capped: 0,
+          skipped: 1,
+          failed: 1,
+          error: null,
+        },
+      ],
+    });
+    answers["GET /api/v1/monitors/monitor_1/topics"] = () => ({
+      totalItems: 20,
+      topics: [
+        {
+          name: "Refunds",
+          items: 15,
+          share: 0.75,
+          resolved: { share: 0.4, passed: 4, judged: 10 },
+        },
+      ],
+      outcome: { monitorId: "monitor_2", name: "Solved" },
+      outcomes: [{ monitorId: "monitor_2", name: "Solved" }],
+    });
+
+    const batches = await results({ view: "batches" });
+    const topics = await results({ view: "topics", outcomeMonitorId: "monitor_2" });
+
+    expect(batches.text).toContain("40 matched, 38 of 40 judged, 1 skipped, 1 failed");
+    expect(topics.text).toContain("Refunds: 15 items, 75%, 40% resolved (4 of 10)");
+    expect(topics.text).toContain("Solved (id: monitor_2)");
+  });
+
+  /** @scenario Agent reads topics by an outcome that judged none of the items */
+  it("refuses it and names the ids that can be sent", async () => {
+    answers["GET /api/v1/monitors/monitor_1/topics"] = () => ({
+      totalItems: 1,
+      topics: [{ name: "Refunds", items: 1, share: 1, resolved: null }],
+      outcome: { monitorId: "monitor_2", name: "Solved" },
+      outcomes: [{ monitorId: "monitor_2", name: "Solved" }],
+    });
+
+    const { text, isError } = await results({ view: "topics", outcomeMonitorId: "Solvd" });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("Send one of these ids: monitor_2 (Solved)");
+  });
+
+  /** @scenario Agent reads the batches with a key that hides content */
+  it("says a failed batch's error text is hidden", async () => {
+    const counts = { matched: 4, sent: 1, judged: 0, capped: 0, skipped: 0, failed: 0 };
+    const period = { periodStart: 1_766_100_000_000, periodEnd: 1_766_186_400_000 };
+    answers["GET /api/v1/monitors/monitor_1/batches"] = () => ({
+      batches: [{ ...period, ...counts, status: "failed", error: null }],
+      contentHidden: true,
+    });
+
+    const { text } = await results({ view: "batches" });
+
+    expect(text).toContain("hides captured content from this API key");
+  });
+
+  /** @scenario Agent reads results with a parameter the view does not take */
+  it("refuses a parameter the view would ignore", async () => {
+    const { text, isError } = await results({ view: "batches", days: 7 });
+
+    expect(isError).toBe(true);
+    expect(text).toContain("days is only for view overview or latest or topics");
+    expect(sent).toEqual([]);
+  });
+});
+
+describe("platform_list_monitors", () => {
+  /** @scenario Agent lists the online evaluations with their results */
+  it("adds the last 7 days to each line when asked", async () => {
+    answers["GET /api/v1/monitors"] = () => [saved({})];
+    answers["GET /api/v1/monitors/results/summary"] = () => ({
+      evaluations: [{ monitorId: "monitor_1", metric: "pass_rate", totals: TOTALS }],
+    });
+
+    const plain = await call("platform_list_monitors", {});
+    const week = await call("platform_list_monitors", { results: true });
+
+    expect(plain.text).not.toContain("last 7 days");
+    expect(week.text).toContain("last 7 days: 60% passed (6 of 10), 10 runs, cost 0.42 USD");
+  });
+});
+
 const VIP = { field: "metadata.labels", rule: "contains", value: "vip" };
 
 describe("preconditions", () => {

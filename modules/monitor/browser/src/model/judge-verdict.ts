@@ -1,6 +1,6 @@
 /** How a judge's answer reads on screen: its words, and whether it is a good one. Pure. */
 import type { OnlineEvaluationTestTrace } from "@langwatch/evaluation-contract";
-import type { JudgeDraft } from "@langwatch/monitor-contract/draft";
+import { callsNoModel, type JudgeDraft } from "@langwatch/monitor-contract/draft";
 
 export type Verdict = Readonly<{ text: string; tone: "good" | "bad" | "neutral" }>;
 
@@ -11,7 +11,7 @@ type JudgedAnswer = Pick<OnlineEvaluationTestTrace, "status" | "passed" | "score
 export type VerdictReading = Readonly<{
   failOn: readonly string[];
   isCategory: boolean;
-  /** Whether the result is a column of the query, read with no model call (ADR-247). */
+  /** Whether the result needs no model call, as a query result and an exact check do. */
   isDeterministic?: boolean;
 }>;
 
@@ -23,7 +23,7 @@ export function verdictReadingOf(judge: JudgeDraft): VerdictReading {
   return {
     failOn: isJudge && judge.resultType !== "score" ? judge.failOn : [],
     isCategory: isJudge && judge.resultType === "category",
-    isDeterministic: judge.engine === "query",
+    isDeterministic: callsNoModel(judge),
   };
 }
 

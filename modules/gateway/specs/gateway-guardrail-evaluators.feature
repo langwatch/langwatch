@@ -141,8 +141,15 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then it is refused with "pii_model_plan_required"
 
     @unit
+    Scenario: A guardrail starts PII detection only once an admin accepted the price
+      Given a project with the plan where no organization admin has accepted the price of PII checks
+      When a guardrail is created on PII detection, or one on another evaluator is moved to it
+      Then it is refused with "pii_checks_price_admin_only"
+      And once an admin accepted the price it is saved
+
+    @unit
     Scenario: A guardrail on PII detection is saved when its plan is not known
-      Given a project whose plan cannot be read or whose price no admin accepted, or a server with no PII model
+      Given a project whose plan cannot be read, or a server with no PII model
       When a guardrail is created on PII detection
       Then it is saved, and each of its checks asks again whether it is paid for
 
@@ -172,6 +179,47 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then the price is asked before anything is written
       And a yes saves the guardrail
       And closing the question writes nothing and keeps the drawer open
+
+    @integration
+    Scenario: The drawer reads the evaluator again before it decides about the price
+      Given the drawer is open and its evaluator changed since the drawer read it
+      When the guardrail is saved with another evaluator or label
+      Then the price is asked by what the evaluator runs now, and also when it cannot be read again
+
+    @unit
+    Scenario: A key created with a guardrail that detects PII needs the accepted price
+      Given a guardrail that detects PII, by its own evaluator or by the online evaluation it uses
+      When a virtual key is created with it, from the app, the API, the MCP server or the CLI
+      And the key names the project of its traces, or leaves it to its scope
+      Then until an admin accepted the price it is refused with "pii_checks_price_admin_only"
+      And no key is written
+
+    @unit
+    Scenario: Attaching a guardrail that detects PII to a key needs the accepted price
+      Given a virtual key and a guardrail that detects PII
+      When the key is updated to run it, whichever door the change comes through
+      Or its traces go back to the project its scope names, which has that guardrail
+      Then until an admin accepted the price it is refused with "pii_checks_price_admin_only"
+      And a guardrail the key already runs, and any other edit of the key, ask nothing
+
+    @unit
+    Scenario: The guardrail list says which guardrails detect PII
+      Given guardrails on PII detection, on a decision judge, at a label that detects PII and on online evaluations
+      When the project's guardrails are listed
+      Then the ones whose own version detects PII say so, and the one whose online evaluation does
+
+    @unit
+    Scenario: The guardrail list is shown when what a guardrail detects cannot be read
+      Given guardrails whose evaluators cannot be read now
+      When the project's guardrails are listed
+      Then every guardrail is listed, and none is said to detect PII
+
+    @integration
+    Scenario: The guardrail list says when PII checks need a price or are paused
+      Given a guardrail that detects PII, by its own evaluator or by the online evaluation it uses
+      When no admin has accepted the price, or the organization reached its monthly maximum
+      Then the page offers to confirm the price, or says until when such guardrails let everything through
+      And with no such guardrail it says nothing
 
     @integration
     Scenario: The drawer asks the price by the version at the label
@@ -296,6 +344,104 @@ Feature: A gateway guardrail runs an evaluator at a label
       And its evaluator gives no verdict
       When the gateway checks a chunk
       Then the check allows and names the guardrail
+
+  Rule: Evaluator asks which guardrails a save would stop (modules/evaluator/specs/evaluator-guardrail-check.feature)
+
+    @unit
+    Scenario Outline: A guardrail that could no longer run the saved evaluator is named
+      Given a guardrail before the model call on the latest version of a text check, reading the input
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                | named         |
+        | code that requires input and output  | the guardrail |
+        | code that requires the output alone  | the guardrail |
+        | an exact match                       | the guardrail |
+        | code that requires the input alone   | empty         |
+
+    @unit
+    Scenario Outline: A guardrail on a decision model is named when the judge no longer runs on it
+      Given a guardrail before the model call on the latest version of a decision model
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                        | named         |
+        | an LLM judge                                 | the guardrail |
+        | the same model with another name to read     | the guardrail |
+        | the same model with other words and no names | empty         |
+
+    @unit
+    Scenario Outline: A guardrail made on a monitor is named when the monitor cannot give what is read
+      Given a guardrail made on a monitor that runs the latest version of a text check
+      And the monitor maps "question" from the input
+      When evaluator asks about the evaluator as "<after>"
+      Then the answer is <named>
+
+      Examples:
+        | after                                       | named         |
+        | an exact match                              | the guardrail |
+        | a query                                     | the guardrail |
+        | a decision model with another name to read  | the guardrail |
+        | code that requires a name it does not map   | the guardrail |
+        | code that requires the output and question  | empty         |
+        | an LLM judge                                | empty         |
+
+    @unit
+    Scenario: A guardrail made on a monitor follows the label of that monitor
+      Given a guardrail made on a monitor whose label points at an older version
+      When evaluator asks about the evaluator as an exact match
+      Then the answer is empty, as the monitor keeps running the version at its label
+      And once the label points nowhere the guardrail is named
+      But a guardrail whose monitor is switched off is not named
+
+    @unit
+    Scenario: A guardrail the save does not touch is not named
+      Given guardrails on a label the evaluator has, on another evaluator, and one that already
+        could not run the latest version
+      When evaluator asks about the evaluator as code that requires input and output
+      Then the answer is empty
+      And a guardrail on a label the evaluator does not have is named, as it runs the latest version
+
+    @unit
+    Scenario: Only the guardrails on a label that moves are named
+      Given guardrails on "production" and on the latest version of a text check, both reading the
+        input
+      When evaluator asks about "production" at code that requires input and output
+      Then the guardrail on "production" is named and the other is not
+      And the answer is empty for code that requires the input alone
+
+    @unit
+    Scenario: Every guardrail that checks calls is named when nothing can run its evaluator
+      Given one guardrail that runs the evaluator
+      When evaluator asks which guardrails stop once no run of the evaluator can answer
+      Then the guardrail is named, and it is not when it cannot run the evaluator today
+
+    @unit
+    Scenario: A label is moved off a version whose workflow is archived
+      Given a guardrail on "production", which holds a version on an archived workflow
+      When evaluator asks about "production" at another version, as a move or a removal gives it
+      Then the answer is empty, as the guardrail runs nothing at that version today
+
+    @unit
+    Scenario: A label is moved when only the latest version's workflow is archived
+      Given a guardrail on "production", and a latest version on an archived workflow
+      When evaluator asks about a label at a version that can run
+      Then the answer is empty
+      And the guardrail is named when "production" would move to the version on that workflow
+
+    @unit
+    Scenario: A pin or an unpublish of an archived workflow stops nothing
+      Given a guardrail on the latest version of an evaluator whose workflow is archived
+      When evaluator asks about a changed latest version, or one that nothing can run
+      Then the answer is empty
+
+    @unit
+    Scenario: A guardrail that cannot run the version at its label today is not named
+      Given a guardrail on "production", which points at code that reads something it does not map
+      When evaluator asks about "production" at code it cannot run either
+      Then the answer is empty
 
   Rule: The data plane sends the request after the model call only when it is read
 

@@ -15,8 +15,9 @@ export function EditorCrumbs({
   return (
     <HStack gap={1.5} minWidth={0} flex={1}>
       {links.map(({ href, label }) => (
-        <HStack key={href} gap={1.5} flexShrink={0}>
-          <Text as="span" textStyle="sm" color="fg.muted" whiteSpace="nowrap">
+        // The pages above give way before the name does.
+        <HStack key={href} gap={1.5} minWidth="64px" flexShrink={20}>
+          <Text as="span" textStyle="sm" color="fg.muted" truncate>
             <MonitorLink href={href}>{label}</MonitorLink>
           </Text>
           <Box color="fg.subtle" flexShrink={0}>

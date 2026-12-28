@@ -43,9 +43,9 @@ slice and the priced event's schema. There is no transport.
   which may call a decision model, Jev and an LLM judge, and answers with a judgement that carries
   its cost and the input tokens that cost covers (`routedInputTokens`). A call without one takes
   the single hosted classifier call.
-- `queryHoldPricing` returns the rate a judged query is held at: the dearest input rate any backend
-  a search or LLM-judge route can reach (a scenario-only backend is left out), never below the
-  classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
+- `queryHoldPricing` returns the rate a judged query is held at: the classifier rate where the
+  hosted classifier answers it, else the dearest input rate any backend a search or LLM-judge route
+  can reach (a scenario-only backend is left out), never below the classifier rate, at the one markup. It is computed once at boot and holds an unrouted query
   (ADR-190 decision 7). A routed query is held at its cost ceiling, which every routed send
   holds its worst case against before it is sent (ADR-190 decision 13).
 - `routedSearchCall` answers whether a call of yes or no questions really routes with the search
@@ -78,6 +78,11 @@ text cuts that need trace's helper live in the process half. The process half re
 contract, never its Api: billing's `lw.billing.usage_billing_changed`. A peer subscriber is not a
 dependency edge. It reads project's `Project` and organization's `Team` rows through their declared
 Postgres shares to place a project (round 46 E1, R40); a share is not an Api edge either.
+
+Its registry binds one channel to feature-flag's `*Api` to read an organization's two hosted model
+switches (`instant_evals_hosted_disabled`, `instant_evals_hosted_classifier_only`). A binding is not
+a peer, and feature-flag reaches no module that depends on the judge, so no cycle closes. The judge
+reads them because every hosted call passes through it, whichever door it came in by.
 
 ## Persistence
 

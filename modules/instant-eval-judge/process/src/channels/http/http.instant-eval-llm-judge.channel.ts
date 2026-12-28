@@ -13,6 +13,7 @@ import {
   decisionFailureOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  operatorKeyRefusalLogOf,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
 import {
   INSTANT_EVAL_OPENAI_EU_ORIGIN,
@@ -32,6 +33,7 @@ import {
   readInstantEvalLlmToolCall,
   readInstantEvalLlmUsage,
 } from "../../rules/instant-eval-llm-tool-call-wire.rules.ts";
+import { instantEvalRetryAfterMsOf } from "../../rules/instant-eval-retry-after.rules.ts";
 import { untilAborted } from "../instant-eval-late-answer.channel.ts";
 import type {
   InstantEvalLlmJudgeAnswer,
@@ -76,7 +78,12 @@ const ANTHROPIC_VERSION = "2023-06-01";
 type LlmReply =
   | Readonly<{ outcome: "sent"; body: unknown }>
   | Readonly<{ outcome: "cut" }>
-  | Readonly<{ outcome: "refused"; status: number; isBudgetExceeded: boolean }>;
+  | Readonly<{
+      outcome: "refused";
+      status: number;
+      isBudgetExceeded: boolean;
+      retryAfterMs: number;
+    }>;
 
 type Keys = Readonly<Partial<Record<InstantEvalLlmJudgeWire, string>>>;
 
@@ -368,7 +375,10 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
         status === 402 &&
         isGatewayBudgetRefusal(await readJson(response));
       await response.body?.cancel().catch(() => undefined);
-      return { outcome: "refused", status, isBudgetExceeded };
+      const retryAfterMs = instantEvalRetryAfterMsOf({
+        header: response.headers.get("retry-after"),
+      });
+      return { outcome: "refused", status, isBudgetExceeded, retryAfterMs };
     }
     const parsed = await readJson(response);
     return parsed === undefined ? { outcome: "cut" } : { outcome: "sent", body: parsed };
@@ -378,10 +388,12 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
     wire,
     status,
     isBudgetExceeded,
+    retryAfterMs,
   }: {
     wire: InstantEvalLlmJudgeWire;
     status: number;
     isBudgetExceeded: boolean;
+    retryAfterMs: number;
   }): SkippedAnswer {
     const isGateway = Boolean(this.gatewayBaseUrl);
     const { kind, reason } = decisionFailureOf({
@@ -392,13 +404,11 @@ export class HttpInstantEvalLlmJudgeChannel implements InstantEvalLlmJudgeChanne
       isOperatorGatewayKey: isGateway,
     });
     if (isGateway && isKeyRefusal(status)) {
-      this.logger.error(
-        { wire, status },
-        "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed",
-      );
+      this.logger.error({ wire, status }, operatorKeyRefusalLogOf({ isBudgetExceeded }));
     }
     const refusal = this.skip({ wire, reason, status });
-    return kind === "retry" ? { ...refusal, isRetryable: true } : refusal;
+    if (kind !== "retry") return refusal;
+    return { ...refusal, isRetryable: true, ...(retryAfterMs ? { retryAfterMs } : {}) };
   }
 
   /** A given-up send's tokens once its answer lands; one that never lands is logged unbilled. */

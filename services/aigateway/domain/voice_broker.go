@@ -75,10 +75,10 @@ func OpenAILiveSurface() Surface {
 	return Surface{Name: "/v1/live/sessions", Providers: []ProviderID{ProviderOpenAI}}
 }
 
-// OpenAIRealtimeCallSurface is POST /v1/realtime/calls, served only by an
-// OpenAI credential.
+// OpenAIRealtimeCallSurface is POST /v1/realtime/calls, served by an OpenAI
+// or Azure OpenAI credential.
 func OpenAIRealtimeCallSurface() Surface {
-	return Surface{Name: "/v1/realtime/calls", Providers: []ProviderID{ProviderOpenAI}}
+	return Surface{Name: "/v1/realtime/calls", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
 }
 
 // LiveDelegatedModel reads the backend model a Live session delegates its

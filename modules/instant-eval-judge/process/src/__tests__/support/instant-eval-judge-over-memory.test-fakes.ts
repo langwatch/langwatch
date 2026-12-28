@@ -11,6 +11,7 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
 
 import { MemoryInstantEvalDecisionModelChannel } from "../../channels/memory/memory.instant-eval-decision-model.channel.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import {
   buildInstantEvalJudgeFactsPipeline,
   type InstantEvalJudgeFactsPipeline,
@@ -81,6 +82,7 @@ export function instantEvalJudgeOverMemory({
   });
   const limiter = MemoryInstantEvalRateLimiter.create();
   const judge = InstantEvalJudgeService.create({
+    flags: MemoryInstantEvalHostedSwitchesChannel.create(),
     decisionModels: MemoryInstantEvalDecisionModelChannel.create(),
     repositories,
     limiter,

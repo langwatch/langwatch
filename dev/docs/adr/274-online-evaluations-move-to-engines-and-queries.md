@@ -58,10 +58,11 @@ every row the move writes, and so does this release with the editor flag turned 
    leaves it `pii_access_unreadable` and holds the organization `pending` in both steps. Leaving an
    evaluator `pii_model_unavailable` is an automatic wait; decision 12 says how it ends.
 
-   `lingua/language_detection` moves to `langevals/llm_boolean` on the `decision` engine, with the
-   question its settings ask. When only its online evaluations say which language, the evaluator step
-   leaves it `settings_on_monitor` and the monitor step moves it. Organizations that finished these
-   steps before get it from `monitor:move-retired-evaluators` ([ADR-286](./286-language-detection-asks-a-decision-model.md)).
+   `lingua/language_detection` moves to `langevals/llm_boolean` with the question its settings ask, on
+   the `decision` engine, or on `llm_judge` where a self-hosted project has no decision model. With no
+   model at all it is left `judge_model_unavailable`, an automatic wait. When only its online
+   evaluations say which language, the evaluator step leaves it `settings_on_monitor` and the monitor
+   step moves it. Organizations that finished these steps before get it from `monitor:move-retired-evaluators` ([ADR-286](./286-language-detection-asks-a-decision-model.md)).
 
    `azure/*` and `openai/moderation` run today on the customer's own Azure or OpenAI key, and are
    mostly skipped without one. A model question would start judging and paying, so they stay.
@@ -235,10 +236,13 @@ every row the move writes, and so does this release with the editor flag turned 
     nothing on the monitor and hold the organization `pending`. It reads the version the
     monitor runs, and writes a new `updatedAt`, so a save that read it on is refused. Switching one on, or
     creating or saving one that is on, asks `DataPrivacyApi.getPiiEvaluationAccess`, is refused with
-    `pii_model_plan_required` without the paid plan or the licence, and otherwise stores
-    `Monitor.piiEnabledAt`. A row that has it is left on by every later pass. A yes to the price given
-    in the app is stored as `Monitor.piiPriceConfirmedAt` on that monitor alone. A write without one is
-    not refused, since the API, the MCP server and the CLI never ask, and the step clears it.
+    `pii_model_plan_required` without the paid plan or the licence, then asks `getPiiCheckTerms` and is
+    refused with `pii_checks_price_admin_only` until an organization admin accepted the price, whether
+    a person or an API key writes it. The app accepts the price with `acceptPiiChecksPrice` before it
+    writes. A switch on stores `Monitor.piiEnabledAt`, and a row that has it is left on by every later
+    pass. `Monitor.piiPriceConfirmedAt` is no longer read or written.
+    A self-hosted server has no price, so its checks stay on where `getPiiEvaluationAccess` says they
+    can run. Otherwise they go off, with `pii_licence_missing` or `pii_model_missing` beside the note.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
 ## Rollback

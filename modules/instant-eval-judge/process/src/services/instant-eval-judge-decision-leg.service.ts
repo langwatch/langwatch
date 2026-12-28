@@ -18,7 +18,7 @@ import type {
 } from "../channels/instant-eval-classifier.channel.ts";
 import type { InstantEvalDecisionModelAnswer } from "../channels/instant-eval-decision-model.channel.ts";
 import type { InstantEvalHostedDecisionsChannel } from "../channels/instant-eval-hosted-decisions.channel.ts";
-import { untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
+import { abortableSleep, untilAborted } from "../channels/instant-eval-late-answer.channel.ts";
 import {
   instantEvalDecisionAnswersOf,
   instantEvalJudgeDecisionTextOf,
@@ -118,6 +118,10 @@ export class InstantEvalJudgeDecisionLegService {
     const send = { backend, kind, model, text, questions, deadline };
     let judgement = await this.call(send);
     for (let retry = 0; retry < retries && judgement?.isRetryable; retry++) {
+      const { retryAfterMs = 0 } = judgement;
+      if (retryAfterMs >= deadline.leftMs) break;
+      if (retryAfterMs > 0)
+        await abortableSleep(retryAfterMs, deadline.signalWith(this.input.signal));
       judgement = await this.call(send);
     }
     if (!judgement) {
@@ -143,7 +147,7 @@ export class InstantEvalJudgeDecisionLegService {
   /**
    * The decision model's judgement, or undefined when this install holds no channel for it. Each
    * send waits on the limiter with the leg's clock paused, until a stop or a guardrail's limit.
-   * A Decisions send given up on once it went out is reported unread, so it keeps its hold.
+   * A send whose usage was lost once it went out is reported unread, so it keeps its hold.
    */
   private async call({
     backend,
@@ -164,7 +168,9 @@ export class InstantEvalJudgeDecisionLegService {
     const signal = deadline.signalWith(this.input.signal);
     const limiter = deadline.pausing({ limiter: this.input.limiter, signal: this.input.signal });
     if (kind === "jev") {
-      return classifier?.classify({ projectId, text, questions, limiter }, signal);
+      const onUsageUnread = () =>
+        this.input.paid({ backend, inputTokens: 0, outputTokens: 0, isUsageUnread: true });
+      return classifier?.classify({ projectId, text, questions, limiter, onUsageUnread }, signal);
     }
     if (!hostedDecisions || !model) return undefined;
     await limiter.acquire(

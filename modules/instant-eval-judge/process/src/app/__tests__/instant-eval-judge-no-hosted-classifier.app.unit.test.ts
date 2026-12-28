@@ -28,7 +28,10 @@ import {
   ScriptedInstantEvalLlmJudgeChannel,
 } from "../../__tests__/support/instant-eval-judge-router.test-fakes.ts";
 import { MemoryInstantEvalJudgeChannels } from "../../channels/memory/memory.instant-eval-judge.channels.ts";
-import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
+import {
+  MemoryInstantEvalJudgeProjectRepository,
+  MemoryInstantEvalJudgeRepositories,
+} from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
 
 const price = { usdPerMillionInputTokens: 1, usdPerMillionOutputTokens: 0 };
@@ -87,7 +90,12 @@ async function boot({
   };
   const app = await InstantEvalJudgeModule.create({
     dependencies: {},
-    repositories: MemoryInstantEvalJudgeRepositories.create(),
+    repositories: {
+      ...MemoryInstantEvalJudgeRepositories.create(),
+      projects: MemoryInstantEvalJudgeProjectRepository.create({
+        rows: new Map([["project-1", { organizationId: "organization-1" }]]),
+      }),
+    },
     channels,
     config,
     resources: { own: () => void 0, ownService: () => void 0 },
@@ -234,6 +242,17 @@ describe("given LangWatch Cloud with the hosted classifier key", () => {
 
       expect(judgement.skippedReason).toBe("classifier_not_configured");
       expect(classifier).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "A judged query is held at the dearest rate a route can reach" */
+    it("holds a judged query at the dearest rate its routes reach", async () => {
+      const dear = { usdPerMillionInputTokens: 7, usdPerMillionOutputTokens: 0 };
+      const { app } = await boot({
+        table: tableWithoutClassifier(),
+        pricing: { ...PRICING, backends: { ...PRICING.backends, "llm-a": dear } },
+      });
+
+      expect((await app.queryHoldPricing()).usdPerMillionInputTokens).toBe(7);
     });
 
     /** @scenario "A configured route table that names no hosted classifier never reaches it" */

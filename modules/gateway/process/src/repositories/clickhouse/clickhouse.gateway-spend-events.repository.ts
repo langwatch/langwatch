@@ -1262,6 +1262,8 @@ export class ClickHouseGatewaySpendEventsRepository extends GatewaySpendEventsRe
       input_tokens: row.tokensInput,
       output_tokens: row.tokensOutput,
       cache_read_input_tokens: row.tokensCacheRead,
+      // Not a column of its own: the row's cost was rated with it when it was recorded.
+      cache_read_audio_tokens: 0,
       cache_creation_input_tokens: row.tokensCacheWrite,
       cache_creation_1h_tokens: quantity("TokensCacheWrite1h"),
       reasoning_tokens: row.tokensReasoning,

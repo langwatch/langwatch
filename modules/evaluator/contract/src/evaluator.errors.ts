@@ -273,6 +273,75 @@ export class EvaluatorVersionSelectorConflictError extends HandledError {
   }
 }
 
+/** What would stop the guardrails: an evaluator's version or label, or a workflow's publication. */
+type StoppingChange =
+  | {
+      evaluatorId: string;
+      label?: string;
+      labels?: undefined;
+      workflowId?: undefined;
+      unpublishes?: undefined;
+    }
+  | {
+      workflowId: string;
+      /** The labels the guardrails run at, whose versions a new evaluator version leaves as is. */
+      labels?: string[];
+      unpublishes?: true;
+      evaluatorId?: undefined;
+      label?: undefined;
+    };
+
+function stoppingChangeWords(change: StoppingChange): [refused: string, runs: string, fix: string] {
+  const { workflowId, unpublishes, label } = change;
+  if (unpublishes) {
+    return ["unpublished", "evaluators on this workflow", "Choose another evaluator for them"];
+  }
+  if (workflowId !== undefined) {
+    const labels = (change.labels ?? []).map((name) => `"${name}"`).join(", ");
+    const moves = labels ? `, then move ${labels} to the new evaluator version` : "";
+    return [
+      "published",
+      "evaluators that follow this workflow",
+      `Keep those evaluators on the workflow version they run${moves}`,
+    ];
+  }
+  return label === undefined
+    ? [
+        "saved",
+        "the latest version of this evaluator",
+        "Point them at a label on the current version",
+      ]
+    : ["saved", `this evaluator at "${label}"`, "Point them at another label"];
+}
+
+/** A write after which gateway guardrails that run an evaluator now could not run it. */
+export class EvaluatorGuardrailsStoppedError extends HandledError {
+  declare readonly code: "evaluator_guardrails_stopped";
+
+  constructor({ guardrails, ...change }: StoppingChange & { guardrails: string[] }) {
+    const { evaluatorId, label, workflowId, unpublishes } = change;
+    const names = guardrails.map((name) => `"${name}"`).join(", ");
+    const [refused, runs, fix] = stoppingChangeWords(change);
+    super(
+      "evaluator_guardrails_stopped",
+      `Not ${refused}: gateway guardrails run ${runs} and could not run after this change (${names}). ${fix}, or remove them, then try again.`,
+      {
+        httpStatus: 409,
+        fault: "customer",
+        meta: {
+          guardrails,
+          ...(evaluatorId === undefined ? {} : { evaluatorId }),
+          ...(label === undefined ? {} : { label }),
+          ...(workflowId === undefined ? {} : { workflowId }),
+          ...(change.labels?.length ? { labels: change.labels } : {}),
+          ...(unpublishes ? { unpublishes } : {}),
+        },
+      },
+    );
+    this.name = "EvaluatorGuardrailsStoppedError";
+  }
+}
+
 /** Deleting an evaluator a deploy label points at needs `evaluators:deploy`. */
 export class EvaluatorDeployedLabelProtectedError extends HandledError {
   declare readonly code: "evaluator_deployed_label_protected";
@@ -306,6 +375,19 @@ export class EvaluatorExamplesUnavailableError extends HandledError {
       fault: "customer",
     });
     this.name = "EvaluatorExamplesUnavailableError";
+  }
+}
+
+/** A save adds an example whose correction was deleted, or no longer corrects anything. ADR-283. */
+export class EvaluatorExampleCorrectionGoneError extends HandledError {
+  declare readonly code: "evaluator_example_correction_gone";
+  constructor({ evaluatorId, annotationIds }: { evaluatorId: string; annotationIds: string[] }) {
+    super("evaluator_example_correction_gone", "The correction behind an example was deleted.", {
+      httpStatus: 409,
+      meta: { evaluatorId, annotationIds },
+      fault: "customer",
+    });
+    this.name = "EvaluatorExampleCorrectionGoneError";
   }
 }
 

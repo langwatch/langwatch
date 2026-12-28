@@ -15,7 +15,11 @@ import {
 } from "@langwatch/browser-host/capabilities";
 import { uiDeclarations } from "@langwatch/browser-host/declarations";
 import { createUiHostServicesFromHost } from "@langwatch/browser-host/testing";
-import { applicationTrafficConditionOf } from "@langwatch/evaluator-contract";
+import { PII_CHECKS_MAXIMUM_MAIL } from "@langwatch/evaluation-contract";
+import {
+  applicationTrafficConditionOf,
+  EvaluatorExampleCorrectionGoneError,
+} from "@langwatch/evaluator-contract";
 import {
   OnlineEvaluationFollowUpActionsToken,
   type OnlineEvaluationFollowUpActionsProps,
@@ -37,6 +41,7 @@ import {
 } from "../../../testing.tsx";
 import EditOnlineEvaluationScreen from "../edit-online-evaluation.screen.tsx";
 import NewOnlineEvaluationScreen from "../new-online-evaluation.screen.tsx";
+import { reread, useReread } from "./reread.fixture.ts";
 
 type PlanInput = Parameters<typeof deriveMonitorMatchPlan>[0];
 
@@ -132,8 +137,14 @@ const store = vi.hoisted(() => ({
   evaluatorIds: 0,
   monitorCreateFailures: 0,
   assignLabelFailures: 0,
+  /** The judge a created evaluator is answered with; absent as it was sent. */
+  createdEngine: undefined as unknown,
   /** Procedures whose next call fails, once each. */
   failNext: [] as string[],
+  /** What such a call fails with, in place of a plain error. */
+  failure: undefined as Error | undefined,
+  /** The corrections Add from reviews lists. */
+  corrections: [] as unknown[],
   test: { kind: "answer" } as
     | { kind: "answer"; result?: unknown }
     | { kind: "fail"; message: string },
@@ -159,6 +170,8 @@ const store = vi.hoisted(() => ({
   /** The project's gateway guardrails. */
   guardrails: [] as unknown[],
   versions: { versions: [] as unknown[], labels: [] as unknown[], availableLabels: [] as string[] },
+  /** Whether the versions are being read again, with the ones above still shown. */
+  isReadingVersions: false,
   estimated: [] as unknown[],
   /** How each estimate was sent: a long draft asks to go in a request's body. */
   estimateContexts: [] as unknown[],
@@ -181,6 +194,11 @@ const store = vi.hoisted(() => ({
   /** The project's PII redaction level, or "fail" when the read fails. */
   piiLevel: "DISABLED" as "DISABLED" | "ESSENTIAL" | "STRICT" | "fail",
   /** Why the PII model cannot run here, as the evaluator catalogue says it. */
+  piiTerms: { kind: "charged", pausedUntil: null } as {
+    kind: string;
+    monthlyMaximumNanoUsd?: number | null;
+    pausedUntil: number | null;
+  },
   piiUnavailable: undefined as
     | {
         reason: string;
@@ -202,7 +220,7 @@ const store = vi.hoisted(() => ({
 const throwWhenFailing = vi.hoisted(() => (procedure: string) => {
   if (!store.failNext.includes(procedure)) return;
   store.failNext = store.failNext.filter((failing) => failing !== procedure);
-  throw new Error("write_failed");
+  throw store.failure ?? new Error("write_failed");
 });
 
 /** The selections between SELECT and FROM. */
@@ -447,9 +465,24 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           monitors: {
             getAllForProject: { invalidate: readListAgain },
             getById: invalidate,
+            getPiiCheckTerms: { ...invalidate, setData: () => {} },
+          },
+          evaluations: {
+            availableEvaluators: {
+              invalidate: () => {
+                store.invalidated.push("evaluations.availableEvaluators");
+                return Promise.resolve();
+              },
+            },
           },
           evaluators: {
-            listVersions: invalidate,
+            listVersions: {
+              ...invalidate,
+              fetch: async () => {
+                throwWhenFailing("evaluators.listVersions");
+                return store.versions;
+              },
+            },
             getAll: invalidate,
             getCreationAllowance: {
               invalidate: (input: unknown, filters: unknown) => {
@@ -458,6 +491,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               },
             },
           },
+          evaluationReviews: { getCorrections: invalidate },
           dataPrivacy: Object.fromEntries(
             ["getPiiRedactionLevel", "getSnapshot", "getOrganizationSnapshot"].map((read) => [
               read,
@@ -496,6 +530,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             },
             getById: {
               useQuery: () => {
+                useReread();
                 if (store.saved.kind === "loading") return UNREAD;
                 if (store.saved.kind === "fail") {
                   return {
@@ -507,6 +542,12 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                 return answered(store.saved.kind === "found" ? store.saved.monitor : undefined);
               },
             },
+            getPiiCheckTerms: {
+              useQuery: () => answeredRead(store.piiTerms),
+            },
+            acceptPiiChecksPrice: mutation("monitors.acceptPiiChecksPrice", () => ({
+              success: true,
+            })),
             create: mutation("monitors.create", () => {
               if (store.monitorCreateRefusal !== undefined) throw store.monitorCreateRefusal;
               if (store.monitorCreateFailures > 0) {
@@ -526,8 +567,9 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           {
             create: mutation("evaluators.create", () => {
               store.evaluatorIds += 1;
-              return { id: `evaluator_${store.evaluatorIds}` };
+              return { id: `evaluator_${store.evaluatorIds}`, engine: store.createdEngine };
             }),
+            checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
             update: mutation("evaluators.update", () => ({ id: "evaluator_saved", version: 3 })),
             assignLabel: mutation("evaluators.assignLabel", () => {
               if (store.assignLabelFailures > 0) {
@@ -537,13 +579,26 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
               return {};
             }),
             getCreationAllowance: { useQuery: () => answered(store.allowance) },
-            listVersions: { useQuery: () => answered(store.versions) },
+            listVersions: {
+              useQuery: () => ({
+                ...answered(store.versions),
+                isFetching: store.isReadingVersions,
+              }),
+            },
             getAll: {
               useQuery: () =>
                 answered([{ id: "evaluator_safety", name: "Unsafe content", type: "code" }]),
             },
           } as never,
           "monitorApi.evaluators",
+        ),
+        evaluationReviews: createApiFixture(
+          {
+            getCorrections: {
+              useQuery: () => answered({ examples: store.corrections, hasMore: false }),
+            },
+          } as never,
+          "monitorApi.evaluationReviews",
         ),
         evaluations: createApiFixture(
           {
@@ -693,6 +748,14 @@ const SAVED_JUDGE = {
   workflowId: null,
 };
 
+/** A corrected result the judge learns from. */
+const CORRECTED = {
+  annotationId: "annotation_1",
+  variables: { output: "Sure, whatever." },
+  expected: { passed: false },
+  note: "Dismissive.",
+};
+
 function savedMonitor(overrides: Record<string, unknown> = {}) {
   return {
     id: "monitor_1",
@@ -735,7 +798,11 @@ beforeEach(() => {
   store.evaluatorIds = 0;
   store.monitorCreateFailures = 0;
   store.assignLabelFailures = 0;
+  store.createdEngine = undefined;
   store.failNext = [];
+  store.failure = undefined;
+  store.corrections = [];
+  store.isReadingVersions = false;
   store.test = { kind: "answer", result: TEST_RESULT };
   store.preview = undefined;
   store.previewFails = false;
@@ -764,6 +831,7 @@ beforeEach(() => {
   store.summariesAsked = 0;
   store.piiLevel = "DISABLED";
   store.piiUnavailable = undefined;
+  store.piiTerms = { kind: "charged", pausedUntil: null };
   store.turnOnRefusal = undefined;
   store.invalidated = [];
   store.allowanceReads = [];
@@ -780,6 +848,13 @@ const EDITOR_GRANTS = new Set([
   "analytics:view",
   "cost:view",
   "evaluators:deploy",
+]);
+/** What Add from reviews needs beside them. */
+const REVIEW_GRANTS = new Set([
+  ...EDITOR_GRANTS,
+  "evaluations:update",
+  "traces:view",
+  "annotations:view",
 ]);
 
 function renderNew({
@@ -799,8 +874,28 @@ function renderEdit({ grants = EDITOR_GRANTS }: { grants?: ReadonlySet<string> }
   );
 }
 
+async function addFromReviews() {
+  await user().click(await screen.findByTestId("add-from-reviews"));
+  await user().click(await screen.findByRole("checkbox", { name: /whatever/ }));
+  await user().click(screen.getByTestId("add-corrections"));
+}
+
+async function removeExample() {
+  await user().click(await screen.findByRole("button", { name: /Remove example.*whatever/ }));
+}
+
+/** Goes back to the page from a save that failed. */
+async function closeSaveDialog() {
+  await waitFor(() => expect(screen.getByTestId("save-version")).toBeEnabled());
+  await user().keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByTestId("save-version-dialog")).toBeNull());
+}
+
 async function pickEngine(kind: string) {
-  await user().click(screen.getByTestId(`engine-${kind}`));
+  const isQueryResult = kind === "query";
+  await user().click(screen.getByTestId(`engine-${isQueryResult ? "exact_checks" : kind}`));
+  if (!isQueryResult) return;
+  await user().click(within(screen.getByTestId("exact-check-picker")).getByText("Query result"));
 }
 
 /**
@@ -836,7 +931,7 @@ describe("given a new online evaluation", () => {
   /** @scenario "A new evaluation asks to pick an engine first" */
   it("offers five engines, a way to the specialised models, no agent judge, and asks to pick one", () => {
     renderNew({ editorEnabled: true });
-    for (const kind of ["llm_judge", "decision", "code", "query", "pii", "specialised"]) {
+    for (const kind of ["llm_judge", "decision", "code", "exact_checks", "pii", "specialised"]) {
       expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
     }
     expect(screen.queryByTestId("engine-agent")).not.toBeInTheDocument();
@@ -1894,6 +1989,149 @@ describe("given Test it", () => {
     expect(screen.getByTestId("test-has-more")).toBeInTheDocument();
   });
 
+  /** @scenario "Test it judges with the examples the saved judge learns from" */
+  it("tests the draft with the examples the saved judge holds", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).toMatchObject({
+      draft: {
+        engine: { kind: "llm_judge", examples: [CORRECTED] },
+        examplesOf: { evaluatorId: "evaluator_saved" },
+      },
+    });
+  });
+
+  /** @scenario "Test it names the saved judge only when it holds examples" */
+  it("names no evaluator to read examples from for a judge without any", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    expect(wrote("evaluations.testOnlineEvaluation")[0]).not.toHaveProperty("draft.examplesOf");
+  });
+
+  /** @scenario "Test it judges with the examples as the member changed them" */
+  it("tests the draft without an example the member removed and has not saved", async () => {
+    const kept = { ...CORRECTED, annotationId: "annotation_2", variables: { output: "Kept." } };
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED, kept] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    renderEdit();
+    await user().click(await screen.findByRole("button", { name: /Remove example.*whatever/ }));
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    const [sent] = wrote("evaluations.testOnlineEvaluation");
+    expect(sent).toHaveProperty("draft.engine.examples", [kept]);
+    expect(sent).not.toHaveProperty("draft.examplesOf");
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  /** @scenario "Test it reads the editor's own examples until the whole save is done" */
+  it("tests with an example put back after the save that removed it stopped half way", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    store.corrections = [CORRECTED];
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({
+        evaluator: { ...SAVED_JUDGE, engine },
+        evaluatorLabel: "production",
+      }),
+    };
+    store.versions = { versions: [], labels: [], availableLabels: ["production"] };
+    store.assignLabelFailures = 1;
+    const { host } = renderEdit({ grants: REVIEW_GRANTS });
+    await removeExample();
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+
+    await closeSaveDialog();
+    await addFromReviews();
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    const [sent] = wrote("evaluations.testOnlineEvaluation");
+    expect(sent).toHaveProperty("draft.engine.examples", [CORRECTED]);
+    expect(sent).not.toHaveProperty("draft.examplesOf");
+  });
+
+  /** @scenario "Picking another version clears the verdicts its examples did not judge" */
+  it("clears the verdicts when the label picked in History changes", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } }),
+    };
+    store.versions = {
+      versions: [],
+      labels: [{ label: "staging", version: 1 }],
+      availableLabels: ["staging"],
+    };
+    renderEdit();
+    await waitFor(() => expect(screen.getByTestId("run-test")).toBeEnabled());
+    await user().click(screen.getByTestId("run-test"));
+    expect(await screen.findAllByTestId("test-verdict")).not.toHaveLength(0);
+
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(await screen.findByTestId("pin-version-open"));
+    await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+    await user().click(await screen.findByRole("option", { name: /staging/ }));
+    await waitFor(() => expect(screen.queryAllByTestId("test-verdict")).toHaveLength(0));
+  });
+
+  /** @scenario "Picking another version shows the examples it holds" */
+  it("lists, tests and saves the label's examples with the one the member added", async () => {
+    const added = { ...CORRECTED, annotationId: "annotation_2", variables: { output: "Mine." } };
+    const row = { config: SAVED_JUDGE.config, type: "evaluator", author: null, labels: [] };
+    const taught = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const createdAt = new Date("2026-12-12T10:00:00Z");
+    store.saved = {
+      kind: "found",
+      monitor: savedMonitor({ evaluator: { ...SAVED_JUDGE, version: 2 } }),
+    };
+    store.corrections = [added];
+    store.versions = {
+      versions: [
+        { ...row, createdAt, id: "v2", version: 2, engine: SAVED_JUDGE.engine },
+        { ...row, createdAt, id: "v1", version: 1, engine: taught, labels: ["staging"] },
+      ],
+      labels: [{ label: "staging", version: 1 }],
+      availableLabels: ["staging"],
+    };
+    renderEdit({ grants: REVIEW_GRANTS });
+    await user().click(await screen.findByTestId("add-from-reviews"));
+    await user().click(await screen.findByRole("checkbox", { name: /Mine/ }));
+    await user().click(screen.getByTestId("add-corrections"));
+
+    await user().click(screen.getByTestId("open-history"));
+    await user().click(await screen.findByTestId("pin-version-open"));
+    await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+    await user().click(await screen.findByRole("option", { name: /staging/ }));
+    await user().keyboard("{Escape}");
+    await waitFor(() => expect(screen.getAllByTestId("review-example")).toHaveLength(2));
+    expect(screen.getByTestId("judge-examples")).toHaveTextContent("Sure, whatever.");
+
+    await user().click(screen.getByTestId("run-test"));
+    await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+    const [sent] = wrote("evaluations.testOnlineEvaluation");
+    expect(sent).toHaveProperty("draft.engine.examples", [CORRECTED, added]);
+
+    await save();
+    expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+      "2 examples added, compared with v2",
+    );
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      examples: { add: [CORRECTED, added], remove: [] },
+    });
+  });
+
   /** @scenario "A judge call that errored is counted apart from the fails" */
   it("counts an errored judge call apart from the fails", async () => {
     const errored = {
@@ -2598,20 +2836,18 @@ describe("given Save on a new evaluation", () => {
     expect(wrote("monitors.create")[0]).toMatchObject({ sample: 0.52 });
   });
 
-  /** @scenario "Deterministic says why it is off where checks do not run every minute" */
-  it("says why Deterministic is off", async () => {
+  /** @scenario "Query result says why it is off where checks do not run every minute" */
+  it("says why Query result is off", async () => {
     renderNew();
-    expect(screen.getByTestId("engine-query")).toBeDisabled();
+    await pickEngine("exact_checks");
+    const picker = screen.getByTestId("exact-check-picker");
+    expect(within(picker).getByRole("radio", { name: /^Query result/ })).toBeDisabled();
     const why =
-      "Deterministic needs checks that run every minute, which this project does not have.";
-    const tile = screen.getByRole("group", { name: `Deterministic. ${why}` });
-    expect(tile).toHaveAttribute("tabindex", "0");
-    await user().hover(screen.getByTestId("engine-hint-query"));
-    expect(
-      await screen.findByText(
-        "Deterministic needs checks that run every minute, which this project does not have.",
-      ),
-    ).toBeInTheDocument();
+      "Query result needs checks that run every minute, which this project does not have.";
+    const off = screen.getByRole("note", { name: `Query result. ${why}` });
+    expect(off).toHaveAttribute("tabindex", "0");
+    await user().hover(off);
+    expect(await screen.findByText(why)).toBeInTheDocument();
   });
 
   /** @scenario "Specialised model lists the project's evaluators" */
@@ -2716,7 +2952,6 @@ describe("given Save on a new evaluation", () => {
     await save();
     await user().click(await screen.findByTestId("pii-switch-on"));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   /** @scenario "Save while the query is still being checked shows the issue if the check refuses it" */
@@ -3072,6 +3307,288 @@ ORDER BY StartTime DESC`;
     expect(host.successes).toEqual([{ title: "Saved as v3" }]);
   });
 
+  /** @scenario "A changed set of examples saves a new version" */
+  it("asks to save a version that says which example was removed", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    renderEdit();
+    await user().click(await screen.findByRole("button", { name: /Remove example/ }));
+    await save();
+    expect(await screen.findByTestId("examples-change")).toHaveTextContent("1 example removed");
+    await user().click(screen.getByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).toMatchObject({
+      examples: { add: [], remove: ["annotation_1"] },
+    });
+  });
+
+  /** @scenario "An example added elsewhere stays when the evaluation is saved" */
+  it("says nothing of an example a refetch brought", async () => {
+    store.saved = { kind: "found", monitor: savedMonitor() };
+    renderEdit();
+    await screen.findByTestId("judge-prompt");
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const monitor = savedMonitor({ evaluator: { ...SAVED_JUDGE, engine } });
+    store.saved = { kind: "found", monitor };
+    reread();
+    await setPrompt("Is {{output}} polite and short?");
+    await save();
+    await user().click(await screen.findByTestId("save-version"));
+    await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    expect(wrote("evaluators.update")[0]).not.toHaveProperty("examples");
+  });
+
+  /** @scenario "A new evaluator keeps its examples as they were stored" */
+  it("shows the stored note after a save stopped half way, and writes it once", async () => {
+    const engine = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const evaluator = { ...SAVED_JUDGE, engine, archivedAt: "2026-12-01T09:00:00.000Z" };
+    store.saved = { kind: "found", monitor: savedMonitor({ evaluator }) };
+    store.createdEngine = { ...engine, examples: [{ ...CORRECTED, note: "Curt to a customer." }] };
+    store.failNext = ["monitors.update"];
+    const { host } = renderEdit();
+    await screen.findByTestId("review-example");
+    await save();
+    await waitFor(() => expect(host.failures).toHaveLength(1));
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(screen.getByTestId("review-example")).toHaveTextContent("Curt to a customer.");
+
+    await save();
+    await waitFor(() => expect(host.successes).toHaveLength(1));
+    expect(wrote("evaluators.create")).toHaveLength(1);
+    expect(wrote("evaluators.update")).toEqual([]);
+  });
+
+  describe("when a label holds the evaluation on an older version", () => {
+    const taught = { ...SAVED_JUDGE.engine, examples: [CORRECTED] };
+    const bare = SAVED_JUDGE.engine;
+    const row = {
+      config: SAVED_JUDGE.config,
+      type: "evaluator",
+      commitMessage: null,
+      author: null,
+      authorKind: "user",
+      createdAt: new Date("2026-12-12T10:00:00Z"),
+      labels: [],
+    };
+    /** Production on version 1, with version 2 the latest. */
+    function openOnLabel({
+      v1,
+      v2,
+      grants,
+    }: {
+      v1: unknown;
+      v2: unknown;
+      grants?: ReadonlySet<string>;
+    }) {
+      const evaluator = { ...SAVED_JUDGE, engine: v1, version: 1 };
+      store.saved = {
+        kind: "found",
+        monitor: savedMonitor({ evaluator, evaluatorLabel: "production" }),
+      };
+      store.versions = {
+        versions: [
+          { ...row, id: "v2", version: 2, engine: v2 },
+          { ...row, id: "v1", version: 1, engine: v1, labels: ["production"] },
+        ],
+        labels: [{ label: "production", version: 1 }],
+        availableLabels: ["production"],
+      };
+      return renderEdit({ grants });
+    }
+
+    /** @scenario "An example taken out after a save stopped half way leaves the new version" */
+    it("removes it from the version that save wrote", async () => {
+      store.corrections = [CORRECTED];
+      const { host } = openOnLabel({ v1: bare, v2: bare, grants: REVIEW_GRANTS });
+      await addFromReviews();
+      store.failNext = ["monitors.update"];
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [CORRECTED], remove: [] },
+      });
+
+      await closeSaveDialog();
+      await removeExample();
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent("1 example removed");
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(host.successes).toHaveLength(1));
+      expect(wrote("evaluators.update")).toHaveLength(2);
+      expect(wrote("evaluators.update")[1]).toMatchObject({
+        examples: { add: [], remove: ["annotation_1"] },
+      });
+    });
+
+    /** @scenario "A save on a label writes the examples the editor shows" */
+    it.each([
+      {
+        has: "an example the latest lacks",
+        engines: { v1: taught, v2: bare },
+        words: "1 example added, compared with v2",
+        examples: { add: [CORRECTED], remove: [] },
+      },
+      {
+        has: "none of the latest one's",
+        engines: { v1: bare, v2: taught },
+        words: "1 example removed, compared with v2",
+        examples: { add: [], remove: ["annotation_1"] },
+      },
+    ])("says and sends the difference when it has $has", async ({ engines, words, examples }) => {
+      openOnLabel(engines);
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent(words);
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({ examples });
+    });
+
+    /** Picks what the evaluation runs in History, "latest" being no label. */
+    async function runVersion(name: RegExp) {
+      if (!screen.queryByTestId("pin-version")) {
+        await user().click(await screen.findByTestId("pin-version-open"));
+      }
+      await user().click(within(screen.getByTestId("pin-version")).getByRole("combobox"));
+      await user().click(await screen.findByRole("option", { name }));
+    }
+
+    /** @scenario "An example taken out stays out after looking at another version" */
+    it("leaves it out when the member comes back to the label, and saves without it", async () => {
+      openOnLabel({ v1: taught, v2: bare });
+      await removeExample();
+      await user().click(screen.getByTestId("open-history"));
+      await runVersion(/latest/);
+      await runVersion(/production/);
+      expect(screen.queryByTestId("review-example")).not.toBeInTheDocument();
+
+      await user().click(screen.getByTestId("run-test"));
+      await waitFor(() => expect(wrote("evaluations.testOnlineEvaluation")).not.toHaveLength(0));
+      const [sent] = wrote("evaluations.testOnlineEvaluation");
+      expect(sent).not.toHaveProperty("draft.engine.examples", [CORRECTED]);
+    });
+
+    /** @scenario "The save dialog names an example taught in Review before the editor opened" */
+    it("compares with the versions as read again, not the ones kept from before", async () => {
+      store.isReadingVersions = true;
+      openOnLabel({ v1: bare, v2: bare });
+      await screen.findByTestId("judge-prompt");
+      store.versions = {
+        ...store.versions,
+        versions: [{ ...row, id: "v3", version: 3, engine: taught }, ...store.versions.versions],
+      };
+      store.isReadingVersions = false;
+      reread();
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+        "1 example removed, compared with v3",
+      );
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [], remove: ["annotation_1"] },
+      });
+    });
+
+    /** @scenario "A save on a label compares with the version that is latest by then" */
+    it("counts a version another person added since the editor opened", async () => {
+      openOnLabel({ v1: taught, v2: taught });
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      expect(screen.queryByTestId("examples-change")).not.toBeInTheDocument();
+      store.versions = {
+        ...store.versions,
+        versions: [{ ...row, id: "v3", version: 3, engine: bare }, ...store.versions.versions],
+      };
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [CORRECTED], remove: [] },
+      });
+    });
+
+    /** @scenario "An example added while the save dialog is open stays" */
+    it("removes the member's own and leaves the one that came since", async () => {
+      const theirs = { ...CORRECTED, annotationId: "annotation_theirs" };
+      openOnLabel({ v1: taught, v2: taught });
+      await removeExample();
+      await save();
+      await screen.findByTestId("save-version-dialog");
+      const engine = { ...bare, examples: [CORRECTED, theirs] };
+      store.versions = {
+        ...store.versions,
+        versions: [{ ...row, id: "v3", version: 3, engine }, ...store.versions.versions],
+      };
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+      expect(wrote("evaluators.update")[0]).toMatchObject({
+        examples: { add: [], remove: ["annotation_1"] },
+      });
+    });
+
+    /** @scenario "The save dialog waits until the examples are compared" */
+    it("says it is comparing, and saves once it has", async () => {
+      openOnLabel({ v1: taught, v2: bare });
+      await setPrompt("Is {{output}} polite and short?");
+      store.isReadingVersions = true;
+      await save();
+      expect(await screen.findByTestId("examples-change")).toHaveTextContent(
+        "Comparing with the latest version",
+      );
+      fireEvent.click(screen.getByTestId("save-version"));
+      expect(store.writes).toEqual([]);
+
+      store.isReadingVersions = false;
+      fireEvent.change(screen.getByTestId("version-message"), { target: { value: "Shorter" } });
+      reread();
+      await waitFor(() =>
+        expect(screen.getByTestId("examples-change")).toHaveTextContent(
+          "1 example added, compared with v2",
+        ),
+      );
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    });
+
+    /** @scenario "A save on a label writes nothing while the latest version cannot be read" */
+    it("says so and writes nothing", async () => {
+      const { host } = openOnLabel({ v1: taught, v2: bare });
+      store.failNext = ["evaluators.listVersions"];
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.fallbackTitle).toBe("Couldn't read the evaluator's latest version");
+      expect(store.writes).toEqual([]);
+
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(1));
+    });
+
+    /** @scenario "An example whose correction is gone leaves the draft" */
+    it("takes it out when the save is refused, and saves without it", async () => {
+      const { host } = openOnLabel({ v1: taught, v2: bare });
+      store.failNext = ["evaluators.update"];
+      store.failure = new EvaluatorExampleCorrectionGoneError({
+        evaluatorId: "evaluator_saved",
+        annotationIds: ["annotation_1"],
+      });
+      await setPrompt("Is {{output}} polite and short?");
+      await save();
+      await user().click(await screen.findByTestId("save-version"));
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      await waitFor(() => expect(screen.queryByTestId("examples-change")).toBeNull());
+
+      await user().click(screen.getByTestId("save-version"));
+      await waitFor(() => expect(wrote("evaluators.update")).toHaveLength(2));
+      expect(wrote("evaluators.update")[1]).not.toHaveProperty("examples");
+    });
+  });
+
   /** @scenario "A member who cannot deploy evaluators saves a version without moving the label" */
   it("offers no label move and moves nothing without evaluators:deploy", async () => {
     store.saved = { kind: "found", monitor: savedMonitor({ evaluatorLabel: "production" }) };
@@ -3197,7 +3714,11 @@ ORDER BY StartTime DESC`;
   });
 
   describe("when a save changes the query's judge", () => {
-    const written = () => store.writes.map((write) => write.procedure);
+    /** What was written, in order; checkUpdate only asks. */
+    const written = () =>
+      store.writes
+        .map((write) => write.procedure)
+        .filter((procedure) => procedure !== "evaluators.checkUpdate");
     const PRODUCTION = {
       versions: [],
       labels: [{ label: "production", version: 2 }],
@@ -3486,17 +4007,17 @@ describe("given the micro-batch is on for the project", () => {
     });
   }
 
-  /** @scenario "The editor offers Deterministic" */
-  it("offers Deterministic beside the LLM judge, the decision model and code", () => {
+  /** @scenario "The editor offers Query result" */
+  it("offers Query result beside Exact match and Text rules", async () => {
     renderWithMicrobatch();
-    for (const kind of ["llm_judge", "decision", "code", "query"]) {
-      expect(screen.getByTestId(`engine-${kind}`)).toBeEnabled();
+    await pickEngine("exact_checks");
+    const picker = screen.getByTestId("exact-check-picker");
+    for (const name of ["Exact match", "Text rules", "Query result"]) {
+      expect(within(picker).getByRole("radio", { name })).toBeEnabled();
     }
-    expect(screen.getByTestId("engine-query")).toHaveTextContent("Deterministic");
-    expect(screen.getByTestId("engine-query")).not.toHaveTextContent(/soon/i);
   });
 
-  /** @scenario "Deterministic over the default query asks for a true or false column" */
+  /** @scenario "Query result over the default query asks for a true or false column" */
   it("asks for a true or false column instead of matching on the input", async () => {
     renderWithMicrobatch();
     await name("Token spike");
@@ -3547,7 +4068,7 @@ describe("given the micro-batch is on for the project", () => {
     );
   });
 
-  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
+  /** @scenario "Query result reads Matched or No match from a column the query selects" */
   it("reads matched as Matched or No match, a match failing, with no model and no cap", async () => {
     renderWithMicrobatch();
     await writeStatement(MATCHED);
@@ -3572,8 +4093,8 @@ describe("given the micro-batch is on for the project", () => {
     expect(screen.queryByTestId("daily-cap")).not.toBeInTheDocument();
   });
 
-  /** @scenario "Deterministic reads Matched or No match from a column the query selects" */
-  it("saves past a daily cap typed before Deterministic hid it", async () => {
+  /** @scenario "Query result reads Matched or No match from a column the query selects" */
+  it("saves past a daily cap typed before Query result hid it", async () => {
     renderWithMicrobatch();
     await name("Token spike");
     await writeStatement(MATCHED);
@@ -3673,6 +4194,7 @@ describe("given the micro-batch is on for the project", () => {
   });
 
   /** @scenario "A saved deterministic evaluation opens with its column and result type" */
+  /** @scenario "A saved query result evaluation opens on Query result" */
   it("opens a saved deterministic evaluation on its column, where a match passes", () => {
     store.saved = {
       kind: "found",
@@ -3690,7 +4212,9 @@ describe("given the micro-batch is on for the project", () => {
       }),
     };
     renderWithMicrobatch({ params: { monitorId: "monitor_1" } });
-    expect(screen.getByTestId("engine-query")).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("engine-exact_checks")).toHaveAttribute("aria-pressed", "true");
+    const picker = screen.getByTestId("exact-check-picker");
+    expect(within(picker).getByRole("radio", { name: "Query result" })).toBeChecked();
     expect(screen.getByTestId("query-column")).toHaveValue("matched");
     expect(
       within(screen.getByTestId("query-fail-on-match")).getByRole("checkbox"),
@@ -4259,20 +4783,17 @@ describe("given PII detection", () => {
     expect(store.writes).toEqual([]);
     await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   /** @scenario "Where PII detection has no price it is switched on without a question" */
   it("saves no yes when Save was pressed before the server said there is no price", async () => {
-    const host = new FakeMonitorHost({ grants: EDITOR_GRANTS });
-    renderWithMonitorHost(<NewOnlineEvaluationScreen />, host);
+    renderNew();
     await name("Personal data");
     await pickEngine("pii");
-    vi.spyOn(host, "isPiiPriced").mockReturnValue(false);
+    store.piiTerms = { kind: "kept_free", pausedUntil: null };
     await save();
 
     await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
-    expect(wrote("monitors.create")[0]).not.toHaveProperty("confirmsPiiPrice");
     expect(screen.queryByTestId("pii-price-dialog")).toBeNull();
   });
 
@@ -4292,7 +4813,6 @@ describe("given PII detection", () => {
     await user().click(screen.getByTestId("save-version"));
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("monitors.update")[0]).toMatchObject({ confirmsPiiPrice: true });
   });
 
   const savePausedAsPii = async ({ guardrailEvaluatorId }: { guardrailEvaluatorId: string }) => {
@@ -4314,7 +4834,6 @@ describe("given PII detection", () => {
     await user().click(screen.getByTestId("pii-switch-on"));
 
     await waitFor(() => expect(wrote("monitors.update")).toHaveLength(1));
-    expect(wrote("monitors.update")[0]).not.toHaveProperty("confirmsPiiPrice");
   });
 
   /** @scenario "The editor counts the gateway guardrails that name the evaluator" */
@@ -4343,24 +4862,145 @@ describe("given PII detection", () => {
     expect(screen.getByTestId("pii-body")).toHaveTextContent("PII detection cannot run here.");
   });
 
-  /** @scenario "An organization with no payer for PII checks is sent to accept the price" */
-  it("says the checks are paid, links to Data privacy, and Save writes nothing", async () => {
+  describe("when no admin has accepted the price of PII checks", () => {
+    beforeEach(() => {
+      store.piiTerms = {
+        kind: "not_accepted",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        pausedUntil: null,
+      };
+      store.piiUnavailable = {
+        reason: "PII checks are a paid feature on this plan.",
+        howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
+        link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+      };
+    });
+    const saveNew = async (grants: ReadonlySet<string>) => {
+      renderNew({ grants });
+      await name("Personal data");
+      await pickEngine("pii");
+      expect(screen.queryByTestId("pii-unavailable")).toBeNull();
+      await save();
+      return screen.findByTestId("pii-price-dialog");
+    };
+
+    /** @scenario "An admin accepts the price for the organization where a check is switched on" */
+    it("accepts the price on an admin's click, then writes the evaluation", async () => {
+      const dialog = await saveNew(new Set([...EDITOR_GRANTS, "organization:manage"]));
+      expect(dialog).toHaveTextContent("PII detection costs $0.50 per 1M characters it reads.");
+      expect(store.writes).toEqual([]);
+      await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(store.writes[0]).toEqual({
+        procedure: "monitors.acceptPiiChecksPrice",
+        input: { projectId: "proj-1" },
+      });
+      expect(store.invalidated).toContain("evaluations.availableEvaluators");
+    });
+
+    /** @scenario "A member who may not accept the price is told to ask an admin" */
+    it("saves the evaluation switched off for anyone else, accepting nothing", async () => {
+      const dialog = await saveNew(EDITOR_GRANTS);
+      expect(dialog).toHaveTextContent("Ask an organization admin to accept the price.");
+      expect(within(dialog).queryByRole("button", { name: "Switch on" })).toBeNull();
+      await user().click(within(dialog).getByRole("button", { name: "Save switched off" }));
+
+      await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+      expect(wrote("monitors.create")[0]).toMatchObject({ enabled: false });
+      expect(wrote("monitors.acceptPiiChecksPrice")).toEqual([]);
+    });
+
+    const OTHER = { id: "monitor_other", name: "Other", evaluatorId: "evaluator_saved" };
+    const GUARDRAIL = { id: "gr_1", evaluatorId: "evaluator_saved", evaluatorLabel: null };
+
+    /** @scenario "A member who may not accept the price is told to ask an admin" */
+    it.each([
+      { by: "nothing", monitors: [], guardrails: [], isOffered: true },
+      {
+        by: "an evaluation that is off",
+        monitors: [{ ...OTHER, enabled: false }],
+        guardrails: [],
+        isOffered: true,
+      },
+      {
+        by: "an evaluation that is on",
+        monitors: [{ ...OTHER, enabled: true }],
+        guardrails: [],
+        isOffered: false,
+      },
+      {
+        by: "an evaluation at a label that points to a version",
+        monitors: [{ ...OTHER, enabled: true, evaluatorLabel: "production" }],
+        guardrails: [],
+        isOffered: true,
+      },
+      {
+        by: "an evaluation at a label that points nowhere",
+        monitors: [{ ...OTHER, enabled: true, evaluatorLabel: "staging" }],
+        guardrails: [],
+        isOffered: false,
+      },
+      {
+        by: "a guardrail",
+        monitors: [],
+        guardrails: [{ ...GUARDRAIL, usesMonitor: false }],
+        isOffered: false,
+      },
+    ])(
+      "offers to save an edit switched off: $isOffered, with its evaluator also run by $by",
+      async ({ monitors, guardrails, isOffered }) => {
+        store.saved = { kind: "found", monitor: savedMonitor({ enabled: true }) };
+        store.projectMonitors = monitors;
+        store.guardrails = guardrails;
+        store.versions = {
+          versions: [],
+          labels: [{ label: "production", version: 1 }],
+          availableLabels: ["production", "staging"],
+        } as never;
+        renderEdit();
+        await pickEngine("pii");
+        await save();
+
+        const dialog = await screen.findByTestId("pii-price-dialog");
+        expect(within(dialog).queryByTestId("pii-save-off") !== null).toBe(isOffered);
+      },
+    );
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum can be edited and switched on" */
+  it("lets PII detection be saved while its checks are paused", async () => {
+    store.piiTerms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
     store.piiUnavailable = {
-      reason: "PII checks are a paid feature on this plan.",
-      howToEnable: "An organization admin can accept the price in Settings, Data privacy.",
-      link: { label: "Open Data privacy", href: "/settings/data-privacy" },
+      reason: "This month's maximum for PII checks is reached.",
+      howToEnable: "Checks run again next month (UTC). Contact us to raise the maximum.",
+      link: { label: "Contact us", href: PII_CHECKS_MAXIMUM_MAIL },
+    };
+    renderNew();
+    await name("Personal data");
+    await pickEngine("pii");
+    expect(screen.queryByTestId("pii-unavailable")).toBeNull();
+    await save();
+
+    const dialog = await screen.findByTestId("pii-price-dialog");
+    await user().click(within(dialog).getByRole("button", { name: "Switch on" }));
+    await waitFor(() => expect(wrote("monitors.create")).toHaveLength(1));
+  });
+
+  /** @scenario "A missing PII model is said also at the monthly maximum" */
+  it("says the server has no PII model while its checks are paused", async () => {
+    store.piiTerms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
+    store.piiUnavailable = {
+      reason: "This server has no PII model.",
+      howToEnable: "Set one up to use it.",
     };
     renderNew();
     await name("Personal data");
     await pickEngine("pii");
 
-    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent("a paid feature on this plan.");
-    expect(screen.getByRole("link", { name: "Open Data privacy" })).toHaveAttribute(
-      "href",
-      "/settings/data-privacy",
+    expect(screen.getByTestId("pii-unavailable")).toHaveTextContent(
+      "This server has no PII model.",
     );
-    await save();
-    expect(store.writes).toEqual([]);
   });
 
   /** @scenario "An organization without a plan for the PII model is told to upgrade" */

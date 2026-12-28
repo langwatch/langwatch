@@ -116,7 +116,7 @@ setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
 
 #### `setPiiCheckTerms`
 
-Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets their maximum, or takes either away.
+Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, charges them from now with no admin's yes, sets their maximum, or takes any of it away.
 
 ```typescript
 setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
@@ -179,7 +179,7 @@ acceptPiiRedactionModel(input: { organizationId: string } & DataPrivacyCallerInp
 An admin's acceptance of the price for PII checks alone; traces are left as they were. A second acceptance keeps the first. An API key has no `userId` and is always refused.
 
 ```typescript
-acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
 ```
 
 #### `getPiiCheckTerms`
@@ -192,7 +192,7 @@ getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
 
 #### `isPiiCheckLeftOn`
 
-Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff keep them free. False self-hosted. Throws when the terms cannot be read.
+Whether the project's PII checks may stay switched on: an admin accepted a price that covers them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot be read.
 
 ```typescript
 isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
@@ -236,6 +236,22 @@ Every organization's tallied PII redaction model usage per UTC day, use and outc
 
 ```typescript
 findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
+```
+
+#### `dropLogContent`
+
+Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in place, before redaction. Throws when the policy cannot be read: store nothing then.
+
+```typescript
+dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+```
+
+#### `dropMetricContent`
+
+As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`.
+
+```typescript
+dropMetricContent(input: { resourceMetrics: readonly unknown[]; projectId: string; }): Promise<void>;
 ```
 
 #### `redactLog`
@@ -477,10 +493,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:194`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:196`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:197`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:198`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:195`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:197`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:198`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:199`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

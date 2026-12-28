@@ -142,6 +142,148 @@ export async function estimateMonitor(body: {
   return makeRequest("POST", "/api/v1/monitors/estimate", body) as Promise<MonitorEstimate>;
 }
 
+export interface MonitorResultTotals {
+  runs: number;
+  errors: number;
+  skipped: number;
+  passed: number;
+  /** Runs that answered pass or fail. */
+  passCount: number;
+  passRate: number | null;
+  scoreCount: number;
+  meanScore: number | null;
+  labels: { label: string; share: number }[];
+  costUsd: number | null;
+}
+
+export type MonitorResultMetric = "pass_rate" | "score" | "label" | null;
+
+/** What an answer left out for this key; each is absent when nothing is hidden. */
+interface MonitorHiddenFields {
+  contentHidden?: true;
+  costHidden?: true;
+}
+
+export interface MonitorResultsSummaries extends MonitorHiddenFields {
+  evaluations: { monitorId: string; metric: MonitorResultMetric; totals: MonitorResultTotals }[];
+}
+
+export interface MonitorResults extends MonitorHiddenFields {
+  metric: MonitorResultMetric;
+  totals: MonitorResultTotals;
+  versions: { version: number | null; totals: MonitorResultTotals }[];
+  failureReasons?: { status: "error" | "skipped"; message: string; count: number }[];
+  lateTraces?: number;
+}
+
+export interface MonitorLatestResult {
+  traceId: string;
+  traceName: string | null;
+  occurredAt: number;
+  status: "processed" | "error" | "skipped";
+  passed: boolean | null;
+  score: number | null;
+  label: string | null;
+  details: string | null;
+}
+
+export interface MonitorBatch {
+  periodStart: number;
+  periodEnd: number;
+  status: string;
+  matched: number;
+  sent: number;
+  judged: number;
+  capped: number;
+  skipped: number;
+  failed: number;
+  error: string | null;
+  resultsGone?: boolean;
+}
+
+export interface MonitorTopics {
+  totalItems: number;
+  topics: {
+    name: string;
+    items: number;
+    share: number;
+    resolved: { share: number; passed: number; judged: number } | null;
+  }[];
+  outcome: { monitorId: string; name: string } | null;
+  outcomes: { monitorId: string; name: string }[];
+}
+
+/** One read of an online evaluation, with the query parameters that are set. */
+function readOfMonitor({
+  id,
+  read,
+  params,
+}: {
+  id: string;
+  read: "results" | "results/latest" | "batches" | "topics";
+  params: Record<string, string | number | boolean | undefined>;
+}): Promise<unknown> {
+  const search = new URLSearchParams();
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined) search.set(name, String(value));
+  }
+  const query = search.size > 0 ? `?${search.toString()}` : "";
+  return makeRequest("GET", `/api/v1/monitors/${encodeURIComponent(id)}/${read}${query}`);
+}
+
+export async function getMonitorResultsSummary(): Promise<MonitorResultsSummaries> {
+  return makeRequest("GET", "/api/v1/monitors/results/summary") as Promise<MonitorResultsSummaries>;
+}
+
+export async function getMonitorResults({
+  id,
+  ...params
+}: {
+  id: string;
+  days?: number;
+}): Promise<MonitorResults> {
+  return readOfMonitor({ id, read: "results", params }) as Promise<MonitorResults>;
+}
+
+export async function getMonitorLatestResults({
+  id,
+  ...params
+}: {
+  id: string;
+  days?: number;
+  limit?: number;
+  failed?: boolean;
+}): Promise<{ results: MonitorLatestResult[]; contentHidden?: true }> {
+  return readOfMonitor({ id, read: "results/latest", params }) as Promise<{
+    results: MonitorLatestResult[];
+    contentHidden?: true;
+  }>;
+}
+
+export async function getMonitorBatches({
+  id,
+  ...params
+}: {
+  id: string;
+  limit?: number;
+}): Promise<{ batches: MonitorBatch[]; contentHidden?: true }> {
+  return readOfMonitor({ id, read: "batches", params }) as Promise<{
+    batches: MonitorBatch[];
+    contentHidden?: true;
+  }>;
+}
+
+export async function getMonitorTopics({
+  id,
+  ...params
+}: {
+  id: string;
+  days?: number;
+  outcomeMonitorId?: string;
+}): Promise<MonitorTopics> {
+  return readOfMonitor({ id, read: "topics", params }) as Promise<MonitorTopics>;
+}
+
 /** The tool spans of the last 7 days, which a template judging one tool can be pointed at. */
 export async function listTemplateSpanNames(): Promise<{
   names: { name: string; count: number }[];

@@ -110,7 +110,7 @@ func TestReportUsageSendsAKeyedReportAndReadsTheReceipt(t *testing.T) {
 		SessionID: "req_1", ProjectID: "proj_1", VirtualKeyID: "vk_1",
 		ReportKey: "resp_1", Source: domain.RealtimeMeteringClient,
 		Usage: &domain.Usage{
-			PromptTokens: 119, CacheReadTokens: 64, CompletionTokens: 30,
+			PromptTokens: 119, CacheReadTokens: 64, CacheReadAudioTokens: 9, CompletionTokens: 30,
 			InputAudioTokens: 13, OutputAudioTokens: 91,
 		},
 	})
@@ -118,7 +118,7 @@ func TestReportUsageSendsAKeyedReportAndReadsTheReceipt(t *testing.T) {
 
 	assert.Equal(t, "/api/internal/gateway/realtime-sessions/req_1/usage", got.path)
 	assert.JSONEq(t, `{"project_id":"proj_1","virtual_key_id":"vk_1","report_key":"resp_1","source":"client",
-	  "usage":{"input_tokens":55,"output_tokens":30,"cache_read_input_tokens":64,
+	  "usage":{"input_tokens":55,"output_tokens":30,"cache_read_input_tokens":64,"cache_read_audio_tokens":9,
 	    "input_audio_tokens":13,"output_audio_tokens":91,"audio_ms":0,"input_chars":0}}`, got.body)
 
 	assert.Equal(t, domain.RealtimeReportRecorded, receipt.Status)
@@ -142,7 +142,7 @@ func TestReportUsageCarriesDurationCharactersAndThePricingHint(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, `{"project_id":"proj_1","virtual_key_id":"vk_1","report_key":"item_1",
 	  "priced_as":"transcription","model":"openai/gpt-transcribe","final":true,"duration_ms":42000,"source":"gateway",
-	  "usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,
+	  "usage":{"input_tokens":0,"output_tokens":0,"cache_read_input_tokens":0,"cache_read_audio_tokens":0,
 	    "input_audio_tokens":0,"output_audio_tokens":0,"audio_ms":3200,"input_chars":123}}`, got.body)
 }
 

@@ -29,6 +29,10 @@ import { STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS } from "./staff-access-functio
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
+import {
+  STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_LIMITS,
+} from "./staff-access-functions-stored-errors.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
 import {
   STAFF_ACCESS_ERASURE_FUNCTIONS,
@@ -52,6 +56,8 @@ export {
   STAFF_ACCESS_ERASURE_FUNCTIONS,
   STAFF_ACCESS_PROVIDER_FUNCTIONS,
   STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_LIMITS,
 };
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
@@ -278,32 +284,43 @@ export const STAFF_ACCESS_PRIVACY_FUNCTIONS = {
     output: z.object({ keptFree: z.boolean(), onFreeList: z.boolean() }).strict(),
   }),
   "privacy.set_pii_check_terms": entry({
-    title: "Set what the organization's PII checks may use in a month (changes settings)",
+    title:
+      "Set who pays for the organization's PII checks, and their monthly maximum " +
+      "(can start billing it)",
     scope: "org",
     writes: true,
     answers:
       "Sets the monthly maximum of the organization's PII evaluators, guardrails and /v1/pii at " +
       "list price; at the maximum they all pause until the 1st (UTC) and guardrails pass texts " +
-      "unchecked. kept_free: LangWatch pays up to the amount. maximum: the amount alone, whoever " +
-      "pays. none: back to the default of 100 USD. Each replaces the one before. Traces have no " +
-      "part in it, but free checks count towards the 30 USD a month LangWatch pays for the PII " +
-      "model of an organization on the free list, traces included.",
+      "unchecked. kept_free: LangWatch pays up to the amount. charged: the organization pays " +
+      "from now, set by LangWatch without an admin's yes and never for earlier checks; the " +
+      "amount is optional (100 USD), and it is refused on the free plan or when neither the " +
+      "bill nor credits can be charged. maximum: the amount alone, whoever pays. none: back to " +
+      "100 USD, and a charge set here ends, which gives back the prepaid credits it used; one " +
+      "an admin accepted stays. Each replaces the one before. Traces have no part in it, but free checks count towards the 30 USD a month " +
+      "LangWatch pays for the PII model of an organization on the free list, traces included.",
     input: z
       .object({
-        kind: z.enum(["kept_free", "maximum", "none"]),
-        /** Named for kept_free and maximum, left out for none. */
+        kind: z.enum(["kept_free", "charged", "maximum", "none"]),
+        /** Named for kept_free and maximum, optional for charged, left out for none. */
         monthlyMaximumUsd: z.number().min(0.01).max(1_000_000).optional(),
       })
       .strict()
       .refine(
-        ({ kind, monthlyMaximumUsd }) => (kind === "none") === (monthlyMaximumUsd === undefined),
+        ({ kind, monthlyMaximumUsd }) =>
+          kind === "charged" || (kind === "none") === (monthlyMaximumUsd === undefined),
         {
-          message: "monthlyMaximumUsd goes with kept_free and maximum, and with neither when none",
+          message:
+            "monthlyMaximumUsd is needed for kept_free and maximum, optional for charged, " +
+            "and left out for none",
         },
       ),
     output: z
       .object({
         terms: z.enum(["not_accepted", "charged", "kept_free", "licensed"]),
+        /** Which came first, while charged: an admin's yes for checks or for all, or staff. */
+        chargedBy: z.enum(["checks_price", "organization_price", "staff"]).nullable(),
+        chargedSince: isoTime.nullable(),
         monthlyMaximumNanoUsd: nanoUsd.nullable(),
         usedNanoUsd: nanoUsd.nullable(),
         pausedUntil: isoTime.nullable(),
@@ -500,6 +517,7 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_DIGEST_FUNCTIONS,
   ...STAFF_ACCESS_PRIVACY_FUNCTIONS,
   ...STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
+  ...STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 export type StaffAccessFunctionName = keyof typeof STAFF_ACCESS_FUNCTIONS;

@@ -1,10 +1,13 @@
 import {
+  codeEvaluatorConfigSchema,
   type Evaluator,
   type EvaluatorApi,
   type EvaluatorField,
   EvaluatorVersionNotFoundError,
+  findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -16,7 +19,16 @@ type EvaluatorVersion = Pick<Evaluator, "type" | "config"> & {
   workflowId?: string;
   /** What this version reads, when it is not what the evaluator's others read. */
   fields?: EvaluatorField[];
+  /** Its workflow is archived, so its fields cannot be read. */
+  isWorkflowArchived?: boolean;
 };
+
+/** Workflow's refusal for an archived workflow, by the code its contract gives it. */
+class ArchivedWorkflowError extends HandledError {
+  constructor() {
+    super("workflow_not_found", "Workflow wf-1 not found.", { httpStatus: 404, fault: "customer" });
+  }
+}
 
 export const decisionJudge: EvaluatorVersion = {
   type: "evaluator",
@@ -67,6 +79,22 @@ export type SeededEvaluator = {
   isUnreadable?: boolean;
 };
 
+/** The inputs a code evaluator's config declares, as evaluator reads them. */
+function declaredFieldsOf({ type, config }: Evaluator): EvaluatorField[] | undefined {
+  const read = codeEvaluatorConfigSchema.safeParse(config);
+  return type === "code" && read.success ? read.data.inputs : undefined;
+}
+
+/** What a built-in reads: the call, and any other field it requires. */
+function builtInFieldsOf({ type, config }: Evaluator): EvaluatorField[] {
+  const { evaluatorType } = config as { evaluatorType?: string };
+  const [definition] = type === "evaluator" ? findEvaluatorDefinitions(evaluatorType ?? "") : [];
+  const others = (definition?.requiredFields ?? []).filter(
+    (field) => !CALL_FIELDS.some(({ identifier }) => identifier === field),
+  );
+  return [...CALL_FIELDS, ...others.map((identifier) => ({ identifier, type: "str" as const }))];
+}
+
 /** Evaluator's own API over named evaluators, reading labels and versions as the module does. */
 export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorApi {
   const at = ({ id, version }: { id: string; version?: number }): Evaluator | undefined => {
@@ -95,18 +123,26 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
       })),
     };
   };
-  const withFields = (evaluator: Evaluator | undefined) =>
-    evaluator && {
-      ...evaluator,
-      fields:
-        seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1]?.fields ??
-        seeds[evaluator.id]?.fields ??
-        CALL_FIELDS,
-      outputFields: [],
-    };
+  const withFields = (evaluator: Evaluator | undefined) => {
+    const row = evaluator && seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1];
+    if (row?.isWorkflowArchived && evaluator?.type === "workflow")
+      throw new ArchivedWorkflowError();
+    return (
+      evaluator && {
+        ...evaluator,
+        fields:
+          declaredFieldsOf(evaluator) ??
+          row?.fields ??
+          seeds[evaluator.id]?.fields ??
+          builtInFieldsOf(evaluator),
+        outputFields: [],
+      }
+    );
+  };
 
   return createApiFixture<EvaluatorApi>({
     findById: async ({ id }) => at({ id }),
+    getAll: async () => Object.keys(seeds).flatMap((id) => at({ id }) ?? []),
     findByIdWithFields: async ({ id }) => withFields(at({ id })),
     getAllWithFields: async () => Object.keys(seeds).flatMap((id) => withFields(at({ id })) ?? []),
     findByIdOrSlugWithFields: async ({ idOrSlug, label }) => {

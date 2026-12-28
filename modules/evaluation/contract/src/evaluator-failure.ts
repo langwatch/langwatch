@@ -31,6 +31,7 @@ export type EvaluatorFailureKind = z.infer<typeof evaluatorFailureKindSchema>;
 export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_credential_invalid",
   "evaluator_model_disabled",
+  "evaluator_hosted_models_off",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
@@ -151,6 +152,14 @@ const CAUSE_RULES: readonly CauseRule[] = [
     kind: "evaluator_error",
     pattern: "is not evaluatable",
     hint: "This trace has nothing the evaluator can read.",
+  },
+  {
+    // LangWatch's hosted models, off or limited for the organization: no project setting lifts it.
+    cause: "evaluator_hosted_models_off",
+    kind: "evaluator_error",
+    pattern:
+      "instant_eval_hosted_(?:disabled|classifier_only)|hosted models are switched off for|is kept on langwatch instant",
+    hint: "LangWatch's hosted models are switched off or limited for your organization. Use a model of your own for this evaluator, or contact LangWatch.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
@@ -352,9 +361,11 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_busy"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
+  ["model_not_configured", "evaluator_model_disabled"],
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
+  ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
   ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "evaluator_input_too_large"],
@@ -376,6 +387,9 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_error", "evaluator_error"],
   ["pii_model_routing_error", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_unreadable", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
   [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);

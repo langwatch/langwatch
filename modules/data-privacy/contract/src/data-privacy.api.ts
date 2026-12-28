@@ -173,9 +173,12 @@ export interface DataPrivacyApi {
    */
   setPiiModelKeptFree(input: PiiModelKeptFreeWrite): Promise<PiiModelKeptFree>;
   /**
-   * Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month, sets
-   * their maximum, or takes either away.
+   * Staff only (ADR-202): keeps the organization's PII checks free up to an amount a month,
+   * charges them from now with no admin's yes, sets their maximum, or takes any of it away.
    * @throws {PiiChecksPriceAlreadyAcceptedError} for free checks once an admin accepted a price
+   * @throws {PiiModelPlanRequiredError} for a charge on the free plan
+   * @throws {PiiFinancingNotChargeableError} for a charge no bill or credits can carry
+   * @throws {PiiModelUnansweredError} when whether it can be charged could not be read
    */
   setPiiCheckTerms(input: PiiCheckTermsWrite): Promise<PiiCheckTerms>;
 
@@ -229,12 +232,13 @@ export interface DataPrivacyApi {
    * @throws {PiiChecksPriceAdminOnlyError}, {PiiModelPlanRequiredError} on the free plan,
    * {PiiFinancingNotChargeableError} or {PiiModelUnansweredError}: nothing is saved
    */
-  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<PiiCheckTerms>;
+  acceptPiiChecksPrice(input: { projectId: string; userId: string | null }): Promise<void>;
   /** The terms of the project's organization's PII checks. Throws when they cannot be read. */
   getPiiCheckTerms(input: { projectId: string }): Promise<PiiCheckTerms>;
   /**
    * Whether the project's PII checks may stay switched on: an admin accepted a price that covers
-   * them, or staff keep them free. False self-hosted. Throws when the terms cannot be read.
+   * them, or staff charge them or keep them free. False self-hosted. Throws when the terms cannot
+   * be read.
    */
   isPiiCheckLeftOn(input: { projectId: string }): Promise<boolean>;
 
@@ -261,6 +265,16 @@ export interface DataPrivacyApi {
    */
   findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 
+  /**
+   * Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in
+   * place, before redaction. Throws when the policy cannot be read: store nothing then.
+   */
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+  /** As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`. */
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void>;
   redactLog(
     input: DataPrivacyLogRecord,
     piiRedactionLevel: DataPrivacyPiiRedactionLevel,

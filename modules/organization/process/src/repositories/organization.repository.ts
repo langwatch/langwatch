@@ -230,12 +230,22 @@ export abstract class OrganizationRepository {
   }): Promise<void>;
   /** An unknown organization reads as accepted for nothing. */
   abstract getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
-  /** First write wins, as the acceptance for the whole organization, which it leaves alone. */
+  /**
+   * The first admin's is kept, and the acceptance for the whole organization is left alone. Over a
+   * charge staff set, which names no user, it adds the admin and keeps the date.
+   */
   abstract recordPiiChecksPriceAcceptance(input: {
     organizationId: string;
     userId: string;
     at: Instant;
   }): Promise<void>;
+  /** The date without a user, only where none is recorded. */
+  abstract recordPiiChecksStaffCharge(input: {
+    organizationId: string;
+    at: Instant;
+  }): Promise<void>;
+  /** Clears the date only where it names no user and no admin accepted the other price either. */
+  abstract withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
   /**
    * Records the labels of the private ClickHouse and S3 routes seen for an organization, each
    * only where none is recorded yet: safe to repeat.

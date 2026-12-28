@@ -1,6 +1,7 @@
 /**
  * @see modules/workflow/specs/studio-lambda-stream.feature
  */
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import { ScopedSecrets } from "@langwatch/secrets";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -70,7 +71,10 @@ async function composeWith(fleet: object) {
   const channels = await HttpWorkflowChannels.create({
     config,
     secrets,
-    bound: { spend: createApiFixture<GatewayApi>() },
+    bound: {
+      spend: createApiFixture<GatewayApi>(),
+      evaluators: createApiFixture<EvaluatorApi>(),
+    },
   });
 
   return { engine: channels.engine, credentials: aws.constructed.map((c) => c.config.credentials) };

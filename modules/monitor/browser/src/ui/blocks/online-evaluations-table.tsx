@@ -23,10 +23,10 @@ import {
 import { type AutoPausedPlan, autoPausedWordsOf } from "../../model/auto-paused-words.ts";
 import type { PiiStatus } from "../../model/online-evaluation-results-words.ts";
 import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
-import { ConfirmPiiPrice } from "../elements/confirm-pii-price.tsx";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import { MonitorLink } from "../elements/monitor-link.tsx";
 import { PerformancePreview } from "../elements/online-evaluation-performance-preview.tsx";
+import { PiiRowStatus } from "../elements/pii-row-status.tsx";
 
 export type OnlineEvaluationRow = {
   id: string;
@@ -57,7 +57,7 @@ export type OnlineEvaluationsTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
-  onConfirmPrice: (monitorId: string) => void;
+  onConfirmPrice: () => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -167,9 +167,7 @@ export const OnlineEvaluationsTable = ({
               ) : (
                 <PlainStatus row={row} />
               )}
-              {canManage && row.piiStatus === "price_unconfirmed" && (
-                <ConfirmPiiPrice name={row.name} onConfirm={() => onConfirmPrice(row.id)} />
-              )}
+              <PiiRowStatus row={row} canManage={canManage} onConfirmPrice={onConfirmPrice} />
             </ListTable.Cell>
             <ListTable.Cell>
               {canViewAnalytics ? (
