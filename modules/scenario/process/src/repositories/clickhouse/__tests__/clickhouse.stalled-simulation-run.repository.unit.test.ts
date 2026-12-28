@@ -102,6 +102,35 @@ describe("ClickHouseStalledSimulationRunRepository", () => {
     });
   });
 
+  describe("given a server with as many stalled runs as the sweep takes", () => {
+    const full = Array.from({ length: 100_000 }, (_, index) => ({
+      tenantId: "project_1",
+      scenarioRunId: `run_${index}`,
+    }));
+
+    /** @scenario "A server with too many stalled runs does not hide the others'" */
+    it("finds the shared server's runs, and says that one server was not read", async () => {
+      const onShared = { tenantId: "project_2", scenarioRunId: "run_shared" };
+      const { repository } = sweepOver({
+        privateRoutes: { placement_free1: MANAGED_URL },
+        answer: (organizationId) => (organizationId === undefined ? [onShared] : full),
+        serving: { kind: "shared" },
+      });
+
+      expect(await repository.findStalledRuns(SWEEP)).toEqual({
+        runs: [onShared],
+        everyServerRead: false,
+      });
+    });
+
+    /** @scenario "A server with too many stalled runs does not hide the others'" */
+    it("fails where it is the only server", async () => {
+      const { repository } = sweepOver({ answer: () => full });
+
+      await expect(repository.findStalledRuns(SWEEP)).rejects.toThrow("sanity cap");
+    });
+  });
+
   describe("given a process with no private route", () => {
     /** @scenario "A process with no private route sweeps stalled runs with one statement" */
     it("sends one statement that names no organization", async () => {

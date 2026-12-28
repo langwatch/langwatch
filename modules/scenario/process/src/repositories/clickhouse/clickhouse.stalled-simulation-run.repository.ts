@@ -78,8 +78,6 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
     }
 
     const read = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-    // Each server cuts its own answer at the cap, copies included.
-    for (const { runs } of read) assertUnderCap(runs);
     const everyServerRead = failures.length === 0;
     const found =
       privateServers.length === 0
@@ -159,6 +157,8 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
       SKIP_COLD_SCAN_CHECK: true,
     });
 
+    // Here, so that a server over the cap is one that could not be read, and hides no other's runs.
+    assertUnderCap(rows);
     return { url: server?.url, runs: rows };
   }
 }

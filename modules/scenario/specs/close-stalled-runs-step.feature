@@ -59,6 +59,14 @@ Feature: The scenario:close-stalled-runs upgrade step closes historical stalled 
     And the sweep reports that not every server was read
 
   @unit
+  Scenario: A server with too many stalled runs does not hide the others'
+    Given a stalled run on the shared server and a private server with 100,000 of them
+    When the stalled runs are swept
+    Then the shared server's run is found
+    And the sweep reports that not every server was read
+    But where the only server has that many, the sweep fails
+
+  @unit
   Scenario: A ClickHouse server that does not answer fails the step after the others' runs are closed
     Given the sweep found stalled runs but could not read one server
     When the scenario:close-stalled-runs step runs
