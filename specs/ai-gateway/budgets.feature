@@ -229,6 +229,30 @@ Feature: AI Gateway — Budgets
     Then gateway_budget_ledger_events collapses the duplicate via ReplacingMergeTree
     And gateway_budget_scope_totals does NOT double-count the spend
 
+  # The totals add up when a row is stored, so the look at the ledger before an insert is not enough
+  # for two senders that look at the same time. The server drops the second insert by its token. A
+  # server of one replica keeps no tokens unless its tables say so.
+  @integration
+  Scenario: Two senders of one debit count its spend once
+    Given two senders of the same request's debit that both find no debit stored
+    When both store it
+    Then the total of each budget counts the request once
+    And the ledger holds one row for each budget
+
+  @integration
+  Scenario: A second sender that knows one budget more charges only that one
+    Given two senders of the same request's debit that both find no debit stored
+    And the second one also charges a budget that the first one does not know
+    When both store it
+    Then the total of each budget counts the request once
+
+  @unit
+  Scenario: A debit is stored on a server that takes no insert token for a view
+    Given a ClickHouse server that refuses an async insert whose token counts for a view
+    When a request is debited
+    Then the debit is stored without a token
+    And the project's next debit is sent without a token at once
+
   @integration @unimplemented
   Scenario: Cost attribution uses provider-reported tokens × pricing catalog
     Given a gateway request completes with provider-reported usage
@@ -934,3 +958,4 @@ Feature: AI Gateway — Budgets
     Given a budget with a recent debit whose status the page does not know
     When a manager opens the budget's detail page
     Then the debit is listed with its status shown as the wire sent it, not lower-cased
+
