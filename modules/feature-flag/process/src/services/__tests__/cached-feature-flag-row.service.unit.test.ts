@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { type FeatureFlagCache, type FeatureFlagCacheSlot } from "../../app/feature-flag.app.ts";
+import {
+  type FeatureFlagCache,
+  type FeatureFlagCacheSlot,
+  type FeatureFlagRow,
+} from "../../app/feature-flag.app.ts";
 import { MemoryFeatureFlagRepository } from "../../repositories/memory/memory.feature-flag.repository.ts";
 import { CachedFeatureFlagRowService, UNREADABLE_ROW } from "../cached-feature-flag-row.service.ts";
 
@@ -21,6 +25,22 @@ class RecordingCache implements FeatureFlagCache {
     this.values.delete(key);
   }
 }
+
+type Deferred = {
+  promise: Promise<FeatureFlagRow | null>;
+  resolve: (row: FeatureFlagRow | null) => void;
+  reject: (error: Error) => void;
+};
+
+function deferred(): Deferred {
+  const settle: Pick<Deferred, "resolve" | "reject"> = { resolve: () => {}, reject: () => {} };
+  const promise = new Promise<FeatureFlagRow | null>((resolve, reject) => {
+    Object.assign(settle, { resolve, reject });
+  });
+  return { promise, ...settle };
+}
+
+const OLD_ROW: FeatureFlagRow = { enabled: false, rules: [] };
 
 function createHarness() {
   let now = 0;
@@ -167,6 +187,28 @@ describe("CachedFeatureFlagRowService", () => {
 
     await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
     expect(find).toHaveBeenCalledTimes(2);
+  });
+
+  /** @scenario "An operator write is visible to the next resolution" */
+  it.each([
+    ["fails", (settle: Deferred) => settle.reject(new Error("offline"))],
+    ["answers the row from before the write", (settle: Deferred) => settle.resolve(OLD_ROW)],
+  ])("keeps nothing from a read in flight across an invalidate that %s", async (_, settle) => {
+    const harness = createHarness();
+    await writeRow(harness.repository, "flag", false);
+    await harness.find("flag");
+    harness.cache.values.clear();
+    harness.advanceBy(5_000);
+    const inFlight = deferred();
+    const find = vi.spyOn(harness.repository, "findByKey").mockReturnValueOnce(inFlight.promise);
+    const read = harness.find("flag");
+
+    await harness.store.invalidate("flag");
+    settle(inFlight);
+    await read;
+    find.mockRejectedValue(new Error("offline"));
+
+    await expect(harness.find("flag")).resolves.toBe(UNREADABLE_ROW);
   });
 
   it("prunes the oldest local row when the process cache exceeds its bound", async () => {

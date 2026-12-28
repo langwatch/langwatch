@@ -49,6 +49,8 @@ type LocalEntry = { row: FeatureFlagRow | null; readAt: number | undefined; paus
 export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
   private readonly logger = createLogger("langwatch:feature-flag-store");
   private readonly local = new Map<string, LocalEntry>();
+  /** Counts invalidations, so a read that was in flight across one keeps nothing it read. */
+  private invalidations = 0;
 
   private constructor(
     private readonly repository: FeatureFlagRepository,
@@ -68,6 +70,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
 
   async findRow({ key, isKeptRowAccepted }: FeatureFlagRowQuery): Promise<FeatureFlagRowRead> {
     const now = this.now();
+    const invalidations = this.invalidations;
     const entry = this.local.get(key);
     if (entry?.readAt !== undefined && now - entry.readAt < LOCAL_TTL_MS) return entry.row;
 
@@ -80,6 +83,7 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
     if (entry && now < entry.pausedUntil) return this.keptRowOf({ entry, now, isKeptRowAccepted });
     try {
       const row = await this.repository.findByKey(key);
+      if (invalidations !== this.invalidations) return row;
       await this.cache.set(key, { row });
       this.writeLocal({ key, row, now });
       return row;
@@ -88,13 +92,15 @@ export class CachedFeatureFlagRowService extends FeatureFlagRowStore {
         { key, error },
         "feature flag store read failed, resolving without the stored row",
       );
-      const paused = { row: null, readAt: undefined, ...entry, pausedUntil: now + LOCAL_TTL_MS };
+      const kept = invalidations === this.invalidations ? this.local.get(key) : undefined;
+      const paused = { row: null, readAt: undefined, ...kept, pausedUntil: now + LOCAL_TTL_MS };
       this.remember({ key, entry: paused, now });
       return this.keptRowOf({ entry: paused, now, isKeptRowAccepted });
     }
   }
 
   async invalidate(key: string): Promise<void> {
+    this.invalidations += 1;
     await this.cache.delete(key);
     this.local.delete(key);
   }
