@@ -1,5 +1,6 @@
 /** @see modules/evaluation/specs/guardrail-api.feature */
 import { hasNoVerdict } from "@langwatch/evaluation-contract";
+import { readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -104,6 +105,43 @@ describe("hasNoVerdict", () => {
     [{}, true],
   ])("answers for %j", (verdict, expected) => {
     expect(hasNoVerdict({ status: "processed", ...verdict })).toBe(expected);
+  });
+});
+
+describe("a check the upgrade moved to a judge", () => {
+  const missingOf = (evaluatorType: string, sent: Record<string, unknown>) => {
+    const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+    if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+    const judge = read.judgeOn({ model: "acme/decisions", kind: "decision" });
+    return findMissingGuardrailVariables({
+      checkType: judge.evaluatorType,
+      sent,
+      requiredFields: [],
+      settings: judge.settings,
+    });
+  };
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["azure/content_safety", { input: "hi" }],
+    ["azure/content_safety", { output: "hi" }],
+    ["openai/moderation", { input: "hi", output: "" }],
+    ["langevals/competitor_llm", { output: "hi" }],
+    ["langevals/competitor_llm_function_call", { input: "hi" }],
+    ["azure/prompt_injection", { input: "hi" }],
+    ["azure/prompt_injection", { input: "hi", contexts: [] }],
+  ])("runs %s on %j", (evaluatorType, sent) => {
+    expect(missingOf(evaluatorType, sent)).toEqual([]);
+  });
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["azure/content_safety", {}],
+    ["openai/moderation", { input: " ", output: "" }],
+    ["langevals/competitor_llm", { order: "a value its prompt does not name" }],
+    ["azure/prompt_injection", { contexts: ["a document"] }],
+  ])("refuses %s on %j", (evaluatorType, sent) => {
+    expect(missingOf(evaluatorType, sent)).toEqual(["input"]);
   });
 });
 

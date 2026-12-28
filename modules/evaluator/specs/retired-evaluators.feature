@@ -68,9 +68,27 @@ Feature: A retired evaluator is a judge with a prompt you can read
   @unit
   Scenario: A guardrail whose service was never set up still lets the text through
     Given a guardrail by one of the "azure/" ids in a project with no Azure Safety keys
-    When a text is checked
+    When a text is checked, with the new online evaluation editor on or off
     Then the guardrail answers passed, as it did before
     And a guardrail of a retired id that skipped for any other reason answers not passed
+    And one that has its keys and whose judge fails answers not passed
+
+  @unit
+  Scenario: A moved check needs only the texts it needed before
+    Given a content safety, moderation or competitor check the upgrade moved
+    When a guardrail call sends only the input, or only the output
+    Then the judge is asked about that text alone, and nothing is reported as missing
+    And a call with neither text is refused
+    And a prompt injection check needs no contexts
+    And an answer match needs no input
+    And a gateway guardrail on one may leave the same variables out
+
+  @unit
+  Scenario: An answer match the upgrade has not moved asks its question once
+    Given an online evaluation that still names "langevals/llm_answer_match" with a prompt of its own
+    When it is evaluated
+    Then the run is handed the prompt as it was saved
+    And the judge's question holds it once, with the texts named once
 
   @unit
   Scenario: The settings no question reads are accepted

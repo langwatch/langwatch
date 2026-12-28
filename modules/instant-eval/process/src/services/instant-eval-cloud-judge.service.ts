@@ -36,7 +36,8 @@ export class InstantEvalCloudJudgeService implements InstantEvalJudgeChannel {
     request: InstantEvalClassifyRequest,
     signal?: AbortSignal,
   ): Promise<InstantEvalJudgement> {
-    const { projectId, organizationId, text, questions, route, costCeiling, onLateSpend } = request;
+    const { projectId, organizationId, text, questions } = request;
+    const { route, costCeiling, onLateSpend, onUsageUnread } = request;
     return this.judges.classify({
       projectId,
       text,
@@ -46,6 +47,7 @@ export class InstantEvalCloudJudgeService implements InstantEvalJudgeChannel {
       ...(route ? { route } : {}),
       ...(costCeiling ? { costCeiling } : {}),
       ...(onLateSpend ? { onLateSpend } : {}),
+      ...(onUsageUnread ? { onUsageUnread } : {}),
     });
   }
 }

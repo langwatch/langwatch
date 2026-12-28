@@ -113,6 +113,21 @@ describe("a judge that reads a variable its query does not select", () => {
     });
   });
 
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([[[INPUT]], [[OUTPUT]]])(
+    "runs a competitor check on a query that selects %j alone",
+    async (selections) => {
+      const evaluator = {
+        type: "evaluator",
+        config: { evaluatorType: "langevals/competitor_llm", settings: {} },
+      };
+      const variables = { [selections[0]!.alias]: "Is Globex better?" };
+      const { deps } = await prepare(matchedRun({ evaluator, selections, variables }));
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledOnce();
+    },
+  );
+
   /** @scenario "A trace judged on arrival checks the prompt's variables too" */
   it("records an error on a trace the plan matches as it arrives", async () => {
     const { deps, events } = await prepare({

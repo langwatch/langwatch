@@ -86,21 +86,39 @@ describe("given a metered routed call with a cost ceiling that loses its route",
   it.each([
     {
       name: "whole when an answer reports no usage",
-      skipped: {},
+      answer: answered({ inputTokens: 0 }),
+      isUsageLost: true,
       costNanoUsd: CLASSIFIER_WORST_CASE,
     },
     {
-      name: "at nothing when the send is skipped",
-      skipped: instantEvalSkipped("classifier_rate_limited"),
+      name: "whole when an answer was lost and the call is skipped",
+      answer: instantEvalSkipped("classifier_failed"),
+      isUsageLost: true,
+      costNanoUsd: CLASSIFIER_WORST_CASE,
+    },
+    {
+      name: "whole when an answer was lost and the call throws",
+      answer: undefined,
+      isUsageLost: true,
+      costNanoUsd: CLASSIFIER_WORST_CASE,
+    },
+    {
+      name: "at nothing when the send is refused",
+      answer: instantEvalSkipped("classifier_rate_limited"),
+      isUsageLost: false,
       costNanoUsd: 0,
     },
-  ])("settles the hold $name", async ({ skipped, costNanoUsd }) => {
+  ])("settles the hold $name", async ({ answer, isUsageLost, costNanoUsd }) => {
     const { service, classifier, seed } = routedHoldHarness({ isKeptOnClassifier: true });
     await seed();
-    classifier.mockResolvedValue({ ...answered({ inputTokens: 0 }), ...skipped });
+    classifier.mockImplementation(async ({ onUsageUnread }) => {
+      if (isUsageLost) onUsageUnread?.();
+      if (!answer) throw new Error("the answer was cut off");
+      return answer;
+    });
     const costCeiling = ceiling();
 
-    await service.classifyUnmetered({ ...routed, costCeiling });
+    await service.classifyUnmetered({ ...routed, costCeiling }).catch(() => undefined);
 
     expect(costCeiling.settle).toHaveBeenCalledExactlyOnceWith({
       heldNanoUsd: CLASSIFIER_WORST_CASE,

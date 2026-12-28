@@ -19,13 +19,8 @@ import {
   type EvaluationRetiredEvaluatorDeps,
   EvaluationRetiredEvaluatorService,
 } from "./evaluation-retired-evaluator.service.ts";
-import {
-  type EvaluationRetiredSetupDeps,
-  EvaluationRetiredSetupService,
-} from "./evaluation-retired-setup.service.ts";
 
 type EvaluationModelJudgeDeps = EvaluationRetiredEvaluatorDeps &
-  EvaluationRetiredSetupDeps &
   Readonly<{
     /** Absent on a process that runs no LLM judge. */
     llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge"> | undefined;
@@ -37,11 +32,9 @@ export class EvaluationModelJudgeService {
   }
 
   private readonly retired: EvaluationRetiredEvaluatorService;
-  private readonly retiredSetup: EvaluationRetiredSetupService;
 
   private constructor(private readonly deps: EvaluationModelJudgeDeps) {
     this.retired = EvaluationRetiredEvaluatorService.create(deps);
-    this.retiredSetup = EvaluationRetiredSetupService.create(deps);
   }
 
   /** The judge a run's check asks: one, or none for a check that is not answered here. */
@@ -59,16 +52,7 @@ export class EvaluationModelJudgeService {
   }): Promise<SingleEvaluationResult> {
     const [judge] = this.judgesOf(run);
     if (judge) return this.run({ judge, run });
-    const [notSetUp] = await this.retiredSetup.findSkips(run);
-    if (notSetUp) return notSetUp;
-    const [retired] = await this.retired.retiredJudgesOf(run);
-    if (!retired) return runEvaluator(run);
-    const monitor = run.monitor && { ...run.monitor, engine: retired.engine };
-    return this.retired.answer({
-      judge: retired,
-      data: run.data,
-      ask: (asked) => runEvaluator({ ...run, ...asked, monitor }),
-    });
+    return this.retired.answer({ run, runEvaluator });
   }
 
   /**

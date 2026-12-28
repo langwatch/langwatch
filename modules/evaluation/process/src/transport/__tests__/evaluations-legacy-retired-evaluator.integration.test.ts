@@ -17,7 +17,11 @@ import { EvaluatorApi, LANGUAGE_DETECTION } from "@langwatch/evaluator-contract"
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { InstantEvalJudgeApi, instantEvalSkipped } from "@langwatch/instant-eval-judge-contract";
-import { ModelNotConfiguredError, ModelProviderApi } from "@langwatch/model-provider-contract";
+import {
+  ModelNotConfiguredError,
+  ModelProviderApi,
+  type ModelProviderExecution,
+} from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { monitorsOverMemory } from "@langwatch/monitor-process/testing";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -61,12 +65,18 @@ async function doorOver({
   parameters = {},
   isModelSetUp = true,
   isSaas = true,
+  isEditorOn = !isSaas,
+  hasAzureKeys = false,
 }: {
   config?: Record<string, unknown>;
   parameters?: Record<string, string>;
   isModelSetUp?: boolean;
   /** Self-hosted has no LangWatch Instant: only the project's normal model can judge there. */
   isSaas?: boolean;
+  /** The new online evaluation editor, with which a guardrail call fails closed (ADR-282). */
+  isEditorOn?: boolean;
+  /** The project has an Azure Safety provider with its keys. */
+  hasAzureKeys?: boolean;
 } = {}) {
   const asked: string[] = [];
   const evaluators = evaluatorOverMemory({ isSaas });
@@ -127,7 +137,19 @@ async function doorOver({
           resolveDecisionModel: async () => ({ kind: "langwatch" }),
           listDecisionModelsForProject: async () => [],
           findResolvedDefault: async () => null,
-          getExecutionProviders: async () => ({}),
+          getExecutionProviders: async () =>
+            hasAzureKeys
+              ? {
+                  azure_safety: createApiFixture<ModelProviderExecution>({
+                    provider: "azure_safety",
+                    enabled: true,
+                    customKeys: {
+                      AZURE_CONTENT_SAFETY_ENDPOINT: "https://acme.test",
+                      AZURE_CONTENT_SAFETY_KEY: "test",
+                    },
+                  }),
+                }
+              : ({} as Record<string, ModelProviderExecution>),
           resolveModelForFeature: async ({ featureKey, projectId }) => {
             const role = "DEFAULT" as const;
             const displayName = "New evaluator model";
@@ -144,7 +166,10 @@ async function doorOver({
       }),
       testPeer({
         token: FeatureFlagApi,
-        instance: createApiFixture<FeatureFlagApi>({ isEnabled: async () => !isSaas }),
+        instance: createApiFixture<FeatureFlagApi>({
+          isEnabled: async (flag) =>
+            flag === "release_online_evaluations_editor" ? isEditorOn : !isSaas,
+        }),
       }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
       testPeer({ token: MonitorApi, instance: monitors }),
@@ -292,8 +317,8 @@ describe("a guardrail call by the old id", () => {
   });
 
   /** @scenario "A guardrail whose service was never set up still lets the text through" */
-  it("passes when the service it needs was never set up", async () => {
-    const { call, asked } = await doorOver();
+  it.each([false, true])("passes with no keys, the new editor on: %s", async (isEditorOn) => {
+    const { call, asked } = await doorOver({ isEditorOn });
 
     expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
       status: "skipped",
@@ -302,6 +327,22 @@ describe("a guardrail call by the old id", () => {
     });
     expect(asked).toEqual([]);
   });
+
+  /** @scenario "A guardrail whose service was never set up still lets the text through" */
+  it.each([false, true])(
+    "does not pass when it has its keys and its judge fails, the new editor on: %s",
+    async (isEditorOn) => {
+      const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
+      const { call, asked } = await doorOver(setUp);
+
+      expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+        status: "error",
+        passed: false,
+      });
+      expect(asked).toHaveLength(1);
+    },
+  );
+
   /** @scenario "With no model at all the result says what to set up" */
   it("does not pass on a self-hosted install with no model, and says what to set up", async () => {
     const { call } = await doorOver({ isSaas: false, isModelSetUp: false });

@@ -13,6 +13,7 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
+  INSTANT_EVAL_JUDGE_MODEL_ID,
   instantEvalSkipped,
   type InstantEvalJudgeApi,
   type InstantEvalJudgeCall,
@@ -49,7 +50,7 @@ const INSTRUCTIONS = "You are the ACME support agent. Never promise a refund.";
 const TRACE: Trace = {
   trace_id: "trace-1",
   project_id: "project-1",
-  metadata: {},
+  metadata: { thread_id: "thread-1", expected_output: "It ships tomorrow." },
   input: { value: TEXTS.input },
   output: { value: TEXTS.output },
   timestamps: { started_at: 1, inserted_at: 1, updated_at: 1 },
@@ -102,6 +103,8 @@ const allowanceUsed: Judge = async () => ({
   message: "The free Instant Evals allowance is used.",
 });
 
+type OnlineRun = Parameters<EvaluationExecutionService["execute"]>[0];
+
 function setup({
   judge,
   own = [],
@@ -148,7 +151,10 @@ function setup({
     isSaas,
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),
-    traces: createApiFixture<TraceApi>({ readTracesWithSpans: async () => [TRACE] }),
+    traces: createApiFixture<TraceApi>({
+      readTracesWithSpans: async () => [TRACE],
+      readThreadsTraces: async () => [TRACE],
+    }),
     spanDigest: createApiFixture(),
     modelEnvResolver: { resolveForEvaluator: async () => ({ env, headers: {} }) },
     langevalsClient: {
@@ -204,7 +210,7 @@ function setup({
     }),
   });
   /** A run of an online evaluation on the trace, as its queued command reaches the engine. */
-  const runOnline = () =>
+  const runOnline = (moved: Partial<OnlineRun> = {}) =>
     service.execute({
       projectId: "project-1",
       traceId: TRACE.trace_id,
@@ -216,6 +222,7 @@ function setup({
         isGuardrail: false,
         engine: { kind: "llm_judge", resultType: "pass_fail", failOn: ["true"] },
       },
+      ...moved,
     });
   const run = ({
     settings = {},
@@ -509,6 +516,89 @@ describe("a run that names a retired evaluator", () => {
 
       expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
       expect(calls).toHaveLength(1);
+    });
+
+    /** @scenario "A moved check needs only the texts it needed before" */
+    it.each([
+      { evaluatorType: "azure/content_safety", env: AZURE },
+      { evaluatorType: "azure/prompt_injection", env: AZURE },
+      { evaluatorType: "langevals/competitor_llm" },
+    ])("asks $evaluatorType about the input alone", async ({ evaluatorType, ...install }) => {
+      const { run, calls } = setup({ judge: answering(0.1), ...install });
+
+      const result = await run({ evaluatorType, data: { input: TEXTS.input } });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      const asked = JSON.stringify(calls);
+      expect(asked).toContain("Read the person's message");
+      expect(asked).not.toMatch(/\{%|agent's reply|documents the agent was given/);
+    });
+
+    /** @scenario "A moved check needs only the texts it needed before" */
+    it.each([{ isSaas: true }, { isSaas: false, own: [OWN_MODEL] }])(
+      "does not judge a run with neither text, on %j",
+      async (install) => {
+        const { run, calls } = setup({ judge: answering(0.1), ...install });
+
+        const result = await run({
+          evaluatorType: "langevals/competitor_llm",
+          data: { input: "", output: " " },
+        });
+
+        expect(result.status).toBe("skipped");
+        expect(calls).toEqual([]);
+      },
+    );
+  });
+
+  describe("given an online evaluation on a check the upgrade moved", () => {
+    const movedTo = (evaluatorType: string, kind: "decision" | "llm_judge") => {
+      const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+      if (read.kind !== "retired") throw new Error(`${evaluatorType} is not in the table`);
+      const model = kind === "decision" ? INSTANT_EVAL_JUDGE_MODEL_ID : PROJECT_MODEL;
+      const { engine, settings, ...judge } = read.judgeOn({ model, kind });
+      const monitor = { id: "monitor-1", isGuardrail: false, engine };
+      return { evaluatorType: judge.evaluatorType, settings, monitor };
+    };
+    const answerMatch = {
+      evaluatorType: "langevals/llm_answer_match",
+      mapping: {
+        output: { source: "output" },
+        expected_output: { source: "metadata", key: "expected_output" },
+      },
+      reads: "It ships tomorrow.",
+    };
+    const queryResolution = {
+      evaluatorType: "langevals/query_resolution",
+      mapping: {
+        conversation: { type: "thread", source: "traces", selectedFields: ["input", "output"] },
+      },
+      reads: TEXTS.input,
+    };
+
+    /** @scenario "A moved online check still reads the fields it was given" */
+    it.each([
+      { ...answerMatch, kind: "decision" as const },
+      { ...queryResolution, kind: "decision" as const },
+      { ...answerMatch, kind: "llm_judge" as const },
+      { ...queryResolution, kind: "llm_judge" as const },
+    ])("sends the $kind of $evaluatorType what its mapping reads", async (check) => {
+      const isSaas = check.kind === "decision";
+      const { runOnline, calls, sent, asked } = setup({
+        judge: answering(0.9),
+        isSaas,
+        projectModel: PROJECT_MODEL,
+        isEditorOn: true,
+      });
+      const mappings = { mapping: check.mapping, expansions: [] } as never;
+
+      const result = await runOnline({ ...movedTo(check.evaluatorType, check.kind), mappings });
+
+      expect(result).toMatchObject({ status: "processed" });
+      expect(asked).toEqual([]);
+      expect(calls).toHaveLength(isSaas ? 1 : 0);
+      expect(sent).toHaveLength(isSaas ? 0 : 1);
+      expect(JSON.stringify([calls, sent])).toContain(check.reads);
     });
   });
 

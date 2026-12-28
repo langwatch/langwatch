@@ -157,6 +157,29 @@ function anyOfFieldsOf(checkType: string): readonly string[] {
   return definition?.requiredFields.length === 0 ? definition.optionalFields : [];
 }
 
+/** The field to send to an evaluator that needs any one of its fields; none when one was sent. */
+function findMissingAnyOfField({ checkType, sent }: { checkType: string; sent: Fields }): string[] {
+  const fields = anyOfFieldsOf(checkType);
+  if (fields.some((name) => !isBlank(sent[name]))) return [];
+
+  return fields.includes("input") ? ["input"] : fields.slice(0, 1);
+}
+
+/**
+ * Whether a judge has something to read: each name of its prompt may be missing alone, but not
+ * every one of them with no input or output beside.
+ */
+function hasTextToJudge({
+  settings,
+  sent,
+}: {
+  settings: Fields | undefined;
+  sent: Fields;
+}): boolean {
+  const named = promptVariablesOf(judgeTextOf(settings));
+  return named.length === 0 || [...named, "input", "output"].some((name) => !isBlank(sent[name]));
+}
+
 /**
  * The variables the evaluator reads that the call did not send: a declared or required field, a
  * name in the judge's prompt, or any content at all for an evaluator that requires no field. An
@@ -190,13 +213,8 @@ export function findMissingGuardrailVariables({
   const named = isJudge ? promptVariablesOf(read) : [];
   const missing = [...new Set([...requiredFields, ...named])].filter((name) => !has(name));
   if (missing.length > 0) return missing;
-  if (!isJudge) {
-    const fields = anyOfFieldsOf(checkType);
-    if (fields.some((name) => !isBlank(sent[name]))) return [];
-
-    return fields.includes("input") ? ["input"] : fields.slice(0, 1);
-  }
-  if (content.length > 0) return [];
+  if (!isJudge) return findMissingAnyOfField({ checkType, sent });
+  if (content.length > 0 && hasTextToJudge({ settings, sent })) return [];
 
   return [
     sent[GUARDRAIL_CONVERSATION_VARIABLE] == null ? "input" : GUARDRAIL_CONVERSATION_VARIABLE,
