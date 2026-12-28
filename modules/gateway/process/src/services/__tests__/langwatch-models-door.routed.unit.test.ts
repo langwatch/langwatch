@@ -254,7 +254,7 @@ describe("the LangWatch models door with routed Instant", () => {
     it("logs no route for a call refused with no answer", async () => {
       const logged = vi.fn();
       const { call } = doorOver({
-        answer: { outcome: "refused", code: "classifier_not_configured" },
+        answer: { outcome: "refused", code: "classifier_not_configured", message: "off" },
         logged,
       });
 
