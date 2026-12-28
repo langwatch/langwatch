@@ -25,6 +25,8 @@ The word lists hold single words and place names, and counts of them. The weight
 
 They were written from general knowledge of the languages, as found in any dictionary, grammar or form. National numbers have their public names (BSN, SSN, CPF), bank codes the names of ISO 9362. The author read what the rules missed or hid too much in one half of the public texts below and added or removed single words. The other half was kept to measure. No list and no sentence of those texts is in the files. The letters, numbers and people in the tests are made up.
 
+A list of first names under the GNU FDL (https://github.com/MatthiasWinkelmann/firstname-database) was consulted to decide which first names stay out of the lists. Nothing is copied from it.
+
 The texts: Nemotron-PII, PII Masking OpenPII 1M, Hermes Function Calling and OpenAssistant, and surnames of Wikidata.
 
 News texts of Universal NER were among the texts read while the first version was written. On 27 December 2026 every word was compared with them. A word that stood in no other text was taken out, or kept with a source of its own: 540 words are Wikidata lexemes and 6 are labels of Wikidata items (CC0), 54 stand in Tatoeba sentences (CC BY 2.0 FR), and one is the name of a month. Since then the news texts are used to measure only.
