@@ -369,6 +369,22 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it reads only the partition of that week
     And the LangWatchQL reader's profile holds the same setting
 
+  # ClickHouse compiles a filter after a few runs, and 26.3 then fails some queries that passed before.
+  @unit @integration
+  Scenario: A managed server never compiles the filter of a query
+    Given the server of "org_1" is managed and the server of "org_2" is self-run
+    When the ClickHouse clients of the process are built
+    Then the client of "org_1" turns the compiling of expressions off
+    And the clients of "org_2" and of the shared server name no such setting
+    And the LangWatchQL reader's profile on the managed server holds the same setting
+
+  @integration
+  Scenario: The upgrade keeps a settings profile the operator gave the reader
+    Given an operator gave the LangWatchQL reader of a managed server a settings profile
+    When the upgrade sets up LangWatchQL there again
+    Then the reader still has that profile
+    And the settings of its own profile are as before
+
   @integration
   Scenario: A LangWatchQL count on a managed server is a number
     Given a managed server whose own profile quotes 64-bit integers
