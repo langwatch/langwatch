@@ -120,6 +120,10 @@ function creditCardValid(raw: string): boolean {
   return issuedCardRange(digits) && luhnValid(raw);
 }
 
+/**
+ * Whether an IBAN's length and check digits are right. Spaces are ignored; a caller removes any
+ * other separator, such as a hyphen, first. Its country is not checked: see `isRegisteredIban`.
+ */
 export function ibanValid(raw: string): boolean {
   const compact = raw.replace(/\s/g, "").toUpperCase();
   if (compact.length < 15 || compact.length > 34) return false;

@@ -24,8 +24,12 @@ const ID_VALUE =
 const BANK_CODE = /[A-Z]{6}[A-Z\d]{2}(?:[A-Z\d]{3})?(?![-_/]?[\p{L}\d])/uy;
 const DATE = /^(?:\d{4}[-/. ]\d{1,2}[-/. ]\d{1,2}|\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2,4})$/;
 
-function isIdentifier(raw: string): boolean {
-  return raw.replace(/\D/g, "").length >= 3 && !DATE.test(raw);
+const PLATE_NAME = /plate|placa|targa|kenteken|kennzeichen|nummernschild|immatriculation/i;
+
+/** Three digits at least, or the two of a licence plate such as "AB-12-CD". */
+function isIdentifier({ raw, words }: { raw: string; words: string }): boolean {
+  const fewest = PLATE_NAME.test(words) ? 2 : 3;
+  return raw.replace(/\D/g, "").length >= fewest && !DATE.test(raw);
 }
 
 /** Not `matchAll`: it copies the expression, and a copy of a large one is compiled anew. */
@@ -47,14 +51,14 @@ function valuesAfter({
   value: RegExp;
   /** Whether the number after these words stays. */
   isLeft?: (words: string) => boolean;
-}): { raw: string; start: number }[] {
+}): { raw: string; start: number; words: string }[] {
   const found = matchesOf({ expression: named, text }).flatMap(({ 0: words, index }) => {
     if (isLeft(words)) return [];
     const start = index + words.length;
     const read = new RegExp(value);
     read.lastIndex = start;
     const raw = read.exec(text)?.[0];
-    return raw === undefined ? [] : [{ raw, start }];
+    return raw === undefined ? [] : [{ raw, start, words }];
   });
   // "MRN MRN-1234567" names the number twice; the whole of it counts.
   return found.filter(({ start }, index) => {
@@ -67,13 +71,20 @@ function valuesAfter({
 const GROUPED_IBAN = /\b[A-Z]{2}\d{2}(?:[ -][A-Z\d]{4}){2,7}(?:[ -][A-Z\d]{1,3})?(?![A-Z\d])/g;
 
 function groupedIbans(text: string): { raw: string; start: number }[] {
-  return Array.from(text.matchAll(GROUPED_IBAN)).flatMap(({ 0: groups, index: start }) => {
+  const found: { raw: string; start: number }[] = [];
+  const scan = new RegExp(GROUPED_IBAN);
+  for (let match = scan.exec(text); match; match = scan.exec(text)) {
+    const { 0: groups, index: start } = match;
     const ends = Array.from(groups.matchAll(/[ -]|$/g), ({ index }) => index);
     const raw = ends
       .map((end) => groups.slice(0, end))
       .find((iban) => isRegisteredIban(iban) && ibanValid(iban.replaceAll("-", "")));
-    return raw === undefined ? [] : [{ raw, start }];
-  });
+    if (raw === undefined) continue;
+    found.push({ raw, start });
+    // The groups may run into the next IBAN, so the search goes on where this one ends.
+    scan.lastIndex = start + raw.length;
+  }
+  return found;
 }
 
 /** A Dutch citizen service number, as nine digits or in groups: order numbers look like it too. */
@@ -120,9 +131,7 @@ export function findNamedIds({
   const text = label + value;
   const isLeft = (words: string) => isMetadata(attributeName) && CUSTOMER_ID.test(words);
   const named = [
-    ...valuesAfter({ text, named: NAMED, value: ID_VALUE, isLeft }).filter(({ raw }) =>
-      isIdentifier(raw),
-    ),
+    ...valuesAfter({ text, named: NAMED, value: ID_VALUE, isLeft }).filter(isIdentifier),
     ...valuesAfter({ text, named: NAMED_BANK_CODE, value: BANK_CODE }),
   ];
   return [

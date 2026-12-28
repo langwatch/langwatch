@@ -108,6 +108,20 @@ describe("findNamedIds", () => {
   });
 
   /** @scenario "An IBAN in groups and a labelled citizen service number are hidden" */
+  it("finds two numbers in groups right after each other", () => {
+    expect(found("AT61 1904 3002 3457 3201 DE89 3704 0044 0532 0130 00")).toEqual([
+      "AT61 1904 3002 3457 3201",
+      "DE89 3704 0044 0532 0130 00",
+    ]);
+  });
+
+  /** @scenario "A number straight after the words that name it is hidden" */
+  it("finds a licence plate with two digits, and no other number that short", () => {
+    expect(found("license plate: AB-12-CD, kenteken: 12-XYZ-K")).toEqual(["AB-12-CD", "12-XYZ-K"]);
+    expect(found("passport number: AB-12-CD")).toEqual([]);
+  });
+
+  /** @scenario "An IBAN in groups and a labelled citizen service number are hidden" */
   it.each(["NL92 ABNA 0417 1643 00", "Pakket 111222333", "BSN € 111222333,50"])(
     "finds no valid number in %j",
     (text) => {
