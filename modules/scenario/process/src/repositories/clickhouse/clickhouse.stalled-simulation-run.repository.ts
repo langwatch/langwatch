@@ -1,6 +1,7 @@
 import {
   ClickHouseNotConfiguredError,
   type ClickHouseQueryClient,
+  privateServersOf,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
@@ -43,7 +44,9 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
   constructor(private readonly client: StalledSimulationRunClickHouseClient) {}
 
   async findStalledRuns(query: StalledRunsQuery): Promise<StalledRunsFound> {
-    const privateServers = this.oneRoutePerPrivateServer();
+    const privateServers = privateServersOf({ routes: this.client.privateRoutes() }).map(
+      (server) => server.routedIds[0],
+    );
     const onShared = this.findStalledRunsOn({ query, organizationId: undefined });
     const results = await Promise.allSettled([
       privateServers.length === 0 ? onShared : onShared.catch(noRunsWhereNoSharedServer),
@@ -66,15 +69,6 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
       );
     }
     return { runs: onePerRun(runs), everyServerRead: failures.length === 0 };
-  }
-
-  /** One routed organization or placement for each private server: two routes can share one. */
-  private oneRoutePerPrivateServer(): string[] {
-    const idByUrl = new Map<string, string>();
-    for (const [organizationId, url] of this.client.privateRoutes()) {
-      if (!idByUrl.has(url)) idByUrl.set(url, organizationId);
-    }
-    return [...idByUrl.values()];
   }
 
   private async findStalledRunsOn({

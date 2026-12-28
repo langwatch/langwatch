@@ -168,6 +168,23 @@ describe("the private tenant listing", () => {
     });
   });
 
+  describe("given a process that routes an organization and a placement", () => {
+    /** @scenario "A placement is not listed as a tenant to replay" */
+    it("lists the organization and its projects, and never the placement", async () => {
+      const { rows } = projectRowsOver({
+        "project-a": "org-private",
+        "project-b": "org-on-placement",
+      });
+      const listing = privateTenantListing({
+        prisma: rows,
+        canBePrivate: true,
+        organizationIds: () => ["org-private", "placement_free1"],
+      });
+
+      expect(await listed(listing)).toEqual(["org-private", "project-a"]);
+    });
+  });
+
   describe("given a process with no private route", () => {
     /** @scenario "A process with no private route lists only the shared log's tenants" */
     it("offers no listing and never asks Postgres", () => {
@@ -193,6 +210,29 @@ describe("given an organization created after the process looked it up", () => {
 
     await expect(cached.organizationForTenant("org_new")).resolves.toBe("org_new");
     expect(asked.filter((read) => read === "organization:org_new")).toHaveLength(2);
+  });
+});
+
+describe("given an organization whose record was asked for before its row existed", () => {
+  /** @scenario "An organization looked up before its row exists is looked up again" */
+  it("finds the placement it was then created on", async () => {
+    const organizations: string[] = [];
+    const { directory } = directoryOver({
+      organizations,
+      recorded: { org_new: { clickhouse: "placement_free1" } },
+    });
+    const cached = cachedTenantDirectory(directory);
+
+    await expect(cached.recordedPrivateDataplaneOf?.("org_new")).resolves.toEqual({
+      clickhouseLabel: null,
+      s3Label: null,
+    });
+    organizations.push("org_new");
+
+    await expect(cached.recordedPrivateDataplaneOf?.("org_new")).resolves.toEqual({
+      clickhouseLabel: "placement_free1",
+      s3Label: null,
+    });
   });
 });
 

@@ -4,6 +4,7 @@
  * tier). A wrong route is a data-leak bug, not a slow query, so refuse.
  */
 import {
+  isPlacementId,
   PLATFORM_TENANT,
   type RecordedPrivateDataplane,
   type TenantDirectory,
@@ -33,7 +34,8 @@ export type TenantDirectoryRows = {
   user: RowById<{ id: true }, { id: string }>;
 };
 
-const NOTHING_RECORDED: RecordedPrivateDataplane = { clickhouseLabel: null, s3Label: null };
+/** What an organization answers before its row exists; never cached, as it may name a placement. */
+const NO_ROW_YET: RecordedPrivateDataplane = { clickhouseLabel: null, s3Label: null };
 
 /**
  * The three reads that place a tenant: a project by its team's organization,
@@ -75,7 +77,7 @@ export function prismaTenantDirectory(prisma: TenantDirectoryRows): TenantDirect
         where: { id: organizationId },
         select: { privateClickHouseLabel: true, privateS3Label: true },
       });
-      if (row === null) return NOTHING_RECORDED;
+      if (row === null) return NO_ROW_YET;
       return { clickhouseLabel: row.privateClickHouseLabel, s3Label: row.privateS3Label };
     },
   };
@@ -96,9 +98,9 @@ export type PrivateTenantRows = {
 const DEFAULT_TENANT_PAGE_SIZE = 500;
 
 /**
- * The tenants of privately routed organisations, each organisation then its projects a page at
- * a time after the last id (Round 49 paging rule), so a replay lists tenants the shared server
- * does not hold (Round 51). No private or staged route: undefined, and Postgres is never asked.
+ * The tenants of privately routed organisations, each organisation then its projects a page at a
+ * time after the last id, so a replay lists tenants the shared server does not hold. Undefined
+ * without a private route. A placement is no tenant: its own event log lists those on it.
  */
 export function privateTenantListing({
   prisma,
@@ -114,7 +116,7 @@ export function privateTenantListing({
 }): (() => AsyncIterable<string>) | undefined {
   if (!canBePrivate) return undefined;
   return async function* listPrivateTenants() {
-    const organizations = [...organizationIds()];
+    const organizations = organizationIds().filter((id) => !isPlacementId(id));
     if (organizations.length === 0) return;
     yield* organizations;
     let after: string | undefined;
@@ -159,6 +161,7 @@ function cachedRecords({
     const kept = recorded.get(organizationId);
     if (kept !== undefined && kept.until > now()) return kept.answer;
     const answer = await read(organizationId);
+    if (answer === NO_ROW_YET) return answer;
     if (recorded.size >= maxCacheEntries) {
       const oldest = recorded.keys().next();
       if (!oldest.done) recorded.delete(oldest.value);

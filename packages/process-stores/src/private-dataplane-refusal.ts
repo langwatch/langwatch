@@ -6,6 +6,7 @@
 import { PrivateRouteRefusalFactory, type PrivateRouteRefusal } from "@langwatch/clickhouse-client";
 import { HandledError, remediation } from "@langwatch/handled-error";
 import { createLogger, type Logger } from "@langwatch/observability";
+import { counter } from "@langwatch/observability/metrics";
 
 export type PrivateDataplaneKind = "clickhouse" | "s3";
 
@@ -32,7 +33,16 @@ export class PrivateDataplaneUnavailableError extends HandledError {
   }
 }
 
-/** Builds each refusal and logs the first one per organization and kind at error. */
+/** Every refused statement, at 0 before the first one so an alert sees that one too. */
+const refused = counter({
+  name: "private_dataplane_refused_total",
+  description: "Reads and writes refused because the organization's private store is unreachable",
+  zeroSeries: (["clickhouse", "s3"] as const).flatMap((kind) =>
+    (["missing", "malformed"] as const).map((problem) => ({ kind, problem })),
+  ),
+});
+
+/** Builds each refusal, counts it, and logs the first one per organization and kind at error. */
 export class PrivateDataplaneRefusals {
   private readonly reported = new Set<string>();
 
@@ -46,6 +56,7 @@ export class PrivateDataplaneRefusals {
 
   refuse(refusal: PrivateDataplaneRefusal): PrivateDataplaneUnavailableError {
     const { organizationId, kind, variable, problem } = refusal;
+    refused.inc({ kind, problem });
     const key = `${kind}:${organizationId}`;
     if (!this.reported.has(key)) {
       this.reported.add(key);

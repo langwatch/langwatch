@@ -4,7 +4,7 @@
  * to shared, which is where a mistake is least visible.
  */
 
-/** Where a tenant's statements go; a private route's id is the organization's or its placement's. */
+/** Where a tenant's statements go; a private route's id is an organization or a placement. */
 export type TenantRoute =
   | { kind: "shared" }
   | { kind: "private"; organizationId: string; url: string };
@@ -70,6 +70,27 @@ export function isPlacementId(id: string): boolean {
 /** The placements among the routed ids, in order of name. */
 export function placementIdsOf({ routes }: { routes: ReadonlyMap<string, string> }): string[] {
   return [...routes.keys()].filter(isPlacementId).toSorted();
+}
+
+/** One private server and the routed ids that name it; the first one reaches it. */
+export type PrivateClickHouseServer = Readonly<{
+  url: string;
+  routedIds: readonly [string, ...string[]];
+}>;
+
+/** Each private server once: two routes with one URL are one server. */
+export function privateServersOf({
+  routes,
+}: {
+  routes: ReadonlyMap<string, string>;
+}): PrivateClickHouseServer[] {
+  const idsByUrl = new Map<string, [string, ...string[]]>();
+  for (const [routedId, url] of routes) {
+    const known = idsByUrl.get(url);
+    if (known) known.push(routedId);
+    else idsByUrl.set(url, [routedId]);
+  }
+  return [...idsByUrl].map(([url, routedIds]) => ({ url, routedIds }));
 }
 
 /** Why a recorded private organization is refused rather than served from the shared server. */
@@ -363,7 +384,7 @@ function assertConfiguredRoutable({
   }
 }
 
-/** The route of the placement an organization is recorded on; refused where this process has none. */
+/** The route of the placement an organization is recorded on; refused where there is none. */
 function routeOnPlacement({
   table,
   refusal,

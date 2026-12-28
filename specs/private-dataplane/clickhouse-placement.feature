@@ -1,0 +1,100 @@
+Feature: Many organizations share one placement on a managed ClickHouse server
+
+  A placement is one database that many organizations share, away from the shared server. It is
+  routed with the variables one organization's own server uses, under a reserved id:
+  CLICKHOUSE_URL__free1__placement_free1. Organization.privateClickHouseLabel stores that id for
+  each organization on it. As a platform operator I want organizations there to be served as on
+  the shared server, each seeing its own rows only. The decision is ADR-293.
+
+  Rule: an organization is served from the placement its row names
+
+    @unit
+    Scenario: An organization on a placement is served from the placement's database
+      Given organizations acme and globex are recorded on placement_free1 and its route is set
+      When statements are routed for their projects
+      Then both go to the placement's server
+      And an organization recorded on no placement goes to the shared server
+
+    @unit
+    Scenario: An organization's own route wins over its placement
+      Given acme is recorded on placement_free1 and has a route of its own
+      When a statement is routed for one of its projects
+      Then it goes to its own server
+
+    @unit
+    Scenario: An organization on a placement this process cannot reach is refused
+      Given acme is recorded on placement_free1 and the route is missing or malformed
+      When a statement is routed for one of its projects
+      Then it is refused, naming CLICKHOUSE_URL__free1__placement_free1
+      And the shared ClickHouse is not used
+
+    @unit
+    Scenario: Statements of a placement are counted under the placement
+      Given organizations acme and globex are recorded on placement_free1
+      When the target of a statement of each is asked for
+      Then both answer placement_free1, so one bound covers the server
+
+    @unit
+    Scenario: A process without a placement never looks one up
+      Given a deployment with no placement route
+      When a statement names its organization
+      Then it is routed without reading what the organization was recorded on
+
+    @unit
+    Scenario: An organization looked up before its row exists is looked up again
+      Given a process asked for the record of an organization that is not stored yet
+      When the organization is created on a placement
+      Then the next statement finds the placement
+
+  Rule: organizations on one placement never see each other's rows
+
+    @integration
+    Scenario: Two organizations on one placement each read only their own rows
+      Given two organizations on one placement and one on the shared server
+      When each writes and reads through the application's client
+      Then each reads its own rows only
+      And the shared server holds no row of the two, and the placement none of the third
+
+    @integration
+    Scenario: A read over projects of two organizations of a placement is refused
+      Given two organizations on one placement
+      When one read declares a project of each
+      Then it is refused before it reaches the server
+      And a read over two projects of one organization answers both
+
+    @integration
+    Scenario: A write or a delete for one organization of a placement leaves the other alone
+      Given two organizations on one placement
+      When a write for one carries a row of the other
+      Then it is refused
+      And deleting the rows of one leaves the rows of the other
+
+  Rule: a read over every organization counts each on the server that serves it
+
+    @unit
+    Scenario: One answer says which organizations another server serves
+      Given organizations on the shared server, on a server of their own and on a placement
+      When each server is asked which of them another server serves
+      Then each organization belongs to exactly one server
+
+    @integration
+    Scenario: The gateway counts the organizations of a placement once, on the placement
+      Given two organizations on a placement, one that moved there with rows left on the shared server
+      And a third organization on the shared server
+      When open admissions and PII redaction usage are read over every server
+      Then each organization is counted once, from the server that serves it
+
+    @unit
+    Scenario: A placement is not listed as a tenant to replay
+      Given a deployment that routes one organization and one placement
+      When the private tenants are listed for a replay
+      Then the organization and its projects are listed and the placement is not
+
+  Rule: an organization that cannot be served is reported
+
+    @unit
+    Scenario: Every refused statement of an unreachable organization is counted
+      Given a recorded organization whose route is missing
+      When many of its requests are refused
+      Then the metric private_dataplane_refused_total counts each one by kind and problem
+      And it reports 0 before the first refusal, so an alert sees the first one

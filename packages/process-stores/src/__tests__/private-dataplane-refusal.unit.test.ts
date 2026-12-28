@@ -3,6 +3,7 @@
  * @see specs/private-dataplane/s3-routing.feature
  */
 import { HandledError } from "@langwatch/handled-error";
+import { createRecordingMeterProvider } from "@langwatch/observability/metrics/testing";
 import { createTestLogger } from "@langwatch/test-harness";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
@@ -48,6 +49,31 @@ describe("PrivateDataplaneRefusals", () => {
         });
       }
     });
+  });
+});
+
+describe("the metric of refused private organizations", () => {
+  /** @scenario "Every refused statement of an unreachable organization is counted" */
+  it("reports 0 first, then counts each refusal by kind and problem", async () => {
+    const metrics = createRecordingMeterProvider();
+    metrics.install();
+    const valueOf = async (attributes: { kind: string; problem: string }) =>
+      metrics.valueOf("private_dataplane_refused_total", attributes);
+    const missing = { kind: "clickhouse", problem: "missing" } as const;
+
+    expect(await valueOf(missing)).toBe(0);
+    const refusals = PrivateDataplaneRefusals.create({ logger: createTestLogger().logger });
+    for (const organizationId of ["org_1", "org_1", "org_2"]) {
+      refusals.refuse({
+        ...missing,
+        organizationId,
+        variable: "CLICKHOUSE_URL__free1__placement_free1",
+      });
+    }
+
+    expect(await valueOf(missing)).toBe(3);
+    expect(await valueOf({ kind: "s3", problem: "malformed" })).toBe(0);
+    metrics.uninstall();
   });
 });
 

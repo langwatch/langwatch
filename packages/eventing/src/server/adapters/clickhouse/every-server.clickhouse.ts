@@ -1,4 +1,4 @@
-import { ClickHouseNotConfiguredError } from "@langwatch/clickhouse-client";
+import { ClickHouseNotConfiguredError, privateServersOf } from "@langwatch/clickhouse-client";
 
 import type {
   EventingClickHouseReplayClient,
@@ -17,7 +17,8 @@ export async function rowsOfEveryServer<Row>({
   client: EventingClickHouseReplayClient;
   request: Omit<EventingClickHouseReplayStatement, "organizationId">;
 }): Promise<Row[][]> {
-  const routedIds = oneRoutePerPrivateServer(client);
+  const routes = client.privateRoutes?.() ?? new Map<string, string>();
+  const routedIds = privateServersOf({ routes }).map((server) => server.routedIds[0]);
   if (routedIds.length === 0) return [(await client.query<Row>(request)).rows];
   return Promise.all([
     client.query<Row>(request).then(({ rows }) => rows, noRowsWhereNoSharedServer),
@@ -26,15 +27,6 @@ export async function rowsOfEveryServer<Row>({
       return rows;
     }),
   ]);
-}
-
-/** One routed organization or placement for each private server the client reaches now. */
-function oneRoutePerPrivateServer(client: EventingClickHouseReplayClient): string[] {
-  const idByUrl = new Map<string, string>();
-  for (const [organizationId, url] of client.privateRoutes?.() ?? []) {
-    if (!idByUrl.has(url)) idByUrl.set(url, organizationId);
-  }
-  return [...idByUrl.values()];
 }
 
 /** An install where every tenant is private has no shared server to read. */

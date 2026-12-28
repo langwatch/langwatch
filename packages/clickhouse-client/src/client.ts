@@ -544,6 +544,27 @@ export class ClickHouseQueryClient {
     return placementIdsOf({ routes: this.routes });
   }
 
+  /**
+   * Which of these organizations the server at `url`, or the shared one without it, does not
+   * serve now. Rows they left there by moving are not theirs any more: the one answer to "whose
+   * data is on this server" for a read that spans organizations.
+   */
+  async organizationsElsewhere({
+    organizationIds,
+    url,
+  }: {
+    organizationIds: readonly string[];
+    url: string | undefined;
+  }): Promise<string[]> {
+    const serving = await Promise.all(
+      organizationIds.map(async (organizationId) => {
+        const target = await this.organizationTarget(organizationId);
+        return { organizationId, url: this.routes.get(target) };
+      }),
+    );
+    return serving.filter((each) => each.url !== url).map(({ organizationId }) => organizationId);
+  }
+
   /** Each private route variable by name and label, and whether it parsed; never its value. */
   privateRouteVariables(): readonly PrivateRouteVariable[] {
     return this.routeVariables;

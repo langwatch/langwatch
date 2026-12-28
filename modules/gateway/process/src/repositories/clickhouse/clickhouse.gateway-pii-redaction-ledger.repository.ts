@@ -4,7 +4,7 @@ import { createLogger } from "@langwatch/observability";
 import { z } from "zod";
 
 import { summedPiiLedgerDays } from "../../rules/gateway-pii-redaction-ledger.rules.ts";
-import { ALL_ORGANIZATIONS, isServedHere } from "../../rules/gateway-served-organizations.rules.ts";
+import { isServedHere, servedAmong } from "../../rules/gateway-served-organizations.rules.ts";
 import {
   type GatewayPiiRedactionLedgerRead,
   GatewayPiiRedactionLedgerRepository,
@@ -54,18 +54,21 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
     if (input.toMs <= input.fromMs) return { days: [], unreadServers: 0 };
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
-      instances.map(({ client }) =>
-        readDays({ client, ...input, signal: AbortSignal.timeout(SERVER_READ_ABORT_MS) }),
-      ),
+      instances.map(async (instance) => {
+        const signal = AbortSignal.timeout(SERVER_READ_ABORT_MS);
+        const found = await readDays({ client: instance.client, ...input, signal });
+        const served = await servedAmong({
+          ...instance,
+          organizationIds: () => [...new Set(found.map(({ organizationId }) => organizationId))],
+        });
+        return found.filter(({ organizationId }) => isServedHere({ served, organizationId }));
+      }),
     );
     const days: GatewayPiiRedactionSpendDay[] = [];
     let unreadServers = 0;
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        const served = instances[index]?.served ?? ALL_ORGANIZATIONS;
-        days.push(
-          ...result.value.filter(({ organizationId }) => isServedHere({ served, organizationId })),
-        );
+        days.push(...result.value);
         return;
       }
       unreadServers += 1;
