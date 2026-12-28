@@ -19,19 +19,29 @@ export type LwqlKeyMapModeResult =
 export interface LwqlPrivateKeyMapModes {
   /** Only organisations with a readable variable; an absent one is postgres mode. */
   readonly modes: ReadonlyMap<string, LwqlKeyMapMode>;
-  /** Organisation to every variable naming it, for a wrong value or a second variable. */
+  /** Organisation to every variable naming it: a wrong value, a second one, a pushed placement. */
   readonly refused: ReadonlyMap<string, readonly string[]>;
   /** Variables naming no organisation (empty, or starting `_`): warn by name, change nothing. */
   readonly ignored: readonly string[];
 }
 
-/** Case-sensitive on purpose: `Pushed` is a typo to surface, not a mode to guess. */
+/** How the id of a placement starts: one database that many organisations share. */
+const PLACEMENT_ID_PREFIX = "placement_";
+
+/**
+ * Case-sensitive on purpose: `Pushed` is a typo to surface, not a mode to guess. A push writes the
+ * projects an organisation owns and a placement owns none, so `pushed` is refused there.
+ */
 function readMode({
+  organizationId,
   value,
 }: {
+  organizationId: string;
   value: string;
 }): { kind: "mode"; mode: LwqlKeyMapMode } | { kind: "unreadable" } {
-  if (value === "pushed" || value === "postgres") return { kind: "mode", mode: value };
+  if (value === "postgres") return { kind: "mode", mode: value };
+  const isPlacement = organizationId.startsWith(PLACEMENT_ID_PREFIX);
+  if (value === "pushed" && !isPlacement) return { kind: "mode", mode: value };
   return { kind: "unreadable" };
 }
 
@@ -51,7 +61,8 @@ export function parsePrivateKeyMapModes({
   const modes = new Map<string, LwqlKeyMapMode>();
   const refused = new Map<string, readonly string[]>();
   for (const [organizationId, entries] of byOrganization) {
-    const read = entries.length === 1 ? readMode({ value: entries[0]!.value }) : null;
+    const read =
+      entries.length === 1 ? readMode({ organizationId, value: entries[0]!.value }) : null;
     if (read?.kind === "mode") {
       modes.set(organizationId, read.mode);
     } else {

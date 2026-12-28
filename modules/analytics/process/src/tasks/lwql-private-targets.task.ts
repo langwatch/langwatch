@@ -645,7 +645,7 @@ function usableKeyMap({
   if (keyMap.kind === "refused") {
     logger.warn(
       { organizationId, variables: keyMap.variables },
-      "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, or is set twice; nothing runs on its server and it stays refused",
+      "LangWatchQL private provisioning refused an organisation whose key map variable is not exactly pushed or postgres, is set twice, or is pushed for a placement of many organisations; nothing runs on its server and it stays refused",
     );
     return { refused: true };
   }

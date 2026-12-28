@@ -294,6 +294,12 @@ Feature: LangWatchQL never answers across a tenant or an instance
     And a warning names both variables, never their values, and every other organisation is unaffected
 
   @unit
+  Scenario: A placement of many organisations cannot have a pushed key map
+    Given a placement's key map variable is "pushed", so no push would find a project of its own to write
+    When the upgrade and a query run
+    Then no statement runs on its server, the query is refused lwql_unavailable, and a warning names the variable
+
+  @unit
   Scenario: A key map variable naming no organisation, or one with no route, is ignored with a warning
     Given a variable whose organisation id is empty or starts with "_", or "pushed" for an organisation with no private route
     When the upgrade and a query run
