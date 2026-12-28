@@ -361,15 +361,15 @@ export class ClickHouseStatementAdmission {
     const { instance, telemetry } = this.options;
     const lane = this.laneFor(operation);
     const startedAt = performance.now();
-    // A write that had no time left at its call still runs, but only where it need not queue.
-    const runsLate = startedAt > waitsUntil && this.admitsNow(operation);
     let admitted = false;
     let isLate = false;
     const timeoutMs = Math.max(0, Math.min(this.timeoutMs, waitsUntil - startedAt));
     const wait = new StatementWait({ signal, timeoutMs });
     const onDriver = async (): Promise<T> => {
-      // The timer of a busy process fires late, so a slot can come first.
-      isLate = !runsLate && performance.now() > waitsUntil;
+      // The timer of a busy process fires late, so a slot can come first. A write that had no
+      // time left at its call still runs, but only where neither limiter made it queue.
+      const mayRunLate = startedAt > waitsUntil && !wait.hadToQueue();
+      isLate = !mayRunLate && performance.now() > waitsUntil;
       if (isLate) throw new Error("The time a ClickHouse statement may wait is over");
       admitted = true;
       lane.running += 1;
