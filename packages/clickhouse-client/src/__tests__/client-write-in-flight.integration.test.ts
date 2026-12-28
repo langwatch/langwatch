@@ -134,13 +134,13 @@ describe("given an insert that is on its way when the waits of its write have en
     { kind: "an insert the server runs at once", id: "slow", settings: SYNC },
     { kind: "an async insert that waits for its flush", id: "buffered", settings: ASYNC },
   ])("when the request of $kind is cut off", ({ id, settings }) => {
+    /** @scenario "An insert whose request is cut off fails for its caller and may be stored" */
     it.each([
       { table: "kept_once", twice: { rows: 1, amount: 1 } },
       { table: "summed", twice: { rows: 1, amount: 2 } },
     ])(
       "fails for its caller, is stored all the same, and sent again leaves $twice in $table",
       { timeout: 60_000 },
-      /** @scenario "An insert whose request is cut off fails for its caller and may be stored" */
       async ({ table, twice }) => {
         const insert = insertInto({ table, id, settings });
 
