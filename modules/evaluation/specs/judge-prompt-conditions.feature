@@ -15,7 +15,7 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     Given a prompt with {% if expected_output %}, {% else %} and {% endif %}
     When a run has an expected_output
     Then the judge reads the first side
-    When a run has none, a blank one or an empty list
+    When a run has none, a blank one, an empty list or a null that a trace mapping wrote as text
     Then the judge reads the other side
     And 0 and false count as values
 

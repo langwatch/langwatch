@@ -23,6 +23,8 @@ describe("whether a run has a value of a name", () => {
     [{ x: undefined }, false],
     [{ x: null }, false],
     [{ x: "  \n" }, false],
+    [{ x: "null" }, false],
+    [{ x: "null and void" }, true],
     [{ x: [] }, false],
     [{ x: ["", null] }, false],
     [{ x: {} }, false],

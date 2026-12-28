@@ -16,10 +16,13 @@ const CONVERSATION = "conversation";
 /** The fields that hold a list of texts, which may arrive as its JSON. */
 export const LIST_FIELDS: ReadonlySet<string> = new Set(["contexts", "expected_contexts"]);
 
-/** Whether a field holds anything to read: 0 and false do, blank text and an empty list do not. */
+/**
+ * Whether a field holds anything to read: 0 and false do, blank text and an empty list do not.
+ * A trace mapping writes a source that is null as the text `null`.
+ */
 function hasText(value: unknown): boolean {
   if (value === undefined || value === null) return false;
-  if (typeof value === "string") return value.trim() !== "";
+  if (typeof value === "string") return !["", "null"].includes(value.trim());
   if (Array.isArray(value)) return value.some(hasText);
   return typeof value !== "object" || Object.keys(value).length > 0;
 }
