@@ -395,7 +395,7 @@ export function OrganizationPiiLevelSection({
   const credits = host.strictCredits();
   const cancelledCheckout = host.route().query[CREDITS_QUERY_KEY] === "cancelled";
   const leavingNote = hidesNames(snapshot.effectiveOrganization?.pii)
-    ? namesBackNote({ offer: model, acceptance, credits })
+    ? namesBackNote({ offer: model, acceptance, credits, isOnFreePlan: host.isOnFreePlan() })
     : null;
   useApplyWaitingChoice({
     asking,

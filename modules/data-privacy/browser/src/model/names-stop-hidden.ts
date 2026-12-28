@@ -27,16 +27,19 @@ export function namesBackNote({
   offer,
   acceptance,
   credits,
+  isOnFreePlan,
 }: {
   offer: PiiRedactionModelOffer;
   acceptance: ModelAcceptance;
   credits: PrivacyStrictCredits;
+  isOnFreePlan: boolean;
 }): string | null {
   if (awaitsAcceptance(acceptance)) return NAMES_BACK_NEEDS_PRICE;
-  if (credits.kind !== "empty") return null;
-  if (acceptance === "accepted") return NAMES_BACK_NEEDS_CREDITS;
   // On Cloud without the model, names are part of a paid plan and credits do not buy them.
-  return offer?.kind === "rule-based" && offer.note === "cloud" ? NAMES_BACK_NEEDS_PLAN : null;
+  if (offer?.kind === "rule-based" && offer.note === "cloud") {
+    return isOnFreePlan ? NAMES_BACK_NEEDS_PLAN : null;
+  }
+  return acceptance === "accepted" && credits.kind === "empty" ? NAMES_BACK_NEEDS_CREDITS : null;
 }
 
 type Baselines = Pick<

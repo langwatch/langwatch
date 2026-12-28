@@ -238,12 +238,36 @@ describe("given a project rule that hides names under an Essential organization"
   });
 
   describe("when the organization is on a free plan without the model", () => {
-    /** @scenario "Deleting a rule that hides names warns when no wider rule hides them" */
-    it("says a paid plan is needed for the way back", async () => {
+    beforeEach(() => {
+      api.snapshot = under(STRICT, false);
+    });
+
+    /** @scenario "A free organization without the model is told the way back needs a paid plan" */
+    it("says so in the delete dialog", async () => {
+      page({ flagOn: false, isOnFreePlan: true });
+
+      expect(await askToDelete()).toHaveTextContent(NAMES_BACK_NEEDS_PLAN);
+    });
+
+    /** @scenario "A free organization without the model is told the way back needs a paid plan" */
+    it("warns before the drawer saves Essential", async () => {
+      page({ flagOn: false, isOnFreePlan: true, query: RULE_OPEN });
+
+      await pickInDrawer(/^Essential/);
+      await saveDrawer();
+
+      expect(await warning()).toHaveTextContent(NAMES_BACK_NEEDS_PLAN);
+      expect(api.setForScope).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("when the organization is on a paid plan without the model and without credits", () => {
+    /** @scenario "No warning where the way back is open" */
+    it("says nothing about a way back", async () => {
       api.snapshot = under(STRICT, false);
       page({ flagOn: false, strictCredits: { kind: "empty" } });
 
-      expect(await askToDelete()).toHaveTextContent(NAMES_BACK_NEEDS_PLAN);
+      expect(await askToDelete()).not.toHaveTextContent(NAMES_BACK_NEEDS_PLAN);
     });
   });
 

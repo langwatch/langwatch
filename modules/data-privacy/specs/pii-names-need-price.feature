@@ -175,7 +175,13 @@ Feature: Names and places are hidden only for an accepted price, or under a rule
       And under an organization or team that hides names it does not
 
     @integration
+    Scenario: A free organization without the model is told the way back needs a paid plan
+      Given an organization on a free plan that the model is not offered to, with prepaid credits released or not
+      When a member makes a rule stop hiding names, or deletes it
+      Then the warning says hiding names again needs a paid plan first
+
+    @integration
     Scenario: No warning where the way back is open
-      Given an organization whose admin accepted the price and that can pay, or that is not charged
+      Given an organization whose admin accepted the price and that can pay, one on a paid plan without the model, or one that is not charged
       When a rule stops hiding names
       Then it is saved without the warning

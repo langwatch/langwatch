@@ -165,6 +165,7 @@ function DataPrivacyPage({ host, anchor }: { host: DataPrivacyHostApi; anchor: P
     offer: piiRedactionModelOffer,
     acceptance: modelAcceptance,
     credits: host.strictCredits(),
+    isOnFreePlan: host.isOnFreePlan(),
   });
   /** What hiding names again would need, once the scope's rule has these PII settings, or null. */
   const leavingNoteFor = (scope: PrivacyScopeEntry, after: DataPrivacyConfig["pii"]) =>

@@ -105,6 +105,10 @@ function CurrencyReader() {
   );
 }
 
+function FreePlanReader() {
+  return <span data-testid="free-plan">{String(useDataPrivacyHost().isOnFreePlan())}</span>;
+}
+
 function CreditsReader() {
   const host = useDataPrivacyHost();
   return (
@@ -177,7 +181,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type: "GROWTH_SEAT_EUR_MONTHLY" },
+        data: { type: "GROWTH_SEAT_EUR_MONTHLY", free: false },
         refetch: noRefetch,
       });
 
@@ -193,7 +197,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type: "FREE" },
+        data: { type: "FREE", free: false },
         refetch: noRefetch,
       });
       billed.detected.mockReturnValue({
@@ -214,7 +218,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type },
+        data: { type, free: false },
         refetch: noRefetch,
       });
       billed.currency.mockReturnValue({ data: { currency: "EUR" }, refetch: noRefetch });
@@ -235,7 +239,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: false,
-        data: { type: "ENTERPRISE" },
+        data: { type: "ENTERPRISE", free: false },
         refetch: noRefetch,
       });
       const refetch = vi.fn(async () => ({}));
@@ -266,7 +270,7 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
       api.activePlan.mockReturnValue({
         isLoading: false,
         isError: true,
-        data: { type: "GROWTH_SEAT_EUR_MONTHLY" },
+        data: { type: "GROWTH_SEAT_EUR_MONTHLY", free: false },
         refetch: noRefetch,
       });
 
@@ -287,6 +291,34 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
 
       await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1));
     });
+  });
+});
+
+describe("given the Data Privacy host asked whether the organization is on a free plan", () => {
+  /** @scenario "A free organization without the model is told the way back needs a paid plan" */
+  it.each([
+    { plan: "a free plan", data: { type: "FREE", free: true }, answer: "true" },
+    { plan: "a paid plan", data: { type: "LAUNCH", free: false }, answer: "false" },
+    { plan: "a plan that could not be read", data: undefined, answer: "false" },
+  ])("answers $answer for $plan, credits released or not", ({ data, answer }) => {
+    api.activePlan.mockReturnValue({ isLoading: false, isError: !data, data, refetch: noRefetch });
+
+    renderOnCloud({ reader: <FreePlanReader /> });
+
+    expect(screen.getByTestId("free-plan")).toHaveTextContent(answer);
+  });
+
+  it("answers no for a self-hosted install", () => {
+    api.activePlan.mockReturnValue({
+      isLoading: false,
+      isError: false,
+      data: { type: "FREE", free: true },
+      refetch: noRefetch,
+    });
+
+    renderOnCloud({ reader: <FreePlanReader />, isSaaS: false });
+
+    expect(screen.getByTestId("free-plan")).toHaveTextContent("false");
   });
 });
 
