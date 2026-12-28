@@ -11,6 +11,7 @@ import {
   evaluationReportedEventSchema,
   evaluationScheduledEventSchema,
   evaluationStartedEventSchema,
+  timedInReportOrder,
 } from "@langwatch/evaluation-contract";
 import type { FoldProjectionStore } from "@langwatch/eventing";
 import { createTenantId, FoldProjectionExecutor } from "@langwatch/eventing";
@@ -394,33 +395,109 @@ describe("evaluationRun foldProjection", () => {
       expect(state.completedAt).toBe(1_000);
     });
 
-    /** @scenario "An evaluation reported again keeps its latest result" */
-    it.each([{ secondAcceptedAt: 1_000 }, { secondAcceptedAt: 1_005 }])(
-      "keeps the latest of two reports of one evaluation, the second accepted at $secondAcceptedAt",
-      async ({ secondAcceptedAt }) => {
-        const idempotencyKey = "tenant-1:eval-1:reported";
-        const failed = createReportedEvent({
-          id: "evt-a",
-          createdAt: 1_000,
-          idempotencyKey,
-          data: { passed: false, score: 0 },
+    describe("given an evaluation reported as failed and reported again as passed", () => {
+      const DAY_MS = 24 * 60 * 60 * 1000;
+      const context = { aggregateId: "eval-1", tenantId: createTenantId("tenant-1") };
+      const reportOf = (input: { passed: boolean; createdAt: number; occurredAt: number }) =>
+        createReportedEvent({
+          id: input.passed ? "evt-b" : "evt-a",
+          createdAt: input.createdAt,
+          occurredAt: input.occurredAt,
+          idempotencyKey: "tenant-1:eval-1:reported",
+          data: { passed: input.passed, score: input.passed ? 1 : 0 },
         });
-        const passed = createReportedEvent({
-          id: "evt-b",
-          createdAt: secondAcceptedAt,
-          idempotencyKey,
-          data: { passed: true, score: 1 },
+      const failed = reportOf({ passed: false, createdAt: 1_000, occurredAt: 1_000 });
+      const passed = reportOf({ passed: true, createdAt: 1_005, occurredAt: 8 * DAY_MS });
+
+      /** The run without the fold's own clock, which two folds never share. */
+      const withoutClock = ({ createdAt: _c, updatedAt: _u, ...run }: EvaluationRunData) => run;
+
+      /** Folds each batch in turn over a store that keeps the run, and answers the stored run. */
+      const runOf = async (batches: EvaluationReportedEvent[][]) => {
+        let stored: EvaluationRunData | null = null;
+        const projection = EvaluationRunFoldProjection.create({
+          store: {
+            get: async () =>
+              stored === null ? { kind: "empty" } : { kind: "folded", state: stored },
+            store: async (state) => {
+              stored = state;
+            },
+          },
         });
+        for (const batch of batches) {
+          await new FoldProjectionExecutor().executeBatch(projection, batch, context);
+        }
+        if (stored === null) throw new Error("no run was stored");
+        return withoutClock(stored);
+      };
 
-        const state = await new FoldProjectionExecutor().executeBatch(
-          EvaluationRunFoldProjection.create({ store: createStubStore() }),
-          [failed, passed],
-          { aggregateId: "eval-1", tenantId: createTenantId("tenant-1") },
-        );
+      /** @scenario "An evaluation reported again keeps its latest result" */
+      it.each([
+        { name: "a week later", second: passed },
+        {
+          name: "in the same millisecond",
+          second: reportOf({ passed: true, createdAt: 1_000, occurredAt: 1_000 }),
+        },
+      ])("folds one batch as it folds them one by one, the second $name", async ({ second }) => {
+        const batch = await runOf([[second, failed]]);
 
-        expect(state).toMatchObject({ passed: true, score: 1 });
-      },
-    );
+        expect(batch).toMatchObject({
+          passed: true,
+          score: 1,
+          scheduledAt: failed.occurredAt,
+          completedAt: second.occurredAt,
+        });
+        expect(batch).toEqual(await runOf([[failed], [second]]));
+      });
+
+      /** @scenario "A report that arrives after the report that replaced it changes nothing" */
+      it.each([
+        { name: "folded late", late: failed },
+        {
+          name: "accepted late",
+          late: reportOf({ passed: false, createdAt: 2_000, occurredAt: 1_000 }),
+        },
+      ])("keeps the passed result when the failed report is $name", async ({ late }) => {
+        const verdict = { passed: true, score: 1, completedAt: passed.occurredAt };
+
+        expect(await runOf([[passed], [late]])).toMatchObject(verdict);
+        expect(await runOf([[passed, late]])).toMatchObject(verdict);
+      });
+
+      /** @scenario "Reports of one evaluation in one request or span keep the order they were sent in" */
+      it("keeps the passed result of one request when its failed report is accepted last", async () => {
+        const [sentFirst, sentSecond] = timedInReportOrder({
+          reports: [
+            { evaluationId: "eval-1", passed: false, createdAt: 2_000, occurredAt: 1_000 },
+            { evaluationId: "eval-1", passed: true, createdAt: 1_000, occurredAt: 1_000 },
+          ],
+        }).map(reportOf);
+
+        expect(await runOf([[sentSecond!], [sentFirst!]])).toMatchObject({
+          passed: true,
+          score: 1,
+        });
+        expect(await runOf([[sentSecond!, sentFirst!]])).toMatchObject({ passed: true, score: 1 });
+      });
+
+      /** @scenario "A run rebuilt from the event log holds the latest of its reports" */
+      it("rebuilds the same run from the log", async () => {
+        const rebuilt: EvaluationRunData[] = [];
+        const projection = EvaluationRunFoldProjection.create({
+          store: {
+            get: async () => ({ kind: "empty" as const }),
+            store: async (state) => {
+              rebuilt.push(state);
+            },
+          },
+        });
+        projection.eventLoader = async () => [failed, passed];
+
+        await new FoldProjectionExecutor().rebuildBatch(projection, [failed], context);
+
+        expect(rebuilt.map(withoutClock)).toEqual([await runOf([[failed], [passed]])]);
+      });
+    });
 
     it("uses event id as the canonical tiebreaker when accepted timestamps match", async () => {
       const projection = new EvaluationRunFoldProjection({
@@ -586,7 +663,10 @@ describe("evaluationRun foldProjection", () => {
       it("replaces the error with the result", () => {
         const projection = new EvaluationRunFoldProjection({ store: createStubStore() });
         const swept = projection.apply(
-          projection.apply(createInitState(), createStartedEvent()),
+          projection.apply(
+            createInitState(),
+            createStartedEvent({ occurredAt: 1_699_000_000_000 }),
+          ),
           createCompletedEvent({
             data: { status: "error", score: null, passed: null, error: "stopped" },
           }),

@@ -35,6 +35,17 @@ describe("given a production response from the app's browser bundle", () => {
     });
   });
 
+  describe("when the code editor's files come from the app itself", () => {
+    /** @scenario "The page policy lets no style, image or font come from the old server" */
+    it("lists cdn.jsdelivr.net for scripts only", () => {
+      const listing = (headers.read("Content-Security-Policy") ?? "")
+        .split("; ")
+        .filter((candidate) => candidate.includes("cdn.jsdelivr.net"))
+        .map((candidate) => candidate.split(" ")[0]);
+      expect(listing).toEqual(["script-src"]);
+    });
+  });
+
   describe("when the voice panel's permissions and connections are read", () => {
     /** @scenario "The app's own headers allow the microphone and the ElevenLabs socket" */
     it("allows the microphone for the app's own origin and connects to the ElevenLabs API and socket", () => {

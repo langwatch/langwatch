@@ -52,6 +52,7 @@ export const api = {
   snapshot: undefined as DataPrivacySnapshot | undefined,
   invalidate: vi.fn(async () => undefined),
   setForScope: vi.fn(async (_input: unknown) => undefined),
+  removeForScope: vi.fn(async (_input: unknown) => undefined),
   activePlan: vi.fn((): ActivePlanReading => ({
     isLoading: false,
     isError: false,
@@ -72,7 +73,7 @@ export function fakeDataPrivacyApi(): Api {
         useMutation: (() => ({ mutateAsync: api.setForScope, isPending: false })) as never,
       }),
       removeForScope: createApiFixture<Procedures["removeForScope"]>({
-        useMutation: (() => ({ mutateAsync: vi.fn(), isPending: false })) as never,
+        useMutation: (() => ({ mutateAsync: api.removeForScope, isPending: false })) as never,
       }),
       getOrganizationSnapshot: createApiFixture<Procedures["getOrganizationSnapshot"]>({
         useQuery: (() => ({ data: undefined, isLoading: false })) as never,
@@ -126,6 +127,7 @@ export function snapshotWith({
   accepted = true,
   organizationId = "org-1",
   allowance = { kind: "none" },
+  financing,
 }: {
   level?: PiiLevel;
   entities?: string[];
@@ -137,6 +139,8 @@ export function snapshotWith({
   organizationId?: string;
   /** The Strict free allowance a free organisation on Cloud is shown. */
   allowance?: DataPrivacySnapshot["piiStrictFreeAllowance"];
+  /** Whether LangWatch pays the model for the organization, and what it would pay. */
+  financing?: DataPrivacySnapshot["piiModelFinancing"];
 } = {}): DataPrivacySnapshot {
   return {
     projectId: "proj-1",
@@ -155,6 +159,7 @@ export function snapshotWith({
     rules,
     piiRedactionModelAccepted: accepted,
     piiStrictFreeAllowance: allowance,
+    piiModelFinancing: financing,
   };
 }
 

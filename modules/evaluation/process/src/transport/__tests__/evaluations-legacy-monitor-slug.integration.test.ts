@@ -4,7 +4,11 @@
  * update of that monitor.
  * @see modules/evaluation/specs/evaluation-service.feature
  */
-import { canonicalErrorResponse, createRestRuntime } from "@langwatch/api/rest";
+import {
+  bindMiddlewareContext,
+  canonicalErrorResponse,
+  createRestRuntime,
+} from "@langwatch/api/rest";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
 import { evaluatorOverMemory } from "@langwatch/evaluator-process/testing";
 import { HandledError } from "@langwatch/handled-error";
@@ -13,8 +17,9 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { restTestAuthorization } from "@langwatch/test-harness/trpc-members";
 import { describe, expect, it } from "vitest";
 
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import { EvaluationMonitorLookupService } from "../../features/monitors/services/evaluation-monitor-lookup.service.ts";
-import { evaluationsLegacyRest } from "../evaluations-legacy.rest.ts";
+import { evaluationsLegacyRest, guardrailCallCredential } from "../evaluations-legacy.rest.ts";
 
 const PROJECT_ID = "project-1";
 
@@ -49,6 +54,7 @@ async function guardrailOverMonitors() {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
     identity: {
+      authorize: () => ({ permitted: true }) as never,
       authenticate: () => ({
         actor: { type: "user", id: "user-1" },
         scope: { tier: "project", id: PROJECT_ID },
@@ -56,8 +62,13 @@ async function guardrailOverMonitors() {
     },
   });
   const app = runtime.mount(evaluationsLegacyRest.router(), {
+    middlewareContext: [
+      bindMiddlewareContext(guardrailCallCredential, () => ({ principal: null })),
+    ],
     app: () =>
       createApiFixture<EvaluationApi>({
+        ...lateEvaluateCallsOverMemory(),
+        guardrailCallsFailClosed: async () => false,
         findMonitorBySlug: (input) => lookup.findMonitorBySlug(input),
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,

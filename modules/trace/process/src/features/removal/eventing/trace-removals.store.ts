@@ -1,14 +1,27 @@
 import type { AppendStore } from "@langwatch/eventing";
+import { nowInstant } from "@langwatch/time";
 
 import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
 import type { TraceRemovalRecord } from "../rules/trace-removal.rules.ts";
 
-/** AppendStore for both removal map projections: one insert per project in a batch. */
+/**
+ * AppendStore for both removal map projections: one insert per project in a batch. A 'deleted' row
+ * is versioned by when it is written, which its trace's erase waits on (ADR-217 §9.15).
+ */
 export class TraceRemovalsStore implements AppendStore<TraceRemovalRecord> {
-  private constructor(private readonly removals: TraceRemovalRepository) {}
+  private constructor(
+    private readonly removals: TraceRemovalRepository,
+    private readonly now: () => number,
+  ) {}
 
-  static create({ removals }: { removals: TraceRemovalRepository }): TraceRemovalsStore {
-    return new TraceRemovalsStore(removals);
+  static create({
+    removals,
+    now = () => nowInstant().epochMilliseconds,
+  }: {
+    removals: TraceRemovalRepository;
+    now?: () => number;
+  }): TraceRemovalsStore {
+    return new TraceRemovalsStore(removals, now);
   }
 
   async append(record: TraceRemovalRecord): Promise<void> {
@@ -23,7 +36,11 @@ export class TraceRemovalsStore implements AppendStore<TraceRemovalRecord> {
       byTenant.set(record.tenantId, rows);
     }
     for (const [tenantId, rows] of byTenant) {
-      await this.removals.insertRows({ tenantId, rows });
+      const updatedAt = this.now();
+      await this.removals.insertRows({
+        tenantId,
+        rows: rows.map((row) => (row.state === "deleted" ? { ...row, updatedAt } : row)),
+      });
     }
   }
 }

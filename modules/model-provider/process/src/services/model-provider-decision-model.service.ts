@@ -18,6 +18,7 @@ import {
   ModelDefaultValidationError,
   ModelProviderInvalidError,
   type BuiltInModel,
+  type DecisionModelChoice,
   type DecisionModelEntry,
   type DecisionModelResolution,
   type ModelDefaultScope,
@@ -27,6 +28,7 @@ import { nowInstant, type Instant } from "@langwatch/time";
 
 import {
   decisionModelResolutionOf,
+  isDecisionModelOnlyForAPick,
   ownDecisionPicksToCheck,
   picksOwnDecisionModel,
 } from "../rules/decision-model.rules.ts";
@@ -109,9 +111,13 @@ export class ModelProviderDecisionModelService {
   }
 
   /** The decision models this project may be offered: the hosted one, then any that would run. */
-  async listPickable({ projectId }: { projectId: string }): Promise<readonly BuiltInModel[]> {
+  async listPickable({
+    projectId,
+  }: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]> {
     const hosted = findDecisionModel(LANGWATCH_DECISION_MODEL_ID);
-    const pickable: BuiltInModel[] = hosted ? [choiceOf(hosted)] : [];
+    const pickable: DecisionModelChoice[] = hosted ? [choiceOf(hosted)] : [];
 
     const { organizationId } = await this.options.scopes.getProjectContext(projectId);
     if (!(await this.options.isOwnModelAllowed({ organizationId }))) return pickable;
@@ -126,11 +132,11 @@ export class ModelProviderDecisionModelService {
         });
         rows.set(entry.provider, row ?? undefined);
       }
-      const resolution = decisionModelResolutionOf({
-        model: entry.id,
-        row: rows.get(entry.provider),
-      });
-      if (resolution.kind === "own") pickable.push(choiceOf(entry));
+      const row = rows.get(entry.provider);
+      const { id: model } = entry;
+      if (!row || decisionModelResolutionOf({ model, row }).kind !== "own") continue;
+      const onlyIfPicked = isDecisionModelOnlyForAPick({ model, row });
+      pickable.push({ ...choiceOf(entry), ...(onlyIfPicked ? { onlyIfPicked } : {}) });
     }
     return pickable;
   }

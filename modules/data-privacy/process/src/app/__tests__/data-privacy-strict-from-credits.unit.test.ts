@@ -139,7 +139,12 @@ async function creditsCustomer({
     processStore: InMemoryProcessStore.createForTesting(),
   });
   app.connectSpendCommands(eventing.register(app.spendPipeline()).commands);
-  await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level: "STRICT" });
+  await app.setForScope({
+    organizationId: ORGANIZATION_ID,
+    scope: { scopeType: "PROJECT", scopeId: PROJECT_ID },
+    personalOnly: false,
+    config: { pii: { level: "strict" } },
+  });
 
   const send = async (span: OtlpSpan) => {
     await app.redactSpan({
@@ -281,7 +286,7 @@ describe("given release_strict_credits off for an organization that accepted Str
   });
 });
 
-describe("given an organization on the free list with nobody paying", () => {
+describe("given an organization on the free list with no payer", () => {
   /** @scenario "The free list still wins" */
   it("redacts on the model at a price of zero and answers /v1/pii, never asking billing", async () => {
     const customer = await creditsCustomer({ free: true, payer: "none" });

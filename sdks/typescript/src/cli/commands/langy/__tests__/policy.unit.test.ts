@@ -457,13 +457,15 @@ describe("given a folder shared with a Langy conversation", () => {
       const decision = bash(script);
       expect(decision.kind).toBe("ask");
       if (decision.kind !== "ask") return;
-      expect(decision.pattern).toBe("python -");
-      expect(decision.patterns).toEqual(["python -"]);
-      expect(decision.segments).toEqual([
-        { command: script, pattern: "python -", readOnly: false },
-      ]);
+      // Code fed to an interpreter is granted as this exact text, its body included.
+      const exact = `only this exact command: ${script}`;
+      expect(decision.pattern).toBe(exact);
+      expect(decision.patterns).toEqual([exact]);
+      expect(decision.segments).toEqual([{ command: script, pattern: exact, readOnly: false }]);
       expect(decision.reason).toBe("This runs a program that is not read-only.");
-      expect(bash(script, { grants: ["python -"] })).toEqual({ kind: "run", answered: true });
+      expect(bash(script, { grants: [exact] })).toEqual({ kind: "run", answered: true });
+      expect(bash(script.replace("print(s)", "print(1)"), { grants: [exact] }).kind).toBe("ask");
+      expect(bash(script, { grants: ["python -", "python *"] }).kind).toBe("ask");
 
       // A command after the body is a segment of its own, and the body's
       // lines never are.
@@ -707,7 +709,8 @@ describe("given a folder shared with a Langy conversation", () => {
     /** @scenario "The session grant names the program and its first argument" */
     it("asks again for the same interpreter with another first argument", () => {
       const grants = [".venv/bin/python -c"];
-      expect(bash(".venv/bin/python -c 'import app'", { grants }).kind).toBe("run");
+      // Code on the line is granted as its exact text, never by the program and its option.
+      expect(bash(".venv/bin/python -c 'import app'", { grants }).kind).toBe("ask");
       const asked = bash(".venv/bin/python -m http.server", { grants });
       expect(asked.kind).toBe("ask");
       if (asked.kind !== "ask") return;

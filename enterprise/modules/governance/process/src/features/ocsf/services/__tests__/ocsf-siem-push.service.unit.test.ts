@@ -65,10 +65,12 @@ function build({
   enabledEvents,
   enterprise = true,
   erasedTraceIds = [],
+  lookupFails = false,
 }: {
   enabledEvents: string[];
   enterprise?: boolean;
   erasedTraceIds?: string[];
+  lookupFails?: boolean;
 }) {
   const recorded: OcsfPushIntent[] = [];
   const events = MemoryOcsfEventsRepository.create();
@@ -77,8 +79,10 @@ function build({
     projects: createApiFixture<ProjectApi>({ getOrganizationId: async () => ORG }),
     webhooks: createApiFixture<WebhookApi>({ getAll: async () => [endpoint(enabledEvents)] }),
     traces: createApiFixture<TraceApi>({
-      findErasedTraceIds: async ({ projectId, traceIds }) =>
-        projectId === TENANT ? traceIds.filter((id) => erasedTraceIds.includes(id)) : [],
+      findErasedTraceIds: async ({ projectId, traceIds, throwOnFailure }) => {
+        if (lookupFails && throwOnFailure) throw new Error("the removal store is unreachable");
+        return projectId === TENANT ? traceIds.filter((id) => erasedTraceIds.includes(id)) : [];
+      },
     }),
     entitlements: { hasEnterprisePlan: async () => enterprise },
     outbox: () => ({
@@ -171,6 +175,23 @@ describe("OcsfSiemPushService", () => {
         limit: 10,
       });
       expect(stored.map((row) => row.eventId)).toEqual(["e-1"]);
+    });
+  });
+
+  describe("given the record of deleted traces cannot be read", () => {
+    /** @scenario Another owner's late write waits while the deleted traces cannot be read */
+    it("throws, so the caller writes again, and stores and queues nothing", async () => {
+      const { push, recorded, events } = build({
+        enabledEvents: ["ocsf.event"],
+        lookupFails: true,
+      });
+
+      await expect(push.insertEvents([event("e-1")])).rejects.toThrow("unreachable");
+
+      expect(recorded).toEqual([]);
+      expect(
+        await events.findAll({ tenantId: TENANT, sinceMs: 0, sinceEventId: "", limit: 10 }),
+      ).toEqual([]);
     });
   });
 

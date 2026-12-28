@@ -58,28 +58,51 @@ export class OnlineEvaluationBudgetService {
     data,
     monitor,
     model,
+    otherModels = [],
     asksEveryBudget = true,
   }: {
     data: Pick<ExecuteEvaluationCommandData, "tenantId" | "isGuardrail">;
     monitor: BudgetedMonitor;
     /** The provider-prefixed model the judge calls, when its settings name one. */
     model?: string | undefined;
+    /** More models the same unit of work calls; the budgets of each must have room. */
+    otherModels?: readonly string[];
     /** False when the judge's model is left out: such a check never ends a stop. */
     asksEveryBudget?: boolean;
   }): Promise<OnlineEvaluationBudgetAnswer> {
     if (data.isGuardrail) return MAY_RUN;
     if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
     const projectId = data.tenantId;
-    let answer = await this.ask({ projectId, monitor, model });
+    const models = [...new Set([...otherModels, model])];
+    let answer = await this.askForEach({ projectId, monitor, models });
     const isMarked = (monitor.cappedUntil?.getTime() ?? 0) > nowEpochMs();
     if (answer.decision === "allow" && isMarked && asksEveryBudget) {
       // The reading may be older than the mark, so only one taken now ends it.
-      answer = await this.ask({ projectId, monitor, model, isFresh: true });
+      answer = await this.askForEach({ projectId, monitor, models, isFresh: true });
       if (answer.decision === "allow") await this.endStop({ projectId, monitor });
     }
     if (answer.decision !== "stop") return MAY_RUN;
     await this.recordStop({ projectId, monitor, stop: answer.stop });
     return { kind: "stopped", stop: answer.stop };
+  }
+
+  /** The first stop; an allow only when every model's budgets could be read and have room. */
+  private async askForEach({
+    models,
+    ...asked
+  }: {
+    projectId: string;
+    monitor: BudgetedMonitor;
+    models: readonly (string | undefined)[];
+    isFresh?: boolean;
+  }): Promise<OnlineEvaluationBudgetCheck> {
+    let answer: OnlineEvaluationBudgetCheck = { decision: "allow" };
+    for (const model of models) {
+      const next = await this.ask({ ...asked, model });
+      if (next.decision === "stop") return next;
+      if (next.decision !== "allow") answer = next;
+    }
+    return answer;
   }
 
   private async ask({

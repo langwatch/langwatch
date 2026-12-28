@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  backtestVerdictToneOf,
   backtestVerdictWordsOf,
   backtestWaitingWordsOf,
   columnsForDataset,
@@ -28,6 +29,20 @@ describe("backtestVerdictWordsOf", () => {
       "fail",
     );
     expect(backtestVerdictWordsOf(verdict)).toBe("no result");
+  });
+});
+
+describe("backtestVerdictToneOf", () => {
+  /** @scenario "A backtest's fail is red and its pass green, whether or not it agrees" */
+  it("colours a pass or fail by the verdict, and another answer by its agreement", () => {
+    const verdict = { status: "processed" as const, passed: null, agrees: null };
+    expect(backtestVerdictToneOf({ ...verdict, passed: false, agrees: true })).toBe("red");
+    expect(backtestVerdictToneOf({ ...verdict, passed: true, agrees: false })).toBe("green");
+    expect(backtestVerdictToneOf({ ...verdict, agrees: true })).toBe("green");
+    expect(backtestVerdictToneOf({ ...verdict, agrees: false })).toBe("red");
+    expect(backtestVerdictToneOf(verdict)).toBe("gray");
+    expect(backtestVerdictToneOf({ ...verdict, status: "skipped", agrees: true })).toBe("gray");
+    expect(backtestVerdictToneOf({ ...verdict, status: "error" })).toBe("red");
   });
 });
 

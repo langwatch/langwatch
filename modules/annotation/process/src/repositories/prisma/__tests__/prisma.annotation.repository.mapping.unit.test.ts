@@ -24,6 +24,7 @@ const row = {
   anchorKind: "span",
   anchorId: "span-1",
   anchorPath: null,
+  correction: null,
   createdAt: NOW,
   updatedAt: NOW,
 };

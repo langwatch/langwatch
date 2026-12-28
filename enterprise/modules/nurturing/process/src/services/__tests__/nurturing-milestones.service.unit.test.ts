@@ -48,6 +48,7 @@ function serviceOver({
         claimed.add(key);
         return true;
       },
+      exists: async () => false,
       confirm: async () => {},
       release: async (key) => void claimed.delete(key),
     },
@@ -372,6 +373,7 @@ describe("NurturingMilestonesService", () => {
               claimed.add(key);
               return true;
             },
+            exists: async () => false,
             confirm: async () => {},
             release: async () => {
               throw new Error("redis unavailable");
@@ -428,6 +430,7 @@ describe("NurturingMilestonesService", () => {
             claimed.add(key);
             return true;
           },
+          exists: async () => false,
           confirm: async () => {},
           release: async (key) => void claimed.delete(key),
         },

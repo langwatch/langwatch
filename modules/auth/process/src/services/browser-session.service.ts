@@ -6,6 +6,7 @@ import {
   verifiedBrowserSessionSchema,
   type BrowserSession,
   type BrowserSessionResolution,
+  type BrowserSessionsEnding,
   type BrowserSessionInventoryEntry,
   type SessionImpersonation,
   type SessionImpersonationState,
@@ -20,7 +21,7 @@ import {
   type SignedInWith,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
-import { toDate, type Instant } from "@langwatch/time";
+import { Temporal, toDate, type Instant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { AuthSessionCacheRepository } from "../repositories/auth-session-cache.repository.ts";
@@ -403,24 +404,24 @@ export class BrowserSessionService {
   async revokeAllBrowserSessions({
     userId,
     exceptSessionId,
-  }: {
-    userId: string;
-    exceptSessionId?: string;
-  }): Promise<void> {
+    createdUntil,
+  }: BrowserSessionsEnding): Promise<void> {
     const records = await this.deps.sessions.findForUser({ userId });
     const excepted = exceptSessionId
       ? await this.deps.sessions.findById({ id: exceptSessionId })
       : undefined;
     // Kept only when it is this person's own session; any other id keeps nothing.
     const kept = excepted?.userId === userId ? excepted : undefined;
-    const ending = records.filter((record) => record.id !== kept?.id);
-    const [docsKeys] = await Promise.allSettled([
-      this.#endDocsKeys({ userId, sessionIds: ending.map((record) => record.id) }),
-    ]);
+    const ending = records.filter(
+      ({ id, createdAt }) =>
+        id !== kept?.id && !(createdUntil && Temporal.Instant.compare(createdAt, createdUntil) > 0),
+    );
+    const sessionIds = ending.map(({ id }) => id);
+    const [docsKeys] = await Promise.allSettled([this.#endDocsKeys({ userId, sessionIds })]);
     const tokens = await this.#cachedSessions.tokensToClear({ userId });
     const deleted = kept
       ? await this.deps.sessions.deleteOthersForUser({ userId, keepSessionId: kept.id })
-      : await this.deps.sessions.deleteAllForUser({ userId });
+      : await this.deps.sessions.deleteAllForUser({ userId, createdUntil });
     const [cache] = await Promise.allSettled([
       this.#cachedSessions.dropCachedSessions({ userId, tokens, keepToken: kept?.sessionToken }),
     ]);

@@ -44,7 +44,7 @@ import type { CustomGraphRepository } from "../repositories/custom-graph.reposit
 import type { EmailSuppressionNameRepository } from "../repositories/email-suppression-name.repository.ts";
 import type { EmailSuppressionRepository } from "../repositories/email-suppression.repository.ts";
 import type { TriggerFireHistoryRepository } from "../repositories/trigger-fire-history.repository.ts";
-import type { TriggerRepository } from "../repositories/trigger.repository.ts";
+import type { CheckedTriggerQuery, TriggerRepository } from "../repositories/trigger.repository.ts";
 import { describeNextFiring } from "../rules/next-firing.rules.ts";
 import type { UnsubscribeTokenVerifier } from "../services/unsubscribe-token.service.ts";
 import { ActiveTriggerCacheService } from "./active-trigger-cache.service.ts";
@@ -222,12 +222,11 @@ export class AutomationService {
     return trigger;
   }
 
-  async update(input: UpdateTriggerCommand): Promise<Trigger> {
+  /** `checked`: the stored query the caller checked; the write is refused over any other. */
+  async update(input: UpdateTriggerCommand, checked?: CheckedTriggerQuery): Promise<Trigger> {
     const command = updateTriggerCommandSchema.parse(input);
-    const before = await this.triggers.findById({
-      triggerId: command.id,
-      projectId: command.projectId,
-    });
+    const { id: triggerId, projectId } = command;
+    const before = await this.triggers.findById({ triggerId, projectId });
     const givesUp = command.active === false || command.deleted === true;
     const movesClaim = command.action !== undefined || command.actionParams !== undefined;
     let trigger: Trigger;
@@ -242,7 +241,7 @@ export class AutomationService {
         write: () => this.triggers.update(command),
       });
     } else {
-      trigger = await this.triggers.update(command);
+      trigger = await this.triggers.update(command, checked);
       await this.slackClaims.move({ before: before ?? undefined, after: trigger });
     }
     await this.invalidate(input.projectId);
@@ -342,7 +341,9 @@ export class AutomationService {
         : [];
     const isHeld = trigger.active && (await this.holds.isHeld(trigger));
     return describeNextFiring({
-      trigger: isHeld ? { ...trigger, active: false, pausedReason: OWNER_HOLD_REASON } : trigger,
+      trigger: isHeld
+        ? { ...trigger, active: false, pausedReason: OWNER_HOLD_REASON, pausedAt: null }
+        : trigger,
       reportSchedule: schedules.find((schedule) => schedule.triggerId === trigger.id) ?? null,
       now: this.clock.now(),
       sweepIntervalMs: GRAPH_ALERT_SWEEP_INTERVAL_MS,

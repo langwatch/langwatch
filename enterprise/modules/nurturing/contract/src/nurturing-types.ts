@@ -219,6 +219,7 @@ export interface CioOrgTraits extends CioOrganizationUsageTraits {
 
 export type CioEventName =
   | "signed_up"
+  | "signup_accepted"
   | "scenario_created"
   | "team_member_invited"
   | "workflow_created"
@@ -237,6 +238,8 @@ export type CioEventName =
   | "scenario_run_grace_ended"
   /** An online evaluation reached its daily cap; told to every member of its organization. */
   | "online_evaluation_capped"
+  /** PII checks near or at their monthly maximum; told to the organization's admins. */
+  | "pii_checks_maximum_noticed"
   | "joined_via_invite"
   | "joined_via_sso"
   /** Sent beside the two above, for invite and SSO alike; `join_method` tells them apart. */

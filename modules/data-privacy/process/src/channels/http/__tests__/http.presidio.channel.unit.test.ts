@@ -6,6 +6,7 @@
 import { createServer, type RequestListener, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
+import { holdsForeignText } from "@langwatch/observability";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { errorDetailOf, failureOutcomeOf } from "../../../rules/pii-redaction-model.rules.ts";
@@ -53,6 +54,20 @@ describe("given a model reached over HTTP", () => {
 
       expect(errorDetailOf(error)).toBe(detail);
       expect(failureOutcomeOf(error)).toBe("error");
+    });
+  });
+
+  describe("when the refusal quotes the text it was sent", () => {
+    /** @scenario "An error that quotes another service's answer is logged without it" */
+    it("marks the error, so a log drops its sentence", async () => {
+      const endpoint = await serving((_request, response) =>
+        response.writeHead(422).end("bad input: call Ana"),
+      );
+
+      const error = await failureAt(endpoint);
+
+      expect(String(error)).toContain("call Ana");
+      expect(holdsForeignText(error)).toBe(true);
     });
   });
 

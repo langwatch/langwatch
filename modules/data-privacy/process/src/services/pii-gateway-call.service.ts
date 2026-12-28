@@ -5,9 +5,11 @@
  */
 import {
   type PiiCallInput,
+  type PiiCheckRefusal,
   type PiiDetection,
   type PiiEntity,
   PiiFreeAllowanceUsedError,
+  PiiChecksNotPaidError,
   PiiCreditsRequiredError,
   PiiModelUnansweredError,
   piiEntitySchema,
@@ -19,14 +21,17 @@ import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { z } from "zod";
 
 import { presidioFindingsSchema } from "../rules/pii-analysis.rules.ts";
-import {
-  PII_REDACTION_MODEL_FLAG,
-  PII_REDACTION_MODEL_FREE_FLAG,
-} from "../rules/pii-redaction-model.rules.ts";
+import { PII_REDACTION_MODEL_FLAG } from "../rules/pii-redaction-model.rules.ts";
+import { usageSizesOf } from "../rules/pii-redaction-outcome.rules.ts";
 import { piiRedactionPriceNanoUsd } from "../rules/pii-redaction-spend.rules.ts";
+import type { PiiCheckCover, PiiCheckPayerService } from "./pii-check-payer.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
+import type { PiiRedactionOutcomeTallyService } from "./pii-redaction-outcome-tally.service.ts";
 import type { PiiRedactionPayerService } from "./pii-redaction-payer.service.ts";
-import type { PiiRedactionSpendService } from "./pii-redaction-spend.service.ts";
+import type {
+  PiiRedactionAnsweredCall,
+  PiiRedactionSpendService,
+} from "./pii-redaction-spend.service.ts";
 import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 import type { PresidioRedactionService } from "./presidio-redaction.service.ts";
 
@@ -43,12 +48,17 @@ type PiiGatewayCallDependencies = {
   selfHosted: boolean;
   /** Who pays for a priced call once credits are released (ADR-250); the traces routing's too. */
   payers: Pick<PiiRedactionPayerService, "paymentOf">;
-  spend: Pick<PiiRedactionSpendService, "record">;
+  /** Who stands behind the call on Cloud, asked before anything runs. */
+  checkPayers: Pick<PiiCheckPayerService, "coverOf">;
+  /** The per-day usage tally staff read. */
+  outcomes: Pick<PiiRedactionOutcomeTallyService, "record">;
+  spend: Pick<PiiRedactionSpendService, "record" | "countUnusedAnswer">;
   /** Whether a free organization's priced call may still run (ADR 002). */
   allowance: Pick<PiiStrictFreeAllowanceService, "capOf">;
   now: () => number;
 };
 
+type Payer = Readonly<{ organizationId: string; paidOnly: boolean }>;
 type AnsweredCall<Text> = { entities: PiiEntity[]; text: Text; usage: PiiDetection["usage"] };
 type ModelAnswer = { findings: unknown; anonymized: unknown };
 
@@ -119,6 +129,7 @@ export class PiiGatewayCallService {
       });
     } catch (error) {
       if (!isModelFailure(error)) throw error;
+      this.#tally({ input, outcome: "error" });
       throw new PiiModelUnansweredError("The PII model failed on this call; retry it.");
     }
   }
@@ -132,11 +143,7 @@ export class PiiGatewayCallService {
     organizationId,
     priceNanoUsd,
     paidOnly,
-  }: {
-    organizationId: string;
-    priceNanoUsd: number;
-    paidOnly: boolean;
-  }): Promise<void> {
+  }: Payer & { priceNanoUsd: number }): Promise<void> {
     const payment = await this.deps.payers
       .paymentOf({ organizationId, paidOnly })
       .catch(() => null);
@@ -156,6 +163,75 @@ export class PiiGatewayCallService {
     );
   }
 
+  /**
+   * Self-hosted has no payer to look for; on Cloud the payer rules say who pays for the call. A
+   * paid-only call (ADR-276) names its payer itself, so neither LangWatch nor the rules stand in.
+   */
+  async #coverOf({ organizationId, paidOnly }: Payer): Promise<PiiCheckCover> {
+    if (this.deps.selfHosted) {
+      return paidOnly
+        ? { kind: "organization", checksPriceAccepted: false }
+        : { kind: "langwatch", exempt: false };
+    }
+    return this.deps.checkPayers.coverOf({ organizationId, use: "gateway", paidOnly });
+  }
+
+  /**
+   * Refuses a call no payer stands behind, counted by its reason. One whose released credits ran
+   * out is told to buy more; every other, a payer that cannot be read included, answers what a
+   * refused evaluator says.
+   */
+  async #refuseUncovered({
+    input,
+    reason,
+  }: {
+    input: PiiCallInput;
+    reason: PiiCheckRefusal;
+  }): Promise<never> {
+    this.#tally({ input, outcome: reason });
+    if (reason === "not_chargeable") {
+      const { organizationId } = input;
+      const payment = await this.deps.payers.paymentOf({ organizationId }).catch(() => null);
+      const creditsRanOut =
+        payment !== null && payment.kind !== "not_released" && payment.payer === "none";
+      if (creditsRanOut) throw new PiiCreditsRequiredError();
+    }
+    throw new PiiChecksNotPaidError({ reason });
+  }
+
+  /** The answer's text and entities. One that cannot be read is an error, never charged. */
+  #readAnswer<Text>({
+    input,
+    call,
+    answer,
+    readText,
+  }: {
+    input: PiiCallInput;
+    call: PiiRedactionAnsweredCall;
+    answer: ModelAnswer;
+    readText: (answer: ModelAnswer) => Text;
+  }): { text: Text; entities: PiiEntity[] } {
+    try {
+      const text = readText(answer);
+      return { text, entities: entitiesOf({ findings: answer.findings ?? [], text: input.text }) };
+    } catch (error) {
+      this.#tally({ input, outcome: "error" });
+      this.deps.spend.countUnusedAnswer(call);
+      throw error;
+    }
+  }
+
+  /** Counts one call for staff to read per day (counts only), a refused one by its reason. */
+  #tally({ input, outcome }: { input: PiiCallInput; outcome: string }): void {
+    const line = { texts: 1, characters: input.text.length };
+    this.deps.outcomes.record({
+      organizationId: input.organizationId,
+      outcome,
+      use: "gateway",
+      sizes: usageSizesOf({ line, outcome }),
+    });
+  }
+
   /** `readText` reads the answer before the charge, so a call it refuses is never charged. */
   async #call<Text>({
     input,
@@ -165,7 +241,16 @@ export class PiiGatewayCallService {
     readText: (answer: ModelAnswer) => Text;
   }): Promise<AnsweredCall<Text>> {
     const { organizationId, projectId } = input;
-    if (!(await this.deps.acceptance.isAccepted({ organizationId }))) {
+    const paidOnly = input.paidOnly === true;
+    const cover = await this.#coverOf({ organizationId, paidOnly });
+    if (cover.kind === "traces_only" || cover.kind === "unpaid") {
+      const reason = cover.kind === "unpaid" ? cover.reason : "price_not_accepted";
+      return this.#refuseUncovered({ input, reason });
+    }
+    const free = cover.kind === "langwatch";
+    // An operator's exemption asks for no price: accepting one would end what LangWatch pays.
+    const needsNoAsking = cover.kind === "langwatch" ? cover.exempt : cover.checksPriceAccepted;
+    if (!needsNoAsking && !(await this.deps.acceptance.isAccepted({ organizationId }))) {
       throw new PiiPriceNotAcceptedError();
     }
     const switchedOn = await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FLAG, {
@@ -176,14 +261,6 @@ export class PiiGatewayCallService {
     if (!switchedOn) {
       throw new PiiModelUnansweredError("The PII model is off for this organization.");
     }
-    const paidOnly = input.paidOnly === true;
-    const free =
-      !paidOnly &&
-      (this.deps.selfHosted ||
-        (await this.deps.featureFlags.isEnabled(PII_REDACTION_MODEL_FREE_FLAG, {
-          kind: "organization",
-          organizationId,
-        })));
     if (!free) {
       const priceNanoUsd = piiRedactionPriceNanoUsd({ characters: input.text.length, free });
       await this.#refuseUnpaid({ organizationId, priceNanoUsd, paidOnly });
@@ -192,17 +269,19 @@ export class PiiGatewayCallService {
     const startedAt = this.deps.now();
     const answer = await this.#answer({ input, projectId });
     const durationMs = this.deps.now() - startedAt;
-    const text = readText(answer);
-    const entities = entitiesOf({ findings: answer.findings ?? [], text: input.text });
-
-    const { billed, mayLand } = await this.deps.spend.record({
+    const call = {
       organizationId,
       projectId,
       texts: [input.text],
       recordKey: `${RECORD_KEY_PREFIX}${input.requestKey}`,
       callDurationsMs: [durationMs],
       priced: !free,
-    });
+      use: "gateway",
+    } as const;
+    const { text, entities } = this.#readAnswer({ input, call, answer, readText });
+    this.#tally({ input, outcome: "ok" });
+
+    const { billed, mayLand } = await this.deps.spend.record(call);
     const characters = input.text.length;
     // A fact refused for good is not charged, so the call answers zero; one that may still land,
     // or did, answers its price.

@@ -7,7 +7,7 @@
 import type { Authorization } from "@langwatch/authorization";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import type { RouteSearchInput } from "@langwatch/trace-contract";
+import type { Protections, RouteSearchInput } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { ownProof } from "../../__tests__/support/authorization-proofs.fixture.ts";
@@ -41,10 +41,11 @@ const emptyProject = {
 
 function submit(
   overrides: Partial<RouteSearchInput> = {},
-): RouteSearchInput & { authorization: Authorization } {
+): RouteSearchInput & { authorization: Authorization; protections: Protections } {
   return {
     projectId: "project-1",
     authorization: ownProof({ projectId: "project-1" }),
+    protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true },
     text: "frustrated users",
     timeRange: RANGE,
     activeQuery: "",

@@ -28,9 +28,12 @@ import type {
 } from "../channels/instant-eval-judging.channel.ts";
 import {
   assertInstantEvalPageBudget,
+  emptyInstantEvalJudgeUsage,
   instantEvalJudgedRows,
+  instantEvalJudgedSizeOf,
   instantEvalJudgementUnits,
   instantEvalPageTokenBudget,
+  type InstantEvalJudgedSize,
   type InstantEvalJudgementUnit,
 } from "../rules/instant-eval-judge-page.rules.ts";
 import type { InstantEvalRunQuestion } from "../rules/instant-eval-run-questions.rules.ts";
@@ -40,6 +43,7 @@ import type {
   EvalResultsRecallService,
   EvalResultsSourceReference,
 } from "./eval-results-recall.service.ts";
+import { InstantEvalReaskService } from "./instant-eval-reask.service.ts";
 
 const UTF8 = new TextEncoder();
 
@@ -96,6 +100,21 @@ export class InstantEvalJudgeRowsService {
     return new InstantEvalJudgeRowsService(judge, concurrency, results);
   }
 
+  /** What judging the rows would send, before anything is recalled. */
+  sizeOf({
+    rows,
+    questions,
+  }: {
+    rows: readonly Record<string, unknown>[];
+    questions: readonly InstantEvalRunQuestion[];
+  }): InstantEvalJudgedSize {
+    const { limits } = this.judge;
+    return instantEvalJudgedSizeOf({
+      units: instantEvalJudgementUnits({ rows, questions, limits }),
+      limits,
+    });
+  }
+
   /**
    * One request per text, at most {@link concurrency} in flight. `tokenBudget` caps what is left
    * after recall before anything is sent; absent, it is a page's (the judge's state per row). A
@@ -110,6 +129,9 @@ export class InstantEvalJudgeRowsService {
     source,
     route,
     costCeiling,
+    onLateSpend,
+    isReasked = false,
+    usage = emptyInstantEvalJudgeUsage(),
   }: {
     projectId: string;
     rows: readonly Record<string, unknown>[];
@@ -120,6 +142,12 @@ export class InstantEvalJudgeRowsService {
     source?: EvalResultsSourceReference;
     route?: InstantEvalJudgeRouteRequest;
     costCeiling?: InstantEvalJudgeCostCeiling;
+    /** Told what a routed send cost when its usage came only after the batch gave it up. */
+    onLateSpend?: InstantEvalClassifyRequest["onLateSpend"];
+    /** Asks again what a passing refusal left unsent, and throws where it does not pass. */
+    isReasked?: boolean;
+    /** Where the spend is summed; a caller that passes its own can bill it when judging throws. */
+    usage?: InstantEvalJudgeUsage;
   }): Promise<InstantEvalRowsJudgement> {
     const { limits } = this.judge;
     const asked = instantEvalJudgementUnits({ rows, questions, limits });
@@ -134,41 +162,39 @@ export class InstantEvalJudgeRowsService {
       limits,
     });
 
-    const usage: InstantEvalJudgeUsage = {
-      requests: 0,
-      inputTokens: 0,
-      outputTokens: 0,
-      skipped: {},
-      limiterWaitMs: 0,
-      costNanoUsd: 0,
-      routedInputTokens: 0,
-    };
     const cells = new Map<number, Map<string, InstantEvalVerdict | null>>();
     const answered: EvalResultsJudgedUnit[] = [];
     const lost: unknown[] = [];
-    const routing = { ...(route ? { route } : {}), ...(costCeiling ? { costCeiling } : {}) };
-    const isCancelled = await inParallel({
-      items: units,
-      limit: this.concurrency,
-      signal,
-      run: async (unit) => {
-        const judgement =
-          (await this.#classify({ projectId, unit, signal, usage, lost, routing })) ??
-          LOST_JUDGEMENT;
-        record({ unit, judgement, cells, usage });
-        answered.push({ unit, judgement });
-      },
-    });
-    // Every unit failing is the judge not answering at all, and rows of nulls
-    // would read as "nothing matched". One shared reason is thrown as itself.
-    // A recalled verdict is an answer, so a batch holding one is delivered.
-    const isRecalled = (recall?.recalled.length ?? 0) > 0;
-    if (lost.length > 0 && lost.length === units.length && !isRecalled) {
-      throw getTotalLossError(lost);
-    }
+    const routing = {
+      ...(route ? { route } : {}),
+      ...(costCeiling ? { costCeiling } : {}),
+      ...(onLateSpend ? { onLateSpend } : {}),
+    };
+    const reask = InstantEvalReaskService.create<InstantEvalJudgementUnit>({ signal });
+    const ask = (items: readonly InstantEvalJudgementUnit[]) =>
+      inParallel({ items, limit: this.concurrency, signal, run: judgeUnit });
+    const judgeUnit = async (unit: InstantEvalJudgementUnit) => {
+      const judgement =
+        (await this.#classify({ projectId, unit, signal, usage, lost, routing })) ?? LOST_JUDGEMENT;
+      if (isReasked && judgement.isUnsent) {
+        reask.add(unit);
+        return;
+      }
+      record({ unit, judgement, cells, usage });
+      // Kept, it would answer a later routed call as if the routed models had judged it.
+      if (!judgement.isRouteDropped) answered.push({ unit, judgement });
+    };
+    await ask(units);
+    await reask.drain(ask);
+    const recalled = recall?.recalled.length ?? 0;
+    assertNotAllLost({ lost, units, recalled });
     if (recall && source) {
       await this.#keep({ projectId, source, recall, answered, cells });
     }
+    // Thrown after what was judged is kept, so a page judged again recalls it.
+    reask.assertAllSent();
+    // Read last, so a stop during the write above still names the rows left unsent.
+    const isCancelled = signal?.aborted === true;
 
     const judged = instantEvalJudgedRows({ rows, questions, cells });
 
@@ -176,7 +202,7 @@ export class InstantEvalJudgeRowsService {
       rows: judged.rows,
       usage,
       ...(isCancelled ? { cancellation: { unjudgedRows: judged.unjudgedRows } } : {}),
-      ...(isRecalled ? { recalled: recall?.recalled.length ?? 0 } : {}),
+      ...(recalled > 0 ? { recalled } : {}),
     };
   }
 
@@ -221,7 +247,7 @@ export class InstantEvalJudgeRowsService {
     usage: InstantEvalJudgeUsage;
     /** Where the reason a unit was lost is kept. */
     lost: unknown[];
-    routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling">;
+    routing: Pick<InstantEvalClassifyRequest, "route" | "costCeiling" | "onLateSpend">;
   }): Promise<InstantEvalJudgement | null> {
     const questions = unit.questions.map((question) => question.question);
     // A ceiling with no route bounds the classifier too: a send that cannot fit is skipped.
@@ -236,12 +262,22 @@ export class InstantEvalJudgeRowsService {
       return instantEvalSkipped("query_cost_ceiling");
     }
     let billedNanoUsd = 0;
+    const onUsageUnread = () => void (billedNanoUsd = heldNanoUsd);
     try {
       const judgement = await this.judge.classify(
-        { projectId, text: unit.text, questions, ...routing },
+        {
+          projectId,
+          text: unit.text,
+          questions,
+          ...routing,
+          ...(heldNanoUsd > 0 ? { onUsageUnread } : {}),
+        },
         signal ?? undefined,
       );
-      if (heldNanoUsd > 0) billedNanoUsd = this.#classifierCostNanoUsd(judgement.inputTokens);
+      if (heldNanoUsd > 0) {
+        // Never under a hold kept whole for usage that was lost.
+        billedNanoUsd = Math.max(billedNanoUsd, this.#classifierCostNanoUsd(judgement.inputTokens));
+      }
       return judgement;
     } catch (error) {
       // A routed call stopped after paid legs: what they spent is billed with the batch.
@@ -286,6 +322,24 @@ export class InstantEvalJudgeRowsService {
     const { pricing } = this.judge;
     return Math.ceil(instantEvalCostUsd({ inputTokens, pricing }) * NANO_USD_PER_USD);
   }
+}
+
+/**
+ * Every unit failing is the judge not answering at all, and rows of nulls would read as "nothing
+ * matched". One shared reason is thrown as itself. A recalled verdict is an answer, so a batch
+ * holding one is delivered.
+ */
+function assertNotAllLost({
+  lost,
+  units,
+  recalled,
+}: {
+  lost: readonly unknown[];
+  units: readonly InstantEvalJudgementUnit[];
+  recalled: number;
+}): void {
+  if (lost.length === 0 || lost.length < units.length || recalled > 0) return;
+  throw getTotalLossError(lost);
 }
 
 /** The one handled error every lost unit failed with, else the judge being unavailable. */
@@ -358,9 +412,8 @@ function isAbortError(error: unknown): boolean {
 }
 
 /**
- * Runs the units with a fixed number in flight, answering whether a stop ended
- * the scheduling. A stop settles what is in flight rather than throwing: a
- * unit already answered was paid for, and its verdict is kept.
+ * Runs the units with a fixed number in flight. A stop settles what is in flight rather than
+ * throwing: a unit already answered was paid for, and its verdict is kept.
  */
 async function inParallel<T>({
   items,
@@ -372,7 +425,7 @@ async function inParallel<T>({
   limit: number;
   run: (item: T) => Promise<void>;
   signal: AbortSignal | null;
-}): Promise<boolean> {
+}): Promise<void> {
   let next = 0;
   const take = () => items[next++];
   await Promise.all(
@@ -380,8 +433,6 @@ async function inParallel<T>({
       drain({ take, run, signal }),
     ),
   );
-
-  return signal?.aborted === true;
 }
 
 /**

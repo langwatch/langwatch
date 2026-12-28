@@ -13,7 +13,10 @@ import type {
   PiiRedactionSpendTotalRepository,
   PiiRedactionSpendTotalState,
 } from "../repositories/pii-redaction-spend-total.repository.ts";
-import type { PiiRedactionSpendPricedEvent } from "./pii-redaction-spend.commands.ts";
+import type {
+  PiiChecksMaximumNoticedEvent,
+  PiiRedactionSpendPricedEvent,
+} from "./pii-redaction-spend.commands.ts";
 
 /** The lane a replay step names. */
 export const PII_REDACTION_SPEND_TOTAL_PROJECTION_NAME = "piiRedactionSpendTotals";
@@ -39,13 +42,20 @@ export function piiRedactionSpendTotalProjection({
   store,
 }: {
   store: PiiRedactionSpendTotalRepository;
-}): StateProjectionDefinition<PiiRedactionSpendTotalState, PiiRedactionSpendPricedEvent> {
+}): StateProjectionDefinition<
+  PiiRedactionSpendTotalState,
+  PiiRedactionSpendPricedEvent | PiiChecksMaximumNoticedEvent
+> {
   return {
     name: PII_REDACTION_SPEND_TOTAL_PROJECTION_NAME,
     version: PII_REDACTION_SPEND_TOTAL_PROJECTION_VERSION,
     eventTypes: [PII_REDACTION_SPEND_PRICED_EVENT_TYPE],
     init: () => ({ organizationId: "", spentNanoUsd: 0, recentRequestIds: [] }),
-    apply: (state, event) => applyPiiRedactionSpend(state, event.data),
+    // The pipeline also carries maximum notices, which spend nothing.
+    apply: (state, event) =>
+      event.type === PII_REDACTION_SPEND_PRICED_EVENT_TYPE
+        ? applyPiiRedactionSpend(state, event.data)
+        : state,
     store,
   };
 }

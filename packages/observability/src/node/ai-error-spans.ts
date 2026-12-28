@@ -1,19 +1,28 @@
 import type { Context } from "@opentelemetry/api";
 import type { ReadableSpan, Span, SpanProcessor } from "@opentelemetry/sdk-trace";
 
-import { framesBelow, withheld } from "../ai-sdk-error.ts";
+import { framesBelow, holdsForeignText, withheld } from "../ai-sdk-error.ts";
 
 /**
- * Takes the message of an AI SDK exception off a span before it is exported: it can quote the
- * request. An error that wrapped it was recorded beside it, so every message on that span goes;
+ * Takes the message of an exception whose text is not ours off a span before it is exported.
+ * An error that wrapped it can be recorded beside it, so every message on that span goes;
  * types and call sites stay. Registered before the exporting processor.
  * @see specs/observability/ai-error-content.feature
  */
 export class AiErrorSpanProcessor implements SpanProcessor {
-  onStart(_span: Span, _parentContext: Context): void {}
+  private readonly recordedForeignText = new WeakSet<object>();
+
+  /** What an error wraps is only known while it is recorded: a span keeps its message alone. */
+  onStart(span: Span, _parentContext: Context): void {
+    const record = span.recordException.bind(span);
+    span.recordException = (exception, time) => {
+      if (holdsForeignText(exception)) this.recordedForeignText.add(span);
+      record(exception, time);
+    };
+  }
 
   onEnd(span: ReadableSpan): void {
-    if (!recordedAiError(span)) return;
+    if (!this.recordedForeignText.has(span) && !recordedAiError(span)) return;
     for (const { attributes } of span.events) {
       const message = attributes?.["exception.message"];
       if (!attributes || typeof message !== "string") continue;

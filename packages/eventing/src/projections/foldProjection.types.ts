@@ -1,10 +1,15 @@
 import type { ExhaustedOutcome } from "@langwatch/group-queue";
 
 import type { Event } from "../domain/types.ts";
+import type { LimitedSlots } from "../queues/queue.types.ts";
 import type { EventLogPageCursor } from "../stores/event-log-page-order.ts";
 import type { EventLogProbe } from "../stores/repositories/eventRepository.types.ts";
 import type { EnqueueDispatchOptions } from "../subscribers/eventSubscriber.types.ts";
-import type { ProjectionStoreContext } from "./projectionStoreContext.ts";
+import type {
+  ErasedStateContext,
+  FoldCacheRead,
+  ProjectionStoreContext,
+} from "./projectionStoreContext.ts";
 
 // Stateful projection folding events into accumulated state via pure functions:
 // `init()` for initial state, `apply()` for state + event → new state.
@@ -57,6 +62,8 @@ export interface FoldProjectionDefinition<State, E extends Event = Event> {
     /** occurredAt (ms) of the event that triggered the re-fold, used to
      * lower-bound the event_log rehydration scan for time-local aggregates. */
     occurredAtMs?: number;
+    /** Leaves out what a delete the server has not finished yet names, as after an erasure. */
+    shouldApplyDeletes?: boolean;
   }) => Promise<Event[]>;
 
   // Loads aggregate's events up to and including upToEvent; bounding prevents
@@ -129,9 +136,10 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   // Re-fold aggregate history for out-of-order events; set false when apply
   // is order-insensitive (sum, counter) and commutes on event data not arrival order.
   refoldOnOutOfOrder?: boolean;
-  // Of the copies sent under one idempotency key, the newest is folded, not the first: the event
-  // log keeps that one too once it merges. Set it only where applying an event twice changes
-  // nothing, since a redelivered event is then folded again rather than skipped.
+  // Every copy sent under one idempotency key is folded, not only the first: a batch and a rebuild
+  // in the order the log accepted them, live jobs as they arrive. Needs `eventOrdering:
+  // "acceptedAt"` and an apply that tells an older copy arriving late and changes nothing for a
+  // repeated one. The log merges one week's copies into the last accepted, never across weeks.
   lastCopyWins?: boolean;
   // Keyed folds can't rebuild from one aggregate, so a missed hand-off retires dead.
   // True re-sends the single event onto the live lane instead: only safe when applying
@@ -139,6 +147,8 @@ export interface FoldProjectionOptions<E extends Event = Event> {
   resendOnRedelivery?: boolean;
   // A spent fold job blocks its group (default) or is dead-lettered; order-tolerant folds only.
   onExhausted?: ExhaustedOutcome;
+  /** `"first"` for a fold of what slow limited work produced; see {@link LimitedSlots}. */
+  limitedSlots?: LimitedSlots;
   /**
    * Enqueue-time gate: an event this fold would leave unchanged never mints a job.
    * Evaluated at fan-out after the event-type match; a replay or re-fold still hands
@@ -162,6 +172,15 @@ export interface FoldProjectionStore<State> {
    */
   store: (state: State, context: ProjectionStoreContext) => Promise<State | void>;
 
+  /**
+   * What a replay writes instead of this store: a store behind a cache answers its durable tier,
+   * and a store wrapping one answers that tier wrapped. Absent, a replay writes this store.
+   */
+  replayTier?: () => FoldProjectionStore<State>;
+
+  /** Drops the cached states and keeps the durable rows; a store that caches nothing has none. */
+  evict?: (contexts: readonly ProjectionStoreContext[]) => Promise<void>;
+
   /** Optional batch store for persisting multiple fold states at once. */
   storeBatch?: (entries: { state: State; context: ProjectionStoreContext }[]) => Promise<void>;
 
@@ -169,10 +188,11 @@ export interface FoldProjectionStore<State> {
   get: (aggregateId: string, context: ProjectionStoreContext) => Promise<FoldStateRead<State>>;
 
   /**
-   * Deletes an aggregate's folded state, for a rebuild that finds no events left (ADR-217 §12).
-   * Optional: a store without it refuses such a rebuild by name. Deleting no row is not an error.
+   * Deletes an aggregate's folded state before a rebuild stores it again (ADR-217 §12), once per
+   * `erasureId`: a state stored after that delete stays. Deleting no row is not an error.
+   * Optional: a store without it refuses a rebuild that finds no events left.
    */
-  delete?: (aggregateId: string, context: ProjectionStoreContext) => Promise<void>;
+  delete?: (aggregateId: string, context: ErasedStateContext) => Promise<void>;
 
   // Retrieves state with ids of already-folded events for redelivery dedup.
   // Executor prefers this over get() so dedup survives cache loss.
@@ -185,5 +205,7 @@ export interface FoldProjectionStore<State> {
     // Why state is null: `absent` = no row, `undecodable` = row refused (version
     // gate). Distinction is load-bearing; executor re-reads unwindowed for absent only.
     miss?: "absent" | "undecodable";
+    /** What the cache in front of the durable store answered, when it may hold an entry. */
+    cacheRead?: FoldCacheRead;
   }>;
 }

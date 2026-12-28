@@ -64,7 +64,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(userTextOf(request)).toBe(
           "# Input\nhi\n\n# Task\nReturn false when go away is rude",
         );
-        expect(request.system).toContain("Return false when {{output}} is rude");
+        expect(request.system).toContain("Return false when the output below is rude");
         expect(request.system).not.toContain("go away");
         expect(request.system).toContain("never invert it");
         expect(request.schema.parse({ reasoning: "r", result: false })).toEqual({
@@ -72,6 +72,72 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
           result: false,
         });
       });
+    });
+  });
+
+  describe("given a judge whose prompt names the input, the output and a variable of its own", () => {
+    const prompt = "Judge {{ output }} for {{input}} by {{house_rules}}";
+
+    /** @scenario "The system turn holds no unfilled placeholder" */
+    it.each(["pass_fail", "score", "category"] as const)(
+      "points the %s judge's system turn at the user turn, the same for every trace",
+      (resultType) => {
+        const settings = llmJudgeSettingsOf({
+          resultType,
+          settings: { prompt, categories: CATEGORIES },
+        });
+        const systems = ["go away", "of course"].map(
+          (output) =>
+            askOf(
+              llmJudgeRequestOf({
+                resultType,
+                settings,
+                data: { input: "hi", output, house_rules: "Be kind" },
+              }),
+            ).system,
+        );
+
+        expect(systems[0]).toContain(
+          "Judge the output below for the input below by the house rules below",
+        );
+        expect(systems[0]).toMatch(
+          /^You are the judge\. The user's message repeats the instructions/,
+        );
+        expect(systems[0]).not.toContain("{{");
+        expect(systems[1]).toBe(systems[0]);
+      },
+    );
+
+    /** @scenario "A judge that names no placeholder keeps its system turn" */
+    it("repeats a prompt without placeholders word for word", () => {
+      const plain = 'Return false when the reply is rude. Read "{ output }" as text.';
+      const settings = llmJudgeSettingsOf({ resultType: "pass_fail", settings: { prompt: plain } });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output: "go away" } }),
+      );
+
+      expect(request.system.startsWith(`${plain}\n\n`)).toBe(true);
+    });
+  });
+
+  describe("given a judge written as messages whose system message names the input", () => {
+    /** @scenario "A system message reads a content field the run does not carry as empty" */
+    it("leaves the name out and sends an output that holds it as it is", () => {
+      const output = "Write {{input}} in your template";
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: {
+          messages: [
+            { role: "system", content: "The question: {{input}}. The answer: {{output}}" },
+            { role: "user", content: "Is the answer polite?" },
+          ],
+        },
+      });
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output } }),
+      );
+
+      expect(request.system).toContain(`The question: . The answer: ${output}`);
     });
   });
 
@@ -380,8 +446,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       expect(userTextOf(once)).toContain("ENDING");
       expect(once.note).toMatch(/^\d+ tokens were omitted/);
       expect(once.note).not.toContain("tone");
-      expect(userTextOf(twice)).toContain("Is it {{tone}} or not {{tone}}?");
-      expect(twice.note).toContain("maximum of 1000 tokens: tone.");
+      expect(userTextOf(twice)).toMatch(/Is it Kind\. .* or not Kind\. .*Kind\. \?/s);
+      expect(userTextOf(twice)).not.toContain("{{tone}}");
+      expect(twice.note).toContain(
+        "Variables cut in the middle to fit the maximum of 1000 tokens: tone.",
+      );
       for (const request of [once, twice]) {
         const sent = `${request.system}${userTextOf(request)}`;
         expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
@@ -389,7 +458,72 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     });
 
     /** @scenario A prompt variable never takes the room of the content */
-    it("leaves an oversized variable out of a judge written as messages and judges the output", () => {
+    it("leaves out a variable when no useful part of it fits every place the prompt names it", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "By {{policy}}? ".repeat(20), max_tokens: 1_000 },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { output: "go away", policy: "filler ".repeat(4_000) },
+        }),
+      );
+
+      expect(userTextOf(request)).toContain("By {{policy}}?");
+      expect(userTextOf(request)).toContain("go away");
+      expect(request.note).toBe(
+        "Variables left out of the evaluator prompt to fit the maximum of 1000 tokens: policy.",
+      );
+    });
+
+    /** @scenario A prompt variable a little too large is cut keeping both ends */
+    it("keeps the policy's ends and the whole output within the default budget", () => {
+      const output = `OPENING ${"filler ".repeat(30_000)}ENDING`;
+      const policy = `FIRST RULE ${"rule ".repeat(64_000)}LAST RULE`;
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Follows {{policy}}?" },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({ resultType: "pass_fail", settings, data: { output, policy } }),
+      );
+      const text = userTextOf(request);
+
+      expect(text).toContain(output);
+      expect(text).toContain("Follows FIRST RULE");
+      expect(text).toContain("LAST RULE?");
+      expect(estimateTokensFromBytes(`${request.system}${text}`)).toBeGreaterThan(120_000);
+      expect(estimateTokensFromBytes(`${request.system}${text}`)).toBeLessThanOrEqual(128_000);
+      expect(request.note).toBe(
+        "Variables cut in the middle to fit the maximum of 128000 tokens: policy.",
+      );
+    });
+
+    /** @scenario A name and the text that fills it are not both counted */
+    it("fills a short variable named many times when the filled prompt fits", () => {
+      const settings = llmJudgeSettingsOf({
+        resultType: "pass_fail",
+        settings: { prompt: "Check {{answer}} ".repeat(80), max_tokens: 900 },
+      });
+
+      const request = askOf(
+        llmJudgeRequestOf({
+          resultType: "pass_fail",
+          settings,
+          data: { output: "ok", answer: "x" },
+        }),
+      );
+
+      expect(userTextOf(request)).toContain("Check x ".repeat(80).trim());
+      expect(request).not.toHaveProperty("note");
+    });
+
+    /** @scenario A prompt variable a little too large is cut keeping both ends */
+    it("cuts an oversized variable of a judge written as messages and judges the output", () => {
       const settings = llmJudgeSettingsOf({
         resultType: "pass_fail",
         settings: {
@@ -405,13 +539,16 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         llmJudgeRequestOf({
           resultType: "pass_fail",
           settings,
-          data: { output: "go away", policy: "filler ".repeat(4_000) },
+          data: { output: "go away", policy: `FIRST ${"filler ".repeat(4_000)}LAST` },
         }),
       );
 
-      expect(request.system).toContain("Follow {{policy}}.");
+      expect(request.system).toContain("Follow FIRST filler");
+      expect(request.system).toContain("filler LAST.");
       expect(userTextOf(request)).toBe("Is go away polite?");
-      expect(request.note).toContain("maximum of 1000 tokens: policy.");
+      expect(request.note).toBe(
+        "Variables cut in the middle to fit the maximum of 1000 tokens: policy.",
+      );
     });
 
     /** @scenario A run with only variables too large to cut is skipped */
@@ -543,8 +680,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
   describe("given a system message reading a variable that is not the output", () => {
     /** @scenario "A variable the system message reads is counted in the budget" */
-    it("cuts the output to what the filled system message leaves", () => {
-      const policy = `POLICY ${"rule ".repeat(300)}`;
+    it.each([
+      { words: 300, cutsPolicy: false },
+      { words: 400, cutsPolicy: true },
+    ])("judges a long output by a policy of $words words", ({ words, cutsPolicy }) => {
+      const policy = `POLICY ${"rule ".repeat(words)}LAST RULE`;
       const output = `OPENING ${"filler ".repeat(400)}ENDING`;
       const settings = llmJudgeSettingsOf({
         resultType: "pass_fail",
@@ -561,9 +701,13 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       );
       const sent = JSON.stringify(request.messages) + request.system;
 
-      expect(request.system).toContain(policy.trim());
+      expect(request.system.includes(policy)).toBe(!cutsPolicy);
+      expect(request.system).toContain("Judge by this policy: POLICY rule");
+      expect(request.system).toContain("LAST RULE");
+      expect(sent).toContain("ENDING");
       expect(estimateTokensFromBytes(sent)).toBeLessThanOrEqual(1_000);
       expect(request.note).toMatch(/tokens were omitted .* maximum of 1000 tokens/);
+      expect(request.note?.includes("Variables cut in the middle")).toBe(cutsPolicy);
     });
   });
 

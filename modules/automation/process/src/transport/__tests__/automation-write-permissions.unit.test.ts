@@ -68,6 +68,7 @@ describe("given the routes that try an automation out", () => {
   it("asks for the permission to change one, which a closed project gives its owner alone", () => {
     expect(askedInTheApp()["automation.testFireTemplate"]).toEqual(["triggers:update"]);
     expect(askedInTheApp("query")["automation.previewTriggerEmail"]).toEqual(["triggers:update"]);
+    expect(askedInTheApp()["automation.previewMatchedEmail"]).toEqual(["triggers:update"]);
     expect(askedByRest().postApiTriggersByIdTestFire).toEqual(["triggers:update"]);
     expect(isKeptOnPersonalProject("triggers:update")).toBe(false);
   });

@@ -91,7 +91,14 @@ function billingNeverAsked(): BillingApi {
 
 /** An organization no admin has accepted the PII Redaction Model's price for. */
 function organizationsWithNoAcceptance(): OrganizationApi {
-  return createApiFixture<OrganizationApi>({ isPiiRedactionModelAccepted: async () => false });
+  return createApiFixture<OrganizationApi>({
+    isPiiRedactionModelAccepted: async () => false,
+    getPiiPriceAcceptances: async () => ({
+      organizationAcceptedAt: null,
+      checksAcceptedAt: null,
+      checksSetByStaff: false,
+    }),
+  });
 }
 
 /** The app built directly over memory repositories, for a case that seeds the directory. */
@@ -127,7 +134,7 @@ export async function createDataPrivacyTestApp({
   placements?: DataPrivacyProjectScope[];
   /** A placement store the case keeps, to place a project after a write; wins over `placements`. */
   projectScopes?: MemoryDataPrivacyProjectScopeRepository;
-  /** Repositories a case holds itself, over the memory defaults. */
+  /** Stores a case seeds or reads itself, over the memory ones. */
   repositories?: Partial<DataPrivacyRepositories>;
 }): Promise<DataPrivacyModule> {
   const apiKeys = createApiFixture<ApiKeyApi>({ listAll: async () => organizationKeys });

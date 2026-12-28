@@ -10,17 +10,17 @@ import {
   type FieldMapping,
   VariableMappingInput,
 } from "@langwatch/design-system/variable-mapping";
+import {
+  describeSpanOutputProblem,
+  type EditorLevel,
+  SPAN_OUTPUT_SOURCE,
+  type SpanOutputWords,
+  type VariableSourceKey,
+  variableSourcesFor,
+} from "@langwatch/monitor-contract/draft";
 import { useId, useState, type ReactElement } from "react";
 
 import { useMonitorHost } from "../../model/monitor-host.ts";
-import {
-  SPAN_OUTPUT_SOURCE,
-  spanOutputProblem,
-  type EditorLevel,
-  type SpanOutputWords,
-  variableSourcesFor,
-  type VariableSourceKey,
-} from "../../model/online-evaluation-query-words.ts";
 
 function SourceButton({
   label,
@@ -64,7 +64,7 @@ function SpanOutputForm({
   const [words, setWords] = useState<SpanOutputWords>({ spanName: "", path: "$" });
   const [isTried, setIsTried] = useState(false);
   const errorId = useId();
-  const problem = spanOutputProblem(words);
+  const problem = describeSpanOutputProblem(words);
   const shown = isTried ? problem : undefined;
   const isNameProblem = shown !== undefined && !words.spanName.trim();
 
@@ -102,9 +102,6 @@ function SpanOutputForm({
         value={words.path}
         onChange={(event) => setWords({ ...words, path: event.target.value })}
       />
-      <Text textStyle="xs" color="fg.muted">
-        $ reads the whole output. Runs on the one-minute micro-batch.
-      </Text>
       {shown && (
         <Text id={errorId} textStyle="xs" color="fg.error" role="alert">
           {shown}
@@ -137,9 +134,6 @@ function FieldPicker({
 }) {
   return (
     <VStack align="stretch" gap={1} paddingX={2} paddingY={1.5} data-testid="variable-field-picker">
-      <Text textStyle="xs" color="fg.subtle">
-        Pick what the judge reads, or type an expression
-      </Text>
       <VariableMappingInput
         availableSources={sources}
         onMappingChange={(mapping) => {

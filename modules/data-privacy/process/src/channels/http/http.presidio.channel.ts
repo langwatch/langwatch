@@ -3,6 +3,7 @@ import {
   type PiiDetectionOutcome,
   type PiiDetectionRequest,
 } from "@langwatch/evaluation-contract";
+import { markForeignText } from "@langwatch/observability";
 
 import { httpStatusDetailOf, withErrorDetail } from "../../rules/pii-redaction-model.rules.ts";
 import {
@@ -35,7 +36,7 @@ export class HttpPresidioChannel implements PresidioChannel {
     });
     if (!response.ok) {
       throw withErrorDetail({
-        error: new LangevalsPiiDetectionError(await response.text()),
+        error: markForeignText(new LangevalsPiiDetectionError(await response.text())),
         detail: httpStatusDetailOf(response.status),
       });
     }

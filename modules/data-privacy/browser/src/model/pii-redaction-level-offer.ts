@@ -11,9 +11,9 @@ import type {
 } from "@langwatch/data-privacy-contract";
 import {
   PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS,
-  PII_REDACTION_NANO_USD_PER_CHARACTER,
+  PII_REDACTION_USD_PER_MILLION_CHARACTERS,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
-import { GROWTH_USAGE_EUR_PER_USD } from "@langwatch/enterprise-billing-contract";
+import { usagePriceIn } from "@langwatch/enterprise-billing-contract";
 
 import type {
   PrivacyBillingCurrency,
@@ -33,30 +33,13 @@ export type OrganizationPiiLevel = "essential" | "strict";
 
 export const PII_REDACTION_MODEL_NAME = "LangWatch PII Redaction Model";
 
-const NANO_USD_PER_USD = 1_000_000_000;
-const PRICE_UNIT_CHARACTERS = 1_000_000;
-
-/** "$0.50", or "€0.425" to a euro subscription: the rate billing charges per 1M characters. */
-export function piiRedactionModelPrice({
-  nanoUsdPerCharacter,
-  currency,
-}: {
-  nanoUsdPerCharacter: number;
-  currency: PrivacyBillingCurrency;
-}): string {
-  const usd = (nanoUsdPerCharacter * PRICE_UNIT_CHARACTERS) / NANO_USD_PER_USD;
-  return new Intl.NumberFormat("en-US", {
-    style: "currency",
-    currency,
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 3,
-  }).format(currency === "EUR" ? usd * GROWTH_USAGE_EUR_PER_USD : usd);
-}
-
-/** The published price in the subscription's currency. */
+/** The published price per 1M characters in the reader's currency: "$0.50" or "€0.425". */
 export const piiRedactionModelPriceIn = (currency: PrivacyBillingCurrency): string =>
-  piiRedactionModelPrice({ nanoUsdPerCharacter: PII_REDACTION_NANO_USD_PER_CHARACTER, currency });
-export const PII_REDACTION_MODEL_PRICE_UNIT = "per 1M characters excl. VAT, pay as you go";
+  usagePriceIn({ usd: PII_REDACTION_USD_PER_MILLION_CHARACTERS, currency });
+
+/** What the price is for; only the euro price leaves VAT out. */
+export const piiRedactionModelPriceUnit = (currency: PrivacyBillingCurrency): string =>
+  `per 1M characters${currency === "EUR" ? " excl. VAT" : ""}, pay as you go`;
 
 export const STRICT_BILLING_NOTE =
   "Pay as you go, no quota or plan. Every span the model answers is billed by the characters sent, even when it finds nothing. Spans that fall back to the rule-based detector are free. Essential stays included.";
@@ -72,6 +55,10 @@ export function includedFor({ licensed }: { licensed: boolean }): string {
 export function strictFreeNote({ licensed }: { licensed: boolean }): string {
   return licensed ? STRICT_LICENSED_NOTE : STRICT_FREE_NOTE;
 }
+
+/** While LangWatch's monthly limit has stopped the model; `until` as "1 January". */
+export const strictStoppedLabel = (until: string): string => `Stopped until ${until}`;
+
 const STRICT_SPLIT_NOTE = `A span over ${PII_REDACTION_MODEL_MAX_BATCH_CHARACTERS.toLocaleString("en-US")} characters is sent to the model in several parts`;
 
 /**
@@ -128,7 +115,19 @@ export type PiiRedactionModel =
 
 type PricedOrIncludedModel =
   | { kind: "model"; free: false; split: boolean; currency: PrivacyBillingCurrency }
-  | { kind: "model"; free: true; split: boolean; licensed: boolean };
+  | {
+      kind: "model";
+      free: true;
+      split: boolean;
+      licensed: boolean;
+      /** LangWatch's monthly limit stopped the model until this day, "1 January". */
+      stoppedUntil?: string;
+    };
+
+/** The day a stopped model runs again; undefined while it runs, and always at a price. */
+export function stoppedUntilOf(model: PiiRedactionModel): string | undefined {
+  return model.free ? model.stoppedUntil : undefined;
+}
 
 /** What the page offers for Strict: the model, the rule-based detector with a note, or null. */
 export type PiiRedactionModelOffer =
@@ -147,6 +146,7 @@ export function piiRedactionModelOfferOf({
   isSaaS,
   modelFlag,
   freeFlag,
+  stoppedUntil,
   splitFlag,
   licence,
   mayManageLicence,
@@ -157,6 +157,8 @@ export function piiRedactionModelOfferOf({
   /** `undefined` while the flags are not answered yet: no offer then, so nothing flashes. */
   modelFlag: boolean | undefined;
   freeFlag: boolean;
+  /** The day the model runs again for an organization past LangWatch's monthly limit. */
+  stoppedUntil?: string | undefined;
   splitFlag: boolean;
   licence: PrivacyLicence;
   mayManageLicence: boolean;
@@ -167,7 +169,10 @@ export function piiRedactionModelOfferOf({
 }): PiiRedactionModelOffer {
   if (isSaaS) {
     if (modelFlag !== true) return null;
-    if (freeFlag) return { kind: "model", free: true, split: splitFlag, licensed: false };
+    if (freeFlag) {
+      const free = { kind: "model", free: true, split: splitFlag, licensed: false } as const;
+      return stoppedUntil ? { ...free, stoppedUntil } : free;
+    }
     return currency === "unknown" || currency === "loading"
       ? {
           kind: "model",
@@ -264,7 +269,7 @@ export const switchToModelConfirmation = (
   currency: PrivacyBillingCurrency,
 ): LevelChangeConfirmation => ({
   title: "Switch to the PII Redaction Model?",
-  description: `${piiRedactionModelPriceIn(currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${ACCEPTANCE_COVERS}Your organization's level does not change.`,
+  description: `${piiRedactionModelPriceIn(currency)} ${piiRedactionModelPriceUnit(currency)}. ${ACCEPTANCE_COVERS}Your organization's level does not change.`,
   confirmLabel: "Accept and switch",
 });
 
@@ -294,7 +299,7 @@ export function levelChangeConfirmation({
     const addsCredits = credits.kind === "empty";
     return {
       title: "Turn on Strict?",
-      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${PII_REDACTION_MODEL_PRICE_UNIT}. ${covers}${payer ? `${payer} ` : ""}Turn it on?`,
+      description: `${replacesCustom}Strict uses the ${PII_REDACTION_MODEL_NAME} at ${piiRedactionModelPriceIn(model.currency)} ${piiRedactionModelPriceUnit(model.currency)}. ${covers}${payer ? `${payer} ` : ""}Turn it on?`,
       confirmLabel: addsCredits ? "Add credits" : "Turn on Strict",
       turnsOnPricedStrict: true,
       ...(addsCredits ? { addsCredits } : {}),

@@ -2,7 +2,6 @@
  * Everything one render of the data-privacy settings page is built from.
  */
 import {
-  dataPrivacyConfigSchema,
   namedApiKeyIds,
   resolveDataPrivacy,
   type DataPrivacyPolicy,
@@ -20,6 +19,7 @@ import type { OrganizationApiKeys } from "../channels/data-privacy.channels.ts";
 import { offerableApiKeys } from "../rules/audience-api-keys.rules.ts";
 import type { DataPrivacyPermissionsService } from "./data-privacy-permissions.service.ts";
 import type { DataPrivacyProjectScopeService } from "./data-privacy-project-scope.service.ts";
+import type { PiiModelFinancingService } from "./pii-model-financing.service.ts";
 import type { PiiRedactionModelAcceptanceService } from "./pii-redaction-model-acceptance.service.ts";
 import type { PiiStrictFreeAllowanceService } from "./pii-strict-free-allowance.service.ts";
 
@@ -55,6 +55,7 @@ type DataPrivacySnapshotDependencies = {
   acceptance: Pick<PiiRedactionModelAcceptanceService, "isAccepted">;
   /** The Strict free allowance a free organization on Cloud is shown (ADR 002). */
   allowance: Pick<PiiStrictFreeAllowanceService, "shownAllowanceOf">;
+  financing: Pick<PiiModelFinancingService, "describe">;
   clock?: () => Instant;
 };
 
@@ -70,6 +71,7 @@ export class DataPrivacySnapshotService {
   private readonly apiKeys: OrganizationApiKeys;
   private readonly acceptance: DataPrivacySnapshotDependencies["acceptance"];
   private readonly allowance: DataPrivacySnapshotDependencies["allowance"];
+  private readonly financing: DataPrivacySnapshotDependencies["financing"];
   private readonly clock: () => Instant;
 
   private constructor(options: DataPrivacySnapshotDependencies & { clock: () => Instant }) {
@@ -80,6 +82,7 @@ export class DataPrivacySnapshotService {
     this.apiKeys = options.apiKeys;
     this.acceptance = options.acceptance;
     this.allowance = options.allowance;
+    this.financing = options.financing;
     this.clock = options.clock;
   }
 
@@ -138,7 +141,8 @@ export class DataPrivacySnapshotService {
       this.acceptance.isAccepted({ organizationId }),
     ]);
 
-    const [teamManage, projectManage] = await Promise.all([
+    const [piiModelFinancing, teamManage, projectManage] = await Promise.all([
+      this.financing.describe({ organizationId, canAccept: canManageOrganization }),
       this.permissions.canManageTeams({
         userId,
         organizationId,
@@ -167,29 +171,20 @@ export class DataPrivacySnapshotService {
       teamManage,
       projectManage,
     });
-    const allRows = this.parseRows(rows);
-    const rules = this.visibleRules({ rows: allRows, lens });
+    const rules = this.visibleRules({ rows, lens });
     const baselines = this.baselineCascades({
-      rows: allRows,
+      rows,
       organizationId,
       teamId: input.project?.teamId ?? "",
     });
-    const writableTeamIds = new Set([
-      ...available.teams.map((team) => team.id),
-      ...available.projects.map((candidate) => candidate.teamId),
-    ]);
+
     return {
       projectId,
       effective: input.effective ?? baselines.effectiveOrganization,
       effectiveTeam: baselines.effectiveTeam,
-      effectiveTeams: Object.fromEntries(
-        [...writableTeamIds].map((teamId) => [
-          teamId,
-          this.baselineCascades({ rows: allRows, organizationId, teamId }).effectiveTeam,
-        ]),
-      ),
+      effectiveTeams: this.teamBaselines({ rows, organizationId, available }),
       effectiveProjects: await this.projectBaselines({
-        rows: allRows,
+        rows,
         projectIds: available.projects.map((candidate) => candidate.id),
       }),
       effectiveOrganization: baselines.effectiveOrganization,
@@ -207,6 +202,7 @@ export class DataPrivacySnapshotService {
       },
       piiRedactionModelAccepted,
       piiStrictFreeAllowance: await this.allowance.shownAllowanceOf({ organizationId }),
+      piiModelFinancing,
     };
   }
 
@@ -286,26 +282,6 @@ export class DataPrivacySnapshotService {
     };
   }
 
-  /** The stored rules whose config still parses; anything else is not renderable. */
-  private parseRows(rows: DataPrivacyPolicy[]): DataPrivacyRow[] {
-    const allRows: DataPrivacyRow[] = [];
-    for (const row of rows) {
-      const parsed = dataPrivacyConfigSchema.safeParse(row.config);
-      if (!parsed.success) {
-        continue;
-      }
-
-      allRows.push({
-        scopeType: row.scopeType,
-        scopeId: row.scopeId,
-        personalOnly: row.personalOnly,
-        config: parsed.data,
-      });
-    }
-
-    return allRows;
-  }
-
   /**
    * Synthetic facts with empty narrower ids make those tiers no-ops, which is
    * what turns the one cascade into the two baselines the page compares against.
@@ -336,6 +312,25 @@ export class DataPrivacySnapshotService {
         },
       }),
     };
+  }
+
+  /** What a rule inherits at each team the reader can write at, or writes a project of. */
+  private teamBaselines(input: {
+    rows: DataPrivacyRow[];
+    organizationId: string;
+    available: DataPrivacyScopeAvailable;
+  }): DataPrivacySnapshot["effectiveTeams"] {
+    const { rows, organizationId, available } = input;
+    const teamIds = new Set([
+      ...available.teams.map((team) => team.id),
+      ...available.projects.map((project) => project.teamId),
+    ]);
+    return Object.fromEntries(
+      [...teamIds].map((teamId) => [
+        teamId,
+        this.baselineCascades({ rows, organizationId, teamId }).effectiveTeam,
+      ]),
+    );
   }
 
   /**

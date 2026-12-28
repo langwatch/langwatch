@@ -8,6 +8,7 @@ import {
   configurationSummary,
   filtersAreSet,
   isNotifyAction,
+  keptQueryOf,
   subjectIsSet,
   subjectIsValid,
 } from "./draft-reducer.ts";
@@ -121,6 +122,7 @@ function watchStepSummary<C extends ProviderClients>({
       graphName,
       filterQuery: draft.filterQuery,
       hasStructuredFilters: filtersAreSet(draft.filters),
+      keptQuery: keptQueryOf(draft),
     }),
   );
 }

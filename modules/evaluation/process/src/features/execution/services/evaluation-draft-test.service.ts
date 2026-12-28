@@ -22,6 +22,7 @@ import {
 } from "../../../rules/evaluation-draft-test.rules.ts";
 import { isTopicClusteringEngine } from "../../../rules/evaluation-topic-clustering.rules.ts";
 import type { EvaluationCostService } from "./evaluation-cost.service.ts";
+import type { EvaluationDraftExamplesService } from "./evaluation-draft-examples.service.ts";
 import { beforeDeadline } from "./evaluation-draft-test-deadline.service.ts";
 import { judgeDraftTrace } from "./evaluation-draft-test-judge.service.ts";
 import { groupDraftTopics } from "./evaluation-draft-test-topics.service.ts";
@@ -37,6 +38,8 @@ type EvaluationDraftTestDeps = EvaluationDraftTraceReadDeps &
   Readonly<{
     runner: Pick<EvaluationVerdictRunService, "runDraft">;
     costs: Pick<EvaluationCostService, "recordEntry">;
+    /** The corrected examples the judge under test reads. */
+    examples: Pick<EvaluationDraftExamplesService, "taught">;
     /** Groups a topic clustering draft's window, keeping no topics (ADR-262). */
     topics: EvaluationTopics;
   }>;
@@ -65,7 +68,9 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestResult> {
-    const { projectId, draft, limit, window, traceIds, conversationIds } = input;
+    const { projectId, limit, window, traceIds, conversationIds } = input;
+    const { signal, bounded } = this.startDeadline();
+    const draft = await bounded(this.deps.examples.taught({ projectId, draft: input.draft }));
     const result = await this.run({
       projectId,
       draft,
@@ -74,6 +79,7 @@ export class EvaluationDraftTestService {
       ...(traceIds === undefined ? {} : { traceIds }),
       ...(conversationIds === undefined ? {} : { conversationIds }),
       userId: by.id,
+      signal,
     });
     const protections = await this.deps.traces.resolveViewerProtections({
       projectId,
@@ -123,13 +129,27 @@ export class EvaluationDraftTestService {
     input: OnlineEvaluationTestPreviewInput;
     by: Readonly<{ id: string }>;
   }): Promise<OnlineEvaluationTestPreview> {
-    const { projectId, level, query, schedule, limit, mapped, window: asked } = input;
-    const signal = AbortSignal.timeout(this.deadlineMs());
-    const { window, cutToDays, traces, hasMore } = await this.reads.read({
+    const {
       projectId,
       level,
       query,
       schedule,
+      preconditions,
+      limit,
+      mapped,
+      window: asked,
+    } = input;
+    const signal = AbortSignal.timeout(this.deadlineMs());
+    const {
+      traces,
+      tooLarge: _tooLarge,
+      ...listing
+    } = await this.reads.read({
+      projectId,
+      level,
+      query,
+      schedule,
+      ...(preconditions === undefined ? {} : { preconditions }),
       limit,
       mapped,
       ...(asked === undefined ? {} : { window: asked }),
@@ -137,7 +157,7 @@ export class EvaluationDraftTestService {
       signal,
     });
     const listed = traces.map(({ mapped: _input, ...trace }) => trace);
-    return { window, cutToDays, traces: listed, hasMore };
+    return { ...listing, traces: listed };
   }
 
   private async run({
@@ -168,8 +188,10 @@ export class EvaluationDraftTestService {
       level: draft.level,
       query: draft.query,
       schedule: draft.schedule,
+      ...(draft.preconditions === undefined ? {} : { preconditions: draft.preconditions }),
       limit: isTopics ? DRAFT_TOPIC_TEST_TRACES : limit,
       mapped: draft.mappings === undefined ? undefined : { ...draft, mappings: draft.mappings },
+      mediaFor: draft.evaluatorType,
       ...(named === undefined ? {} : { traceIds: named }),
       ...(isTopics && traceIds !== undefined ? { sampleIncludes: traceIds } : {}),
       ...(conversationIds === undefined ? {} : { conversationIds }),

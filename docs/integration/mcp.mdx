@@ -23,7 +23,7 @@ Instead of manually reading docs and writing boilerplate code, just ask your AI 
 
 ## Setup
 
-Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, [run the server locally](#run-it-locally-instead) with a [personal API key](/platform/api-keys#create-a-personal-key): the hosted server does not accept one.
+Connect to the hosted server at `https://app.langwatch.ai/mcp`. Sign in with **OAuth** (recommended): your client opens a browser window, you sign in to LangWatch and approve a project, and the client refreshes its access on its own, with no key to manage. For a client that cannot sign in, send an [API key](/platform/api-keys#create-a-personal-key) instead (see [Connect with an API key](#connect-with-an-api-key)), or [run the server locally](#run-it-locally-instead).
 
 <Frame caption="The approval page your client opens after you sign in: pick the project it may use, then Allow.">
   <img src="/images/mcp/mcp-authorize-light.png" alt="The Authorize MCP Connection page, asking to allow a client to use a LangWatch project" className="block dark:hidden" />
@@ -88,6 +88,30 @@ The server speaks the Streamable HTTP transport and supports OAuth Authorization
 </Tab>
 </Tabs>
 
+### Connect with an API key
+
+A client that cannot sign in can send an API key made in **Settings → API Keys** as a bearer token: add the header `Authorization: Bearer <your-api-key>` to the server `https://app.langwatch.ai/mcp`. The session opens for the key's project, and every tool answers to that key's own permissions: a read-only key can read traces and prompts, and is refused by name when a tool would write.
+
+A key bound to one project opens that project. A key that reaches several projects names one with the header `X-Project-Id: <project-id>`; send it whenever you need a particular project. A key granted one project directly, besides wider access, opens that project when it names none, as the REST API does.
+
+Without a project named, the server answers `400 project_required` and lists the projects the key may open, from the organization's first 50; the id of any project is on its **Settings** page. A revoked or unknown key is refused with `401`, including on a session it already opened.
+
+A session keeps the project it opened with. A later request naming another project in `X-Project-Id` is answered `400 mcp_session_project_mismatch`: open a new session for that project.
+
+For Claude Code:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here"
+```
+
+For a key that reaches several projects, add the project to the same command:
+
+```bash
+claude mcp add --transport http langwatch https://app.langwatch.ai/mcp --header "Authorization: Bearer your-api-key-here" --header "X-Project-Id: your-project-id"
+```
+
+A project's own key (the older key shown with a project) still works for a shared project that allows it. A personal project's own key only sends traces: use an API key or sign in instead.
+
 ### Run it locally instead
 
 Coding assistants can also run the MCP server on your machine with your API key and the project to work in. For Claude Code:
@@ -121,7 +145,7 @@ Once connected, open your AI assistant's chat and ask it to help with LangWatch 
 
 The MCP server runs in two modes:
 
-- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project.
+- **Remote (Streamable HTTP)**: Recommended, for every client. Hosted at `https://app.langwatch.ai/mcp`. Sign in with OAuth (Authorization Code + PKCE) in your browser and approve a project, or send an API key as a bearer token.
 - **Local (stdio)**: Runs as a subprocess of your coding assistant. API key set via `--apiKey` flag or `LANGWATCH_API_KEY` env var.
 
 ## Usage Examples
@@ -430,8 +454,9 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_create_evaluator` | Create a saved evaluator |
 | `platform_update_evaluator` | Update a saved evaluator's settings or mappings |
 | `platform_delete_evaluator` | Delete a saved evaluator |
-| `platform_list_monitors` | List the online evaluations |
+| `platform_list_monitors` | List the online evaluations, with the result, runs and cost of the last 7 days when `results` is true |
 | `platform_get_monitor` | Get an online evaluation with its evaluator, level, query and sampling |
+| `platform_get_monitor_results` | Read what an online evaluation answered: its result, runs, cost and most frequent errors, the newest or failed results with their traces, its batches, or its topics |
 | `platform_check_monitor_query` | Check a query before saving it: the issues, the variables it gives the evaluator and about how much it matched |
 | `platform_create_monitor` | Create an online evaluation at trace, conversation or batch level, with your query or the default one. The answer says what it judges. See [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp) |
 | `platform_update_monitor` | Change the query, the level, the evaluator or the limits of an online evaluation, or enable or disable it |
@@ -448,7 +473,7 @@ With an API key, the insight tools need a personal one: `platform_list_insights`
 
 The two insight tools need two feature flags on for the project: `release_insights` (while it is off they answer 403 `insights_not_enabled`) and `release_insight_actions` (while it is off they answer 403 `insight_actions_not_enabled`).
 
-The project's own key, the one the hosted server takes, stands for no person, so a client connected with it is not offered these two tools.
+A project's own key stands for no person, so a client connected with it is not offered these two tools; an API key from Settings is.
 
 `platform_get_insight_reactions` returns each member's reactions to one of the project's team insights: when they opened it, kept, finished or postponed it, and their last button press or comment. It takes any key with `analytics:view`, a project key too, and needs only `release_insights`. A personal insight, or another project's, answers 404.
 
@@ -459,7 +484,7 @@ The project's own key, the one the hosted server takes, stands for no person, so
 | `platform_list_models` | List the models LangWatch hosts (`langwatch/...`) for the project, with what each does and its price |
 | `platform_get_credits` | Read the organization's prepaid credits: the balance, who pays, auto top-up and its monthly limit |
 
-`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions and must be bound to one project. The project's own key, the one the hosted server takes, cannot list the models, so a client connected with it is not offered `platform_list_models`.
+`platform_list_models` needs the `models:call` permission in the project. When you sign in with OAuth, your own project role decides it (Member and Admin hold it, Viewer does not). An API key needs it among its own permissions; on the hosted server it is asked in the session's project. A project's own key cannot list the models, so a client connected with it is not offered `platform_list_models`.
 
 Listing is not calling: a model is called through the LangWatch gateway with an API key that holds `models:call`, never with the OAuth sign-in. `platform_get_credits` reads the whole organization, so it needs an API key with `organization:view` at the organization and is not offered to a client that signed in.
 
@@ -467,7 +492,9 @@ Listing is not calling: a model is called through the LangWatch gateway with an 
 
 These governance tools exist only on the hosted MCP server; a server you run locally does not offer them.
 
-A client connected with a project API key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`. A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
+A client connected with an API key or a project's own key is offered `governance_ingestion_templates_list` and `governance_ingestion_templates_get`; an API key needs `aiTools:view` in the project to list them, and `aiTools:manage` plus a person who owns the key to get one by id, as the REST routes ask.
+
+A client that signed in with OAuth is offered your own ingestion key tools (`governance_ingestion_keys_list`, `_mint`, `_revoke`) instead, since a project key has no person behind it. Creating, editing, cloning and archiving templates is not offered over MCP: use the dashboard or the [Governance REST API](/ai-governance/api). See [Governance MCP server](/ai-governance/mcp).
 
 ### Organization Management (requires org-level API key)
 
@@ -483,7 +510,7 @@ A client connected with a project API key is offered `governance_ingestion_templ
 | `platform_revoke_api_key` | Revoke an API key |
 
 <Info>
-Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and the project's own key, the one the hosted server takes, is no organization key, so neither is offered these tools.
+Organization management tools require an API key with org-level permissions. If the configured key lacks organization permissions, these tools will return a clear error message. A client that signed in with OAuth works inside the one project you approved, and a project's own key is no organization key, so neither is offered these tools. An API key from Settings is offered them, and each answers to that key's organization permissions.
 </Info>
 
 ### Tool Details

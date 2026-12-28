@@ -32,6 +32,7 @@ vi.mock("@langwatch/observability/credential-census", async (importOriginal) => 
 });
 
 const LEGACY_KEY = "sk-lw-census-legacy-key";
+const API_KEY = `sk-lw-${"c".repeat(16)}_${"k".repeat(48)}`;
 
 class CensusProjectLookup implements Pick<
   ProjectMcpProjectLookupService,
@@ -39,7 +40,7 @@ class CensusProjectLookup implements Pick<
 > {
   resolveLiveProjectByApiKey({ apiKey }: { apiKey: string }): Promise<McpLiveProjectLookup> {
     return Promise.resolve(
-      apiKey === LEGACY_KEY
+      apiKey === LEGACY_KEY || apiKey === API_KEY
         ? { kind: "live", project: { id: "census-project", teamId: "team-1" } }
         : { kind: "unknown" },
     );
@@ -121,6 +122,19 @@ describe("the credential census on the hosted MCP endpoint", () => {
       },
       body: JSON.stringify(initialize),
     }).then((response) => response.text().then(() => response.status));
+
+  describe("given an API key made in Settings", () => {
+    /** @scenario "The credential census counts an API key as an API key" */
+    it("counts the request as an API key, not a legacy project key", async () => {
+      expect(await post(API_KEY)).toBe(200);
+
+      const lines = await countedFor("/mcp");
+      expect(lines).toEqual([
+        expect.objectContaining({ credentialType: "api_key", projectId: "census-project" }),
+      ]);
+      expect(JSON.stringify(lines)).not.toContain(API_KEY);
+    });
+  });
 
   describe("given a legacy project key", () => {
     /** @scenario "A hosted MCP request is counted with client hosted-mcp" */

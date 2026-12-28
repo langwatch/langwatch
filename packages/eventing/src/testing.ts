@@ -12,6 +12,7 @@ export {
   createTestProjection,
   createTestTenantId,
   intentAccessorOf,
+  peerSubscriberOf,
   TEST_CONSTANTS,
 } from "./services/__tests__/testHelpers.ts";
 export { IDLE_REPLAY_CLAIMS_INDEX } from "./replay/replayClaimsIndex.ts";

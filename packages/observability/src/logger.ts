@@ -8,8 +8,10 @@ import pino, {
 } from "pino";
 
 import {
+  CREDENTIAL_COMMANDS,
   holdsForeignText,
   isErrorValue,
+  ownFieldFacts,
   readableFieldsOf,
   UNREADABLE_ERROR,
   withoutForeignText,
@@ -57,23 +59,6 @@ function presentLogContext(): Record<string, string> {
   return present;
 }
 
-/**
- * The JSON-safe form of one logged value: renders a `bigint` (which
- * `JSON.stringify` throws on) and a nested `Error` (whose message/stack are
- * non-enumerable, so it would otherwise serialise to `{}`).
- */
-function jsonSafe(value: unknown, seen: WeakSet<object>): unknown {
-  if (typeof value === "bigint") return value.toString();
-  if (value instanceof Error) return pino.stdSerializers.err(value);
-  if (value === null || typeof value !== "object") return value;
-  if (seen.has(value)) return "[Circular]";
-  seen.add(value);
-  if (Array.isArray(value)) return value.map((entry) => jsonSafe(entry, seen));
-  const out: Record<string, unknown> = {};
-  for (const [key, entry] of Object.entries(value)) out[key] = jsonSafe(entry, seen);
-  return out;
-}
-
 /** A request-log cause already cut to its bounded summary (`ERROR_SUMMARY`). */
 function isErrorSummary(value: unknown): value is object {
   if (value === null || typeof value !== "object") return false;
@@ -81,39 +66,32 @@ function isErrorSummary(value: unknown): value is object {
 }
 
 /**
- * Custom Error serializer: keeps pino's message/stack/cause handling and walks
- * the error's own enumerable properties. A branded summary passes untouched,
- * since pino's err serializer would relabel it `type: "Object"`.
+ * An error of our own as a log line keeps it: pino's type, message and stack with those of its
+ * causes, and of its own fields the ones that cannot hold what a customer sent.
  */
-const errorSerializer = (error: unknown): SerializedError | object => {
-  if (!(error instanceof Error)) {
-    return pino.stdSerializers.err(error as Error);
-  }
-
-  const base = pino.stdSerializers.err(error);
-  const own = jsonSafe(Object.fromEntries(Object.entries(error)), new WeakSet()) as Record<
-    string,
-    unknown
-  >;
-  return redactCommandCredentials({ ...base, ...own });
-};
+function errorSerializer(error: unknown, seen?: Set<unknown>): SerializedError | object {
+  if (!(error instanceof Error)) return pino.stdSerializers.err(error as Error);
+  const { type, message, stack } = pino.stdSerializers.err(error);
+  const { command } = error as { command?: unknown };
+  const text = redactCommandCredentials({ message, stack, command });
+  const state = (input: { error: Error; seen: Set<unknown> }) =>
+    errorSerializer(input.error, input.seen);
+  const own = ownFieldFacts({ error, state, seen });
+  return { type, ...own, message: text.message, stack: text.stack };
+}
 
 /**
- * A serialiser that states an error whose text is not ours by its facts, writes any other as
- * `serialize` does, and never throws into the code that was logging.
+ * States an error whose text is not ours by its facts, writes any other as `errorSerializer`
+ * does, and never throws into the code that was logging.
  * @see specs/observability/ai-error-content.feature
  */
-function factsOr(
-  serialize: (error: unknown) => SerializedError | object,
-): (error: unknown) => SerializedError | object {
-  return (error) => {
-    try {
-      if (isErrorSummary(error)) return error;
-      return holdsForeignText(error) ? (withoutForeignText(error) as object) : serialize(error);
-    } catch {
-      return UNREADABLE_ERROR;
-    }
-  };
+function errorOrFacts(error: unknown): SerializedError | object {
+  try {
+    if (isErrorSummary(error)) return error;
+    return holdsForeignText(error) ? (withoutForeignText(error) as object) : errorSerializer(error);
+  } catch {
+    return UNREADABLE_ERROR;
+  }
 }
 
 /** Covers the fields no serialiser is registered for: lists, nested fields and other names. */
@@ -121,8 +99,10 @@ function serializeUnregisteredFields(record: Record<string, unknown>): Record<st
   const fields = readableFieldsOf(record);
   let isChanged = false;
   for (const [key, value] of Object.entries(fields)) {
-    if (key in NODE_LOG_SERIALIZERS || !holdsForeignText(value)) continue;
-    fields[key] = withoutForeignText(value);
+    if (key in NODE_LOG_SERIALIZERS) continue;
+    if (holdsForeignText(value)) fields[key] = withoutForeignText(value);
+    else if (value instanceof Error) fields[key] = errorOrFacts(value);
+    else continue;
     isChanged = true;
   }
   return isChanged ? fields : record;
@@ -142,9 +122,6 @@ function withoutErrorText(args: Parameters<LogFn>): Parameters<LogFn> {
   const isUnchanged = first === given && text === message && rest.length === 0;
   return (isUnchanged ? args : [first, text, ...shown]) as never;
 }
-
-/** Redis commands whose arguments carry a password. */
-const CREDENTIAL_COMMANDS = new Set(["auth", "hello"]);
 
 /**
  * The password among a command's arguments: the last one of `AUTH [user] pass`,
@@ -185,11 +162,11 @@ export function redactCommandCredentials<T extends object>(serialized: T): T {
   const command = (serialized as { command?: unknown }).command;
   if (!command || typeof command !== "object") return serialized;
   const { name, args } = command as { name?: unknown; args?: unknown };
+  const { message, stack } = serialized as { message?: unknown; stack?: unknown };
   if (typeof name !== "string" || !CREDENTIAL_COMMANDS.has(name.toLowerCase())) {
-    return serialized;
+    return { ...serialized, message: maskValues(message, []), stack: maskValues(stack, []) };
   }
   const values = credentialValues(name.toLowerCase(), args);
-  const { message, stack } = serialized as { message?: unknown; stack?: unknown };
   return {
     ...serialized,
     message: maskValues(message, values),
@@ -207,10 +184,10 @@ export function redactCommandCredentials<T extends object>(serialized: T): T {
  * serialises an `Error` to `{}` (no message, no stack).
  */
 export const NODE_LOG_SERIALIZERS = {
-  err: factsOr((error) => pino.stdSerializers.err(error as Error)),
-  error: factsOr(errorSerializer),
-  [REQUEST_CAUSE_FIELD]: factsOr(errorSerializer),
-  reason: factsOr(errorSerializer),
+  err: errorOrFacts,
+  error: errorOrFacts,
+  [REQUEST_CAUSE_FIELD]: errorOrFacts,
+  reason: errorOrFacts,
 } as const;
 
 export interface CreateLoggerOptions {
@@ -389,7 +366,9 @@ function buildTransport(configuration: ResolvedLoggerConfiguration): Destination
     level: configuration.consoleLevel,
     isOtelExportEnabled: configuration.otelExportEnabled,
   });
-  const consoleStream = transportOrStdout({ target: consoleTarget, fallback: process.stdout });
+  const consoleStream = configuration.isStdoutShared
+    ? process.stdout
+    : transportOrStdout({ target: consoleTarget, fallback: process.stdout });
   // One worker per target, filtered here: pino's in-worker filter compares each
   // threshold with the record's `level`, a string under our label formatter, so it
   // never filters (one target, WEB-9106) or drops every line (two).
@@ -581,6 +560,7 @@ function loggerConfigurationValues(
     configuration.level,
     configuration.otelExportEnabled,
     configuration.consoleLevel,
+    configuration.isStdoutShared,
     configuration.otelLevel,
     configuration.serviceName,
     configuration.serviceVersion,

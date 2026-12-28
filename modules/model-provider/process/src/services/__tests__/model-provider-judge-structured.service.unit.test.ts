@@ -80,10 +80,12 @@ function harness({
   model = MULTIMODAL_MODEL,
   provider = answering(JSON.stringify({ reasoning: "Polite and correct.", verdict: true })),
   listCosts = async () => [],
+  temperatureRefusalLimit,
 }: {
   model?: string;
   provider?: MockLanguageModelV3;
   listCosts?: ModelProviderApi["listCosts"];
+  temperatureRefusalLimit?: number;
 } = {}) {
   const execution = ModelProviderExecutionHandleService.create({
     modelProviders: createApiFixture<ModelProviderApi>(),
@@ -105,6 +107,7 @@ function harness({
     aiCallFailures: AiCallFailureService.create(),
     costRules: createApiFixture<ModelProviderApi>({ listCosts }),
     logger,
+    ...(temperatureRefusalLimit === undefined ? {} : { temperatureRefusalLimit }),
   });
   return { judge: service.judge.bind(service), provider, resolveWithModel, lines };
 }
@@ -338,6 +341,11 @@ describe("ModelProviderJudgeStructuredService", () => {
     expect(reason).toContain("verdict: ");
     expect(reason).not.toContain("secret-value");
     expect(reason).not.toContain("4242");
+    expect(twoBroken.lines.findLine("warn", "The judge gave no valid verdict")).toMatchObject({
+      featureKey: request.featureKey,
+      verdict: "refused",
+      reasonLength: expect.any(Number),
+    });
 
     const prose = harness({ provider: chatting() });
     await expect(prose.judge(request)).rejects.toMatchObject({
@@ -430,6 +438,26 @@ describe("ModelProviderJudgeStructuredService", () => {
         expect(provider.doGenerateCalls).toHaveLength(1);
       }
     }
+  });
+
+  /** @scenario "A judge call refused for its verdict still says what it cost" */
+  it("carries the cost of a paid call whose verdict was missing, invalid or cut short", async () => {
+    const paid = await harness().judge(request);
+    const invalid = JSON.stringify({ reasoning: "Fine.", verdict: "yes" });
+    for (const provider of [chatting(), answering(invalid), writing("", "length")]) {
+      const refused = await harness({ provider })
+        .judge(request)
+        .catch((error: unknown) => error as AiCallFailedError);
+
+      expect(refused).toMatchObject({ code: "ai_call_failed", costUsd: paid.costUsd });
+      expect(JSON.stringify((refused as AiCallFailedError).toResponseBody())).not.toContain("cost");
+    }
+
+    const byJson = "openai/gpt-6.2-sol";
+    const refused = await harness({ model: byJson, provider: writing(invalid) })
+      .judge(request)
+      .catch((error: unknown) => error as AiCallFailedError);
+    expect((refused as AiCallFailedError).costUsd).toBeGreaterThan(0);
   });
 
   /** @scenario "A caller's label enum and deadline reach the model call" */
@@ -604,6 +632,36 @@ describe("ModelProviderJudgeStructuredService", () => {
       expect(sentTo(provider)).toEqual([0.2, 1]);
       expect(JSON.stringify(lines)).toContain("azure/our-judge");
       expect(JSON.stringify(lines)).not.toContain("the trace's text");
+    });
+
+    /** @scenario "A model that refused a temperature is asked at 1 from then on" */
+    it("starts at temperature 1 for that project and model only", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge } = harness({ provider });
+      const asked = { ...request, model: "azure/our-judge", temperature: 0.2 };
+
+      await judge(asked);
+      await judge(asked);
+      await judge({ ...asked, projectId: "project_2" });
+      await judge({ ...asked, model: "azure/our-other-judge" });
+
+      expect(sentTo(provider)).toEqual([0.2, 1, 1, 0.2, 1, 0.2, 1]);
+    });
+
+    /** @scenario "A model that refused a temperature is asked at 1 from then on" */
+    it("forgets the oldest refusal past the limit", async () => {
+      const provider = refusing({ message: DEFAULT_ONLY, accepts: (sent) => sent === 1 });
+      const { judge } = harness({ provider, temperatureRefusalLimit: 2 });
+      const asked = { ...request, temperature: 0.2 };
+      for (const model of ["azure/first", "azure/second", "azure/third"]) {
+        await judge({ ...asked, model });
+      }
+      const before = provider.doGenerateCalls.length;
+
+      await judge({ ...asked, model: "azure/third" });
+      await judge({ ...asked, model: "azure/first" });
+
+      expect(sentTo(provider).slice(before)).toEqual([1, 0.2, 1]);
     });
 
     /** @scenario "A judge whose model takes only its default temperature is asked again at 1" */
@@ -1078,7 +1136,9 @@ describe("given the project's own cost rule for a judge model the catalogue does
   };
 
   /** The provider's answer on the wire: the verdict tool called, 1,000 + 200 cached in, 80 out. */
-  function providerAnswer(): Response {
+  function providerAnswer(
+    promptDetails: Record<string, number> = { cached_tokens: 200 },
+  ): Response {
     const body = {
       id: "chatcmpl-acme",
       object: "chat.completion",
@@ -1108,17 +1168,25 @@ describe("given the project's own cost rule for a judge model the catalogue does
         prompt_tokens: 1_200,
         completion_tokens: 80,
         total_tokens: 1_280,
-        prompt_tokens_details: { cached_tokens: 200 },
+        prompt_tokens_details: promptDetails,
       },
     };
     return new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
   }
 
   /** The judge over the real execution handle, metered to a memory ledger; only fetch is faked. */
-  function meteredJudge({ isManaged }: { isManaged: boolean }) {
+  function meteredJudge({
+    isManaged,
+    model = OWN_MODEL,
+    promptDetails,
+  }: {
+    isManaged: boolean;
+    model?: string;
+    promptDetails?: Record<string, number>;
+  }) {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => providerAnswer()),
+      vi.fn(async () => providerAnswer(promptDetails)),
     );
     const ledger = MemoryModelProviderSpendChannel.create();
     const openai: ModelProviderExecution = {
@@ -1140,14 +1208,14 @@ describe("given the project's own cost rule for a judge model the catalogue does
       providerConfig: null,
       createdAt: new Date(0),
       updatedAt: new Date(0),
-      models: ["acme-judge"],
+      models: [model.replace("openai/", "")],
       embeddingsModels: null,
       isSystem: false,
       embeddingsUnsupported: false,
     };
     const modelProviders = createApiFixture<ModelProviderApi>({
       getExecutionProviders: async () => ({ openai }),
-      prepareExecution: async () => ({ model: OWN_MODEL }),
+      prepareExecution: async () => ({ model }),
       isManagedProvider: () => isManaged,
       listCosts: async () => [ownRule],
     });
@@ -1184,6 +1252,25 @@ describe("given the project's own cost rule for a judge model the catalogue does
     expect(ledger.recorded[0]?.projectPrice).toEqual({
       costNanoUsd: Math.round((answer.costUsd ?? 0) * 1_000_000_000),
       rateVersion: "project-cost-rule",
+    });
+  });
+
+  /** @scenario "Audio a judge listened to is priced at the model's audio rate" */
+  it("prices the audio tokens OpenAI reports, on the run and on the spend row", async () => {
+    const model = "openai/gpt-audio";
+    const { judge, ledger } = meteredJudge({
+      isManaged: true,
+      model,
+      promptDetails: { text_tokens: 700, audio_tokens: 500, cached_tokens: 0 },
+    });
+
+    const answer = await judge({ ...request, model });
+
+    // 700 x 2.5e-6 + 500 x 3.2e-5 + 80 x 1e-5 = 0.01855 USD.
+    expect(answer.costUsd).toBeCloseTo(0.01855, 12);
+    expect(ledger.recorded[0]?.usage).toMatchObject({
+      input_tokens: 700,
+      input_audio_tokens: 500,
     });
   });
 

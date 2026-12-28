@@ -13,6 +13,8 @@ import type {
   DeleteEvaluatorResponse,
   EvaluatorLabelResponse,
   EvaluatorResponse,
+  EvaluatorRestoreResponse,
+  EvaluatorTemplate,
   EvaluatorVersionSelector,
   EvaluatorVersionsResponse,
   UpdateEvaluatorBody,
@@ -67,6 +69,18 @@ export class EvaluatorsApiService {
     });
     return unwrapApiResult({
       operation: `fetch evaluator with ID or slug "${idOrSlug}"`,
+      data,
+      error,
+      response,
+      onError: this.handleApiError.bind(this),
+    });
+  }
+
+  /** The evaluators that ship with LangWatch, ready to turn on as online evaluations. */
+  async listTemplates(): Promise<EvaluatorTemplate[]> {
+    const { data, error, response } = await this.apiClient.GET("/api/v1/evaluators/templates");
+    return unwrapApiResult({
+      operation: "list evaluator templates",
       data,
       error,
       response,
@@ -131,6 +145,28 @@ export class EvaluatorsApiService {
     );
     return unwrapApiResult({
       operation: `list versions of evaluator "${id}"`,
+      data,
+      error,
+      response,
+      onError: this.handleApiError.bind(this),
+    });
+  }
+
+  /**
+   * Writes a whole older version back as the newest one: its settings replace the current ones.
+   * `saved` is false when the evaluator already was that version.
+   */
+  async restoreVersion(
+    id: string,
+    version: number,
+    body: { commitMessage?: string } = {},
+  ): Promise<EvaluatorRestoreResponse> {
+    const { data, error, response } = await this.apiClient.POST(
+      "/api/v1/evaluators/{evaluatorId}/versions/{version}/restore",
+      { params: { path: { evaluatorId: id, version } }, body },
+    );
+    return unwrapApiResult({
+      operation: `restore version ${version} of evaluator "${id}"`,
       data,
       error,
       response,

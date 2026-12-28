@@ -50,6 +50,8 @@ function unusedRepository(): EvaluatorRepository {
     findAll: notUsedHere,
     countActiveByProjects: notUsedHere,
     countByModel: notUsedHere,
+    findModelUses: notUsedHere,
+    findPromptConditions: notUsedHere,
     findPinnedWorkflowVersionIds: notUsedHere,
     findCopies: notUsedHere,
     create: notUsedHere,
@@ -114,6 +116,57 @@ describe("EvaluatorCodeService execute", () => {
       if (result.status !== "error") throw new Error("unreachable");
       expect(result.details).toBe("intentional kaboom");
       expect(result.traceback?.[0]).toContain("Traceback");
+    });
+  });
+
+  describe("when the caller waits a set time for the answer", () => {
+    /** @scenario "A guardrail names its own time limit to the engine" */
+    it.each([
+      [28_000, 28_000],
+      [27_998.6, 27_998],
+      [0.4, 1],
+    ])("names %s ms on the engine call as %s", async (answerWithinMs, timeoutMs) => {
+      const waits: (number | undefined)[] = [];
+      const service = buildService({
+        execute: async (call) => {
+          waits.push(call.timeoutMs);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        answerWithinMs,
+      });
+
+      expect(waits).toEqual([timeoutMs]);
+    });
+  });
+
+  describe("when the run comes from the queue", () => {
+    /** @scenario "A queued online evaluation says that nobody waits for it" */
+    it.each([
+      [{ waitForPendingGrant: false }, true],
+      [{}, undefined],
+    ])("starts a run asked with %j as background: %s", async (options, isBackground) => {
+      const asked: (boolean | undefined)[] = [];
+      const service = buildService({
+        execute: async (call) => {
+          asked.push(call.isBackground);
+          return { status: "success", result: { passed: true } };
+        },
+      });
+
+      await service.execute({
+        projectId: "test-project-id",
+        evaluatorId: "evaluator_code_errors_test",
+        data: { output: "hello" },
+        ...options,
+      });
+
+      expect(asked).toEqual([isBackground]);
     });
   });
 
@@ -223,6 +276,29 @@ describe("EvaluatorCodeService execute when the engine cannot start", () => {
       upstreamStatus: 502,
       errorType: "Runtime.InvalidEntrypoint",
     });
+  });
+});
+
+describe("EvaluatorCodeService execute when the run is too large", () => {
+  /** @scenario "A code evaluator's run over the size limit says how large it is" */
+  it.each([
+    [
+      { upstreamStatus: 413, bytes: 16 * 1024 * 1024 + 1, limitBytes: 16 * 1024 * 1024 },
+      "The code and its inputs are 16.1 MB, over the limit of 16 MB. Send shorter inputs.",
+    ],
+    [{ upstreamStatus: 413 }, "The code and its inputs are too large to run. Send shorter inputs."],
+  ])("answers an error result for %j that says so", async (meta, details) => {
+    const service = buildService({
+      execute: () => Promise.reject(new WorkflowExecutionFailedError({ meta })),
+    });
+
+    const result = await service.execute({
+      projectId: "test-project-id",
+      evaluatorId: "evaluator_code_errors_test",
+      data: { output: "boom" },
+    });
+
+    expect(result).toMatchObject({ status: "error", error_type: "CODE_EVALUATOR_ERROR", details });
   });
 });
 

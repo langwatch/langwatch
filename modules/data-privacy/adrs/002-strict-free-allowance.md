@@ -90,5 +90,11 @@ reads as free:
   This was to become one step of `payerOf`, free $1.00 first; as merged, credits are spent first
   and this cap is asked only when the payer is `none`, so credit-paid spend also counts towards
   the $1.00. Which comes first is an open question for the owner.
+- **Payer rules on PII checks (main).** A financed organisation (ADR-250, the free list) is
+  routed before the allowance and never capped by it. On `/v1/pii/*` the monthly maximum and,
+  with `release_pii_checks_need_payer` on, the need for a chargeable payer are asked first: a
+  free organisation with no bill or credits then gets `pii_checks_not_paid` with allowance
+  left. Both flags are off by default; whether the allowance should count as a payer is an open
+  question for the owner.
 - **Copied rule.** `usageBillingFactWins` is copied from the judge, not shared; moving it to
   billing's contract is a follow-up.

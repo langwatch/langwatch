@@ -1,12 +1,13 @@
 import {
+  type PiiChecksMaximumNoticedEventData,
   PII_REDACTION_SPEND_AGGREGATE_TYPE,
   PII_REDACTION_SPEND_PIPELINE_NAME,
   type PiiRedactionSpendPricedEventData,
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 /**
- * data-privacy's priced PII redaction calls on the organization's aggregate (ADR-201), each one
- * spend row by gateway's subscriber. The outbox resends a refused fact (ADR-250 decision 10).
+ * data-privacy's priced PII redaction calls (ADR-201), each one spend row by gateway's subscriber,
+ * and its checks' maximum notices for nurturing. The outbox resends a refused fact (ADR-250 d. 10).
  * Spec: modules/data-privacy/specs/pii-redaction-billing.feature
  */
 import {
@@ -28,8 +29,11 @@ import type { PiiRedactionSpendTotalRepository } from "../repositories/pii-redac
 import type { PiiRedactionSpendService } from "../services/pii-redaction-spend.service.ts";
 import { piiRedactionSpendTotalProjection } from "./pii-redaction-spend-total.projection.ts";
 import {
+  type PiiChecksMaximumNoticedEvent,
+  piiChecksMaximumNoticedEventSchema,
   type PiiRedactionSpendPricedEvent,
   piiRedactionSpendPricedEventSchema,
+  RecordPiiChecksMaximumNoticedCommand,
   RecordPiiRedactionSpendPricedCommand,
 } from "./pii-redaction-spend.commands.ts";
 import {
@@ -44,9 +48,10 @@ import {
 } from "./pii-redaction-spend.process.ts";
 
 export type PiiRedactionSpendPipeline = StaticPipelineDefinition<
-  PiiRedactionSpendPricedEvent,
+  PiiRedactionSpendPricedEvent | PiiChecksMaximumNoticedEvent,
   Record<string, Projection>,
-  { name: "recordSpendPriced"; payload: PiiRedactionSpendPricedEventData }
+  | { name: "recordSpendPriced"; payload: PiiRedactionSpendPricedEventData }
+  | { name: "recordChecksMaximumNoticed"; payload: PiiChecksMaximumNoticedEventData }
 >;
 
 export function buildPiiRedactionSpendPipeline({
@@ -63,9 +68,10 @@ export function buildPiiRedactionSpendPipeline({
     name: PII_REDACTION_SPEND_PIPELINE_NAME,
     aggregate: defineAggregate({ type: PII_REDACTION_SPEND_AGGREGATE_TYPE }),
   })
-    .withEvents([piiRedactionSpendPricedEventSchema])
+    .withEvents([piiRedactionSpendPricedEventSchema, piiChecksMaximumNoticedEventSchema])
     .withPostgresProjection(piiRedactionSpendTotalProjection({ store: spendTotals }))
     .withCommand("recordSpendPriced", RecordPiiRedactionSpendPricedCommand)
+    .withCommand("recordChecksMaximumNoticed", RecordPiiChecksMaximumNoticedCommand)
     .withProcessManager(PII_REDACTION_SPEND_PROCESS_NAME, (pm) =>
       pm
         .state(piiRedactionSpendStateSchema, PII_REDACTION_SPEND_INITIAL_STATE)

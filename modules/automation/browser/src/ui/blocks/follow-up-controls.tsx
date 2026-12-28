@@ -2,6 +2,7 @@
  * The pieces of the follow-up actions block: an action chip with its tick and grey summary, the
  * settings line under a ticked action, and the When and Grouped pickers. Props only, no reads.
  */
+import { VALUE_ALERT_DEFAULT_MIN_RESULTS } from "@langwatch/automation-contract";
 import { Checkbox } from "@langwatch/design-system/checkbox";
 import {
   Box,
@@ -385,6 +386,40 @@ function WindowedWhenFields({
           label: windowWords(minutes),
         }))}
         onChange={(minutes) => onChange({ ...when, windowMinutes: Number(minutes) })}
+      />
+      <Text as="span" textStyle="xs" color="fg.muted">
+        with at least {VALUE_ALERT_DEFAULT_MIN_RESULTS} results
+      </Text>
+    </HStack>
+  );
+}
+
+/** The score a fail is under, for an evaluation that answers with a score and no pass or fail. */
+export function FailLineField({
+  line,
+  onChange,
+}: {
+  line: number;
+  /** Left out for a member who cannot edit, who reads the line as text. */
+  onChange?: ((line: number) => void) | undefined;
+}) {
+  if (!onChange) {
+    return (
+      <Text flexBasis="100%" textStyle="xs" color="fg.muted" data-testid="follow-up-fail-line">
+        Counts as a fail below {line}
+      </Text>
+    );
+  }
+  return (
+    <HStack flexBasis="100%" gap={1.5} data-testid="follow-up-fail-line">
+      <Text as="span" textStyle="xs" color="fg.muted">
+        Counts as a fail below
+      </Text>
+      <NumberDraftInput
+        label="Counts as a fail below"
+        width="56px"
+        value={line}
+        onChange={onChange}
       />
     </HStack>
   );

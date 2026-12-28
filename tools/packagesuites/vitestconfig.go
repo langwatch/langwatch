@@ -29,22 +29,28 @@ const (
 )
 
 // openBuilders add no include of their own, so vitest's default holds.
-var openBuilders = []string{"defineConfig", "defineModuleVitestConfig"}
+var openBuilders = []string{"defineConfig", "defineModuleVitestConfig", "mergeConfig"}
 
 var configBuilder = regexp.MustCompile(`^define\w*Config$`)
 
-// addBuilders reads what the config's builder collects by itself: an unknown one is unread.
+// addBuilders reads what the config's builder collects by itself: an unknown one is unread, and so
+// is any other name the config exports.
 func addBuilders(g *fileGlobs, tokens []string) {
-	for _, token := range tokens {
+	for i, token := range tokens {
 		switch {
 		case token == browserBuilder:
 			if len(g.include) == 0 {
 				g.include = []string{browserGlob}
 			}
-		case configBuilder.MatchString(token) && !slices.Contains(openBuilders, token):
+		case (configBuilder.MatchString(token) || isExported(tokens, i)) && !slices.Contains(openBuilders, token):
 			g.unread = true
 		}
 	}
+}
+
+// isExported is whether the token is the name the config exports: a builder it calls or a variable.
+func isExported(tokens []string, i int) bool {
+	return i > 1 && tokens[i-1] == "default" && tokens[i-2] == "export" && tokens[i] != "{"
 }
 
 // globsOf reads the include and exclude arrays of a vitest config's source.

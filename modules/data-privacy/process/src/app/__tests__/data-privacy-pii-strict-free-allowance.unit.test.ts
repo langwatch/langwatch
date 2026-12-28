@@ -145,7 +145,6 @@ async function cloudOrganisation({
   const presidio = analyserAnswering({ redacted: "<redacted by Presidio>", calls: 4 });
   const flags = new Set([
     PII_REDACTION_MODEL_FLAG,
-    ...(freeListed ? [PII_REDACTION_MODEL_FREE_FLAG] : []),
     ...(allowanceFlag ? [PII_STRICT_FREE_ALLOWANCE_FLAG] : []),
   ]);
   const app = await createDataPrivacyTestApp({
@@ -198,6 +197,8 @@ async function cloudOrganisation({
     await spend.commands.recordSpendPriced.send(fact);
   }
   await app.setPiiRedactionLevel({ projectId: PROJECT_ID, level: "STRICT" });
+  // Listed after its rule is set: a PII change on a listed organisation asks it to pay.
+  if (freeListed) flags.add(PII_REDACTION_MODEL_FREE_FLAG);
 
   const send = async () => {
     const span = spanWith(SPAN_TEXT);

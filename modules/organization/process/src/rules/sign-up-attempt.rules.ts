@@ -53,3 +53,8 @@ export function attemptOf({
     createdAt: now,
   };
 }
+
+/** An address as attempts are stored and erased by: trimmed and lowercased. */
+export function addressOf(email: string): string {
+  return email.trim().toLowerCase();
+}

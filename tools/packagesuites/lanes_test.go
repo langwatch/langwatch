@@ -86,6 +86,10 @@ func TestUnrunReadsEachWayALaneCanMissAFile(t *testing.T) {
 		"the module builder keeps vitest's default":    {manifestTestOnly, "defineModuleVitestConfig({ kind: 'node' })", true},
 		"the browser builder collects its own files":   {manifestTestOnly, "defineBrowserVitestConfig()", false},
 		"an unknown builder proves nothing":            {manifestTestOnly, "defineOtherVitestConfig()", false},
+		"a builder of another name proves nothing":     {manifestTestOnly, "export default makeBrowserConfig();", false},
+		"an exported variable proves nothing":          {manifestTestOnly, "export default config;", false},
+		"an exported object keeps vitest's default":    {manifestTestOnly, "export default { test: {} };", true},
+		"a merge of known builders keeps the default":  {manifestTestOnly, "export default mergeConfig(defineConfig({}), { test: moduleVitestTestOptions({}) });", true},
 		"a dependency include is not a file glob":      {manifestTestOnly, `{ optimizeDeps: { include: ["react"] } }`, true},
 		"an exclude held in a variable proves nothing": {manifestTestOnly, "{ exclude: files }", false},
 		"an unknown list in an exclude proves nothing": {manifestTestOnly, "{ exclude: [...configDefaults.exclude, ...files] }", false},
@@ -152,6 +156,9 @@ func TestUnrunElsewhereWantsAStepOfThePackageItself(t *testing.T) {
 		return "jobs:\n  t:\n" + head + "    steps:\n      - run: " + step + "\n"
 	}
 	matrix := func(apps string) string { return "    strategy:\n      matrix:\n        app: " + apps + "\n" }
+	include := func(app string) string {
+		return "    strategy:\n      matrix:\n        include:\n          - os: linux\n            app: " + app + "\n"
+	}
 	for name, c := range map[string]struct {
 		workflow string
 		runs     bool
@@ -166,6 +173,25 @@ func TestUnrunElsewhereWantsAStepOfThePackageItself(t *testing.T) {
 		"a matrix naming it":       {job(matrix("[b, a]"), matrixRun), true},
 		"a matrix expression":      {job(matrix(fromJSON), matrixRun), true},
 		"a matrix without it":      {job(matrix("[b, c]"), matrixRun), false},
+		"a matrix row naming it":   {job(include("a"), matrixRun), true},
+		"no matrix row naming it":  {job(include("b"), matrixRun), false},
+		"its vitest with options":  {job("", "pnpm --filter @fix/a exec vitest run $COV --reporter=json --outputFile=out/a.json"), true},
+		"one file of its suite":    {job("", "pnpm exec vitest run src/x.test.ts\n        working-directory: packages/a"), false},
+		"one folder of its suite":  {job("", "pnpm exec vitest run src\n        working-directory: packages/a"), false},
+		"a file after its options": {job("", "pnpm --filter @fix/a exec vitest run --bail 1 src/x.test.ts"), false},
+		"its script on one file":   {job("", "pnpm --filter @fix/a test src/x.test.ts"), false},
+		"an inline config":         {job("", "pnpm --filter @fix/a exec vitest run --config=config/unit.config.ts"), true},
+		"a separate config":        {job("", "pnpm --filter @fix/a exec vitest run --config config/unit.config.ts"), true},
+		"a short config option":    {job("", "pnpm --filter @fix/a test -c config/unit.config.ts"), true},
+		"a separate output file":   {job("", "pnpm --filter @fix/a exec vitest run --reporter json --outputFile out/a.json"), true},
+		"a dotted output file":     {job("", "pnpm --filter @fix/a exec vitest run --outputFile.json out/a.json --bail 1"), true},
+		"a filter after its name":  {job("", "pnpm test --filter @fix/a"), true},
+		"a file after a config":    {job("", "pnpm --filter @fix/a exec vitest run --config config/unit.config.ts src/x.test.ts"), false},
+		"a folder after a config":  {job("", "pnpm --filter @fix/a exec vitest run --config config/unit.config.ts src"), false},
+		"a folder after an inline": {job("", "pnpm --filter @fix/a exec vitest run --outputFile=out/a.json src"), false},
+		"a file after coverage":    {job("", "pnpm --filter @fix/a exec vitest run --coverage src/x.test.ts"), false},
+		"its output in a file":     {job("", "pnpm --filter @fix/a test 2>&1 | tee out/a.log"), true},
+		"only one folder":          {job("", "pnpm --filter @fix/a exec vitest run --dir src/unit"), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			root, projects := workspace(t, map[string]string{

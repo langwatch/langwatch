@@ -78,6 +78,7 @@ describe("the spend quantity vocabulary", () => {
           input_tokens: 869,
           output_tokens: 207,
           cache_read_input_tokens: 11,
+          cache_read_audio_tokens: 0,
           cache_creation_input_tokens: 5,
           cache_creation_1h_tokens: 0,
           reasoning_tokens: 0,

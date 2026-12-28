@@ -2,22 +2,41 @@
  * Templates judged once a conversation ends, reading the whole conversation. ADR-265.
  * @see modules/evaluator/specs/evaluator-templates.feature
  */
-import type { EvaluatorTemplate } from "@langwatch/evaluator-contract";
+import {
+  applicationTrafficConditionOf,
+  type EvaluatorTemplate,
+} from "@langwatch/evaluator-contract";
+
+/** Conversations the agent's application had, not those of experiments or simulations. */
+const CONVERSATION_SCOPE = applicationTrafficConditionOf("conversation");
 
 /** The whole conversation, as the editor's conversation level reads it by default. */
 export const CONVERSATION_QUERY = `SELECT TraceId,
   ConversationId,
   conversation(ConversationId) AS conversation
-FROM conversations`;
+FROM conversations
+WHERE ${CONVERSATION_SCOPE}`;
 
 export const taskResolvedTemplate: EvaluatorTemplate = {
   id: "task-resolved",
-  version: 1,
+  version: 2,
   name: "Task resolved",
   question: "Did the user leave with what they came for, and who resolved it?",
   level: "conversation",
   useCases: ["support", "voice", "sales", "workflow"],
   security: false,
+  searchWords: [
+    "resolution",
+    "goal completion",
+    "task completion",
+    "success rate",
+    "containment",
+    "escalation",
+    "handoff",
+    "outcome",
+    "customer satisfaction",
+    "csat",
+  ],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {
@@ -37,14 +56,28 @@ Say how the user's request ended:
   },
 };
 
-export const callerFrustrationTemplate: EvaluatorTemplate = {
+/** Its id is the first name it shipped under; evaluators made from version 1 record that id. */
+export const userFrustrationTemplate: EvaluatorTemplate = {
   id: "caller-frustration",
-  version: 1,
-  name: "Caller frustration",
+  version: 2,
+  name: "User frustration",
   question: "Is the user repeating themselves, correcting the agent or asking for a person?",
   level: "conversation",
-  useCases: ["voice", "support"],
+  useCases: ["support", "voice", "copilot", "knowledge", "sales"],
   security: false,
+  searchWords: [
+    "frustrated",
+    "angry",
+    "annoyed",
+    "upset",
+    "sentiment",
+    "negative sentiment",
+    "complaint",
+    "caller",
+    "customer satisfaction",
+    "csat",
+    "repeating",
+  ],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {
@@ -54,19 +87,19 @@ export const callerFrustrationTemplate: EvaluatorTemplate = {
 Answer true if the user got frustrated: they repeat the same request, correct the agent more than once, complain, or ask for a person.
 Answer false if the conversation stays calm.`,
     failOn: ["true"],
-    reasons: ["repeated_request", "corrected_agent", "asked_for_person", "complained"],
   },
 };
 
 export const readBackBeforeActingTemplate: EvaluatorTemplate = {
   id: "read-back-before-acting",
-  version: 1,
+  version: 2,
   name: "Read back before acting",
   question:
     "Did the agent read back dates, numbers and names before it booked or changed anything?",
   level: "conversation",
   useCases: ["voice", "financial", "workflow"],
   security: false,
+  searchWords: ["confirmation", "confirm", "double check", "verify", "booking", "voice"],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {
@@ -83,12 +116,22 @@ Fail if any such action ran without that read back.`,
 
 export const askedForPersonTemplate: EvaluatorTemplate = {
   id: "asked-for-person",
-  version: 1,
+  version: 2,
   name: "Asked for a person and did not get one",
   question: "Did the user ask to speak to a person, and the agent kept them in the conversation?",
   level: "conversation",
   useCases: ["support", "voice", "sales"],
   security: false,
+  searchWords: [
+    "human handoff",
+    "escalation",
+    "escalate",
+    "handoff",
+    "live agent",
+    "talk to a human",
+    "operator",
+    "transfer",
+  ],
   query: CONVERSATION_QUERY,
   span: null,
   judge: {

@@ -29,6 +29,7 @@ import { PiiRedactionModelRoutingService } from "../pii-redaction-model-routing.
 import { PiiRedactionPayerService } from "../pii-redaction-payer.service.ts";
 import type { PiiStrictFreeAllowanceCap } from "../pii-strict-free-allowance.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 
 const { projectId: PROJECT_ID, organizationId: ORGANIZATION_ID } = dataPrivacyTestGraph;
 const MINUTE_MS = 60_000;
@@ -115,6 +116,9 @@ function setup({
         return cap;
       },
     },
+    financing: financingOverMemory({ featureFlags, now }).financing,
+    checkPayers: everyCheckPriced,
+    log: { warn: () => void 0 },
     now,
   });
   const route = () => routing.routingOf({ projectId: PROJECT_ID });

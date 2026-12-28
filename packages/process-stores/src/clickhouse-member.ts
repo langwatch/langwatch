@@ -16,14 +16,17 @@ import {
   ClickHouseShutdownService,
   ClickHouseStatementAdmission,
   ClickHouseUnavailableErrorFactory,
+  ClickHouseWritesHeldError,
   DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
   DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT,
   detectColdScan,
   MANAGED_SERVER_QUERY_SETTINGS,
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
+  OrganizationMoves,
   QUERY_LIMIT_QUERY,
   queryLimitOf,
+  QueryTracer,
   RetryPolicy,
   routingDriver,
   SERVER_QUERY_LIMIT_QUERY,
@@ -42,6 +45,7 @@ import {
   type ClickHouseLaneStats,
   type ClickHouseStatementOperation,
   type IdentityOperation,
+  type MovingOrganizations,
   type TenantDirectory,
 } from "@langwatch/clickhouse-client";
 import { CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS } from "@langwatch/eventing";
@@ -61,6 +65,7 @@ import {
   usernameOf,
 } from "./clickhouse-password-file.ts";
 import { privateRoutesOnTheSharedServer } from "./clickhouse-routes.ts";
+import { clickHouseStatementTracer } from "./clickhouse-statement-spans.ts";
 import type {
   ClickHouseConfig,
   ClickHousePrivateRoute,
@@ -68,6 +73,8 @@ import type {
   ProcessConfig,
 } from "./config.ts";
 import type { BuiltMember } from "./datastore-members.ts";
+import type { OrganizationMoveRecords } from "./organization-move-records.ts";
+import { OrganizationMoveWatch, servingProcessId } from "./organization-move-watch.ts";
 import { PrivateDataplaneRefusals } from "./private-dataplane-refusal.ts";
 
 /** The vendor client, built once per physical endpoint this process reaches. */
@@ -133,6 +140,25 @@ export function vendorClickHouseClientOptions({
   };
 }
 
+/**
+ * The name a server's replicas are asked together by. None on a managed server: it refuses the
+ * app's user a query to other replicas, so the one that answers speaks for them.
+ */
+export function clusterNameOf(server: {
+  config: ClickHouseConfig;
+  instance: string;
+}): string | undefined {
+  return isManagedServer(server) ? undefined : server.config.cluster;
+}
+
+function warnClusterUnknown(server: { cluster: string; replicas: number }): void {
+  createLogger("langwatch:clickhouse:mutations").warn(
+    server,
+    "this ClickHouse server does not know the cluster CLICKHOUSE_CLUSTER names, so a delete is " +
+      "checked on one of its replicas only",
+  );
+}
+
 function isManagedServer({
   config,
   instance,
@@ -141,7 +167,12 @@ function isManagedServer({
   instance: string;
 }): boolean {
   if (instance === SHARED_CLICKHOUSE_TARGET) return false;
-  const identities = [config.privateRoutes, config.readerPrivateRoutes, config.writerPrivateRoutes];
+  const identities = [
+    config.privateRoutes,
+    config.readerPrivateRoutes,
+    config.writerPrivateRoutes,
+    config.stagedRoutes,
+  ];
   return identities.some((routes) =>
     routes?.some((route) => route.organizationId === instance && route.isManaged === true),
   );
@@ -167,10 +198,10 @@ function clickHouseStatementMetrics(): StatementMetrics {
   });
 
   return {
-    observeDuration: ({ queryType, table, durationSeconds }) =>
-      duration.observe(durationSeconds, { query_type: queryType, table }),
-    incrementCount: ({ queryType, outcome }) =>
-      total.inc({ query_type: queryType, status: outcome }),
+    observeDuration: ({ queryType, table, target, durationSeconds }) =>
+      duration.observe(durationSeconds, { query_type: queryType, table, target }),
+    incrementCount: ({ queryType, target, outcome }) =>
+      total.inc({ query_type: queryType, target, status: outcome }),
   };
 }
 
@@ -210,8 +241,10 @@ const STATEMENT_BOUND_INSTANCE = "routed";
 class ClickHouseOverloadedError extends HandledError {
   declare readonly code: "clickhouse_overloaded";
 
-  constructor(options: { reasons?: readonly Error[] } = {}) {
+  constructor(options: { reasons?: readonly Error[]; retryAfterMs?: number | undefined } = {}) {
+    const { retryAfterMs } = options;
     super("clickhouse_overloaded", "Too many queries in flight", {
+      ...(retryAfterMs === undefined ? {} : { meta: { retryAfterMs } }),
       httpStatus: 503,
       fault: "platform",
       retryable: true,
@@ -224,7 +257,10 @@ class ClickHouseOverloadedError extends HandledError {
 
 export class OverloadedRefusal extends ClickHouseOverloadErrorFactory {
   create({ cause }: { cause: unknown }): unknown {
-    return new ClickHouseOverloadedError({ reasons: cause instanceof Error ? [cause] : [] });
+    return new ClickHouseOverloadedError({
+      reasons: cause instanceof Error ? [cause] : [],
+      retryAfterMs: cause instanceof ClickHouseWritesHeldError ? cause.retryAfterMs : undefined,
+    });
   }
 }
 
@@ -508,6 +544,19 @@ function sharedAnswerOf({ connection }: { connection: { shared(): ClickHouseClie
   };
 }
 
+/** Ready once shared answers and the record of moves was read; a failed read blocks nothing. */
+function answerOf({
+  shared,
+  watch,
+}: {
+  shared: () => Promise<void>;
+  watch: OrganizationMoveWatch | undefined;
+}) {
+  return async () => {
+    await Promise.all([shared(), watch?.firstLook()]);
+  };
+}
+
 /** Shadow posture (ADR-272 Decided 4): the api still boots, and says which variables to unset. */
 function warnOfSystemCredential({
   config,
@@ -529,9 +578,11 @@ function warnOfSystemCredential({
 function connectIdentities({
   config,
   directory,
+  moving,
 }: {
   config: ClickHouseConfig;
   directory: TenantDirectory;
+  moving?: MovingOrganizations | undefined;
 }) {
   const identities = clickhouseIdentitiesOf({ config });
   // Read before anything opens, so an unreadable file stops the boot by name.
@@ -542,9 +593,11 @@ function connectIdentities({
   const connect = (
     configuration: ClickHouseConfiguration,
     passwordFile: ClickHousePasswordFile | undefined,
+    movingHere?: MovingOrganizations,
   ) =>
     ClickHouseConnectionService.create({
       directory,
+      ...(movingHere === undefined ? {} : { moving: movingHere }),
       clientFactory: new VendorClickHouseClientFactory({
         config,
         sharedPasswordFile: passwordFile,
@@ -555,7 +608,7 @@ function connectIdentities({
         : { maxTenantCacheEntries: config.maxTenantCacheEntries }),
     }).connect(configuration);
   // The password file is the system user's; the reader's credential is in its URL.
-  const system = identities.system && connect(identities.system, sharedPasswordFile);
+  const system = identities.system && connect(identities.system, sharedPasswordFile, moving);
   const reader = identities.reader && connect(identities.reader, undefined);
   // The writer only where the system is absent: beside it, every insert goes as the system.
   const writer =
@@ -573,6 +626,11 @@ function connectIdentities({
   return { system, reader, writer, enforcing, connections, connection, configuration };
 }
 
+/** Whether this process connects as the system identity: a shared URL, or any route of its own. */
+function holdsSystemEndpoint(config: ClickHouseConfig): boolean {
+  return Boolean(config.url?.trim()) || (config.privateRoutes?.length ?? 0) > 0;
+}
+
 /** The routes the client names: the system's, or the reader's in a process holding no system. */
 function clientRoutesOf({
   config,
@@ -586,6 +644,30 @@ function clientRoutesOf({
     routes: (holdsSystem ? config.privateRoutes : config.readerPrivateRoutes) ?? [],
     malformedRoutes: (holdsSystem ? config.malformedRoutes : config.malformedReaderRoutes) ?? [],
   };
+}
+
+/**
+ * The host name of each server, by the target a statement names: never the URL, with its login.
+ * An organization is its own target only while its route is served, so a staged one names it too.
+ */
+function serverAddressesOf({
+  sharedUrl,
+  staged,
+  routes,
+}: {
+  sharedUrl: string | undefined;
+  staged: readonly ClickHousePrivateRoute[];
+  routes: readonly ClickHousePrivateRoute[];
+}): ReadonlyMap<string, string> {
+  const endpoints = [
+    ...(sharedUrl === undefined ? [] : [{ target: SHARED_CLICKHOUSE_TARGET, url: sharedUrl }]),
+    ...[...staged, ...routes].map(({ organizationId, url }) => ({ target: organizationId, url })),
+  ];
+  return new Map(
+    endpoints.flatMap(({ target, url }) =>
+      URL.canParse(url) ? [[target, new URL(url).hostname] as const] : [],
+    ),
+  );
 }
 
 /** Each present route's variable and each malformed one's, as refusals name them. */
@@ -606,6 +688,70 @@ function routeVariablesOf({
   ];
 }
 
+/** The organizations that may move while this process runs, and what they change as they do. */
+interface MovingMember {
+  readonly moves: OrganizationMoves;
+  readonly watch: OrganizationMoveWatch | undefined;
+  readonly connection: MovingOrganizations;
+  readonly directory: TenantDirectory;
+}
+
+/**
+ * Follows the staged routes of a process that holds the system identity alone. One that also
+ * holds a reader or a writer has no staged credential for it, so it follows none and reports
+ * nothing: the driver of a move then stops and names it.
+ */
+function movingMemberOf({
+  config,
+  directory,
+  role,
+  moveRecords,
+  routes,
+}: {
+  config: ClickHouseConfig;
+  directory: TenantDirectory;
+  role: ProcessConfig["role"] | undefined;
+  moveRecords: OrganizationMoveRecords | undefined;
+  routes: Map<string, string>;
+}): MovingMember | undefined {
+  const isAlone = !config.readerUrl?.trim() && !config.writerUrl?.trim();
+  const staged = (config.stagedRoutes ?? []).map(({ organizationId, label, url }) => ({
+    organizationId,
+    label: label ?? "",
+    url,
+  }));
+  if (moveRecords === undefined || staged.length === 0 || !isAlone || !config.url?.trim()) {
+    return undefined;
+  }
+  const moves = OrganizationMoves.create({
+    staged,
+    routes,
+    whileHeld: role === "worker" ? "refuse" : "wait",
+  });
+  const recordedOf = directory.recordedPrivateDataplaneOf?.bind(directory);
+  return {
+    moves,
+    watch: OrganizationMoveWatch.start({
+      moves,
+      records: moveRecords,
+      processId: servingProcessId({ role: role ?? "none" }),
+    }),
+    connection: { moves, routes, staged },
+    directory: {
+      organizationForTenant: (tenantId) => directory.organizationForTenant(tenantId),
+      ...(recordedOf === undefined
+        ? {}
+        : {
+            recordedPrivateDataplaneOf: async (organizationId) => {
+              const recorded = await recordedOf(organizationId);
+              if (!moves.follows({ organizationId })) return recorded;
+              return { ...recorded, clickhouseLabel: moves.recordedLabelOf({ organizationId }) };
+            },
+          }),
+    },
+  };
+}
+
 /**
  * The routed client, and the close that shuts every endpoint it opened. The
  * tenant guard is outermost, so a statement that cannot name its tenant is
@@ -615,15 +761,29 @@ export function buildClickHouse(options: {
   config: ClickHouseConfig;
   directory: TenantDirectory;
   role?: ProcessConfig["role"] | undefined;
+  /** The record of moving organizations; absent, a staged route is never served. */
+  moveRecords?: OrganizationMoveRecords | undefined;
 }): BuiltMember<ClickHouseQueryClient> {
   const { config } = options;
-  const { system, reader, writer, enforcing, connections, connection, configuration } =
-    connectIdentities(options);
-  warnOfSystemCredential({ config, role: options.role });
   const { sharedUrl, routes, malformedRoutes } = clientRoutesOf({
     config,
-    holdsSystem: system !== undefined,
+    holdsSystem: holdsSystemEndpoint(config),
   });
+  const servedRoutes = new Map(routes.map((route) => [route.organizationId, route.url]));
+  const moving = movingMemberOf({
+    config,
+    directory: options.directory,
+    role: options.role,
+    moveRecords: options.moveRecords,
+    routes: servedRoutes,
+  });
+  const { system, reader, writer, enforcing, connections, connection, configuration } =
+    connectIdentities({
+      config,
+      directory: moving?.directory ?? options.directory,
+      moving: moving?.connection,
+    });
+  warnOfSystemCredential({ config, role: options.role });
   warnOfPrivateRoutesOnTheSharedServer({ sharedUrl, routes });
 
   setWindowedReadMetrics(clickHouseWindowedReadMetrics());
@@ -698,6 +858,10 @@ export function buildClickHouse(options: {
     readerDriver: reader && routingDriver(reader),
     writerDriver: writer && routingDriver(writer),
     tenantGuard: skippedTenantChecks(),
+    tracer: new QueryTracer({
+      tracer: clickHouseStatementTracer({ fastShare: config.fastStatementTraceShare }),
+    }),
+    serverAddresses: serverAddressesOf({ sharedUrl, staged: config.stagedRoutes ?? [], routes }),
     retries: new RetryPolicy({
       transientMessageFragments: CLICKHOUSE_STATEMENT_RETRY_MESSAGE_FRAGMENTS,
       onRetry: ({ request, attempt, maxAttempts, delayMs, error, level }) =>
@@ -724,23 +888,29 @@ export function buildClickHouse(options: {
             rate: config.shadowSampleRate ?? 0,
           }),
         }),
-    privateRoutes: new Map(routes.map((route) => [route.organizationId, route.url])),
+    privateRoutes: servedRoutes,
+    moves: moving?.moves,
     privateRouteVariables: routeVariablesOf({ routes, malformedRoutes }),
     organizationOf: (tenantId) => connection.organizationOf(tenantId),
     routeTenantSet: ({ tenantIds, organizationId }) =>
       connection.routeTenantSet({ tenantId: tenantIds[0] ?? "", tenantIds, organizationId }),
     placementOf: (tenantId) => connection.placementOf(tenantId),
+    clusterOf: (target) => clusterNameOf({ config, instance: target }),
+    onClusterUnknown: warnClusterUnknown,
   });
 
   return {
     value: client,
     close: () => {
+      moving?.watch?.stop();
       for (const endRead of limitReads) endRead();
       for (const instance of boundInstances) telemetry.unregisterLimiter(instance);
       return Promise.all(
         connections.map((each) => ClickHouseShutdownService.create().shutdown(each)),
       ).then(() => undefined);
     },
-    ...(configuration.shared === undefined ? {} : { answer: sharedAnswerOf({ connection }) }),
+    ...(configuration.shared === undefined
+      ? {}
+      : { answer: answerOf({ shared: sharedAnswerOf({ connection }), watch: moving?.watch }) }),
   };
 }

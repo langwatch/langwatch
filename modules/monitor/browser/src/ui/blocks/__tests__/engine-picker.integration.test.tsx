@@ -1,3 +1,4 @@
+import { ENGINE_CHOICES } from "@langwatch/monitor-contract/draft";
 /**
  * @vitest-environment jsdom
  *
@@ -8,7 +9,6 @@ import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { ENGINE_CHOICES } from "../../../model/online-evaluation-judge.ts";
 import { renderWithMonitorHost } from "../../../testing.tsx";
 import { EnginePicker } from "../engine-picker.tsx";
 
@@ -16,7 +16,8 @@ const PURPOSES = {
   llm_judge: "A model reads each trace and answers a question you write in plain words.",
   decision: "Fast, low-cost answers to simple questions, on every trace.",
   code: "Your own Python code, for exact rules such as checking a format.",
-  query: "Checks facts the trace already holds, such as cost, latency or errors.",
+  exact_checks:
+    "Checks with one right answer: the same text, rules on the text, or a query result.",
   pii: "Finds personal data such as names, emails and card numbers.",
   topics: "Groups the traces of each batch by what they are about.",
   specialised: "Ready-made evaluators, such as RAG checks and content safety.",
@@ -24,14 +25,7 @@ const PURPOSES = {
 
 function renderPicker({ isBatch = true, disabled = false } = {}) {
   renderWithMonitorHost(
-    <EnginePicker
-      value={null}
-      onChange={vi.fn()}
-      onOpenDrawer={vi.fn()}
-      isMicrobatchEnabled
-      isBatch={isBatch}
-      disabled={disabled}
-    />,
+    <EnginePicker value={null} onChange={vi.fn()} isBatch={isBatch} disabled={disabled} />,
   );
   return userEvent.setup({ pointerEventsCheck: 0 });
 }

@@ -13,10 +13,12 @@ import {
   slackChannelListingSchema,
 } from "./automation.responses.ts";
 import {
+  automationApiPreviewQueryMatchesInputSchema,
   automationApiCreateInputSchema,
   automationApiFireHistoryTrpcInputSchema,
   automationApiListSlackChannelsInputSchema,
   automationApiPreviewEmailInputSchema,
+  automationApiPreviewMatchedEmailInputSchema,
   automationApiProjectScopeSchema,
   automationApiRecentActivityInputSchema,
   automationApiRecentFiresInputSchema,
@@ -43,6 +45,7 @@ import {
   reportScheduleStatusSchema,
   triggerFireRowSchema,
   triggerFireStatsSchema,
+  triggerMatchPreviewSchema,
 } from "./trigger.queries.ts";
 import { triggerSchema } from "./trigger.ts";
 import { webhookDeliveryRowSchema } from "./webhook-delivery.ts";
@@ -139,6 +142,11 @@ export const automationTrpc = defineTrpcContract("automation")
   .withInput(automationApiPreviewEmailInputSchema)
   .withOutput(automationEmailPreviewSchema)
 
+  /** The same email built from real matches: a mutation, so no trace text stands in a URL. */
+  .mutation("previewMatchedEmail")
+  .withInput(automationApiPreviewMatchedEmailInputSchema)
+  .withOutput(automationEmailPreviewSchema)
+
   .mutation("upsert")
   .withInput(automationApiUpsertInputSchema)
   .withOutput(triggerSchema)
@@ -147,6 +155,11 @@ export const automationTrpc = defineTrpcContract("automation")
   .query("describeQuery")
   .withInput(automationApiDescribeQueryInputSchema)
   .withOutput(triggerQueryDescriptionSchema)
+
+  /** The recent traces an unsaved statement matched, as ids the traces list then reads. */
+  .query("previewQueryMatches")
+  .withInput(automationApiPreviewQueryMatchesInputSchema)
+  .withOutput(triggerMatchPreviewSchema)
 
   /** An online evaluation's live follow-up actions, redacted, oldest first. */
   .query("findFollowUpActions")

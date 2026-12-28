@@ -55,6 +55,9 @@ outbox, given 5 s to take it, and a worker sends it again for about 6 hours (ADR
 It is logged and lost only when the outbox does not take it either. Recording still never fails a
 batch, and holds one model call for about 7 s at most, however many spans the call carries.
 
+**Revised 2026-12-26:** PII checks (evaluators, guardrails, `/v1/pii`) have an acceptance and a
+monthly maximum of their own, apart from traces (decision 15).
+
 > One line: every strict batch the PII redaction model answers is priced in data-privacy at a
 > published rate per character and recorded as a priced fact; gateway writes it to
 > `gateway_spend` as request type `pii_redaction`; billing reports the month's dollars on a
@@ -124,7 +127,9 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
    a change to the list during a call never prices that call. A free list that cannot be read
    sends the batch to Presidio as `routing_error`, priced for nobody: a recorded fact fixes its
    request id's price for good, so a guessed zero would stay, and a guessed full price could charge
-   a free org.
+   a free org. An organization admin's acceptance of the price ends the list's effect while the
+   flag stays on: from then its calls are priced, unless staff keep the organization free
+   (`setPiiModelKeptFree`, the data-privacy README's Financing).
 8. **The spend is outside gateway budgets.** The debits process skips `pii_redaction`
    outcomes, so a spent AI budget never turns redaction off.
 9. **A meter of its own, reported only once Stripe holds it.** `langwatch_pii_redaction_usd`,
@@ -151,12 +156,12 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
     `GROWTH_PII_REDACTION_EUR_ANNUAL` instead, on the same meter at the same unit amount, since
     Checkout refuses a monthly line on an annual plan (ADR-174 v24). Both modes map every one of
     these ids. The settings page quotes Strict at
-    0.425 euros per 1M characters to a euro Growth subscription, read off its plan type
-    (`GROWTH_SEAT_EUR_*`). That is display only; the charge follows the Stripe subscription. The
-    page quotes dollars when the reader may not read the plan, or the plan is no
-    `GROWTH_SEAT_EUR_*` one (a plan set in Ops, Enterprise, or a custom seat price with no
-    lookup key). It quotes no price at all until a plan answers; a refresh that fails keeps the
-    last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
+    0.425 euros per 1M characters to an organization billed in euros. A Growth plan type names its
+    currency (`GROWTH_SEAT_EUR_*`); for any other paid plan (legacy, Enterprise, set in Ops) the
+    page asks billing, which reads the currency Stripe holds the customer in. That is display
+    only; the charge follows the Stripe subscription. The page quotes dollars when the reader may
+    not read the plan, the plan is free, or no Stripe currency is fixed. It quotes no price at all
+    until the plan and that currency answer; a refresh that fails keeps the last answer. A rule saved at Strict meanwhile waits, reading the plan again, then asks.
 12. **No free monthly amount (revised 2026-12-14).** Every character the model is sent is priced
     from the first one of the month, or of its price line when that was added later on a Cloud
     subscription (decision 15; a connected contract keeps the whole month); the meter reports
@@ -172,8 +177,11 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
     to a floor: a 50-character span is 25,000 nano-USD. This is assumed, not yet decided for good;
     a minimum would be a code change in data-privacy and a new rate version.
 14. **The free list has no end date.** Organizations on `release_pii_redaction_model_free` stay
-    free for as long as LangWatch keeps them on it. Ending it is an operator change to the flag,
-    not a deploy; calls recorded while it was on stay at zero (decision 7).
+    free for as long as LangWatch keeps them on it, or until one of their admins accepts the price
+    (decision 7). Ending it for the others is an operator change to the flag, not a deploy; calls
+    recorded while it was on stay at zero. Once
+    `release_pii_checks_need_payer` is on (off by default) it covers traces only: evaluators,
+    guardrails and `/v1/pii` then need a payer (ADR-213 decision 2).
 15. **Usage is billed only from the moment the price line was added and an organization admin
     accepted the price (revised 2026-11-26).** All charges start from the day the line is added to
     the subscription (Sergio, 2026-11-26). The month the meter reports starts at the latest of the
@@ -192,7 +200,7 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
 
     **Only an organization whose admin accepted the price is priced.** On Cloud, a Strict batch of
     an organization with the flag reaches the model when the organization is on the free list
-    (unpriced) or an organization admin accepted the price (priced); otherwise it stays on Presidio,
+    and never accepted (unpriced) or an organization admin accepted the price (priced); otherwise it stays on Presidio,
     counted and logged as `not_accepted`, and nothing is recorded: an organization on Strict without
     a recorded acceptance, including one that confirmed the price before this change, keeps
     rule-based detection (Presidio) at no charge until an organization admin accepts again. The
@@ -211,6 +219,34 @@ batch, and holds one model call for about 7 s at most, however many spans the ca
     waiting for the price or the spend read, and kept as reported, even above the spend from the
     acceptance on. The replay is not bounded in time: that limit is the shared meter reporter's, as
     the trade-offs state. Self-hosted is unchanged: the licence decides and no call is priced.
+
+    **PII checks have an acceptance and a maximum of their own (revised 2026-12-27).** The price can
+    be accepted for checks alone (`Organization.piiChecksPriceAcceptedAt` and
+    `piiChecksPriceAcceptedByUserId`), through `DataPrivacyApi.acceptPiiChecksPrice`, which takes an
+    admin's user id and refuses an API key.
+    The acceptance above covers checks too, from its own date. Billing counts from the first of
+    the two: before the organization-wide one only checks are priced, so traces add nothing. On
+    Cloud an organization's checks share one maximum per UTC month at list price, 100 USD unless
+    staff set another, whoever pays. At it every check pauses until the next month and none is
+    charged; a guardrail is skipped and its text passes, marked as not checked. Traces neither
+    count nor pause. Use is summed about once a minute, so checks overshoot a little, and a use
+    that cannot be read pauses nothing. A process that dies loses at most its last minute of
+    counts: those checks are billed but not counted towards the maximum. Admins (through nurturing)
+    and operators hear once at 80 percent and once at the maximum, and again once the organization
+    starts to pay or its maximum changes. A second acceptance repeats nothing.
+    Staff can keep an organization's checks free up to an amount; an acceptance ends that. Staff can
+    also charge checks for an organization that agreed with LangWatch outside the product, with
+    `privacy.set_pii_check_terms` (ADR-202). That stores the date and no user, so billing counts
+    from it as from an acceptance and never earlier. It is refused on the free plan and when neither
+    the bill nor credits can be charged. Staff can take it away until an admin accepts either price:
+    what the meter already sent stays billed, a report under way may still arrive with use from
+    before, and nothing after that is billed. Prepaid credits are different: the balance is worked
+    out on every read and counts PII only from the stored date, so the credits used since the charge
+    come back when staff take it away. Charged again in the same month, new use is billed
+    once it passes what was already sent. For an organization on the free list the cost of free
+    checks counts towards the monthly cap on what LangWatch pays, which its traces share. A late trace refused at the maximum is not sent again. Self-hosted has
+    neither price nor maximum. Spec:
+    `modules/data-privacy/specs/pii-checks-monthly-maximum.feature`.
 
 ## Rationale / Trade-offs
 

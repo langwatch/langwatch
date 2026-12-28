@@ -39,6 +39,7 @@ describe("StepLogTail", () => {
         hosts: ["db opensesame-held", 3],
         nested: { inner: { dsn: "postgres://app:opensesame@db:5432/app" } },
         cause: new Error("refused opensesame-held"),
+        parsed: Object.assign(new SyntaxError("bad"), { code: "opensesame-held" }),
         attempts: 2,
       });
 
@@ -46,7 +47,7 @@ describe("StepLogTail", () => {
       expect(JSON.stringify(forwarded)).not.toContain("opensesame");
       expect(forwarded[0]?.fields).toMatchObject({
         hosts: ["db ***", 3],
-        cause: "refused ***",
+        cause: "Error: refused ***",
         attempts: 2,
       });
     });

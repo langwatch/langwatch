@@ -654,6 +654,19 @@ func TestUnitWeigherSharesAScript(t *testing.T) {
 	assert.Equal(t, map[string]float64{"@fix/big\ttest:integration": 900}, weights.Scripts)
 }
 
+// @scenario "A part with a measured line of its own weighs that"
+func TestUnitWeigherReadsAPartsOwnLine(t *testing.T) {
+	_, units, _ := splitFixture()
+	source := "@fix/big  960\n@fix/big  test:integration  900\n@fix/big  test:integration  3/3  600\n@fix/big  test:integration  1/2  450\n"
+	weights, errs := ParseWeights(source, "weights")
+	require.Empty(t, errs)
+	weightOf := UnitWeigher(weights, nil)
+
+	assert.Equal(t, []float64{60, 300, 300, 600}, []float64{weightOf(units[0]), weightOf(units[1]), weightOf(units[2]), weightOf(units[3])})
+	_, errs = ParseWeights("@fix/big  test:integration  3/3  600\n@fix/big  test:integration  3/3  500\n", "weights")
+	assert.Len(t, errs, 1)
+}
+
 // @scenario "A part runs its script with vitest's shard argument, uncached"
 func TestCommandForRunsAPartThroughPnpmWithItsShard(t *testing.T) {
 	big, units, _ := splitFixture()

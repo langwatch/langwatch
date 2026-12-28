@@ -31,6 +31,8 @@ export const prismaTableCatalogue = {
   "SeatRequest": "SeatRequest",
   "OverseerAccessRequest": "OverseerAccessRequest",
   "OrganizationSeatLease": "OrganizationSeatLease",
+  "ClickHouseServerMove": "ClickHouseServerMove",
+  "ClickHouseServerMoveReport": "ClickHouseServerMoveReport",
   "OrganizationAccessNotice": "OrganizationAccessNotice",
   "Team": "Team",
   "Organization": "Organization",
@@ -57,6 +59,11 @@ export const prismaTableCatalogue = {
   "OrganizationInvite": "OrganizationInvite",
   "Monitor": "Monitor",
   "OnlineEvaluationBatchWindow": "OnlineEvaluationBatchWindow",
+  "EvaluationReviewBatch": "EvaluationReviewBatch",
+  "EvaluationReviewCheck": "EvaluationReviewCheck",
+  "EvaluationAuditResult": "EvaluationAuditResult",
+  "EvaluationAuditSwitch": "EvaluationAuditSwitch",
+  "OnlineEvaluationBackfill": "OnlineEvaluationBackfill",
   "Cost": "Cost",
   "Topic": "Topic",
   "EvaluationTopic": "EvaluationTopic",
@@ -266,6 +273,7 @@ export const prismaTableCatalogue = {
   "PlusAddressDomain": "PlusAddressDomain",
   "PiiRedactionDailyOutcome": "PiiRedactionDailyOutcome",
   "PiiRedactionDailyUsage": "PiiRedactionDailyUsage",
+  "PiiModelFinancing": "PiiModelFinancing",
   "PiiRedactionUsageBilling": "PiiRedactionUsageBilling",
   "PiiRedactionSpendTotal": "PiiRedactionSpendTotal"
 } as const;
@@ -708,6 +716,29 @@ export const prismaModelFieldCatalogue = {
     "expiresAt",
     "createdAt"
   ],
+  "ClickHouseServerMove": [
+    "organizationId",
+    "label",
+    "number",
+    "phase",
+    "heldSince",
+    "heldUntil",
+    "writeDatabase",
+    "writeRole",
+    "returnRole",
+    "direction",
+    "note",
+    "copiedSince",
+    "createdAt",
+    "updatedAt"
+  ],
+  "ClickHouseServerMoveReport": [
+    "organizationId",
+    "processId",
+    "number",
+    "earlierWrites",
+    "reportedAt"
+  ],
   "OrganizationAccessNotice": [
     "id",
     "organizationId",
@@ -809,6 +840,8 @@ export const prismaModelFieldCatalogue = {
     "instantEvalsEnabledByUserId",
     "piiRedactionModelAcceptedAt",
     "piiRedactionModelAcceptedByUserId",
+    "piiChecksPriceAcceptedAt",
+    "piiChecksPriceAcceptedByUserId",
     "connectLastSyncAt",
     "connectLastSyncError",
     "issuedLicenses",
@@ -1197,6 +1230,8 @@ export const prismaModelFieldCatalogue = {
     "systemCreated",
     "batchStartsAt",
     "evaluatorSince",
+    "piiEnabledAt",
+    "piiPriceConfirmedAt",
     "preconditionsAfterQuery"
   ],
   "OnlineEvaluationBatchWindow": [
@@ -1211,7 +1246,89 @@ export const prismaModelFieldCatalogue = {
     "error",
     "startedAt",
     "finishedAt",
-    "reportedAt"
+    "reportedAt",
+    "lateReadAt",
+    "lateItems",
+    "lateAfterTraceId",
+    "lateSinceAt",
+    "byConversation"
+  ],
+  "EvaluationReviewBatch": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluatorVersion",
+    "items",
+    "reviews",
+    "createdById",
+    "createdAt",
+    "closedAt",
+    "openMonitorId"
+  ],
+  "EvaluationReviewCheck": [
+    "id",
+    "projectId",
+    "monitorId",
+    "kind",
+    "day",
+    "evaluatorVersion",
+    "compared",
+    "agreed",
+    "note",
+    "createdAt"
+  ],
+  "EvaluationAuditResult": [
+    "id",
+    "projectId",
+    "monitorId",
+    "evaluationId",
+    "traceId",
+    "evaluatorVersion",
+    "model",
+    "day",
+    "agreement",
+    "passed",
+    "label",
+    "error",
+    "costUsd",
+    "createdAt"
+  ],
+  "EvaluationAuditSwitch": [
+    "monitorId",
+    "projectId",
+    "enabledById",
+    "enabledAt"
+  ],
+  "OnlineEvaluationBackfill": [
+    "id",
+    "projectId",
+    "monitorId",
+    "runningMonitorId",
+    "evaluatorVersion",
+    "monitorRevision",
+    "fromAt",
+    "toAt",
+    "status",
+    "stopReason",
+    "stopDetail",
+    "cursorAt",
+    "cursorTraceId",
+    "readAll",
+    "expected",
+    "checked",
+    "matched",
+    "alreadyJudged",
+    "sent",
+    "judged",
+    "skipped",
+    "failed",
+    "errorStreak",
+    "spentUsd",
+    "limitUsd",
+    "createdById",
+    "createdAt",
+    "progressedAt",
+    "finishedAt"
   ],
   "Cost": [
     "id",
@@ -1586,6 +1703,7 @@ export const prismaModelFieldCatalogue = {
     "active",
     "pausedReason",
     "pausedAt",
+    "queryRefusedAt",
     "savedById",
     "message",
     "deleted",
@@ -1747,7 +1865,8 @@ export const prismaModelFieldCatalogue = {
     "expectedOutput",
     "anchorKind",
     "anchorId",
-    "anchorPath"
+    "anchorPath",
+    "correction"
   ],
   "ModelProvider": [
     "id",
@@ -3006,6 +3125,9 @@ export const prismaModelFieldCatalogue = {
     "description",
     "evaluatorId",
     "evaluator",
+    "evaluatorLabel",
+    "variables",
+    "usesMonitor",
     "direction",
     "failureMode",
     "archivedAt",
@@ -4194,6 +4316,21 @@ export const prismaModelFieldCatalogue = {
     "heldTexts",
     "heldCalls",
     "oversizedBatches",
+    "freeCharacters",
+    "freeCostNanoUsd",
+    "updatedAt"
+  ],
+  "PiiModelFinancing": [
+    "organizationId",
+    "endedAt",
+    "endedByUserId",
+    "keptFree",
+    "capNoticedMonth",
+    "checksFreeMonthlyNanoUsd",
+    "checksMaximumNanoUsd",
+    "checksNoticedMonth",
+    "checksNoticedMaximumNanoUsd",
+    "checksNoticedCharged",
     "updatedAt"
   ],
   "PiiRedactionUsageBilling": [
@@ -4316,6 +4453,8 @@ export const prismaRelationCatalogue = {
   "SeatRequest": {},
   "OverseerAccessRequest": {},
   "OrganizationSeatLease": {},
+  "ClickHouseServerMove": {},
+  "ClickHouseServerMoveReport": {},
   "OrganizationAccessNotice": {},
   "Team": {
     "members": "TeamUser",
@@ -4430,6 +4569,11 @@ export const prismaRelationCatalogue = {
     "evaluator": "Evaluator"
   },
   "OnlineEvaluationBatchWindow": {},
+  "EvaluationReviewBatch": {},
+  "EvaluationReviewCheck": {},
+  "EvaluationAuditResult": {},
+  "EvaluationAuditSwitch": {},
+  "OnlineEvaluationBackfill": {},
   "Cost": {
     "project": "Project"
   },
@@ -4897,6 +5041,7 @@ export const prismaRelationCatalogue = {
   "PlusAddressDomain": {},
   "PiiRedactionDailyOutcome": {},
   "PiiRedactionDailyUsage": {},
+  "PiiModelFinancing": {},
   "PiiRedactionUsageBilling": {},
   "PiiRedactionSpendTotal": {}
 } as const;

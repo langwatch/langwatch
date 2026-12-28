@@ -7,7 +7,7 @@
 import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import { describe, expect, it } from "vitest";
 
-import type { EvaluationPlanReader } from "../features/execution/services/evaluation-judging.service.ts";
+import type { EvaluationPlanReader } from "../features/execution/services/evaluation-judge-refusal.service.ts";
 import { buildExecuteCommand } from "./support/evaluation-execution.fixtures.ts";
 import { buildInstantEvalMonitor, reportedOf } from "./support/instant-eval-monitor.fixtures.ts";
 

@@ -91,6 +91,7 @@ function snapshots({
     apiKeys: { listAll },
     acceptance: { isAccepted: async () => true },
     allowance: { shownAllowanceOf: async () => ({ kind: "none" }) },
+    financing: { describe: async () => ({ kind: "none" }) },
     clock: () => fromDate(NOW),
   });
 }

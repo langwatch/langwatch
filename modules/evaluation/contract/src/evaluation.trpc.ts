@@ -10,6 +10,8 @@ import {
   evaluationInputsInputSchema,
   evaluationInputsSchema,
   evaluationProjectScopeSchema,
+  evaluatorTestInputSchema,
+  evaluatorTestResultSchema,
   onlineEvaluationBacktestInputSchema,
   onlineEvaluationBacktestResultSchema,
   onlineEvaluationTestInputSchema,
@@ -42,6 +44,15 @@ import {
   evaluationWarmupSchema,
   evaluatorCatalogueSchema,
 } from "./evaluation.responses.ts";
+import {
+  onlineEvaluationBackfillPreviewInputSchema,
+  onlineEvaluationBackfillPreviewSchema,
+  onlineEvaluationBackfillSchema,
+  onlineEvaluationBackfillStartInputSchema,
+  onlineEvaluationBackfillStateInputSchema,
+  onlineEvaluationBackfillStateSchema,
+  onlineEvaluationBackfillStopInputSchema,
+} from "./online-evaluation-backfill.ts";
 
 export const evaluationTrpc = defineTrpcContract("evaluations")
   /**
@@ -83,6 +94,15 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .mutation("backtestOnlineEvaluation")
   .withInput(onlineEvaluationBacktestInputSchema)
   .withOutput(onlineEvaluationBacktestResultSchema)
+
+  /**
+   * Runs an unsaved evaluator on rows the member typed, edited or picked, and compares each verdict
+   * with the row's expected answer. Reports nothing; each call's cost is an EVALUATION_TEST cost
+   * row.
+   */
+  .mutation("testEvaluator")
+  .withInput(evaluatorTestInputSchema)
+  .withOutput(evaluatorTestResultSchema)
 
   /**
    * Runs an unsaved online evaluation on the latest traces its query matched over a window, and
@@ -150,6 +170,25 @@ export const evaluationTrpc = defineTrpcContract("evaluations")
   .query("listOnlineEvaluationBatches")
   .withInput(onlineEvaluationBatchesInputSchema)
   .withOutput(onlineEvaluationBatchesSchema)
+
+  /** The evaluation's newest backfill and whether it can be backfilled (ADR-277). */
+  .query("getOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillStateInputSchema)
+  .withOutput(onlineEvaluationBackfillStateSchema)
+
+  /** What a backfill from a date would judge and cost; it judges nothing. */
+  .query("previewOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillPreviewInputSchema)
+  .withOutput(onlineEvaluationBackfillPreviewSchema)
+
+  .mutation("startOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillStartInputSchema)
+  .withOutput(onlineEvaluationBackfillSchema)
+
+  /** Stops it for good; traces already judged keep their results. */
+  .mutation("stopOnlineEvaluationBackfill")
+  .withInput(onlineEvaluationBackfillStopInputSchema)
+  .withOutput(onlineEvaluationBackfillSchema)
 
   /** A topic clustering evaluation's topics, with the share another evaluation passed (ADR-262). */
   .query("listOnlineEvaluationTopics")

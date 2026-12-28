@@ -53,10 +53,6 @@ function refusalCodeOf(error: unknown): string {
   return "connect_unreachable";
 }
 
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export class ConfiguredActivationService {
   static create(deps: ConfiguredActivationDependencies): ConfiguredActivationService {
     return new ConfiguredActivationService(deps);
@@ -158,7 +154,7 @@ export class ConfiguredActivationService {
       }
     }
     this.deps.logger.warn(
-      { ...context, code, reason: messageOf(error) },
+      { ...context, code, error },
       `LANGWATCH_LICENSE_KEY holds an activation code; redeeming it at connect.langwatch.ai failed (${code}), so the app starts without a license`,
     );
     return { outcome: "refused", code };

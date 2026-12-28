@@ -33,7 +33,6 @@ export const getMonitorCommand = async (idOrSlugOrName: string): Promise<Command
     sample: number;
     level: string;
     evaluatorId: string | null;
-    preconditions: unknown;
     createdAt: string;
     platformUrl?: string;
   };
@@ -77,7 +76,7 @@ export const getMonitorCommand = async (idOrSlugOrName: string): Promise<Command
       for (const line of queryFieldLines(monitor)) console.log(line);
       console.log(`  ${chalk.gray("Created:")}   ${new Date(monitor.createdAt).toLocaleString()}`);
       if (monitor.platformUrl) {
-        console.log(`  ${chalk.bold("View:")}     ${chalk.underline(monitor.platformUrl)}`);
+        console.log(`  ${chalk.bold("View:")}      ${chalk.underline(monitor.platformUrl)}`);
       }
       console.log();
     },
