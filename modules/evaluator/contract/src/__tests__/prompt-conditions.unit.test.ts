@@ -5,6 +5,7 @@ import {
   optionalPromptVariablesOf,
   promptConditionCheckOf,
   promptVariablesOf,
+  renamedPromptConditionsOf,
   requiredPromptVariablesOf,
   settledPromptOf,
 } from "../prompt-conditions.ts";
@@ -54,6 +55,8 @@ describe("a judge's prompt with a condition", () => {
     "{% assign a = 1 %} {% endif %} {% else %} 50% of {{ output }}",
     "{% if a %}x and nothing closes it",
     "{% if a %}x{% else %}y",
+    "{% if a %}A{% if b %}B{% endif %}",
+    "{% if a %}A{% if b %}B{% else %}b{% endif %} and {{c}}",
   ])("leaves %s as it is", (prompt) => {
     expect(settled(prompt)).toBe(prompt);
     expect(settled(prompt, "a", "b")).toBe(prompt);
@@ -80,6 +83,34 @@ describe("a judge's prompt with a condition", () => {
     expect(settled(prompt)).toBe(prompt);
     expect(settled(prompt, "a")).toBe(prompt);
     expect(promptConditionCheckOf(prompt)).toEqual({ kind: "closed" });
+  });
+
+  /** @scenario "A condition that is never closed cannot be saved" */
+  it("names the outer condition when only the one inside it is closed", () => {
+    expect(promptConditionCheckOf("{% if a %}A{% if b %}B{% endif %}")).toMatchObject({
+      kind: "unclosed",
+      message: expect.stringContaining("{% if a %}"),
+    });
+  });
+
+  /** @scenario "Renaming a variable renames the conditions that ask for it" */
+  it("renames each condition and no other text", () => {
+    const nameOf = (name: string) => (name === "i" ? "item" : name);
+    const renamed = (prompt: string) => renamedPromptConditionsOf({ prompt, nameOf });
+
+    expect(renamed("{% if i %}if i{% else %}{{i}}{%endif%}{%if  if %}i{% endif %}")).toBe(
+      "{% if item %}if i{% else %}{{i}}{%endif%}{%if  if %}i{% endif %}",
+    );
+  });
+
+  /** @scenario "Renaming a variable renames the conditions that ask for it" */
+  it.each([
+    "{% raw %}{% if i %}example{% endif %}{% endraw %}",
+    "{% if\n i %}x{% endif %}",
+    "{% for a in b %}{% if i %}x{% endif %}{% endfor %}",
+    "{% if i %}not closed",
+  ])("keeps %j, which is sent as text", (prompt) => {
+    expect(renamedPromptConditionsOf({ prompt, nameOf: () => "item" })).toBe(prompt);
   });
 
   it("reads a variable named like a word of another tag", () => {

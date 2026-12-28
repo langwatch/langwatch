@@ -1403,6 +1403,27 @@ describe("OnlineEvaluationEstimateService", () => {
       expect(estimate.pricing.sizedFrom).toBe("sample");
     });
 
+    /** @scenario "A changed filter is sampled again for a prompt with a condition" */
+    it("samples the new filter's traces for a prompt with a condition", async () => {
+      const prompt = `Grade it.{% if v0 %}${"x".repeat(4_000)}{% endif %}`;
+      const engine = { kind: "llm_judge", model: "openai/gpt-5", prompt } as const;
+      const columns = ["CapturedInput", "CapturedOutput"];
+      const first = serviceOf({
+        analytics: analyticsOf({ sampleRows: [{ TraceId: "t1", v0: "hi", v1: "" }] }),
+        plan: planOf([condition("a = 1")], columns),
+      });
+      const again = serviceOf({
+        analytics: analyticsOf({ sampleRows: [{ TraceId: "t2", v0: "", v1: "hi" }] }),
+        cache: first.cache,
+        plan: planOf([condition("a = 2")], columns),
+      });
+      const tokensOf = async ({ service }: typeof first) =>
+        validOf(await service.estimate(inputOf({ engine }), BY)).pricing.tokensPerCall ?? 0;
+
+      expect(await tokensOf(first)).toBeGreaterThan(1_000);
+      expect(await tokensOf(again)).toBeLessThan(1_000);
+    });
+
     /** @scenario "A cached count expires after 5 minutes" */
     it("counts again once 5 minutes have passed", async () => {
       const analytics = analyticsOf();

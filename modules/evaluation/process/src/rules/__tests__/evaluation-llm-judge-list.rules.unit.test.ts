@@ -15,8 +15,8 @@ import {
   llmJudgeRequestOf,
   llmJudgeResultOf,
   llmJudgeSettingsOf,
-  settledJudgeRunOf,
 } from "../evaluation-llm-judge.rules.ts";
+import { settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
 
 const SUPPORTED = { item: "Paris is in France", reason: "The context says so.", passes: true };
 const UNSUPPORTED = { item: "It has 9 rivers", reason: "No context says it.", passes: false };

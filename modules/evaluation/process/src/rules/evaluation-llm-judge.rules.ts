@@ -18,7 +18,6 @@ import {
 import type { JudgeContentPart, JudgeMessage } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
-import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
 import {
   LLM_JUDGE_DEFAULT_MAX_TOKENS,
   type LlmJudgeContent,
@@ -42,9 +41,8 @@ import {
   llmJudgeSettingsSkipOf,
   type LlmJudgeSkipSettings,
   llmJudgeSkipSettingsOf,
-  missingFieldsOf,
+  llmJudgeWholeSkipOf,
 } from "./evaluation-llm-judge-skip.rules.ts";
-import { settledJudgePromptOf } from "./judge-prompt-conditions.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The legacy judge type of each result, whose catalogue defaults an unset setting reads. */
@@ -202,7 +200,7 @@ const CONTENT_KEYS = ["input", "output", "contexts"] as const;
 type ContentKey = (typeof CONTENT_KEYS)[number];
 
 /** The content fields the prompt names: their text goes into the task instead of a section. */
-function namedContentOf(prompt: string): Set<ContentKey> {
+export function namedContentOf(prompt: string): Set<ContentKey> {
   const names = new Set([...prompt.matchAll(PLACEHOLDER)].map((match) => match[1]));
   return new Set(CONTENT_KEYS.filter((key) => names.has(key)));
 }
@@ -489,42 +487,6 @@ export function llmJudgeTemplateOf(settings: LlmJudgeSettings): string {
   return settings.messages?.map((message) => message.content).join("\n\n") ?? settings.prompt;
 }
 
-/**
- * What one run asks once its prompt's conditions are settled: the judge's text with the sides this
- * run takes, and the data without a content field that only a side left out names.
- */
-export function settledJudgeRunOf({
-  settings,
-  data,
-  traceMedia,
-}: {
-  settings: LlmJudgeSettings;
-  data: Record<string, unknown>;
-  traceMedia?: JudgeTraceMedia | undefined;
-}): { settings: LlmJudgeSettings; data: Record<string, unknown> } {
-  const settle = (prompt: string) => settledJudgePromptOf({ prompt, data, traceMedia });
-  const messages = settings.messages
-    ?.map((message) => ({ ...message, content: settle(message.content) }))
-    .filter((message) => message.content.trim() !== "");
-  const { skipWhenMissing } = settings;
-  const settled: LlmJudgeSettings = {
-    ...settings,
-    prompt: settle(settings.prompt),
-    // Read on the whole run: a field only the unused side names is there, though it is not sent.
-    ...(skipWhenMissing
-      ? { skipWhenMissing: missingFieldsOf({ groups: skipWhenMissing, data }) }
-      : {}),
-    ...(messages ? { messages } : {}),
-  };
-  const kept = namedContentOf(llmJudgeTemplateOf(settled));
-  const leftOut: readonly string[] = [...namedContentOf(llmJudgeTemplateOf(settings))].filter(
-    (name) => !kept.has(name),
-  );
-  if (leftOut.length === 0) return { settings: settled, data };
-  const sent = Object.entries(data).filter(([name]) => !leftOut.includes(name));
-  return { settings: settled, data: Object.fromEntries(sent) };
-}
-
 /** The text of the turns after the system one. */
 function turnsTemplateOf(messages: readonly LlmJudgeMessage[]): string {
   const turns = messages.filter((message) => message.role !== "system");
@@ -807,6 +769,7 @@ export function llmJudgeRequestOf({
     reservedTexts: [system, settings.messages ? turnsTemplateOf(settings.messages) : instructions],
     perTraceContent: !isBlankContent(traceContent),
   });
+  const isStableCut = stableSections.some(({ text }, index) => stable[index]?.text !== text);
   const stableNames = new Set(stable.map(({ name }) => name));
   const perTrace = Object.fromEntries(
     Object.entries(data).filter(([name]) => !stableNames.has(name)),
@@ -848,11 +811,12 @@ export function llmJudgeRequestOf({
     usesOf: (key) => usesIn({ template, key }),
   });
   if (fitted.kind === "skip") return fitted;
-  if (settings.scoreFromList === "average_precision" && fitted.omittedTokens > 0) {
-    // The score needs every context at its own rank, so none may be left out.
-    const details = `The contexts are larger than the maximum of ${budget} tokens`;
-    return { kind: "skip", details, reason: "evaluator_input_too_large" };
-  }
+  const whole = llmJudgeWholeSkipOf({
+    settings,
+    budget,
+    isCut: fitted.omittedTokens > 0 || filled.note !== "" || isStableCut,
+  });
+  if (whole.kind === "skip") return whole;
   const values = {
     ...filled.values,
     ...contentValuesOf({ data: perTrace, content: fitted.content }),

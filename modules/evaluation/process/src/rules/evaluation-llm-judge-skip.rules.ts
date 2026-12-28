@@ -81,6 +81,27 @@ export function llmJudgeSentDataOf({
   return Object.fromEntries(Object.entries(data).filter(([name]) => named.has(name)));
 }
 
+/** The skip of a judge that reads its content whole, when this run's does not fit the model. */
+export function llmJudgeWholeSkipOf({
+  settings: { skipOverMaxTokens, scoreFromList },
+  budget,
+  isCut,
+}: {
+  settings: Pick<LlmJudgeSkipSettings, "skipOverMaxTokens"> &
+    Readonly<{ scoreFromList?: string | undefined }>;
+  budget: number;
+  isCut: boolean;
+}): LlmJudgeSettingsSkip {
+  // An average precision needs every context at its own rank, so none may be left out.
+  const isReadWhole = skipOverMaxTokens === true || scoreFromList === "average_precision";
+  if (!isCut || !isReadWhole) return { kind: "judged" };
+  return {
+    kind: "skip",
+    details: `The content is larger than the maximum of ${budget} tokens the model can be sent`,
+    reason: "evaluator_input_too_large",
+  };
+}
+
 export function llmJudgeSettingsSkipOf({
   settings: { skipOverMaxTokens, skipWhenMissing = [], maxTokens },
   prompt,

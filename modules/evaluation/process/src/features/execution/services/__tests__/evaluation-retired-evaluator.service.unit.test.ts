@@ -458,6 +458,30 @@ describe("a run that names a retired evaluator", () => {
       expect(result).toMatchObject({ status: "processed", ...verdict });
     });
 
+    /** @scenario "BLEU and ROUGE ask the project's normal model whatever the editor flag says" */
+    it.each([
+      { evaluatorType: "ragas/bleu_score", settings: {} },
+      { evaluatorType: "ragas/rouge_score", settings: {} },
+      // As the upgrade saves it.
+      {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: PROJECT_MODEL, prompt: SAME_MEANING_PROMPT },
+      },
+    ])("sends the expected output for $evaluatorType with the editor off", async (check) => {
+      const { run, sent, asked } = setup({
+        isSaas: false,
+        judge: notSetUp,
+        projectModel: PROJECT_MODEL,
+      });
+
+      const result = await run({ ...check, data });
+
+      expect(asked).toEqual([]);
+      expect(sent.map(({ model }) => model)).toEqual([PROJECT_MODEL]);
+      expect(JSON.stringify(sent)).toContain(data.expected_output);
+      expect(result).toMatchObject({ status: "processed", passed: true });
+    });
+
     /** @scenario "With no expected output there is nothing to compare" */
     it("skips a call with no expected output and asks no model", async () => {
       const { run, calls } = setup({ judge: answering(0.9) });

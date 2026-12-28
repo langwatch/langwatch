@@ -62,6 +62,17 @@ describe("a judge's prompt that never closes a condition", () => {
     expect(savedPromptCheckOf({ config })).toMatchObject({ kind: "unclosed" });
   });
 
+  /** @scenario "A prompt stored before keeps its unclosed condition" */
+  it("is kept where the stored evaluator holds it at the top level of its config", () => {
+    const stored = { config: { evaluatorType: "langevals/llm_boolean", prompt: UNCLOSED } };
+    const config = configOf({ prompt: UNCLOSED, model: "openai/newer" });
+
+    expect(savedPromptCheckOf({ config, stored })).toEqual({ kind: "closed" });
+    expect(savedPromptCheckOf({ config: stored.config as never })).toMatchObject({
+      kind: "unclosed",
+    });
+  });
+
   it("is only looked for in a judge", () => {
     const config = { evaluatorType: "langevals/off_topic", settings: { prompt: UNCLOSED } };
     expect(savedPromptCheckOf({ config })).toEqual({ kind: "closed" });

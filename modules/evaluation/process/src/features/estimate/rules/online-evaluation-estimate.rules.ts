@@ -375,6 +375,17 @@ export function averageRowBytes(rows: readonly Readonly<Record<string, unknown>>
   return Math.round(total / rows.length);
 }
 
+const MEDIA_COLUMN_OF = new Map([
+  ["input", INPUT_MEDIA_COLUMN],
+  ["output", OUTPUT_MEDIA_COLUMN],
+]);
+
+/** Whether a row holds files for its input or output, which count as a value without text. */
+function hasFilesOf({ name, row }: { name: string; row: Readonly<Record<string, unknown>> }) {
+  const refs = row[MEDIA_COLUMN_OF.get(name) ?? ""];
+  return typeof refs === "string" && parseMediaRefs(refs).length > 0;
+}
+
 /** The variables most sampled rows hold a value of, on which a prompt's conditions are priced. */
 export function usuallyFilledOf({
   rows,
@@ -385,7 +396,10 @@ export function usuallyFilledOf({
 }): string[] {
   return names.filter((name) => {
     const filled = rows.filter(
-      (row) => !Object.hasOwn(row, name) || hasPromptValue({ name, data: row }),
+      (row) =>
+        !Object.hasOwn(row, name) ||
+        hasPromptValue({ name, data: row }) ||
+        hasFilesOf({ name, row }),
     );
     return filled.length * 2 >= rows.length;
   });

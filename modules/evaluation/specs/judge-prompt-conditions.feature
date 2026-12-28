@@ -7,7 +7,8 @@ Feature: A judge's prompt can hold a section only when its variable has a value
 
   Conditions are settled before the prompt is measured, filled or sent, by the LLM judge while the
   project has release_online_evaluations_editor on and by a decision model. The RAGAS checks that ask
-  a model settle theirs with that flag on or off. A judge that runs on the langevals service is sent
+  a model, and a judge whose prompt names expected_output, settle theirs with that flag on or off. A
+  judge that runs on the langevals service is sent
   its prompt as it is saved, as its {{name}} are.
 
   # --- What a run is asked ---
@@ -20,6 +21,13 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     When a run has none, a blank one or an empty list
     Then the judge reads the other side
     And 0 and false count as values
+
+  @unit
+  Scenario: A file counts as a value only for the field it is sent with
+    Given a trace whose input is an image, with text beside it
+    When a run's input is blank and is not that captured text
+    Then {% if input %} takes the other side, as the image is not sent with it
+    And an output that is only a file has a value
 
   @unit
   Scenario: A condition inside another is settled too
@@ -87,10 +95,24 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     Then the output is reported as missing and no judge is called
 
   @unit
+  Scenario: A trace is skipped only for a field the side it takes reads
+    Given an online evaluation whose prompt names expected_output in one side and fallback in the other
+    When a trace has an expected_output and no fallback
+    Then it is judged
+    But a trace that has neither is skipped, and the skip names fallback
+
+  @unit
   Scenario: A gateway guardrail may leave out a variable a condition can do without
     Given a decision model whose prompt names topic only inside {% if topic %}
     When the variables of a guardrail running it are listed
     Then topic is optional and every other name in the prompt is required
+
+  @unit
+  Scenario: A guardrail made on a monitor runs a prompt whose condition can do without a variable
+    Given a guardrail made on a monitor that gives a decision model the input and the output
+    When its prompt names topic only inside {% if topic %}
+    Then the guardrail still runs
+    But it cannot run a prompt that needs a name the monitor does not give
 
   # --- Cost ---
 
@@ -100,6 +122,13 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     When most of the sampled traces have no value of its variable
     Then the estimate leaves that section out of the call's size
     And it counts the section when most of them have one
+    And a trace whose output is only a file has an output
+
+  @unit
+  Scenario: A changed filter is sampled again for a prompt with a condition
+    Given a draft judge whose prompt holds a condition, priced for one filter
+    When its filter is changed within the time a sampled size is kept
+    Then the side it is priced on is read from the new filter's traces
 
   # --- Saving ---
 
@@ -107,7 +136,7 @@ Feature: A judge's prompt can hold a section only when its variable has a value
   Scenario: A condition that is never closed cannot be saved
     Given a judge's prompt with {% if contexts %} and no {% endif %}
     When it is saved, as a new evaluator or as a change
-    Then the save is refused, naming the condition and the {% endif %} to add
+    Then the save is refused, naming the outermost condition and the {% endif %} to add
     And nothing is written
 
   @unit
@@ -131,6 +160,7 @@ Feature: A judge's prompt can hold a section only when its variable has a value
     Given a prompt with {% if output %} and {{output}}
     When output is renamed answer in What to evaluate
     Then the prompt reads {% if answer %} and {{answer}}
+    And a condition that is sent as text, such as one inside a raw block, stays as it was written
 
   @unit
   Scenario: A condition is coloured in the prompt box

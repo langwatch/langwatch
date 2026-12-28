@@ -69,10 +69,6 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
-import {
-  EvaluationRetiredEvaluatorService,
-  type RetiredEvaluatorAsk,
-} from "./evaluation-retired-evaluator.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -185,7 +181,7 @@ type ScoredTrace =
 // Service
 // ---------------------------------------------------------------------------
 
-type RunEvaluationParams = {
+export type RunEvaluationParams = {
   projectId: string;
   evaluatorType: string;
   data: DataForEvaluation;
@@ -227,7 +223,6 @@ export class EvaluationExecutionService {
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
   private readonly modelJudges: EvaluationModelJudgeService;
-  private readonly retired: EvaluationRetiredEvaluatorService;
   private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
@@ -240,7 +235,6 @@ export class EvaluationExecutionService {
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
     this.modelJudges = EvaluationModelJudgeService.create(deps);
-    this.retired = EvaluationRetiredEvaluatorService.create(deps);
     const { langevalsRun } = this;
     this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
@@ -441,18 +435,8 @@ export class EvaluationExecutionService {
     });
   }
 
-  /**
-   * A RAGAS check and a retired evaluator's id each run the judge they mean (ADR-286); any other
-   * evaluator runs as it is.
-   */
-  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const [judge] = this.modelJudges.judgesOf(params);
-    if (judge) return this.modelJudges.run({ judge, run: params });
-    const [retired] = await this.retired.retiredJudgesOf(params);
-    if (!retired) return this.runEvaluator(params);
-    const monitor = params.monitor && { ...params.monitor, engine: retired.engine };
-    const ask = (asked: RetiredEvaluatorAsk) => this.runEvaluator({ ...params, ...asked, monitor });
-    return this.retired.answer({ judge: retired, data: params.data, ask });
+  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    return this.modelJudges.answer({ run, runEvaluator: (params) => this.runEvaluator(params) });
   }
 
   private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {

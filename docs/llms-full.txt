@@ -39147,11 +39147,11 @@ The RAGAS checks that ask a model run on the LangWatch judge, with the model you
 - **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The `embeddings_model` setting is accepted and not used.
 - **SQL query equivalence:** the result also has a `score` of 1 or 0 and the answer in `label`.
 - **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
-- **Missing fields:** a run without a field the check requires is an error, and costs nothing.
+- **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation skips a trace where a mapped field is empty.
 
 `ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use `langevals/llm_answer_match`, or an LLM judge with your own question.
 
-A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview), and is skipped without an expected output.
+A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
 
 Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up. A guardrail that names one of them returns `passed: false` when it cannot be judged.
 

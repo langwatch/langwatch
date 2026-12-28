@@ -211,7 +211,10 @@ export class OnlineEvaluationEstimateService {
       end: Temporal.Instant.from(counted.value.end),
     };
     const isSized = engineReadsContent(input.engine);
-    const sized = isSized ? await this.#sizeOf({ run, variables: plan.variables, window }) : null;
+    const hasCondition = input.engine.prompt?.includes("{%") ?? false;
+    const sized = isSized
+      ? await this.#sizeOf({ run, variables: plan.variables, window, hasCondition })
+      : null;
     const turns =
       isSized && run.level === "conversation"
         ? await this.#turnsPerConversation({ run, window, counted: counted.value })
@@ -359,13 +362,18 @@ export class OnlineEvaluationEstimateService {
     run,
     variables,
     window,
+    hasCondition,
   }: {
     run: EstimateRun;
     variables: MonitorMatchPlan["variables"];
     window: { start: Instant; end: Instant };
+    /** Whether the judge's prompt holds a condition, which reads what the variables hold. */
+    hasCondition: boolean;
   }): Promise<Sized> {
     const texts = variables.map((variable) => variable.text);
-    const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, texts]);
+    // A prompt's condition is priced on what the filter's own traces hold; a size is reused.
+    const sampled = hasCondition ? [run.conditions, run.view] : [];
+    const key = estimateCacheKey(["size", run.projectId, run.viewer, run.level, sampled, texts]);
     const cached = sizedSchema.safeParse(await this.#cache.find(key));
     if (cached.success) return cached.data;
     try {

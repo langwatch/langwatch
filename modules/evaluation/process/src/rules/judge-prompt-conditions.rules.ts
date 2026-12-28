@@ -5,7 +5,7 @@
  */
 import { settledPromptOf } from "@langwatch/evaluator-contract";
 
-import type { JudgeTraceMedia } from "./evaluation-judge-media-scan.rules.ts";
+import { type JudgeTraceMedia, traceFilesOf } from "./evaluation-judge-media-scan.rules.ts";
 import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
@@ -28,7 +28,7 @@ export function hasPromptValue({ name, data }: { name: string; data: Fields }): 
   return LIST_FIELDS.has(name) ? hasText(toLangevalsContexts(value)) : hasText(value);
 }
 
-/** The prompt as this run reads it; an input or output that is only a file counts as a value. */
+/** The prompt as this run reads it; a field the judge is sent a file of counts as a value. */
 export function settledJudgePromptOf({
   prompt,
   data,
@@ -40,9 +40,9 @@ export function settledJudgePromptOf({
   traceMedia?: JudgeTraceMedia | undefined;
 }): string {
   const hasFile = (name: string) =>
-    (name === "input" || name === "output") &&
+    traceMedia !== undefined &&
     Object.hasOwn(data, name) &&
-    (traceMedia?.[name]?.files.length ?? 0) > 0;
+    traceFilesOf({ field: name, value: data[name], traceMedia }).length > 0;
   return settledPromptOf({
     prompt,
     hasValue: (name) => hasPromptValue({ name, data }) || hasFile(name),

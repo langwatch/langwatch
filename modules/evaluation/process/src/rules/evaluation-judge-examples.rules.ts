@@ -118,11 +118,15 @@ function newestWithin<Item extends { size: number }>({
 export function llmJudgeExampleTurnsOf({
   engine,
   budget,
+  isScored = true,
 }: {
   engine: EvaluatorJudgeEngine;
   /** The tokens the whole call may take. */
   budget: number;
+  /** False for a judge that lists its verdicts: it never gives the answer an example holds. */
+  isScored?: boolean;
 }): { messages: JudgeMessage[]; tokens: number } {
+  if (!isScored) return { messages: [], tokens: 0 };
   const items = taughtOf(engine).map(({ text, answer }) => {
     const reply = JSON.stringify(answer);
     return { text, reply, size: estimateTokensFromBytes(text) + estimateTokensFromBytes(reply) };

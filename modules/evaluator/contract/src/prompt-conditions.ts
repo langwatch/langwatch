@@ -8,8 +8,8 @@ import { tokenizeLiquidTemplate } from "@langwatch/prompt-contract";
 /** A prompt as a run of parts: each `if` has its own `endif`, and at most one `else`. */
 type PromptPart =
   | Readonly<{ kind: "text"; text: string }>
-  | Readonly<{ kind: "if"; name: string }>
-  | Readonly<{ kind: "else" | "endif" }>;
+  | Readonly<{ kind: "if"; name: string; text: string }>
+  | Readonly<{ kind: "else" | "endif"; text: string }>;
 
 /** A tag that opens a block, by the place of its tokens in the prompt. */
 type Block = {
@@ -123,7 +123,7 @@ function readTag({
   block.name = undefined;
 }
 
-/** The prompt's parts and its unclosed conditions, both in order, in one read of its tokens. */
+/** The prompt's parts in order and its first unclosed condition, in one read of its tokens. */
 function readTemplate(prompt: string): { parts: PromptPart[]; unclosed: string[] } {
   const tokens = tokenizeLiquidTemplate(prompt);
   const open: OpenBlocks = { stack: [], counts: new Map() };
@@ -133,7 +133,6 @@ function readTemplate(prompt: string): { parts: PromptPart[]; unclosed: string[]
   }
 
   const parts: PromptPart[] = [];
-  const unclosed: string[] = [];
   for (let at = 0; at < tokens.length; at += 1) {
     const block = blocks.starts.get(at);
     if (block?.state === "other") {
@@ -142,19 +141,24 @@ function readTemplate(prompt: string): { parts: PromptPart[]; unclosed: string[]
       at = block.end;
       continue;
     }
-    if (block?.state === "open" && block.name !== undefined) unclosed.push(block.name);
+    if (block?.state === "open" && block.name !== undefined) {
+      // What follows a condition that is never closed is inside it, so all of it stays text.
+      const rest = tokens.slice(at).map(({ value }) => value);
+      parts.push({ kind: "text", text: rest.join("") });
+      return { parts, unclosed: [block.name] };
+    }
     parts.push(partAt({ blocks, at, text: tokens[at]?.value ?? "" }));
   }
-  return { parts, unclosed };
+  return { parts, unclosed: [] };
 }
 
 function partAt({ blocks, at, text }: { blocks: Blocks; at: number; text: string }): PromptPart {
   const block = blocks.starts.get(at);
   if (block?.state === "condition" && block.name !== undefined) {
-    return { kind: "if", name: block.name };
+    return { kind: "if", name: block.name, text };
   }
-  if (blocks.elses.get(at)?.state === "condition") return { kind: "else" };
-  if (blocks.ends.get(at)?.state === "condition") return { kind: "endif" };
+  if (blocks.elses.get(at)?.state === "condition") return { kind: "else", text };
+  if (blocks.ends.get(at)?.state === "condition") return { kind: "endif", text };
   return { kind: "text", text };
 }
 
@@ -216,6 +220,28 @@ export function promptVariablesOf(prompt: string): string[] {
     return part.kind === "if" ? [part.name] : [];
   });
   return [...new Set(names)];
+}
+
+/** The prompt with each condition asking the name it became; every other tag is text and stays. */
+export function renamedPromptConditionsOf({
+  prompt,
+  nameOf,
+}: {
+  prompt: string;
+  /** What a name became, or the name itself. */
+  nameOf: (name: string) => string;
+}): string {
+  if (!prompt.includes("{%")) return prompt;
+  return readTemplate(prompt)
+    .parts.map((part) =>
+      part.kind === "if"
+        ? part.text.replace(CONDITION, (tag, name: string) => {
+            const at = tag.lastIndexOf(name);
+            return tag.slice(0, at) + nameOf(name) + tag.slice(at + name.length);
+          })
+        : part.text,
+    )
+    .join("");
 }
 
 /**

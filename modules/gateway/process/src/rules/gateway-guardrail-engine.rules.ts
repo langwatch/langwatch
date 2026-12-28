@@ -137,7 +137,8 @@ export function monitorGuardrailRuns({
   const mapped = evaluator.type === "evaluator" ? [] : mappedNamesOf(mappings);
   const given = new Set([...CALL_FIELDS, ...mapped]);
   const required = evaluator.fields.filter(({ optional }) => optional !== true);
-  const names = [...required.map(({ identifier }) => identifier), ...promptNamesOf(evaluator)];
+  const { required: asked } = promptNamesOf(evaluator);
+  const names = [...required.map(({ identifier }) => identifier), ...asked];
   return names.every((name) => given.has(name));
 }
 

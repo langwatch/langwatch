@@ -6,6 +6,7 @@
 import {
   type Evaluator,
   type EvaluatorConfig,
+  evaluatorOwnSettingsOf,
   isLlmJudgeEvaluator,
   judgeTextsOf,
   promptConditionCheckOf,
@@ -16,9 +17,11 @@ const recordOf = (value: unknown): Readonly<Record<string, unknown>> =>
 
 /** The texts of a judge's prompt; none for any other evaluator. */
 function promptTextsOf(config: unknown): string[] {
-  const { evaluatorType, settings } = recordOf(config);
+  const { evaluatorType } = recordOf(config);
   if (typeof evaluatorType !== "string" || !isLlmJudgeEvaluator(evaluatorType)) return [];
-  return judgeTextsOf(recordOf(settings));
+  // A config written before `settings` existed holds its prompt at the top level.
+  const own = evaluatorOwnSettingsOf(config);
+  return own.kind === "none" ? [] : judgeTextsOf(own.settings);
 }
 
 /** The unclosed condition a save would bring in; a text already in the stored evaluator stays. */

@@ -22,7 +22,7 @@ import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.s
 /** The feature whose model is the project's normal evaluator model. */
 const PROJECT_JUDGE_FEATURE_KEY = "evaluator.create_default";
 
-type EvaluationRetiredEvaluatorDeps = Readonly<{
+export type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;

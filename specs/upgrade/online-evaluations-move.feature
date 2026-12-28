@@ -14,6 +14,7 @@ Feature: Online evaluations move to engines and queries on upgrade
     When the worker runs both tenant steps for the organization
     Then no project is held, and the organization ends migrated with no hold, since PII detection waits on a licence
     And every evaluator is moved, already moved or left with a known reason
+    And a RAGAS check keeps its id, which LangWatch answers itself, so it has no move to report (ADR-286)
     And each language detection check is now a yes or no question that names its language, from its settings or its online evaluation (ADR-286)
     And every online evaluation stays enabled, but PII detection is switched off
     And every trace-level one, and the conversation-level one with a supported idle timeout, gets a query and keeps its conditions

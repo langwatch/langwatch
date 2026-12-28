@@ -1,4 +1,5 @@
 /** A variable renamed in What to evaluate, carried into the judge that reads it. Pure. */
+import { renamedPromptConditionsOf } from "@langwatch/evaluator-contract";
 
 export type VariableRename = Readonly<{ from: string; to: string }>;
 
@@ -29,7 +30,7 @@ function escaped(name: string): string {
   return name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** The prompt with `to` in every `{{ from }}`, filters included, and every `{% if from %}`. */
+/** The prompt with `to` in every `{{ from }}`, filters included, and every condition on it. */
 export function promptWithRename({
   prompt,
   rename,
@@ -39,6 +40,8 @@ export function promptWithRename({
 }): string {
   const from = escaped(rename.from);
   const reference = new RegExp(`(\\{\\{-?\\s*)${from}(?=\\s*(?:\\||-?\\}\\}))`, "g");
-  const condition = new RegExp(`(\\{%\\s*if\\s+)${from}(?=\\s*%\\})`, "g");
-  return prompt.replace(reference, `$1${rename.to}`).replace(condition, `$1${rename.to}`);
+  return renamedPromptConditionsOf({
+    prompt: prompt.replace(reference, `$1${rename.to}`),
+    nameOf: (name) => (name === rename.from ? rename.to : name),
+  });
 }

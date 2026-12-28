@@ -1,6 +1,6 @@
 /**
- * A check that keeps its id and is answered by an LLM judge on the model it names, whatever the
- * project's online evaluations editor flag says: the RAGAS checks that ask a model.
+ * A check whose id means a judge: a RAGAS check asks an LLM judge on the model it names, whatever
+ * the project's online evaluations editor flag says, and a retired id asks the judge it became.
  * @see modules/evaluator/specs/ragas-judges.feature
  */
 import { EvaluatorMissingFieldError } from "@langwatch/evaluation-contract";
@@ -10,39 +10,56 @@ import {
   ragasJudgesOf,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import type { OnlineEvaluationSpendReference } from "@langwatch/gateway-contract";
 
 import { callResultOf, sentFieldsOf } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import { missingRequiredFieldsOf } from "../../../rules/evaluation-required-fields.rules.ts";
+import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
+import {
+  type EvaluationRetiredEvaluatorDeps,
+  EvaluationRetiredEvaluatorService,
+} from "./evaluation-retired-evaluator.service.ts";
 
-type EvaluationModelJudgeDeps = Readonly<{
-  /** Absent on a process that runs no LLM judge. */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge"> | undefined;
-}>;
-
-type ModelJudgeRun = Readonly<{
-  projectId: string;
-  evaluatorType: string;
-  data: Readonly<{ data: Record<string, unknown> }>;
-  settings?: Record<string, unknown> | undefined;
-  monitor?: Readonly<{ id?: string; queued?: boolean | undefined }> | undefined;
-  trace?: Readonly<{ privacy?: { droppedCategories?: string[] | undefined } | undefined }>;
-  droppedCategories?: string[] | undefined;
-  signal?: AbortSignal | undefined;
-  onlineEvaluation?: OnlineEvaluationSpendReference | undefined;
-}>;
+type EvaluationModelJudgeDeps = EvaluationRetiredEvaluatorDeps &
+  Readonly<{
+    /** Absent on a process that runs no LLM judge. */
+    llmJudge?: Pick<EvaluationLlmJudgeService, "assertModelEnabled" | "judge"> | undefined;
+  }>;
 
 export class EvaluationModelJudgeService {
   static create(deps: EvaluationModelJudgeDeps): EvaluationModelJudgeService {
     return new EvaluationModelJudgeService(deps);
   }
 
-  private constructor(private readonly deps: EvaluationModelJudgeDeps) {}
+  private readonly retired: EvaluationRetiredEvaluatorService;
+
+  private constructor(private readonly deps: EvaluationModelJudgeDeps) {
+    this.retired = EvaluationRetiredEvaluatorService.create(deps);
+  }
 
   /** The judge a run's check asks: one, or none for a check that is not answered here. */
-  judgesOf({ evaluatorType, settings }: ModelJudgeRun): RagasJudge[] {
+  judgesOf({ evaluatorType, settings }: RunEvaluationParams): RagasJudge[] {
     return ragasJudgesOf({ evaluatorType, settings });
+  }
+
+  /** The run answered by the judge its evaluator's id means (ADR-286), or as it is by any other. */
+  async answer({
+    run,
+    runEvaluator,
+  }: {
+    run: RunEvaluationParams;
+    runEvaluator: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
+  }): Promise<SingleEvaluationResult> {
+    const [judge] = this.judgesOf(run);
+    if (judge) return this.run({ judge, run });
+    const [retired] = await this.retired.retiredJudgesOf(run);
+    if (!retired) return runEvaluator(run);
+    const monitor = run.monitor && { ...run.monitor, engine: retired.engine };
+    return this.retired.answer({
+      judge: retired,
+      data: run.data,
+      ask: (asked) => runEvaluator({ ...run, ...asked, monitor }),
+    });
   }
 
   /**
@@ -54,7 +71,7 @@ export class EvaluationModelJudgeService {
     run: { projectId, evaluatorType, data, monitor, trace, signal, onlineEvaluation, ...rest },
   }: {
     judge: RagasJudge;
-    run: ModelJudgeRun;
+    run: RunEvaluationParams;
   }): Promise<SingleEvaluationResult> {
     const { llmJudge } = this.deps;
     if (!llmJudge) throw new Error("This process runs no LLM judge");

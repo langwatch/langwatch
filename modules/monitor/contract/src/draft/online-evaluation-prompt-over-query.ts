@@ -3,7 +3,7 @@
  * the query does, only by whole variable names, and only names that query does not select. Pure.
  * @see modules/monitor/specs/online-evaluation-editor-conversation-level.feature
  */
-import { promptVariablesOf } from "@langwatch/evaluator-contract";
+import { promptVariablesOf, renamedPromptConditionsOf } from "@langwatch/evaluator-contract";
 
 import {
   detectDefaultPrompts,
@@ -55,7 +55,6 @@ const MOVED_VARIABLES = Object.values(LEVEL_VARIABLES).flat();
 const wordsFor = (names: readonly string[]) => names.map((name) => `{{${name}}}`).join(" and ");
 
 const VARIABLE = /\{\{\s*([\w.]+)\s*\}\}/g;
-const CONDITION = /(\{%\s*if\s+)([\w.]+)(?=\s*%\})/g;
 const JOINED_VARIABLES = /\{\{\s*[\w.]+\s*\}\}(?:\s+and\s+\{\{\s*[\w.]+\s*\}\})*/g;
 
 /**
@@ -63,9 +62,9 @@ const JOINED_VARIABLES = /\{\{\s*[\w.]+\s*\}\}(?:\s+and\s+\{\{\s*[\w.]+\s*\}\})*
  * condition asks one name, so it asks the first.
  */
 function withNames(text: string, names: Readonly<Record<string, readonly string[]>>): string {
-  const conditioned = text.replace(CONDITION, (whole, opened: string, name: string) => {
-    const [became] = Object.hasOwn(names, name) ? (names[name] ?? []) : [];
-    return became === undefined ? whole : `${opened}${became}`;
+  const conditioned = renamedPromptConditionsOf({
+    prompt: text,
+    nameOf: (name) => (Object.hasOwn(names, name) ? (names[name]?.[0] ?? name) : name),
   });
   return conditioned.replace(JOINED_VARIABLES, (group) => {
     let last = { words: "", isNew: false };

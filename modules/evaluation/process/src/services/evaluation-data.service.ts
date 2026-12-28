@@ -23,7 +23,6 @@ import {
   findEvaluatorDefinitions,
   isLlmJudgeEvaluator,
   promptVariablesOf,
-  requiredPromptVariablesOf,
 } from "@langwatch/evaluator-contract";
 import { EvaluatorConfigError } from "@langwatch/model-provider-contract";
 import type { Trace } from "@langwatch/trace-contract";
@@ -37,6 +36,10 @@ import {
   evaluatorDataOfVariables,
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
+  type JudgeTraceMedia,
+  judgeTraceMediaOf,
+} from "../rules/evaluation-judge-media-scan.rules.ts";
+import {
   INTERNAL_PROTECTIONS,
   type ReadProtections,
 } from "../rules/evaluation-read-protections.rules.ts";
@@ -45,6 +48,7 @@ import {
   hasThreadMappings,
   resolveThreadMappingsIntoData,
 } from "../rules/evaluation-thread-mapping-service.rules.ts";
+import { settledJudgePromptOf } from "../rules/judge-prompt-conditions.rules.ts";
 
 /**
  * What a built-in judge's prompt may name beyond its canonical fields: the statement's variables
@@ -92,17 +96,20 @@ function promptFieldsOf({
   mapped,
   declared,
   data,
+  traceMedia,
 }: {
   prompt: string;
   mapped: readonly string[];
   declared: readonly string[];
   data: Record<string, unknown>;
+  traceMedia: JudgeTraceMedia;
 }): { read: string[]; required: string[] } {
   const isRead = (field: string) => mapped.includes(field) && !declared.includes(field);
-  const isGiven = (field: string) => !isEmptyValue({ field, value: data[field] });
+  // Only the side of a condition this run takes: a field the other side names may be empty.
+  const settled = settledJudgePromptOf({ prompt, data, traceMedia });
   return {
     read: promptVariablesOf(prompt).filter(isRead),
-    required: requiredPromptVariablesOf({ prompt, isGiven }).filter(isRead),
+    required: promptVariablesOf(settled).filter(isRead),
   };
 }
 
@@ -201,7 +208,13 @@ export class EvaluationDataService {
     const declared = [...evaluator.requiredFields, ...evaluator.optionalFields];
     const mapped = Object.keys(mappings.mapping);
     const prompt = isLlmJudgeEvaluator(evaluatorType) ? (params.prompt ?? "") : "";
-    const named = promptFieldsOf({ prompt, mapped, declared, data });
+    const named = promptFieldsOf({
+      prompt,
+      mapped,
+      declared,
+      data: { ...params.upstream, ...data },
+      traceMedia: isThreadLevel ? {} : judgeTraceMediaOf(trace),
+    });
     const fields = [...declared, ...named.read];
     const filtered = Object.fromEntries(fields.map((field) => [field, data[field] ?? ""]));
     // A required field nothing maps fails every trace alike: a setup error the user can see.

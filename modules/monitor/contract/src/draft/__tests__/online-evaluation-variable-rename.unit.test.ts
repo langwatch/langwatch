@@ -28,6 +28,12 @@ describe("online evaluation variable rename", () => {
     ).toBe("{% if answer %}{{answer}}{% endif %}{% if output_text %}x{% endif %}");
   });
 
+  /** @scenario "Renaming a variable renames the conditions that ask for it" */
+  it("keeps a condition the judge is sent as text", () => {
+    const prompt = "{% raw %}{% if output %}example{% endif %}{% endraw %}";
+    expect(promptWithRename({ prompt, rename: RENAME })).toBe(prompt);
+  });
+
   /** @scenario "A rename reaches only the variable's own references" */
   it("reads one name changed in place as a rename", () => {
     expect(detectVariableRename({ before: [INPUT, OUTPUT], after: [INPUT, ANSWER] })).toEqual(

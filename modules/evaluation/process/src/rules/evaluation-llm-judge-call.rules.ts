@@ -5,6 +5,8 @@
  */
 import {
   type EvaluatorEngineReading,
+  judgeTextsOf,
+  promptVariablesOf,
   readEvaluatorEngine,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
@@ -25,6 +27,11 @@ export function callEngineReadingOf({
     config: { evaluatorType, settings: settings ?? {} },
     isDecisionModel: isDecisionModelId,
   });
+}
+
+/** Whether a judge's text names the expected output, which langevals would not send it. */
+export function namesExpectedOutput(settings: Record<string, unknown> | undefined): boolean {
+  return judgeTextsOf(settings).some((text) => promptVariablesOf(text).includes("expected_output"));
 }
 
 /** The fields the caller sent: a conversation it left out arrives as an empty list, not absent. */

@@ -29,6 +29,7 @@ import type { ProjectApi } from "@langwatch/project-contract";
 import type { Trace } from "@langwatch/trace-contract";
 
 import {
+  DECISION_REASON_QUESTION_ID,
   decisionExtraQuestionsOf,
   withDecisionAnswers,
 } from "../../../rules/evaluation-decision-questions.rules.ts";
@@ -36,6 +37,7 @@ import type { JudgeTraceMedia } from "../../../rules/evaluation-judge-media-scan
 import type { JudgeMediaView } from "../../../rules/evaluation-judge-media.rules.ts";
 import { decisionJudgeResultOf } from "../../../rules/evaluation-judge-provider.rules.ts";
 import { withJudgedOn } from "../../../rules/evaluation-judged-on.rules.ts";
+import { settledContentOf } from "../../../rules/evaluation-settled-judge.rules.ts";
 import { instantEvalGuardrailSkipOf } from "../../../rules/instant-eval-guardrail-skip.rules.ts";
 import { instantEvalJudgeInputsOf } from "../../../rules/instant-eval-judge-dispatch.rules.ts";
 import {
@@ -183,6 +185,11 @@ export class EvaluationJudgingService {
       (organization ??= this.deps.projects.findOrganizationId(call.projectId));
     const extraQuestions = await this.extraQuestionsOf({ ...call, judge, organizationOf });
     const examplesOf = await this.examplesOf({ ...call, organizationOf });
+    // A question of the member's own reads the whole content, whatever the verdict's text names.
+    const isAskedMore = extraQuestions.some(({ id }) => id !== DECISION_REASON_QUESTION_ID);
+    const mappedData = isAskedMore
+      ? data.data
+      : settledContentOf({ saved: saved.settings.prompt, settled: prompt, data: data.data });
     const {
       result,
       judgement,
@@ -193,7 +200,7 @@ export class EvaluationJudgingService {
       extraQuestions,
       examplesOf,
       organizationOf,
-      mappedData: data.data,
+      mappedData,
     });
     const augmented = this.deps.evaluators.augmentResult({
       evaluatorType: judge.evaluatorType,

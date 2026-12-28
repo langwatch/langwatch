@@ -123,11 +123,11 @@ func retiredRows(t *testing.T, file string) map[string]*productEvaluator {
 		if match := retiredRow.FindStringSubmatch(line); match != nil {
 			name = match[1]
 		}
-		if match := retiredRowBase.FindStringSubmatch(line); match != nil && rows[name] != nil && rows[match[1]] != nil {
+		if match := retiredRowBase.FindStringSubmatch(line); len(match) > 1 && rows[name] != nil && rows[match[1]] != nil {
 			rows[name].guardrail = rows[name].guardrail || rows[match[1]].guardrail
 			rows[name].required = append(rows[name].required, rows[match[1]].required...)
 		}
-		if match := retiredRowType.FindStringSubmatch(line); match != nil && rows[match[2]] != nil {
+		if match := retiredRowType.FindStringSubmatch(line); len(match) > 2 && rows[match[2]] != nil {
 			retired[match[1]] = rows[match[2]]
 		}
 	}

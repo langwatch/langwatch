@@ -3,30 +3,30 @@
  * @see modules/evaluator/specs/ragas-judges.feature
  */
 import {
+  RAGAS_FAITHFULNESS,
   RAGAS_RESPONSE_CONTEXT_PRECISION,
   RAGAS_SQL_QUERY_EQUIVALENCE,
   ragasJudgesOf,
 } from "@langwatch/evaluator-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  llmJudgeRequestOf,
-  llmJudgeSettingsOf,
-  settledJudgeRunOf,
-} from "../evaluation-llm-judge.rules.ts";
+import { llmJudgeRequestOf, llmJudgeSettingsOf } from "../evaluation-llm-judge.rules.ts";
+import { settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
 
 const PROMPT = "Return false when {{output}} is rude";
 
 function requestOf({
   settings,
   data,
+  stableVariables,
 }: {
   settings: Record<string, unknown>;
   data: Record<string, unknown>;
+  stableVariables?: string[];
 }) {
   const read = llmJudgeSettingsOf({ resultType: "pass_fail", settings });
   const run = settledJudgeRunOf({ settings: read, data });
-  return llmJudgeRequestOf({ resultType: "pass_fail", ...run });
+  return llmJudgeRequestOf({ resultType: "pass_fail", ...run, stableVariables });
 }
 
 function askedTextOf(request: ReturnType<typeof requestOf>): string {
@@ -44,6 +44,10 @@ function settingsOf(evaluatorType: string): Record<string, unknown> {
   if (!judge) throw new Error(`${evaluatorType} has no judge`);
   return judge.settings;
 }
+
+/** Under this limit, and over what the model takes beside its answer. */
+const LIMIT = 1_048_000;
+const LONG = "a".repeat(4 * 1_046_000);
 
 const sqlSettings = () => settingsOf(RAGAS_SQL_QUERY_EQUIVALENCE);
 
@@ -81,6 +85,33 @@ describe("the skips a judge's settings ask for", () => {
 
     expect(askedTextOf(request)).toContain(output);
     expect(request).not.toHaveProperty("note");
+  });
+
+  /** @scenario Content the model cannot be sent whole is skipped, not cut */
+  it.each([
+    {
+      cut: "content",
+      settings: { ...settingsOf(RAGAS_FAITHFULNESS), max_tokens: LIMIT },
+      data: { input: "Question?", output: LONG, contexts: ["The source."] },
+    },
+    {
+      cut: "a variable",
+      settings: { prompt: `${PROMPT}: {{notes}}`, max_tokens: LIMIT, over_max_tokens: "skip" },
+      data: { output: "Hi", notes: LONG },
+    },
+    {
+      cut: "a stable variable",
+      settings: { prompt: PROMPT, max_tokens: LIMIT, over_max_tokens: "skip" },
+      data: { output: "Hi", policy: LONG },
+      stableVariables: ["policy"],
+    },
+  ])("skips a run whose $cut would be cut to the model's own limit", ({ settings, ...run }) => {
+    const model = "openai/gpt-6-luna";
+
+    expect(requestOf({ settings: { ...settings, model }, ...run })).toMatchObject({
+      kind: "skip",
+      reason: "evaluator_input_too_large",
+    });
   });
 
   /** @scenario The size of the content is an estimate from its bytes */

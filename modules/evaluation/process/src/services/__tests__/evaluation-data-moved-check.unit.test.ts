@@ -88,10 +88,26 @@ describe("given a word-overlap check the upgrade moved to an LLM judge", () => {
 
     expect(built.data).toMatchObject({ output: "It leaves in a day.", expected_output: "" });
   });
+
+  /** @scenario "A trace is skipped only for a field the side it takes reads" */
+  it("judges a trace whose fallback is empty when its condition has a value", async () => {
+    const prompt =
+      "{% if expected_output %}{{expected_output}}{% else %}{{fallback}}{% endif %} {{output}}";
+    const withFallback = { ...mapping, fallback: { source: "metadata", key: "fallback" } };
+    const trace = { ...TRACE, metadata: {} };
+
+    const built = await dataFor({ mapping: withFallback, prompt });
+    expect(built.data).toMatchObject({ expected_output: "It ships tomorrow.", fallback: "" });
+
+    await expect(dataFor({ mapping: withFallback, prompt, trace })).rejects.toMatchObject({
+      code: "evaluator_missing_field",
+      meta: { field: "fallback", onTrace: true },
+    });
+  });
 });
 
-describe("given a conversation check the upgrade moved to an LLM judge", () => {
-  /** @scenario "A moved online check still reads the fields it was given" */
+describe("given an LLM judge whose question names only the conversation", () => {
+  /** @scenario "A conversation alone is enough for a check that reads one" */
   it("hands the judge the conversation its mapping reads", async () => {
     const built = await dataFor({
       mapping: { conversation: CONVERSATION },

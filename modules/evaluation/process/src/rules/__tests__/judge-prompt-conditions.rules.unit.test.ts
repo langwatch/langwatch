@@ -3,12 +3,9 @@ import { describe, expect, it } from "vitest";
 
 import { estimatedEngineOf } from "../../features/estimate/rules/online-evaluation-estimate-pricing.rules.ts";
 import { usuallyFilledOf } from "../../features/estimate/rules/online-evaluation-estimate.rules.ts";
-import {
-  llmJudgeRequestOf,
-  llmJudgeSettingsOf,
-  settledJudgeRunOf,
-} from "../evaluation-llm-judge.rules.ts";
+import { llmJudgeRequestOf, llmJudgeSettingsOf } from "../evaluation-llm-judge.rules.ts";
 import { judgeVariablesCheckOf } from "../evaluation-missing-variables.rules.ts";
+import { settledJudgeRunOf } from "../evaluation-settled-judge.rules.ts";
 import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
 import { hasPromptValue, settledJudgePromptOf } from "../judge-prompt-conditions.rules.ts";
 
@@ -56,6 +53,19 @@ describe("whether a run has a value of a name", () => {
     expect(hasPromptValue({ name: "toString", data: {} })).toBe(false);
   });
 
+  /** @scenario "A file counts as a value only for the field it is sent with" */
+  it("does not count a file of the trace for a field that is not its text", () => {
+    const prompt = "{% if input %}has it{% else %}has none{% endif %}";
+    const files = [{ kind: "image", source: { type: "cut" } }];
+    const traceMedia = { input: { text: "Look at this", files } };
+    const settled = (input: string, media: object) =>
+      settledJudgePromptOf({ prompt, data: { input }, traceMedia: media } as never);
+
+    expect(settled("", traceMedia)).toBe("has none");
+    expect(settled("", { ...traceMedia, capturedAs: { input: "Look at this" } })).toBe("has it");
+  });
+
+  /** @scenario "A file counts as a value only for the field it is sent with" */
   it("counts an output that is only a file", () => {
     const prompt = "{% if output %}has it{% endif %}";
     const traceMedia = {
@@ -171,6 +181,13 @@ describe("what a draft with a condition is priced on", () => {
   it("reads the side most sampled rows take", () => {
     expect(usuallyFilledOf({ rows: rows("a", "", null), names })).toEqual(["output"]);
     expect(usuallyFilledOf({ rows: rows("a", "b", null), names })).toEqual(names);
+  });
+
+  /** @scenario "A draft is priced on the side most sampled traces take" */
+  it("counts an output that is only a file", () => {
+    const refs = JSON.stringify([{ kind: "image", url: "/api/files/project_1/image" }]);
+    const row = { input: "", output: "", online_estimate_output_media: refs };
+    expect(usuallyFilledOf({ rows: [row], names: ["input", "output"] })).toEqual(["output"]);
   });
 
   /** @scenario "A draft is priced on the side most sampled traces take" */

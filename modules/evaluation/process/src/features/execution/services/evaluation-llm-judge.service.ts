@@ -36,10 +36,10 @@ import { llmJudgeTokenBudgetOf } from "../../../rules/evaluation-llm-judge-budge
 import {
   callEngineReadingOf,
   callResultOf,
+  namesExpectedOutput,
   sentFieldsOf,
 } from "../../../rules/evaluation-llm-judge-call.rules.ts";
 import {
-  hasJudgeContent,
   getLlmJudgeCatalogueModel,
   llmJudgeFieldNamesOf,
   type LlmJudgeRequest,
@@ -49,15 +49,19 @@ import {
   llmJudgeSettingsOf,
   llmJudgeTemplateOf,
   type LlmJudgeVerdict,
-  settledJudgeRunOf,
 } from "../../../rules/evaluation-llm-judge.rules.ts";
 import {
   judgeStableContextOf,
   traceSystemInstructionsOf,
   promptCacheLifetimeMsOf,
 } from "../../../rules/evaluation-prompt-cache.rules.ts";
+import { settledJudgeRunOf } from "../../../rules/evaluation-settled-judge.rules.ts";
 import type { MonitorErrorRateService } from "../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
+import {
+  EvaluationJudgeCallRefusalService,
+  type NamedJudgeModel,
+} from "./evaluation-judge-call-refusal.service.ts";
 import { EvaluationJudgeFailureService } from "./evaluation-judge-failure.service.ts";
 import type { EvaluationJudgeMediaService } from "./evaluation-judge-media.service.ts";
 import type { EvaluationMonitorPromptCache } from "./evaluation-monitor-judgments.service.ts";
@@ -157,11 +161,14 @@ export class EvaluationLlmJudgeService {
   }
 
   private readonly failures = EvaluationJudgeFailureService.create();
+  private readonly refusals: EvaluationJudgeCallRefusalService;
 
   private constructor(
     private readonly deps: EvaluationLlmJudgeDeps,
     private readonly editorFlag: EvaluationEditorFlagService,
-  ) {}
+  ) {
+    this.refusals = EvaluationJudgeCallRefusalService.create(deps);
+  }
 
   /** Whether the project's LLM judges run here; an unreadable flag leaves them on langevals. */
   isOn({
@@ -220,15 +227,16 @@ export class EvaluationLlmJudgeService {
     if (reading.kind !== "engine" || data.type !== "default") return ELSEWHERE;
     const { engine } = reading;
     if (engine?.kind !== "llm_judge") return ELSEWHERE;
-    if (!(await this.isOn({ projectId }))) return ELSEWHERE;
+    const isHere = namesExpectedOutput(savedSettings) || (await this.isOn({ projectId }));
+    if (!isHere) return ELSEWHERE;
     // A call that names no model runs, and is checked, on the catalogue's, as in langevals.
     const settings =
       monitor || savedSettings?.model
         ? savedSettings
         : { ...savedSettings, model: getLlmJudgeCatalogueModel(engine.resultType) };
     if (!monitor) {
-      const refused = await this.callRefusalOf({ projectId, settings, data });
-      if (refused) return { kind: "judged", result: refused };
+      const check = await this.refusals.checkCall({ projectId, settings, data });
+      if (check.kind === "skip") return { kind: "judged", result: check.result };
     }
     const stable = judgeStableContextOf({
       variables,
@@ -259,42 +267,9 @@ export class EvaluationLlmJudgeService {
     return { kind: "judged", result: monitor ? result : callResultOf(result) };
   }
 
-  /** Refuses a model the project did not enable, before it is asked; naming none is fine. */
-  async assertModelEnabled({
-    projectId,
-    settings,
-  }: {
-    projectId: string;
-    settings: Record<string, unknown> | undefined;
-  }): Promise<void> {
-    const model = settings?.model;
-    if (typeof model !== "string" || !model) return;
-    await this.deps.models.assertEvaluatorModelEnabled({ projectId, model });
-  }
-
-  /**
-   * What a call is answered before a model is asked: the thrown refusal of a model the project
-   * did not enable, or a skip when input, output, contexts and the conversation the prompt names
-   * are empty, whatever else was sent. With judgesPlaceholders the other fields are content too.
-   */
-  private async callRefusalOf({
-    projectId,
-    settings,
-    data,
-  }: {
-    projectId: string;
-    settings: Record<string, unknown> | undefined;
-    data: LlmJudgeRunData;
-  }): Promise<CausedEvaluationResult | undefined> {
-    await this.assertModelEnabled({ projectId, settings });
-    const prompt = typeof settings?.prompt === "string" ? settings.prompt : "";
-    const sent = sentFieldsOf(data.data);
-    if (data.judgesPlaceholders || hasJudgeContent({ prompt, data: sent })) return undefined;
-    return {
-      status: "skipped",
-      details: "No content to evaluate",
-      reason: "evaluator_missing_field",
-    };
+  /** Refuses a model the project did not enable, before it is asked. */
+  assertModelEnabled(named: NamedJudgeModel): Promise<void> {
+    return this.refusals.assertModelEnabled(named);
   }
 
   /** The monitor's stable block by digest; none for a draft run or a request with no block. */
@@ -432,10 +407,7 @@ export class EvaluationLlmJudgeService {
   }: LlmJudgeAsk): Promise<LlmJudgeAsked> {
     const budget = llmJudgeTokenBudgetOf({ ...settings, mediaTokens: view.tokens });
     const { skipOverMaxTokens, scoreFromList, maxTokens } = settings;
-    // An example's answer is a score, and a judge that lists its verdicts never gives one.
-    const examples = scoreFromList
-      ? { messages: [], tokens: 0 }
-      : llmJudgeExampleTurnsOf({ engine, budget });
+    const examples = llmJudgeExampleTurnsOf({ engine, budget, isScored: !scoreFromList });
     const request = llmJudgeRequestOf({
       resultType: engine.resultType,
       settings: {

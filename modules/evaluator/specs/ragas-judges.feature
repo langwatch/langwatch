@@ -103,6 +103,12 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     Then the run is skipped as too large, and the details name the limit and the count
 
   @unit
+  Scenario: Content the model cannot be sent whole is skipped, not cut
+    Given a judge that skips content over its limit, on a model that takes less than that limit
+    When its content, a variable or a stable variable would have to be cut for the model
+    Then the result is skipped as too large, and no model is asked
+
+  @unit
   Scenario: Content under the limit is sent whole
     Given a judge that skips content over 2048 tokens
     When a run's fields hold 2000 tokens and the prompt takes the total over the limit

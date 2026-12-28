@@ -61,16 +61,16 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A moved online check still reads the fields it was given
-    Given an online evaluation of "ragas/bleu_score", "langevals/llm_answer_match" or "langevals/query_resolution" the upgrade moved
-    And its mappings fill the expected output or the conversation, which an LLM judge does not declare
+    Given an online evaluation of "ragas/bleu_score" or "ragas/rouge_score" the upgrade moved
+    And its mappings fill the expected output, which an LLM judge does not declare
     When it is evaluated on a trace
-    Then its question is sent the mapped expected output or conversation
+    Then its question is sent the mapped expected output
     And a trace that has none is skipped, and the skip names the field
 
   @unit
   Scenario: A conversation alone is enough for a check that reads one
     Given a self-hosted install whose project has a normal model and no decision model
-    When a conversation is evaluated as "langevals/query_resolution" or by the judge the upgrade wrote for it
+    When a conversation is evaluated by an LLM judge whose question names only the conversation
     Then the normal model is sent the conversation
     And a call with an empty conversation is skipped
 
@@ -141,10 +141,19 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And one that does answers passed with a score of 1, and one that does not a score of 0
 
   @unit
+  Scenario: BLEU and ROUGE ask the project's normal model whatever the editor flag says
+    Given a self-hosted install with a normal model and no decision model
+    And release_online_evaluations_editor is off
+    When "ragas/bleu_score", "ragas/rouge_score" or the judge the upgrade saved for one is evaluated
+    Then the normal model is asked in our own process, not in langevals
+    And it is sent the expected output
+
+  @unit
   Scenario: With no expected output there is nothing to compare
-    Given a call that names "ragas/bleu_score" and has no expected output
+    Given a run that names "ragas/bleu_score" and has no expected output
     When it is evaluated
     Then the result is skipped, says why, and no model is asked
+    But the evaluate API refuses such a call before it runs, naming the missing field
 
   @unit
   Scenario: A retired evaluator with no template says to create a judge
