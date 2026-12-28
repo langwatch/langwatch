@@ -46,6 +46,7 @@ vi.mock("../../../behavior/gateway-api.ts", () => {
           name: "Tone",
           slug: "tone",
           engineKind: "decision",
+          isExactCheck: false,
           refusal: null,
           labels: [],
           fields: [{ name: "input", isOptional: true }],

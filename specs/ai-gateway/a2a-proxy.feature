@@ -216,6 +216,13 @@ Feature: A2A proxy on the gateway
     And a stream_chunk check that cannot complete lets the event through, as on the LLM routes
 
   @unit
+  Scenario: a slow chunk guardrail judges each event of an A2A stream
+    Given the caller's key has a chunk guardrail marked "checks_whole_answer"
+    When the upstream streams events
+    Then each event waits for that guardrail's verdict as a response, and a block ends the stream
+    And an event it gives no verdict on goes through
+
+  @unit
   Scenario: the trace continues through the hop
     When the caller sends a call with traceparent "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
     Then the upstream receives a traceparent with trace id "4bf92f3577b34da6a3ce929d0e0e4736"

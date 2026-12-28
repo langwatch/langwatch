@@ -1,8 +1,9 @@
 Feature: A gateway guardrail runs an evaluator at a label
   With release_online_evaluations_editor on, a new guardrail names an evaluator and a deploy label
-  itself, with no monitor in between. Only fast engines run on the gateway: a decision model, a
-  specialised model or code. Each variable the evaluator declares reads the input or the output of
-  the call in flight, and the guardrail's failure mode decides what a slow or failing evaluator does (ADR-285).
+  itself, with no monitor in between. A decision model, a specialised model or code runs on the
+  gateway, and an LLM judge only after the model call. Each variable the evaluator declares reads
+  the input or the output of the call in flight, and the guardrail's failure mode decides what a
+  slow or failing evaluator does (ADR-285).
 
   Rule: Saving a guardrail on an evaluator
 
@@ -16,7 +17,7 @@ Feature: A gateway guardrail runs an evaluator at a label
     @unit
     Scenario Outline: An engine that is too slow for a request in flight is refused
       Given the editor flag is on and <evaluator>
-      When a guardrail is created on it
+      When a guardrail before the model call is created on it
       Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "<reason>"
 
       Examples:
@@ -29,10 +30,19 @@ Feature: A gateway guardrail runs an evaluator at a label
         | an evaluator type this release does not know     | unknown_engine       |
 
     @unit
-    Scenario: A decision model is refused on a streamed chunk
-      Given the editor flag is on and a decision judge
-      When a guardrail on each streamed chunk is created on it
+    Scenario: An LLM judge is accepted after the model call
+      Given the editor flag is on and an LLM judge
+      When a guardrail after the model call is created on it
+      Then it is saved, and each name in the judge's prompt has to be mapped
+      And a call is judged by it within the same limit as by any other evaluator
+      And a judge that gives no verdict in time follows the guardrail's failure mode
+
+    @unit
+    Scenario: Only an exact check is accepted on streamed chunks
+      Given the editor flag is on
+      When a guardrail on each streamed chunk is created on a decision judge, an LLM judge, PII detection or a code evaluator
       Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "no_stream_chunks"
+      And one created on an exact check, such as a competitor blocklist, is saved
 
     @unit
     Scenario Outline: A fast engine is accepted
@@ -97,7 +107,7 @@ Feature: A gateway guardrail runs an evaluator at a label
     @unit
     Scenario: A new label or direction checks the saved variables again
       Given a guardrail that maps every variable of the version at "production"
-      When it is moved to a label whose version needs another variable, or to streamed chunks
+      When it is moved to a label whose version needs another variable, or to before the model call
       Then the edit is refused with "gateway_guardrail_variables_invalid"
 
     @unit
@@ -345,6 +355,13 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a chunk
       Then the check allows and names the guardrail
 
+    @unit
+    Scenario: A slow chunk guardrail judges the whole streamed answer
+      Given a saved guardrail on each streamed chunk, on a decision judge, PII detection or code
+      When the gateway checks the whole answer of a streamed call with it
+      Then its evaluator judges the answer and a failed check blocks
+      And when it gives no verdict the check allows and names the guardrail (ADR-295)
+
   Rule: Evaluator asks which guardrails a save would stop (modules/evaluator/specs/evaluator-guardrail-check.feature)
 
     @unit
@@ -413,6 +430,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then only the first is marked as reading the request
 
     @unit
+    Scenario: The key's configuration says which chunk guardrails check the whole answer
+      Given a key with an exact check and a slow evaluator, both on streamed chunks
+      When the configuration is written for the gateway
+      Then only the slow one is marked as checking the whole answer
+
+    @unit
     Scenario: Editing a guardrail reaches a gateway that already holds the key
       Given a key that runs a guardrail after the model call
       When the guardrail starts to read the request
@@ -439,10 +462,17 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then both are listed, the LLM judge with the reason "llm_judge"
 
     @integration
-    Scenario: The drawer offers fast engines and shows why the others cannot be picked
+    Scenario: The drawer offers what runs on the gateway and shows why the others cannot be picked
       Given the editor flag is on
       When the new guardrail drawer is opened
-      Then a decision judge can be picked and an LLM judge is disabled, saying it does not run on the gateway
+      Then a decision judge and an LLM judge can be picked, the LLM judge marked "after the model call only"
+      And a deterministic evaluator is disabled, saying it does not run on the gateway
+
+    @integration
+    Scenario: The drawer offers an LLM judge after the model call alone
+      Given the editor flag is on and an LLM judge that was picked
+      Then "Before the model call" and "On each streamed chunk" cannot be picked for it
+      And it is saved once "After the model call" is chosen
 
     @integration
     Scenario: The drawer saves the evaluator, the label and the variables
@@ -475,9 +505,9 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then nothing is written to the key
 
     @integration
-    Scenario: The drawer does not offer a decision model on streamed chunks
-      Given the editor flag is on and a decision judge
-      Then "On each streamed chunk" cannot be picked for it
+    Scenario: The drawer offers only exact checks on streamed chunks
+      Given the editor flag is on, a decision judge, a code evaluator and an exact check
+      Then "On each streamed chunk" can be picked for the exact check alone
       And picking the judge after that choice says why and sends nothing
 
     @integration

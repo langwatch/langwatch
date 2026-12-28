@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/langwatch/langwatch/pkg/breaker"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 	"github.com/langwatch/langwatch/services/aigateway/domain"
 )
 
@@ -111,6 +112,10 @@ type MetricsRecorder interface {
 	// plane's session record, by operation. A rise here means sessions are
 	// being refused (reserve) or losing their exact join key (correlate).
 	RecordRealtimeRegistryError(operation string)
+
+	// The streamed answers held for a guardrail, how each ended, and the
+	// answers a limit on held bytes was reached for.
+	pipeline.HoldRecorder
 
 	// SetRequestLabels hands the resolved provider and model back to the
 	// transport layer, which cannot see them: routing and model resolution

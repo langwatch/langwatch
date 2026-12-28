@@ -17,7 +17,10 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createGatewayTestPrismaConnection } from "../app/__tests__/gateway-prisma.fixture.ts";
 import { PrismaGatewayGuardrailRepository } from "../repositories/prisma/prisma.gateway-guardrail.repository.ts";
 import { PrismaGatewayTransactionRepository } from "../repositories/prisma/prisma.gateway.repositories.ts";
-import { guardrailCallTextOf } from "../rules/gateway-guardrail-variables.rules.ts";
+import {
+  GUARDRAIL_STORED_DIRECTION,
+  guardrailCallTextOf,
+} from "../rules/gateway-guardrail-variables.rules.ts";
 import type { GuardrailCheckVerdict } from "../rules/gateway-guardrail-verdict.rules.ts";
 import {
   GatewayGuardrailEvaluationService,
@@ -101,18 +104,6 @@ function evaluated(answer: GuardrailCheckAnswer): GuardrailCheckVerdict {
 const guardrails = PrismaGatewayGuardrailRepository.create(prisma);
 
 const guardrailEvaluators = guardrailEvaluatorsWith();
-
-const guardrailWire = GatewayGuardrailEvaluationService.create({
-  repository: guardrails,
-  guardrailEvaluators,
-  monitors,
-  evaluations: {
-    checkGuardrail: async () => {
-      throw new Error("the wire mapping tests never run an evaluator");
-    },
-    isPiiGuardrailSwitchedOff: async () => false,
-  },
-});
 
 const serviceReturning = (result: SingleEvaluationResult) =>
   GatewayGuardrailEvaluationService.create({
@@ -631,6 +622,29 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
     );
   });
 
+  describe("when a streamed answer is checked whole by a guardrail on streamed chunks", () => {
+    /** @scenario "A slow chunk guardrail judges the whole streamed answer" */
+    it("finds the guardrail and blocks on its verdict", async () => {
+      const id = `gr-slow-chunk-${suffix}`;
+      await createGuardrail({
+        id,
+        projectId: PROJECT_ID,
+        evaluatorId: EVALUATOR_ID,
+        direction: "STREAM_CHUNK",
+        failureMode: "FAIL_CLOSED",
+      });
+      const check = (result: SingleEvaluationResult, direction: "response" | "request") =>
+        serviceReturning(result).check({ projectId: PROJECT_ID, guardrailIds: [id], direction });
+
+      expect(evaluated(await check(failing, "response")).decision).toBe("block");
+      expect(evaluated(await check(erroring, "response"))).toMatchObject({
+        decision: "allow",
+        failed_open: [{ id }],
+      });
+      expect(evaluated(await check(failing, "request")).decision).toBe("allow");
+    });
+  });
+
   describe("when no guardrails are attached", () => {
     it("allows without touching the database", async () => {
       const verdict = evaluated(
@@ -647,9 +661,11 @@ describe.skipIf(!databaseUrl)("GatewayGuardrailEvaluationService against real PG
 
 describe("wire direction mapping", () => {
   it("maps each wire direction onto its stored enum", () => {
-    expect(guardrailWire.storedDirectionFor("request")).toBe("PRE");
-    expect(guardrailWire.storedDirectionFor("response")).toBe("POST");
-    expect(guardrailWire.storedDirectionFor("stream_chunk")).toBe("STREAM_CHUNK");
+    expect(GUARDRAIL_STORED_DIRECTION).toEqual({
+      request: "PRE",
+      response: "POST",
+      stream_chunk: "STREAM_CHUNK",
+    });
   });
 });
 

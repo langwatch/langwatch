@@ -52,8 +52,7 @@ export function GuardrailEvaluatorFields({
           </NativeSelect.Field>
         </NativeSelect.Root>
         <Field.HelperText>
-          The request waits for the check, so only decision models, specialised models and code run
-          here.
+          The call waits for the check. LLM judges run only after the model call.
         </Field.HelperText>
         <Field.ErrorText>{problem}</Field.ErrorText>
       </Field.Root>

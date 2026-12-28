@@ -10,6 +10,9 @@ type Response struct {
 	// Body is the raw response bytes (provider-specific format).
 	Body []byte
 
+	// Streamed is set when Body is every chunk of a streamed answer, end to end.
+	Streamed bool
+
 	// StatusCode from the upstream provider.
 	StatusCode int
 

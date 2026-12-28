@@ -99,7 +99,8 @@ export function testRowLinesOf({
 const SKIP_WORDS: Readonly<Record<string, string>> = {
   nothing_to_judge: "The judge had nothing to read: the variables it reads were empty.",
   classifier_input_too_large: "The text was too long for the model to read.",
-  guardrail_stream_chunk: "This was part of a streamed reply; it is judged once the reply ends.",
+  guardrail_stream_chunk:
+    "This was one piece of a streamed answer, which this judge does not check.",
   classifier_not_configured: "The model is not set up for this project.",
   classifier_rate_limited: "The model was busy. Try again in a moment.",
   classifier_timed_out: "The model did not answer in time. Try again in a moment.",

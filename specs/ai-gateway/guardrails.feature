@@ -55,8 +55,7 @@ Feature: Guardrails wrap every gateway dispatch
       When the upstream returns a completion
       Then the client receives 403 with error.type "guardrail_blocked"
       And the completion was NOT forwarded to the client
-      And the budget-debit captures input tokens (provider cost) but nobody saw the output
-      And a zero-cost `blocked_by_guardrail` debit is recorded so dashboards still count the attempt
+      And the spend record is failed, with the tokens and the cost of the answer the provider generated
 
     @integration @unimplemented
     Scenario: response-direction modify rewrites the assistant text in place

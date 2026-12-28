@@ -12,6 +12,7 @@ import (
 	"github.com/langwatch/langwatch/pkg/config"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/controlplane"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/httpapi"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 )
 
 // Config is the top-level service configuration.
@@ -65,6 +66,18 @@ type Config struct {
 	// in memory on each replica (LW_GATEWAY_MODELS_ORG_RPM; 0 turns it off).
 	// Spec: specs/ai-gateway/models-safety-rate-limit.feature.
 	ModelsOrgRPM int `env:"LW_GATEWAY_MODELS_ORG_RPM"`
+	// GuardrailHold bounds the streamed answers held in memory for a guardrail.
+	GuardrailHold GuardrailHoldConfig `env:"LW_GATEWAY_GUARDRAIL_HOLD"`
+}
+
+// GuardrailHoldConfig bounds the bytes held while guardrails judge streamed
+// answers (specs/ai-gateway/held-streams.feature). An answer over a limit is
+// refused, or passes unchecked when its guardrails fail open.
+type GuardrailHoldConfig struct {
+	// MaxAnswerBytes caps one answer. Defaults to 8 MiB.
+	MaxAnswerBytes int64 `env:"MAX_ANSWER_BYTES"`
+	// MaxTotalBytes caps every answer this process holds. Defaults to 64 MiB.
+	MaxTotalBytes int64 `env:"MAX_TOTAL_BYTES"`
 }
 
 // SpendEmitterConfig governs the async spend-command emission (the billing
@@ -249,6 +262,10 @@ func defaultConfig() Config {
 		},
 		NonStreamingHeartbeatIntervalSeconds: int64(config.DefaultNonStreamingHeartbeatInterval / time.Second),
 		ModelsOrgRPM:                         DefaultModelsOrgRPM,
+		GuardrailHold: GuardrailHoldConfig{
+			MaxAnswerBytes: pipeline.DefaultHoldAnswerBytes,
+			MaxTotalBytes:  pipeline.DefaultHoldGatewayBytes,
+		},
 		Circuit: CircuitConfig{
 			WindowS:   30,
 			Threshold: 10,
@@ -416,6 +433,9 @@ func validateSecondsFields(cfg Config) error {
 	}
 	if cfg.ModelsOrgRPM < 0 {
 		return fmt.Errorf("LW_GATEWAY_MODELS_ORG_RPM is %d; it must be 0 (off) or a positive number of requests per minute", cfg.ModelsOrgRPM)
+	}
+	if hold := cfg.GuardrailHold; hold.MaxAnswerBytes <= 0 || hold.MaxTotalBytes < hold.MaxAnswerBytes {
+		return fmt.Errorf("LW_GATEWAY_GUARDRAIL_HOLD_MAX_ANSWER_BYTES is %d and LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES is %d; the first must be positive and the second no smaller", hold.MaxAnswerBytes, hold.MaxTotalBytes)
 	}
 	if v := cfg.AuthCache.FailClosedAfterSeconds; v < 0 || (v > 0 && v < MinFailClosedAfterSeconds) {
 		return fmt.Errorf("LW_GATEWAY_AUTH_CACHE_FAIL_CLOSED_AFTER_SECONDS is %d seconds; it must be 0 (off) or at least %d, since a healthy change feed holds a poll open for about 10 seconds", v, MinFailClosedAfterSeconds)

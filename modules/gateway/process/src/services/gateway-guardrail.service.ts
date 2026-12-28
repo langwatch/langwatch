@@ -2,6 +2,7 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import {
   type Evaluator,
   type EvaluatorApi,
+  isExactCheckType,
   PII_DETECTION_EVALUATOR,
 } from "@langwatch/evaluator-contract";
 import {
@@ -185,15 +186,54 @@ export class GatewayGuardrailService {
   }): Promise<GatewayGuardrailBundle> {
     if (!traceProjectId) return { guardrails: [], attachments: [] };
 
-    const guardrails = await this.repository.findBundleEntries(traceProjectId);
-    const available = new Set(guardrails.map(({ id }) => id));
+    const rows = await this.repository.findBundleEntries(traceProjectId);
+    const directions = new Map(rows.map(({ id, direction }) => [id, direction]));
     const attachments = guardrailAttachments
       .map(({ direction, guardrailIds }) => ({
         direction,
-        guardrailIds: guardrailIds.filter((id) => available.has(id)),
+        guardrailIds: guardrailIds.filter((id) => directions.get(id) === direction),
       }))
       .filter(({ guardrailIds }) => guardrailIds.length > 0);
+    const attached = new Set(attachments.flatMap(({ guardrailIds }) => guardrailIds));
+    const guardrails = await Promise.all(
+      rows.map(async ({ evaluatorLabel, usesMonitor, ...entry }) => ({
+        ...entry,
+        checksWholeAnswer:
+          entry.direction === "stream_chunk" &&
+          attached.has(entry.id) &&
+          (await this.checksWholeAnswer({
+            projectId: traceProjectId,
+            evaluatorId: entry.evaluatorId,
+            evaluatorLabel,
+            usesMonitor,
+          })),
+      })),
+    );
     return { guardrails, attachments };
+  }
+
+  /** Whether a guardrail on streamed chunks is too slow for one, so it checks the whole answer. */
+  private async checksWholeAnswer({
+    projectId,
+    evaluatorId,
+    evaluatorLabel,
+    usesMonitor,
+  }: { projectId: string } & Pick<
+    GatewayGuardrailResource,
+    "evaluatorId" | "evaluatorLabel" | "usesMonitor"
+  >): Promise<boolean> {
+    if (!usesMonitor) {
+      return this.guardrailEvaluators.checksWholeAnswer({
+        projectId,
+        evaluatorId,
+        label: evaluatorLabel,
+      });
+    }
+    const [monitor] = await this.monitors.listEnabledGuardrailMonitors({
+      projectId,
+      evaluatorIds: [evaluatorId],
+    });
+    return monitor !== undefined && !isExactCheckType(monitor.checkType);
   }
 
   findById(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null> {

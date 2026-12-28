@@ -315,13 +315,9 @@ func chatHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		if app.PeekStream(body) {
-			result, err := deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
-			if err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-			setMetaHeaders(w, result.Meta)
-			writeSSE(r.Context(), w, result.Iterator)
+			serveStream(w, r, streamRoute{deps: deps, bundle: bundle, format: openAIStream, open: func() (*app.StreamResult, error) {
+				return deps.App.HandleChatStream(r.Context(), bundle, bytes.NewReader(body), model)
+			}})
 		} else {
 			result, hw, err := withHeartbeat(r.Context(), w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
 				return deps.App.HandleChat(r.Context(), bundle, bytes.NewReader(body), model)
@@ -364,13 +360,9 @@ func messagesHandler(deps RouterDeps) http.HandlerFunc {
 
 		model := app.PeekModel(body)
 		if app.PeekStream(body) {
-			result, err := deps.App.HandleMessagesStream(r.Context(), bundle, bytes.NewReader(body), model)
-			if err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-			setMetaHeaders(w, result.Meta)
-			writeSSE(r.Context(), w, result.Iterator)
+			serveStream(w, r, streamRoute{deps: deps, bundle: bundle, format: anthropicStream, open: func() (*app.StreamResult, error) {
+				return deps.App.HandleMessagesStream(r.Context(), bundle, bytes.NewReader(body), model)
+			}})
 		} else {
 			result, hw, err := withHeartbeat(r.Context(), w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
 				return deps.App.HandleMessages(r.Context(), bundle, bytes.NewReader(body), model)
@@ -427,13 +419,9 @@ func responsesHandler(deps RouterDeps) http.HandlerFunc {
 			return
 		}
 		if app.PeekStream(body) {
-			result, err := deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
-			if err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-			setMetaHeaders(w, result.Meta)
-			writeSSE(r.Context(), w, result.Iterator)
+			serveStream(w, r, streamRoute{deps: deps, bundle: bundle, format: openAIStream, open: func() (*app.StreamResult, error) {
+				return deps.App.HandleResponsesStream(r.Context(), bundle, bytes.NewReader(body), model)
+			}})
 		} else {
 			result, hw, err := withHeartbeat(r.Context(), w, deps.HeartbeatInterval, func() (*app.CompletionResult, error) {
 				return deps.App.HandleResponses(r.Context(), bundle, bytes.NewReader(body), model)
@@ -1528,13 +1516,9 @@ func geminiPassthroughHandler(deps RouterDeps) http.HandlerFunc {
 		}
 
 		if isStream {
-			result, err := deps.App.HandlePassthroughStream(r.Context(), bundle, dispatch)
-			if err != nil {
-				writeError(deps.Logger, w, r.Context(), err)
-				return
-			}
-			setMetaHeaders(w, result.Meta)
-			writeSSE(r.Context(), w, result.Iterator)
+			serveStream(w, r, streamRoute{deps: deps, bundle: bundle, format: geminiStream, open: func() (*app.StreamResult, error) {
+				return deps.App.HandlePassthroughStream(r.Context(), bundle, dispatch)
+			}})
 			return
 		}
 
@@ -1987,76 +1971,103 @@ func (h *heartbeatWriter) Unwrap() http.ResponseWriter {
 // into the same internal_error 500 Recover() would have produced for a
 // synchronous panic, instead of crashing the whole process.
 func withHeartbeat[T any](ctx context.Context, w http.ResponseWriter, interval time.Duration, dispatch func() (T, error)) (T, http.ResponseWriter, error) {
-	hw := &heartbeatWriter{ResponseWriter: w}
+	return beatUntilDone(ctx, w, waiting[T]{
+		first: interval, every: interval, beat: heartbeatByte, contentType: "application/json",
+		dispatch: dispatch,
+	})
+}
 
-	type outcome struct {
-		val T
-		err error
-	}
-	resultCh := make(chan outcome, 1)
+// waiting is a dispatch and what its response sends meanwhile: the first beat
+// after first, which commits the 200, and the next ones every interval.
+type waiting[T any] struct {
+	first, every time.Duration
+	beat         []byte
+	contentType  string
+	dispatch     func() (T, error)
+}
+
+type dispatchOutcome[T any] struct {
+	val T
+	err error
+}
+
+// dispatchApart runs dispatch on its own goroutine and answers a panic as an
+// internal error.
+func dispatchApart[T any](ctx context.Context, dispatch func() (T, error)) <-chan dispatchOutcome[T] {
+	resultCh := make(chan dispatchOutcome[T], 1)
 	go func() {
 		defer func() {
 			if v := recover(); v != nil {
 				clog.LogPanic(ctx, v)
-				var zero T
-				resultCh <- outcome{val: zero, err: herr.New(ctx, domain.ErrInternal, nil)}
+				resultCh <- dispatchOutcome[T]{err: herr.New(ctx, domain.ErrInternal, nil)}
 			}
 		}()
 		val, err := dispatch()
-		resultCh <- outcome{val, err}
+		resultCh <- dispatchOutcome[T]{val, err}
 	}()
+	return resultCh
+}
 
-	if interval == 0 {
-		interval = config.DefaultNonStreamingHeartbeatInterval
+// beatUntilDone runs the dispatch and sends the heartbeat while it is in flight.
+func beatUntilDone[T any](ctx context.Context, w http.ResponseWriter, beats waiting[T]) (T, *heartbeatWriter, error) {
+	hw := &heartbeatWriter{ResponseWriter: w}
+	resultCh := dispatchApart(ctx, beats.dispatch)
+
+	if beats.first == 0 {
+		beats.first = config.DefaultNonStreamingHeartbeatInterval
 	}
-	if interval <= 0 {
+	if beats.every == 0 {
+		beats.every = beats.first
+	}
+	if beats.first < 0 {
 		r := <-resultCh
 		return r.val, hw, r.err
 	}
 
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	heartbeatFired := false
+	timer := time.NewTimer(beats.first)
+	defer timer.Stop()
 	for {
 		select {
 		case r := <-resultCh:
 			return r.val, hw, r.err
-		case <-ticker.C:
-			if !heartbeatFired {
-				heartbeatFired = true
-				// Every non-streaming JSON response is application/json
-				// whatever the eventual outcome — set it before the first
-				// heartbeat write so it's still part of the header block if
-				// this response commits early. writeJSONResponse still
-				// overwrites this with the more precise upstream content
-				// type for the common (fast, no-heartbeat) case.
-				hw.Header().Set("Content-Type", "application/json")
-				// Once a heartbeat fires, status 200 is committed even if
-				// dispatch later errors — there is no way to change it
-				// after bytes are on the wire. This header is the only way
-				// a client can distinguish "this 200 is real" from "this
-				// 200 is a committed-early status masking a later error,
-				// check the body for an error key." Tied to the first
-				// actual heartbeat tick, not just to heartbeating being
-				// enabled — every request has interval > 0 by default, so
-				// setting this any earlier would put it on every response
-				// regardless of whether a heartbeat ever fired, making it
-				// useless as a signal.
-				hw.Header().Set("X-LangWatch-Heartbeat-Active", "true")
-				// Last chance to send response metadata: the write below
-				// commits the header block, so anything the handler adds
-				// after dispatch returns is silently dropped. Everything the
-				// interceptor chain decides before the provider call —
-				// budget warnings, cache mode, request id — is already
-				// accumulated, and a long enough call to heartbeat is
-				// exactly when a customer needs to see it.
-				if meta := app.DispatchMetaFrom(ctx); meta != nil {
-					setMetaHeaders(hw, meta.Snapshot())
-				}
+		case <-timer.C:
+			timer.Reset(beats.every)
+			if !hw.started {
+				setEarlyHeaders(ctx, hw, beats.contentType)
 			}
-			_, _ = hw.Write(heartbeatByte)
+			_, _ = hw.Write(beats.beat)
 			hw.Flush()
 		}
+	}
+}
+
+// setEarlyHeaders sets the headers the first heartbeat is about to commit.
+func setEarlyHeaders(ctx context.Context, hw *heartbeatWriter, contentType string) {
+	// Set before the first heartbeat write, so it is still part
+	// of the header block of a response that commits early. A
+	// fast response keeps the content type its writer sets.
+	hw.Header().Set("Content-Type", contentType)
+	// Once a heartbeat fires, status 200 is committed even if
+	// dispatch later errors — there is no way to change it
+	// after bytes are on the wire. This header is the only way
+	// a client can distinguish "this 200 is real" from "this
+	// 200 is a committed-early status masking a later error,
+	// check the body for an error key." Tied to the first
+	// actual heartbeat tick, not just to heartbeating being
+	// enabled — every request has interval > 0 by default, so
+	// setting this any earlier would put it on every response
+	// regardless of whether a heartbeat ever fired, making it
+	// useless as a signal.
+	hw.Header().Set("X-LangWatch-Heartbeat-Active", "true")
+	// Last chance to send response metadata: the write below
+	// commits the header block, so anything the handler adds
+	// after dispatch returns is silently dropped. Everything the
+	// interceptor chain decides before the provider call —
+	// budget warnings, cache mode, request id — is already
+	// accumulated, and a long enough call to heartbeat is
+	// exactly when a customer needs to see it.
+	if meta := app.DispatchMetaFrom(ctx); meta != nil {
+		setMetaHeaders(hw, meta.Snapshot())
 	}
 }
 
@@ -2206,58 +2217,56 @@ type sseErrorDetail struct {
 	Message string `json:"message"`
 }
 
-func writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator) {
+// writeSSE sends a stream, and its error in the route's format when it breaks off.
+func (f streamFormat) writeSSE(ctx context.Context, w http.ResponseWriter, iter domain.StreamIterator) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 	w.WriteHeader(http.StatusOK)
 
-	flusher, _ := w.(http.Flusher)
-
 	// Passthrough streams (Gemini streamGenerateContent) yield chunks
-	// that already contain fully-framed SSE bytes from upstream —
-	// forward verbatim, don't re-wrap in another `data: …\n\n` envelope
-	// or append a `[DONE]` trailer (Google doesn't use one).
-	raw := false
-	if rf, ok := iter.(domain.RawFramer); ok {
-		raw = rf.RawFraming()
-	}
+	// that already contain fully-framed SSE bytes from upstream:
+	// forward verbatim, don't re-wrap in another data envelope
+	// or append a [DONE] trailer (Google doesn't use one).
+	framer, ok := iter.(domain.RawFramer)
+	raw := ok && framer.RawFraming()
 
 	for iter.Next(ctx) {
-		chunk := iter.Chunk()
 		if raw {
-			_, _ = w.Write(chunk)
+			_, _ = w.Write(iter.Chunk())
 		} else {
 			_, _ = w.Write(sseDataPrefix)
-			_, _ = w.Write(chunk)
+			_, _ = w.Write(iter.Chunk())
 			_, _ = w.Write(sseDoubleNL)
 		}
-		if flusher != nil {
-			flusher.Flush()
-		}
+		flush(w)
 	}
 
 	if err := iter.Err(); err != nil {
-		_, _ = w.Write(sseErrorPrefix)
-		_, _ = w.Write(streamErrorFrame(err))
-		_, _ = w.Write(sseDoubleNL)
-		if flusher != nil {
-			flusher.Flush()
-		}
+		_, _ = w.Write(f.failure(err))
+		flush(w)
 	}
-
-	if !raw && iter.Usage().TotalTokens == 0 {
-		_, _ = w.Write(sseUsageWarnComment)
-	}
-
 	if !raw {
-		_, _ = w.Write(sseDone)
+		endSSE(w, iter.Usage())
 	}
-	if flusher != nil {
-		flusher.Flush()
-	}
+	flush(w)
 
 	_ = iter.Close()
+}
+
+// endSSE closes a stream the gateway frames, with a note when the provider
+// reported no usage.
+func endSSE(w http.ResponseWriter, usage domain.Usage) {
+	if usage.TotalTokens == 0 {
+		_, _ = w.Write(sseUsageWarnComment)
+	}
+	_, _ = w.Write(sseDone)
+}
+
+func flush(w http.ResponseWriter) {
+	if f, ok := w.(http.Flusher); ok {
+		f.Flush()
+	}
 }
 
 // writeError sends a herr directly to the client. For unexpected (non-herr)

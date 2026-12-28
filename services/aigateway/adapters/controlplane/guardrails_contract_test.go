@@ -732,6 +732,38 @@ func TestEvaluatePostSendsTheRequestOnlyWhenItIsRead(t *testing.T) {
 	}
 }
 
+// @scenario "a slow chunk guardrail holds the streamed answer"
+func TestEvaluatePostNamesTheSlowChunkGuardrailsOfAStreamedAnswer(t *testing.T) {
+	var sent guardrailCheckRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&sent)
+		_, _ = w.Write([]byte("{\"decision\":\"allow\"}"))
+	}))
+	defer srv.Close()
+	signer, err := NewSigner("test-secret", "node-1")
+	require.NoError(t, err)
+	client := NewClient(ClientOptions{
+		BaseURL: srv.URL, Sign: signer.Sign, HTTPClient: srv.Client(),
+		Verifier: jwtverify.NewJWTVerifier("jwt-secret", ""),
+	})
+	bundle := &domain.Bundle{Config: domain.BundleConfig{Guardrails: domain.GuardrailsConfig{
+		Post:            []domain.GuardrailEntry{{ID: "post"}},
+		SlowStreamChunk: []domain.GuardrailEntry{{ID: "slow"}},
+	}}}
+	chunks := []byte("data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n" +
+		"data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\ndata: [DONE]\n\n")
+
+	_, err = client.EvaluatePost(context.Background(), bundle, nil, &domain.Response{Body: chunks, Streamed: true})
+	require.NoError(t, err)
+	require.Equal(t, "response", sent.Direction)
+	require.Equal(t, []string{"post", "slow"}, sent.GuardrailIDs)
+	require.Equal(t, "hello", sent.Content.Output)
+
+	_, err = client.EvaluatePost(context.Background(), bundle, nil, &domain.Response{Body: []byte("{}")})
+	require.NoError(t, err)
+	require.Equal(t, []string{"post"}, sent.GuardrailIDs, "an answer sent whole is not a chunk guardrail's")
+}
+
 // The stream-chunk direction is the one that fails open by design, so a slow
 // or unreachable policy service never stalls a stream a user is already
 // reading. That behavior must not change. What must be visible is that the

@@ -8,7 +8,7 @@ import {
   type GuardrailCheckInput,
   type GuardrailCheckOutcome,
 } from "@langwatch/evaluation-contract";
-import type { GatewayGuardrailResource } from "@langwatch/gateway-contract";
+import type { GatewayGuardrailResource, GuardrailWireDirection } from "@langwatch/gateway-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -110,11 +110,14 @@ function checkerOf({
       },
     }),
   });
-  const check = (content: GuardrailCheckContent = { messages: "hello" }) =>
+  const check = (
+    content: GuardrailCheckContent = { messages: "hello" },
+    direction: GuardrailWireDirection = WIRE_DIRECTION[row.direction],
+  ) =>
     service.check({
       projectId: PROJECT_ID,
       guardrailIds: [row.id],
-      direction: WIRE_DIRECTION[row.direction],
+      direction,
       content,
     });
   return { check, ran };
@@ -192,6 +195,22 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
     expect(ran).toMatchObject([
       { evaluatorId: "ev-1", evaluatorType: "lingua/language_detection" },
     ]);
+  });
+
+  /** @scenario "An LLM judge is accepted after the model call" */
+  it.each([
+    [COULD_NOT_RUN, "FAIL_CLOSED", "block"],
+    [COULD_NOT_RUN, "FAIL_OPEN", "allow"],
+    [PASSED, "FAIL_CLOSED", "allow"],
+  ] as const)("runs an LLM judge on the answer", async (outcome, failureMode, decision) => {
+    const { check, ran } = checkerOf({
+      evaluator: { versions: [llmJudge] },
+      guardrail: { direction: "POST", variables: { output: "output" }, failureMode },
+      outcome,
+    });
+
+    await expect(check(REPLY)).resolves.toMatchObject({ verdict: { decision } });
+    expect(ran).toMatchObject([{ direction: "response", data: { output: REPLY.output } }]);
   });
 
   /** @scenario "A label moved to a slow engine stops the guardrail by its failure mode" */
@@ -442,6 +461,35 @@ describe("GatewayGuardrailEvaluationService on a guardrail that names its evalua
       });
 
       await expect(check({ chunk: "you are" })).resolves.toMatchObject({
+        verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] },
+      });
+    },
+  );
+
+  /** @scenario "A slow chunk guardrail judges the whole streamed answer" */
+  it.each([
+    ["a decision judge", { versions: [decisionJudge] }],
+    ["an LLM judge", { versions: [llmJudge] }],
+    ["PII detection", PII],
+    ["a code evaluator", { versions: [codeEvaluator] }],
+  ] satisfies [string, SeededEvaluator][])(
+    "runs %s on the whole answer of a streamed call",
+    async (_name, evaluator) => {
+      const guardrail = { direction: "STREAM_CHUNK", variables: { output: "output" } } as const;
+      const blocking = checkerOf({
+        evaluator,
+        guardrail,
+        outcome: { status: "evaluated", result: { status: "processed", passed: false } },
+      });
+      await expect(blocking.check({ output: REPLY.output }, "response")).resolves.toMatchObject({
+        verdict: { decision: "block" },
+      });
+      expect(blocking.ran).toMatchObject([
+        { direction: "response", data: { output: REPLY.output } },
+      ]);
+
+      const unjudged = checkerOf({ evaluator, guardrail, outcome: COULD_NOT_RUN });
+      await expect(unjudged.check({ output: REPLY.output }, "response")).resolves.toMatchObject({
         verdict: { decision: "allow", failed_open: [{ id: "gr-1" }] },
       });
     },

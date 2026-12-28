@@ -34,6 +34,22 @@ func artifactEvent(sseID, artifactID, text string) string {
 	return "event: message\nid: " + sseID + "\ndata: " + data + "\n\n"
 }
 
+// @scenario "a slow chunk guardrail judges each event of an A2A stream"
+func TestSlowChunkGuardrailJudgesStreamedEvents(t *testing.T) {
+	f := cardNumberStreamFixture(t)
+	f.bundle.Config.Guardrails.Post = nil
+	f.bundle.Config.Guardrails.SlowStreamChunk = []domain.GuardrailEntry{{ID: "slow"}}
+	f.reply = sseRawReply(artifactEvent("1", "a1", "your card num"), artifactEvent("2", "a1", "ber 4111"))
+	rec := f.do(http.MethodPost, "/a2a/billing", sendMessage("SendStreamingMessage", "hello"))
+
+	assert.Contains(t, rec.Body.String(), "your card num")
+	assert.Contains(t, rec.Body.String(), "a2a_content_blocked")
+
+	f.scanner = GuardrailScanner{Evaluator: fakeEvaluator{err: errors.New("no verdict")}}
+	rec = f.do(http.MethodPost, "/a2a/billing", sendMessage("SendStreamingMessage", "hello"))
+	assert.Contains(t, rec.Body.String(), "4111", "a slow chunk guardrail with no verdict lets the reply through")
+}
+
 func cardNumberStreamFixture(t *testing.T) *fixture {
 	t.Helper()
 	f := newFixture(t)

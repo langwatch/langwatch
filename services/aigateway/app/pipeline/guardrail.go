@@ -22,94 +22,126 @@ type GuardrailPostFunc func(ctx context.Context, bundle *domain.Bundle, req *dom
 // GuardrailChunkFunc evaluates guardrails on a single stream chunk.
 type GuardrailChunkFunc func(ctx context.Context, bundle *domain.Bundle, req *domain.Request, chunk []byte) (domain.GuardrailVerdict, error)
 
-// Guardrail creates an interceptor that evaluates pre/post guardrails and
-// wraps streams with chunk-level evaluation.
-func Guardrail(pre GuardrailPreFunc, post GuardrailPostFunc, chunk GuardrailChunkFunc, logger *zap.Logger) Interceptor {
+// GuardrailFuncs are the three moments a guardrail can judge.
+type GuardrailFuncs struct {
+	Pre   GuardrailPreFunc
+	Post  GuardrailPostFunc
+	Chunk GuardrailChunkFunc
+}
+
+// guardrailChecks runs a key's guardrails around a dispatch.
+type guardrailChecks struct {
+	GuardrailFuncs
+	hold   *AnswerHold
+	logger *zap.Logger
+}
+
+// Guardrail creates an interceptor that evaluates pre/post guardrails. A
+// streamed answer with a response guardrail is held until it is judged; one
+// with only fast chunk guardrails streams, each chunk judged on its way.
+func Guardrail(funcs GuardrailFuncs, hold *AnswerHold, logger *zap.Logger) Interceptor {
+	checks := &guardrailChecks{GuardrailFuncs: funcs, hold: hold, logger: logger}
 	return Interceptor{
 		Name: "guardrails",
 		Sync: func(next DispatchFunc) DispatchFunc {
 			return func(ctx context.Context, call *Call) (*domain.Response, error) {
-				if !call.Bundle.Config.Guardrails.HasAny() {
+				if !guardrailsApply(call) {
 					return next(ctx, call)
 				}
-				if reason := guardrailsNotApplicable(call.Request.Type); reason != "" {
-					stampGuardrailsNotApplied(call, reason)
-					return next(ctx, call)
-				}
-
-				if err := call.MaterializeBody(); err != nil {
-					return nil, err
-				}
-				verdict, err := pre(ctx, call.Bundle, call.Request)
-				if blockErr := guardrailOutcome(ctx, guardrailOutcomeInput{
-					direction: "request",
-					verdict:   verdict,
-					err:       err,
-					failOpen:  call.Bundle.Config.Guardrails.RequestFailOpen,
-					logger:    logger,
-				}); blockErr != nil {
-					return nil, blockErr
-				}
-
-				resp, err := next(ctx, call)
-				if err != nil {
-					return nil, err
-				}
-
-				verdict, err = post(ctx, call.Bundle, call.Request, resp)
-				if blockErr := guardrailOutcome(ctx, guardrailOutcomeInput{
-					direction: "response",
-					verdict:   verdict,
-					err:       err,
-					failOpen:  call.Bundle.Config.Guardrails.ResponseFailOpen,
-					logger:    logger,
-				}); blockErr != nil {
-					return nil, blockErr
-				}
-				return resp, nil
+				return checks.sync(ctx, call, next)
 			}
 		},
 		Stream: func(next StreamFunc) StreamFunc {
 			return func(ctx context.Context, call *Call) (domain.StreamIterator, error) {
-				if !call.Bundle.Config.Guardrails.HasAny() {
+				if !guardrailsApply(call) {
 					return next(ctx, call)
 				}
-				if reason := guardrailsNotApplicable(call.Request.Type); reason != "" {
-					stampGuardrailsNotApplied(call, reason)
-					return next(ctx, call)
-				}
-
-				verdict, err := pre(ctx, call.Bundle, call.Request)
-				if blockErr := guardrailOutcome(ctx, guardrailOutcomeInput{
-					direction: "request",
-					verdict:   verdict,
-					err:       err,
-					failOpen:  call.Bundle.Config.Guardrails.RequestFailOpen,
-					logger:    logger,
-				}); blockErr != nil {
-					return nil, blockErr
-				}
-
-				iter, err := next(ctx, call)
-				if err != nil {
-					return nil, err
-				}
-				// Synthesized speech is audio bytes: there is no text in a
-				// chunk for a guardrail to judge, and the request text was
-				// judged above.
-				if call.Request.Type == domain.RequestTypeSpeech {
-					return iter, nil
-				}
-				return &guardrailStreamWrapper{
-					inner:  iter,
-					chunk:  chunk,
-					bundle: call.Bundle,
-					req:    call.Request,
-					logger: logger,
-				}, nil
+				return checks.stream(ctx, call, next)
 			}
 		},
 	}
+}
+
+func (g *guardrailChecks) sync(ctx context.Context, call *Call, next DispatchFunc) (*domain.Response, error) {
+	if err := g.checkRequest(ctx, call); err != nil {
+		return nil, err
+	}
+	resp, err := next(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	if len(call.Bundle.Config.Guardrails.Post) == 0 {
+		return resp, nil
+	}
+	call.UnsentUsage = resp.Usage
+	verdict, err := g.Post(ctx, call.Bundle, call.Request, resp)
+	if blockErr := guardrailOutcome(ctx, guardrailOutcomeInput{
+		direction: "response",
+		verdict:   verdict,
+		err:       err,
+		failOpen:  call.Bundle.Config.Guardrails.ResponseFailOpen,
+		logger:    g.logger,
+	}); blockErr != nil {
+		return nil, blockErr
+	}
+	return resp, nil
+}
+
+func (g *guardrailChecks) stream(ctx context.Context, call *Call, next StreamFunc) (domain.StreamIterator, error) {
+	if err := g.checkRequest(ctx, call); err != nil {
+		return nil, err
+	}
+	iter, err := next(ctx, call)
+	if err != nil {
+		return nil, err
+	}
+	// Synthesized speech is audio bytes: there is no text in a chunk for a
+	// guardrail to judge, and the request text was judged above.
+	if call.Request.Type == domain.RequestTypeSpeech {
+		return iter, nil
+	}
+	guardrails := call.Bundle.Config.Guardrails
+	if len(guardrails.StreamChunk) > 0 {
+		iter = &guardrailStreamWrapper{
+			inner:  iter,
+			chunk:  g.Chunk,
+			bundle: call.Bundle,
+			req:    call.Request,
+			logger: g.logger,
+		}
+	}
+	if guardrails.HoldsStream() {
+		return g.judgeHeld(ctx, call, iter)
+	}
+	return iter, nil
+}
+
+// checkRequest judges the request before anything is sent to the provider.
+func (g *guardrailChecks) checkRequest(ctx context.Context, call *Call) error {
+	if err := call.MaterializeBody(); err != nil {
+		return err
+	}
+	verdict, err := g.Pre(ctx, call.Bundle, call.Request)
+	return guardrailOutcome(ctx, guardrailOutcomeInput{
+		direction: "request",
+		verdict:   verdict,
+		err:       err,
+		failOpen:  call.Bundle.Config.Guardrails.RequestFailOpen,
+		logger:    g.logger,
+	})
+}
+
+// guardrailsApply reports whether the key has guardrails that can judge this
+// call, and records the skip when they cannot.
+func guardrailsApply(call *Call) bool {
+	if !call.Bundle.Config.Guardrails.HasAny() {
+		return false
+	}
+	if reason := guardrailsNotApplicable(call.Request.Type); reason != "" {
+		stampGuardrailsNotApplied(call, reason)
+		return false
+	}
+	return true
 }
 
 // guardrailsNotApplicable names the request types a guardrail cannot judge,
@@ -208,6 +240,8 @@ type guardrailStreamWrapper struct {
 	req     *domain.Request
 	logger  *zap.Logger
 	blocked bool
+	// blockMessage is the blocking guardrail's reason.
+	blockMessage string
 	// failedOpen is set by the first chunk let through without a verdict.
 	failedOpen bool
 }
@@ -222,6 +256,7 @@ func (w *guardrailStreamWrapper) Next(ctx context.Context) bool {
 	verdict, err := w.chunk(ctx, w.bundle, w.req, w.inner.Chunk())
 	if err == nil && verdict.Action == domain.GuardrailBlock {
 		w.blocked = true
+		w.blockMessage = verdict.Message
 		_ = w.inner.Close()
 		return false
 	}

@@ -26,6 +26,12 @@ export type GuardrailCheckContent = {
 export const GUARDRAIL_STORED_DIRECTION: Record<GuardrailWireDirection, GatewayGuardrailDirection> =
   { request: "PRE", response: "POST", stream_chunk: "STREAM_CHUNK" };
 
+/** Every direction a check runs: a streamed answer checked whole also has its chunk guardrails. */
+export const GUARDRAIL_CHECKED_DIRECTIONS: Record<
+  GuardrailWireDirection,
+  readonly GatewayGuardrailDirection[]
+> = { request: ["PRE"], response: ["POST", "STREAM_CHUNK"], stream_chunk: ["STREAM_CHUNK"] };
+
 /** Whether the gateway sends the request with a check after the model call. */
 export function guardrailReadsRequest({
   direction,

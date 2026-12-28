@@ -1,7 +1,6 @@
 import {
   type ArchiveGatewayGuardrailInput,
   type GatewayAttachedGuardrail,
-  type GatewayGuardrailBundleEntry,
   GatewayGuardrailChangedError,
   type GatewayGuardrailDirection,
   type GatewayGuardrailResource,
@@ -13,6 +12,7 @@ import { guardrailReadsRequest } from "../../rules/gateway-guardrail-variables.r
 import { editedAt } from "../../rules/gateway-guardrails-version.rules.ts";
 import {
   GatewayGuardrailRepository,
+  type GatewayGuardrailBundleRow,
   type GatewayGuardrailCheckRow,
   type GatewayGuardrailCreateRow,
   type GatewayGuardrailUpdateRow,
@@ -33,13 +33,15 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
     return this.#live(projectId);
   }
 
-  async findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleEntry[]> {
+  async findBundleEntries(projectId: string): Promise<GatewayGuardrailBundleRow[]> {
     return this.#live(projectId).map((row) => ({
       id: row.id,
       name: row.name,
       evaluatorId: row.evaluatorId,
       evaluatorSlug:
         this.store.evaluators.find((entry) => entry.id === row.evaluatorId)?.slug ?? null,
+      evaluatorLabel: row.evaluatorLabel,
+      usesMonitor: row.usesMonitor,
       direction: wireDirectionOf(row.direction),
       failureMode: row.failureMode === "FAIL_OPEN" ? "fail_open" : "fail_closed",
       readsRequest: guardrailReadsRequest(row),
@@ -134,7 +136,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
   async findRunnableForCheck(input: {
     projectId: string;
     ids: string[];
-    direction: GatewayGuardrailDirection;
+    directions: readonly GatewayGuardrailDirection[];
   }): Promise<GatewayGuardrailCheckRow[]> {
     const ids = new Set(input.ids);
     return [...this.store.guardrails.values()]
@@ -143,7 +145,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
           ids.has(row.id) &&
           row.projectId === input.projectId &&
           row.archivedAt === null &&
-          row.direction === input.direction,
+          input.directions.includes(row.direction),
       )
       .map((row) => ({
         id: row.id,
@@ -152,6 +154,7 @@ export class MemoryGatewayGuardrailRepository extends GatewayGuardrailRepository
         evaluatorLabel: row.evaluatorLabel,
         variables: row.variables,
         usesMonitor: row.usesMonitor,
+        direction: row.direction,
         failureMode: row.failureMode,
       }));
   }

@@ -114,6 +114,22 @@ func TestBuildGuardrails(t *testing.T) {
 		assert.Equal(t, []domain.GuardrailEntry{{ID: "gr-stream", Evaluator: "stream"}}, got.StreamChunk)
 	})
 
+	t.Run("a stream_chunk guardrail too slow for a chunk judges the whole answer", func(t *testing.T) {
+		catalog := []guardrailWire{
+			{ID: "gr-slow", EvaluatorSlug: "slow", ChecksWholeAnswer: true, ReadsRequest: true},
+			{ID: "gr-fast", EvaluatorSlug: "fast"},
+		}
+		attachments := []guardrailAttachmentWire{
+			{Direction: "stream_chunk", GuardrailIDs: []string{"gr-slow", "gr-fast"}},
+		}
+		got := buildGuardrails(catalog, attachments)
+		assert.Equal(t, []domain.GuardrailEntry{{ID: "gr-slow", Evaluator: "slow"}}, got.SlowStreamChunk)
+		assert.Equal(t, []domain.GuardrailEntry{{ID: "gr-fast", Evaluator: "fast"}}, got.StreamChunk)
+		assert.True(t, got.ResponseReadsRequest)
+		assert.True(t, got.HoldsStream())
+		assert.True(t, got.StreamFailsOpen())
+	})
+
 	t.Run("an unknown direction drops the entry rather than guessing", func(t *testing.T) {
 		catalog := []guardrailWire{
 			{ID: "gr-x", EvaluatorSlug: "x", EvaluatorID: "ev-x"},

@@ -1,6 +1,6 @@
 /**
- * Whether an evaluator version may hold a request open: decision models, specialised models and
- * code may, anything that waits on a language model or a query may not (ADR-285).
+ * Whether an evaluator version may hold a call open: decision models, specialised models and code
+ * may, an LLM judge only on the answer, a query or an agent never (ADR-285).
  */
 import {
   resolveEvaluatorEffectiveSettings,
@@ -11,6 +11,8 @@ import {
   type EvaluatorEngine,
   type EvaluatorField,
   findEvaluatorDefinitions,
+  isExactCheckType,
+  judgeTextOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   readEvaluatorEngine,
@@ -24,6 +26,7 @@ const CALL_FIELDS: ReadonlySet<string> = new Set(["input", "output"]);
 
 export type GuardrailEngineReading = {
   engineKind: EvaluatorEngine["kind"] | null;
+  isExactCheck: boolean;
   refusal: GatewayGuardrailRefusal | null;
 };
 
@@ -59,8 +62,11 @@ export function guardrailEngineOf(
   evaluator: Pick<Evaluator, "type" | "config" | "engine" | "workflowId">,
 ): GuardrailEngineReading {
   const reading = readEvaluatorEngine({ ...evaluator, isDecisionModel: isDecisionModelId });
-  if (reading.kind !== "engine") return { engineKind: null, refusal: "unknown_engine" };
-  return { engineKind: reading.engine.kind, ...engineRefusal(reading.engine) };
+  if (reading.kind !== "engine")
+    return { engineKind: null, isExactCheck: false, refusal: "unknown_engine" };
+  const { engine } = reading;
+  const isExactCheck = engine.kind === "specialised" && isExactCheckType(engine.evaluatorType);
+  return { engineKind: engine.kind, isExactCheck, ...engineRefusal(engine) };
 }
 
 /** The evaluator type a version runs, as every other run of it resolves it. */
@@ -77,16 +83,16 @@ type FieldsReading = Pick<Evaluator, "type" | "config" | "engine" | "workflowId"
   fields: readonly EvaluatorField[];
 };
 
-/** The names in a decision judge's prompt; none on another engine. */
+/** The names in a judge's prompt; none on another engine. */
 function promptNamesOf(evaluator: FieldsReading): string[] {
-  if (guardrailEngineOf(evaluator).engineKind !== "decision") return [];
-  const prompt = guardrailSettingsOf(evaluator).prompt;
-  return typeof prompt === "string" ? promptVariablesOf(prompt) : [];
+  const { engineKind } = guardrailEngineOf(evaluator);
+  if (engineKind !== "decision" && engineKind !== "llm_judge") return [];
+  return promptVariablesOf(judgeTextOf(guardrailSettingsOf(evaluator)));
 }
 
 /**
  * The variables a call can fill: any a program declares, input and output on a built-in, and
- * every name in a decision judge's prompt, which it then requires.
+ * every name in a judge's prompt, which it then requires.
  */
 export function guardrailFieldsOf(evaluator: FieldsReading): GatewayGuardrailField[] {
   const required = new Set(promptNamesOf(evaluator));

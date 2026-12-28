@@ -671,6 +671,7 @@ describe("gateway app installation", () => {
             evaluatorLabel: null,
             variables: null,
             usesMonitor: true,
+            direction: "PRE",
             failureMode: "FAIL_CLOSED",
           },
         ]),

@@ -9,6 +9,7 @@ import (
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaymetrics"
 	"github.com/langwatch/langwatch/services/aigateway/adapters/gatewaytracer"
 	"github.com/langwatch/langwatch/services/aigateway/app"
+	"github.com/langwatch/langwatch/services/aigateway/app/pipeline"
 )
 
 // Options are the per-instance overrides a host applies on top of the
@@ -62,6 +63,10 @@ func Run(ctx context.Context, overrides Options) error {
 		// metadata too — content stays on the customer-bound span only.
 		app.WithTraces(gatewaytracer.WithInternalStamping(deps.TraceBridge)),
 		app.WithMetrics(deps.Metrics),
+		app.WithHoldLimits(pipeline.HoldLimits{
+			AnswerBytes:  cfg.GuardrailHold.MaxAnswerBytes,
+			GatewayBytes: cfg.GuardrailHold.MaxTotalBytes,
+		}),
 		app.WithCircuitBreaker(deps.Breaker),
 		app.WithLogger(deps.Logger),
 		// The control plane owns the record of open realtime voice sessions:

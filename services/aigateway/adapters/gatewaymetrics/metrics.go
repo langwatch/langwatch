@@ -127,6 +127,9 @@ type Recorder struct {
 	controlPlane    *prometheus.CounterVec
 	rateLimits      *prometheus.CounterVec
 	clientRejects   *prometheus.CounterVec
+	holdSeconds     *prometheus.HistogramVec
+	holdLimits      *prometheus.CounterVec
+	heldBytes       prometheus.Gauge
 	realtimeMints   *prometheus.CounterVec
 	realtimeLimits  *prometheus.CounterVec
 	realtimeErrors  *prometheus.CounterVec
@@ -243,6 +246,22 @@ func New() *Recorder {
 		Help: "Mints refused because a virtual key already held its maximum open voice sessions. A rise means some key's cap is too low for its traffic, or that its sessions are not being closed. Which key is in the trace and the structured log; it is not a label, because virtual keys are tenant-created and unbounded.",
 	}, []string{})
 
+	r.holdSeconds = prometheus.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "gateway_guardrail_hold_seconds",
+		Help:    "How long a streamed answer was held for its guardrails, from the provider's first chunk to the decision, by outcome (released, blocked, failed_open, unavailable, too_large).",
+		Buckets: durationBuckets,
+	}, []string{"outcome"})
+
+	r.holdLimits = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "gateway_guardrail_hold_limit_total",
+		Help: "Streamed answers that could not be held to be checked, by limit: answer (one answer is too large) or gateway (this pod already holds too much). Each was refused, or passed unchecked on a key that fails open.",
+	}, []string{"limit"})
+
+	r.heldBytes = prometheus.NewGauge(prometheus.GaugeOpts{
+		Name: "gateway_guardrail_held_bytes",
+		Help: "Bytes of streamed answers this pod holds until their guardrails have answered.",
+	})
+
 	r.realtimeErrors = prometheus.NewCounterVec(prometheus.CounterOpts{
 		Name: "gateway_realtime_registry_errors_total",
 		Help: "Failed calls to the control plane's voice-session record, by operation (reserve, correlate, release, usage). A reserve failure refuses the mint; a correlate failure costs the session its exact join key to the vendor's report.",
@@ -328,7 +347,7 @@ func New() *Recorder {
 		r.providerTime, r.providerTries, r.fallbackEvents, r.circuitState,
 		r.authHits, r.authMisses, r.authLookups, r.authRefusals, r.authStaleServes,
 		r.budgetBlocks, r.cacheHits, r.cacheRuleHits,
-		r.guardrails, r.internalRTT, r.controlPlane, r.rateLimits,
+		r.guardrails, r.holdSeconds, r.holdLimits, r.heldBytes, r.internalRTT, r.controlPlane, r.rateLimits,
 		r.clientRejects,
 		r.realtimeMints, r.realtimeLimits, r.realtimeErrors,
 		r.voiceSessions, r.voiceEnded, r.voiceReports,
@@ -632,6 +651,30 @@ func (r *Recorder) RecordRealtimeRegistryError(operation string) {
 		return
 	}
 	r.realtimeErrors.WithLabelValues(orUnknown(operation)).Inc()
+}
+
+// RecordGuardrailHold observes one streamed answer held for its guardrails.
+func (r *Recorder) RecordGuardrailHold(outcome string, seconds float64) {
+	if r == nil {
+		return
+	}
+	r.holdSeconds.WithLabelValues(orUnknown(outcome)).Observe(seconds)
+}
+
+// RecordGuardrailHoldLimit counts an answer that a limit kept from being held.
+func (r *Recorder) RecordGuardrailHoldLimit(limit string) {
+	if r == nil {
+		return
+	}
+	r.holdLimits.WithLabelValues(orUnknown(limit)).Inc()
+}
+
+// SetGuardrailHeldBytes states how many bytes of answers are held right now.
+func (r *Recorder) SetGuardrailHeldBytes(bytes int64) {
+	if r == nil {
+		return
+	}
+	r.heldBytes.Set(float64(bytes))
 }
 
 // RecordCacheOutcome counts prompt-cache effectiveness for one response.

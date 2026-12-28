@@ -33,6 +33,9 @@ type ScanInput struct {
 	Bundle    *domain.Bundle
 	Direction Direction
 	Texts     []string
+	// Streamed is set for the text of a streamed reply, which the key's slow
+	// stream_chunk guardrails judge together with its response guardrails.
+	Streamed bool
 	// RequestTexts is the text of the request a reply answers, set only when
 	// one of the key's response guardrails reads the request.
 	RequestTexts []string
@@ -80,7 +83,7 @@ func (GuardrailScanner) Applies(bundle *domain.Bundle, dir Direction) bool {
 func (s GuardrailScanner) Scan(ctx context.Context, in ScanInput) (domain.GuardrailVerdict, error) {
 	bundle, dir, texts := in.Bundle, in.Direction, in.Texts
 	allow := domain.GuardrailVerdict{Action: domain.GuardrailAllow}
-	if !s.Applies(bundle, dir) {
+	if !s.Applies(bundle, dir) && !judgesStream(in) {
 		return allow, nil
 	}
 	text := strings.Join(texts, "\n")
@@ -90,11 +93,16 @@ func (s GuardrailScanner) Scan(ctx context.Context, in ScanInput) (domain.Guardr
 	case DirectionResponse:
 		body, _ := json.Marshal(map[string]any{"choices": []map[string]any{{"message": map[string]string{"role": "assistant", "content": text}}}})
 		request := userMessage(strings.Join(in.RequestTexts, "\n"))
-		return s.Evaluator.EvaluatePost(ctx, bundle, request, &domain.Response{Body: body})
+		return s.Evaluator.EvaluatePost(ctx, bundle, request, &domain.Response{Body: body, Streamed: in.Streamed})
 	case DirectionStreamChunk:
 		return s.Evaluator.EvaluateChunk(ctx, bundle, &domain.Request{}, []byte(text))
 	}
 	return allow, nil
+}
+
+// judgesStream reports whether a guardrail judges this streamed reply as a whole.
+func judgesStream(in ScanInput) bool {
+	return in.Streamed && in.Bundle != nil && in.Bundle.Config.Guardrails.HoldsStream()
 }
 
 // userMessage presents text as the chat request a guardrail reads.

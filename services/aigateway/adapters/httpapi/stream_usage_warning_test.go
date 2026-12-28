@@ -52,7 +52,7 @@ func TestWriteSSE_ZeroUsageNoteRidesSSEComment(t *testing.T) {
 		chunks: [][]byte{[]byte(`{"id":"c1","choices":[{"delta":{"content":"hi"}}]}`)},
 	}
 	rec := httptest.NewRecorder()
-	writeSSE(context.Background(), rec, iter)
+	openAIStream.writeSSE(context.Background(), rec, iter)
 
 	body := rec.Body.String()
 	assert.Contains(t, body, ": provider_did_not_report_usage_on_stream\n\n",
@@ -73,7 +73,7 @@ func TestWriteSSE_NonZeroUsageNoDiagnostics(t *testing.T) {
 		usage:  domain.Usage{PromptTokens: 5, CompletionTokens: 3, TotalTokens: 8},
 	}
 	rec := httptest.NewRecorder()
-	writeSSE(context.Background(), rec, iter)
+	openAIStream.writeSSE(context.Background(), rec, iter)
 
 	body := rec.Body.String()
 	assert.NotContains(t, body, "provider_did_not_report_usage_on_stream")
@@ -88,7 +88,7 @@ func TestWriteSSE_RawFramingNeverAppended(t *testing.T) {
 		isRaw:  true,
 	}
 	rec := httptest.NewRecorder()
-	writeSSE(context.Background(), rec, iter)
+	openAIStream.writeSSE(context.Background(), rec, iter)
 
 	assert.Equal(t, upstream, rec.Body.String(),
 		"raw passthrough must forward upstream bytes verbatim, nothing appended")

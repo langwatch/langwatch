@@ -7614,9 +7614,9 @@ const presentations = {
       "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
   },
   gateway_guardrail_engine_not_allowed: {
-    title: "That evaluator does not run on the gateway",
+    title: "That evaluator cannot run at this point of the call",
     describe: () =>
-      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+      "Before the model call, a guardrail runs a decision model, a specialised model or code. After it, an LLM judge too. On each streamed chunk, only an exact check. Choose another evaluator or another direction.",
   },
   gateway_guardrail_variables_invalid: {
     title: "Some variables have nothing to read",

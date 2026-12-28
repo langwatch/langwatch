@@ -43,6 +43,8 @@ type GuardrailWire = {
   failure_mode: "fail_open" | "fail_closed";
   /** After the model call: whether the gateway sends the request with the reply. */
   reads_request: boolean;
+  /** On a streamed chunk: whether the gateway holds the answer and has it checked whole. */
+  checks_whole_answer: boolean;
 };
 
 type GuardrailAttachmentWire = {
@@ -559,6 +561,7 @@ export function guardrailToWire(entry: GatewayGuardrailBundleEntry): GuardrailWi
     direction: entry.direction,
     failure_mode: entry.failureMode,
     reads_request: entry.readsRequest,
+    checks_whole_answer: entry.checksWholeAnswer,
   };
 }
 

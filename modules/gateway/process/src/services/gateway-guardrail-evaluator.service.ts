@@ -186,6 +186,24 @@ export class GatewayGuardrailEvaluatorService {
     return detectsPii(await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label }));
   }
 
+  /** Whether the evaluator can judge a whole answer but not one chunk of it (ADR-295). */
+  async checksWholeAnswer({
+    projectId,
+    evaluatorId,
+    label,
+  }: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<boolean> {
+    const found = await this.deps.evaluators.findById({ id: evaluatorId, projectId });
+    if (!found || found.archivedAt) return false;
+    const evaluator = await this.deps.evaluators.atLabelOrLatest({ evaluator: found, label });
+    const engine = guardrailEngineOf(evaluator);
+    const { refusal } = readGatewayGuardrailRefusal({ ...engine, direction: "POST" });
+    return refusal === null && !engine.isExactCheck;
+  }
+
   /**
    * The version a check runs. Its engine and its variables are read again, because a label can move
    * after a save to a version that is too slow, or that reads something the guardrail does not map.

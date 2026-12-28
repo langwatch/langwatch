@@ -593,9 +593,13 @@ type FallbackConfig struct {
 
 // GuardrailsConfig holds per-direction guardrail policies.
 type GuardrailsConfig struct {
-	Pre              []GuardrailEntry
-	Post             []GuardrailEntry
-	StreamChunk      []GuardrailEntry
+	Pre         []GuardrailEntry
+	Post        []GuardrailEntry
+	StreamChunk []GuardrailEntry
+	// SlowStreamChunk are the stream_chunk guardrails whose evaluator cannot
+	// answer within a chunk's time. They judge the whole streamed answer, and
+	// let it through when they give no verdict (ADR-295).
+	SlowStreamChunk  []GuardrailEntry
 	RequestFailOpen  bool
 	ResponseFailOpen bool
 	// ResponseReadsRequest is set when a response guardrail reads the request
@@ -611,7 +615,27 @@ type GuardrailEntry struct {
 
 // HasAny reports whether any guardrails are configured.
 func (g GuardrailsConfig) HasAny() bool {
-	return len(g.Pre) > 0 || len(g.Post) > 0 || len(g.StreamChunk) > 0
+	return len(g.Pre) > 0 || len(g.Post) > 0 || len(g.StreamChunk) > 0 || len(g.SlowStreamChunk) > 0
+}
+
+// HoldsStream reports whether a streamed answer is held until it is judged.
+func (g GuardrailsConfig) HoldsStream() bool {
+	return len(g.Post) > 0 || len(g.SlowStreamChunk) > 0
+}
+
+// StreamFailsOpen reports whether a streamed answer goes out when its guardrails
+// give no verdict. A stream_chunk guardrail always lets it through.
+func (g GuardrailsConfig) StreamFailsOpen() bool {
+	return g.ResponseFailOpen || len(g.Post) == 0
+}
+
+// StreamedIDs returns the guardrails that judge the whole of a streamed answer.
+func (g GuardrailsConfig) StreamedIDs() []string {
+	ids := g.IDs("response")
+	for _, entry := range g.SlowStreamChunk {
+		ids = append(ids, entry.ID)
+	}
+	return ids
 }
 
 // IDs returns the guardrail IDs for the given direction.

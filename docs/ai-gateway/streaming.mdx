@@ -84,6 +84,8 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 `error.type` carries the provider's own discriminant when the provider named one, for example `insufficient_quota` or `overloaded_error`. For a failure the gateway raised, it carries the gateway error code. When the provider sent an error event of its own, that event body is forwarded unchanged instead of the frame above.
 
+On the `/v1beta` Gemini routes the error is JSON on a line of its own, outside the SSE frames, the way Google sends it. The Google SDKs raise an error on it.
+
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
 ### When the provider's stream ends too early
@@ -99,9 +101,24 @@ A stream the provider closes before its first event also ends with an error, and
 
 The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
 
+## When a guardrail holds a stream
+
+A key with a [response guardrail](/ai-gateway/guardrails#directions) does not stream as the model writes. The gateway reads the whole answer, has it checked, and then sends every frame at once and unchanged, tool calls, finish reason and usage included. The caller waits for the full answer plus the check: up to 12 seconds, or 15 for PII Detection.
+
+| Result of the check               | What the caller gets                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| Pass                              | The provider's stream                                                              |
+| Block                             | `403 guardrail_blocked`, and no part of the answer                                 |
+| No verdict, the key fails closed  | `503 guardrail_upstream_unavailable`, and no part of the answer                    |
+| No verdict, the key fails open    | The provider's stream. The span records `langwatch.guardrail.fail_open`            |
+
+After 45 seconds without a result the gateway sends `200 OK`, the `text/event-stream` headers and a keep-alive every 15 seconds. The keep-alive is an SSE comment, or an empty line on the `/v1beta` routes, which the provider SDKs skip. A block after that point arrives as an `event: error` frame with `error.type` set to `guardrail_blocked`; on the `/v1beta` routes it is a JSON error line, which the Google SDKs raise as an error.
+
+The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
+
 ## When a guardrail stops a stream
 
-A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
+A stream chunk guardrail on an exact check runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
 
 Stream chunk guardrails always fail open. The gateway waits 50 milliseconds for the verdict; a timeout or an evaluator error lets the chunk through and records `langwatch.guardrail.stream_chunk_fail_open` with the cause on the span.
 

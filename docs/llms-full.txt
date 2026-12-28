@@ -9493,7 +9493,7 @@ keywords: spend events, billing events, rebilling, reconciliation, nano USD, set
 
 A spend event is the record of one gateway request: the tokens by class, the cost, the virtual key, the end user and the metadata the request carried. LangWatch delivers spend events to your [webhook endpoints](/features/webhooks) and serves the same events over REST.
 
-Every request that reaches the gateway pipeline produces an event, including requests the gateway itself rejected for a budget breach, a guardrail, a rate limit, a routing policy rule or a missing end-user id. Those have `status: "error"` and a zero cost. A request rejected at authentication, for a disabled, revoked or unknown key, produces no event.
+Every request that reaches the gateway pipeline produces an event, including requests the gateway itself rejected for a budget breach, a guardrail, a rate limit, a routing policy rule or a missing end-user id. Those have `status: "error"` and a zero cost, except an answer a response guardrail refused: the provider had already generated it, so its tokens and cost are recorded. A request rejected at authentication, for a disabled, revoked or unknown key, produces no event.
 
 Spend events, spend summaries and the webhook endpoints are an Enterprise capability. The routes need an organization API key with `gatewaySpend:view`; replay needs `gatewaySpend:manage`. A project API key on these routes gets HTTP 401 `credential_class_mismatch`. See [RBAC](/ai-gateway/rbac).
 
@@ -10136,7 +10136,7 @@ Yes, it ships in the LangWatch Helm chart next to the app. See [Helm chart](/ai-
 
 ### How does the LangWatch AI Gateway calculate spend
 
-From the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected, and requests that failed at the provider, are not charged.
+From the token counts the provider reports and the LangWatch pricing catalog. Requests the gateway rejected before the model call, and requests that failed at the provider, are not charged. An answer that a response guardrail refused is charged, because the provider generated it.
 
 Next, follow the [Quickstart](/ai-gateway/quickstart) to send a first request and see its trace and its spend, or read [Budgets](/ai-gateway/budgets) for every scope and window.
 
@@ -12907,7 +12907,11 @@ The evaluator receives the text of the answer, then the name and the arguments o
 
 An answer with no text, tool call or other part to read, or one the gateway cannot read to its end, is checked as the whole body, reasoning included.
 
-**Stream chunk.** Runs on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
+On a streamed call the gateway holds the answer until the response guardrails have judged all of it. The caller then gets the whole stream in one go, unchanged, or the error below and no part of the answer. Keys without a response guardrail keep streaming as the model writes. See [Streaming](/ai-gateway/streaming#when-a-guardrail-holds-a-stream).
+
+**Stream chunk.** Runs an exact check on each streamed chunk as it passes through. On a fail verdict the gateway closes the stream at that chunk. The caller sees the stream end with the usual `data: [DONE]` frame and no error frame. Chunks already sent stay with the caller.
+
+A stream chunk guardrail on any other evaluator cannot answer in 50 milliseconds. Saved ones run as a response guardrail that always fails open: the answer is held and judged as a whole. Use the response direction for new ones.
 
 An evaluation has a time limit, after which the failure mode decides:
 
@@ -12925,7 +12929,7 @@ On LangWatch Cloud, [PII Detection](/evaluations/evaluators/built-in-evaluators#
 
 Very long texts can reach the limit, for example about 32,000 characters of tool definitions. So can texts of a few thousand characters on a self-hosted model behind a URL, which reads up to 8,000 characters in one call.
 
-A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection does not finish within the limit of a stream chunk, so use it on the request or the response.
+A request is checked with all its messages and tool definitions, so a long conversation counts in full. PII Detection runs on the request or the response, not on a stream chunk.
 
 ## Failure modes
 
@@ -12936,7 +12940,7 @@ An evaluation that cannot complete (a timeout, an evaluator error, an evaluator 
 
 The `503` carries `"retryable": true`: the same request can pass when you send it again. After a check on the response, a retry calls the model again and is billed again.
 
-Stream chunk guardrails always fail open, so a slow evaluator never stalls a stream. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
+Stream chunk guardrails always fail open. The span records `langwatch.guardrail.stream_chunk_fail_open` with the cause. The first chunk of a stream let through this way also gets the `langwatch.guardrail.fail_open` mark and event above.
 
 Several guardrails on the same direction run in parallel, and the answer comes when the last one has finished or a first one blocks. One fail verdict blocks; the block reason joins the reasons of every guardrail that failed.
 
@@ -12992,7 +12996,7 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
   <Step title="Verify">
     Send a request the evaluator rejects and check the response for `403` and `"code": "guardrail_blocked"`. Open the trace in Trace Explorer: the span records `error.type` as `guardrail_blocked`.
 
-    A stream chunk guardrail has no error response to read. Send a streaming request whose output the evaluator rejects: the stream ends early at the rejected chunk, with the usual `data: [DONE]` frame and no error frame.
+    A stream chunk guardrail on an exact check has no error response to read. Send a streaming request whose output the evaluator rejects: the stream ends early at the rejected chunk, with the usual `data: [DONE]` frame and no error frame.
 
   </Step>
 </Steps>
@@ -13005,23 +13009,26 @@ A simpler setup is being rolled out gradually. When your project has it, the **N
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Evaluator                           | The evaluator that decides pass or fail.                                                                                                                    |
 | Version                             | The [deploy label](/evaluations/experiments/versions-and-deploy-labels) whose version runs. Without a label, the latest version runs.                       |
-| When it runs                        | Before the model call, after it, or on each streamed chunk.                                                                                                 |
+| When it runs                        | Before the model call, after it, or on each streamed chunk. A streamed answer checked after the model call arrives in one go.                                                                                                 |
 | Variables                           | What each variable of the evaluator reads: the input or the output of the call. Only the input exists before the model call, only the output in a chunk.   |
 | If the evaluator is slow or fails   | Stop the request (fail closed) or let it through (fail open). A streamed chunk goes through when its check fails or is slow; a block still stops the stream.                                                         |
 
-Only evaluators that answer fast can run on the gateway:
+Only evaluators that answer within the time limit run on the gateway:
 
 - Decision models
 - Specialised models, such as PII Detection
 - Code and workflows
+- LLM judges, only after the model call
 
-LLM judges, agent judges, deterministic evaluators and built-in evaluators that call one of your language models do not run on the gateway. The version you choose decides: an evaluator whose latest version is an LLM judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
+An LLM judge has the same 12 seconds. Use a fast model for it, since a judge that does not answer in time follows the failure mode.
 
-Decision models do not check streamed chunks, so that combination is not available.
+Agent judges, deterministic evaluators and other built-in evaluators that call one of your language models do not run on the gateway. The version you choose decides: an evaluator whose latest version is an agent judge can still be picked when one of its labels points to a version that runs here. An evaluator with no labels and such a latest version is listed but cannot be picked.
 
-LangWatch checks the version at the label on every request. When the label moves to an LLM judge, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
+Only exact checks run on streamed chunks, such as Competitor Blocklist and Valid Format. Every other evaluator is too slow for one, so choose **After the model call**.
 
-A code evaluator or a workflow has the variables it declares. A decision model has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
+LangWatch checks the version at the label on every request. When the label moves to a version that does not run at that point of the call, or to a version with required variables the guardrail does not map, the evaluator does not run and the failure mode decides.
+
+A code evaluator or a workflow has the variables it declares. A decision model or an LLM judge has `input`, `output` and every name in its prompt, such as `{{policy}}`, and each name in the prompt needs a part of the call to read.
 
 An evaluator that skips the call has not judged it, so the failure mode decides then as well. The same applies to an evaluator that returns only a label, with no pass, fail or score. Return `passed` or `score` from its code to give a verdict.
 
@@ -13039,7 +13046,7 @@ Creating, editing or archiving a guardrail is written to the audit log as `gatew
 
 - Guardrails block or allow. They do not rewrite content in either direction.
 - The guardrail check is a call from the gateway to the LangWatch control plane, which runs the evaluator. The prompt or completion is sent to the evaluator as evaluation input and is not stored by the check itself; the evaluator's own trace records what it scored.
-- A request guardrail on a streaming request runs before the stream opens. A stream chunk guardrail is the only check on the streamed content; there is no whole-response check after a stream ends.
+- A request guardrail on a streaming request runs before the stream opens. A response guardrail holds the stream until it has judged the whole answer.
 
 **Also check:** [Policy Rules](/ai-gateway/policy-rules) for regex allow and deny lists that need no evaluator, [Evaluators](/evaluations/evaluators/overview) for the evaluator catalog, [Observability](/ai-gateway/observability) for the span attributes.
 
@@ -13628,6 +13635,9 @@ The gateway serves `GET /metrics` on its own listener, separate from the API por
 | `gateway_cache_hits_total`         | counter | `outcome`                 | Prompt-cache result: `hit` when the provider reported cache-read tokens, `miss` otherwise                                                                                                                                          |
 | `gateway_cache_rule_hits_total`    | counter | `rule_id`, `mode_applied` | Cache-control rule matches. `mode_applied` is `RESPECT`, `FORCE` or `DISABLE`                                                                                                                                                      |
 | `gateway_guardrail_verdicts_total` | counter | `direction`, `verdict`    | Guardrail decisions. `direction` is `request`, `response` or `stream_chunk`; `verdict` is `allow`, `block`, `modify` or `fail_open`. `fail_open` means the guardrail service could not be reached and the traffic passed unchecked |
+| `gateway_guardrail_hold_seconds` | histogram | `outcome` | How long a streamed answer was held for its guardrails, from the provider's first chunk to the decision. `outcome` is `released`, `blocked`, `failed_open`, `unavailable` or `too_large` |
+| `gateway_guardrail_hold_limit_total` | counter | `limit` | Streamed answers over a [hold limit](/ai-gateway/self-hosting/config#held-answers). `limit` is `answer` or `gateway`. Alert on any positive rate: each one was refused, or passed unchecked on a key that fails open |
+| `gateway_guardrail_held_bytes` | gauge | none | Bytes of streamed answers this pod holds now |
 | `gateway_rate_limit_denied_total`  | counter | `dimension`, `vk_id`      | Requests denied by a rate limit. `dimension` is `rpm` or `rpd` for a virtual key's limit, keyed by `vk_id`; `models_org_rpm` for the LangWatch models limit, where `vk_id` holds the organization id                                                                                                                                                                     |
 | `gateway_client_rejects_total`     | counter | `code`, `vk_id`           | Requests the gateway itself rejected as the caller's fault after authentication, by gateway error code and virtual key                                                                                                             |
 
@@ -16556,6 +16566,17 @@ With `BLOCK_LOCAL_HTTP_CALLS` off, loopback is still reached only through a URL 
 | --------------------------------- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `LW_GATEWAY_CORS_ALLOWED_ORIGINS` | empty   | Comma-separated exact origins (`https://app.example.com`) allowed to call `/v1` from a browser, or `*` alone for any origin. Empty sends no CORS headers. A malformed origin stops the gateway at boot. See [Security](/ai-gateway/security#calling-the-gateway-from-a-browser) |
 
+## Held answers
+
+A streamed answer is [held in memory](/ai-gateway/streaming#when-a-guardrail-holds-a-stream) until the key's response guardrails have checked it.
+
+| Var                                           | Default             | Purpose                                                                                       |
+| --------------------------------------------- | ------------------- | --------------------------------------------------------------------------------------------- |
+| `LW_GATEWAY_GUARDRAIL_HOLD_MAX_ANSWER_BYTES`  | `8388608` (8 MiB)   | Largest answer that can be held                                                               |
+| `LW_GATEWAY_GUARDRAIL_HOLD_MAX_TOTAL_BYTES`   | `67108864` (64 MiB) | Most bytes one process holds. No smaller than the first; leave this much room in the pod's memory |
+
+An answer over a limit is refused with `503`, or sent on unchecked when the key fails open. `gateway_guardrail_hold_limit_total` counts them.
+
 ## Auth cache
 
 The gateway caches each resolved virtual key in process. When a cached entry passes its JWT expiry and the refresh fails for a transport reason (network error, timeout, 5xx, unparseable response), the entry keeps serving: its soft expiry is extended by `SOFT_BUMP_SECONDS` per failed refresh, up to the JWT expiry plus `HARD_GRACE_SECONDS`. A `401`, `403` or `404` from the control plane evicts the entry at once.
@@ -17737,6 +17758,8 @@ data: {"type":"error","error":{"type":"provider_error","message":"upstream conne
 
 `error.type` carries the provider's own discriminant when the provider named one, for example `insufficient_quota` or `overloaded_error`. For a failure the gateway raised, it carries the gateway error code. When the provider sent an error event of its own, that event body is forwarded unchanged instead of the frame above.
 
+On the `/v1beta` Gemini routes the error is JSON on a line of its own, outside the SSE frames, the way Google sends it. The Google SDKs raise an error on it.
+
 Read `error.type` to decide what to do next. A provider failure is worth a retry after a backoff. The error index for every gateway code is on [Troubleshooting](/ai-gateway/troubleshooting).
 
 ### When the provider's stream ends too early
@@ -17752,9 +17775,24 @@ A stream the provider closes before its first event also ends with an error, and
 
 The `/v1beta` Gemini routes forward the provider's bytes unchanged and are not checked.
 
+## When a guardrail holds a stream
+
+A key with a [response guardrail](/ai-gateway/guardrails#directions) does not stream as the model writes. The gateway reads the whole answer, has it checked, and then sends every frame at once and unchanged, tool calls, finish reason and usage included. The caller waits for the full answer plus the check: up to 12 seconds, or 15 for PII Detection.
+
+| Result of the check               | What the caller gets                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------- |
+| Pass                              | The provider's stream                                                              |
+| Block                             | `403 guardrail_blocked`, and no part of the answer                                 |
+| No verdict, the key fails closed  | `503 guardrail_upstream_unavailable`, and no part of the answer                    |
+| No verdict, the key fails open    | The provider's stream. The span records `langwatch.guardrail.fail_open`            |
+
+After 45 seconds without a result the gateway sends `200 OK`, the `text/event-stream` headers and a keep-alive every 15 seconds. The keep-alive is an SSE comment, or an empty line on the `/v1beta` routes, which the provider SDKs skip. A block after that point arrives as an `event: error` frame with `error.type` set to `guardrail_blocked`; on the `/v1beta` routes it is a JSON error line, which the Google SDKs raise as an error.
+
+The gateway holds up to 8 MiB for one answer and 64 MiB for all answers of one process. An answer over a limit was not checked, so it gets the `503` above, or streams on when the key fails open. On a self-hosted gateway you can [change both limits](/ai-gateway/self-hosting/config#held-answers).
+
 ## When a guardrail stops a stream
 
-A stream chunk guardrail runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
+A stream chunk guardrail on an exact check runs on every chunk before the gateway forwards it. On a fail verdict the gateway closes the upstream stream at that chunk and forwards no further frame. The caller keeps the chunks already sent and gets no `event: error` frame, because the guardrail stops the stream rather than raising an error on it.
 
 Stream chunk guardrails always fail open. The gateway waits 50 milliseconds for the verdict; a timeout or an evaluator error lets the chunk through and records `langwatch.guardrail.stream_chunk_fail_open` with the cause on the span.
 

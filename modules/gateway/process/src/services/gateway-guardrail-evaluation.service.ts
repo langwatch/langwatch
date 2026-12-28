@@ -14,10 +14,7 @@ import {
   PII_DETECTION_EVALUATOR,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
-import type {
-  GatewayGuardrailDirection,
-  GuardrailWireDirection,
-} from "@langwatch/gateway-contract";
+import type { GuardrailWireDirection } from "@langwatch/gateway-contract";
 import { GUARDRAIL_JUDGE_LIMITS } from "@langwatch/instant-eval-judge-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import { createLogger, withholdWhere } from "@langwatch/observability";
@@ -28,8 +25,8 @@ import type {
   GatewayGuardrailRepository,
 } from "../repositories/gateway-guardrail.repository.ts";
 import {
+  GUARDRAIL_CHECKED_DIRECTIONS,
   type GuardrailCheckContent,
-  GUARDRAIL_STORED_DIRECTION,
 } from "../rules/gateway-guardrail-variables.rules.ts";
 import {
   GUARDRAIL_ALLOW as ALLOW,
@@ -99,10 +96,6 @@ export class GatewayGuardrailEvaluationService {
 
   static create(input: GuardrailEvaluationDependencies): GatewayGuardrailEvaluationService {
     return new GatewayGuardrailEvaluationService(input);
-  }
-
-  storedDirectionFor(direction: GuardrailWireDirection): GatewayGuardrailDirection {
-    return GUARDRAIL_STORED_DIRECTION[direction];
   }
 
   /**
@@ -183,14 +176,13 @@ export class GatewayGuardrailEvaluationService {
       work: this.repository.findRunnableForCheck({
         projectId,
         ids: guardrailIds,
-        direction: this.storedDirectionFor(direction),
+        directions: GUARDRAIL_CHECKED_DIRECTIONS[direction],
       }),
     });
-    // A streamed chunk always goes through when a guardrail has no verdict on it.
-    const guardrails =
-      direction === "stream_chunk"
-        ? rows.map((row) => ({ ...row, failureMode: "FAIL_OPEN" }))
-        : rows;
+    // A guardrail on streamed chunks always lets the answer through when it has no verdict.
+    const guardrails = rows.map((row) =>
+      row.direction === "STREAM_CHUNK" ? { ...row, failureMode: "FAIL_OPEN" } : row,
+    );
     const plans = this.plans.plansFor({ projectId, guardrails, direction, content });
 
     return Promise.all(

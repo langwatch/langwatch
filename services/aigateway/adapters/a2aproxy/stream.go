@@ -106,9 +106,11 @@ func (s *streamText) add(id, text string) {
 
 // checkEvent scans every string of one event and its SSE field values each
 // on its own, plus each artifact's text-part text joined to that artifact's
-// text streamed before it, with the key's response and stream_chunk guardrails.
+// text streamed before it, with every guardrail of the key that judges a
+// streamed reply.
 func (h *Handler) checkEvent(c *call, event []byte, seen *streamText) *refusal {
-	response := h.cfg.Scanner.Applies(c.bundle, DirectionResponse)
+	response := h.cfg.Scanner.Applies(c.bundle, DirectionResponse) ||
+		c.bundle != nil && c.bundle.Config.Guardrails.HoldsStream()
 	chunk := h.cfg.Scanner.Applies(c.bundle, DirectionStreamChunk)
 	if !response && !chunk {
 		return nil
@@ -130,12 +132,12 @@ func (h *Handler) checkEvent(c *call, event []byte, seen *streamText) *refusal {
 		}
 	}
 	if response {
-		if r := h.checkTexts(c, DirectionResponse, p.texts); r != nil {
+		if r := h.checkTexts(c, ScanInput{Direction: DirectionResponse, Texts: p.texts, Streamed: true}); r != nil {
 			return r
 		}
 	}
 	if chunk {
-		return h.checkTexts(c, DirectionStreamChunk, p.texts)
+		return h.checkTexts(c, ScanInput{Direction: DirectionStreamChunk, Texts: p.texts})
 	}
 	return nil
 }

@@ -153,6 +153,19 @@ func TestRecorder_BudgetAndRateLimit(t *testing.T) {
 	assert.Equal(t, 1.0, testutil.ToFloat64(r.rateLimits.WithLabelValues("rpd", "vk_1")))
 }
 
+// @scenario "a hold and a reached hold limit are counted"
+func TestRecorder_GuardrailHold(t *testing.T) {
+	r := New()
+
+	r.RecordGuardrailHold("released", 2.5)
+	r.RecordGuardrailHoldLimit("gateway")
+	r.SetGuardrailHeldBytes(42)
+
+	assert.Equal(t, 1, testutil.CollectAndCount(r.holdSeconds))
+	assert.Equal(t, 1.0, testutil.ToFloat64(r.holdLimits.WithLabelValues("gateway")))
+	assert.Equal(t, 42.0, testutil.ToFloat64(r.heldBytes))
+}
+
 // @scenario "A customer-fault rejection is counted against the key that sent it"
 func TestRecorder_ClientRejects(t *testing.T) {
 	r := New()
