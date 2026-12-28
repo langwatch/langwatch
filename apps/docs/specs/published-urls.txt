@@ -435,6 +435,7 @@
 /api-reference/instant-evals/list-instant-evals
 /api-reference/instant-evals/overview
 /api-reference/instant-evals/read-a-run-s-results
+/api-reference/instant-evals/read-the-project-s-instant-evals-access
 /api-reference/instant-evals/running-an-instant-eval
 /api-reference/instant-evals/sample-a-run
 /api-reference/introduction

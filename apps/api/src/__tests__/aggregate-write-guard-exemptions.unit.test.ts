@@ -173,6 +173,7 @@ const LET_THROUGH_MUTATIONS_NAMING_A_PROJECT: string[] = [
   "datasetRecord.download",
   "evaluations.warmupLambda",
   "instantEval.classifySearch",
+  "instantEval.disable",
   "instantEval.enable",
   "langy.claimUiAction",
   "langy.completeUiAction",
