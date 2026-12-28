@@ -111,7 +111,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given data-privacy refuses the check with the code pii_model_plan_required
       When the evaluation runs
       Then the evaluation fails with the code pii_model_plan_required
-      And langevals is not called
 
     @integration
     Scenario: The evaluator drawer tells a free organization that PII detection needs a paid plan
@@ -291,7 +290,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given data-privacy answers that the check of a model that is set up failed
       When the evaluation runs
       Then the result has the error status and names the reason
-      And langevals is not called
 
     @unit
     Scenario: A PII guardrail check whose model call failed is an error decision
@@ -529,7 +527,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Given data-privacy refuses the check with the code pii_text_too_long
       When the evaluation runs
       Then the evaluation fails with the code pii_text_too_long
-      And langevals is not called
 
     @unit
     Scenario: A long text is checked in as many pieces as it needs
@@ -623,7 +620,6 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
       Then the result is processed, failed, with a score of 2
       And its details name each finding as its typed marker, such as [PHONE_NUMBER], with its likelihood
       And its raw response carries the findings and the anonymized text
-      And langevals is not called
 
     @unit
     Scenario: A PII evaluation's cost is what the PII model meter bills for it
@@ -648,7 +644,7 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
     Scenario: An empty input and output pass without a call
       Given an evaluation whose input and output are both empty
       When the evaluation runs
-      Then the model is not asked and langevals is not called
+      Then the model is not asked
       And the result is processed and passed with a score of zero
 
     @unit

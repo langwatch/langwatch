@@ -18,6 +18,7 @@ import {
 import type { JudgeContentPart, JudgeMessage } from "@langwatch/model-provider-contract";
 import { z } from "zod";
 
+import { contextTextsOf } from "./evaluation-context-texts.rules.ts";
 import {
   LLM_JUDGE_DEFAULT_MAX_TOKENS,
   type LlmJudgeContent,
@@ -43,7 +44,6 @@ import {
   llmJudgeSkipSettingsOf,
   llmJudgeWholeSkipOf,
 } from "./evaluation-llm-judge-skip.rules.ts";
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The legacy judge type of each result, whose catalogue defaults an unset setting reads. */
 const JUDGE_TYPE_OF: Readonly<Record<EvaluatorJudgeResultType, keyof typeof AVAILABLE_EVALUATORS>> =
@@ -360,7 +360,7 @@ function textOf(value: unknown): string {
 
 /** The mapped input, output and contexts, each read the way the langevals request reads it. */
 function contentOf(data: Record<string, unknown>): LlmJudgeContent {
-  const contexts = (toLangevalsContexts(data.contexts) ?? []).filter((text) => text.trim());
+  const contexts = contextTextsOf(data.contexts).filter((text) => text.trim());
   return { input: textOf(data.input), output: textOf(data.output), contexts };
 }
 
@@ -562,7 +562,7 @@ function stableOf({
     const value = data[name];
     const text =
       name === "contexts"
-        ? contextsTextOf((toLangevalsContexts(value) ?? []).filter((item) => item.trim()))
+        ? contextsTextOf(contextTextsOf(value).filter((item) => item.trim()))
         : textOf(value);
     return text ? [{ name, text }] : [];
   });

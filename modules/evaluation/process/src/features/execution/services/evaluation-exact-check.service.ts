@@ -21,8 +21,8 @@ import {
 } from "@langwatch/workflow-contract";
 
 import { throwIfCodeEngineBusy } from "../../../rules/evaluation-code-engine-busy.rules.ts";
+import { contextTextsOf } from "../../../rules/evaluation-context-texts.rules.ts";
 import { missingRequiredFieldsOf } from "../../../rules/evaluation-required-fields.rules.ts";
-import { toLangevalsContexts } from "../../../rules/langevals-contexts.rules.ts";
 import type { EvaluationExecutionMetricsService } from "./evaluation-execution-metrics.service.ts";
 
 /** How long an exact check may run before the sandbox stops it. */
@@ -164,14 +164,14 @@ function fieldsOf({
 }: Pick<ExactCheckRunParams, "data" | "evaluator">): ExactCheckFields {
   const texts = TEXT_FIELDS.map((field) => [field, convertTo(data[field], "string")] as const);
   const lists = LIST_FIELDS.filter((field) => evaluator.requiredFields.includes(field)).map(
-    (field) => [field, toLangevalsContexts(data[field])] as const,
+    (field) => [field, convertTo(data[field], "array")] as const,
   );
   const { requiredFields } = evaluator;
   const [missing] = missingRequiredFieldsOf({ requiredFields, data });
   if (missing) throw new EvaluatorMissingFieldError(missing, evaluator.name);
   return Object.fromEntries([
     ...texts.map(([field, value]) => [field, value ?? ""]),
-    ...lists.map(([field, value]) => [field, value ?? []]),
+    ...lists.map(([field, value]) => [field, contextTextsOf(value)]),
   ]);
 }
 

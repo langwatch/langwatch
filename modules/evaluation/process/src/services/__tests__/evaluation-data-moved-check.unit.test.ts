@@ -3,7 +3,7 @@
  * What a retired check, moved to an LLM judge, reads from its online evaluation's mappings.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
-import { SAME_MEANING_PROMPT } from "@langwatch/evaluator-contract";
+import { readRetiredEvaluator, SAME_MEANING_PROMPT } from "@langwatch/evaluator-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
@@ -22,6 +22,13 @@ const TRACE: Trace = {
 };
 const EXPECTED = { source: "metadata", key: "expected_output" };
 const CONVERSATION = { type: "thread", source: "traces", selectedFields: ["input", "output"] };
+
+/** The question the upgrade writes for a retired check. */
+function movedPromptOf(evaluatorType: string): string {
+  const read = readRetiredEvaluator({ evaluatorType, settings: {} });
+  if (read.kind === "current") throw new Error(`${evaluatorType} is not retired`);
+  return read.judgeOn({ model: "openai/gpt-6-luna", kind: "llm_judge" }).settings.prompt;
+}
 
 function dataFor({
   mapping,
@@ -49,18 +56,22 @@ function dataFor({
   });
 }
 
-describe("given a word-overlap check the upgrade moved to an LLM judge", () => {
+describe("given a check of the expected output the upgrade moved to an LLM judge", () => {
   const mapping = { output: { source: "output" }, expected_output: EXPECTED };
 
   /** @scenario "A moved online check still reads the fields it was given" */
-  it("hands the judge the mapped expected output its question names", async () => {
-    const built = await dataFor({ mapping, prompt: SAME_MEANING_PROMPT });
+  it.each(["ragas/bleu_score", "langevals/llm_answer_match"])(
+    "hands the judge of %s the mapped expected output",
+    async (evaluatorType) => {
+      const checked = { ...mapping, input: { source: "input" } };
+      const built = await dataFor({ mapping: checked, prompt: movedPromptOf(evaluatorType) });
 
-    expect(built.data).toMatchObject({
-      output: "It leaves in a day.",
-      expected_output: "It ships tomorrow.",
-    });
-  });
+      expect(built.data).toMatchObject({
+        output: "It leaves in a day.",
+        expected_output: "It ships tomorrow.",
+      });
+    },
+  );
 
   /** @scenario "A moved online check still reads the fields it was given" */
   it("skips a trace that has no expected output, naming it", async () => {
@@ -106,12 +117,12 @@ describe("given a word-overlap check the upgrade moved to an LLM judge", () => {
   });
 });
 
-describe("given an LLM judge whose question names only the conversation", () => {
-  /** @scenario "A conversation alone is enough for a check that reads one" */
+describe("given a conversation check the upgrade moved to an LLM judge", () => {
+  /** @scenario "A moved online check still reads the fields it was given" */
   it("hands the judge the conversation its mapping reads", async () => {
     const built = await dataFor({
       mapping: { conversation: CONVERSATION },
-      prompt: "Read the conversation {{conversation}}.",
+      prompt: movedPromptOf("langevals/query_resolution"),
     });
 
     expect(JSON.stringify(built.data.conversation)).toContain("Where is my order?");

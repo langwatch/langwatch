@@ -1,6 +1,6 @@
 /**
- * A check whose id means a judge: a RAGAS check asks an LLM judge on the model it names, whatever
- * the project's online evaluations editor flag says, and a retired id asks the judge it became.
+ * A check whose id means a judge: a RAGAS check asks an LLM judge on the model it names, and a
+ * retired id asks the judge it became.
  * @see modules/evaluator/specs/ragas-judges.feature
  */
 import { EvaluatorMissingFieldError } from "@langwatch/evaluation-contract";
@@ -52,14 +52,7 @@ export class EvaluationModelJudgeService {
   }): Promise<SingleEvaluationResult> {
     const [judge] = this.judgesOf(run);
     if (judge) return this.run({ judge, run });
-    const [retired] = await this.retired.retiredJudgesOf(run);
-    if (!retired) return runEvaluator(run);
-    const monitor = run.monitor && { ...run.monitor, engine: retired.engine };
-    return this.retired.answer({
-      judge: retired,
-      data: run.data,
-      ask: (asked) => runEvaluator({ ...run, ...asked, monitor }),
-    });
+    return this.retired.answer({ run, runEvaluator });
   }
 
   /**

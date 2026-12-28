@@ -78,8 +78,8 @@ function guardrailsOver({
       format: unused("spanDigest.format"),
       formatThread: unused("spanDigest.formatThread"),
     },
-    modelEnvResolver: { resolveForEvaluator: unused("modelEnvResolver.resolveForEvaluator") },
-    langevalsClient: { evaluate: unused("langevalsClient.evaluate") },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators: createApiFixture<EvaluatorApi>({
       executeCode,
       executeNative,
@@ -190,7 +190,7 @@ describe("EvaluationGuardrailCheckService over the real runner", () => {
       ["every run slot is taken", failing(CODE_ENGINE_ERROR_TYPES.busy)],
       ["the sandbox stopped it", failing(CODE_ENGINE_ERROR_TYPES.timeout)],
       ["the engine did not answer", throwing(new WorkflowExecutionTimedOutError({ timeoutMs: 1 }))],
-    ])("has no verdict when %s, and does not ask langevals", async (_case, executeNative) => {
+    ])("has no verdict when %s", async (_case, executeNative) => {
       const { guardrails } = guardrailsOver({ executeNative });
 
       await expect(

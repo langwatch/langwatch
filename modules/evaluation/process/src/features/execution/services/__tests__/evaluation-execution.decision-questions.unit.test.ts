@@ -98,12 +98,8 @@ function buildService({
       },
     },
     spanDigest: { format: vi.fn().mockResolvedValue(""), formatThread: vi.fn() },
-    modelEnvResolver: { resolveForEvaluator: vi.fn().mockResolvedValue({ env: {}, headers: {} }) },
-    langevalsClient: {
-      evaluate: () => {
-        throw new Error("a decision model judge never reaches langevals");
-      },
-    },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: {
       run: () => {

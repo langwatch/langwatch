@@ -27,9 +27,6 @@ import {
   type ModelProviderCaller,
   type ModelProviderCodexSignInCompletion,
   type ModelProviderCodexSignInCompletionInput,
-  type LangevalsModelCall,
-  type ModelProviderEvaluatorModelEnv,
-  type ModelProviderEvaluatorModelEnvInput,
   type ModelProviderCodexDeviceSignIn,
   type ModelProviderCredentialProbeRequest,
   type ModelProviderStoredCredentialProbeRequest,
@@ -149,7 +146,7 @@ import {
   WindowedModelProviderConnectionRateLimiterService,
   type ModelProviderConnectionRateLimiter,
 } from "../features/credential-probe/services/windowed-model-provider-connection-rate-limiter.service.ts";
-import { ModelProviderEvaluatorModelEnvService } from "../features/defaults/services/model-provider-evaluator-model-env.service.ts";
+import { ModelProviderEvaluatorModelCheckService } from "../features/defaults/services/model-provider-evaluator-model-check.service.ts";
 import {
   ModelCostPreviewService,
   type ModelCostPreviewSpanReader,
@@ -172,7 +169,6 @@ import { ModelProviderEmbeddingService } from "../services/model-provider-embedd
 import { ModelProviderExecutionHandleService } from "../services/model-provider-execution-handle.service.ts";
 import { ModelProviderJudgeStructuredService } from "../services/model-provider-judge-structured.service.ts";
 import { ModelProviderKeysService } from "../services/model-provider-keys.service.ts";
-import { ModelProviderLangevalsExecutionService } from "../services/model-provider-langevals-execution.service.ts";
 import { ModelProviderOpsFactsService } from "../services/model-provider-ops-facts.service.ts";
 import { ModelProviderPlatformSpendHandOffService } from "../services/model-provider-platform-spend-hand-off.service.ts";
 import { ModelProviderPlaygroundService } from "../services/model-provider-playground.service.ts";
@@ -433,7 +429,6 @@ export class ModelProviderModule implements ModelProviderApi {
       nlpInternalSecret,
       privateEndpointsSigningKey,
       platformChain,
-      environment,
       allowAmbientBedrockCredentials: config.allowAmbientBedrockCredentials,
       opsFingerprintKey,
     });
@@ -515,7 +510,6 @@ export class ModelProviderModule implements ModelProviderApi {
       nlpInternalSecret: void 0,
       privateEndpointsSigningKey: setup.privateEndpointsSigningKey,
       platformChain: setup.platformChain ?? PlatformProviderChainService.create(),
-      environment: {},
       allowAmbientBedrockCredentials: false,
       opsFingerprintKey: void 0,
     });
@@ -551,8 +545,7 @@ export class ModelProviderModule implements ModelProviderApi {
   /** The Vertex row joins on each chain read, so its residency drop is warned on the first. */
   #vertexDropWarned = false;
   readonly #playground: ModelProviderPlaygroundService;
-  readonly #evaluatorModelEnv: ModelProviderEvaluatorModelEnvService;
-  readonly #langevalsExecution: ModelProviderLangevalsExecutionService;
+  readonly #evaluatorModelCheck: ModelProviderEvaluatorModelCheckService;
   readonly #structuredGeneration: ModelProviderStructuredGenerationService;
   readonly #judgeStructured: ModelProviderJudgeStructuredService;
   readonly #textGeneration: ModelProviderTextGenerationService;
@@ -576,7 +569,6 @@ export class ModelProviderModule implements ModelProviderApi {
     nlpInternalSecret,
     privateEndpointsSigningKey,
     platformChain,
-    environment,
     allowAmbientBedrockCredentials,
     opsFingerprintKey,
   }: {
@@ -587,7 +579,6 @@ export class ModelProviderModule implements ModelProviderApi {
     nlpInternalSecret: string | undefined;
     privateEndpointsSigningKey: string | undefined;
     platformChain: PlatformProviderChainService;
-    environment: Readonly<Record<string, string | undefined>>;
     allowAmbientBedrockCredentials: boolean;
     opsFingerprintKey: Buffer | undefined;
   }) {
@@ -659,16 +650,8 @@ export class ModelProviderModule implements ModelProviderApi {
       notifications: dependencies.notifications,
     });
     this.#spans = infrastructure.spans;
-    this.#langevalsExecution = ModelProviderLangevalsExecutionService.create({
+    this.#evaluatorModelCheck = ModelProviderEvaluatorModelCheckService.create({
       modelProviders: this,
-      privateEndpoints: this.#privateEndpoints,
-      executionProxyBaseUrl,
-      nlpInternalSecret,
-    });
-    // The same install-wide fallback map `ModelProviderBuildConfig.environment` carries.
-    this.#evaluatorModelEnv = ModelProviderEvaluatorModelEnvService.create({
-      modelProviders: this,
-      environment,
     });
     const metering = ModelProviderUsageMeteringService.create({
       spend: infrastructure.spend,
@@ -762,20 +745,8 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.prepareExecution(input);
   }
 
-  prepareLangevalsExecution(
-    input: ModelProviderExecutionPrepareInput,
-  ): Promise<LangevalsModelCall> {
-    return this.#langevalsExecution.prepare(input);
-  }
-
-  prepareEvaluatorModelEnv(
-    input: ModelProviderEvaluatorModelEnvInput,
-  ): Promise<ModelProviderEvaluatorModelEnv> {
-    return this.#evaluatorModelEnv.prepare(input);
-  }
-
   assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
-    return this.#evaluatorModelEnv.assertEnabled(input);
+    return this.#evaluatorModelCheck.assertEnabled(input);
   }
 
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {

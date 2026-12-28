@@ -1,6 +1,6 @@
 /**
- * Provider usage langevals reported that the ledger did not take on the call's own write, handed
- * to the worker to retry (ADR-193).
+ * Provider usage the ledger did not take on the call's own write, handed to the worker to retry
+ * (ADR-193).
  * Spec: modules/evaluation/specs/evaluation-provider-spend.feature
  */
 import { EventSchema } from "@langwatch/eventing";

@@ -28,9 +28,10 @@ import { describe, expect, it, vi } from "vitest";
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { ROUTE_FLAG_WAIT_MS } from "../../../../services/evaluation-judge-route.service.ts";
-import type { EvaluatorModelEnvService } from "../../../evaluators/services/evaluator-model-env.service.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
-import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
+import {
+  EvaluationExecutionService,
+  type EvaluationExecutionDeps,
+} from "../evaluation-execution.service.ts";
 import { EvaluationGuardrailCheckService } from "../evaluation-guardrail-check.service.ts";
 import type { EvaluationMonitorJudgmentsService } from "../evaluation-monitor-judgments.service.ts";
 
@@ -39,6 +40,7 @@ const PRICE_USD = 0.00042;
 const BOOLEAN_SETTINGS = { model: INSTANT_EVAL_JUDGE_MODEL_ID, prompt: "is the answer polite?" };
 
 type Judge = InstantEvalJudgeApi["judge"];
+type LlmJudge = NonNullable<EvaluationExecutionDeps["llmJudge"]>;
 
 const judgedTrue: Judge = async () => ({
   outcome: "judged",
@@ -71,6 +73,7 @@ function buildService({
   isEveryCallRouted = false,
   searchCall = { outcome: "routed", ceilingNanoUsd: 1_000 },
   monitorJudgments = notKeptMonitorJudgments(),
+  judgeHere,
   findOrganizationId = async () => "organization-1",
 }: {
   judge?: Judge;
@@ -82,18 +85,13 @@ function buildService({
   searchCall?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
   monitorJudgments?: Pick<EvaluationMonitorJudgmentsService, "recall" | "keep">;
   findOrganizationId?: () => Promise<string | undefined>;
+  judgeHere?: LlmJudge["judgeHere"];
 } = {}) {
   const calls: InstantEvalJudgeCall[] = [];
   const judgeSpy = vi.fn<Judge>(async (input) => {
     calls.push(input);
     return judge(input);
   });
-  const resolveForEvaluator = vi
-    .fn<EvaluatorModelEnvService["resolveForEvaluator"]>()
-    .mockResolvedValue({ env: {}, headers: {} });
-  const evaluate = vi
-    .fn<LangevalsEvaluatorService["evaluate"]>()
-    .mockResolvedValue({ status: "processed", passed: true, score: 1 });
   const resolveDecisionModel = vi
     .fn<ModelProviderApi["resolveDecisionModel"]>()
     .mockResolvedValue(decisionModel);
@@ -110,6 +108,7 @@ function buildService({
     comparisons: createApiFixture(),
     isSaas: true,
     media: judgeFiles(),
+    ...(judgeHere ? { llmJudge: createApiFixture<LlmJudge>({ judgeHere }, "llmJudge") } : {}),
     runs: { findTraceEvaluations: async () => [] },
     authz: {
       authorizeInternal: async () => {
@@ -124,8 +123,8 @@ function buildService({
       format: vi.fn().mockResolvedValue(""),
       formatThread: vi.fn().mockResolvedValue(""),
     },
-    modelEnvResolver: { resolveForEvaluator },
-    langevalsClient: { evaluate },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: {
       run: () => {
@@ -151,8 +150,6 @@ function buildService({
     service,
     judge: judgeSpy,
     calls,
-    resolveForEvaluator,
-    evaluate,
     resolveDecisionModel,
     isRouted: isRoutedSpy,
     isHostedOff: isHostedOffSpy,
@@ -181,7 +178,7 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
   describe("given a boolean judge whose model is Instant Evals", () => {
     /** @scenario "A boolean judge on Instant Evals is classified, not sent to the evaluator service" */
     it("is answered by Instant Evals once, with no provider lookup and no evaluator service", async () => {
-      const { service, judge, resolveForEvaluator, evaluate } = buildService();
+      const { service, judge } = buildService();
 
       const result = await service.executeForTrace({
         projectId: PROJECT_ID,
@@ -192,8 +189,6 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
       });
 
       expect(judge).toHaveBeenCalledTimes(1);
-      expect(evaluate).not.toHaveBeenCalled();
-      expect(resolveForEvaluator).not.toHaveBeenCalled();
       expect(result).toMatchObject({
         status: "processed",
         passed: true,
@@ -239,10 +234,12 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
 
   describe("given a boolean judge whose model is a provider model", () => {
     /** @scenario "A judge on any other model is unchanged" */
-    it("is answered by the evaluator service as today and never by Instant Evals", async () => {
-      const { service, judge, evaluate } = buildService();
+    it("is answered by the LLM judge and never by Instant Evals", async () => {
+      const verdict = { status: "processed" as const, passed: true, score: 1 };
+      const judgeHere = vi.fn(async () => ({ kind: "judged" as const, result: verdict }));
+      const { service, judge } = buildService({ judgeHere });
 
-      await service.executeForTrace({
+      const result = await service.executeForTrace({
         projectId: PROJECT_ID,
         traceId: "trace-1",
         evaluatorType: "langevals/llm_boolean",
@@ -250,7 +247,7 @@ describe("EvaluationExecutionService with a judge on Instant Evals", () => {
         mappings: null,
       });
 
-      expect(evaluate).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject(verdict);
       expect(judge).not.toHaveBeenCalled();
     });
   });

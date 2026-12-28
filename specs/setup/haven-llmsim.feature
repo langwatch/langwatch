@@ -147,6 +147,17 @@ Feature: llmsim, a local LLM provider stand-in run by haven
     And the other properties keep the model's usual values
 
   @unit
+  Scenario: A fields script may list one answer per prompt
+    Given a script that gives a property a list, and a schema that takes no list there
+    When the request is answered
+    Then the property takes the first value of the list its schema allows
+
+  @unit
+  Scenario: A fields script is no part of the text an embedding is asked for
+    When a text that ends in a "/fields <object>" script is embedded
+    Then its vector is the one of the text without the script
+
+  @unit
   Scenario: A fields script gives a prompt's own JSON shape an answer
     Given a "/fields <object>" script and no JSON schema in the request itself
     When the prompt's text holds a JSON schema, or a tool is offered that nothing forces

@@ -346,8 +346,8 @@ jobs:
         if: "!cancelled()"
         run: ./tests/workers-extra-envs.sh
 
-      # The app keeps LLM judges on langevals when no NLP address is named, so the
-      # chart must not name one that nothing answers.
+      # The app says what is missing when no NLP address is named, so the chart must
+      # not name one that nothing answers.
       - name: "assert the NLP address is given only when a service answers"
         if: "!cancelled()"
         run: ./tests/nlp-service-address.sh

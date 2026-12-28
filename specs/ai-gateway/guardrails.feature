@@ -245,12 +245,6 @@ Feature: Guardrails wrap every gateway dispatch
       Then the evaluator receives the fields as sent, in the custom data shape
       And a built-in evaluator receives them in the default data shape
 
-    @unit
-    Scenario: a cancelled guardrail check aborts the evaluator's call to the analysis service
-      Given an evaluator is waiting on the analysis service
-      When its caller cancels
-      Then the call is aborted and is not retried
-
   Rule: Multiple guardrails run in parallel
 
     @integration @unimplemented

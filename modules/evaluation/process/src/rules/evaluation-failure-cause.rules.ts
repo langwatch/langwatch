@@ -1,6 +1,6 @@
 /**
  * The cause a failed or skipped run is stored with, set by the place that failed. Message text is
- * read only for langevals and provider errors.
+ * read only for provider errors.
  * Spec: modules/evaluation/specs/evaluator-error-taxonomy.feature
  */
 import {

@@ -2,13 +2,13 @@ import { convertTo } from "@langwatch/dataset-contract";
 import { extractChunkTextualContent } from "@langwatch/trace-contract";
 
 /**
- * Mapped contexts as the texts langevals reads: a RAG chunk object, often
+ * Mapped contexts as the texts a judge reads: a RAG chunk object, often
  * JSON-encoded, contributes its content, not its envelope. Empty entries are
  * dropped, so an unmapped field is an empty list, not one empty context.
  */
-export function toLangevalsContexts(value: unknown): string[] | undefined {
+export function contextTextsOf(value: unknown): string[] {
   const decoded = convertTo(value, "array");
-  if (decoded === undefined) return undefined;
+  if (decoded === undefined) return [];
   const items: unknown[] = Array.isArray(decoded) ? decoded : [decoded];
   return items.map(contextText).filter((text) => text.length > 0);
 }

@@ -5,7 +5,6 @@
 import { convertTo } from "@langwatch/dataset-contract";
 
 import { LIST_FIELDS } from "./judge-prompt-conditions.rules.ts";
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 export function missingRequiredFieldsOf({
   requiredFields,
@@ -15,6 +14,6 @@ export function missingRequiredFieldsOf({
   data: Readonly<Record<string, unknown>>;
 }): string[] {
   const valueOf = (field: string) =>
-    LIST_FIELDS.has(field) ? toLangevalsContexts(data[field]) : convertTo(data[field], "string");
+    LIST_FIELDS.has(field) ? convertTo(data[field], "array") : convertTo(data[field], "string");
   return requiredFields.filter((field) => valueOf(field) === undefined);
 }

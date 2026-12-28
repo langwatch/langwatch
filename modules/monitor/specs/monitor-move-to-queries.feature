@@ -166,7 +166,7 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The move marks an editor-saved query that predates the query-only precondition
     Given an online evaluation the editor saved with its own query and empty preconditions, without the query-only precondition
-    When the move runs, 
+    When the move runs,
     Then its stored preconditions become "traces.error is query_only" alone, its updatedAt kept
     And the report notes "query_only_marked" for it, and a dry run reports it without writing
     And a moved evaluation, or one with its own preconditions, is left as it is
@@ -265,6 +265,6 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
   @unit
   Scenario: The monitor module declares the move as an organization tenant step
     When the worker collects the installed migration steps
-    Then monitor:move-to-queries, monitor:move-retired-evaluators and monitor:give-guardrails-an-evaluator are background tenant steps on the organization axis
+    Then monitor:move-to-queries, monitor:move-retired-evaluators, monitor:move-dropped-evaluators and monitor:give-guardrails-an-evaluator are background tenant steps on the organization axis
     And each runs automatically for every organization, on self-hosted and on Cloud
     And each waits until no process of an older release is running

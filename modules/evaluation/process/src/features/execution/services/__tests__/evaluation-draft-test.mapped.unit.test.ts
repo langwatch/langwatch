@@ -32,6 +32,7 @@ import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.t
 import { MemoryEvaluationTopicsChannel } from "../../../../channels/memory/memory.evaluation-topics.channel.ts";
 import { EvaluationDraftTestService } from "../evaluation-draft-test.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
+import type { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
 import { EvaluationVerdictRunService } from "../evaluation-verdict-run.service.ts";
 
 const PROJECT_ID = "project-1";
@@ -71,8 +72,17 @@ function executionOver(lost: string[] = []): EvaluationExecutionService {
       format: async () => "the whole trace, rendered",
       formatThread: async () => "the whole conversation, rendered",
     },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate: passed },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
+    llmJudge: createApiFixture<EvaluationLlmJudgeService>(
+      {
+        judgeHere: async ({ evaluatorType }) =>
+          evaluatorType.startsWith("langevals/llm_")
+            ? { kind: "judged", result: await passed() }
+            : { kind: "elsewhere" },
+      },
+      "llmJudge",
+    ),
     evaluators: createApiFixture<EvaluatorApi>({
       augmentResult: ({ result, droppedCategories }) =>
         droppedCategories.length === 0

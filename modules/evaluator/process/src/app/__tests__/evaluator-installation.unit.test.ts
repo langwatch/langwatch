@@ -35,7 +35,7 @@ function installed() {
     modules: [evaluatorProcessModule],
     config: { evaluator: { publicBaseUrl: undefined, isSaas: false } },
     stores: memoryStores(),
-    secrets: (owner, declared) => resolver.scopeTo(owner, declared),
+    secrets: (...asked: Parameters<typeof resolver.scopeTo>) => resolver.scopeTo(...asked),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
       testPeer({ token: AuditLogApi, instance: createApiFixture<AuditLogApi>() }),

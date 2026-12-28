@@ -9,7 +9,6 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
-import type { LangevalsEvaluatorService } from "../features/evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import {
   EvaluationExecutionService,
@@ -39,8 +38,8 @@ function setup() {
       spans: [],
     } satisfies Trace,
   ]);
-  const evaluate = vi
-    .fn<LangevalsEvaluatorService["evaluate"]>()
+  const judge = vi
+    .fn<NonNullable<EvaluationExecutionDeps["llmJudge"]>["judge"]>()
     .mockResolvedValue({ status: "processed", score: 0.9, passed: true });
   const execution = EvaluationExecutionService.create({
     comparisons: createApiFixture(),
@@ -49,8 +48,12 @@ function setup() {
     runs: createApiFixture<EvaluationExecutionDeps["runs"]>({}, "runs"),
     authz: createApiFixture<EvaluationExecutionDeps["authz"]>({}, "authz"),
     spanDigest: createApiFixture<EvaluationExecutionDeps["spanDigest"]>({}, "spanDigest"),
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
+    llmJudge: createApiFixture<NonNullable<EvaluationExecutionDeps["llmJudge"]>>(
+      { assertModelEnabled: async () => undefined, judge },
+      "llmJudge",
+    ),
     evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
     workflowExecutor: createApiFixture<EvaluationExecutionDeps["workflowExecutor"]>({}, "workflow"),
     judges: createApiFixture<EvaluationExecutionDeps["judges"]>(
@@ -85,14 +88,14 @@ function setup() {
   deps.evaluations.executeForTrace.mockImplementation((input) =>
     execution.executeForTrace({ ...input, mappings: null }),
   );
-  return { deps, evaluate, readTracesWithSpans };
+  return { deps, judge, readTracesWithSpans };
 }
 
 describe("given a monitor whose only check reads the trace's input", () => {
   describe("when a trace is evaluated", () => {
     /** @scenario "A run reads the trace's spans for its checks only when a check needs them" */
     it("judges the trace the evaluator loads, and its checks read no spans", async () => {
-      const { deps, evaluate, readTracesWithSpans } = setup();
+      const { deps, judge, readTracesWithSpans } = setup();
 
       const events = await EvaluationExecutionIntentService.create(deps).handle(
         buildExecuteCommand({
@@ -106,8 +109,8 @@ describe("given a monitor whose only check reads the trace's input", () => {
       expect(readTracesWithSpans).toHaveBeenCalledWith(
         expect.objectContaining({ projectId: PROJECT_ID, traceIds: [TRACE_ID] }),
       );
-      expect(evaluate).toHaveBeenCalledTimes(1);
-      expect(evaluate.mock.calls[0]![0]).toMatchObject({
+      expect(judge).toHaveBeenCalledTimes(1);
+      expect(judge.mock.calls[0]![0]).toMatchObject({
         data: { input: "where is my order?", output: "it arrives on Monday" },
       });
       expect(events[0]?.data).toMatchObject({ status: "processed", passed: true, score: 0.9 });

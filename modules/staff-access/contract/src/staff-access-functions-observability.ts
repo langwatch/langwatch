@@ -45,7 +45,6 @@ export const STAFF_ACCESS_METRICS = {
   pii_redaction_model_pressure_total: { kind: "counter", labels: ["kind"] },
   pii_evaluation_model_failures_total: { kind: "counter", labels: ["reason"] },
   pii_presidio_calls_total: { kind: "counter", labels: ["level"] },
-  langevals_requests_total: { kind: "counter", labels: ["kind", "evaluator"] },
   es_handoff_total: {
     kind: "counter",
     labels: ["pipeline_name", "lane_name", "reason", "outcome"],
@@ -230,9 +229,8 @@ export const STAFF_ACCESS_OBSERVABILITY_FUNCTIONS = {
       "lane, reason and outcome (recorded: kept for re-drive; unrecorded: not kept; redriven: a " +
       "kept one handled, or skipped as its lane is now off); how many rebuilds of an aggregate " +
       "from its event history started, by projection and reason (one for all the missed events a " +
-      "rebuild covers; a retry counts again, and a start does not mean it finished); whether " +
-      "anything still calls langevals, by kind of request and evaluator, and how many batches " +
-      "Presidio analysed, by PII level; over 5 minutes to 7 days. Platform-wide; no organization " +
+      "rebuild covers; a retry counts again, and a start does not mean it finished); how many " +
+      "batches Presidio analysed, by PII level; over 5 minutes to 7 days. Platform-wide; no organization " +
       "or project label.",
     input: metricRateInput,
     output: z.discriminatedUnion("kind", [counterOutput, histogramOutput]),

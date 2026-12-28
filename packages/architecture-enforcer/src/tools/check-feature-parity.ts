@@ -818,7 +818,6 @@ const LEGACY_PARTIAL: string[] = [
   "specs/features/dataset-cli.feature",
   "specs/features/scenario-cli.feature",
   "specs/features/simulation-runs-cli.feature",
-  "specs/langevals-staging/staged-payload.feature",
   // Reason: arrived from main already partially tagged (#7879). Its seven
   // untagged scenarios describe langy card taxonomy, not owned here.
   "specs/langy/langy-card-taxonomy.feature",

@@ -429,7 +429,7 @@ type ErroredResult = Readonly<{
 }>;
 
 /**
- * The cause the place that failed set on a result. Undefined for langevals and provider errors,
+ * The cause the place that failed set on a result. Undefined for provider errors,
  * whose text is all there is to read a cause from.
  */
 export function deriveEvaluatorResultCause(

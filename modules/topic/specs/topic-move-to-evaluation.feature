@@ -385,8 +385,8 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then it creates the online evaluation for that evaluator and no second evaluator
 
   @unit
-  Scenario: Without the NLP service a project keeps the daily clustering
-    Given an install with no NLP service configured, whose daily clustering runs on LangEvals
+  Scenario: Without the NLP service a project is not moved
+    Given an install with no NLP service configured, which the evaluation calls its models through
     When the step runs for the project
     Then nothing is created and the project is held, waiting on the service
 

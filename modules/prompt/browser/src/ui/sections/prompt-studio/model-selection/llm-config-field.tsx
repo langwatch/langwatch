@@ -1,7 +1,7 @@
 import { NoModelsConfiguredCallout } from "@langwatch/design-system/no-models-configured-callout";
 import { Popover } from "@langwatch/design-system/popover";
 import { Box, HStack } from "@langwatch/design-system/primitives";
-import type { ModelOption } from "@langwatch/topic-contract";
+import type { ModelOption } from "@langwatch/model-provider-contract";
 import type { LLMConfig } from "@langwatch/workflow-contract";
 import { ChevronDown } from "lucide-react";
 import { useState } from "react";

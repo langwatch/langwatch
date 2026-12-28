@@ -1563,11 +1563,8 @@ const presentations = {
     // `meta.reason` is a machine sub-classifier ("auth_failed") for branching,
     // never prose — so branch on it and return authored copy, never the value.
     //
-    // Both signals, because the two producers disagree: the experiments-v3
-    // mapper sets `reason: "auth_failed"`, while the langevals HTTP client
-    // (the other, busier producer) attaches only `meta.httpStatus`. Reading
-    // one of them meant half of the rejected-key failures read "try running it
-    // again" — advice that cannot work.
+    // Two producers, two signals: the experiments-v3 mapper sets `reason:
+    // "auth_failed"`, others attach only `meta.httpStatus`. Read both.
     describe: (error) => {
       const status = error.meta.httpStatus;
       const isAuthFailure =

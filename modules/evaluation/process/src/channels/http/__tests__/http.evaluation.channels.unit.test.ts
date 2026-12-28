@@ -33,7 +33,7 @@ describe("the evaluation channels at boot", () => {
   describe("when LANGEVALS_ENDPOINT is still set", () => {
     /** @scenario "A leftover LANGEVALS_ENDPOINT is logged once at boot" */
     it("starts, and says once that the variable can go", () => {
-      expect(boot("http://langevals:5562").langevals).toBeDefined();
+      expect(boot("http://langevals:5562").spend).toBeDefined();
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toContain("LANGEVALS_ENDPOINT");
     });
@@ -42,7 +42,7 @@ describe("the evaluation channels at boot", () => {
   describe("when LANGEVALS_ENDPOINT is not set", () => {
     /** @scenario "Without LANGEVALS_ENDPOINT the boot says nothing about it" */
     it("starts without a line about it", () => {
-      expect(boot(undefined).langevals).toBeDefined();
+      expect(boot(undefined).spend).toBeDefined();
       expect(warn).not.toHaveBeenCalled();
     });
   });

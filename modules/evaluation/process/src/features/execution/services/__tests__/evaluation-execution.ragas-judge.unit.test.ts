@@ -15,7 +15,6 @@ import {
   RAGAS_SQL_QUERY_EQUIVALENCE,
   RAGAS_SUMMARIZATION_SCORE,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
@@ -54,10 +53,6 @@ const ANSWERS = [
   { contexts: [{ context: 1, reason: "It says so", passes: true }] },
 ];
 
-function unreachable(): never {
-  throw new Error("a RAGAS check never reaches the evaluator service");
-}
-
 function setup({ enabled = true }: { enabled?: boolean } = {}) {
   const asked: JudgeStructuredInput[] = [];
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
@@ -71,18 +66,19 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
     return { object, model: MODEL, usage: USAGE, costUsd: 0.001 };
   };
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     traces: createApiFixture(),
     runs: { findTraceEvaluations: async () => [] },
     authz: createApiFixture(),
     spanDigest: createApiFixture(),
-    modelEnvResolver: { resolveForEvaluator: unreachable },
-    langevalsClient: { evaluate: unreachable },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: createApiFixture(),
     judges: createApiFixture(),
     decisionModels: createApiFixture<ModelProviderApi>(),
-    projectModels: { findModelToCall: unreachable },
+    projectModels: createApiFixture(),
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -99,8 +95,6 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
           if (!enabled) throw new Error(`${model} is not enabled`);
         },
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
-      projects,
       evaluators,
       media: judgeFiles(),
     }),
@@ -129,8 +123,8 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
 }
 
 describe("a run that names a RAGAS check", () => {
-  describe("given a project whose online evaluations editor is off", () => {
-    /** @scenario "A RAGAS check is answered by its judge whatever the editor flag says" */
+  describe("given a call that names one", () => {
+    /** @scenario "A RAGAS check is answered by its judge" */
     it.each([
       { evaluatorType: RAGAS_FAITHFULNESS, score: 1 },
       { evaluatorType: RAGAS_FACTUAL_CORRECTNESS, score: 1 },

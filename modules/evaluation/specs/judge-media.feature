@@ -16,7 +16,6 @@ Feature: An LLM judge reads the images and audio it is asked about
     Given a project
     When a judge is called with an input, output or context that is one image and nothing else
     Then the judge in the app reads that image as an image part, with a label the text names
-    And langevals is never called
     And an image address that ends in parameters after a ";" is still an image
     And a text that only mentions an image address stays text
 
@@ -134,7 +133,6 @@ Feature: An LLM judge reads the images and audio it is asked about
     Given a judge model that reads no images
     When the content holds an image
     Then the judge refuses with model_input_unsupported naming the model
-    And langevals is never called
 
   @unit
   Scenario: A model that cannot hear reads the text that stands for the audio

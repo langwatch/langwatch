@@ -1222,7 +1222,7 @@ langwatch_nlp:
   # covered by this release's disruption protection either, and needs its own
   # wherever it runs. With this off and nothing set in app.upstreams.nlp, no pod
   # gets an NLP address: workflows cannot run, LLM judges answer with an error
-  # (a guardrail that runs one blocks) and topic clustering stays on langevals.
+  # (a guardrail that runs one blocks) and new traces get no topics.
   # If your own service uses the chart's default name, scheme and port, set
   # app.upstreams.nlp.name to that name.
   ## @param langwatch_nlp.enabled [default: true] Deploy the NLP service (Deployment, Service and PDB).

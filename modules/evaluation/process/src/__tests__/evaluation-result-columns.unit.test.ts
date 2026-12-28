@@ -74,7 +74,7 @@ async function run({
 }
 
 describe("Feature: An online evaluation run records its result columns", () => {
-  describe("given a project with the flag on and a monitor on an LLM judge", () => {
+  describe("given a monitor on an LLM judge", () => {
     describe("when an evaluation runs and the judge charges 0.002 USD", () => {
       /** @scenario A judged online run records its origin, engine, what it read, conversation and cost */
       it("records origin, engine, judged on, conversation and cost", async () => {
@@ -195,7 +195,7 @@ describe("Feature: An online evaluation run records its result columns", () => {
     });
   });
 
-  describe("given a project with the flag on", () => {
+  describe("given a project", () => {
     describe("when a run never reaches its evaluator", () => {
       /** @scenario A run that never reached its evaluator records no judged on */
       it("records origin and engine but no judged on or cost, skipped or failed", async () => {

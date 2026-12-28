@@ -163,14 +163,13 @@ Feature: An absent evaluator score is never presented as zero
   # correctly-configured fixture is forbidden by AC0f as evidence: its settings are unchanged
   # by construction, so it is green before and after and cannot go red. This is the only
   # fixture whose resolved settings value changes, so it is the only one that can catch
-  # the model-env ripple.
+  # a judge asked on another model.
 
   @integration
-  Scenario: Model environment is resolved from the recovered settings
+  Scenario: The judge's model is the recovered settings' own
     Given a monitor whose evaluator config carries the user's prompt and chosen model at the top level with no settings key
     When the online evaluation pipeline executes the monitor for a trace
-    Then the model environment is resolved for the model the user chose
-    And it is not resolved from the settings the previous behaviour produced
+    Then the judge is asked on the model the user chose
 
   @integration
   Scenario: A recovered model naming an unconfigured provider degrades rather than erroring
@@ -252,14 +251,14 @@ Feature: An absent evaluator score is never presented as zero
 #        -> Scenario: A monitor with no evaluator still falls back to its own parameters
 #        -> plus a PR obligation: update executeEvaluation.settings-resolution.unit.test.ts:122-135
 #           to the new contract rather than deleting it.
-# AC 0f: the model-env ripple one hop earlier
-#        -> Scenario: Model environment is resolved from the recovered settings
+# AC 0f: the model the judge is asked on
+#        -> Scenario: The judge's model is the recovered settings' own
 # AC 0g: a recovered model naming an unconfigured provider degrades, does not throw every trace
 #        -> Scenario: A recovered model naming an unconfigured provider degrades rather than erroring
 # AC 12b: correctly-configured monitors unaffected -- the 99% regression case
 #        -> Scenario: A code evaluator's own config is never mistaken for a lost prompt
 #        -> Scenario: A correctly configured evaluator's settings reach the judge unchanged
-#           (asserted one hop below executeForTrace, at langevalsClient.evaluate, which is
+#           (asserted one hop below executeForTrace, at llmJudge.judgeHere, which is
 #           where the existing settings-resolution tests do NOT reach)
 # AC 16a/16b: the reported symptom. NO SCENARIO -- a real reproduction against a customer
 #        account is a PR obligation, not something this suite can assert.

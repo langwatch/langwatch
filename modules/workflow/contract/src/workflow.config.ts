@@ -4,8 +4,6 @@ import {
   Config,
   deploymentEnvironment,
   isSaas,
-  langevalsStagingThresholdBytes,
-  langevalsStagingTtlSeconds,
   nlpCodeBlockTimeoutSeconds,
   nlpServiceUrl,
   publicBaseUrl,
@@ -13,6 +11,8 @@ import {
 } from "@langwatch/config";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
+
+const positiveInteger = z.coerce.number().int().positive();
 
 /**
  * AWS account for per-project NLP Lambda functions; refuses invalid config to ensure correct fleet.
@@ -126,8 +126,9 @@ export const workflowConfig = Config.define((c) => ({
   /** The shared NLP engine's address; the process owner holds the same leaf. */
   nlpServiceUrl,
   /** Above this many bytes a payload is staged rather than sent inline. */
-  stagingThresholdBytes: langevalsStagingThresholdBytes,
-  stagingTtlSeconds: langevalsStagingTtlSeconds,
+  stagingThresholdBytes: c.env("LANGEVALS_STAGING_THRESHOLD_BYTES", positiveInteger.optional()),
+  /** How long a staged payload's signed URL stays valid; short, so a leaked URL lapses. */
+  stagingTtlSeconds: c.env("LANGEVALS_STAGING_TTL_SECONDS", positiveInteger.default(600)),
   /** The relayed turn's ceiling; an unusable value reads as 15 minutes. */
   relayTurnCeilingMs: nlpFetchMaxTimeoutMs,
   /** The deployment's public origin, for `platformUrl` and the studio Lambda's endpoint. */

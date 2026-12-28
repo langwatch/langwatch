@@ -17,10 +17,8 @@ import {
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Trace } from "@langwatch/trace-contract";
-import { vi } from "vitest";
 
 import { MemoryEvaluationInstantEvalResultsChannel } from "../../channels/memory/memory.evaluation-instant-eval-results.channel.ts";
-import type { LangevalsEvaluatorService } from "../../features/evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
 import { EvaluationMonitorJudgmentsService } from "../../features/execution/services/evaluation-monitor-judgments.service.ts";
@@ -110,7 +108,6 @@ export function project({
     };
     return { object, model: MODEL, usage, costUsd: 0.0004 };
   };
-  const evaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const media = judgeFiles({ stored, links, opened, stalled, readTimeoutMs });
@@ -135,8 +132,8 @@ export function project({
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unused },
     spanDigest: { format: async () => "", formatThread: unused },
-    modelEnvResolver: { resolveForEvaluator: unused },
-    langevalsClient: { evaluate },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: { run: unused },
     judges: {
@@ -220,7 +217,7 @@ export function project({
       },
       monitor: { id: "monitor-1", isGuardrail: false, engine },
     });
-  return { judge, judgeOnline, calls, opened, evaluate, decisions };
+  return { judge, judgeOnline, calls, opened, decisions };
 }
 
 export const CAT = pngOf("cat");

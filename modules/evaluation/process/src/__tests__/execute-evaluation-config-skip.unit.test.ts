@@ -213,11 +213,11 @@ describe("Feature: Evaluator misconfiguration is a visible error, never a platfo
   });
 
   // Regression guard: EvaluatorExecutionError is ALSO a HandledError, but it
-  // means langevals timed out / was unreachable / returned 5xx. Downgrading it
+  // means the evaluator timed out / was unreachable / returned 5xx. Downgrading it
   // to a skip would silently hide an outage, so it must stay an error. A
   // blanket `HandledError.isHandled` check passes every other test in this
   // file and fails only these.
-  describe("given langevals is unreachable", () => {
+  describe("given the evaluator is unreachable", () => {
     describe("when the command handles the evaluation", () => {
       /** @scenario An evaluator service outage is reported as an error, not a skip */
       it("emits an error event, not a skip", async () => {

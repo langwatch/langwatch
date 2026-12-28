@@ -67,10 +67,9 @@ Feature: A RAGAS evaluator is a judge with a prompt you can read
     And it names no embeddings model, since it compares no made-up questions
 
   @unit
-  Scenario: A RAGAS check is answered by its judge whatever the editor flag says
-    Given a project whose online evaluations editor is off
+  Scenario: A RAGAS check is answered by its judge
     When a call names any of the eight RAGAS checks that ask a model
-    Then the model picked for it is asked, and the evaluator service is not called
+    Then the model picked for it is asked
 
   @unit
   Scenario: An online evaluation of a RAGAS check runs the same judge

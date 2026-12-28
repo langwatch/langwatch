@@ -23,7 +23,6 @@ Feature: Online evaluations spend within the gateway's budgets
       | engine                       |
       | an LLM judge                 |
       | LangWatch Instant            |
-      | an evaluator on langevals    |
       | a workflow with an LLM node  |
       | the PII model                |
 

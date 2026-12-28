@@ -9,11 +9,10 @@ import {
 } from "@langwatch/evaluator-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, type Mock, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
   type EvaluationExecutionDeps,
@@ -46,12 +45,7 @@ function unused(member: string) {
   };
 }
 
-function buildService(
-  langevalsEvaluate: Mock<LangevalsEvaluatorService["evaluate"]>,
-  resolveForEvaluator: EvaluationExecutionDeps["modelEnvResolver"]["resolveForEvaluator"] = unused(
-    "modelEnvResolver.resolveForEvaluator",
-  ),
-) {
+function buildService() {
   const { api: evaluators, executeNative } = createFakeEvaluatorApi();
   const deps: EvaluationExecutionDeps = {
     isSaas: true,
@@ -69,8 +63,8 @@ function buildService(
       format: unused("spanDigest.format"),
       formatThread: unused("spanDigest.formatThread"),
     },
-    modelEnvResolver: { resolveForEvaluator },
-    langevalsClient: { evaluate: langevalsEvaluate },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: { run: unused("workflowExecutor.run") },
     judges: {
@@ -103,8 +97,7 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
   describe("given a guardrail call to a native evaluator with a leaked key", () => {
     /** @scenario The secrets evaluator runs in-process as a guardrail */
     it("responds with a failed evaluation without calling the analysis service", async () => {
-      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
-      const { service, executeNative } = buildService(langevalsEvaluate);
+      const { service, executeNative } = buildService();
 
       const result = await service.executeForData({
         projectId: "test-project-id",
@@ -121,7 +114,6 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       expect(executeNative).toHaveBeenCalledWith(
         expect.objectContaining({ evaluatorType: API_KEYS_AND_SECRETS_DETECTION }),
       );
-      expect(langevalsEvaluate).not.toHaveBeenCalled();
     });
   });
 
@@ -140,8 +132,7 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
         details: "Turn streaming off.",
         traceback: [],
       };
-      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
-      const { service, executeNative } = buildService(langevalsEvaluate);
+      const { service, executeNative } = buildService();
       executeNative.mockResolvedValue(answer);
 
       const result = await service.executeForData({
@@ -150,7 +141,6 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       });
 
       expect(result).toEqual(answer);
-      expect(langevalsEvaluate).not.toHaveBeenCalled();
       expect(executeNative).toHaveBeenCalledWith(
         expect.objectContaining({ exactCheck: expect.objectContaining({ isDirectOnly: true }) }),
       );
@@ -162,23 +152,20 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       { guardrailDirection: "request" as const },
       { guardrailDirection: "response" as const },
     ])("asks the code engine and never langevals for %j", async (guardrail) => {
-      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
-      const { service, executeNative } = buildService(langevalsEvaluate);
+      const { service, executeNative } = buildService();
 
       await service.executeForData({ ...EXACT_MATCH, ...guardrail });
 
       expect(executeNative).toHaveBeenCalledWith(
         expect.objectContaining({ exactCheck: expect.objectContaining({ timeoutMs: 10_000 }) }),
       );
-      expect(langevalsEvaluate).not.toHaveBeenCalled();
     });
   });
 
   describe("given a call to an exact check that is not a guardrail", () => {
     /** @scenario "An exact check runs on the code engine under its stored type" */
     it("asks the code engine and never the analysis service", async () => {
-      const langevalsEvaluate = vi.fn<LangevalsEvaluatorService["evaluate"]>();
-      const { service, executeNative } = buildService(langevalsEvaluate);
+      const { service, executeNative } = buildService();
 
       await service.executeForData({
         projectId: "test-project-id",
@@ -192,7 +179,6 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
           exactCheck: expect.objectContaining({ projectId: "test-project-id" }),
         }),
       );
-      expect(langevalsEvaluate).not.toHaveBeenCalled();
     });
 
     /** @scenario "A queued online evaluation says that nobody waits for it" */
@@ -200,9 +186,7 @@ describe("EvaluationExecutionService guardrail dispatch", () => {
       [true, true],
       [undefined, false],
     ])("starts a check queued %s as background: %s", async (queued, isBackground) => {
-      const { service, executeNative } = buildService(
-        vi.fn<LangevalsEvaluatorService["evaluate"]>(),
-      );
+      const { service, executeNative } = buildService();
 
       await service.executeForData({
         projectId: "test-project-id",

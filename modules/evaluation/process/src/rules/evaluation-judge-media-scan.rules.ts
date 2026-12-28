@@ -15,7 +15,7 @@ import {
   type Trace,
 } from "@langwatch/trace-contract";
 
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
+import { contextTextsOf } from "./evaluation-context-texts.rules.ts";
 
 /** What a file is, as far as its address or its part says; a stored one is `unknown` until read. */
 export type JudgeMediaKind = "image" | "audio" | "file" | "unknown";
@@ -391,9 +391,7 @@ function scanContexts({ files, field, value }: FieldValue): unknown {
   const decoded = convertTo(value, "array");
   if (!Array.isArray(decoded)) return value;
   const items = decoded.map((item: unknown) => scanValue({ files, field, value: item }).scanned);
-  const read = (toLangevalsContexts(items) ?? []).map((text) =>
-    scanValue({ files, field, value: text }),
-  );
+  const read = contextTextsOf(items).map((text) => scanValue({ files, field, value: text }));
   const scanned = read.map((context) => context.scanned);
   if (!read.some(({ hasText }) => hasText)) markAlone({ files, field, scanned });
   return scanned;

@@ -13,7 +13,6 @@ import { ClickHouseMonitorPerformanceRepository } from "../clickhouse/monitor-pe
 import { ClickHouseOnlineEvaluationResultsRepository } from "../clickhouse/online-evaluation-results.repository.ts";
 import type { EvaluationRepositories } from "../evaluation.repositories.ts";
 import { ObjectStorageEvaluationInputRepository } from "../object-storage/object-storage.evaluation-input.repository.ts";
-import { ObjectStorageEvaluationLangevalsStagingRepository } from "../object-storage/object-storage.evaluation-langevals-staging.repository.ts";
 import { PostgresEvaluationRepositories } from "../prisma/prisma.evaluation.repositories.ts";
 import { RedisEvaluationAnalyticsFoldCacheRepository } from "../redis/redis.evaluation-analytics-fold-cache.repository.ts";
 import { RedisEvaluationConversationMarkRepository } from "../redis/redis.evaluation-conversation-mark.repository.ts";
@@ -25,7 +24,7 @@ import { RedisOnlineEvaluationEstimateCacheRepository } from "../redis/redis.onl
 /**
  * Evaluation's live stores: the cost ledger in Prisma, run history and the
  * trend in ClickHouse, the analytics fold's cache in Redis, oversized inputs
- * in object storage, and so are the payloads staged for langevals.
+ * in object storage.
  */
 export class LiveEvaluationRepositories {
   static readonly requires = ["prisma", "clickhouse", "redis", "objectStorage"] as const;
@@ -81,7 +80,6 @@ export class LiveEvaluationRepositories {
       }),
       storedSizes: ClickHouseEvaluationStoredSizeRepository.create({ clickhouse }),
       inputs: ObjectStorageEvaluationInputRepository.create({ objectStorage }),
-      langevalsStaging: ObjectStorageEvaluationLangevalsStagingRepository.create({ objectStorage }),
     };
   }
 }

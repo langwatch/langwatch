@@ -35,15 +35,13 @@ assert_address() {
   shift 2
   local out="${TMPDIR:-/tmp}/nlp-address-$label.yaml"
   local err="${TMPDIR:-/tmp}/nlp-address-$label.err"
-  # langevals is on so that its own Deployment is checked too, whatever the chart's default.
-  if ! helm template acme . --set autogen.enabled=true --set langevals.enabled=true "$@" \
-    >"$out" 2>"$err"; then
+  if ! helm template acme . --set autogen.enabled=true "$@" >"$out" 2>"$err"; then
     fail "$label" "render failed:
 $(cat "$err")"
     return
   fi
   local component got
-  for component in app workers langevals; do
+  for component in app workers; do
     got="$(address_of "$out" "$component")"
     if [[ "$got" != "$want" ]]; then
       fail "$label" "$component carries LANGWATCH_NLP_SERVICE '$got', expected '$want'."

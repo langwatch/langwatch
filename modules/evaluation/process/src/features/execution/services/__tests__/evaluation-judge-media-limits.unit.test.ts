@@ -146,8 +146,8 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
 
   describe("given a judge model that does not read everything", () => {
     /** @scenario "A model that cannot read an image refuses by name" */
-    it("refuses an image by the model's name, and langevals is not asked", async () => {
-      const { judge, evaluate } = project({ reads: [] });
+    it("refuses an image by the model's name", async () => {
+      const { judge } = project({ reads: [] });
 
       const refused = judge({ data: { output: dataUriOf(CAT) } });
 
@@ -155,7 +155,6 @@ describe("Feature: An LLM judge reads the images and audio it is asked about", (
         code: "model_input_unsupported",
         meta: { model: MODEL, kinds: ["image"] },
       });
-      expect(evaluate).not.toHaveBeenCalled();
     });
 
     /** @scenario "A model that cannot hear reads the text that stands for the audio" */

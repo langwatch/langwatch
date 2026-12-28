@@ -77,7 +77,13 @@ describe("parseDispatchSettings", () => {
         skip_dont_know: true,
       };
 
-      expect(parseDispatchSettings({ schema: judgeSchema, settings })).toEqual(settings);
+      expect(
+        parseDispatchSettings({
+          checkType: "langevals/llm_boolean",
+          schema: judgeSchema,
+          settings,
+        }),
+      ).toEqual(settings);
     });
   });
 
@@ -175,7 +181,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a call sends messages and no prompt", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge on a decision model keeps reading its prompt, not its messages" */
     it("makes its messages the prompt too, joined as the editor saves them", () => {
       const messages = [
         { role: "system", content: "Grade it." },
@@ -191,7 +197,7 @@ describe("callSettingsOver", () => {
   });
 
   describe("when a saved judge's prompt is not its messages joined", () => {
-    /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+    /** @scenario "A judge on a decision model keeps reading its prompt, not its messages" */
     it("reads the saved messages joined as the prompt, as an online run reads them", () => {
       const turns = [
         { role: "system", content: "Grade it." },

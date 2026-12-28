@@ -1,7 +1,6 @@
 /**
  * An oversized engine payload, parked in the project's own object storage while
  * its invoke is in flight: main's `stagePayloadToS3`, over the process's member.
- * Precedent: evaluation's object-storage.langevals-payload-staging.channel.ts.
  */
 import { generate } from "@langwatch/ksuid";
 import { createLogger } from "@langwatch/observability";

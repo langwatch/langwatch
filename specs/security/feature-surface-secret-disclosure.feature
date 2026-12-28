@@ -110,22 +110,3 @@ Feature: Feature API surfaces never hand back a secret or an internal detail
       Given a workflow evaluation fails with an error carrying a stack trace
       When the failure is mapped for the caller
       Then no absolute server path is in the mapped failure
-
-  Rule: an internal service address is a log line, not a client contract
-
-    The evaluator adapter put the address it dialled into `HandledError.meta`,
-    which serialises onto the experiment SSE stream.
-
-    @unit
-    Scenario: An evaluator timeout names the evaluator, not the address dialled
-      Given the evaluator service does not answer before the timeout
-      When the failure reaches the caller
-      Then the error names the evaluator type and the timeout
-      And the address dialled is not on the error
-
-    @unit
-    Scenario: An unreachable evaluator names the evaluator, not the address dialled
-      Given the evaluator service cannot be reached
-      When the failure reaches the caller
-      Then the error names the evaluator type
-      And the address dialled is not on the error

@@ -62,12 +62,8 @@ function buildService() {
       },
     },
     spanDigest: { format: async () => "", formatThread: async () => "" },
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: {
-      evaluate: () => {
-        throw new Error("a code evaluator never reaches langevals");
-      },
-    },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: {
       run: () => {

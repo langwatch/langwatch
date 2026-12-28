@@ -214,12 +214,6 @@ Feature: Every evaluator failure is filed under its own cause with a plain messa
     When the judge call fails
     Then the result is an error filed under evaluator_out_of_credit at once, with no retry
 
-  @unit
-  Scenario: Structured trace output reaches a text evaluator as text
-    Given a trace whose output is a JSON object
-    When a built-in text evaluator reads the output
-    Then the evaluator receives the object as JSON text
-
   # Issue 10942: the evaluation reads the plan where the judge's refusal reaches the run.
   @unit
   Scenario: A paying organization's refused judge call is stored without an upgrade

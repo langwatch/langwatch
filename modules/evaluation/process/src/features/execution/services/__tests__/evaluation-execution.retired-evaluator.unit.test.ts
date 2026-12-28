@@ -8,7 +8,7 @@ import { HandledError } from "@langwatch/handled-error";
  */
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
@@ -19,10 +19,6 @@ import {
 
 /** A slug removed from the catalog. */
 const RETIRED_EVALUATOR_TYPE = "legacy/ragas_faithfulness";
-
-const langevalsEvaluate = vi.fn(() => {
-  throw new Error("the analysis service must never be reached for an unknown evaluator");
-});
 
 function unused(member: string) {
   return (): never => {
@@ -47,8 +43,8 @@ function run() {
       format: unused("spanDigest.format"),
       formatThread: unused("spanDigest.formatThread"),
     },
-    modelEnvResolver: { resolveForEvaluator: unused("modelEnvResolver.resolveForEvaluator") },
-    langevalsClient: { evaluate: langevalsEvaluate },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators: createApiFixture<EvaluatorApi>({}),
     workflowExecutor: { run: unused("workflowExecutor.run") },
     judges: {
@@ -94,7 +90,6 @@ describe("EvaluationExecutionService", () => {
         expect(HandledError.isHandled(error)).toBe(true);
         expect(error).toMatchObject({ code: "evaluator_not_found" });
         expect(JSON.stringify((error as HandledError).meta)).toContain(RETIRED_EVALUATOR_TYPE);
-        expect(langevalsEvaluate).not.toHaveBeenCalled();
       });
     });
   });

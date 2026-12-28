@@ -127,8 +127,8 @@ Feature: A provider lists the catalogue models filed under its vendor's id
 
   @unit
   Scenario: An evaluation keeps a saved Mistral id the catalogue does not list
-    Given an enabled Mistral provider whose list carries "mistral-5-nano" and "codestral-embed-2505"
-    When an evaluation runs with the judge "mistral/mistral-large-latest" or the embeddings model "mistral/codestral-embed"
+    Given an enabled Mistral provider whose list carries "mistral-5-nano"
+    When an evaluation runs with the judge "mistral/mistral-large-latest"
     Then the evaluation is not refused, as before Mistral's list was filled
     And an OpenAI model outside OpenAI's list is still refused
 

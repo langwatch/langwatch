@@ -1194,11 +1194,7 @@ function main() {
 }
 
 const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
-  "Expected Answer": [
-    "exact-match-evaluator",
-    "llm-factual-match",
-    "sql-query-equivalence",
-  ],
+  "Expected Answer": ["exact-match-evaluator", "llm-factual-match", "sql-query-equivalence"],
   "LLM as Judge": [
     "llm-as-a-judge-boolean-evaluator",
     "llm-as-a-judge-category-evaluator",

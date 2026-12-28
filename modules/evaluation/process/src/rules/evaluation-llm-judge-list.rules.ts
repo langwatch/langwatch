@@ -11,13 +11,13 @@ import {
 } from "@langwatch/evaluator-contract";
 import { z } from "zod";
 
+import { contextTextsOf } from "./evaluation-context-texts.rules.ts";
 import {
   averagePrecisionOf,
   claimsScoreOf,
   coverageAndBrevityOf,
   shareOf,
 } from "./evaluation-list-score.rules.ts";
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** What a judge's settings say of its list; a judge that names no formula answers a number. */
 export type LlmJudgeListSettings = {
@@ -151,7 +151,7 @@ export function llmJudgeListResultOf({
   /** The run's own fields: how many contexts there were, and the texts a length is read from. */
   data: Record<string, unknown>;
 }): SingleEvaluationResult {
-  const contexts = toLangevalsContexts(data.contexts) ?? [];
+  const contexts = contextTextsOf(data.contexts);
   if ("contexts" in verdict) {
     return contextsResultOf({ items: verdict.contexts, count: contexts.length });
   }

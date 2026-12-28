@@ -10,17 +10,14 @@ export const CLUSTERING_ERROR_CODES = {
    * project's own configuration, so it is attributable with certainty.
    */
   MODEL_NOT_CONFIGURED: "model_not_configured",
-  /** The model provider rejected the project's credentials, as named by
-   *  langevals' `model_provider_auth_failed` failure code. */
+  /** The model provider rejected the project's credentials. */
   MODEL_PROVIDER_AUTH: "model_provider_auth",
-  /** The model provider has no API key, so no call was sent: langevals'
-   *  `model_provider_key_missing` failure code. */
+  /** The model provider has no API key, so no call was sent. */
   MODEL_PROVIDER_KEY_MISSING: "model_provider_key_missing",
   /** The instance's outbound policy refused the model endpoint, so no call was
-   *  sent: langevals' `model_provider_endpoint_refused` failure code. */
+   *  sent. */
   MODEL_PROVIDER_ENDPOINT_REFUSED: "model_provider_endpoint_refused",
-  /** The model provider refused for rate or quota reasons, as named by
-   *  langevals' `model_provider_rate_limited` failure code. */
+  /** The model provider refused for rate or quota reasons. */
   MODEL_PROVIDER_QUOTA: "model_provider_quota",
   /**
    * The model the project set for clustering is licensed for coding-assistant
@@ -29,9 +26,8 @@ export const CLUSTERING_ERROR_CODES = {
    */
   MODEL_RESTRICTED: "model_restricted",
   /**
-   * The clustering service (langevals) itself failed. Ours to fix, and the
-   * default for a langevals failure precisely because its response body is not
-   * reliable evidence about whose fault it was.
+   * The clustering itself failed. Ours to fix, and the default for a failure that
+   * does not say whose fault it was.
    */
   CLUSTERING_SERVICE: "clustering_service",
   /** Anything we cannot attribute. Never user-actionable. */

@@ -49,6 +49,25 @@ func TestFieldsScriptReadsQuotedText(t *testing.T) {
 	}
 }
 
+// @scenario "A fields script may list one answer per prompt"
+func TestFieldsScriptListsAlternatives(t *testing.T) {
+	for script, want := range map[string]string{`["Candidate_1","b"]`: "b", `["a","b"]`: "a"} {
+		if args := verdictArgs(t, `judge /fields {"result":true,"label":`+script+`}`); args["label"] != want {
+			t.Errorf("%s: label %v, want %s", script, args["label"], want)
+		}
+	}
+}
+
+// @scenario "A fields script is no part of the text an embedding is asked for"
+func TestEmbeddingLeavesOutTheScript(t *testing.T) {
+	if got := unscripted(`Parcels arrive. /fields {"result":true}`); got != "Parcels arrive." {
+		t.Errorf("%q", got)
+	}
+	if got := unscripted("Parcels arrive. "); got != "Parcels arrive. " {
+		t.Errorf("a text without a script changed: %q", got)
+	}
+}
+
 // @scenario "A fields script fills the properties it names and leaves the rest to the model"
 func TestFieldsScriptNeverBreaksTheSchema(t *testing.T) {
 	args := verdictArgs(t, `judge /fields {"result": "yes", "label": "z"}`)

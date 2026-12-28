@@ -305,9 +305,6 @@ export const installableEvaluation: typeof evaluationProcessModule = {
 export const EVALUATION_TEST_CONFIG: EvaluationServerConfig = {
   foldCacheTtlSeconds: 300,
   langevalsEndpoint: undefined,
-  stagingThresholdBytes: undefined,
-  stagingTtlSeconds: 600,
-  evaluationMaxPayloadBytes: 16_000_000,
   inputsInlineMaxBytes: EVAL_INPUTS_INLINE_MAX_BYTES,
   inputsHardCeilingBytes: EVAL_INPUTS_HARD_CEILING_BYTES,
   azureContentSafetyEndpoint: undefined,

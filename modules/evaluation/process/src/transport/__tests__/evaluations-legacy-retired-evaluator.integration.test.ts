@@ -65,7 +65,6 @@ async function doorOver({
   parameters = {},
   isModelSetUp = true,
   isSaas = true,
-  isEditorOn = !isSaas,
   hasAzureKeys = false,
 }: {
   config?: Record<string, unknown>;
@@ -73,8 +72,6 @@ async function doorOver({
   isModelSetUp?: boolean;
   /** Self-hosted has no LangWatch Instant: only the project's normal model can judge there. */
   isSaas?: boolean;
-  /** The new online evaluation editor, with which a guardrail call fails closed (ADR-282). */
-  isEditorOn?: boolean;
   /** The project has an Azure Safety provider with its keys. */
   hasAzureKeys?: boolean;
 } = {}) {
@@ -118,7 +115,9 @@ async function doorOver({
   const process = await bootInstalledProcess({
     role: "api",
     modules: [installableEvaluation],
-    config: { evaluation: { ...EVALUATION_TEST_CONFIG, isSaas } },
+    config: {
+      evaluation: { ...EVALUATION_TEST_CONFIG, isSaas },
+    },
     stores: memoryStores(),
     peers: [
       testPeer({ token: AuthzApi, instance: createApiFixture<AuthzApi>() }),
@@ -167,8 +166,7 @@ async function doorOver({
       testPeer({
         token: FeatureFlagApi,
         instance: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flag) =>
-            flag === "release_online_evaluations_editor" ? isEditorOn : !isSaas,
+          isEnabled: async () => !isSaas,
         }),
       }),
       testPeer({ token: EvaluatorApi, instance: evaluators }),
@@ -317,8 +315,8 @@ describe("a guardrail call by the old id", () => {
   });
 
   /** @scenario "A guardrail whose service was never set up still lets the text through" */
-  it.each([false, true])("passes with no keys, the new editor on: %s", async (isEditorOn) => {
-    const { call, asked } = await doorOver({ isEditorOn });
+  it("passes with no keys", async () => {
+    const { call, asked } = await doorOver();
 
     expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
       status: "skipped",
@@ -329,19 +327,15 @@ describe("a guardrail call by the old id", () => {
   });
 
   /** @scenario "A guardrail whose service was never set up still lets the text through" */
-  it.each([false, true])(
-    "does not pass when it has its keys and its judge fails, the new editor on: %s",
-    async (isEditorOn) => {
-      const setUp = { hasAzureKeys: true, isModelSetUp: false, isEditorOn };
-      const { call, asked } = await doorOver(setUp);
+  it("does not pass when it has its keys and its judge fails", async () => {
+    const { call, asked } = await doorOver({ hasAzureKeys: true, isModelSetUp: false });
 
-      expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
-        status: "error",
-        passed: false,
-      });
-      expect(asked).toHaveLength(1);
-    },
-  );
+    expect(await call("guardrails/azure%2Fjailbreak")).toMatchObject({
+      status: "error",
+      passed: false,
+    });
+    expect(asked).toHaveLength(1);
+  });
 
   /** @scenario "With no model at all the result says what to set up" */
   it("does not pass on a self-hosted install with no model, and says what to set up", async () => {

@@ -33,9 +33,6 @@
       "path": "../../trace/client/tsconfig.build.json"
     },
     {
-      "path": "../../topic/contract/tsconfig.build.json"
-    },
-    {
       "path": "../../../packages/time/tsconfig.build.json"
     },
     {

@@ -13,13 +13,12 @@ Feature: Private model endpoints for one organization
 
   Paths covered: the credential check on save, model discovery, the nlpgo
   playground proxy, nlpgo workflow LLM blocks and the evaluators nlpgo runs
-  itself, AI gateway virtual keys, and the model calls langevals makes for
-  evaluators and topic clustering, which go through nlpgo's proxy. In the
-  scenarios, "a model call" means each of these paths. The AI gateway picks up
+  itself, AI gateway virtual keys, and the model calls of LLM judges and topic
+  clustering, which go through nlpgo's proxy. In the scenarios, "a model call"
+  means each of these paths. The AI gateway picks up
   a binding change on the next bundle revalidation, not on the next call. A run
   that already holds a signed envelope keeps it until it expires: a scenario run
-  for up to an hour, a langevals evaluation for up to 30 minutes, a workflow
-  run for up to 15. The other paths pick a change up on the next call. The gaps
+  for up to an hour, a workflow run for up to 15 minutes. The other paths pick a change up on the next call. The gaps
   are listed under "Paths that do not honour bindings yet".
 
   The app sends nlpgo the organization's bindings only in the
@@ -241,34 +240,6 @@ Feature: Private model endpoints for one organization
       When the body or the headers carry their own private endpoints
       Then the engine receives none of them
       And the engine receives only the organization's envelope, on the HTTP and the Lambda route
-
-  # ============================================================================
-  # Model calls other services make for the app
-  # ============================================================================
-
-  Rule: langevals never dials a bound hostname itself
-
-    langevals runs litellm, which resolves names through DNS. A call to a bound
-    host goes through nlpgo's proxy instead, with the signed envelope, and
-    nlpgo verifies it and dials the registered addresses.
-
-    @unit
-    Scenario: A langevals model call to a bound hostname goes through nlpgo
-      Given "acme-prod" has a custom provider with base URL "https://llm.internal.acme.test/v1"
-      When an LLM-as-judge evaluator runs for "acme-prod" in langevals
-      Then langevals calls nlpgo's proxy, not "llm.internal.acme.test"
-      And the call carries the provider's own parameters and Acme's envelope signed for "acme-prod"
-
-    @unit
-    Scenario: A langevals model call to an unbound host keeps its route
-      When an evaluator for "acme-prod" calls a model on "https://api.example.com/v1"
-      Then langevals calls "https://api.example.com/v1" with exactly the parameters it had before
-
-    @unit
-    Scenario: The engine credential reaches langevals in a header, never in the body
-      When the app posts an evaluation whose model call goes through nlpgo
-      Then the internal secret and the proxy URL are request headers
-      And the body, which may be staged in a customer's bucket, holds neither
 
     @unit
     Scenario: An agent test turn carries the organization's signed bindings

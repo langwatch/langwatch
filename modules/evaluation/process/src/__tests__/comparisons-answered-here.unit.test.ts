@@ -94,8 +94,8 @@ function composed() {
     authz: { authorizeInternal: unused },
     traces: { readTracesWithSpans: unused, readThreadsTraces: unused },
     spanDigest: { format: unused, formatThread: unused },
-    modelEnvResolver: { resolveForEvaluator: unused },
-    langevalsClient: { evaluate: unused },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     workflowExecutor: { run: unused },
     judges: { judge: unused, routedSearchCall: async () => ({ outcome: "unrouted" }) },
     projectModels: { findModelToCall: async () => null },
@@ -120,7 +120,6 @@ function composed() {
 function evaluateRouteOver(runner: EvaluationVerdictRunService) {
   const app = createApiFixture<EvaluationApi>({
     ...lateEvaluateCallsOverMemory(),
-    guardrailCallsFailClosed: async () => false,
     findModelForFeature: async () => null,
     findMonitorBySlug: async () => null,
     listCustomEvaluators: async () => [],

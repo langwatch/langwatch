@@ -1,7 +1,7 @@
 package httpapi
 
 // Staged payload offload — the counterpart to the TS `stagePayload` helper
-// (modules/topic/process/src/ports/langevals-payload-staging.port.ts) used by `invokeLambda`.
+// used by `invokeLambda`.
 //
 // Why this exists
 // ---------------
@@ -11,7 +11,7 @@ package httpapi
 // fails before our code runs with "Request must be smaller than 6291456 bytes
 // for the InvokeFunction operation". The TS side dodges this by uploading the
 // oversized payload to S3 and sending an empty body plus an `X-Payload-S3-URL`
-// presigned-GET header (the same trick langevals already uses). This file is
+// presigned-GET header. This file is
 // the receiving half: when the header is present we fetch the real body from
 // the presigned URL instead of reading the (empty) request body.
 //

@@ -32,8 +32,6 @@ export {
   gatewayPublicUrl,
   grafana,
   isSaas,
-  langevalsStagingThresholdBytes,
-  langevalsStagingTtlSeconds,
   langwatchDefaultModel,
   modelDataResidency,
   idpSimulatorUrl,

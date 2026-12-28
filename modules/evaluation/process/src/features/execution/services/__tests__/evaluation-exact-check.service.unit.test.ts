@@ -100,7 +100,7 @@ describe("given a code engine that runs the program", () => {
     expect(recorded).toMatchObject([{ status: "processed" }]);
   });
 
-  /** @scenario "Values that are not text reach the program as the text langevals reads" */
+  /** @scenario "Values that are not text reach the program as the text the check has always read" */
   it("sends numbers and booleans as their JSON text", async () => {
     const { run, codeRuns } = exactCheck({ data: { output: 42, expected_output: true } });
 
@@ -160,7 +160,7 @@ describe("given a code engine that runs the program", () => {
 describe("given a check of retrieved contexts", () => {
   const contexts = [{ document_id: "doc-1", content: "Returns within 30 days." }, ""];
 
-  /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+  /** @scenario "Contexts reach the program as the list of texts the check has always read" */
   it.each(["ragas/context_precision", "ragas/context_recall", "ragas/context_f1"] as const)(
     "sends %s the texts of both lists",
     async (evaluatorType) => {
@@ -182,7 +182,7 @@ describe("given a check of retrieved contexts", () => {
     },
   );
 
-  /** @scenario "Contexts reach the program as the list of texts langevals reads" */
+  /** @scenario "Contexts reach the program as the list of texts the check has always read" */
   it("refuses a list that is missing, and compares one that is empty", async () => {
     const evaluatorType = "ragas/context_recall";
     const missing = exactCheck({ evaluatorType, data: { contexts } });

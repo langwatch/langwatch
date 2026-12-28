@@ -14800,9 +14800,6 @@ importers:
       '@langwatch/time':
         specifier: workspace:*
         version: link:../../../packages/time
-      '@langwatch/topic-contract':
-        specifier: workspace:*
-        version: link:../../topic/contract
       '@langwatch/trace-client':
         specifier: workspace:*
         version: link:../../trace/client

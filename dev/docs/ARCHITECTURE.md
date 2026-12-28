@@ -432,13 +432,11 @@ wave, 2026-10-05, citing that ruling):
   (deleted, §15) gives way to the role; memory twins take time from `@langwatch/time`.
 - **A task reads config**: `withTasks` factories receive the module's parsed config.
 
-One unowned service has one owning module: evaluation owns the langevals boundary — its endpoint,
-the S3 staging of large payloads and their config — and topic and workflow reach langevals through
-`EvaluationApi` (Alex, 2026-09-25).
-Workflow owns the NLP engine boundary the same way. The per-project studio fleet
+One unowned service has one owning module: workflow owns the NLP engine boundary, and other
+modules reach the engine through its contract. The per-project studio fleet
 (`LANGWATCH_NLP_LAMBDA_CONFIG`) is workflow's own declared `Secret.load` handle, parsed at boot;
 its shared ARN cache and its staged oversized payloads are workflow repositories over the `redis`
-and `objectStorage` clients, as evaluation stages langevals payloads. Precedence is main's: a
+and `objectStorage` clients. Precedence is main's: a
 named fleet wins, a named fleet that cannot be used refuses every run by name rather than falling
 back, no fleet and an address runs at the address, and neither refuses by name (Alex, 2026-09-30).
 Notification owns mail outright: its config, its provider and its sending. No other module holds mail;
@@ -575,12 +573,12 @@ opens as the owner's drawer by name: ops' SSO import opens sso's register-connec
 "Capability" means exactly these four layers. Each has one owner and one answer; nothing else
 decides it, and no layer, projection or screen re-derives another's answer.
 
-| Layer                   | Question                                                                   | Owner and where it is answered                                                                                      | How the browser learns it                                                                                                                 |
-| ----------------------- | -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| Deployment availability | Does this install have it (email, object storage, langevals, the gateway)? | The owning module, from its own config and secrets, answered once inside the module (§3.3 rule 4; Alex, 2026-10-01) | A public-config boolean projected from that same answer after the module is built; never recomputed from config leaves or secret presence |
-| Entitlement             | May this organization use it (plan, licence)?                              | `EntitlementApi`; routes stay mounted and refuse per organization (§11)                                             | An entitlement read through the owner's `*Api`                                                                                            |
-| Permission              | May this user do it?                                                       | authz; the service checks before acting                                                                             | The session's `hasPermission` / `hasOrganizationPermission`                                                                               |
-| Release flag            | Is it rolled out here yet?                                                 | Feature flags                                                                                                       | The flags host service                                                                                                                    |
+| Layer                   | Question                                                        | Owner and where it is answered                                                                                      | How the browser learns it                                                                                                                 |
+| ----------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Deployment availability | Does this install have it (email, object storage, the gateway)? | The owning module, from its own config and secrets, answered once inside the module (§3.3 rule 4; Alex, 2026-10-01) | A public-config boolean projected from that same answer after the module is built; never recomputed from config leaves or secret presence |
+| Entitlement             | May this organization use it (plan, licence)?                   | `EntitlementApi`; routes stay mounted and refuse per organization (§11)                                             | An entitlement read through the owner's `*Api`                                                                                            |
+| Permission              | May this user do it?                                            | authz; the service checks before acting                                                                             | The session's `hasPermission` / `hasOrganizationPermission`                                                                               |
+| Release flag            | Is it rolled out here yet?                                      | Feature flags                                                                                                       | The flags host service                                                                                                                    |
 
 **Fixed bounds read the registry; per-organization bounds ask entitlement** (Alex, 2026-10-01). A
 bound fixed before any organization is known (a route's body limit at declaration, a default page

@@ -82,5 +82,5 @@ Failing open to the preview is what makes expiry safe: the preview is already in
 ## References
 
 - Plan: `dev/docs/plans/oversized-payloads-2026-10-06.md`
-- Specs: `modules/evaluation/specs/evaluation-payload-offload.feature`, `packages/group-queue/specs/payload-store-content-addressed.feature`, `modules/trace/specs/large-trace-blob-offload.feature`, `specs/langevals-staging/staged-payload.feature`, `specs/nlp-go/lambda-invoke-payload-staging.feature`
+- Specs: `modules/evaluation/specs/evaluation-payload-offload.feature`, `packages/group-queue/specs/payload-store-content-addressed.feature`, `modules/trace/specs/large-trace-blob-offload.feature`, `specs/nlp-go/lambda-invoke-payload-staging.feature`
 - Related ADRs: ADR-022, ADR-040 (evaluation inputs), ADR-029 (group-queue payload store)

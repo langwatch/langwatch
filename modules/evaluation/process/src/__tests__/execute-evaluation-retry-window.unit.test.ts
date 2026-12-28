@@ -11,7 +11,7 @@ import {
   DEFAULT_RETRY_WINDOW_MS,
 } from "./support/evaluation-execution.fixtures.ts";
 
-/** What langevals-evaluator.service.ts throws while the evaluator service is not up. */
+/** What a run throws while the engine that answers it is not up. */
 function notUpYet(): EvaluatorExecutionError {
   return new EvaluatorExecutionError("Evaluator cannot be reached", {
     meta: { evaluatorType: "custom/test", retryAfterMs: 5_000 },

@@ -120,16 +120,16 @@ Feature: A retired evaluator is a judge with a prompt you can read
 
   @unit
   Scenario: A moved online check still reads the fields it was given
-    Given an online evaluation of "ragas/bleu_score" or "ragas/rouge_score" the upgrade moved
-    And its mappings fill the expected output, which an LLM judge does not declare
+    Given an online evaluation of "ragas/bleu_score", "langevals/llm_answer_match" or "langevals/query_resolution" the upgrade moved
+    And its mappings fill the expected output or the conversation, which an LLM judge does not declare
     When it is evaluated on a trace
-    Then its question is sent the mapped expected output
+    Then its question is sent the mapped expected output or conversation
     And a trace that has none is skipped, and the skip names the field
 
   @unit
   Scenario: A conversation alone is enough for a check that reads one
     Given a self-hosted install whose project has a normal model and no decision model
-    When a conversation is evaluated by an LLM judge whose question names only the conversation
+    When a conversation is evaluated as "langevals/query_resolution" or by the judge the upgrade wrote for it
     Then the normal model is sent the conversation
     And a call with an empty conversation is skipped
 
@@ -200,9 +200,8 @@ Feature: A retired evaluator is a judge with a prompt you can read
     And one that does answers passed with a score of 1, and one that does not a score of 0
 
   @unit
-  Scenario: BLEU and ROUGE ask the project's normal model whatever the editor flag says
+  Scenario: BLEU and ROUGE ask the project's normal model where there is no decision model
     Given a self-hosted install with a normal model and no decision model
-    And release_online_evaluations_editor is off
     When "ragas/bleu_score", "ragas/rouge_score" or the judge the upgrade saved for one is evaluated
     Then the normal model is asked in our own process, not in langevals
     And it is sent the expected output

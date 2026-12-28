@@ -473,7 +473,6 @@ var (
 		"specs/features/dataset-cli.feature",
 		"specs/features/scenario-cli.feature",
 		"specs/features/simulation-runs-cli.feature",
-		"specs/langevals-staging/staged-payload.feature",
 		"specs/langy/langy-card-taxonomy.feature",
 		"specs/langy/langy-choice-questions.feature",
 		"specs/langy/langy-composer-feedback-and-cards.feature",

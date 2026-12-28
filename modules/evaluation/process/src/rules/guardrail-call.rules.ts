@@ -23,9 +23,9 @@ import {
   TOPIC_CLUSTERING_EVALUATOR_TYPE,
 } from "@langwatch/evaluator-contract";
 
+import { contextTextsOf } from "./evaluation-context-texts.rules.ts";
 import { instantEvalJudgeOf } from "./instant-eval-judge-dispatch.rules.ts";
 import { hasPromptValue } from "./judge-prompt-conditions.rules.ts";
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The longest a guardrail call waits before it answers, whatever its evaluator is doing. */
 export const GUARDRAIL_DEADLINE_MS = 30_000;
@@ -283,7 +283,7 @@ function judgeDataOf({
     ([name]) => name === GUARDRAIL_CONVERSATION_VARIABLE && !named.has(name),
   );
   const contexts = [
-    ...(toLangevalsContexts(read.data.contexts) ?? []),
+    ...contextTextsOf(read.data.contexts),
     ...joined.map(([name, value]) => `## ${name}\n${textOf(value)}`),
   ];
 

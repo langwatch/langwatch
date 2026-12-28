@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  * Every path that judges, over the real evaluator module: the checks this process answers itself
- * never reach the code runner, nor langevals (ADR-287).
+ * never reach the code runner (ADR-287).
  * @see modules/evaluation/specs/exact-checks-on-code-engine.feature
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
@@ -91,8 +91,8 @@ function composed() {
       readThreadsTraces: unused("a conversation"),
     },
     spanDigest: { format: unused("a digest"), formatThread: unused("a digest") },
-    modelEnvResolver: { resolveForEvaluator: unused("a model provider") },
-    langevalsClient: { evaluate: unused("langevals") },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     workflowExecutor: { run: unused("a workflow") },
     judges: {
       judge: unused("a judge"),

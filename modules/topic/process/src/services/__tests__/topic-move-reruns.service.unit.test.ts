@@ -109,7 +109,7 @@ describe("TopicMoveService re-runs and holds", () => {
   });
 
   describe("given its settings", () => {
-    /** @scenario "Without the NLP service a project keeps the daily clustering" */
+    /** @scenario "Without the NLP service a project is not moved" */
     it("holds the project and creates nothing when no NLP service is configured", async () => {
       const h = harness({ nlpServiceUrl: null });
 

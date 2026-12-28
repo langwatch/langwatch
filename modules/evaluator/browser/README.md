@@ -4,7 +4,7 @@ The browser half of [evaluator](../README.md). What a browser installs when it i
 
 <!-- readme:generated:start (tools/readmegen; edit the code, then `pnpm generate:readmes`) -->
 
-Declared in `src/evaluator.web.ts:17` (`defineBrowserModule("evaluator")`), exported as `evaluatorWeb` at `./declaration`.
+Declared in `src/evaluator.web.ts:16` (`defineBrowserModule("evaluator")`), exported as `evaluatorWeb` at `./declaration`.
 
 Installed by ui, from the app's generated module list (`pnpm generate:modules`).
 

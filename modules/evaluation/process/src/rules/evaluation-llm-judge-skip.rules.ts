@@ -6,8 +6,8 @@
 import { promptVariablesOf } from "@langwatch/evaluator-contract";
 import { estimateTokensFromBytes } from "@langwatch/trace-contract";
 
+import { contextTextsOf } from "./evaluation-context-texts.rules.ts";
 import { hasPromptValue, LIST_FIELDS } from "./judge-prompt-conditions.rules.ts";
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 /** The skips a judge's settings ask for; a judge that names none has its content cut to fit. */
 export type LlmJudgeSkipSettings = {
@@ -50,7 +50,7 @@ export function llmJudgeSkipSettingsOf(
 function textsOf({ name, data }: { name: string; data: Record<string, unknown> }): string[] {
   const value = Object.hasOwn(data, name) ? data[name] : undefined;
   if (value === undefined || value === null) return [];
-  if (LIST_FIELDS.has(name)) return toLangevalsContexts(value) ?? [];
+  if (LIST_FIELDS.has(name)) return contextTextsOf(value);
   const text = typeof value === "string" ? value : JSON.stringify(value);
   return text.trim() ? [text] : [];
 }

@@ -4,8 +4,6 @@ import {
   foldCacheTtlSeconds,
   Config,
   isSaas,
-  langevalsStagingThresholdBytes,
-  langevalsStagingTtlSeconds,
   type ConfigOf,
 } from "@langwatch/config";
 import { z } from "zod";
@@ -28,23 +26,16 @@ const byteBudget = (fallback: number) =>
     });
 
 /**
- * Where this deployment's langevals answers. Evaluation owns the leaf; data-privacy holds the same
- * instance to reach Presidio itself (R5, Alex 2026-10-06), so the one variable has one meaning.
+ * The address of a langevals service. Evaluation calls none: it owns the leaf to tell an operator
+ * the variable can go. Data-privacy holds the same instance to reach Presidio.
  */
 export const { langevalsEndpoint } = Config.define((c) => ({
   langevalsEndpoint: c.env("LANGEVALS_ENDPOINT", z.string().optional()),
 }));
 
-/**
- * The langevals boundary this module owns (ARCHITECTURE §3.3): its endpoint,
- * the staging of oversized payloads, their hard caps, and the evaluator
- * switches the catalogue reports on. Absence of the endpoint composes no runtime.
- */
+/** What evaluation reads: its engines' addresses, the input caps and the catalogue's switches. */
 export const evaluationConfig = Config.define((c) => ({
   langevalsEndpoint,
-  stagingThresholdBytes: langevalsStagingThresholdBytes,
-  stagingTtlSeconds: langevalsStagingTtlSeconds,
-  evaluationMaxPayloadBytes: c.env("EVAL_MAX_PAYLOAD_BYTES", positiveInteger.default(16_000_000)),
   inputsInlineMaxBytes: c.env(
     "LANGWATCH_EVAL_INPUTS_INLINE_MAX_BYTES",
     byteBudget(EVAL_INPUTS_INLINE_MAX_BYTES),

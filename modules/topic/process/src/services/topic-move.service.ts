@@ -46,7 +46,7 @@ type MoveHold = {
   report: Record<string, unknown>;
 };
 
-/** The daily clustering runs on LangEvals, so without the NLP service it keeps the project. */
+/** The topic evaluation calls its models through the NLP service, so without it none is created. */
 const NLP_SERVICE_HOLD: MoveHold = {
   status: "migrated",
   heldReason: "person",

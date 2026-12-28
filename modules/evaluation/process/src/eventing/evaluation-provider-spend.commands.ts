@@ -8,7 +8,7 @@ import {
 } from "./evaluation-provider-spend.events.ts";
 
 /**
- * Hands one langevals usage the ledger did not take to the worker. Keyed by its ledger request
+ * Hands one usage the ledger did not take to the worker. Keyed by its ledger request
  * id, so a resend or a crash replay of the same usage is one event.
  */
 export const RequestEvaluationUsageWriteCommand = defineCommand({

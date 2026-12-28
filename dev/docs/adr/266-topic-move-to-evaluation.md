@@ -28,11 +28,12 @@ daily clustering and langevals can be removed later (row 9.3).
 1. **Two releases.** The first release added the step, the default mark, the seeded topics and
    the backfill. The second switches the readers and stops the daily clustering (decision 10).
    Between the two, a moved project ran both.
-2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step
-   runs for every project (the flag `release_online_evaluations_editor` is gone, ADR-274 decision 14). Cloud and self-hosted both run it automatically from the second
-   release, so every project with topics moves after the upgrade. A project of an install with no NLP
-   service configured (`nlp_service_not_configured`) stays held, on the daily clustering: the daily clustering
-   runs on langevals, while the evaluation's embeddings and names go through the NLP service.
+2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs for
+   every project: the flag `release_online_evaluations_editor` is gone (ADR-274 decision 14).
+   Cloud and self-hosted both run it automatically from the second release, so every project with
+   topics moves after the upgrade. A project of an install with no NLP service configured
+   (`nlp_service_not_configured`) stays held, with the topics it has: the evaluation's embeddings
+   and names go through that service.
 3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
    `topics-from-daily-clustering`) is created through `EvaluatorApi` as the `system` caller, which
    the plan's custom-evaluator cap does not count against. The evaluation is created through

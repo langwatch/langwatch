@@ -13,7 +13,6 @@ import { describe, expect, it } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import {
   EvaluationExecutionService,
   type EvaluationExecutionDeps,
@@ -34,7 +33,10 @@ const trace: Trace = {
 };
 
 function buildService() {
-  const evaluated: Parameters<LangevalsEvaluatorService["evaluate"]>[0][] = [];
+  /** What each evaluator is asked about, an LLM judge or one that runs in this process. */
+  const evaluated: { data: Record<string, unknown> }[] = [];
+  /** What a check that asks an LLM judge under its own id was given. */
+  const judged: Record<string, unknown>[] = [];
   const traceBudgets: number[] = [];
   const threadBudgets: number[] = [];
   const threadReads: Parameters<EvaluationExecutionDeps["traces"]["readThreadsTraces"]>[0][] = [];
@@ -64,14 +66,29 @@ function buildService() {
       },
     },
     spanDigest,
-    modelEnvResolver: { resolveForEvaluator: async () => ({ env: {}, headers: {} }) },
-    langevalsClient: {
-      evaluate: async (params) => {
-        evaluated.push(params);
-        return { status: "processed", score: 1, passed: true };
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
+    evaluators: createApiFixture<EvaluatorApi>({
+      executeNative: async ({ data }) => {
+        evaluated.push({ data });
+        return { status: "processed", passed: true };
       },
-    },
-    evaluators: createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result }),
+      augmentResult: ({ result }) => result,
+    }),
+    llmJudge: createApiFixture<NonNullable<EvaluationExecutionDeps["llmJudge"]>>(
+      {
+        judgeHere: async ({ data }) => {
+          evaluated.push({ data: data.data });
+          return { kind: "judged", result: { status: "processed", passed: true } };
+        },
+        assertModelEnabled: async () => undefined,
+        judge: async ({ data }) => {
+          judged.push(data);
+          return { status: "processed", score: 1, passed: true };
+        },
+      },
+      "llmJudge",
+    ),
     workflowExecutor: {
       run: () => {
         throw new Error("no workflow runs here");
@@ -102,6 +119,7 @@ function buildService() {
   return {
     service: EvaluationExecutionService.create(deps),
     evaluated,
+    judged,
     traceBudgets,
     threadBudgets,
     threadReads,
@@ -176,12 +194,13 @@ describe("EvaluationExecutionService default mappings", () => {
   describe("given an evaluator that is not an LLM judge", () => {
     /** @scenario "Other evaluators keep the trace's own input and output" */
     it("keeps the trace input and output", async () => {
-      const { service, evaluated, traceBudgets } = buildService();
+      const { service, judged, traceBudgets } = buildService();
 
       await run({ service, evaluatorType: "ragas/response_relevancy", mappings: null });
 
-      expect(evaluated[0]!.data.input).toBe("How much is the stay?");
-      expect(evaluated[0]!.data.output).toBe("The total is 1,200.");
+      expect(judged).toMatchObject([
+        { input: "How much is the stay?", output: "The total is 1,200." },
+      ]);
       expect(traceBudgets).toEqual([]);
     });
   });

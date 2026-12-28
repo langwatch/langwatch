@@ -62,10 +62,23 @@ Feature: Every evaluator saved before the upgrade judges the same after it
     Then the type fails, naming that place and asking for its unjudged line to be removed
 
   @unit
+  Scenario: A guardrail that starts to block text it cannot judge fails the run
+    Given a type whose case says the old release leaves it unjudged, and whose guardrail let text through
+    When the guardrail refuses a sample after the upgrade without judging it
+    Then the type fails, with both answers of that sample
+
+  @unit
   Scenario: Both samples must be told apart on the old release
     Given a type whose passing and failing sample get the same result on the old release
     When the results are compared
     Then the type fails as a case that proves nothing
+
+  @unit
+  Scenario: A type that gains a verdict must pass one sample and fail the other
+    Given a type whose case says the old release answers a score and no verdict
+    When the new release passes the passing sample and fails the failing one
+    Then the type passes
+    And any other verdict, or a verdict the old release gave too, fails the run
 
   @unit
   Scenario: The upgrade never changes what a person switched on or off
@@ -98,8 +111,32 @@ Feature: Every evaluator saved before the upgrade judges the same after it
     Then the run stops, naming the step
 
   @unit
+  Scenario: An online sample is sent with an origin
+    Given an old release that can miss the online evaluation of a trace whose origin is resolved later
+    When a sample is sent for its online evaluation
+    Then its trace arrives over OTLP and names the origin "application"
+
+  @unit
+  Scenario: An online sample that got no result is sent again
+    Given a trace was sent for a sample and its online evaluation has not ended after three minutes
+    When the run still waits for online results
+    Then the sample is sent as a new trace, at most twice, and the report says how many were
+    And the first of its traces that is judged ends the wait for that sample
+
+  @unit
+  Scenario: The wait for online results ends early when only unjudged types are left
+    Given every type but the ones the old release never judges has its online results
+    When two minutes have passed
+    Then the run goes on without them
+
+  @unit
+  Scenario: A missing online result says what became of its run
+    When a sample has no online result at the end of the wait
+    Then its outcome says whether the online evaluation has no run or one that has not ended
+
+  @unit
   Scenario: A dropped connection is asked again, any other error is not
-    When the product answers that the evaluator cannot be reached
+    When the product answers that the evaluator cannot be reached, or that it is too busy to answer
     Then the sample is asked at most three times
     And a sample with any other error is asked once and keeps that error
 

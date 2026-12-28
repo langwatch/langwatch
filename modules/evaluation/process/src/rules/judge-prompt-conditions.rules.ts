@@ -5,8 +5,8 @@
  */
 import { settledPromptOf } from "@langwatch/evaluator-contract";
 
+import { contextTextsOf } from "./evaluation-context-texts.rules.ts";
 import { type JudgeTraceMedia, traceFilesOf } from "./evaluation-judge-media-scan.rules.ts";
-import { toLangevalsContexts } from "./langevals-contexts.rules.ts";
 
 type Fields = Readonly<Record<string, unknown>>;
 
@@ -25,7 +25,7 @@ function hasText(value: unknown): boolean {
 export function hasPromptValue({ name, data }: { name: string; data: Fields }): boolean {
   if (!Object.hasOwn(data, name)) return false;
   const value = data[name];
-  return LIST_FIELDS.has(name) ? hasText(toLangevalsContexts(value)) : hasText(value);
+  return LIST_FIELDS.has(name) ? hasText(contextTextsOf(value)) : hasText(value);
 }
 
 /** The prompt as this run reads it; a field the judge is sent a file of counts as a value. */
