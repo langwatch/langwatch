@@ -114,7 +114,7 @@ compared with them.
     picks, by default the one with a verdict sharing the most items with the topics. With none,
     the column is not shown.
 11. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
-   14), so it holds for every project.
+    14), so it holds for every project.
 
 ## Rationale / Trade-offs
 

@@ -100,7 +100,7 @@ level, customer copy says traces or conversations, never "runs".
 9. **Test it.** At batch level Test it binds the latest closed window of the draft's schedule (a
    day when the draft has none) and reads a few of its items, as at the other levels.
 10. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
-   14), so it holds for every project.
+    14), so it holds for every project.
 11. **Late traces.** A window is read once, just after it closes, so a trace that reaches us later
     was in no batch. Each window stores up to when its late traces were judged (`lateReadAt`), its own
     claim at first. When a window is due, and is claimed, the run first takes the recorded windows

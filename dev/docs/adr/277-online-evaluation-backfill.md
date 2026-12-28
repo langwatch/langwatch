@@ -108,7 +108,7 @@ listing from it reads the page and little else. 100,000 traces are 200 checks, a
    sent here either.
 10. **Retention.** The start date is moved up to the oldest day the project keeps.
 11. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
-   14), so it holds for every project.
+    14), so it holds for every project.
 
 ## Known limits
 

@@ -172,8 +172,11 @@ export function editReadingOf(saved: SavedMonitor): EditReading {
   if (saved.executionMode === "AS_GUARDRAIL") {
     return {
       kind: "not_here",
-      reason:
-        "It is a guardrail: it runs where your code calls it, so it has no query. What it checks is set on its evaluator.",
+      reason: `It is a guardrail: it runs where your code calls it, so it has no query. ${
+        saved.evaluator
+          ? "What it checks is set on its evaluator."
+          : "It has no saved evaluator. To change what it checks, give it one over the REST API."
+      }`,
     };
   }
   const monitor: SavedMonitor = { ...saved, executionMode: "ON_MESSAGE" };

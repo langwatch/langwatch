@@ -582,6 +582,15 @@ describe("given an evaluation set up before online evaluations had a query", () 
     expect(host.overlays).toEqual([]);
   });
 
+  /** @scenario "A guardrail without a saved evaluator is not sent to one" */
+  it("says a guardrail without an evaluator needs one", async () => {
+    await openSaved(older({ executionMode: "AS_GUARDRAIL", evaluatorId: null, evaluator: null }));
+    const notice = screen.getByTestId("edit-not-here");
+    expect(notice).toHaveTextContent("It has no saved evaluator.");
+    expect(notice).not.toHaveTextContent("set on its evaluator");
+    expect(screen.queryByRole("link", { name: "Edit evaluator" })).toBeNull();
+  });
+
   /** @scenario "An evaluation at a level the editor does not know is not edited here" */
   it("says why an unknown level is not edited here", async () => {
     await openSaved(older({ level: "span" }));

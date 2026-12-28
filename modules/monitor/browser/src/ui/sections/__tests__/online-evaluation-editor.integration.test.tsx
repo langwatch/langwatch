@@ -2257,14 +2257,16 @@ describe("given Test it", () => {
   });
 
   /** @scenario "A test that reads too long says so" */
-  it("says the traces took too long to read", async () => {
+  it("says the traces took too long to read and reads them again on Retry", async () => {
     store.test = { kind: "fail", message: "query_timeout" };
     renderNew();
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
-    expect(await screen.findByTestId("test-failed")).toHaveTextContent(
-      "Reading the traces took too long. Try again.",
-    );
+    const failed = await screen.findByTestId("test-failed");
+    expect(failed).toHaveTextContent("Reading the traces took too long. Try again.");
+    store.test = { kind: "answer", result: TEST_RESULT };
+    await user().click(within(failed).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
   });
 
   /** @scenario "Test it lists the matching traces before anything runs" */

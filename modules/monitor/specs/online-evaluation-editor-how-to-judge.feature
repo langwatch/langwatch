@@ -831,6 +831,7 @@ Feature: How to judge, Test it and Save in the online evaluation editor
   Scenario: A test that reads too long says so
     When Test it answers that reading the traces timed out
     Then the panel says it took too long and offers Retry
+    And Retry reads the traces again and lists them
 
   # Header
 

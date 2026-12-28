@@ -102,3 +102,10 @@ Feature: The editor opens every online evaluation, however old
     When the member opens its edit address
     Then the screen says it runs where the code calls it and links to its evaluator
     And the form is not offered
+
+  @integration
+  Scenario: A guardrail without a saved evaluator is not sent to one
+    Given a guardrail that has no saved evaluator
+    When the member opens its edit address
+    Then the screen says it has none and that one can be given over the REST API
+    And it shows no link to an evaluator

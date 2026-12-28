@@ -213,13 +213,41 @@ Feature: The upgrade moves online evaluations onto LangWatch engines and queries
     Given a guardrail without a saved evaluator that a member saves during the step
     When the step links the evaluator
     Then the guardrail keeps what the member saved and the organization stays pending
-    And the next pass uses the evaluator the first one made
+
+  @unit
+  Scenario: Settings a member changes between two passes are the ones the evaluator holds
+    Given a pass that made an evaluator for a guardrail and did not link it
+    And a member who then changes the settings of the guardrail
+    When the next pass runs
+    Then the guardrail is linked to the evaluator the first pass made
+    And that is its only evaluator and it holds the new settings
+
+  @unit
+  Scenario: A half-made evaluator a member deleted stays deleted
+    Given a pass that made an evaluator for a guardrail and did not link it
+    And a member who then deletes that evaluator
+    When the next pass runs
+    Then the guardrail is linked to a new evaluator with another id
+    And the deleted evaluator stays deleted
+
+  @unit
+  Scenario: A guardrail that cannot be given an evaluator does not stop the others
+    Given two guardrails without a saved evaluator, one of which cannot be saved
+    When the step runs
+    Then the other guardrail is given its evaluator
+    And the report says which one failed and the organization stays pending
 
   @unit
   Scenario: A guardrail of a retired check is given the judge that check means
     Given a guardrail without a saved evaluator whose check is language detection
     When the step runs
     Then its evaluator asks a judge for the language its settings name
+
+  @unit
+  Scenario: A pass after one that ended early finishes a retired check
+    Given a pass that linked a language detection guardrail and ended before its check moved
+    When the next pass runs
+    Then the guardrail asks a judge for the language its settings name
 
   @unit
   Scenario: A guardrail of a check LangWatch does not know is reported and left
