@@ -47,6 +47,24 @@ describe("given a text checked in this process", () => {
   });
 
   /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it.each(['Hi, "Julia Brandt": please call.', 'He wrote, "Julia Brandt": yes'])(
+    "masks a quoted name after prose and a comma in %s",
+    async (text) => {
+      expect(await masked(text)).toBe(text.replace("Julia Brandt", "[PERSON]"));
+    },
+  );
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
+  it.each([
+    '{"a":1,"Julia Brandt":2}',
+    '{"a":{"b":null,"Julia Brandt":2}, "Mia Brandt": []}',
+    '{\n  "a": "x",\n  "Julia Brandt": true, "Mia Brandt": 1\n}',
+    'rue,"Julia Brandt":2,"Mia Brandt": nul',
+  ])("keeps the keys of the JSON %j", async (text) => {
+    expect(await masked(text)).toBe(text);
+  });
+
+  /** @scenario "The values of a JSON object are checked and its keys are kept" */
   it("masks a person in nested JSON whose other values hold brackets and quotes", async () => {
     const texts = Array.from({ length: 300 }, (_, seed) =>
       nestedJsonAround({ name: "Julia Brandt", seed }),

@@ -4,9 +4,17 @@
  */
 import { asFieldName, isThingKey, isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
 
-/** A key stands first in its object or line, or after a comma; other quotes are a value's. */
-const JSON_KEY =
-  /(?=[\\"])(?<=(?:^|[{,[\n\r])[ \t]*)\\*"([\p{L}\p{M}\p{N}_ .'’/-]{1,80}?)\\*"\s*:/gu;
+/** What may end before the comma of a next key: no letter, or a JSON word, whole or cut off. */
+const VALUE_END =
+  String.raw`[^\p{L}\p{M} \t]|(?<!\p{L})(?:true|false|null|none|nan)` +
+  String.raw`|^(?:r?ue|a?lse|s?e|u?ll|l)?`;
+
+/** A key stands first in its object or line, or after a value and a comma, not after prose. */
+const JSON_KEY = new RegExp(
+  String.raw`(?=[\\"])(?<=(?:^|[{[\n\r]|(?:${VALUE_END})[ \t]*,)[ \t]*)` +
+    String.raw`\\*"([\p{L}\p{M}\p{N}_ .'’/-]{1,80}?)\\*"\s*:`,
+  "giu",
+);
 
 /** Characters read before a key for the object it is in, the indents of its lines included. */
 const KEY_REACH = 160;

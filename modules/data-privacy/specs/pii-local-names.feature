@@ -76,6 +76,7 @@ Feature: Finding names and places inside the process
     When the process looks for names and places
     Then those two values are found, and no key or status is
     And a key that is itself a name, accents or not, is kept, in Hindi and Chinese too
+    And a name in quotes after prose and a comma is no key, so it is hidden
 
   @unit
   Scenario: Identifiers are kept
