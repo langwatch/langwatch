@@ -369,6 +369,22 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then it reads only the partition of that week
     And the LangWatchQL reader's profile holds the same setting
 
+  # ClickHouse compiles a filter after a few runs, and 26.3 then fails some queries that passed before.
+  @unit @integration
+  Scenario: A managed server never compiles the filter of a query
+    Given the server of "org_1" is managed and the server of "org_2" is self-run
+    When the ClickHouse clients of the process are built
+    Then the client of "org_1" turns the compiling of expressions off
+    And the clients of "org_2" and of the shared server name no such setting
+    And the LangWatchQL reader's profile on the managed server holds the same setting
+
+  @integration
+  Scenario: The upgrade keeps a settings profile the operator gave the reader
+    Given an operator gave the LangWatchQL reader of a managed server a settings profile
+    When the upgrade sets up LangWatchQL there again
+    Then the reader still has that profile
+    And the settings of its own profile are as before
+
   @integration
   Scenario: A LangWatchQL count on a managed server is a number
     Given a managed server whose own profile quotes 64-bit integers
@@ -605,6 +621,34 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     Then the key map reads PostgreSQL and the reader's rows are those its key hash names
     And provisioned with a pushed key map again, it holds rows of its own once more
 
+  # A run needs one connection for the key map in mode "postgres", whatever it reads. A local copy of
+  # the key rows leaves the connections to the runs that read a PostgreSQL dataset.
+  @integration
+  Scenario: A run over ClickHouse rows needs no PostgreSQL connection with a local key map
+    Given a managed server with a local key map and a login that PostgreSQL no longer accepts
+    When a member runs a query over ClickHouse rows
+    Then it is answered, and a query over a PostgreSQL dataset is refused
+
+  @integration
+  Scenario: The upgrade fills a local key map before a query can depend on it
+    Given a managed server whose key map comes from PostgreSQL
+    When LangWatchQL is provisioned there with a local key map
+    Then the local key map holds one row for each project of the server, before a policy reads it
+    And the reader may read the local key map and not the PostgreSQL one
+
+  @integration
+  Scenario: Every upgrade removes the key rows of projects that are gone
+    Given a local key map with a row of an archived project and one of an organization that left
+    When LangWatchQL is provisioned there again
+    Then both rows are gone, and every other project still reads its rows
+    And an upgrade that cannot read PostgreSQL removes nothing
+
+  @integration
+  Scenario: A local key map changes back to the PostgreSQL one
+    Given a managed server with a local key map
+    When LangWatchQL is provisioned there with the key map from PostgreSQL
+    Then each member reads its own rows alone, and a row left in the local key map gives nothing
+
   # PostgreSQL serves the app from the same allowance, so the login of a managed server gets a low
   # CONNECTION LIMIT. PostgreSQL refuses a connection past it at once, and the query waits its turn.
   @integration
@@ -653,4 +697,3 @@ Feature: Keeping one organization's ClickHouse data on a managed ClickHouse serv
     When storage statistics are collected twice
     Then the shared server's backups are not reported as recovered
     And the managed server's missing log is reported once
-

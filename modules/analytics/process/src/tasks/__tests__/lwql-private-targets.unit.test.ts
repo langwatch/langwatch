@@ -992,6 +992,39 @@ describe("given a private route whose key map variable is not exactly pushed or 
   });
 });
 
+describe("given a local key map on a managed server and on a self-run one", () => {
+  /** @scenario "A local key map is for a managed server only" */
+  it("converges the managed one with its login, and refuses the other by its variable", async () => {
+    const { converged, done } = run({
+      endpoints: [
+        { organizationId: "org-acme", url: ADMIN_URL, serverKind: "managed" },
+        { organizationId: "org-other", url: OTHER_URL },
+      ],
+      keyMapVariables: {
+        "LWQL_PRIVATE_KEY_MAP__a__org-acme": "local",
+        "LWQL_PRIVATE_KEY_MAP__b__org-other": "local",
+      },
+      postgresVariables: {
+        "LWQL_PRIVATE_POSTGRES_URL__a__org-acme": "postgresql://reader:pw@pg.invalid:5432/app",
+      },
+    });
+    await done;
+
+    const plans = converged.mock.calls.map(([plan]) => plan);
+    expect(plans.map(({ keyMapMode }) => keyMapMode)).toEqual(["local"]);
+    expect(plans[0]?.names).toMatchObject({
+      keyMapTable: "lwql_project_keys_local",
+      isKeyMapVersioned: true,
+    });
+    expect(plans[0]?.postgresLogin?.user).toBe("reader");
+    const refusal = warnings().find((call) => String(call.message).includes("key map is local"));
+    expect(refusal?.fields).toEqual({
+      organizationId: "org-other",
+      variable: "LWQL_PRIVATE_KEY_MAP__<label>__org-other",
+    });
+  });
+});
+
 describe("given two key map variables naming one organisation", () => {
   /** @scenario "Two key map variables naming one organisation refuse it everywhere" */
   it("converges nothing for it, names both variables in one warning, and leaves the others", async () => {
