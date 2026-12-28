@@ -1051,3 +1051,23 @@ Feature: Redacting personal data out of a span at ingestion
     Then the spans go to the model in as few calls as fit 8,000 characters each, in order
     And a span is never cut across two calls, and a span over 8,000 characters goes alone as before
     And each span is priced alone, with the same request id and characters as when it was sent by itself
+
+  @unit
+  Scenario: Emails, keys and custom patterns are masked inside list and object attributes at any depth
+    Given a scope whose resolved policy enables essential PII and a custom secret pattern
+    When a process redacts a span with nested list and object attributes across the span, its events, links and resource
+    Then emails, keys and custom patterns are masked at any depth
+    And numeric and boolean values keep their original OTLP types
+
+  @unit
+  Scenario: An attribute whose name means a secret is masked whole when its value is a list
+    Given a scope whose resolved policy enables secrets scrubbing
+    When a process redacts a span whose secret-named attribute holds a list or nested object of strings
+    Then every string under that attribute is replaced whole with the secret marker
+
+  @unit
+  Scenario: Strict analysis redacts names inside list and object attributes
+    Given a scope whose resolved policy names the strict PII level
+    When a process redacts a span whose list and object attributes hold names and skipped roles
+    Then names outside skipped messages are sent to the analysis service and written back in place
+    And skipped tool messages are withheld from the analysis call

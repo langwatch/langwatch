@@ -15,6 +15,7 @@ import {
 import { createLogger } from "@langwatch/observability";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import { stripRolesFromOtlpChatValue } from "../rules/otlp-chat-array.rules.ts";
 import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
@@ -190,25 +191,13 @@ export class OtlpSpanContentDropService {
       return attributes;
     }
 
-    return attributes.map((attr) => {
-      const stringValue = attr.value?.stringValue;
-      if (!this.policies.isChatArrayKey(attr.key) || typeof stringValue !== "string") {
-        return attr;
-      }
+    const next: OtlpSpan["attributes"] = [];
+    for (const attr of attributes) {
+      const outcome = stripRolesFromAttribute({ attr, policies: this.policies, roleStrip, tally });
+      if (outcome.kind === "keep") next.push(outcome.attr);
+    }
 
-      const result = this.policies.deriveRoleStrippedChatArrayJson(
-        stringValue,
-        roleStrip.roles,
-        roleStrip.stripToolCalls,
-      );
-      if (result.kind === "unchanged") {
-        return attr;
-      }
-
-      tally.droppedCount += result.removed;
-
-      return { ...attr, value: { ...attr.value, stringValue: result.json } };
-    });
+    return next;
   }
 
   /**
@@ -233,4 +222,54 @@ export class OtlpSpanContentDropService {
       );
     }
   }
+}
+
+type StripAttributeOutcome =
+  | { kind: "drop" }
+  | { kind: "keep"; attr: OtlpSpan["attributes"][number] };
+
+function stripRolesFromAttribute({
+  attr,
+  policies,
+  roleStrip,
+  tally,
+}: {
+  attr: OtlpSpan["attributes"][number];
+  policies: ContentDropPolicyService;
+  roleStrip: { roles: Set<string>; stripToolCalls: boolean };
+  tally: DropTally;
+}): StripAttributeOutcome {
+  if (!policies.isChatArrayKey(attr.key)) return { kind: "keep", attr };
+
+  const stringValue = attr.value?.stringValue;
+  if (typeof stringValue === "string") {
+    const result = policies.deriveRoleStrippedChatArrayJson(
+      stringValue,
+      roleStrip.roles,
+      roleStrip.stripToolCalls,
+    );
+    if (result.kind === "unchanged") return { kind: "keep", attr };
+    tally.droppedCount += result.removed;
+    return { kind: "keep", attr: { ...attr, value: { ...attr.value, stringValue: result.json } } };
+  }
+
+  if (attr.value?.arrayValue || attr.value?.kvlistValue) {
+    const result = stripRolesFromOtlpChatValue({
+      value: attr.value,
+      roles: roleStrip.roles,
+      stripToolCalls: roleStrip.stripToolCalls,
+      stripJsonChatArray: (json, roles, stripToolCalls) =>
+        policies.deriveRoleStrippedChatArrayJson(json, roles, stripToolCalls),
+    });
+    if (result.kind === "drop_all") {
+      tally.droppedCount += result.removed;
+      return { kind: "drop" };
+    }
+    if (result.kind === "stripped") {
+      tally.droppedCount += result.removed;
+      return { kind: "keep", attr: { ...attr, value: result.value } };
+    }
+  }
+
+  return { kind: "keep", attr };
 }
