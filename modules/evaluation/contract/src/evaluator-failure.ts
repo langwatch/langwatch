@@ -5,6 +5,9 @@ import {
 } from "@langwatch/evaluator-contract";
 import { z } from "zod";
 
+/** The code a run stores when the judge refused an organization that pays, at the $1 limit. */
+export const INSTANT_EVAL_LIMIT_REACHED_CODE = "instant_eval_limit_reached";
+
 /**
  * Why an evaluator could not produce a verdict, as the evaluate API names it. It is the public
  * projection of `evaluatorFailureCauseSchema`, so its enum never grows under a generated SDK.
@@ -28,9 +31,11 @@ export type EvaluatorFailureKind = z.infer<typeof evaluatorFailureKindSchema>;
 export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_credential_invalid",
   "evaluator_model_disabled",
+  "evaluator_hosted_models_off",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
+  "evaluator_instant_evals_limit_reached",
   "evaluator_rate_limited",
   "evaluator_input_too_large",
   "evaluator_missing_field",
@@ -40,6 +45,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_timeout",
   "evaluator_provider_unavailable",
   "evaluator_internal_error",
+  "evaluator_busy",
   "evaluator_not_found",
   "evaluator_trace_not_evaluatable",
   "evaluator_error",
@@ -104,6 +110,13 @@ type CauseRule = Readonly<{
 
 const CAUSE_RULES: readonly CauseRule[] = [
   {
+    // The code sandbox had no turn free, so the code never started.
+    cause: "evaluator_busy",
+    kind: "evaluator_error",
+    pattern: "too many code evaluators are running at once",
+    hint: "Too many code evaluators are running at once. Try again in a moment.",
+  },
+  {
     cause: "evaluator_input_too_large",
     kind: "evaluator_error",
     pattern:
@@ -141,11 +154,26 @@ const CAUSE_RULES: readonly CauseRule[] = [
     hint: "This trace has nothing the evaluator can read.",
   },
   {
+    // LangWatch's hosted models, off or limited for the organization: no project setting lifts it.
+    cause: "evaluator_hosted_models_off",
+    kind: "evaluator_error",
+    pattern:
+      "instant_eval_hosted_(?:disabled|classifier_only)|hosted models are switched off for|is kept on langwatch instant",
+    hint: "LangWatch's hosted models are switched off or limited for your organization. Use a model of your own for this evaluator, or contact LangWatch.",
+  },
+  {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
     cause: "evaluator_free_evals_used_up",
     kind: "evaluator_error",
     pattern: "instant_eval_free_budget_exhausted|free instant evals budget is used up",
     hint: "Your free Instant Evals budget is used up. Upgrade your plan under Settings, Plan & billing to keep judging.",
+  },
+  {
+    // The $1 limit on an organization that pays: nothing tells it to upgrade (ADR-174 d. 19).
+    cause: "evaluator_instant_evals_limit_reached",
+    kind: "evaluator_error",
+    pattern: `${INSTANT_EVAL_LIMIT_REACHED_CODE}|reached its instant evals limit`,
+    hint: "Your organization reached its Instant Evals limit. Pick another model for this evaluator, or contact LangWatch to keep judging.",
   },
   {
     cause: "evaluator_out_of_credit",
@@ -330,12 +358,16 @@ export function providerErrorTextOf({
 const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map([
   ...Object.values(CODE_ENGINE_ERROR_TYPES).map((type) => [type, "evaluator_error"] as const),
   [CODE_ENGINE_ERROR_TYPES.timeout, "evaluator_timeout"],
+  [CODE_ENGINE_ERROR_TYPES.busy, "evaluator_busy"],
   [CODE_EVALUATOR_ERROR_TYPE, "evaluator_error"],
   [WORKFLOW_ERROR_TYPE, "evaluator_error"],
+  ["model_not_configured", "evaluator_model_disabled"],
   ["classifier_not_configured", "evaluator_model_disabled"],
   ["classifier_key_invalid", "evaluator_credential_invalid"],
   ["classifier_rate_limited", "evaluator_rate_limited"],
+  ["classifier_hosted_limit_reached", "evaluator_internal_error"],
   ["classifier_provider_unavailable", "evaluator_provider_unavailable"],
+  ["classifier_timed_out", "evaluator_timeout"],
   ["classifier_input_too_large", "evaluator_input_too_large"],
   ["classifier_failed", "evaluator_error"],
   ["query_cost_ceiling", "evaluator_error"],
@@ -355,7 +387,11 @@ const CAUSE_OF_ERROR_TYPE: ReadonlyMap<string, EvaluatorFailureCause> = new Map(
   ["pii_model_error", "evaluator_error"],
   ["pii_model_routing_error", "evaluator_error"],
   ["instant_eval_project_unknown", "evaluator_error"],
+  ["instant_eval_hosted_disabled", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_classifier_only", "evaluator_hosted_models_off"],
+  ["instant_eval_hosted_unreadable", "evaluator_error"],
   ["instant_eval_free_budget_exhausted", "evaluator_free_evals_used_up"],
+  [INSTANT_EVAL_LIMIT_REACHED_CODE, "evaluator_instant_evals_limit_reached"],
 ]);
 
 /** A cause as a run's `Reason` stores it; undefined for a judge's reason code or none. */
@@ -492,20 +528,9 @@ export function safeEvaluatorResult<
   return result;
 }
 
-/** A thrown error as a log may hold it: its message and stack with no key text. */
-export function redactedErrorOf(error: unknown): { message: string; stack?: string } {
-  if (!(error instanceof Error)) {
-    const message =
-      typeof error === "object" && error !== null && "message" in error ? error.message : undefined;
-    return {
-      message: redactSecretFragments(typeof message === "string" ? message : String(error)),
-    };
-  }
-
-  return {
-    message: redactSecretFragments(error.message),
-    ...(error.stack && { stack: redactSecretFragments(error.stack) }),
-  };
+/** Whether an error's text holds a key, so a log line must not carry it. */
+export function holdsKeyText(text: string): boolean {
+  return redactSecretFragments(text) !== text;
 }
 
 /**

@@ -37,6 +37,12 @@ describe("skipReasonWordsOf", () => {
     expect(reasonTextOf(sentence, missing)).toBe(sentence);
   });
 
+  /** @scenario A PII check skipped at the monthly maximum says so */
+  it("says the monthly maximum is reached", () => {
+    const coded = { skipCode: "pii_monthly_maximum_reached" };
+    expect(reasonTextOf("Skipped.", coded)).toBe("The monthly maximum for PII checks is reached");
+  });
+
   /** @scenario A skip code we do not know reads as it was stored */
   it.each(["constructor", "__proto__", "not_a_known_code"])(
     "leaves the unknown code %s as it was stored",

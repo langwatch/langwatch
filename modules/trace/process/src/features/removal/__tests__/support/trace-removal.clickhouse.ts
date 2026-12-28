@@ -120,6 +120,59 @@ export class TraceRemovalStorage {
     });
   }
 
+  /** The deletes the server was ever sent on this table for these traces. */
+  countDeletes({
+    table,
+    traceIds,
+  }: {
+    table: "trace_summaries" | "stored_spans";
+    traceIds: readonly string[];
+  }): Promise<number> {
+    return this.count({
+      sql: "SELECT count() AS n FROM system.mutations WHERE database = currentDatabase() AND table = {table:String} AND multiSearchAny(command, {traceIds:Array(String)})",
+      params: { table, traceIds: [...traceIds] },
+    });
+  }
+
+  /** Index rows with no event behind them, as an erase leaves when only its second delete fails. */
+  async seedIndexedEvents({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  }): Promise<void> {
+    const at = Date.now();
+    await this.insert(
+      "event_log_id_index",
+      aggregateIds.map((aggregateId) => ({
+        TenantId: tenantId,
+        AggregateType: aggregateType,
+        AggregateId: aggregateId,
+        FromAt: at,
+        ToAt: at,
+        _retention_days: 65_535,
+      })),
+    );
+  }
+
+  countIndexedEvents({
+    tenantId,
+    aggregateType,
+    aggregateIds,
+  }: {
+    tenantId: string;
+    aggregateType: string;
+    aggregateIds: readonly string[];
+  }): Promise<number> {
+    return this.count({
+      sql: `SELECT count() AS n FROM event_log_id_index WHERE TenantId = {tenantId:String} AND AggregateType = {aggregateType:String} AND AggregateId IN {aggregateIds:Array(String)}`,
+      params: { tenantId, aggregateType, aggregateIds: [...aggregateIds] },
+    });
+  }
+
   /** Of these traces, the ones a read with the removed-trace anti-join still answers. */
   async readable({
     projectId,

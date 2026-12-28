@@ -138,6 +138,8 @@ const traceEvaluationDataSchemaDefinition = z.object({
   details: z.string().nullable(),
   error: z.string().nullable(),
   inputs: z.record(z.string(), z.unknown()).nullable().optional(),
+  /** The evaluator version that judged the run; null or absent when none was recorded. */
+  evaluatorVersion: z.number().int().positive().nullable().optional(),
   timestamps: z.object({
     scheduledAt: z.number().nullable(),
     startedAt: z.number().nullable(),
@@ -186,6 +188,8 @@ const evaluationExecutionResultSchemaDefinition = z.object({
   judgeTokens: z
     .object({ input: z.number().int().nonnegative(), cacheRead: z.number().int().nonnegative() })
     .optional(),
+  /** What the judge read beside text; absent when it read text alone. */
+  judgedOn: evaluationJudgedOnSchema.optional(),
   evaluationThreadId: z.string().optional(),
   inputs: z.record(z.string(), z.unknown()).optional(),
   /** A skip the trace itself caused (no thread_id, errored with no I/O): the evaluator never ran

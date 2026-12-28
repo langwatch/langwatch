@@ -10,7 +10,9 @@ import (
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 
+	"github.com/langwatch/langwatch/pkg/logsafe"
 	"github.com/langwatch/langwatch/services/scenariorunner/egress"
+	"github.com/langwatch/langwatch/services/scenariorunner/targets"
 )
 
 // IO is where the runner reads its job and writes its lines.
@@ -30,7 +32,9 @@ func Run(ctx context.Context, env Env, stdio IO) int {
 	line, err := runJob(ctx, runInput{env: env, stdin: stdio.Stdin, logger: logger, telemetry: &telemetry})
 	if err != nil {
 		message := FormatError(err)
-		logger.Error("scenario execution failed", zap.String("err", message))
+		// The parent reads the whole text on stdout; the log keeps the facts of the failure.
+		logger.Error("scenario execution failed", zap.String("error_name", logsafe.Code(targets.NameOf(err))),
+			zap.String("error_code", logsafe.Code(codeOf(err))), zap.String("cause", logsafe.Cause(err)))
 		flush(ctx, telemetry, logger)
 		_, _ = fmt.Fprintln(stdio.Stdout, FailureLine(message))
 		return 1
@@ -38,6 +42,15 @@ func Run(ctx context.Context, env Env, stdio IO) int {
 	flush(ctx, telemetry, logger)
 	_, _ = fmt.Fprintln(stdio.Stdout, line)
 	return 0
+}
+
+// codeOf is the code of the error a run failed with, "" when it has none.
+func codeOf(err error) string {
+	var failed *targets.Error
+	if errors.As(err, &failed) {
+		return failed.Code
+	}
+	return ""
 }
 
 type runInput struct {
@@ -75,7 +88,7 @@ func runJob(ctx context.Context, in runInput) (string, error) {
 	})
 	*in.telemetry = telemetry
 	if err != nil {
-		in.logger.Warn("tracing setup failed; the run continues without exporting spans", zap.Error(err))
+		in.logger.Warn("tracing setup failed; the run continues without exporting spans", zap.String("cause", logsafe.Cause(err)))
 	}
 	result, err := RunSimulation(ctx, job.Simulation, rt)
 	return result.Line(), err
@@ -110,7 +123,7 @@ func readRuntime(env Env, logger *zap.Logger) (Runtime, error) {
 
 func flush(ctx context.Context, t *Telemetry, logger *zap.Logger) {
 	if err := t.Flush(ctx); err != nil {
-		logger.Warn("otel flush warning", zap.Error(err))
+		logger.Warn("otel flush warning", zap.String("cause", logsafe.Cause(err)))
 	}
 }
 

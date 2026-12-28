@@ -61,18 +61,19 @@ async function findLegacyKeyLimit({
   authorization: Pick<AuthzApi, "findClosedPersonalProjects">;
   featureFlags: Pick<FeatureFlagApi, "isEnabled">;
   project: Readonly<{ id: string; organizationId: string }>;
-}): Promise<{ organizationId: string; enforced: boolean } | null> {
+}): Promise<{ organizationId: string; enforced: boolean; personalProject: boolean } | null> {
   const { organizationId } = project;
   const closed = await authorization.findClosedPersonalProjects({
     organizationId,
     projectIds: [project.id],
     asker: { type: "anonymous" },
   });
-  if (closed.size > 0) return { organizationId, enforced: true };
+  if (closed.size > 0) return { organizationId, enforced: true, personalProject: true };
 
   const flags = { featureFlags, project };
   if (await legacyProjectKeyHasFullAccess(flags)) return null;
-  return { organizationId, enforced: await legacyProjectKeyScopeEnforced(flags) };
+  const enforced = await legacyProjectKeyScopeEnforced(flags);
+  return { organizationId, enforced, personalProject: false };
 }
 
 /** The process-owned platform-health capability. */

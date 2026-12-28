@@ -102,6 +102,23 @@ export type TracePreviewHoverCardProps = {
   children: ReactNode;
 };
 
+/** What a screen hands trace's list row: one trace drawn as the Trace Explorer lists it. */
+export type TraceListRowProps = {
+  traceId: string;
+  /** Approximate trace time (ms epoch), a partition-pruning hint for the row's read. */
+  occurredAtMs?: number;
+  /** Quiet words before the row's age, such as how many turns the conversation has. */
+  note?: string;
+  /** Text shown as the input in place of the trace's own, such as the last user message. */
+  input?: string;
+  /** The part of the trace the screen matched, shown in place of its input and output. */
+  match?: { label: string; text: string };
+  /** The view of the trace the row's name opens; the trace itself when absent. */
+  opens?: "trace" | "conversation";
+  /** What the screen puts at the row's end, such as a verdict or a Run button. */
+  trailing?: ReactNode;
+};
+
 /** A trace field a mapping row reads, as dataset's mapping editor names it (restated, §10.1). */
 type TraceMappingSource =
   | "trace_id"
@@ -162,7 +179,26 @@ export type EvaluatorTracesMappingProps = {
   disableExpansions?: boolean;
 };
 
+/** One row another screen holds, as text by value name: `input`, `output`, `expected_output`. */
+export type DatasetRowValues = Readonly<Record<string, string>>;
+
+/** What a caller hands trace's "Add to Dataset" drawer: traces to read, or rows it holds. */
+export type UiAddDatasetRecordDrawerProps = {
+  traceId?: string;
+  selectedTraceIds?: string[] | string;
+  /** The dataset to start on. */
+  datasetId?: string;
+  onSuccess?: () => void;
+  /** Set in the address when the rows come from `readRows`, which the address cannot hold. */
+  isFromRows?: boolean;
+  readRows?: () => readonly DatasetRowValues[];
+};
+
 const trace = uiTokens("trace");
+
+/** Trace's drawer another module opens, by token. */
+export const AddDatasetRecordDrawerToken =
+  trace.drawer<UiAddDatasetRecordDrawerProps>("addDatasetRecord");
 
 export const RenderInputOutputToken = trace.component<RenderInputOutputProps>("renderInputOutput");
 export const TraceIdPeekToken = trace.component<TraceIdPeekProps>("traceIdPeek");
@@ -179,3 +215,4 @@ export const ConversationThreadToken =
   trace.component<ConversationThreadProps>("conversationThread");
 export const TracePreviewHoverCardToken =
   trace.component<TracePreviewHoverCardProps>("tracePreviewHoverCard");
+export const TraceListRowToken = trace.component<TraceListRowProps>("traceListRow");

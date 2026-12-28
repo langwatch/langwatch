@@ -4,6 +4,7 @@ import { resolveControlPlaneUrl } from "@/cli/utils/governance/resolveEndpoint";
 import {
   MonitorsApiService,
   type MonitorEstimate,
+  type MonitorPrecondition,
   type MonitorQueryDefaults,
   type MonitorQueryDescription,
   type MonitorQueryIssue,
@@ -19,6 +20,7 @@ import {
   type MonitorQueryFlags,
   readEndRule,
   readLevel,
+  readOnlyWhen,
   readQuery,
   readSchedule,
   refuseFlag,
@@ -37,25 +39,50 @@ export interface MonitorQueryCheck {
   variables: string[];
   missingVariables: string[];
   issues: MonitorQueryIssue[];
-  /** Null when it could not be counted; calls and cost only with an evaluator to price. */
+  /**
+   * Null when it could not be counted. The unit only when the platform names it, the cost only
+   * with an evaluator, and the model calls only when that evaluator calls a model.
+   */
   estimate: CheckedEstimate | null;
 }
 
 type CountedEstimate = Extract<MonitorEstimate, { valid: true }>;
-type CheckedEstimate = Required<
-  Pick<CountedEstimate, "window" | "traces" | "matched" | "matchedUnit" | "countedAt">
+type CheckedEstimate = Pick<
+  CountedEstimate,
+  "window" | "traces" | "matched" | "matchedUnit" | "countedAt"
 > &
-  Partial<Pick<CountedEstimate, "calls" | "costPerCallUsd" | "costPerDayUsd">>;
+  Partial<Pick<CountedEstimate, "calls" | "costPerCallUsd" | "costPerDayUsd">> & {
+    /** Why there is no cost, when the platform says so. */
+    costNote?: string;
+  };
+
+/** The engines that call no model: the platform counts their runs as calls all the same. */
+const MODEL_FREE_ENGINES = ["code", "query"];
+
+const NO_COST_NOTES: Partial<Record<string, string>> = {
+  own_model: "your own decision model is billed by its provider",
+  own_unavailable: "this model can't run here",
+  hosted_off: "hosted models are off for this organization",
+};
 
 const checkedEstimateOf = (
   estimate: CountedEstimate,
-  { level, hasEvaluator }: { level: string; hasEvaluator: boolean },
+  evaluator: MonitorQueryDefaults["evaluator"],
 ): CheckedEstimate => {
-  const matchedUnit =
-    estimate.matchedUnit ?? (isConversationLevel(level) ? "conversation" : "trace");
-  const { window, traces, matched, countedAt, calls, costPerCallUsd, costPerDayUsd } = estimate;
-  const counted = { window, traces, matched, matchedUnit, countedAt };
-  return hasEvaluator ? { ...counted, calls, costPerCallUsd, costPerDayUsd } : counted;
+  const { window, traces, matched, matchedUnit, countedAt } = estimate;
+  const { calls, costPerCallUsd, costPerDayUsd } = estimate;
+  const counted = { window, traces, matched, ...(matchedUnit ? { matchedUnit } : {}), countedAt };
+  if (evaluator === null) return counted;
+  const callsModel = !MODEL_FREE_ENGINES.includes(evaluator.engine.kind);
+  const costNote =
+    costPerDayUsd === null ? NO_COST_NOTES[estimate.pricing?.detail ?? ""] : undefined;
+  return {
+    ...counted,
+    ...(callsModel ? { calls } : {}),
+    costPerCallUsd,
+    costPerDayUsd,
+    ...(costNote ? { costNote } : {}),
+  };
 };
 
 const issueLine = (issue: MonitorQueryIssue): string => {
@@ -92,23 +119,29 @@ const rate = (figure: { perDay: number; isAtLeast: boolean }, days: number): str
   return `${figure.isAtLeast ? "at least" : "about"} ${count} a day`;
 };
 
-const costOf = (costPerDayUsd: number | null | undefined): string => {
-  if (typeof costPerDayUsd !== "number") return "unknown";
+const costOf = (costPerDayUsd: number | null, note: string | undefined): string => {
+  if (costPerDayUsd === null) return note ? `unknown, ${note}` : "unknown";
   if (costPerDayUsd > 0 && costPerDayUsd < 0.01) return "under 0.01 USD a day";
   return `about ${costPerDayUsd.toFixed(2)} USD a day`;
 };
 
+/** An older platform does not say what it counted. */
+const matchedLabel = (unit: CheckedEstimate["matchedUnit"]): string => {
+  if (unit === undefined) return "Matched";
+  return unit === "conversation" ? "Conversations matched" : "Traces matched";
+};
+
 const printEstimate = (estimate: CheckedEstimate): void => {
-  const { window, traces, matched, matchedUnit, calls, costPerDayUsd } = estimate;
-  const item = matchedUnit === "conversation" ? "Conversations" : "Traces";
+  const { window, traces, matched, matchedUnit, calls, costPerDayUsd, costNote } = estimate;
   const over = window.days === 1 ? "the last day" : `the last ${window.days} days`;
   console.log(
-    `  ${chalk.gray(`${item} matched:`)} ${rate(matched, window.days)}, counted over ${over}`,
+    `  ${chalk.gray(`${matchedLabel(matchedUnit)}:`)} ${rate(matched, window.days)}, counted over ${over}`,
   );
   console.log(`  ${chalk.gray("Traces in the project:")} ${rate(traces, TRAFFIC_DAYS)}`);
-  if (!calls) return;
-  console.log(`  ${chalk.gray("Model calls:")} ${rate(calls, window.days)}`);
-  console.log(`  ${chalk.gray("Cost:")}      ${costOf(costPerDayUsd)}`);
+  if (calls) console.log(`  ${chalk.gray("Model calls:")} ${rate(calls, window.days)}`);
+  if (costPerDayUsd !== undefined) {
+    console.log(`  ${chalk.gray("Cost:")}      ${costOf(costPerDayUsd, costNote)}`);
+  }
 };
 
 const printCheck = (check: MonitorQueryCheck): void => {
@@ -159,7 +192,17 @@ const draftOf = async (
 
 const checkQuery = async (
   options: CheckQueryOptions,
-  { level, sample, service }: { level: string; sample: number; service: MonitorsApiService },
+  {
+    level,
+    sample,
+    onlyWhen,
+    service,
+  }: {
+    level: string;
+    sample: number;
+    onlyWhen: MonitorPrecondition[] | undefined;
+    service: MonitorsApiService;
+  },
 ): Promise<MonitorQueryCheck> => {
   const { draft, evaluator } = await draftOf(options, { level, service });
   const { query } = draft;
@@ -179,13 +222,14 @@ const checkQuery = async (
     query,
     ...(sample < 1 ? { sample } : {}),
     engine: evaluator?.engine ?? { kind: "query" },
+    ...(onlyWhen?.length ? { preconditions: onlyWhen } : {}),
   });
   return estimate.valid
     ? {
         ...found,
         valid: true,
         issues: [],
-        estimate: checkedEstimateOf(estimate, { level, hasEvaluator: evaluator !== null }),
+        estimate: checkedEstimateOf(estimate, evaluator),
       }
     : { ...found, valid: false, issues: estimate.issues, estimate: null };
 };
@@ -202,6 +246,7 @@ export const checkMonitorQueryCommand = async (
   if (!(sample > 0 && sample <= 1)) {
     refuseFlag("--sample must be above 0 and at most 1", ["sample"]);
   }
+  const onlyWhen = readOnlyWhen(options);
 
   await resolveCredentials();
 
@@ -210,7 +255,7 @@ export const checkMonitorQueryCommand = async (
 
   let check: MonitorQueryCheck;
   try {
-    check = await checkQuery(options, { level, sample, service });
+    check = await checkQuery(options, { level, sample, onlyWhen, service });
     if (check.valid) spinner.succeed("The query can be saved");
     else
       spinner.warn(

@@ -159,11 +159,15 @@ export abstract class AbstractEventStore<
     context,
     aggregateType,
     anchorOccurredAtMs,
+    everyCopy,
+    shouldApplyDeletes,
   }: {
     aggregateId: string;
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     anchorOccurredAtMs?: number;
+    everyCopy?: boolean;
+    shouldApplyDeletes?: boolean;
   }): Promise<readonly EventType[]> {
     // For time-local aggregate types, lower-bound the event_log scan to a
     // window around the triggering work's time so ClickHouse prunes old weekly
@@ -176,6 +180,8 @@ export abstract class AbstractEventStore<
       context,
       aggregateType,
       occurredAtFromMs: rehydrationLowerBoundMs(aggregateType, anchorOccurredAtMs),
+      everyCopy,
+      shouldApplyDeletes,
     });
   }
 
@@ -242,12 +248,16 @@ export abstract class AbstractEventStore<
     context,
     aggregateType,
     occurredAtFromMs,
+    everyCopy,
+    shouldApplyDeletes,
   }: {
     operation: "getEvents" | "getEventsOccurredSince";
     aggregateId: string;
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     occurredAtFromMs: number | undefined;
+    everyCopy?: boolean;
+    shouldApplyDeletes?: boolean;
   }): Promise<readonly EventType[]> {
     const label = `${this.constructor.name}.${operation}`;
     EventUtils.validateTenantId(context, label);
@@ -275,12 +285,13 @@ export abstract class AbstractEventStore<
             aggregateType,
             aggregateId,
             occurredAtFromMs,
+            shouldApplyDeletes,
           });
 
           const events = records.map((record) => recordToEvent<EventType>(record, aggregateId));
 
           const processed = this.postProcessEvents(events);
-          return deduplicateEvents(processed);
+          return deduplicateEvents(processed, { everyCopy });
         } catch (error) {
           this.logError(
             label,
@@ -302,11 +313,13 @@ export abstract class AbstractEventStore<
     context,
     aggregateType,
     upToEvent,
+    everyCopy,
   }: {
     aggregateId: string;
     context: EventStoreReadContext<EventType>;
     aggregateType: AggregateType;
     upToEvent: EventType;
+    everyCopy?: boolean;
   }): Promise<readonly EventType[]> {
     EventUtils.validateTenantId(context, `${this.constructor.name}.getEventsUpTo`);
 
@@ -346,7 +359,7 @@ export abstract class AbstractEventStore<
           const events = records.map((record) => recordToEvent<EventType>(record, aggregateId));
 
           const processed = this.postProcessEvents(events);
-          return deduplicateEvents(processed);
+          return deduplicateEvents(processed, { everyCopy });
         } catch (error) {
           this.logError(
             `${this.constructor.name}.getEventsUpTo`,

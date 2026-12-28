@@ -16,6 +16,10 @@ export interface EvaluatorCodeExecution {
     causalityDepth: number;
     parentTrace?: { traceId: string; parentSpanId: string };
     signal?: AbortSignal;
+    /** How long the caller waits for the answer; absent, the engine call's default deadline. */
+    timeoutMs?: number;
+    /** Nobody waits for the run, so its code starts after the runs somebody waits for. */
+    isBackground?: boolean;
   }): Promise<WorkflowRunAnswer>;
 }
 
@@ -36,6 +40,8 @@ export class EvaluatorCodeExecutionService implements EvaluatorCodeExecution {
     causalityDepth: number;
     parentTrace?: { traceId: string; parentSpanId: string };
     signal?: AbortSignal;
+    timeoutMs?: number;
+    isBackground?: boolean;
   }): Promise<WorkflowRunAnswer> {
     return this.workflows.executeStudioEventSync({
       projectId: input.projectId,
@@ -44,6 +50,8 @@ export class EvaluatorCodeExecutionService implements EvaluatorCodeExecution {
       causalityDepth: input.causalityDepth,
       ...(input.parentTrace ? { parentTrace: input.parentTrace } : {}),
       ...(input.signal ? { signal: input.signal } : {}),
+      ...(input.timeoutMs === undefined ? {} : { timeoutMs: input.timeoutMs }),
+      ...(input.isBackground ? { isBackground: true } : {}),
     });
   }
 }

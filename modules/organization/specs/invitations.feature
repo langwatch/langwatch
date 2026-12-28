@@ -149,12 +149,25 @@ Feature: Invitation acceptance and role recomputation
     When either link is opened
     Then both are refused as not found, naming no organization
 
+  @integration
+  Scenario: An invitation link whose code the store cannot hold is refused as invalid
+    Given an invitation code holding a NUL byte
+    When its link is opened
+    Then it is refused as a validation failure, not a server fault
+
   @unit
   Scenario: An expired invitation link is refused as expired and can ask for a fresh one
     Given a pending invitation whose expiry has passed
     When its link is opened
     Then it is refused as expired
     And asking for a fresh one tells the organization's admins with a link to the members settings
+
+  @unit
+  Scenario: An invitation code holding a control character is refused before any read
+    Given an invitation code containing a zero byte
+    When it is used to open, accept or ask again for an invitation
+    Then it is refused as a bad request
+    And no invitation is read
 
   # Main renders the invite landing for a visitor with no session; the shell must not
   # send that visitor to sign-in first (WEB-860).

@@ -45,6 +45,7 @@ export * from "./webhook-delivery.ts";
 export * from "./report.ts";
 export * from "./templating/banner.ts";
 export * from "./templating/block-kit-allowlist.ts";
+export * from "./templating/default-message.ts";
 export * from "./templating/defaults.ts";
 export * from "./templating/engine.ts";
 export * from "./templating/example-context.ts";

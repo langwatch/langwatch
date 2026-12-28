@@ -76,6 +76,33 @@ export type EvaluationMonitorErrorRateExceededEventData = z.infer<
   typeof evaluationMonitorErrorRateExceededEventDataSchema
 >;
 
+export const EVALUATION_MONITOR_QUERY_REFUSED_EVENT_TYPE =
+  "lw.evaluation.monitor_query_refused" as const;
+
+/**
+ * The privacy settings hid what an online evaluation's query reads on two ticks in a row;
+ * recorded once per revision of the monitor (`monitorRevision` is its `updatedAt` in epoch ms).
+ */
+const evaluationMonitorQueryRefusedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+  projectId: z.string().min(1),
+  monitorId: z.string().min(1),
+  monitorRevision: z.number().int().nonnegative(),
+  /** What the query reads and the project's runs may not: `input`, `output`. */
+  gates: z.array(z.string().min(1)).min(1),
+  /** From when on traces were not judged. */
+  stoppedAt: z.number().int().nonnegative(),
+});
+export interface EvaluationMonitorQueryRefusedEventDataSchema extends Named<
+  typeof evaluationMonitorQueryRefusedEventDataSchemaDefinition
+> {}
+export const evaluationMonitorQueryRefusedEventDataSchema: EvaluationMonitorQueryRefusedEventDataSchema =
+  evaluationMonitorQueryRefusedEventDataSchemaDefinition;
+export type EvaluationMonitorQueryRefusedEventData = z.infer<
+  typeof evaluationMonitorQueryRefusedEventDataSchema
+>;
+
 export const EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE =
   "lw.evaluation.online_evaluation_capped" as const;
 

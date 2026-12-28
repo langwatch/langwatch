@@ -6,8 +6,9 @@
  */
 import { describe, expect, it } from "vitest";
 
+import { checkTenantScope } from "../../tenantGuard.ts";
 import { boundRows } from "../bound-rows.ts";
-import { column, cond, param } from "../expression.ts";
+import { column, cond, type Condition, param } from "../expression.ts";
 import { fn } from "../functions.ts";
 import { clickhouseRead } from "../read.ts";
 import { tenantScope } from "../scope.ts";
@@ -70,27 +71,38 @@ function refusalOf(build: () => unknown): { code: unknown; kind: unknown } {
 describe("given a filter testing membership in another table's keys", () => {
   describe("when the tuple of tenant and trace is looked up within a span read", () => {
     /** @scenario "A set subquery tests membership under the read's own scope" */
-    it("renders main's IN (SELECT …), the inner read carrying its own tenant predicate", () => {
-      const built = clickhouseRead({ scope: single })
-        .from(summaries)
-        .select({ TraceId: summaries.TraceId })
-        .where(({ within, not }) =>
-          not(
-            within(fn.tuple(summaries.TenantId, summaries.TraceId), (sub) =>
-              sub
-                .from(spans)
-                .select({ TenantId: spans.TenantId, TraceId: spans.TraceId })
-                .where(({ eq }) => eq(spans.SpanName, "llm")),
+    it("renders main's NOT IN (SELECT …), the inner read carrying its own tenant predicate", () => {
+      const negatedRead = (negate: (inner: Condition) => Condition, negated: boolean) =>
+        clickhouseRead({ scope: single })
+          .from(summaries)
+          .select({ TraceId: summaries.TraceId })
+          .where(({ within }) =>
+            negate(
+              within(
+                fn.tuple(summaries.TenantId, summaries.TraceId),
+                (sub) =>
+                  sub
+                    .from(spans)
+                    .select({ TenantId: spans.TenantId, TraceId: spans.TraceId })
+                    .where(({ eq }) => eq(spans.SpanName, "llm")),
+                { negated },
+              ),
             ),
-          ),
-        )
-        .build();
+          )
+          .build();
+      const built = negatedRead((inner) => inner, true);
+      const guarded = (statement: { sql: string; params: Record<string, unknown> }) =>
+        checkTenantScope({ sql: statement.sql, params: statement.params, tenantId: "proj_a" });
 
       expect(built.sql).toBe(
-        "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String} AND NOT (tuple(TenantId, TraceId) IN (SELECT TenantId, TraceId FROM stored_spans WHERE TenantId = {tenantId:String} AND SpanName = {v0:String}))",
+        "SELECT TraceId FROM trace_summaries WHERE TenantId = {tenantId:String} AND tuple(TenantId, TraceId) NOT IN (SELECT TenantId, TraceId FROM stored_spans WHERE TenantId = {tenantId:String} AND SpanName = {v0:String})",
       );
       expect(built.params).toEqual({ tenantId: "proj_a", v0: "llm" });
       expect(built.tenantColumns).toEqual(["TenantId"]);
+      expect(guarded({ sql: built.sql, params: { ...built.params } })).toBeNull();
+      // `cond.not` around it negates the inner tenant predicate too, which the guard refuses.
+      const wrapped = negatedRead((inner) => cond.not(inner), false);
+      expect(guarded({ sql: wrapped.sql, params: { ...wrapped.params } })).not.toBeNull();
     });
 
     /** @scenario "A set subquery tests membership under the read's own scope" */

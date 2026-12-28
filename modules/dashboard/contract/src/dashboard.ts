@@ -224,6 +224,11 @@ const boardSummarySchemaDefinition = z
     myDashboardOfUserId: z.string().nullish(),
     /** Where its widgets read; null or absent where Data from was never picked. */
     dataFrom: dashboardDataFromSchema.nullish(),
+    /**
+     * The name of the aggregate its Data from is set to, which holds no data of its own; absent on
+     * every other board, and where the reader may not read that project.
+     */
+    dataFromAggregateName: z.string().optional(),
     /** Whether the member reading the list has starred this board. */
     isStarred: z.boolean(),
     /** The project that owns an Organization board listed in another project; null at home. */
@@ -262,7 +267,7 @@ export const organizationBoardSchema: OrganizationBoardSchema = organizationBoar
 export type OrganizationBoard = z.infer<typeof organizationBoardSchema>;
 
 /**
- * What a member may pick in Data from: the projects they read by name (never a personal one),
+ * What a member may pick in Data from: the projects they read (no personal one, no aggregate),
  * and whether they may open Gateway and Governance. Their own coding agents are always offered.
  */
 const dashboardDataFromSourcesSchemaDefinition = z

@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, TypeVar
 
 from attrs import define as _attrs_define
+
+from ..models.post_api_monitors_estimate_response_200_type_0_window_days import (
+    PostApiMonitorsEstimateResponse200Type0WindowDays,
+)
 
 T = TypeVar("T", bound="PostApiMonitorsEstimateResponse200Type0Window")
 
@@ -12,18 +16,17 @@ T = TypeVar("T", bound="PostApiMonitorsEstimateResponse200Type0Window")
 class PostApiMonitorsEstimateResponse200Type0Window:
     """
     Attributes:
-        days (Literal[1] | Literal[7]):
+        days (PostApiMonitorsEstimateResponse200Type0WindowDays):
         start (str):
         end (str):
     """
 
-    days: Literal[1] | Literal[7]
+    days: PostApiMonitorsEstimateResponse200Type0WindowDays
     start: str
     end: str
 
     def to_dict(self) -> dict[str, Any]:
-        days: Literal[1] | Literal[7]
-        days = self.days
+        days = self.days.value
 
         start = self.start
 
@@ -44,18 +47,7 @@ class PostApiMonitorsEstimateResponse200Type0Window:
     @classmethod
     def from_dict(cls: type[T], src_dict: Mapping[str, Any]) -> T:
         d = dict(src_dict)
-
-        def _parse_days(data: object) -> Literal[1] | Literal[7]:
-            days_type_0 = cast(Literal[1], data)
-            if days_type_0 != 1:
-                raise ValueError(f"days_type_0 must match const 1, got '{days_type_0}'")
-            return days_type_0
-            days_type_1 = cast(Literal[7], data)
-            if days_type_1 != 7:
-                raise ValueError(f"days_type_1 must match const 7, got '{days_type_1}'")
-            return days_type_1
-
-        days = _parse_days(d.pop("days"))
+        days = PostApiMonitorsEstimateResponse200Type0WindowDays(d.pop("days"))
 
         start = d.pop("start")
 

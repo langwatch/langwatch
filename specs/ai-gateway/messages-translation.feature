@@ -103,7 +103,7 @@ Feature: Anthropic Messages translation: reaching non-Anthropic providers from a
     And the provider ends the stream without announcing completion
     When the client streams the request
     Then the gateway closes any open content blocks
-    And the client still receives `message_delta` and `message_stop`
+    And the stream ends with an Anthropic-shaped error, never a normal `message_stop`
 
   @bdd @messages-translation @unit
   Scenario: The stop reason survives translation

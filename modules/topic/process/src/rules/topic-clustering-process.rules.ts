@@ -57,7 +57,11 @@ export function runWindowFor({
   return { sinceMs: clusteredThroughMs, untilMs: startedAtMs - TOPIC_CLUSTERING_TRACE_SETTLE_MS };
 }
 
-/** A walk that ended unconfigured or gate-skipped clustered nothing, so its window stays open. */
+/** A walk that ended unconfigured, gate-skipped or suspended leaves its window open. */
 export function walkClusteredItsWindow(skippedReason: string | null | undefined): boolean {
-  return skippedReason !== "not_configured" && skippedReason !== "recently_clustered";
+  return (
+    skippedReason !== "not_configured" &&
+    skippedReason !== "recently_clustered" &&
+    skippedReason !== "organization_suspended"
+  );
 }

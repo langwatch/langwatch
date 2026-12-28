@@ -36,6 +36,13 @@ Feature: Canonical OTLP log processing
     And the retry can persist the record without creating a second logical record
 
   @unit
+  Scenario: A result reported again in its request says so
+    Given one log request with two results of one evaluation, and results of other evaluations
+    When log prepares the request
+    Then the first of the two says a later one replaces it
+    And every other record says nothing, also a result that names no evaluation id
+
+  @unit
   Scenario: A correlated log contributes to Trace without sharing ownership
     Given a durable canonical log has a valid wire or synthesized trace correlation
     When process composition dispatches its trace contribution
@@ -68,3 +75,17 @@ Feature: Canonical OTLP log processing
     Given the queue refuses the canonical batch for another reason
     When the log request finishes
     Then it answers unavailable and the failure is logged at error
+
+  @unit
+  Scenario: Dropped content is in no copy of a stored log record
+    Given a project whose privacy policy drops a record's prompt
+    When the Log service prepares the request
+    Then the drop runs before the record is redacted, flattened and canonicalised
+    And neither its attributes, its flat attributes nor its canonical payload hold the prompt
+
+  @unit
+  Scenario: A log request whose drop rules cannot be read is refused whole
+    Given a project whose privacy policy cannot be read
+    When a log request arrives
+    Then nothing is stored, because the content could be some the project drops
+    And it answers unavailable so the sender retries

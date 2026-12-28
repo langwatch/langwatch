@@ -1,9 +1,11 @@
+import { createHmac } from "node:crypto";
+
+import type { AuthzApi } from "@langwatch/authz-contract";
 /**
  * @vitest-environment node
  * The webhook door on the real GithubFeatureService: secret, then signature, then apply.
  */
-import { createHmac } from "node:crypto";
-
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { GithubModule } from "../../app/github.app.ts";
@@ -15,6 +17,9 @@ const rawBody = JSON.stringify({ zen: "Keep it logically awesome." });
 
 function harness({ webhookSecret }: { webhookSecret: string }) {
   const github = GithubModule.composeApi({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async () => ({ person: true, organization: true }),
+    }),
     repositories: MemoryGithubRepositories.create(),
     api: MemoryGithubApiAdapter.create(),
     config: {

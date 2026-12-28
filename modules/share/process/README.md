@@ -209,13 +209,13 @@ type Output = {
 
 Contract `../contract/src/share.trpc.ts:50`, router `src/transport/share.trpc.ts:11`.
 
-| Procedure                    | Kind     | Gate                        | Input                             | Output            |
-| ---------------------------- | -------- | --------------------------- | --------------------------------- | ----------------- |
-| `share.listForResource`      | query    | Permission `traces:share`   | `shareListForResourceInputSchema` | inline            |
-| `share.createShare`          | mutation | Permission `traces:share`   | `shareCreateInputSchema`          | `shareLinkSchema` |
-| `share.revoke`               | mutation | Permission `traces:share`   | `shareRevokeInputSchema`          | inline            |
-| `share.countTraceShares`     | query    | Permission `project:manage` | `shareProjectInputSchema`         | inline            |
-| `share.revokeAllTraceShares` | mutation | Permission `project:update` | `shareProjectInputSchema`         | inline            |
+| Procedure                    | Kind     | Gate                                      | Input                             | Output            |
+| ---------------------------- | -------- | ----------------------------------------- | --------------------------------- | ----------------- |
+| `share.listForResource`      | query    | Permission `traces:share and traces:view` | `shareListForResourceInputSchema` | inline            |
+| `share.createShare`          | mutation | Permission `traces:share and traces:view` | `shareCreateInputSchema`          | `shareLinkSchema` |
+| `share.revoke`               | mutation | Permission `traces:share`                 | `shareRevokeInputSchema`          | inline            |
+| `share.countTraceShares`     | query    | Permission `project:manage`               | `shareProjectInputSchema`         | inline            |
+| `share.revokeAllTraceShares` | mutation | Permission `project:update`               | `shareProjectInputSchema`         | inline            |
 
 ```typescript
 // share.listForResource

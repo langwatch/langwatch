@@ -14,6 +14,7 @@ import {
   syntheticScenarioRouteTable,
 } from "../../__tests__/support/instant-eval-scenario-judge.test-fakes.ts";
 import { HttpInstantEvalJudgeChannels } from "../../channels/http/http.instant-eval-judge.channels.ts";
+import { MemoryInstantEvalHostedSwitchesChannel } from "../../channels/memory/memory.instant-eval-hosted-switches.channel.ts";
 import { MemoryInstantEvalProviderSpendChannel } from "../../channels/memory/memory.instant-eval-provider-spend.channel.ts";
 import { MemoryInstantEvalJudgeRepositories } from "../../repositories/memory/memory.instant-eval-judge.repositories.ts";
 import { InstantEvalJudgeModule } from "../instant-eval-judge.app.ts";
@@ -105,7 +106,10 @@ async function boot({
       ...(await HttpInstantEvalJudgeChannels.create({
         config,
         secrets,
-        bound: { spend: MemoryInstantEvalProviderSpendChannel.create() },
+        bound: {
+          spend: MemoryInstantEvalProviderSpendChannel.create(),
+          flags: MemoryInstantEvalHostedSwitchesChannel.create(),
+        },
       })),
       logger: logged,
     },

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   evaluatorFailureOf,
-  redactedErrorOf,
+  holdsKeyText,
   redactSecretFragments,
   safeEvaluatorResult,
 } from "../evaluator-failure.ts";
@@ -125,19 +125,10 @@ describe("safeEvaluatorResult", () => {
   });
 });
 
-describe("redactedErrorOf", () => {
+describe("holdsKeyText", () => {
   /** @scenario "An evaluator failure message never carries key text" */
-  it("keeps no key text in a thrown error's message or stack", () => {
-    const logged = redactedErrorOf(new Error(LEAKED_KEY_TEXT));
-
-    expect(JSON.stringify(logged)).not.toMatch(/sk-proj|abcd1234/);
-    expect(logged.message).toContain("[redacted]");
-  });
-
-  it("keeps a thrown plain object's message, without key text", () => {
-    expect(redactedErrorOf({ message: "division by zero" })).toEqual({
-      message: "division by zero",
-    });
-    expect(redactedErrorOf({ message: LEAKED_KEY_TEXT }).message).toContain("[redacted]");
+  it("finds the key in a sentence, and none in one without", () => {
+    expect(holdsKeyText(LEAKED_KEY_TEXT)).toBe(true);
+    expect(holdsKeyText("division by zero")).toBe(false);
   });
 });

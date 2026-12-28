@@ -241,6 +241,33 @@ describe("an upcast declared on the owning pipeline", () => {
       await eventSourcing.close();
     });
 
+    /** @scenario "An upcast that throws is logged by the type of its error" */
+    it("names the upcast in our own sentence and keeps the error as the cause", () => {
+      const cause = new Error("cannot read zq7marka");
+      const { upcasts } = entitlementPipeline({
+        upcasts: {
+          events: [
+            {
+              from: { type: STORED },
+              to: CURRENT,
+              data: () => {
+                throw cause;
+              },
+            },
+          ],
+        },
+      });
+      const upcaster = EventUpcaster.of(upcasts);
+
+      expect(() => upcaster.apply(stored({ id: "e4" }))).toThrow(
+        expect.objectContaining({
+          name: "ValidationError",
+          reason: expect.not.stringContaining("zq7marka"),
+          cause,
+        }),
+      );
+    });
+
     /** @scenario "A stored type no upcast names is retried as undeclared" */
     it("retries a type neither declared nor upcast, naming it", async () => {
       const eventSourcing = runtimeWith(vi.fn());

@@ -165,18 +165,23 @@ describe("given the coding-agent views provisioned over the shipped migrations",
   let tenantB: ClickHouseClient;
   let database: string;
   let facts: string;
+  // Dated an hour ago: a fixed day outlives the tables' default retention and the rows are dropped.
+  const startedAt = Date.now() - 60 * 60 * 1000;
+  const clickHouseTime = (ms: number) => new Date(ms).toISOString().slice(0, 23).replace("T", " ");
 
   const sessionRow = ({ tenantId, sessionId }: { tenantId: string; sessionId: string }) => ({
     TenantId: tenantId,
     SessionId: sessionId,
     SessionKeySource: "agent",
     Version: "1",
-    StartedAt: "2026-02-20 12:00:00.000",
+    StartedAt: clickHouseTime(startedAt),
     Agent: "claude_code",
     AgentVersion: "1.0.0",
     GitBranch: "main",
     ModelCalls: 4,
     CostUsd: 1.5,
+    // Keep forever: the rows carry fixed dates, which the default retention would expire.
+    _retention_days: 0,
   });
 
   const eventRow = ({
@@ -190,13 +195,14 @@ describe("given the coding-agent views provisioned over the shipped migrations",
   }) => ({
     TenantId: tenantId,
     SessionId: sessionId,
-    TimeUnixMs: "2026-02-20 12:00:01.000",
+    TimeUnixMs: clickHouseTime(startedAt + 1000),
     // FixedString(64): padded so a short fixture id still fits the column.
     RecordId: recordId.padEnd(64, "0"),
     EventKind: "model_call",
     Agent: "claude_code",
     SessionKeySource: "agent",
     CostUsd: 0.02,
+    _retention_days: 0,
   });
 
   beforeAll(async () => {

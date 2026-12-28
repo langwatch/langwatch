@@ -1,7 +1,7 @@
 /**
  * The built-in judge models a project may pick: LangWatch's hosted model, when the server releases
- * it, then the project's own decision models, only for the evaluators Instant Evals answers. The
- * hosted pick is saved as the written id and named by the router flag (ADR-182, ADR-190).
+ * it or the judge already runs on it, then the project's own decision models, only for the
+ * evaluators Instant Evals answers. The router flag names the hosted pick (ADR-182, ADR-190).
  * @see modules/instant-eval/specs/instant-eval-judge-model.feature
  */
 import { useFeatureFlag } from "@langwatch/feature-flag-client";
@@ -48,10 +48,13 @@ export function useInstantEvalJudgeModels({
   projectId,
   organizationId,
   evaluatorType,
+  currentModel = "",
 }: {
   projectId: string | undefined;
   organizationId: string | undefined;
   evaluatorType: string | undefined;
+  /** The judge's own model: one on LangWatch's keeps it, released or not (ADR-286). */
+  currentModel?: string;
 }): {
   builtInModels: readonly BuiltInModel[];
   /** The picker's models plus any name a stored hosted id shows as. */
@@ -83,7 +86,8 @@ export function useInstantEvalJudgeModels({
     (model) => !isLangWatchDecisionModelId(model.value),
   );
   const offered = isJudgeRouted ? EVALS_PREVIEW_BUILT_IN_MODEL : INSTANT_EVALS_BUILT_IN_MODEL;
-  const hosted = access.data?.hostedReleased ? [offered] : NONE;
+  const keepsHosted = isLangWatchDecisionModelId(currentModel);
+  const hosted = access.data?.hostedReleased || keepsHosted ? [offered] : NONE;
   const builtInModels = own.length === 0 ? hosted : [...hosted, ...own];
 
   return {

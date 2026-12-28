@@ -7,7 +7,6 @@
  * @see specs/clickhouse/typed-query-builder.feature
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
-import { ClickHouseContainer, type StartedClickHouseContainer } from "@testcontainers/clickhouse";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { boundRows } from "../builder/bound-rows.ts";
@@ -16,9 +15,8 @@ import { clickhouseRead } from "../builder/read.ts";
 import { tenantScope } from "../builder/scope.ts";
 import { defineClickHouseTable } from "../builder/table.ts";
 import {
-  TEST_CLICKHOUSE_IMAGE,
-  TEST_CLICKHOUSE_TUNING,
-  testClickHouseProfilePins,
+  startTestClickHouseServer,
+  type TestClickHouseServer,
 } from "../clickhouse-test-endpoints.ts";
 import { TENANT_IDS_SETTING } from "../identity/tenantSetting.ts";
 
@@ -111,7 +109,7 @@ const SPANS = [
   { TenantId: A, TraceId: "t9", SpanId: "a9", StartTime: at(NOW) },
 ];
 
-let container: StartedClickHouseContainer | undefined;
+let server: TestClickHouseServer | undefined;
 let admin: ClickHouseClient;
 let reader: ClickHouseClient;
 
@@ -149,19 +147,13 @@ const both = tenantScope.set({ tenantIds: [A, B] });
 
 describe("given built joins sent as a reader under a row policy on ClickHouse 26.8", () => {
   beforeAll(async () => {
-    const pins = testClickHouseProfilePins();
-    container = await new ClickHouseContainer(TEST_CLICKHOUSE_IMAGE)
-      .withName(`builder-joins-${process.pid}-ch`)
-      .withResourcesQuota({ memory: 3 })
-      .withEnvironment({ CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1" })
-      .withCopyContentToContainer([TEST_CLICKHOUSE_TUNING, pins.file])
-      .withStartupTimeout(120_000)
-      .start();
-    const url = container.getHttpUrl();
+    server = await startTestClickHouseServer({ name: "builder-joins", environment: process.env });
+    const { url, settings } = server;
     admin = createClient({
       url,
-      username: container.getUsername(),
-      password: container.getPassword(),
+      username: server.username,
+      password: server.password,
+      clickhouse_settings: settings,
     });
     const tables = ["trace_summaries", "evaluation_runs", "stored_spans"];
     for (const query of [
@@ -197,13 +189,19 @@ describe("given built joins sent as a reader under a row policy on ClickHouse 26
         clickhouse_settings: { optimize_on_insert: 0 },
       });
     }
-    reader = createClient({ url, username: READER, password: READER_PASSWORD, database: DATABASE });
+    reader = createClient({
+      url,
+      username: READER,
+      password: READER_PASSWORD,
+      database: DATABASE,
+      clickhouse_settings: settings,
+    });
   }, 300_000);
 
   afterAll(async () => {
     await reader?.close();
     await admin?.close();
-    await container?.stop();
+    await server?.release({ databases: [DATABASE], users: [READER] });
   }, 60_000);
 
   describe("when a LEFT join's latest-version side is filtered to its unmatched rows", () => {

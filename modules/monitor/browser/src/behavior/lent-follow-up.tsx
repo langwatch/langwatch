@@ -36,6 +36,7 @@ export function LentReplicateNote(props: OnlineEvaluationReplicateNoteProps): Re
 export function useFollowUpSave() {
   const registered = useRef<OnlineEvaluationSavedHandler | undefined>(undefined);
   const [isBlocked, setIsBlocked] = useState(false);
+  const [isChanged, setIsChanged] = useState(false);
   return {
     register: (save: OnlineEvaluationSavedHandler | undefined) => {
       registered.current = save;
@@ -43,6 +44,9 @@ export function useFollowUpSave() {
     /** Whether a ticked follow-up action misses its destination, so the evaluation cannot save. */
     isBlocked,
     setBlocked: setIsBlocked,
+    /** Whether the row differs from what is saved. */
+    isChanged,
+    setChanged: setIsChanged,
     /** Undefined when it saved or there was nothing to save; the error when it failed. */
     run: async (saved: { monitorId: string; name: string }): Promise<unknown> => {
       try {

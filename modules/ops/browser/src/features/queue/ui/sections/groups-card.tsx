@@ -138,9 +138,8 @@ export function GroupsCard({ queueNames }: { queueNames: string[] }) {
     unpauseTenantMutation,
   } = actions;
 
-  // Tenant-scoped controls. Activated when the search box is a single
-  // tenant prefix (no slash) — typically `project_…`. Reuses the same
-  // search input the operator was already typing for filter scope.
+  // Tenant-scoped controls, shown when the search box holds one id: a project's or an
+  // organization's. Reuses the search input the operator was already typing in.
   const tenantScope = tenantScopeOf(search);
 
   const pausedTenantsQuery = api.ops.listPausedTenants.useQuery(
@@ -723,6 +722,7 @@ function GroupsFilterBar({
   onSearch,
 }: {
   actions?: ReactNode;
+  /** The status filters; the search stays, since an idle tenant can be paused too. */
   showFilters: boolean;
   statusButtons: StatusButton[];
   statusFilter: StatusFilter;
@@ -745,34 +745,33 @@ function GroupsFilterBar({
       <Spacer />
       {actions}
       {showFilters && (
-        <>
-          <HStack gap={1}>
-            {statusButtons.map((btn) => (
-              <Button
-                key={btn.value}
-                size="sm"
-                variant={statusFilter === btn.value ? "solid" : "ghost"}
-                colorPalette={btn.color}
-                onClick={() => onStatusFilter(btn.value)}
-              >
-                {btn.label} {btn.count > 0 ? `(${btn.count})` : ""}
-              </Button>
-            ))}
-          </HStack>
-          <Box position="relative" width="200px">
-            <Box position="absolute" left={2.5} top="50%" transform="translateY(-50%)" zIndex={1}>
-              <Search size={11} color="var(--chakra-colors-fg-muted)" />
-            </Box>
-            <Input
+        <HStack gap={1}>
+          {statusButtons.map((btn) => (
+            <Button
+              key={btn.value}
               size="sm"
-              placeholder="Search..."
-              value={search}
-              onChange={(e) => onSearch(e.target.value)}
-              paddingLeft={7}
-            />
-          </Box>
-        </>
+              variant={statusFilter === btn.value ? "solid" : "ghost"}
+              colorPalette={btn.color}
+              onClick={() => onStatusFilter(btn.value)}
+            >
+              {btn.label} {btn.count > 0 ? `(${btn.count})` : ""}
+            </Button>
+          ))}
+        </HStack>
       )}
+      <Box position="relative" width="200px">
+        <Box position="absolute" left={2.5} top="50%" transform="translateY(-50%)" zIndex={1}>
+          <Search size={11} color="var(--chakra-colors-fg-muted)" />
+        </Box>
+        <Input
+          size="sm"
+          aria-label="Search groups, or an id to pause"
+          placeholder="Search..."
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          paddingLeft={7}
+        />
+      </Box>
     </HStack>
   );
 }

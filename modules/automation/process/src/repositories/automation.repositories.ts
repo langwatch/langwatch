@@ -12,6 +12,7 @@ import type { EmailSuppressionRepository } from "./email-suppression.repository.
 import type { GraphTriggerSentRepository } from "./graph-trigger-sent.repository.ts";
 import type { TriggerFireHistoryRepository } from "./trigger-fire-history.repository.ts";
 import type { TriggerLatestEvaluationRepository } from "./trigger-latest-evaluation.repository.ts";
+import type { TriggerQueryRefusalRepository } from "./trigger-query-refusal.repository.ts";
 import type { TriggerSentCensusRepository } from "./trigger-sent-census.repository.ts";
 import type { TriggerSentRetentionRepository } from "./trigger-sent-retention.repository.ts";
 import type { TriggerRepository } from "./trigger.repository.ts";
@@ -24,6 +25,8 @@ import type { ValueAlertIncidentRepository } from "./value-alert-incident.reposi
  */
 export interface AutomationRepositories {
   readonly triggers: TriggerRepository;
+  /** Refusals in a row of a trigger's query, and the pause they lead to. */
+  readonly queryRefusals: TriggerQueryRefusalRepository;
   readonly history: TriggerFireHistoryRepository;
   /** Each alert's latest-evaluation snapshot. */
   readonly latestEvaluations: TriggerLatestEvaluationRepository;

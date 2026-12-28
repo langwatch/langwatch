@@ -93,6 +93,33 @@ describe("given a model its provider shut down", () => {
   });
 });
 
+describe("given the models Doubleword retired on 21 December 2026", () => {
+  const RETIRED_TO_REPLACEMENT = {
+    "deepseek-ai/DeepSeek-V4-Pro-0813": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "deepseek-ai/DeepSeek-V4.1-Flash": "deepseek-ai/DeepSeek-V4.1-Flash-1017",
+    "meta-models/Muse-Glimmer-30B": "google/gemma-4-31B-it",
+    "meta/muse-spark-open": "Qwen/Qwen3.8-27B-FP8",
+    "moonshotai/kimi-k3": "moonshotai/Kimi-K3.1-Pro",
+  };
+
+  /** @scenario A model Doubleword retired is not offered while its list still carries it */
+  it("offers the replacements only, and keeps the old prices", () => {
+    const listed = getPickableProviderModelOptions("doubleword", "chat").map(({ value }) => value);
+
+    for (const [retired, replacement] of Object.entries(RETIRED_TO_REPLACEMENT)) {
+      const id = `doubleword/${retired}`;
+      expect(listed, id).not.toContain(retired);
+      expect(allModelOptions, id).not.toContain(id);
+      expect(listed, id).toContain(replacement);
+      expect(findModelById(id)[0]?.pricing.inputCostPerToken, id).toBeGreaterThan(0);
+      expect(unavailableModelReason({ model: id })).toBe(
+        "Doubleword shut this model down on 21 December 2026. Pick a different model.",
+      );
+    }
+    expect(isShutDownModel("moonshotai/kimi-k3")).toBe(false);
+  });
+});
+
 describe("given the shutdown dates", () => {
   /** @scenario Every shutdown date names a catalogue model */
   it("names a catalogue model on each line", () => {

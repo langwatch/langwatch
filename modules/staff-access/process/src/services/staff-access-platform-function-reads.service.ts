@@ -8,6 +8,7 @@ import type { DataRetentionApi, ResolvedRetention } from "@langwatch/data-retent
 import type { BillingApi } from "@langwatch/enterprise-billing-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluationApi } from "@langwatch/evaluation-contract";
+import type { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { pMapLimited } from "@langwatch/eventing";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { LangyApi } from "@langwatch/langy-contract";
@@ -43,10 +44,13 @@ import {
 import { isoText } from "../rules/staff-access.rules.ts";
 import { StaffAccessBugReportReadsService } from "./staff-access-bug-report-reads.service.ts";
 import { StaffAccessEvaluatorProjectReadsService } from "./staff-access-evaluator-project-reads.service.ts";
+import { StaffAccessJudgePromptReadsService } from "./staff-access-judge-prompt-reads.service.ts";
 import type { StaffAccessLeaseService } from "./staff-access-lease.service.ts";
+import type { StaffAccessModelShutdownProjectsService } from "./staff-access-model-shutdown-projects.service.ts";
 import type { StaffAccessModelShutdownReadsService } from "./staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessOnlineEvaluationReadsService } from "./staff-access-online-evaluation-reads.service.ts";
 import { StaffAccessPiiUsageReadsService } from "./staff-access-pii-usage-reads.service.ts";
+import { StaffAccessUpgradeReadsService } from "./staff-access-upgrade-reads.service.ts";
 
 type PlatformReadsDeps = Readonly<{
   ops: Pick<
@@ -54,7 +58,9 @@ type PlatformReadsDeps = Readonly<{
     | "getUpgradeStatus"
     | "findServingProcesses"
     | "listUpgradeSteps"
+    | "getUpgradeStep"
     | "listUpgradeTenants"
+    | "listSystemMigrations"
     | "summarizeBugReportScreening"
   >;
   langy: Pick<LangyApi, "getMirrorSettings">;
@@ -66,7 +72,7 @@ type PlatformReadsDeps = Readonly<{
     | "getAllMembers"
     | "findProvisioningSummary"
   >;
-  monitors: Pick<MonitorApi, "list">;
+  monitors: Pick<MonitorApi, "list" | "findPromptConditions">;
   entitlements: Pick<EntitlementApi, "getActivePlan">;
   auth: Pick<AuthApi, "findSessionUsersSince">;
   dataRetention: Pick<DataRetentionApi, "getResolvedForProject" | "getRetroactiveMutationProgress">;
@@ -75,11 +81,13 @@ type PlatformReadsDeps = Readonly<{
     EvaluationApi,
     "countEvaluatorUsageByType" | "countEvaluatorRunsByProject" | "countEvaluatorVersionCoverage"
   >;
+  evaluators: Pick<EvaluatorApi, "findPromptConditions">;
   automations: Pick<AutomationApi, "getTriggerSentRetention" | "findEvaluationAlertFires">;
   dataPrivacy: Pick<DataPrivacyApi, "countPiiRedactionOutcomes" | "findPiiRedactionUsage">;
   gateway: Pick<GatewayApi, "findPiiRedactionSpendDays">;
   billing: Pick<BillingApi, "getCreditPayer">;
   modelShutdowns: Pick<StaffAccessModelShutdownReadsService, "shutdownUsage">;
+  modelShutdownProjects: Pick<StaffAccessModelShutdownProjectsService, "shutdownProjects">;
   /** `signups.recent` answers with the lease's own guard (ADR-219, decision 9). */
   lease: Pick<StaffAccessLeaseService, "recentSignups">;
 }>;
@@ -101,16 +109,21 @@ export class StaffAccessPlatformFunctionReadsService {
   ) {
     const piiUsageReads = StaffAccessPiiUsageReadsService.create(deps);
     const onlineEvaluationReads = StaffAccessOnlineEvaluationReadsService.create(deps);
+    const upgradeReads = StaffAccessUpgradeReadsService.create(deps);
+    const judgePromptReads = StaffAccessJudgePromptReadsService.create(deps);
     this.reads = {
       "releases.state": (call) => this.releasesState(call),
       "upgrade.step_failures": (call) => this.stepFailures(call),
+      "upgrade.steps": (call) => upgradeReads.steps(call),
       "org.retention": (call) => this.retention(call),
       "evaluators.platform_usage": (call) => this.evaluatorProjects.platformUsage(call),
       "evaluators.version_coverage": (call) => onlineEvaluationReads.versionCoverage(call),
+      "evaluators.prompt_conditions": (call) => judgePromptReads.promptConditions(call),
       "automation.trigger_sent_retention": () => onlineEvaluationReads.triggerSentRetention(),
       "automation.alert_fire_lag": (call) => onlineEvaluationReads.alertFireLag(call),
       "evaluators.projects_by_type": (call) => this.evaluatorProjects.projectsByType(call),
       "models.shutdown_usage": (call) => this.deps.modelShutdowns.shutdownUsage(call),
+      "models.shutdown_projects": (call) => this.deps.modelShutdownProjects.shutdownProjects(call),
       "pii.redaction_fallbacks": (call) => this.piiFallbacks(call),
       "pii.usage_by_org": (call) => piiUsageReads.usageByOrg(call),
       "platform.bug_reports": (call) => this.bugReportReads.bugReports(call),

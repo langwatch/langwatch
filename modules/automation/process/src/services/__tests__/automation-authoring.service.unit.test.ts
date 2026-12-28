@@ -152,14 +152,15 @@ describe("given a trigger paused for runaway volume", () => {
         update,
       });
 
-      await service.setActive({
-        projectId: "project-1",
-        triggerId: "trigger-1",
-        active: true,
-      });
+      const checked = { query: "SELECT TraceId FROM traces WHERE TotalCost > 1" };
+      await service.setActive(
+        { projectId: "project-1", triggerId: "trigger-1", active: true },
+        checked,
+      );
 
       expect(update).toHaveBeenCalledWith(
         expect.objectContaining({ active: true, pausedReason: null, pausedAt: null }),
+        checked,
       );
     });
   });

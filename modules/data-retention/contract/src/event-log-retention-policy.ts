@@ -34,6 +34,10 @@ export const INDEFINITE_EVENT_TYPES = [
   "lw.experiment.trace_rows_erase_failed",
   "lw.evaluation.trace_rows_erased",
   "lw.evaluation.trace_rows_erase_failed",
+  "lw.coding_agent.trace_rows_erased",
+  "lw.coding_agent.trace_rows_erase_failed",
+  "lw.scenario.trace_rows_erased",
+  "lw.scenario.trace_rows_erase_failed",
 ] as const;
 
 /**
@@ -47,6 +51,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   log: "traces",
   metric: "traces",
   coding_agent_session: "traces",
+  // The sessions an erasure found, for its retries; its erased and failed facts never expire.
+  coding_agent_trace_erasure: "traces",
   evaluation: "traces",
   trace_collector_evaluation: "traces",
   langy_conversation: "traces",
@@ -74,6 +80,8 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   simulation_run: "scenarios",
   simulation_set: "scenarios",
   suite_run: "scenarios",
+  // The runs an erasure found, for its retries; its erased and failed facts never expire.
+  scenario_trace_erasure: "scenarios",
   // Everything else: lifecycle, configuration, billing, authz, identity, governance, meters.
   agent: "indefinite",
   agent_stop: "indefinite",
@@ -88,8 +96,6 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   analytics_trace_erasure: "indefinite",
   instant_eval_trace_erasure: "indefinite",
   log_trace_erasure: "indefinite",
-  coding_agent_trace_erasure: "indefinite",
-  scenario_trace_erasure: "indefinite",
   governance_trace_erasure: "indefinite",
   automation_trace_erasure: "indefinite",
   gateway_trace_erasure: "indefinite",
@@ -98,6 +104,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   billing_report: "indefinite",
   coding_assistant_billing: "indefinite",
   connected_billing: "indefinite",
+  credit_auto_top_up: "indefinite",
   data_retention_project: "indefinite",
   dataset: "indefinite",
   data_retention_drift: "indefinite",
@@ -146,6 +153,7 @@ export const RETENTION_CLASS_BY_AGGREGATE_TYPE: Record<string, EventLogRetention
   signup_screening: "indefinite",
   sso_connection: "indefinite",
   sso_sign_in_provider: "indefinite",
+  staff_access_request: "indefinite",
   system_migration_pass: "indefinite",
   user: "indefinite",
   user_account: "indefinite",

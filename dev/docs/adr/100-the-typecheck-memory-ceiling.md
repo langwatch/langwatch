@@ -98,9 +98,11 @@ and under amber or red runs every check in its smallest shape:
   budget assumes RAM that a pressured machine does not have.
 
 Explicit `GOMEMLIMIT`, `GOMAXPROCS` and `CHECK_SLOTS` still win, and
-`CHECK_PRESSURE=green|amber|red` forces the level (for tests, and for an
-operator who knows better). A machine the queue cannot read is green: a
-governor that cannot see must not throttle.
+`CHECK_PRESSURE=green|amber|red` sets the level a run starts with (for tests,
+and for a launcher that has measured the machine already). It is a hint: a run
+still queued a second later goes by haven's own reading, because the hint was
+taken once and a wait can last many minutes. A machine the queue cannot read
+gets one check at a time. The daemon still leaves stacks alone there.
 
 With no forced level, CI reads green by rule, before any measurement. An
 explicit `CHECK_PRESSURE` is read first and still wins there, for a CI test that

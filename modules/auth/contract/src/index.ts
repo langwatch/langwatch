@@ -4,6 +4,7 @@ export {
   type BlockedSignUp,
   type BlockedSignUpRefusal,
   type BrowserSessionApi,
+  type BrowserSessionsEnding,
   type CliAccessSession,
   cliAccessSessionSchema,
   type CliSessionTokens,

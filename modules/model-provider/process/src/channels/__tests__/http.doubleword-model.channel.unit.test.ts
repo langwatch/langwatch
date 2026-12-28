@@ -5,7 +5,7 @@ import { HttpDoublewordModelChannel } from "../http/http.doubleword-model.channe
 import { MemoryDoublewordModelChannel } from "../memory/memory.doubleword-model.channel.ts";
 
 const FLASH = {
-  model_name: "deepseek-ai/DeepSeek-V4.1-Flash",
+  model_name: "deepseek-ai/DeepSeek-V4.1-Flash-1017",
   model_type: "CHAT",
   tariffs: [
     {

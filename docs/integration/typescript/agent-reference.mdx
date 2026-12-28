@@ -155,7 +155,9 @@ agent.scenario.teardown(async (run, state, params) => {
 
 Each hook returns `{ changes?, state? }`, or no value. `changes` is a list of strings: at most 50, each at most 500 characters, 16 KiB in all. `state` is a JSON object up to 64 kilobytes.
 
-The SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A hook written before `changes` existed that returns only a `state` key now sends what that key holds as the state.
+From `langwatch` 3.4.0, the SDK reads that shape only when every key is `changes` or `state`, `changes` is missing, null or a list, and `state` is missing, null or an object; any other object is sent as the state itself. A hook written before `changes` existed that returns only a `state` key sends what that key holds as the state.
+
+Up to 3.3.0 the SDK sends any object a hook returns as the state, so `changes` never reaches the run: on those versions, return the state object itself, such as `{ customerId: "cus_123" }`.
 
 If a change is not a string, the hook fails, and its state is still sent for teardown. Changes over a limit do not fail it: the run keeps none of them and says so.
 

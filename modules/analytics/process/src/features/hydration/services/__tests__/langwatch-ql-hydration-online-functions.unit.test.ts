@@ -4,7 +4,10 @@
  * @see specs/lwql/online-evaluation-functions.feature
  */
 
-import type { LangWatchQLAppFunctionCall } from "@langwatch/analytics-contract";
+import type {
+  LangWatchQLAppFunctionCall,
+  LangWatchQLProtections,
+} from "@langwatch/analytics-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { Span, Trace } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
@@ -79,14 +82,23 @@ function hydration({
   threadTraces = [],
   render = renderer(),
   maxHydratedValueBytes = 4_000_000,
+  protections = { catalogue: EVERY_CATALOGUE_PERMISSION },
+  protect = (entry) => entry,
 }: {
   traces?: readonly Trace[];
   threadTraces?: readonly Trace[];
   render?: LangWatchQLTraceRenderer;
   maxHydratedValueBytes?: number;
+  protections?: LangWatchQLProtections;
+  /** What the trace read does to a stored trace under the protections it was handed. */
+  protect?: (trace: Trace, protections: LangWatchQLProtections) => Trace;
 }) {
-  const readTraces = vi.fn<LangWatchQLTraceSource["readTraces"]>(async ({ projectId, traceIds }) =>
-    traces.filter((entry) => entry.project_id === projectId && traceIds.includes(entry.trace_id)),
+  const readTraces = vi.fn<LangWatchQLTraceSource["readTraces"]>(async (input) =>
+    traces
+      .filter(
+        (entry) => entry.project_id === input.projectId && input.traceIds.includes(entry.trace_id),
+      )
+      .map((entry) => protect(entry, input.protections)),
   );
   const source = createApiFixture<LangWatchQLTraceSource>(
     {
@@ -106,7 +118,7 @@ function hydration({
   const run = (call: LangWatchQLAppFunctionCall, key = "trace-a") =>
     service.hydrate({
       projectIds: ["project-1"],
-      protections: { catalogue: EVERY_CATALOGUE_PERMISSION },
+      protections,
       calls: [call],
       columns: [{ name: call.column, type: "String" }],
       rows: [{ [call.column]: key }],
@@ -251,6 +263,47 @@ describe("given span_output over a trace", () => {
       expect(result.valueTruncations).toEqual([
         { column: "value", function: "span_output", values: 1 },
       ]);
+    });
+  });
+
+  describe("when the named span is a tool call", () => {
+    const PLACEHOLDER = "[REDACTED] (visible to members of this project)";
+    const orderTrace = (output: Span["output"]) =>
+      trace({ spans: [{ name: "get_order", type: "tool", output }] });
+
+    const readAs = ({ canSeeTools }: { canSeeTools: boolean }) =>
+      hydration({
+        traces: [orderTrace(json(ORDER))],
+        protections: {
+          catalogue: EVERY_CATALOGUE_PERMISSION,
+          canSeeCapturedInput: true,
+          canSeeCapturedOutput: true,
+          contentCategories: { tools: { canSee: canSeeTools } },
+        },
+        // Answers as the trace module does, from the protections the read was handed. The hiding
+        // itself is proved in trace's trace-read-redaction.unlabelled-tools.unit.test.ts.
+        protect: (entry, protections) =>
+          protections.contentCategories?.tools?.canSee === false
+            ? orderTrace(text(PLACEHOLDER))
+            : entry,
+      });
+
+    /** @scenario "span_output of a tool span reads the placeholder for a caller who cannot see tool calls" */
+    it("reads the placeholder for a caller who cannot see tool calls", async () => {
+      const { run } = readAs({ canSeeTools: false });
+
+      expect((await run(spanOutput("get_order", "$"))).rows).toEqual([{ value: PLACEHOLDER }]);
+      expect((await run(spanOutput("get_order", "$.status"))).rows).toEqual([{ value: null }]);
+    });
+
+    /** @scenario "span_output of a tool span reads the placeholder for a caller who cannot see tool calls" */
+    it("reads the value for a caller who can see tool calls", async () => {
+      const { run } = readAs({ canSeeTools: true });
+
+      expect((await run(spanOutput("get_order", "$"))).rows).toEqual([
+        { value: JSON.stringify(ORDER) },
+      ]);
+      expect((await run(spanOutput("get_order", "$.status"))).rows).toEqual([{ value: "shipped" }]);
     });
   });
 

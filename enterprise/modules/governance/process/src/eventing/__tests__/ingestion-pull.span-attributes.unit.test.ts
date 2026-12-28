@@ -57,6 +57,15 @@ const attributesByCommand = {
     }),
     declared: ["payload.run_id", "payload.source_id"],
   },
+  recordRunSkipped: {
+    attributes: commands.recordRunSkipped.getSpanAttributes?.({
+      ...ENVELOPE,
+      sourceId: "src_1",
+      runId: "run_1",
+      scheduledFor: 1,
+    }),
+    declared: ["payload.run_id", "payload.source_id"],
+  },
   requestAgentsListing: {
     attributes: commands.requestAgentsListing.getSpanAttributes?.({ ...ENVELOPE, ...LISTING }),
     declared: ["payload.request_id", "payload.source_id"],

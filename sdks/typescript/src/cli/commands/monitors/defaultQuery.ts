@@ -121,6 +121,12 @@ export const planMonitorQuery = ({
   };
 };
 
+/** The status the platform refused with; undefined when the failure is not an answer of its. */
+export const refusedStatusOf = (error: unknown): number | undefined => {
+  if (isLangWatchHandledError(error)) return error.httpStatus;
+  return error instanceof MonitorsApiError ? error.status : undefined;
+};
+
 /**
  * The defaults of a level, or null where the server does not answer them: an older LangWatch, or
  * a key that may create but not view. An unknown evaluator and a failing server still throw.
@@ -132,8 +138,7 @@ export const fetchDefaults = async (
   try {
     return await service.getDefaults(params);
   } catch (error) {
-    const rawStatus = error instanceof MonitorsApiError ? error.status : undefined;
-    const status = isLangWatchHandledError(error) ? error.httpStatus : rawStatus;
+    const status = refusedStatusOf(error);
     const isUnknownEvaluator =
       isLangWatchHandledError(error) && error.code === "evaluator_not_found";
     if (isUnknownEvaluator || (status !== 403 && status !== 404)) throw error;

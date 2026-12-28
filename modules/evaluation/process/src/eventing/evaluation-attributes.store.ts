@@ -5,6 +5,7 @@ import type {
   FoldStateRead,
 } from "@langwatch/eventing";
 
+import { holdsEvaluation } from "../rules/evaluation-reported-again.rules.ts";
 import type { EvaluationErasedTraceService } from "../services/evaluation-erased-trace.service.ts";
 import { EVALUATION_ANALYTICS_PROJECTION_VERSION_LATEST } from "./evaluation-analytics-fold.projection.ts";
 import {
@@ -52,6 +53,7 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
     state: EvaluationAnalyticsData,
     context: ProjectionStoreContext,
   ): Promise<EvaluationAnalyticsData> {
+    if (!holdsEvaluation(state)) return state;
     const [kept] = await this.keptEntries([{ state, context }]);
     if (!kept) return { ...state, label: null, score: null, passed: null };
     const entry = this.toRow(state, context);
@@ -69,7 +71,7 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
       context: ProjectionStoreContext;
     }[],
   ): Promise<void> {
-    const kept = await this.keptEntries(entries);
+    const kept = await this.keptEntries(entries.filter(({ state }) => holdsEvaluation(state)));
     const batchRows = kept.map(({ state, context }) => this.toRow(state, context));
     if (batchRows.length === 0) return;
 
@@ -99,13 +101,9 @@ export class EvaluationAnalyticsStore implements FoldProjectionStore<EvaluationA
     retentionDays: number;
     appliedEventIds: string[];
   } {
-    // ALWAYS writes; gate removed because evaluationId stamped from aggregateId always.
-    const stateWithId: EvaluationAnalyticsData = state.evaluationId
-      ? state
-      : { ...state, evaluationId: String(context.aggregateId) };
     return {
       row: this.rowProjection.project({
-        state: stateWithId,
+        state,
         tenantId: String(context.tenantId),
         version: EVALUATION_ANALYTICS_PROJECTION_VERSION_LATEST,
       }),

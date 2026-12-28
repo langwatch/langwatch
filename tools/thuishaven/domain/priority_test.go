@@ -126,19 +126,19 @@ func TestShouldYieldToAHigherPriorityWaiter(t *testing.T) {
 	t.Run("a lower-priority waiter yields", func(t *testing.T) {
 		self := WaiterState{Caller: SubAgent, Waited: 0}
 		others := []WaiterState{{Caller: Interactive, Waited: 0}}
-		if !ShouldYield(self, others) {
+		if !RoomBehind(self, others).Yield {
 			t.Fatal("a sub-agent that just arrived must yield to a person")
 		}
 	})
 	t.Run("the highest-priority waiter never yields", func(t *testing.T) {
 		self := WaiterState{Caller: Interactive, Waited: 0}
 		others := []WaiterState{{Caller: SubAgent, Waited: 24 * time.Hour}}
-		if ShouldYield(self, others) {
+		if RoomBehind(self, others).Yield {
 			t.Fatal("a person must not yield to a fully aged sub-agent, only catch up to")
 		}
 	})
 	t.Run("no other waiters never yields", func(t *testing.T) {
-		if ShouldYield(WaiterState{Caller: SubAgent}, nil) {
+		if RoomBehind(WaiterState{Caller: SubAgent}, nil).Yield {
 			t.Fatal("a lone waiter has nobody to yield to")
 		}
 	})

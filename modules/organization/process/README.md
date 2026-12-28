@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:324`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:341`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -78,10 +78,18 @@ acceptSignUpReview(input: Readonly<{ userId: string; operatorId: string }>): Pro
 
 #### `isUnderReview`
 
-Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with the runner gate on; never while a paid seat lasts; an unscreened account is screened now. Never throws: a failed read is reported, answering `failClosed` (a mint asks it) in enforce only.
+Whether a gated door holds the account (ADR-223 3): in enforce, or at a `runsCode` door with the runner gate on; never with a paid seat, whose release enforce accepts; an unscreened one is screened now. Never throws: a failed read is reported, `failClosed` holding in enforce only.
 
 ```typescript
 isUnderReview(input: Readonly<{ userId: string; failClosed?: boolean; runsCode?: boolean }>): Promise<boolean>;
+```
+
+#### `findHeldSignUps`
+
+Which of these accounts wait on sign-up review now (enforce only). Nobody is screened; a paid seat that frees a waiting review records its accept. A failed read, a paid seat's too, is reported and rejects, so the caller retries.
+
+```typescript
+findHeldSignUps(input: Readonly<{ userIds: readonly string[] }>): Promise<string[]>;
 ```
 
 #### `isOrganizationUnderReview`
@@ -360,6 +368,38 @@ An admin's acceptance of that price (ADR-201); a second call keeps the first rec
 recordPiiRedactionModelAcceptance(input: { organizationId: string; userId: string; }): Promise<void>;
 ```
 
+#### `getPiiPriceAcceptances`
+
+When the PII price was accepted, epoch ms: for the whole organization, for checks only.
+
+```typescript
+getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
+```
+
+#### `recordPiiChecksPriceAcceptance`
+
+An admin's acceptance of the PII price for checks only; the first admin's is kept. Over a charge staff set it adds the admin and keeps the date.
+
+```typescript
+recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
+```
+
+#### `recordPiiChecksStaffCharge`
+
+Charges PII checks from now on LangWatch's word, naming no user; an earlier date is kept.
+
+```typescript
+recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
+```
+
+#### `withdrawPiiChecksStaffCharge`
+
+Takes a charge staff set away, with its date, unless an admin accepted either price.
+
+```typescript
+withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
+```
+
 #### `writeGuidedOnboardingState`
 
 Replaces the record, leaving every other sign-up answer where it is.
@@ -462,6 +502,14 @@ Organizations founded in [fromMs, toMs], each with its founder and the founder's
 
 ```typescript
 findFoundedBetween(input: { fromMs: number; toMs: number; followUntilMs: number; }): Promise<OrganizationFounding[]>;
+```
+
+#### `findSignUpMemberships`
+
+The person's active memberships, oldest organization first: nurturing's accept replay.
+
+```typescript
+findSignUpMemberships(input: Readonly<{ userId: string }>): Promise<SignUpMembership[]>;
 ```
 
 #### `findRepresentatives`
@@ -2338,7 +2386,7 @@ type Input = z.infer<typeof organizationApiScopeSchema>; // ../contract/src/orga
 type Output = z.infer<typeof organizationListedInvitesSchema>; // ../contract/src/organization.responses.ts:116
 
 // invite.acceptInvite
-// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:275
+// Input: organizationApiAcceptInviteInputSchema, ../contract/src/organization.trpc-schemas.ts:283
 interface Input {
   inviteCode: string;
   captchaToken?: string;
@@ -2599,7 +2647,7 @@ interface Output {
 }
 
 // organization.updateTeamMemberRole
-// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:340
+// Input: organizationApiUpdateTeamMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:348
 interface Input {
   teamId: string;
   userId: string;
@@ -2619,7 +2667,7 @@ type Output = {
 }[];
 
 // organization.updateMemberRole
-// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:299
+// Input: organizationApiUpdateMemberRoleInputSchema, ../contract/src/organization.trpc-schemas.ts:307
 interface Input {
   userId: string;
   organizationId: string;
@@ -2714,7 +2762,7 @@ interface Input {
 type Output = z.infer<typeof organizationWriteAckSchema>; // ../contract/src/organization.responses.ts:14
 
 // organization.getAuditLogs
-// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:364
+// Input: organizationApiAuditLogsInputSchema, ../contract/src/organization.trpc-schemas.ts:372
 interface Input {
   organizationId: string;
   projectId?: string;
@@ -2961,7 +3009,7 @@ interface Output {
 
 ### `signUpScreening`
 
-Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-up-screening.trpc.ts:14`.
+Contract `../contract/src/sign-up-screening.ts:236`, router `src/transport/sign-up-screening.trpc.ts:14`.
 
 | Procedure                 | Kind     | Gate                             | Input                           | Output |
 | ------------------------- | -------- | -------------------------------- | ------------------------------- | ------ |
@@ -2970,11 +3018,11 @@ Contract `../contract/src/sign-up-screening.ts:233`, router `src/transport/sign-
 
 ```typescript
 // signUpScreening.reviews
-// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:223
+// Input: signUpReviewsInputSchema, ../contract/src/sign-up-screening.ts:226
 interface Input {
   userIds: string[];
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:236
+// Output: inline, ../contract/src/sign-up-screening.ts:239
 type Output = {
   userId: string;
   screeningId: string;
@@ -2984,11 +3032,11 @@ type Output = {
 }[];
 
 // signUpScreening.accept
-// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:230
+// Input: acceptSignUpReviewInputSchema, ../contract/src/sign-up-screening.ts:233
 interface Input {
   userId: string;
 }
-// Output: inline, ../contract/src/sign-up-screening.ts:239
+// Output: inline, ../contract/src/sign-up-screening.ts:242
 interface Output {
   accepted: number;
 }
@@ -3215,10 +3263,10 @@ Declared at `src/eventing/sign-up-screening.pipeline.ts:103`. Events: `signUpScr
 
 | Kind   | Leaf                               | Environment variable                    | Declared at                                  |
 | ------ | ---------------------------------- | --------------------------------------- | -------------------------------------------- |
-| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:443`            |
-| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:444`            |
-| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:445`            |
-| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:446`            |
+| secret | `internalSlackSignupsWebhook`      | `SLACK_CHANNEL_SIGNUPS`                 | `src/app/organization.app.ts:449`            |
+| secret | `internalSlackBotToken`            | `SLACK_BUG_REPORTS_BOT_TOKEN`           | `src/app/organization.app.ts:450`            |
+| secret | `signUpScreeningGatewayKey`        | `SIGN_UP_SCREENING_GATEWAY_KEY`         | `src/app/organization.app.ts:451`            |
+| secret | `signUpCompanyScreeningGatewayKey` | `SIGN_UP_COMPANY_SCREENING_GATEWAY_KEY` | `src/app/organization.app.ts:452`            |
 | config | `slackApiBase`                     | `SLACK_API_BASE`                        | `../contract/src/organization.config.ts:30`  |
 | config | `signUp.mode`                      | `SIGN_UP_MODE`                          | `../contract/src/organization.config.ts:32`  |
 | config | `signUp.allowedDomains`            | `SIGN_UP_ALLOWED_DOMAINS`               | `../contract/src/organization.config.ts:33`  |

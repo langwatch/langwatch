@@ -31,10 +31,7 @@ export class AutomationTraceFilterCompilerService implements AutomationTraceFilt
       });
     } catch (error) {
       if (!(error instanceof FilterParseError)) throw error;
-      this.logger.warn(
-        { projectId, error: error.message },
-        "trace query refused by the translator",
-      );
+      this.logger.warn({ projectId, error }, "trace query refused by the translator");
       throw new TriggerFilterQueryInvalidError();
     }
   }

@@ -5,6 +5,28 @@ import type { OnlineEvaluationBatch } from "@langwatch/evaluation-contract";
  * @see modules/monitor/specs/online-evaluation-editor-batch-level.feature
  */
 import { deriveMonitorMatchPlan, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import {
+  batchBoundingOf,
+  batchHintOf,
+  batchItemOf,
+  batchPeriodOf,
+  batchScheduleOf,
+  boundedForBatch,
+  DEFAULT_QUERY_PARTS,
+  defaultPartsFor,
+  describeBatchLimit,
+  newBatchMinuteOf,
+  parseBatchSlot,
+  partsAcrossLevels,
+  partsFromPlan,
+  printsBack,
+  printStatement,
+  scheduleOf,
+  unreadPartsFor,
+  windowDaysOf,
+  withSlot,
+  withWindowDays,
+} from "@langwatch/monitor-contract/draft";
 import { Temporal } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -12,33 +34,9 @@ import {
   batchStatusOf,
   batchWindowOf,
   noBatchYetOf,
-  testWindowLineOf,
+  testBatchLineOf,
 } from "../online-evaluation-batch-words.ts";
-import {
-  batchHintOf,
-  batchItemOf,
-  batchLimitNoteOf,
-  batchPeriodOf,
-  batchScheduleOf,
-  batchSlotOf,
-  batchBoundingOf,
-  boundedForBatch,
-  newBatchMinuteOf,
-  scheduleOf,
-  windowDaysOf,
-  withSlot,
-  withWindowDays,
-} from "../online-evaluation-batch.ts";
 import { editReadingOf, type SavedMonitor } from "../online-evaluation-edit.ts";
-import {
-  DEFAULT_QUERY_PARTS,
-  defaultPartsFor,
-  partsAcrossLevels,
-  partsFromPlan,
-  printStatement,
-  unreadPartsFor,
-  printsBack,
-} from "../online-evaluation-query-words.ts";
 
 const CONDITION = { text: "Attributes['metadata.env'] = 'prod'", kind: "attribute" as const };
 
@@ -112,7 +110,7 @@ describe("partsAcrossLevels", () => {
 });
 
 describe("unreadPartsFor", () => {
-  /** @scenario "A saved statement the words cannot say gains no condition when its level changes" */
+  /** @scenario "A saved evaluation left without a query gains no condition when its level changes" */
   it("gives a saved evaluation the level's variables alone, and a new one its conditions too", () => {
     for (const level of ["trace", "conversation"] as const) {
       const parts = defaultPartsFor(level);
@@ -217,7 +215,7 @@ describe("a new batch's schedule", () => {
     const moved = { cron: "37 14 * * *", timezone: "UTC" };
     const hint = (cron: string) =>
       batchHintOf({ schedule: { cron, timezone: "UTC" }, viewerZone: "UTC" });
-    expect(batchSlotOf(moved.cron)).toMatchObject({ period: "daily", hour: 14, minute: 37 });
+    expect(parseBatchSlot(moved.cron)).toMatchObject({ period: "daily", hour: 14, minute: 37 });
     expect(hint(moved.cron)).toBe("Every day at 14:37, over the day before.");
     expect(hint("5 9 * * 2")).toBe("Every Tuesday at 09:05, over the week before.");
     expect(hint("37 * * * *")).toBe("Every hour at 37 minutes past, over the hour before.");
@@ -245,14 +243,19 @@ describe("a new batch's schedule", () => {
 
   /** @scenario "The day, the hour and the window of a batch can be changed" */
   it("reads a stored cron back as its slot, and any other cron as custom", () => {
-    expect(batchSlotOf("0 0 * * *")).toEqual({ period: "daily", minute: 0, hour: 0, weekday: 1 });
-    expect(batchSlotOf("0 23 * * 0")).toEqual({
+    expect(parseBatchSlot("0 0 * * *")).toEqual({
+      period: "daily",
+      minute: 0,
+      hour: 0,
+      weekday: 1,
+    });
+    expect(parseBatchSlot("0 23 * * 0")).toEqual({
       period: "weekly",
       minute: 0,
       hour: 23,
       weekday: 0,
     });
-    expect(batchSlotOf("0 9 * * 7")?.weekday).toBe(0);
+    expect(parseBatchSlot("0 9 * * 7")?.weekday).toBe(0);
     expect(batchPeriodOf("0 9 * * 1-5")).toBe("custom");
     for (const cron of ["60 9 * * *", "*/5 * * * *", "0,30 9 * * *", "05 9 * * *"]) {
       expect(batchPeriodOf(cron)).toBe("custom");
@@ -484,6 +487,8 @@ describe("editReadingOf at batch level", () => {
     const saved = {
       id: "monitor_1",
       name: "Daily",
+      updatedAt: "2026-12-20T10:00:00.000Z",
+      enabled: true,
       checkType: "code/evaluator_1",
       query: "SELECT TraceId FROM traces",
       endRule: null,
@@ -491,23 +496,24 @@ describe("editReadingOf at batch level", () => {
       level: "batch",
       executionMode: "ON_MESSAGE",
       evaluatorId: "evaluator_1",
-      evaluator: { id: "evaluator_1", type: "code", config: { code: "x = 1" } },
+      evaluator: { id: "evaluator_1", name: "Daily", type: "code", config: { code: "x = 1" } },
       preconditions: [],
       mappings: null,
       sample: 1,
       dailyCapUsd: null,
       evaluatorLabel: null,
+      threadIdleTimeout: null,
       parameters: {},
     } as SavedMonitor;
     expect(editReadingOf(saved).kind).toBe("editable");
   });
 });
 
-describe("batchLimitNoteOf", () => {
+describe("describeBatchLimit", () => {
   /** @scenario "The editor says the batch limit when a window matches more than a batch judges" */
   it("says the limit when a window matches more than one batch judges", () => {
     const note = (cron: string) =>
-      batchLimitNoteOf({
+      describeBatchLimit({
         schedule: { cron, timezone: "UTC" },
         matchedPerDay: 14_300,
         items: "traces",
@@ -520,15 +526,10 @@ describe("batchLimitNoteOf", () => {
   });
 });
 
-describe("testWindowLineOf", () => {
+describe("testBatchLineOf", () => {
   /** @scenario "Test it at batch level names the window it reads" */
-  it("names the latest batch at batch level and the last 7 days otherwise", () => {
+  it("reads the dates the latest batch covers", () => {
     const window = { from: "2026-12-17T00:00:00Z", to: "2026-12-18T00:00:00Z" };
-    expect(testWindowLineOf({ window, timeZone: "UTC" })).toBe(
-      "Latest batch, 17 Dec, 00:00 to 18 Dec, 00:00, matching the filters",
-    );
-    expect(testWindowLineOf({ window: undefined, timeZone: "UTC" })).toBe(
-      "Last 7 days, matching the filters",
-    );
+    expect(testBatchLineOf({ window, timeZone: "UTC" })).toBe("17 Dec, 00:00 to 18 Dec, 00:00");
   });
 });

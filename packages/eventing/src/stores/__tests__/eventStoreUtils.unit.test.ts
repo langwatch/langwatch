@@ -54,6 +54,7 @@ describe("deduplicateEvents", () => {
       const result = deduplicateEvents([e1, e2]);
       expect(result).toHaveLength(1);
       expect(result[0]?.id).toBe("event_a");
+      expect(deduplicateEvents([e1, e2, e2], { everyCopy: true })).toEqual([e1, e2]);
     });
   });
 

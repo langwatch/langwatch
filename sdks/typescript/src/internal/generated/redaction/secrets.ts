@@ -1,17 +1,28 @@
 /** In-process credential redaction: scrubs API keys, JWTs, tokens from free text. */
+import {
+  allReadings,
+  CUT_REACH,
+  type JsonReading,
+  MAX_SCAN_LENGTH,
+  mayHoldJson,
+  mergeRanges,
+  type ReplaceRule,
+  type ScanWindow,
+  sourceRange,
+  TextScan,
+} from "./jsonEscapes.ts";
 import { SECRET_MARKER } from "./markers.ts";
 
 /** The placeholder a redacted secret is replaced with. */
 export const SECRETS_REDACTION_MARKER = SECRET_MARKER;
 const REPLACEMENT = SECRETS_REDACTION_MARKER;
 
-/** Inputs longer than this are passed through untouched, mirroring the PII size budget. */
-const MAX_SCAN_LENGTH = 250_000;
-
 interface ValueRule {
   id: string;
   description: string;
   regex: RegExp;
+  /** How much of the match goes, when not all up to the first quote. */
+  keptLength?: (match: string) => number;
   /** Builds replacement for one match; defaults to full marker. Groups preserve context. */
   render?: (...groups: string[]) => string;
   /** Second-stage test: accepts or rejects a candidate after regex match. */
@@ -20,6 +31,11 @@ interface ValueRule {
   precondition?: (text: string) => boolean;
   /** Pattern that must precede the match but is left out of the reported span. */
   precededBy?: RegExp;
+  /**
+   * The pieces to read for a value that has no greatest length. No match may be possible past the
+   * last one, or a pattern that fails there is tried again from every start.
+   */
+  windowsOf?: (text: string) => ScanWindow[];
 }
 
 /** Entropy sample size: score leading chars, not full greedy match. */
@@ -322,10 +338,23 @@ function isChatRecordIdToken({ token }: { token: string }): boolean {
 const PUBLIC_KEY_PREFIXES = new Set(["phc"]);
 
 /**
- * The tail of a stored media reference (`<projectId>/storedobject_<id>`, ending the token) is an
- * address, not key material, even when the project id has a key's shape. Only that exact shape.
+ * The tail of a stored media reference (`<projectId>/storedobject_<id>`, then at most one
+ * `/<file name>`, ending the token) is an address, not key material, even when the project id has
+ * a key's shape. Each run of the file name is letters only or digits only.
  */
-const STORED_OBJECT_PATH_TAIL_REGEX = /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}$/;
+const STORED_OBJECT_PATH_TAIL_REGEX =
+  /^[A-Za-z0-9_-]*\/storedobject_[A-Za-z0-9]{16,}(?:\/((?:[A-Za-z]+|[0-9]+)(?:[_-](?:[A-Za-z]+|[0-9]+))*))?$/;
+/** The body after a `shaped_api_key` prefix. */
+const FILE_NAME_AFTER_PREFIX_REGEX = /^[A-Za-z][A-Za-z0-9]{1,11}[_-](.+)$/;
+
+/** A stored media tail whose file name, if any, is not itself a prefixed key (`zyq_<body>`). */
+function isStoredObjectPathTail(body: string): boolean {
+  const tail = STORED_OBJECT_PATH_TAIL_REGEX.exec(body);
+  if (!tail) return false;
+  const fileName = tail[1];
+  if (fileName === undefined) return true;
+  return !isKeyShapedBody(FILE_NAME_AFTER_PREFIX_REGEX.exec(fileName)?.[1] ?? "");
+}
 
 /** Every prefix that announces something other than a credential. */
 function isNonCredentialPrefix(prefix: string): boolean {
@@ -472,25 +501,36 @@ function isBasicAuthPayload(value: string): boolean {
   return digit > 0 || (lower > 0 && upper > 0);
 }
 
+/** The label of a private key's opening and closing line, with the dashes after it. */
+const PEM_KEY_LABEL = "(?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----";
+
 /**
- * Built-in value patterns, matched only via `.replace` (never `.test`/`.exec`,
- * which carry `lastIndex` on a global regex). Order matters: precise vendor
- * rules run before the broad shape/context ones, so a match reports under its vendor.
+ * Built-in value patterns. Never `.test` one: a global regex carries `lastIndex`. Precise vendor
+ * rules run first, so a match reports under its vendor. A rule that can fail after a long run
+ * matches that run and declines it, or it is read again from every start.
  */
 const VALUE_RULES: ValueRule[] = [
   {
     id: "pem_private_key",
     description: "PEM private key block",
-    regex:
-      /-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----[\s\S]*?-----END (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----/g,
+    // Up to its closing line. Past a quote also up to the next block, for a block that is cut
+    // short in one string must not hide a whole one in the next.
+    regex: new RegExp(
+      `-----BEGIN ${PEM_KEY_LABEL}[^"'\`]*?` +
+        `(?:-----END ${PEM_KEY_LABEL}|["'\`][\\s\\S]*?(?:-----END ${PEM_KEY_LABEL}|(?=-----BEGIN ${PEM_KEY_LABEL})))`,
+      "g",
+    ),
+    keptLength: keptLengthOfKeyBlock,
+    windowsOf: keyBlockWindows,
   },
   {
     // PuTTY's own private-key format, which carries no PEM armour. The body
-    // runs to the end of the file, so it is clamped at the next blank line
-    // rather than allowed to swallow the rest of the payload.
+    // runs to the end of the file, so it is clamped at the next blank line or
+    // quote rather than allowed to swallow the rest of the payload.
     id: "putty_private_key",
     description: "PuTTY private key file",
-    regex: /PuTTY-User-Key-File-\d+:[\s\S]*?(?:\n\s*\n|$)/g,
+    regex: /PuTTY-User-Key-File-\d+:[\s\S]*?(?:(?=["'`])|\n\s*\n|$)/g,
+    windowsOf: (text) => [{ from: 0, to: text.length }],
   },
   {
     // A kubeconfig embeds the client certificate and its key as base64. The
@@ -547,7 +587,9 @@ const VALUE_RULES: ValueRule[] = [
   {
     id: "jwt",
     description: "JSON Web Token",
-    regex: /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b/g,
+    // A header with no payload after it is matched alone, then declined.
+    regex: /\beyJ[A-Za-z0-9_-]{8,}(\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b)?/g,
+    accept: ([, payload]) => Boolean(payload),
   },
   {
     id: "url_credentials",
@@ -619,7 +661,7 @@ const VALUE_RULES: ValueRule[] = [
     ),
     accept: (groups) =>
       !isNonCredentialPrefix(groups[1] ?? "") &&
-      !STORED_OBJECT_PATH_TAIL_REGEX.test(groups[2] ?? "") &&
+      !isStoredObjectPathTail(groups[2] ?? "") &&
       isKeyShapedBody(groups[2] ?? "") &&
       !isChatRecordIdToken({ token: groups[0] ?? "" }),
     precondition: (text) => text.includes("_") || text.includes("-"),
@@ -824,6 +866,48 @@ function findGuardedPattern(pattern: string): RegExp | undefined {
  */
 const VALUE_BOUNDARY = /["'`]/;
 
+const PEM_BEGIN = new RegExp(`-----BEGIN ${PEM_KEY_LABEL}`, "g");
+const PEM_END = new RegExp(`-----END ${PEM_KEY_LABEL}`, "g");
+
+/**
+ * One piece for each closing line, from the first opening line before it that a slice of text
+ * would hold too, or the last one for a longer block. An opening line far above it is only text.
+ */
+function keyBlockWindows(text: string): ScanWindow[] {
+  const openings = Array.from(text.matchAll(PEM_BEGIN), ({ index }) => index);
+  const windows: ScanWindow[] = [];
+  let next = 0;
+  for (const { index, 0: closing } of text.matchAll(PEM_END)) {
+    const to = index + closing.length;
+    let from: number | undefined;
+    for (; next < openings.length && openings[next]! < index; next++) {
+      if (from === undefined || to - from > MAX_SCAN_LENGTH) from = openings[next];
+    }
+    if (from !== undefined) windows.push({ from, to });
+  }
+  return windows;
+}
+
+/** How far a rule reads a text that is scanned in one go. */
+function readLength(rule: ValueRule, text: string): number {
+  return rule.windowsOf === undefined ? text.length : (rule.windowsOf(text).at(-1)?.to ?? 0);
+}
+
+/** The opening line of a PEM block. */
+const PEM_OPENING = /^-----[^-]+-----/;
+/** What does not belong in a PEM block whose lines are strings of their own, as in an array. */
+const NOT_IN_QUOTED_KEY = /[^\s"'`,+A-Za-z0-9/=\\]|\\(?![nr"])/;
+const KEY_MATERIAL_RUN = /[A-Za-z0-9+/=]{16}/;
+
+/** The whole of a block whose lines are separate strings, any other up to its first quote. */
+function keptLengthOfKeyBlock(match: string): number {
+  const inside = match.slice(PEM_OPENING.exec(match)?.[0].length ?? 0);
+  const end = inside.search(NOT_IN_QUOTED_KEY);
+  const isQuoted =
+    inside.startsWith("-----END ", end) && KEY_MATERIAL_RUN.test(inside.slice(0, end));
+  return isQuoted ? match.length : keptLengthAtBoundary(match);
+}
+
 /** Length of `match` up to the first structural boundary char (or its full length). */
 function keptLengthAtBoundary(match: string): number {
   const index = match.search(VALUE_BOUNDARY);
@@ -856,99 +940,56 @@ function replacementFor(rule: ValueRule, args: string[]): string | null {
   const full = args[0] ?? "";
   if (rule.accept && !rule.accept(args)) return null;
   if (rule.render) return rule.render(...args);
-  const kept = keptLengthAtBoundary(full);
+  const kept = (rule.keptLength ?? keptLengthAtBoundary)(full);
   if (kept === 0) return null;
   return REPLACEMENT + full.slice(kept);
 }
 
 /**
- * Cuts oversized text into pieces on a newline boundary, so a credential isn't
- * split mid-token. Returning long text untouched was a hard bypass, not a
- * budget: an 885 KB input carrying a live key once went through unscanned.
- */
-function sliceForScan(text: string): string[] {
-  if (text.length <= MAX_SCAN_LENGTH) return [text];
-  const slices: string[] = [];
-  let start = 0;
-  while (start < text.length) {
-    const end = sliceEndAfter(text, start);
-    slices.push(text.slice(start, end));
-    start = end;
-  }
-  return slices;
-}
-
-/**
- * Where a slice may end WITHOUT splitting a credential — every cut lands on
- * whitespace, since a mid-token split matches no rule on either half. A PEM
- * block is the exception: an unterminated `-----BEGIN` pulls its `-----END` in.
+ * Where a slice may end: on whitespace, since a mid-token split matches no rule on either half.
+ * What a cut still splits, such as a label from its value, `windowsAroundCuts` finds.
  */
 function sliceEndAfter(text: string, start: number): number {
   const target = Math.min(start + MAX_SCAN_LENGTH, text.length);
   if (target >= text.length) return text.length;
 
-  let end: number;
   const lastSpace = text.slice(start, target).search(/\s(?=\S*$)/);
-  if (lastSpace > 0) {
-    end = start + lastSpace;
-  } else {
-    // The whole window is one unbroken run; look ahead for whitespace but cap
-    // it — past this the run is far longer than any credential, so cutting
-    // inside it cannot split one, and an unbounded payload can't skip scanning.
-    const lookahead = text.slice(target, target + SAFE_CUT_LOOKAHEAD);
-    const next = lookahead.search(/\s/);
-    end = next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
-  }
-
-  const begin = text.lastIndexOf(PEM_BEGIN, end);
-  const close = text.indexOf(PEM_END, begin);
-  // `close >= end` implies the block opened inside this slice and closes past
-  // its end, so the cut moves out to take the whole block. A missing END gives
-  // -1, which fails that same test, so an unterminated block is left alone.
-  if (begin >= start && close >= end) {
-    end = close + PEM_END.length;
-  }
-  return end;
+  if (lastSpace > 0) return start + lastSpace;
+  // The whole slice is one unbroken run, such as compact JSON: look ahead for whitespace, but
+  // not without end, or the payload would not be cut at all.
+  const next = text.slice(target, target + SAFE_CUT_LOOKAHEAD).search(/\s/);
+  return next === -1 ? Math.min(target + SAFE_CUT_LOOKAHEAD, text.length) : target + next;
 }
 
-/**
- * How far past the budget a cut may hunt for whitespace. Comfortably longer
- * than any credential this file matches, so a run that outlasts it can be cut
- * without splitting one.
- */
+/** How far past the budget a cut may hunt for whitespace. */
 const SAFE_CUT_LOOKAHEAD = 4_096;
 
-const PEM_BEGIN = "-----BEGIN";
-const PEM_END = "-----END";
-
 /**
- * Redacts secrets from one string: built-in rules, then any custom patterns.
- * `skipRuleIds` reaches only the built-ins — a custom pattern is the
- * customer's own decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
+ * Redacts secrets from one string: built-in rules, any custom patterns, then `laterRules`, a
+ * caller's own. `skipRuleIds` reaches only the built-ins: a custom pattern is the customer's own
+ * decision and always runs. See {@link SHAPE_ONLY_SECRET_RULE_IDS}.
  */
 export function redactSecretsInText({
   text,
   customPatterns = [],
   skipRuleIds,
+  laterRules = [],
 }: {
   text: string;
   customPatterns?: readonly RegExp[];
   skipRuleIds?: readonly string[];
+  laterRules?: readonly ReplaceRule[];
 }): SecretsRedactionResult {
   if (typeof text !== "string" || text.length === 0) {
     return { text, redactedCount: 0 };
   }
-  const skipped = toSkipSet(skipRuleIds);
-  if (text.length > MAX_SCAN_LENGTH) {
-    let total = 0;
-    const pieces = sliceForScan(text).map((slice) => {
-      const scanned = redactOneSlice(slice, customPatterns, skipped);
-      total += scanned.redactedCount;
-      return scanned.text;
-    });
-    return { text: pieces.join(""), redactedCount: total };
+  if (mayHoldJson(text) || laterRules.length > 0 || text.length > MAX_SCAN_LENGTH) {
+    const scan = new TextScan(text);
+    const rules = secretRules({ customPatterns, skipRuleIds });
+    const redactedCount = scan.replace([...rules, ...laterRules]);
+    return { text: scan.redacted(), redactedCount };
   }
-  return redactOneSlice(text, customPatterns, skipped);
+  return redactShortText(text, customPatterns, toSkipSet(skipRuleIds));
 }
 
 /**
@@ -961,7 +1002,120 @@ function toSkipSet(skipRuleIds: readonly string[] | undefined): ReadonlySet<stri
   return new Set(skipRuleIds);
 }
 
-function redactOneSlice(
+/** The rules of `redactSecretsInText` for a `TextScan`, which reads what JSON escapes stand for. */
+export function secretRules({
+  customPatterns = [],
+  skipRuleIds,
+}: {
+  customPatterns?: readonly RegExp[];
+  skipRuleIds?: readonly string[];
+}): ReplaceRule[] {
+  const skipped = toSkipSet(skipRuleIds);
+  const builtIn = VALUE_RULES.filter((rule) => !skipped?.has(rule.id)).map((rule): ReplaceRule => ({
+    regex: rule.regex,
+    replacementOf: (groups) => replacementFor(rule, groups),
+    mayMatch: rule.precondition,
+    windowsOf: rule.windowsOf ?? builtInWindows,
+  }));
+  const custom = customPatterns.map((regex): ReplaceRule => ({
+    regex,
+    replacementOf: customReplacementFor,
+    windowsOf: customWindows,
+  }));
+  return [...builtIn, ...custom];
+}
+
+/** What no value of a built-in rule holds, but for the rules that read the whole text. */
+const BUILT_IN_VALUE_END = /[\s"'`,;<>(){}[\]\\]/g;
+const builtInWindows = (view: string): ScanWindow[] =>
+  scanWindows({ view, valueEnd: BUILT_IN_VALUE_END, longest: MAX_SCAN_LENGTH });
+
+const CUSTOM_VALUE_END = new RegExp(CUSTOM_VALUE_BOUNDARY, "g");
+/** A custom pattern may read a text again from every start, so the piece around a cut is short. */
+const CUSTOM_WINDOW_LENGTH = 4 * CUT_REACH;
+const customWindows = (view: string): ScanWindow[] =>
+  scanWindows({ view, valueEnd: CUSTOM_VALUE_END, longest: CUSTOM_WINDOW_LENGTH });
+
+/**
+ * Cuts oversized text into pieces, then adds one around every cut for what a cut splits: a value,
+ * or a value and its label. A match at the edge of a piece is left to the piece that also shows
+ * what stands beside it, for a rule may turn a value down for that, such as the bracket of a call.
+ */
+function scanWindows({
+  view,
+  valueEnd,
+  longest,
+}: {
+  view: string;
+  valueEnd: RegExp;
+  longest: number;
+}): ScanWindow[] {
+  const slices: ScanWindow[] = [];
+  const cuts: number[] = [];
+  const endAfter = nextIndexOf({ view, pattern: valueEnd });
+  for (let from = 0; from < view.length;) {
+    const to = sliceEndAfter(view, from);
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    const openFrom = to < view.length ? to - CUT_REACH : Infinity;
+    slices.push({ from, to, seenFrom, openFrom, valueEnd: endAfter(to) });
+    if (to < view.length) cuts.push(to);
+    from = to;
+  }
+  return [...slices, ...windowsAroundCuts({ view, cuts, valueEnd, longest })];
+}
+
+/**
+ * One window around each cut. It ends where a value there does, so a rule judges a long one whole.
+ * Of a value that goes on for more than `longest` it judges that much, to bound the cost.
+ */
+function windowsAroundCuts({
+  view,
+  cuts,
+  valueEnd,
+  longest,
+}: {
+  view: string;
+  cuts: readonly number[];
+  valueEnd: RegExp;
+  longest: number;
+}): ScanWindow[] {
+  const endAfter = nextIndexOf({ view, pattern: valueEnd });
+  return cuts.map((cut) => {
+    const from = Math.max(0, cut - CUT_REACH);
+    const startsBefore = cut + CUT_REACH;
+    const to = Math.min(endAfter(startsBefore), cut + longest);
+    const seenFrom = Math.max(0, from - CUT_REACH);
+    const openFrom = to < view.length ? cut : Infinity;
+    return { from, to, seenFrom, startsBefore, openFrom, valueEnd: endAfter(to) };
+  });
+}
+
+/** Finds the first match at or after a position, else the end of the view; positions only grow. */
+function nextIndexOf({
+  view,
+  pattern,
+}: {
+  view: string;
+  pattern: RegExp;
+}): (position: number) => number {
+  let known = { from: 0, index: -1 };
+  return (position) => {
+    if (position < known.from || position > known.index) {
+      pattern.lastIndex = position;
+      known = { from: position, index: pattern.exec(view)?.index ?? view.length };
+    }
+    return known.index;
+  };
+}
+
+/** What a custom pattern's match becomes, or null when nothing of it is a value. */
+function customReplacementFor(groups: string[]): string | null {
+  const full = groups[0] ?? "";
+  const kept = keptLengthForCustomPattern(full);
+  return kept === 0 ? null : REPLACEMENT + full.slice(kept);
+}
+
+function redactShortText(
   text: string,
   customPatterns: readonly RegExp[],
   skipped: ReadonlySet<string> | null,
@@ -972,21 +1126,22 @@ function redactOneSlice(
   for (const rule of VALUE_RULES) {
     if (skipped?.has(rule.id)) continue;
     if (rule.precondition && !rule.precondition(result)) continue;
-    result = result.replace(rule.regex, (...args: string[]) => {
+    const end = readLength(rule, result);
+    const read = result.slice(0, end).replace(rule.regex, (...args: string[]) => {
       const replacement = replacementFor(rule, args);
       if (replacement === null) return args[0] ?? "";
       redactedCount++;
       return replacement;
     });
+    result = read + result.slice(end);
   }
 
   for (const pattern of customPatterns) {
     result = result.replace(pattern, (...args: string[]) => {
-      const full = args[0] ?? "";
-      const kept = keptLengthForCustomPattern(full);
-      if (kept === 0) return full;
+      const replacement = customReplacementFor(args);
+      if (replacement === null) return args[0] ?? "";
       redactedCount++;
-      return REPLACEMENT + full.slice(kept);
+      return replacement;
     });
   }
 
@@ -1021,22 +1176,29 @@ export function detectSecretsInText({
   }
 
   const skipped = toSkipSet(skipRuleIds);
-  const matches: SecretMatch[] = [];
-  for (const rule of VALUE_RULES) {
-    if (skipped?.has(rule.id)) continue;
-    matches.push(...matchesOfRule(rule, text));
-  }
-  for (const pattern of customPatterns) {
-    matches.push(...matchesOfCustomPattern(pattern, text));
-  }
-  return withoutOverlaps(matches);
+  const rules = VALUE_RULES.filter((rule) => !skipped?.has(rule.id));
+  const matchesIn = (readings: readonly JsonReading[]): SecretMatch[] => {
+    const scan = (find: (view: string) => SecretMatch[]): SecretMatch[] =>
+      readings.flatMap((reading) =>
+        find(reading.view).map((match) => ({ ...match, ...sourceRange(reading, match) })),
+      );
+    return withoutOverlaps([
+      ...rules.flatMap((rule) => scan((view) => matchesOfRule(rule, view))),
+      ...customPatterns.flatMap((regex) => scan((view) => matchesOfCustomPattern(regex, view))),
+    ]);
+  };
+  // Apart, as in redaction: a match in a decoded reading may cover only part of one as written.
+  const readings = allReadings(text);
+  const decoded = matchesIn(readings.filter(({ boundaries }) => boundaries === undefined));
+  const asWritten = matchesIn(readings.filter(({ boundaries }) => boundaries !== undefined));
+  return mergeRanges([...decoded, ...asWritten]);
 }
 
 /** Every span one built-in rule claims in `text`, after its own accept test. */
 function matchesOfRule(rule: ValueRule, text: string): SecretMatch[] {
   if (rule.precondition && !rule.precondition(text)) return [];
   const found: SecretMatch[] = [];
-  for (const match of text.matchAll(rule.regex)) {
+  for (const match of text.slice(0, readLength(rule, text)).matchAll(rule.regex)) {
     if (ruleDeclines(rule, match)) continue;
     const kept = claimedLength(rule, match);
     if (kept === 0) continue;
@@ -1075,7 +1237,8 @@ function ruleDeclines(rule: ValueRule, match: RegExpMatchArray): boolean {
 
 /** How much of a match the rule claims: all of it, or up to the value boundary. */
 function claimedLength(rule: ValueRule, match: RegExpMatchArray): number {
-  return rule.render ? match[0].length : keptLengthAtBoundary(match[0]);
+  if (rule.render) return match[0].length;
+  return (rule.keptLength ?? keptLengthAtBoundary)(match[0]);
 }
 
 /** Every span one caller-supplied pattern claims in `text`. */

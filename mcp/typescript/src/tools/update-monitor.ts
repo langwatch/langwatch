@@ -2,9 +2,11 @@ import {
   getMonitor,
   updateMonitor,
   type MonitorEndRule,
+  type MonitorPrecondition,
   type MonitorSchedule,
   type MonitorSummary,
 } from "../langwatch-api-monitors.ts";
+import { LangWatchApiError } from "../langwatch-api.ts";
 import {
   isConversationLevel,
   monitorToolError,
@@ -28,6 +30,7 @@ export type UpdateMonitorParams = {
   endRule?: MonitorEndRule | null;
   schedule?: MonitorSchedule | null;
   dailyCapUsd?: number | null;
+  preconditions?: MonitorPrecondition[];
 };
 
 /** Whether a conversation evaluation would be saved with a query and no end, so never judged. */
@@ -53,11 +56,50 @@ function clearedFields(
   };
 }
 
+const PERMISSION_CODES = ["permission_denied", "project_permission_denied", "forbidden"];
+
+/** Whether the key may not read the monitor, which is its own permission beside updating. */
+function isReadRefused(error: unknown): boolean {
+  if (!(error instanceof LangWatchApiError) || error.status !== 403) return false;
+  if (error.keyDropped) return false;
+  return error.code === undefined || PERMISSION_CODES.includes(error.code);
+}
+
+/** The saved monitor, or why it cannot be read; any other failure is thrown. */
+async function readSaved(id: string): Promise<{ saved?: MonitorSummary; refused?: string }> {
+  try {
+    return { saved: await getMonitor(id) };
+  } catch (error) {
+    if (!isReadRefused(error)) throw error;
+    return {
+      refused:
+        "A change of level, query or preconditions reads the saved monitor first, so the API key needs " +
+        "evaluations:view as well as evaluations:update. Nothing was changed.",
+    };
+  }
+}
+
+/** The saved monitor when the change depends on it, or why the change cannot be made. */
+async function readForUpdate(
+  params: UpdateMonitorParams,
+): Promise<{ saved?: MonitorSummary; refused?: string }> {
+  const { id, level, query, preconditions } = params;
+  const hasConditions = Boolean(preconditions?.length);
+  if (level === undefined && query === undefined && !hasConditions) return {};
+  const read = await readSaved(id);
+  if (hasConditions && (level ?? read.saved?.level) === "batch") {
+    return {
+      refused: "preconditions are not read at batch level. Put the condition in the query instead.",
+    };
+  }
+  return read;
+}
+
 /** Handles the platform_update_monitor MCP tool: only what is sent changes. */
 export async function handleUpdateMonitor(params: UpdateMonitorParams): Promise<MonitorToolResult> {
-  const { evaluatorId, level, query } = params;
-  const saved =
-    level !== undefined || query !== undefined ? await getMonitor(params.id) : undefined;
+  const { evaluatorId, level } = params;
+  const { saved, refused } = await readForUpdate(params);
+  if (refused) return monitorToolError(refused);
   const needsEnd = saved !== undefined && needsEndRule(params, saved);
   const defaults =
     evaluatorId !== undefined || needsEnd

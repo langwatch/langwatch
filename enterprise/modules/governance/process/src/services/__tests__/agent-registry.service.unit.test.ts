@@ -1,5 +1,6 @@
-/** Spec: enterprise/modules/governance/specs/agent-registry.feature */
 import type { Agent, AgentApi } from "@langwatch/agent-contract";
+/** Spec: enterprise/modules/governance/specs/agent-registry.feature */
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   AgentRegistryEventPage,
   AgentRegistryEventType,
@@ -131,6 +132,7 @@ function setup({
   traffic = [],
   organizationIds = [ORG],
   enterpriseOrganizationIds = organizationIds,
+  standsIn = () => true,
   now = () => NOW,
   deliveryOutbox,
   isProjectClosed = false,
@@ -140,6 +142,8 @@ function setup({
   traffic?: TraceAgentSeen[];
   organizationIds?: string[];
   enterpriseOrganizationIds?: string[];
+  /** Whether anybody stands in an organisation, asked afresh each time; may throw. */
+  standsIn?: (organizationId: string) => boolean;
   now?: () => Instant;
   /** Replaces the recording outbox; `null` stands for the api, where no outbox runs. */
   deliveryOutbox?: AgentRegistryDeliveryOutbox | null;
@@ -163,7 +167,14 @@ function setup({
   const registry = MemoryAgentRegistryRepository.create();
   const outbox = new RecordingOutbox();
   const reconciled: string[] = [];
+  const standingReads: string[] = [];
   const service = AgentRegistryService.create({
+    standing: createApiFixture<AuthzApi>({
+      getStanding: async ({ organizationId }) => {
+        standingReads.push(organizationId);
+        return { person: true, organization: standsIn(organizationId) };
+      },
+    }),
     registry,
     discoveredAgents: MemoryGovernanceRepositories.create().discoveredAgents,
     agents: createApiFixture<AgentApi>({
@@ -219,7 +230,7 @@ function setup({
     publicBaseUrl: "https://app.langwatch.test",
     now,
   });
-  return { service, reads, registry, outbox, state, reconciled };
+  return { service, reads, registry, outbox, state, reconciled, standingReads };
 }
 
 describe("AgentRegistryService", () => {
@@ -296,6 +307,63 @@ describe("AgentRegistryService", () => {
         complete: true,
       });
       expect(reconciled.toSorted()).toEqual([ORG, "org-2"]);
+    });
+  });
+
+  describe("when nobody stands in one of the organisations", () => {
+    /** @scenario Traffic passes and walks skip an organisation nobody stands in */
+    it("reconciles only the other one until somebody stands again", async () => {
+      const suspendedOrganizationIds = new Set<string>();
+      const { service, reconciled } = setup({
+        organizationIds: [ORG, "org-2"],
+        standsIn: (organizationId) => !suspendedOrganizationIds.has(organizationId),
+      });
+      await service.seedAll({});
+      suspendedOrganizationIds.add("org-2");
+      reconciled.length = 0;
+
+      await service.reconcileTraffic();
+      await service.reconcileTraffic({ everyOrganization: true });
+      expect(reconciled).toEqual([ORG, ORG]);
+
+      suspendedOrganizationIds.clear();
+      reconciled.length = 0;
+      await service.reconcileTraffic();
+      expect(reconciled.toSorted()).toEqual([ORG, "org-2"]);
+    });
+  });
+
+  describe("when a walk reaches an organisation below the Enterprise plan", () => {
+    it("reads no standing for it", async () => {
+      const { service, standingReads } = setup({
+        organizationIds: [ORG, "org-2"],
+        enterpriseOrganizationIds: [ORG],
+      });
+
+      await service.reconcileTraffic({ everyOrganization: true });
+
+      expect(standingReads).toEqual([ORG]);
+    });
+  });
+
+  describe("when the standing of one of the organisations cannot be read", () => {
+    /** @scenario Traffic passes leave an organisation whose standing cannot be read to the next pass */
+    it("reconciles the others and leaves that one to the next pass", async () => {
+      let isReadable = false;
+      const { service, reconciled } = setup({
+        organizationIds: [ORG, "org-2"],
+        standsIn: (organizationId) => {
+          if (organizationId === ORG && !isReadable) throw new Error("standing unreadable");
+          return true;
+        },
+      });
+
+      await service.reconcileTraffic({ everyOrganization: true });
+      expect(reconciled).toEqual(["org-2"]);
+
+      isReadable = true;
+      await service.reconcileTraffic({ everyOrganization: true });
+      expect(reconciled.toSorted()).toEqual([ORG, "org-2", "org-2"]);
     });
   });
 

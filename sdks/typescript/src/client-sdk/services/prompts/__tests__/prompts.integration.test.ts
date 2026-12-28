@@ -65,7 +65,10 @@ const setupCliRunner = () => {
   const testDir = fs.mkdtempSync(path.join(TMP_BASE_DIR, "test-dir-"));
   const originalCwd = process.cwd();
   process.chdir(testDir);
-  const cli = new CliRunner({ cwd: testDir });
+  const cli = new CliRunner({
+    cwd: testDir,
+    env: { LANGWATCH_API_KEY: process.env.LANGWATCH_API_KEY ?? "test-api-key" },
+  });
   return { cli, testDir, originalCwd };
 };
 

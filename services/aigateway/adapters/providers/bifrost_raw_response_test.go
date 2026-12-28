@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -267,4 +268,65 @@ func TestDispatchResponses_ImageGenerationCall_Forwards200WithUsage(t *testing.T
 	require.Equal(t, 1, decodeWarnings.Len(),
 		"a schema gap the client never sees is only visible in this warn line")
 	assert.Equal(t, int64(1960), decodeWarnings.All()[0].ContextMap()["prompt_tokens"])
+}
+
+// shortMarker is short on purpose: no length of private text is safe to log.
+const shortMarker = "zq7marka"
+
+// @scenario "The provider engine's own log lines carry no text"
+func TestDispatch_AnAnswerTheEngineCannotDecodeIsNotLogged(t *testing.T) {
+	answer := `{"id":"resp_1","output":"` + shortMarker + `","usage":{"input_tokens":3,"output_tokens":4}}`
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(answer))
+	}))
+	defer backend.Close()
+	core, logs := observer.New(zapcore.DebugLevel)
+	router, err := NewBifrostRouter(context.Background(), BifrostOptions{Logger: zap.New(core), OpenAIBackendURL: backend.URL})
+	require.NoError(t, err)
+	defer router.Close()
+
+	resp, err := router.Dispatch(context.Background(), &domain.Request{
+		Type: domain.RequestTypeResponses, Model: "openai/gpt-4.1-mini",
+		Body: []byte(`{"model":"gpt-4.1-mini","input":"` + shortMarker + `"}`),
+	}, openAICredential())
+	require.NoError(t, err)
+	assert.JSONEq(t, answer, string(resp.Body), "the caller reads the provider's answer")
+
+	line := logs.FilterMessage("provider 2xx body did not fit the engine schema, forwarded as-is").All()
+	require.Len(t, line, 1)
+	assert.Equal(t, int64(len(answer)), line[0].ContextMap()["body_length"])
+	assert.NotEmpty(t, line[0].ContextMap()["cause"])
+	for _, entry := range logs.All() {
+		assert.NotContains(t, fmt.Sprint(entry.Message, entry.ContextMap()), shortMarker)
+	}
+}
+
+// @scenario "The provider engine's own log lines carry no text"
+func TestSchemaMismatchNamesTheFieldAndNotTheValue(t *testing.T) {
+	var target struct {
+		Usage struct {
+			Tokens int `json:"tokens"`
+		} `json:"usage"`
+	}
+	err := json.Unmarshal([]byte(`{"usage":{"tokens":"`+shortMarker+`"}}`), &target)
+	assert.Equal(t, "field usage.tokens is not a int", schemaMismatch(err))
+	assert.Equal(t, "*errors.errorString, 8 characters", schemaMismatch(errors.New(shortMarker)))
+}
+
+// @scenario "The provider engine's own log lines carry no text"
+func TestBifrostLoggerStatesWhereAndNotWhat(t *testing.T) {
+	core, logs := observer.New(zapcore.DebugLevel)
+	logger := &bifrostLogger{logger: zap.New(core)}
+	logger.Debug("already formatted " + shortMarker)
+	logger.Info("with an argument: %s", shortMarker)
+	logger.Warn(shortMarker)
+	logger.Error("failed: %v", errors.New(shortMarker))
+
+	require.Equal(t, 4, logs.Len())
+	for _, entry := range logs.All() {
+		assert.NotContains(t, fmt.Sprint(entry.Message, entry.ContextMap()), shortMarker)
+		assert.Contains(t, entry.ContextMap()["bifrost_source"], "providers/bifrost_raw_response_test.go:")
+	}
+	assert.Equal(t, zapcore.ErrorLevel, logs.All()[3].Level)
 }

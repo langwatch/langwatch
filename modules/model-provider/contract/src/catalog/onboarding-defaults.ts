@@ -1,4 +1,5 @@
 import { getModelsForProvider, isPickableCatalogModel } from "./model-catalog.ts";
+import { bareModelIdOf } from "./provider-catalogue-vendors.ts";
 
 export type ProviderOnboardingDefaultPlan = {
   DEFAULT?: string;
@@ -9,13 +10,13 @@ export type ProviderOnboardingDefaultPlan = {
 function findLatestEmbedding(provider: string): string | undefined {
   const embeddings = getModelsForProvider(provider)
     .filter((model) => model.mode === "embedding" && isPickableCatalogModel(model.id))
-    .map((model) => model.id);
-  // A seed id keeps the provider's own prefix spelling: Voyage's catalogue models also sit
-  // under `voyageai`, and seeding `voyageai/voyage-code-4` would change the default model.
-  const own = embeddings.filter((id) => id.startsWith(`${provider}/`));
-  const pool = own.length > 0 ? own : embeddings;
+    .map((model) => `${provider}/${bareModelIdOf(model.id)}`)
+    .toSorted(
+      (left, right) =>
+        embeddingVersion(right) - embeddingVersion(left) || left.length - right.length,
+    );
 
-  return pool.toSorted((left, right) => embeddingVersion(right) - embeddingVersion(left))[0];
+  return embeddings[0];
 }
 
 function embeddingVersion(model: string): number {

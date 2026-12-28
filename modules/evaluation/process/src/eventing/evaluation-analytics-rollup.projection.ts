@@ -3,6 +3,7 @@ import {
   type EvaluationReportedEvent,
   evaluationCompletedEventSchema,
   evaluationReportedEventSchema,
+  isAuditEvaluationReport,
 } from "@langwatch/evaluation-contract";
 import {
   type AppendStore,
@@ -131,6 +132,7 @@ export class EvaluationAnalyticsRollupMapProjection
     groupKeyFn: (event: { occurredAt: number }): string =>
       `evalRollup:${minuteBucketOf(event.occurredAt)}`,
     coalesceMaxBatch: EVALUATION_ROLLUP_COALESCE_MAX_BATCH,
+    limitedSlots: "first" as const,
     // Eval terminal events are re-reported by design (deterministic ids,
     // SDK retries); without this, every duplicate append double-counts the
     // bucket. See the class doc.
@@ -140,6 +142,11 @@ export class EvaluationAnalyticsRollupMapProjection
   constructor(deps: { store: AppendStore<EvaluationAnalyticsRollupRow> }) {
     super();
     this.store = deps.store;
+  }
+
+  /** An audit judges a counted result again, so it adds no row. */
+  override map(event: { type: string; data?: unknown }): EvaluationAnalyticsRollupRow | null {
+    return isAuditEvaluationReport(event) ? null : super.map(event);
   }
 
   mapEvaluationCompleted(event: EvaluationCompletedEvent): EvaluationAnalyticsRollupRow {

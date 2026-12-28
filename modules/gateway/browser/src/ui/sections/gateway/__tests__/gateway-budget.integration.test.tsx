@@ -67,6 +67,7 @@ function budget(overrides: Record<string, unknown> = {}) {
     archivedAt: null,
     spendAvailable: true,
     unreachableByAnyKey: false,
+    unreportedVoiceSessions: null,
     recentLedger: [],
     ...overrides,
   };
@@ -145,6 +146,40 @@ describe("budget detail page", () => {
       expect(screen.getByTestId("budget-unreachable-alert")).toBeInTheDocument();
     });
   });
+
+  describe("when voice sessions in its scope have no usage report", () => {
+    const unreportedVoiceSessions = { count: 31, since: "2026-03-01T00:00:00.000Z" };
+
+    /** @scenario "The budget page counts the voice sessions it knows no cost of" */
+    it("counts them, says their cost is not known and links to how to report", () => {
+      state.budget = budget({ unreportedVoiceSessions });
+      renderPage(MANAGE);
+
+      const notice = screen.getByTestId("budget-unreported-sessions");
+      expect(notice).toHaveTextContent("31 voice sessions have no usage reported. Cost: Not known");
+      expect(notice).toHaveTextContent(
+        "This budget cannot stop a session whose usage is not reported.",
+      );
+      expect(screen.getByRole("link", { name: "How to report usage" })).toHaveAttribute(
+        "href",
+        expect.stringContaining("/ai-gateway/budgets#voice-sessions-with-no-usage-report"),
+      );
+    });
+
+    it("says no more than the count on a budget that only warns", () => {
+      state.budget = budget({ onBreach: "WARN", unreportedVoiceSessions });
+      renderPage(MANAGE);
+
+      expect(screen.getByTestId("budget-unreported-sessions")).not.toHaveTextContent("cannot stop");
+    });
+
+    it("shows no notice when every session reported", () => {
+      renderPage(MANAGE);
+
+      expect(screen.queryByTestId("budget-unreported-sessions")).not.toBeInTheDocument();
+    });
+  });
+
   describe("when the scope target cannot be named", () => {
     /** @scenario A budget whose scope target cannot be named still opens */
     it("shows the raw scope id in its place", () => {

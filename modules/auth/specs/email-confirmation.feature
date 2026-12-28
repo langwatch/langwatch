@@ -114,6 +114,14 @@ Feature: An address is confirmed by a mailbox or a directory, and a signed-in pe
       When the owner signs in through the organization's SSO connection and the adoption fails
       Then the account is not admitted to the organization
 
+    # The SSO engine commits the sign-in's own session before the arrival runs, so an ending that
+    # took every session signed the person out of the sign-in they had just completed.
+    @unit
+    Scenario: An SSO arrival that adopts an account keeps the session its own sign-in minted
+      Given an unconfirmed account on an address of an organization's verified domain, holding a live session
+      When the owner signs in through the organization's SSO connection and that sign-in's session is committed
+      Then the earlier session is ended and the one this sign-in minted stays signed in
+
     # EC-26. The adoption commits only after the sessions ended, so a failed ending leaves nothing
     # adopted and the next arrival starts over; ending after the commit would leave it confirmed
     # with nothing left to drop, and the next arrival would admit it with the sessions alive.

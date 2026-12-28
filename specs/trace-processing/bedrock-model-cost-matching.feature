@@ -80,3 +80,10 @@ Feature: Bedrock model id cost matching
     Given a served model id that is a Bedrock inference profile ARN
     When its catalogue entry is looked up
     Then it is the entry of the model the ARN names
+
+  @unit
+  Scenario: A project's own cost rule on the last part of an ARN still matches
+    Given a project cost rule whose regex matches only the id after an ARN's last "/"
+    When a span names that application inference profile ARN
+    Then the project's rule prices it
+    And the pricing registry is still never matched on that part

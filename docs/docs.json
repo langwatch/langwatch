@@ -1126,6 +1126,8 @@
             "pages": [
               "self-hosting/configuration/environment-variables",
               "self-hosting/configuration/sizing-and-scaling",
+              "self-hosting/configuration/storage-sizing",
+              "self-hosting/configuration/background-work",
               "self-hosting/configuration/backups",
               "self-hosting/configuration/clickhouse-access",
               "self-hosting/configuration/object-storage-lifecycle",
@@ -1252,6 +1254,7 @@
               "api-reference/evaluators-config/get-evaluators",
               "api-reference/evaluators-config/update-labels",
               "api-reference/evaluators-config/update-evaluators",
+              "api-reference/evaluators-config/restore-an-evaluator-version",
               "api-reference/evaluators-config/delete-labels",
               "api-reference/evaluators-config/delete-evaluators"
             ]
@@ -1298,7 +1301,6 @@
               {
                 "group": "Quality Aspects",
                 "pages": [
-                  "api-reference/evaluators/lingua-language-detection",
                   "api-reference/evaluators/valid-format-evaluator",
                   "api-reference/evaluators/off-topic-evaluator",
                   "api-reference/evaluators/query-resolution"
@@ -1327,7 +1329,8 @@
               "api-reference/evaluations/run-an-evaluator",
               "api-reference/evaluations/run-a-namespaced-evaluator",
               "api-reference/evaluations/run-an-evaluator-as-a-guardrail",
-              "api-reference/evaluations/report-batch-evaluation-results"
+              "api-reference/evaluations/report-batch-evaluation-results",
+              "api-reference/evaluations/run-a-saved-or-namespaced-evaluator-as-a"
             ]
           },
           {
@@ -1356,12 +1359,17 @@
               "api-reference/monitors/overview",
               "api-reference/monitors/list-monitors",
               "api-reference/monitors/get-the-default-query",
+              "api-reference/monitors/read-every-online-evaluation-s-week",
               "api-reference/monitors/list-template-span-names",
               "api-reference/monitors/create-monitors",
               "api-reference/monitors/check-a-query",
               "api-reference/monitors/count-what-a-query-matches",
               "api-reference/monitors/turn-on-templates",
               "api-reference/monitors/get-monitors",
+              "api-reference/monitors/list-a-batch-evaluation-s-batches",
+              "api-reference/monitors/read-an-online-evaluation-s-results",
+              "api-reference/monitors/list-an-online-evaluation-s-latest-results",
+              "api-reference/monitors/read-a-topic-evaluation-s-topics",
               "api-reference/monitors/update-monitors",
               "api-reference/monitors/action-toggle",
               "api-reference/monitors/delete-monitors"
@@ -1665,7 +1673,8 @@
               "api-reference/model-providers/list-model-providers",
               "api-reference/model-providers/list-organization",
               "api-reference/model-providers/update-model-providers",
-              "api-reference/model-providers/update-organization"
+              "api-reference/model-providers/update-organization",
+              "api-reference/model-providers/create-organization"
             ]
           },
           {
@@ -1902,6 +1911,13 @@
             ]
           },
           {
+            "group": "Gateway: LangWatch Models",
+            "pages": [
+              "api-reference/gateway-langwatch-models/overview",
+              "api-reference/gateway-langwatch-models/list-the-langwatch-models-and-their-prices"
+            ]
+          },
+          {
             "group": "Gateway: Cache Rules",
             "pages": [
               "api-reference/gateway-cache-rules/overview",
@@ -1975,6 +1991,10 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/evaluators/lingua-language-detection",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
     {
       "source": "/api-reference/traces/discover-what-the-trace-filter-fields-ho",
       "destination": "/api-reference/traces/discover-what-the-trace-filter-fields-hold"

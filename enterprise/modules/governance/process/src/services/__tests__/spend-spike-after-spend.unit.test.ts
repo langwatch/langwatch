@@ -1,3 +1,4 @@
+import type { AuthzApi } from "@langwatch/authz-contract";
 import type {
   AnomalyAlertDispatchRecord,
   AnomalyRule,
@@ -95,6 +96,9 @@ describe("given a spend_spike rule over the governance tenant", () => {
     const spend = MemoryAnomalySpendRepository.create();
     const repository = new OneRuleRepository();
     const evaluator = SpendSpikeAnomalyEvaluatorService.create({
+      standing: createApiFixture<AuthzApi>({
+        getStanding: async () => ({ person: true, organization: true }),
+      }),
       repository,
       projects: createGovernanceProjectApi(() => "governance-project"),
       spend,

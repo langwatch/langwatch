@@ -125,6 +125,7 @@ export class SystemMigrationsService {
   async listTenants({
     step,
     state,
+    heldOnly,
     cursor,
     limit = TENANT_PAGE_LIMIT,
   }: OpsUpgradeListTenantsInput): Promise<OpsUpgradeTenantPage> {
@@ -132,6 +133,7 @@ export class SystemMigrationsService {
     const rows = await this.deps.state.findRecordsByStatus({
       migrationName: step,
       statuses: state ? [state] : [...TENANT_MIGRATION_STATUSES],
+      heldOnly,
       limit: limit + 1,
       offset,
     });
@@ -210,7 +212,7 @@ export class SystemMigrationsService {
    */
   async executePass({ redrive, due = true }: { redrive: boolean; due?: boolean }): Promise<void> {
     if (redrive && this.passCompletedInProcess) {
-      if (!due) return;
+      if (!due && !(await this.deps.hasSkippedStepReady())) return;
       if (!(await this.deps.hasTenantAwaitingRedrive())) {
         logger.debug(
           "no parked, held or undiscovered tenant; skipping the system migration re-drive",

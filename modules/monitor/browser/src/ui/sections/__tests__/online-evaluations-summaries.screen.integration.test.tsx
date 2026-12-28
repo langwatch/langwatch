@@ -18,6 +18,11 @@ import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 const { state, calls } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number | null;
+      pausedUntil: number | null;
+    },
     summaries: [] as Record<string, unknown>[],
     summariesError: false,
     summariesLoading: false,
@@ -29,16 +34,31 @@ const { state, calls } = vi.hoisted(() => ({
     summariesRefetch: vi.fn(),
     performanceQuery: vi.fn(),
     toggle: vi.fn(),
+    accept: vi.fn(),
     written: vi.fn(),
   },
 }));
 
-type Written = { setData: (input: unknown, update: (held: unknown) => unknown) => void };
+type Written = {
+  setData: (input: unknown, update: (held: unknown) => unknown) => void;
+  invalidate: () => void;
+};
 /** The cache writes the list's status switch makes, and nothing more. */
-type ListUtils = { monitors: { getAllForProject: Written; getById: Written } };
+type ListUtils = {
+  monitors: {
+    getAllForProject: Written;
+    getById: Written;
+    getPiiCheckTerms: { invalidate: () => void; setData: () => void };
+  };
+  evaluations: {
+    getOnlineEvaluationBackfill: { invalidate: () => void };
+    availableEvaluators: { invalidate: () => void };
+  };
+};
 
 /** Records what a cache write leaves behind, applied to what the cache held. */
 const writtenTo = ({ name, held }: { name: string; held: unknown }): Written => ({
+  invalidate: () => {},
   setData: (input, update) => calls.written(name, input, update(held)),
 });
 
@@ -69,13 +89,23 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
                   name: "getAllForProject",
                   held: [{ id: "mon_judge", enabled: true }],
                 }),
+                getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
                 getById: writtenTo({ name: "getById", held: { id: "mon_judge", enabled: true } }),
               },
               "utils.monitors",
             ),
+            evaluations: {
+              getOnlineEvaluationBackfill: { invalidate: () => {} },
+              availableEvaluators: { invalidate: () => {} },
+            },
           },
           "utils",
         ),
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
+      currency: {
+        billedCurrency: { useQuery: () => ({ data: undefined, isLoading: false }) },
+        detectCurrency: { useQuery: () => ({ data: { currency: "USD" }, isLoading: false }) },
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -86,11 +116,21 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             refetch: () => {},
           }),
         },
+        getPiiCheckTerms: {
+          useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+            data: enabled ? state.terms : undefined,
+            isError: false,
+          }),
+        },
+        acceptPiiChecksPrice: {
+          useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
+        },
         toggle: mutation(calls.toggle, () => state.toggleError),
         delete: mutation(vi.fn()),
         copy: mutation(vi.fn()),
       },
       evaluations: {
+        availableEvaluators: { useQuery: () => ({ data: {} }) },
         getMonitorPerformanceForProject: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) calls.performanceQuery(input);
@@ -168,10 +208,13 @@ const editorOn = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}
     ...options,
   });
 
+const DAY = 24 * 60 * 60 * 1000;
+
 const rowOf = (id: string) => screen.getByTestId(`monitor-row-${id}`);
 
 beforeEach(() => {
   state.monitors = [monitor()];
+  state.terms = { kind: "charged", pausedUntil: null };
   state.summaries = [summary()];
   state.summariesError = false;
   state.summariesLoading = false;
@@ -474,6 +517,41 @@ describe("given the online evaluations editor is on", () => {
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("None");
     });
 
+    /** @scenario An older evaluation without runs this week says it had no results */
+    it("says an older evaluation had no results this week", () => {
+      state.monitors = [monitor({ createdAt: new Date(Date.now() - 30 * DAY).toISOString() })];
+      state.summaries = [];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+      expect(screen.getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
+        "No results in the last 7 days",
+      );
+    });
+
+    /** @scenario An evaluation whose traces stopped coming says since when */
+    it("says since when an evaluation judged nothing, only while traces should come", () => {
+      vi.useFakeTimers({ toFake: ["Date"], now: new Date("2026-12-24T10:00:00Z") });
+      const quietAt = Date.now() - 3 * DAY;
+      const ids = { mon_quiet: {}, mon_off: { enabled: false }, mon_batch: { level: "batch" } };
+      state.monitors = [
+        ...Object.entries(ids).map(([id, overrides]) => monitor({ id, ...overrides })),
+        monitor({ id: "mon_live" }),
+      ];
+      state.summaries = [
+        ...Object.keys(ids).map((monitorId) => summary({ monitorId, lastRunAt: quietAt })),
+        summary({ monitorId: "mon_live", lastRunAt: Date.now() - 2 * 60 * 60 * 1000 }),
+      ];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      vi.useRealTimers();
+
+      expect(screen.getByTestId("monitor-quiet-mon_quiet")).toHaveTextContent(
+        "No results since 21 Dec",
+      );
+      for (const id of ["mon_off", "mon_batch", "mon_live"]) {
+        expect(screen.queryByTestId(`monitor-quiet-${id}`)).toBeNull();
+      }
+    });
+
     /** @scenario An evaluation that is not running says so instead of waiting for traces */
     it("says an evaluation is off or paused when it has no results", () => {
       state.monitors = [
@@ -539,7 +617,7 @@ describe("given the online evaluations editor is on", () => {
       const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
-        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged",
+        "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
       );
       unmount();
 
@@ -611,7 +689,7 @@ describe("given the online evaluations editor is on", () => {
 
     /** @scenario A built-in check that follows fixed rules shows Code as its engine */
     it("names a rule-based check's engine Code", () => {
-      state.monitors = [monitor({ checkType: "langevals/exact_match" })];
+      state.monitors = [monitor({ checkType: "langevals/competitor_blocklist" })];
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
@@ -650,7 +728,7 @@ describe("given the online evaluations editor is on", () => {
       renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
 
       const row = rowOf("mon_judge");
-      expect(within(row).getByText("Deterministic")).toBeInTheDocument();
+      expect(within(row).getByText("Exact checks")).toBeInTheDocument();
       expect(within(row).getByText("42 matched of 2,140")).toBeInTheDocument();
       expect(within(row).getByTestId("monitor-cost-mon_judge")).toHaveTextContent("$0.00");
     });
@@ -909,5 +987,66 @@ describe("given an evaluation that was paused automatically", () => {
         autoPausedCause: null,
       },
     );
+  });
+});
+
+describe("given PII detection in the list", () => {
+  const pii = (overrides: Record<string, unknown>) =>
+    monitor({ checkType: "presidio/pii_detection", ...overrides });
+
+  /** @scenario "A member who may not accept the price is told to ask an admin" */
+  it("offers the price of one that is on, and tells a member to ask an admin", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: true })];
+    state.terms = {
+      kind: "not_accepted",
+      monthlyMaximumNanoUsd: 100_000_000_000,
+      pausedUntil: null,
+    };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    await user.click(
+      within(rowOf("mon_judge")).getByRole("button", { name: /^Confirm the price of/ }),
+    );
+    const dialog = await screen.findByTestId("pii-price-dialog");
+
+    expect(dialog).toHaveTextContent("Ask an organization admin to accept the price.");
+    expect(within(dialog).queryByRole("button", { name: "Confirm price" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Save switched off" })).toBeNull();
+    expect(calls.toggle).not.toHaveBeenCalled();
+  });
+
+  /** @scenario "PII checks paused at the monthly maximum say until when" */
+  it("says in its row that the monthly maximum is reached", () => {
+    state.monitors = [pii({ enabled: true })];
+    state.terms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(within(rowOf("mon_judge")).getByText("Monthly maximum reached")).toBeInTheDocument();
+  });
+
+  /** @scenario "PII detection that is on with no accepted price offers the price again" */
+  it("offers nothing once the price is accepted", () => {
+    state.monitors = [pii({ enabled: true })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    expect(screen.queryByRole("button", { name: /^Confirm the price of/ })).toBeNull();
+  });
+
+  /** @scenario "A PII guardrail that is off says what that means" */
+  it("says on the switch that a guardrail that is off checks nothing", async () => {
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    state.monitors = [pii({ enabled: false, executionMode: "AS_GUARDRAIL" })];
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+
+    await user.hover(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
+
+    expect(
+      await screen.findByText(
+        "Off. This guardrail checks nothing and lets everything through.",
+        undefined,
+        { timeout: 2_000 },
+      ),
+    ).toBeInTheDocument();
   });
 });

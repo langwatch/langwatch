@@ -37,6 +37,13 @@ Feature: Connect on a self-hosted install
     And no license sync is sent
 
   @integration
+  Scenario: LangWatch Cloud shows no license wording on the Connect page
+    Given the deployment is LangWatch Cloud
+    When someone opens Settings, Connect by its address
+    Then the page says hosted services are built in
+    And it talks of no license and offers no way to open the License page
+
+  @integration
   Scenario: The page states what leaves the install for each service
     When an admin opens Settings, Connect
     Then the "Instant Evals" entry states that the judged text and the questions asked about it are sent to LangWatch

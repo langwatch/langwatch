@@ -3,7 +3,6 @@ import {
   deriveRuleOutcome,
   ruleContextForTarget,
   resolveExperimentDecision,
-  readNeedsOrganizationAge,
   type ExperimentCatalogueEntry,
   type ExperimentEvaluationTarget,
   type ExperimentTenantPolicy,
@@ -38,6 +37,7 @@ import {
   tenantPolicyOf,
 } from "../rules/feature-flag-registry.rules.ts";
 import { UNREADABLE_ROW, type FeatureFlagRowStore } from "./cached-feature-flag-row.service.ts";
+import { OrganizationAgeContextService } from "./organization-age-context.service.ts";
 import type { OrganizationCreatedAtCacheService } from "./organization-created-at-cache.service.ts";
 import { RenamedFeatureFlagRowService } from "./renamed-feature-flag-row.service.ts";
 
@@ -49,7 +49,7 @@ export class FeatureFlagService {
   private readonly experiments: FeatureFlagExperimentRepository;
   private readonly config: FeatureFlagConfig;
   private readonly registry: FeatureFlagRegistry;
-  private readonly organizationAges: OrganizationCreatedAtCacheService;
+  private readonly ageContext: OrganizationAgeContextService;
 
   private constructor({
     rows,
@@ -72,7 +72,7 @@ export class FeatureFlagService {
     this.experiments = experiments;
     this.config = config;
     this.registry = registry;
-    this.organizationAges = organizationAges;
+    this.ageContext = OrganizationAgeContextService.create({ ages: organizationAges });
   }
 
   static create(options: {
@@ -105,21 +105,29 @@ export class FeatureFlagService {
     flagKey: FeatureFlagKey,
     target: FeatureFlagTarget,
   ): Promise<FeatureFlagState> {
-    const resolved = await this.resolve(flagKey, target);
+    const resolved = await this.resolve(flagKey, target, { isAgeRequired: true });
     if (resolved === UNREADABLE_ROW) return "unreadable";
     return resolved ? "on" : "off";
   }
 
-  /** Override, then force-enable, then the stored row, then the default; a failed read says so. */
+  /**
+   * Override, then force-enable, then the stored row, then the default; a failed read says so.
+   * `isAgeRequired`: a creation date an age rule needs and cannot read is a failed read too.
+   */
   private async resolve(
     flagKey: FeatureFlagKey,
     target: FeatureFlagTarget,
+    { isAgeRequired = false }: { isAgeRequired?: boolean } = {},
   ): Promise<boolean | typeof UNREADABLE_ROW> {
     const definition = this.registry.getDefinition(flagKey);
     const override = this.config.overrides.get(flagKey);
     if (override !== undefined) return override;
     if (this.config.forceEnabled.has(flagKey)) return true;
-    const stored = await this.resolveStoredValue(flagKey, ruleContextForTarget(target));
+    const stored = await this.resolveStoredValue({
+      flagKey,
+      context: ruleContextForTarget(target),
+      isAgeRequired,
+    });
     if (stored === UNREADABLE_ROW || typeof stored === "boolean") return stored;
     return deploymentDefaultOf({ definition, isSaas: this.config.isSaas });
   }
@@ -378,49 +386,25 @@ export class FeatureFlagService {
     };
   }
 
-  private async resolveStoredValue(
-    flagKey: string,
-    context: RuleEvaluationContext = {},
-  ): Promise<boolean | null | typeof UNREADABLE_ROW> {
+  private async resolveStoredValue({
+    flagKey,
+    context,
+    isAgeRequired,
+  }: {
+    flagKey: string;
+    context: RuleEvaluationContext;
+    isAgeRequired: boolean;
+  }): Promise<boolean | null | typeof UNREADABLE_ROW> {
     const row = await this.renamed.findRow(flagKey);
     if (row === null || row === UNREADABLE_ROW) {
       return row;
     }
 
-    const ruleHit = deriveRuleOutcome(
-      row.rules,
-      await this.withOrganizationAge(row.rules, context, flagKey),
-      flagKey,
-    );
+    const { rules, enabled } = row;
+    const aged = await this.ageContext.contextFor({ rules, context, flagKey });
+    if (aged.isAgeUnread && isAgeRequired) return UNREADABLE_ROW;
 
-    return ruleHit ?? row.enabled;
-  }
-
-  /**
-   * Fills in `organizationCreatedAt` for a read whose flag carries a "new organizations" rule,
-   * so no caller has to know the rule exists.
-   */
-  private async withOrganizationAge(
-    rules: FeatureFlagRules,
-    context: RuleEvaluationContext,
-    flagKey: string,
-  ): Promise<RuleEvaluationContext> {
-    if (context.organizationCreatedAt !== undefined) {
-      return context;
-    }
-
-    if (!context.organizationId) {
-      return context;
-    }
-
-    if (!readNeedsOrganizationAge({ rules, ctx: context, flagKey })) {
-      return context;
-    }
-
-    return {
-      ...context,
-      organizationCreatedAt: await this.organizationAges.findCreatedAt(context.organizationId),
-    };
+    return deriveRuleOutcome(rules, aged.context, flagKey) ?? enabled;
   }
 
   /**

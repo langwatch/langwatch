@@ -36,6 +36,7 @@
     "@langwatch/data-privacy-contract": "workspace:*",
     "@langwatch/egress": "workspace:*",
     "@langwatch/enterprise-billing-contract": "workspace:*",
+    "@langwatch/enterprise-connect-contract": "workspace:*",
     "@langwatch/enterprise-governance-contract": "workspace:*",
     "@langwatch/enterprise-licensing-contract": "workspace:*",
     "@langwatch/evaluation-contract": "workspace:*",

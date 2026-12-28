@@ -24,6 +24,11 @@ import OnlineEvaluationsScreen from "../online-evaluations.screen.tsx";
 const { state } = vi.hoisted(() => ({
   state: {
     monitors: [] as Record<string, unknown>[],
+    terms: { kind: "charged", pausedUntil: null } as {
+      kind: string;
+      monthlyMaximumNanoUsd?: number | null;
+      pausedUntil: number | null;
+    },
     monitorsLoading: false,
     performance: [] as Record<string, unknown>[],
     performanceError: false,
@@ -48,6 +53,7 @@ vi.mock("@langwatch/browser-host/capabilities", async (importOriginal) => {
 const calls = vi.hoisted(() => ({
   performanceQuery: vi.fn(),
   toggle: vi.fn(),
+  accept: vi.fn(),
   remove: vi.fn(),
   copy: vi.fn(),
 }));
@@ -55,8 +61,13 @@ const calls = vi.hoisted(() => ({
 /** The cache writes the list's actions make, and nothing more. */
 type ListUtils = {
   monitors: {
-    getAllForProject: { setData: () => void };
-    getById: { setData: () => void };
+    getAllForProject: { setData: () => void; invalidate: () => void };
+    getById: { setData: () => void; invalidate: () => void };
+    getPiiCheckTerms: { invalidate: () => void; setData: () => void };
+  };
+  evaluations: {
+    getOnlineEvaluationBackfill: { invalidate: () => void };
+    availableEvaluators: { invalidate: () => void };
   };
 };
 
@@ -82,12 +93,25 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
         createApiFixture<ListUtils>(
           {
             monitors: createApiFixture<ListUtils["monitors"]>(
-              { getAllForProject: { setData: () => {} }, getById: { setData: () => {} } },
+              {
+                getAllForProject: { setData: () => {}, invalidate: () => {} },
+                getPiiCheckTerms: { invalidate: () => {}, setData: () => {} },
+                getById: { setData: () => {}, invalidate: () => {} },
+              },
               "utils.monitors",
             ),
+            evaluations: {
+              getOnlineEvaluationBackfill: { invalidate: () => {} },
+              availableEvaluators: { invalidate: () => {} },
+            },
           },
           "utils",
         ),
+      plan: { getActivePlan: { useQuery: () => ({ data: undefined }) } },
+      currency: {
+        billedCurrency: { useQuery: () => ({ data: undefined, isLoading: false }) },
+        detectCurrency: { useQuery: () => ({ data: { currency: "USD" }, isLoading: false }) },
+      },
       monitors: {
         getAllForProject: {
           useQuery: () => ({
@@ -98,11 +122,21 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
             refetch: () => {},
           }),
         },
+        getPiiCheckTerms: {
+          useQuery: (_input: unknown, { enabled }: { enabled: boolean }) => ({
+            data: enabled ? state.terms : undefined,
+            isError: false,
+          }),
+        },
+        acceptPiiChecksPrice: {
+          useMutation: () => ({ isPending: false, mutateAsync: async () => calls.accept() }),
+        },
         toggle: mutation(calls.toggle),
         delete: mutation(calls.remove),
         copy: mutation(calls.copy),
       },
       evaluations: {
+        availableEvaluators: { useQuery: () => ({ data: {} }) },
         listOnlineEvaluationSummaries: {
           useQuery: () => ({ data: undefined, isError: false, refetch: () => {} }),
         },
@@ -139,6 +173,7 @@ const monitor = (overrides: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   state.monitors = [monitor()];
+  state.terms = { kind: "charged", pausedUntil: null };
   state.monitorsLoading = false;
   state.performance = [];
   state.performanceError = false;
@@ -146,6 +181,7 @@ beforeEach(() => {
   state.providers = [{ provider: "openai", enabled: true, customModels: null }];
   calls.performanceQuery.mockReset();
   calls.toggle.mockReset();
+  calls.accept.mockReset();
   calls.remove.mockReset();
   calls.copy.mockReset();
 });
@@ -277,6 +313,61 @@ describe("given a project with online evaluations and a guardrail", () => {
         projectId: "proj-1",
         enabled: false,
       });
+    });
+  });
+
+  describe("when PII detection that is off is switched on", () => {
+    /** @scenario "Switching PII detection on shows its price first" */
+    it("shows the price, and switches it on only once confirmed", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: false })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      await user.click(screen.getByRole("button", { name: /Actions for Relevancy on production/ }));
+      await user.click(await screen.findByText("Enable"));
+
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      expect(calls.toggle).not.toHaveBeenCalled();
+      expect(dialog).not.toHaveTextContent("This guardrail checks nothing");
+      await user.click(within(dialog).getByRole("button", { name: "Switch on" }));
+      expect(calls.toggle).toHaveBeenCalledWith({
+        id: "mon_1",
+        projectId: "proj-1",
+        enabled: true,
+      });
+    });
+  });
+
+  describe("when PII detection is on", () => {
+    /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    /** @scenario "An organization whose traces LangWatch pays for is asked the price of its checks" */
+    it("offers the price in the list, and an admin's yes accepts it", async () => {
+      const user = userEvent.setup({ pointerEventsCheck: 0 });
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      state.terms = {
+        kind: "not_accepted",
+        monthlyMaximumNanoUsd: 100_000_000_000,
+        pausedUntil: null,
+      };
+      const grants = new Set(["evaluations:view", "evaluations:manage", "organization:manage"]);
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost({ grants }));
+
+      await user.click(screen.getByRole("button", { name: /^Confirm the price of/ }));
+      const dialog = await screen.findByTestId("pii-price-dialog");
+      expect(dialog).toHaveTextContent("$0.50 per 1M characters");
+      await user.click(within(dialog).getByRole("button", { name: "Confirm price" }));
+
+      await waitFor(() => expect(calls.accept).toHaveBeenCalledOnce());
+      expect(calls.toggle).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "PII detection that is on with no accepted price offers the price again" */
+    it("offers nothing once the price is accepted", () => {
+      state.monitors = [monitor({ checkType: "presidio/pii_detection", enabled: true })];
+      renderWithMonitorHost(<OnlineEvaluationsScreen />);
+
+      expect(screen.queryByTestId("pii-confirm-price")).not.toBeInTheDocument();
     });
   });
 
@@ -606,7 +697,7 @@ describe("given a project with the online evaluation editor on", () => {
       return rendered.host;
     }
 
-    /** @scenario "With the editor on, an evaluation the editor writes in full opens in the editor" */
+    /** @scenario "With the editor on, every evaluation opens in the editor" */
     it("opens a trace-level evaluation with a code judge in the editor", async () => {
       state.monitors = [monitor(editable)];
       const host = await edit();
@@ -615,7 +706,7 @@ describe("given a project with the online evaluation editor on", () => {
       expect(host.overlays).toEqual([]);
     });
 
-    /** @scenario "With the editor on, an evaluation the editor cannot write opens in the drawer" */
+    /** @scenario "With the editor on, every evaluation opens in the editor" */
     it.each([
       ["a conversation-level one set up before queries", { level: "thread", query: null }],
       ["one with a workflow evaluator", { evaluator: { ...codeEvaluator, type: "workflow" } }],
@@ -630,14 +721,12 @@ describe("given a project with the online evaluation editor on", () => {
         },
       ],
       ["one set up before queries", { query: null }],
-    ])("opens %s in the drawer", async (_, overrides) => {
+    ])("opens %s in the editor", async (_, overrides) => {
       state.monitors = [monitor({ ...editable, ...overrides })];
       const host = await edit();
 
-      expect(host.overlays).toEqual([
-        { drawer: "onlineEvaluation", params: { monitorId: "mon_1" } },
-      ]);
-      expect(host.navigations).toEqual([]);
+      expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_1/edit"]);
+      expect(host.overlays).toEqual([]);
     });
   });
 });

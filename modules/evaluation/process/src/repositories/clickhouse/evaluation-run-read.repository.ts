@@ -143,6 +143,7 @@ type TraceEvaluationRow = {
   Details: string | null;
   Error: string | null;
   Inputs?: string | null;
+  EvaluatorVersion?: number | string | null;
   ScheduledAtMs: number | string | null;
   StartedAtMs: number | string | null;
   CompletedAt: number | string | null;
@@ -198,14 +199,20 @@ export class EvaluationRunClickHouseReadRepository {
   ) {}
 
   /** The attempt columns the reader's own target answers, the missing ones as defaults. */
-  private async attemptColumns({
+  private attemptColumns(input: { authorization: Authorization; alias: string }): Promise<string> {
+    return this.lateColumns({ ...input, columns: LATE_COLUMNS });
+  }
+
+  private async lateColumns({
     authorization,
     alias,
+    columns,
   }: {
     authorization: Authorization;
     alias: string;
+    columns: Readonly<Record<string, string>>;
   }): Promise<string> {
-    const input = { table: TABLE_NAME, alias, columns: LATE_COLUMNS };
+    const input = { table: TABLE_NAME, alias, columns };
     const { resolveQueryClient } = this.options;
     if (!resolveQueryClient) return ClickHouseColumns.named(input);
     const tenantId = ownProjectIdOf({ authorization, reads: "traces" });
@@ -441,11 +448,18 @@ export class EvaluationRunClickHouseReadRepository {
    * Each trace's latest evaluation versions, unordered, with no time bound of their own: only
    * the trace id index narrows the read. A memory-limit failure retries without the inputs.
    */
-  async findTraceEvaluations(input: {
+  async findTraceEvaluations({
+    withoutInputs = false,
+    ...input
+  }: {
     authorization: Authorization;
     traceIds: readonly string[];
+    withoutInputs?: boolean;
   }): Promise<TraceEvaluationData[]> {
     if (input.traceIds.length === 0) return [];
+    if (withoutInputs) {
+      return this.queryTraceEvaluations({ ...input, columns: TRACE_EVALUATION_COLUMNS_LIGHT });
+    }
     try {
       return await this.queryTraceEvaluations({
         ...input,
@@ -473,9 +487,14 @@ export class EvaluationRunClickHouseReadRepository {
     columns: string;
   }): Promise<TraceEvaluationData[]> {
     const client = this.options.clickhouse.as(input.authorization, { reads: "traces" });
+    const version = await this.lateColumns({
+      authorization: input.authorization,
+      alias: RUNS,
+      columns: { EvaluatorVersion: LATE_COLUMNS.EvaluatorVersion },
+    });
     const result = await client.query<TraceEvaluationRow>({
       query: `
-        SELECT ${input.columns}
+        SELECT ${input.columns}, ${version}
         FROM ${TABLE_NAME} AS ${RUNS}
         WHERE ${tenantSet()}
           AND ${RUNS}.TraceId IN ({traceIds:Array(String)})
@@ -510,6 +529,7 @@ export class EvaluationRunClickHouseReadRepository {
               details: row.Details,
               error: row.Error,
               ...(row.Inputs === undefined ? {} : { inputs: parseObject(row.Inputs) }),
+              evaluatorVersion: row.EvaluatorVersion == null ? null : Number(row.EvaluatorVersion),
               timestamps: {
                 scheduledAt: toNumberOrNull(row.ScheduledAtMs),
                 startedAt: toNumberOrNull(row.StartedAtMs),

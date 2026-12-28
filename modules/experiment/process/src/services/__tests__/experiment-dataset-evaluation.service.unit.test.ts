@@ -181,6 +181,28 @@ describe("given an evaluator that gives no score or verdict", () => {
   });
 });
 
+describe("given an entry with a field only the judge's prompt names", () => {
+  /** @scenario "A dataset evaluation fills the judge's prompt as the evaluate API does" */
+  it("hands the run that field beside the canonical ones", async () => {
+    const { service, calls } = datasetEvaluation();
+
+    await service.evaluate({
+      ...INPUT,
+      evaluation: "langevals/llm_boolean",
+      data: { ...INPUT.data, policy: "Refunds take 5 days" },
+    });
+
+    expect(Object.fromEntries(calls).runEvaluator).toMatchObject({
+      evaluatorType: "langevals/llm_boolean",
+      data: {
+        type: "default",
+        data: { input: "hi", output: "hello" },
+        placeholders: { policy: "Refunds take 5 days" },
+      },
+    });
+  });
+});
+
 describe("given a dataset evaluation it cannot run", () => {
   /** @scenario "A dataset evaluation refuses what it cannot run with main's status and body" */
   it("names an evaluator neither built-in nor custom as not found", async () => {

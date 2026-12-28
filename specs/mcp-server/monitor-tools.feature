@@ -50,6 +50,25 @@ Feature: MCP online evaluation tools
     And a saved end rule or idle timeout is left alone
 
   @unit
+  Scenario: Agent sends a whole end rule with a query
+    Given a conversation evaluation with no end rule
+    When the agent calls platform_update_monitor with a query and an endRule
+    Then that end rule is saved, and the defaults are not read
+
+  @unit
+  Scenario: Agent changes the query with a key that may not view evaluations
+    Given an API key with evaluations:update and without evaluations:view
+    When the agent calls platform_update_monitor with a query
+    Then it is refused, nothing changes and the answer names evaluations:view
+
+  @unit
+  Scenario: Agent changes the query while the endpoint redirects to another origin
+    Given LANGWATCH_ENDPOINT redirects to another origin, which answers 403 without the API key
+    When the agent calls platform_update_monitor with a query
+    Then it is refused, nothing changes and the answer says to set LANGWATCH_ENDPOINT to the final URL
+    And it does not name evaluations:view
+
+  @unit
   Scenario: Agent moves to an evaluator whose check type cannot be read
     Given the platform does not answer what an evaluator reads
     When the agent calls platform_update_monitor with an evaluatorId
@@ -73,11 +92,53 @@ Feature: MCP online evaluation tools
     When the agent calls platform_check_monitor_query with a level, a query and an evaluatorId
     Then the answer has the variables, how much matched a day and the cost
     And a query that matches less than once a day is answered as a count over the window
-    And a cost with no price is said to be unknown, without a reason
+    And a cost with no price is said to be unknown, with the reason only when the platform says it
     And a cost under a cent a day is said to be under 0.01 USD, never 0.00
     And the project's traces, counted over one day, are never said to be counted over seven
     And a batch over conversations is counted in conversations
+    And no unit is given when the platform does not say what it counted
     And nothing is saved
+
+  @unit
+  Scenario: Agent sets the conditions a match must also meet
+    When the agent calls platform_check_monitor_query, platform_create_monitor or platform_update_monitor with preconditions
+    Then the check counts with them, and the create and the update save them
+    And the answer and platform_get_monitor show them in words
+    And at level batch the check, the create and the update are refused, and say to put the condition in the query
+    And a saved condition that cannot be read does not stop platform_get_monitor
+
+  @unit
+  Scenario: Agent creates an online evaluation switched off
+    When the agent calls platform_create_monitor with enabled false
+    Then it is saved switched off, and the answer says how to start it
+    And an older LangWatch that starts it anyway is asked to switch it off, and the answer says it ran
+    And when that fails the error keeps the id, says it may be running and names the call to stop it
+
+  @unit
+  Scenario: Agent turns a template on
+    When the agent calls platform_list_monitor_templates
+    Then it reads each template's id, what it asks, whether it needs a span, and the project's tool spans
+    And when the tool spans cannot be read the templates are still listed
+    When the agent calls platform_apply_monitor_template with an id and a span
+    Then the answer has the ids of the monitor and the evaluator, and how to switch it off
+    And without a span a template that needs one is refused, and the answer says where the names are
+
+  @unit
+  Scenario: Agent works with the versions of an evaluator
+    When the agent lists the versions, reads one, restores it and moves a label
+    Then the platform brings the whole old version back as a new one
+    And the answer names the new version and the labels that did not move
+
+  @unit
+  Scenario: Agent gives a decision model judge extra questions
+    When the agent calls platform_create_evaluator or platform_update_evaluator with decisionAsks
+    Then the platform receives them, and platform_get_evaluator shows them
+    And the update sends its commitMessage
+
+  @unit
+  Scenario: Agent checks a query with an evaluator that calls no model
+    When the agent calls platform_check_monitor_query with an evaluator that runs code or the query alone
+    Then no model calls are named, and the cost still is
 
   @unit
   Scenario: Agent checks a query that cannot be saved
@@ -90,6 +151,49 @@ Feature: MCP online evaluation tools
     Given the evaluator reads a name the query does not select
     When the agent calls platform_check_monitor_query
     Then the answer names it and says to select it
+
+  @unit
+  Scenario: Agent reads what an online evaluation answered
+    When the agent calls platform_get_monitor_results with an id
+    Then the answer has its result, runs, cost, versions and most frequent errors over the last 7 days
+    And it names the call that lists the failed results
+
+  @unit
+  Scenario: Agent lists the results that failed
+    When the agent calls platform_get_monitor_results with view "latest" and failed
+    Then only failed results are asked for, and each line names its trace
+
+  @unit
+  Scenario: Agent reads results with a key that hides content and cost
+    Given an API key the project hides captured content and costs from
+    When the agent calls platform_get_monitor_results
+    Then the answer has the counts and says what is hidden and why
+
+  @unit
+  Scenario: Agent reads the batches and the topics
+    When the agent calls platform_get_monitor_results with view "batches", then "topics"
+    Then the answers list each period and each topic with its counts
+
+  @unit
+  Scenario: Agent reads topics by an outcome that judged none of the items
+    When the agent calls platform_get_monitor_results with view "topics" and an outcomeMonitorId that judged none of them
+    Then it is refused, naming the ids that can be sent
+
+  @unit
+  Scenario: Agent reads the batches with a key that hides content
+    Given an API key the project hides captured content from
+    When the agent calls platform_get_monitor_results with view "batches"
+    Then each batch is listed without its error text, and the answer says the text is hidden
+
+  @unit
+  Scenario: Agent reads results with a parameter the view does not take
+    When the agent calls platform_get_monitor_results with view "batches" and days
+    Then it is refused, naming the parameter and the views that take it
+
+  @unit
+  Scenario: Agent lists the online evaluations with their results
+    When the agent calls platform_list_monitors with results
+    Then each line has the result, runs and cost of the last 7 days
 
   @unit
   Scenario: Agent creates an evaluator with the answers that fail

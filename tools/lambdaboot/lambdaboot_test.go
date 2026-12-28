@@ -122,11 +122,11 @@ func TestImageKilledForMemoryFails(t *testing.T) {
 
 // @scenario "An image that starts too close to its budget fails before it runs out"
 func TestImageTooCloseToBudgetFails(t *testing.T) {
-	_, _, err := boot(t, "lingua", 1896, 1789, 0, healthy)
+	_, _, err := boot(t, "ragas", 1896, 1789, 0, healthy)
 	if !errors.Is(err, ErrNoHeadroom) {
 		t.Fatalf("want ErrNoHeadroom, got %v", err)
 	}
-	_, _, err = boot(t, "lingua", 2304, 1789, 0, healthy)
+	_, _, err = boot(t, "ragas", 2304, 1789, 0, healthy)
 	if err != nil {
 		t.Fatalf("1789 MB of 2304 MB leaves more than a sixth free, got %v", err)
 	}

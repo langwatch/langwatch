@@ -1,8 +1,10 @@
 import {
   SECRET_SHAPED_TEXT_RE2,
+  type StoredErrorPage,
   type StoredErrorRewrite,
   type StoredErrorRow,
 } from "@langwatch/evaluation-contract";
+import type { StoredErrorVersion } from "@langwatch/evaluation-contract/stored-error-leftovers";
 
 import type { SimulationRunState } from "../../eventing/simulation-run-state.projection.ts";
 import {
@@ -10,6 +12,9 @@ import {
   type SimulationStoredErrorRow,
 } from "../simulation-stored-error.repository.ts";
 import type { MemorySimulationRunStateRepository } from "./memory.simulation-run-state.repository.ts";
+
+/** The memory fold keeps one version per run and has no partitions: every run is in one week. */
+const ONLY_WEEK = 1;
 
 const SECRET_SHAPED = new RegExp(SECRET_SHAPED_TEXT_RE2.replace("(?i)", ""), "i");
 
@@ -76,20 +81,34 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     return [...tenants].toSorted().slice(0, limit);
   }
 
+  async findWeeks({
+    tenantId,
+    afterWeek,
+  }: {
+    tenantId: string;
+    afterWeek: number;
+  }): Promise<number[]> {
+    return afterWeek < ONLY_WEEK && this.findRuns({ tenantId }).length > 0 ? [ONLY_WEEK] : [];
+  }
+
   async findRowsWithSecretShapedErrors({
     tenantId,
+    week,
     afterKey,
     limit,
   }: {
     tenantId: string;
+    week: number;
     afterKey: string;
     limit: number;
-  }): Promise<SimulationStoredErrorRow[]> {
-    return this.findRuns({ tenantId })
+  }): Promise<StoredErrorPage<SimulationStoredErrorRow>> {
+    if (week !== ONLY_WEEK) return { rows: [], nextKey: null };
+    const rows = this.findRuns({ tenantId })
       .map(rowOf)
       .filter((row) => row.key > afterKey && isCandidate(row))
-      .toSorted(byKey)
-      .slice(0, limit);
+      .toSorted(byKey);
+    const page = rows.slice(0, limit);
+    return { rows: page, nextKey: rows.length > limit ? page.at(-1)!.key : null };
   }
 
   async rewriteErrorTexts({
@@ -98,6 +117,7 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     signal,
   }: {
     tenantId: string;
+    week: number;
     row: SimulationStoredErrorRow;
     signal: AbortSignal;
   }): Promise<StoredErrorRewrite> {
@@ -118,6 +138,41 @@ export class MemorySimulationStoredErrorRepository extends SimulationStoredError
     await this.runs.storeProjection({ ...run, data }, { tenantId: run.tenantId });
     return "written";
   }
+
+  async findVersions({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    keys: readonly string[];
+  }): Promise<StoredErrorVersion[]> {
+    return this.findRuns({ tenantId })
+      .map(rowOf)
+      .filter(({ key }) => keys.includes(key))
+      .map(({ key, version }) => ({
+        key,
+        week: ONLY_WEEK,
+        version,
+        isPastRetention: false,
+        isWeekEdge: false,
+      }));
+  }
+
+  async findNewestRows({
+    tenantId,
+    keys,
+  }: {
+    tenantId: string;
+    week: number;
+    keys: readonly string[];
+  }): Promise<SimulationStoredErrorRow[]> {
+    return this.findRuns({ tenantId })
+      .map(rowOf)
+      .filter(({ key }) => keys.includes(key));
+  }
+
+  /** The memory fold holds no retention, so none of its runs is past one. */
+  async deleteExpiredRows(): Promise<void> {}
 
   async eraseRows({ tenantId, rows }: { tenantId: string; rows: StoredErrorRow[] }): Promise<void> {
     this.runs.forgetRuns({ tenantId, aggregateIds: rows.map((row) => row.key) });

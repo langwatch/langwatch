@@ -394,6 +394,7 @@ import { GovernanceAiToolSlugService } from "../services/ai-tool-slug.service.ts
 import { AnomalyAlertDispatcherService } from "../services/anomaly-alert-dispatcher.service.ts";
 import { AnomalyRuleService } from "../services/anomaly-rule.service.ts";
 import { AnomalyWebhookDestinationMigrationService } from "../services/anomaly-webhook-destination-migration.service.ts";
+import { GovernanceMcpKeyPermissionService } from "../services/governance-mcp-key-permission.service.ts";
 import { GovernanceMcpToolsService } from "../services/governance-mcp-tools.service.ts";
 import { GovernancePersonalProjectsService } from "../services/governance-personal-projects.service.ts";
 import { GovernancePlanGateService } from "../services/governance-plan-gate.service.ts";
@@ -448,6 +449,7 @@ interface GovernanceAppDependencies {
     | "findPersonalProjectIds"
     | "findReadableProjectIds"
     | "listNamesByIds"
+    | "mayRunScheduledWork"
   >;
   /** Agent owns the Agent table: the organization's connected agents, read by project. */
   agents: Pick<AgentApi, "findConnectedInProjects" | "list" | "platformUrl">;
@@ -479,6 +481,7 @@ interface GovernanceAppDependencies {
     | "findById"
     | "findByLookupId"
     | "findIngestionKeysForUser"
+    | "findResolvedToken"
   >;
   gateway: Pick<
     GatewayApi,
@@ -570,6 +573,8 @@ interface GovernanceAppDependencies {
     | "attachSharedProjectGrant"
     | "awaitSharedProjectGrants"
     | "revokeSharedProjectGrants"
+    | "getStanding"
+    | "hasApiKeyPermission"
   >;
   /** Each tenant's retention, which the pull and usage event rows are stamped with. */
   retention: Pick<DataRetentionApi, "getResolvedForProject">;
@@ -849,6 +854,7 @@ export class GovernanceModule implements GovernanceRestApi {
       organizations: dependencies.organizations,
       traces: dependencies.traces,
       webhooks: dependencies.webhooks,
+      standing: dependencies.permissions,
       entitlements: {
         hasEnterprisePlan: async (organizationId) =>
           isEnterpriseTier(
@@ -921,12 +927,18 @@ export class GovernanceModule implements GovernanceRestApi {
       templates: repositories.ingestionTemplates,
       auditLog: dependencies.auditLog,
     });
+    const keyPermissions = GovernanceMcpKeyPermissionService.create({
+      apiKeys: dependencies.apiKeys,
+      permissions: dependencies.permissions,
+    });
     this.mcpTools = GovernanceMcpToolsService.create({
       projects: dependencies.projects,
       governance: this,
       permissions: {
         holdsOrganizationPermission: ({ userId, organizationId, permission }) =>
           this.permittedOn("organization", organizationId, { userId, permission }),
+        holdsKeyProjectPermission: (input) => keyPermissions.holds(input),
+        keyStandingOf: (input) => keyPermissions.standingOf(input),
       },
     });
     this.setupState = DefaultGovernanceSetupStateService.create({
@@ -974,6 +986,7 @@ export class GovernanceModule implements GovernanceRestApi {
     });
     this.spendSpikes = SpendSpikeAnomalyEvaluatorService.create({
       repository: repositories.spendSpikeAnomalies,
+      standing: dependencies.permissions,
       projects: dependencies.projects,
       spend: repositories.anomalySpend,
       dispatcher: AnomalyAlertDispatcherService.create({
@@ -1727,10 +1740,12 @@ export class GovernanceModule implements GovernanceRestApi {
     return IngestionPullProcess.create({
       schedule: { nextRunAt: nextIngestionPullRunAt },
       execution: IngestionPullService.create({
+        projects: dependencies.projects,
         runPort: { run: (input) => worker.run({ ...input, pulledUsage }) },
         outcomePort: {
           completed: (input) => this.ingestionPullSender("recordRunCompleted").send(input),
           failed: (input) => this.ingestionPullSender("recordRunFailed").send(input),
+          skipped: (input) => this.ingestionPullSender("recordRunSkipped").send(input),
         },
         metrics: IngestionPullMetricsService.create(),
         scheduledListing: listing,
@@ -2111,8 +2126,8 @@ export class GovernanceModule implements GovernanceRestApi {
     return this.workspaceViews.recordView(view, { occurredAt });
   }
 
-  registerMcpTools(input: GovernanceMcpSessionTools): void {
-    this.mcpTools.register(input);
+  registerMcpTools(input: GovernanceMcpSessionTools): Promise<void> {
+    return this.mcpTools.register(input);
   }
 
   // ── Personal ingestion keys: the caller's own /me trace-ingest keys ──

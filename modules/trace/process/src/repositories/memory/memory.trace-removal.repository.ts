@@ -52,18 +52,46 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
   async findErasedTraceIds({
     tenantId,
     traceIds,
+    markedBy = Number.POSITIVE_INFINITY,
   }: {
     tenantId: string;
     traceIds: readonly string[];
+    markedBy?: number;
   }): Promise<Set<string>> {
     const wanted = new Set(traceIds);
     return new Set(
       this.rows
         .filter(
-          (row) => row.tenantId === tenantId && row.state === "deleted" && wanted.has(row.traceId),
+          (row) =>
+            row.tenantId === tenantId &&
+            row.state === "deleted" &&
+            row.updatedAt <= markedBy &&
+            wanted.has(row.traceId),
         )
         .map((row) => row.traceId),
     );
+  }
+
+  async findErasedPage({
+    tenantId,
+    afterTraceId,
+    limit,
+  }: {
+    tenantId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<{ traceId: string; requestId: string }[]> {
+    const latest = new Map(
+      this.rows
+        .filter((row) => row.tenantId === tenantId && row.state === "deleted")
+        .toSorted((a, b) => a.updatedAt - b.updatedAt)
+        .map((row) => [row.traceId, row.requestId]),
+    );
+    return [...latest]
+      .map(([traceId, requestId]) => ({ traceId, requestId }))
+      .filter(({ traceId }) => traceId > afterTraceId)
+      .toSorted((a, b) => (a.traceId < b.traceId ? -1 : 1))
+      .slice(0, limit);
   }
 
   async findOccurredAt({

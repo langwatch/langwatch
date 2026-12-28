@@ -11,7 +11,7 @@ import {
   INSTANT_EVAL_PRICING,
   instantEvalQuestionTokens,
 } from "@langwatch/instant-eval-judge-contract";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   InstantEvalEstimateService,
@@ -292,6 +292,58 @@ describe("given a routed run's estimate", () => {
     });
 
     expect(two.routedCeilingNanoUsd).toBeGreaterThan(one.routedCeilingNanoUsd ?? 0);
+  });
+
+  /** @scenario "A routed run's estimate is its ceiling, and its price is the most it can cost" */
+  it("takes the deployed prices' own rates, asks about every call and says when it is the only price", async () => {
+    const routedSearchCall = vi.fn<InstantEvalRoutingRead["routedSearchCall"]>(async () => ({
+      outcome: "routed",
+      ceilingNanoUsd: HEADROOM_NANO_USD,
+      isOnlyAnswer: true,
+      runCeiling: { usdPerMillionTokens: 0.2, usdPerMillionQuestions: 130 },
+    }));
+
+    const result = await estimate({ routing: { routedSearchCall } });
+
+    const perToken = result.totalTokens * 0.2 * 1_000;
+    const perQuestion = 200 * 130 * 1_000;
+    expect(result.routedCeilingNanoUsd).toBe(
+      Math.round(perToken + perQuestion) + HEADROOM_NANO_USD,
+    );
+    expect(result.isOnlyRouted).toBe(true);
+    expect(routedSearchCall).toHaveBeenCalledWith(
+      expect.objectContaining({ coverage: "every_call" }),
+    );
+  });
+
+  /** @scenario "A routed run on long texts has room for every row an LLM reads in full" */
+  it("leaves room for every row of a long-text run an LLM reads in full", async () => {
+    const readTokens = 74_500;
+    const rates = { usdPerMillionTokens: 0.15, usdPerMillionQuestions: 300 };
+    const routedSearchCall: InstantEvalRoutingRead["routedSearchCall"] = async ({ text }) => ({
+      outcome: "routed",
+      ceilingNanoUsd: HEADROOM_NANO_USD,
+      runCeiling: rates,
+      ...(text.length > 100_000 ? { judgedTokens: readTokens } : {}),
+    });
+
+    const result = await harness({
+      total: 1_000,
+      bytesPerText: 200_000,
+      routing: { routedSearchCall },
+    }).estimates.estimateRun({
+      caller: CALLER,
+      protections: PROTECTIONS,
+      accepted: ACCEPTED,
+      rowLimit: 10_000,
+      isRouted: true,
+    });
+
+    // One row on a high-effort LLM: its text at 0.15 USD per million, 500 output tokens at 0.60.
+    const rowNanoUsd = (readTokens * 0.15 + 500 * 0.6) * 1_000;
+    expect(result.routedCeilingNanoUsd).toBeGreaterThanOrEqual(1_000 * rowNanoUsd);
+    // At the classifier's cut the same run had room for under half of its rows.
+    expect(result.totalTokens * 0.15 * 1_000 + 1_000 * 300_000).toBeLessThan(500 * rowNanoUsd);
   });
 
   /** @scenario "A run that is not routed is created exactly as before" */

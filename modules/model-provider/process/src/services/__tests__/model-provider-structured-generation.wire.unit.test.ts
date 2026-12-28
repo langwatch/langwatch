@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 
 import { allowConsole, createTestLogger } from "@langwatch/test-harness";
-import { APICallError } from "ai";
+import { APICallError, NoObjectGeneratedError } from "ai";
 import { afterEach, describe, expect, it } from "vitest";
 import { z } from "zod";
 
@@ -80,7 +80,9 @@ async function harness({ model, reply }: { model: string; reply: (body: SentBody
   });
   const { logger, lines } = createTestLogger();
   const service = ModelProviderStructuredGenerationService.create({
-    execution: { resolveWithModel: async () => ({ handle, model, dialect: "chat" }) },
+    execution: {
+      resolveWithModel: async () => ({ handle, model, dialect: "chat", projectRates: [] }),
+    },
     logger,
   });
   const generate = () =>
@@ -131,6 +133,81 @@ describe("structured generation on the wire", () => {
         },
       ]);
     });
+  });
+
+  describe("when a provider asked for JSON writes text around it", () => {
+    /** @scenario "A provider asked for JSON may answer with text around it" */
+    it.each([
+      ["prose", `Here it is: ${JSON.stringify(ANSWER)} Anything else?`],
+      ["a code fence", `\`\`\`json\n${JSON.stringify(ANSWER)}\n\`\`\``],
+    ])("reads JSON wrapped in %s from one call", async (_wrapper, content) => {
+      allowConsole();
+      const { generate, sent } = await harness({
+        model: "openrouter/anthropic/claude-haiku-5.5",
+        reply: () => completion({ content }, "stop"),
+      });
+
+      await expect(generate()).resolves.toEqual(ANSWER);
+
+      expect(sent).toHaveLength(1);
+    });
+  });
+
+  describe("when a reply is cut short while the model is thinking", () => {
+    /** @scenario "An object in reasoning cut short is not the answer" */
+    it("throws for an answer that fits the schema, as it is only a thought", async () => {
+      allowConsole();
+      const { generate } = await harness({
+        model: "openrouter/anthropic/claude-haiku-5.5",
+        reply: () =>
+          completion({ content: `<think>Maybe ${JSON.stringify(ANSWER)} but` }, "length"),
+      });
+
+      const failure = await generate().catch((error: unknown) => error);
+
+      expect(NoObjectGeneratedError.isInstance(failure)).toBe(true);
+    });
+  });
+
+  describe("when the answer does not fit the schema", () => {
+    /** @scenario "An answer outside the schema fails by the way it was asked for" */
+    it.each([
+      ["prose", "Sure! A refund."],
+      ["another object", JSON.stringify({ title: "Refund request" })],
+    ])(
+      "throws the SDK's NoObjectGeneratedError for %s in the JSON format",
+      async (_kind, content) => {
+        allowConsole();
+        const { generate, sent } = await harness({
+          model: "openai/gpt-6-luna",
+          reply: () => completion({ content }, "stop"),
+        });
+
+        const failure = await generate().catch((error: unknown) => error);
+
+        expect(NoObjectGeneratedError.isInstance(failure)).toBe(true);
+        expect(failure).toMatchObject({ name: "AI_NoObjectGeneratedError" });
+        expect(sent).toHaveLength(1);
+      },
+    );
+
+    /** @scenario "An answer outside the schema fails by the way it was asked for" */
+    it.each(["anthropic/claude-haiku-5-5", "bedrock/eu.anthropic.claude-haiku-4-5-20251001-v1:0"])(
+      "throws a Zod error for the answer tool on %s",
+      async (model) => {
+        const misfit = {
+          id: "call_1",
+          type: "function",
+          function: { name: "answer", arguments: JSON.stringify({ answer: { title: "Refund" } }) },
+        };
+        const { generate } = await harness({
+          model,
+          reply: () => completion({ content: null, tool_calls: [misfit] }, "tool_calls"),
+        });
+
+        await expect(generate()).rejects.toBeInstanceOf(z.ZodError);
+      },
+    );
   });
 
   describe("when the model takes a forced tool call", () => {

@@ -250,7 +250,7 @@ export class StaffFunctionBadInputError extends HandledError {
 }
 
 /** Which of the platform's observability stores a function reads. */
-export type StaffObservabilityStore = "prometheus";
+export type StaffObservabilityStore = "prometheus" | "logs";
 
 /** The deployment names no address for the store. */
 export class StaffObservabilityNotConfiguredError extends HandledError {
@@ -334,7 +334,32 @@ export type StaffObservabilityStoreFailure =
   | "unreadable"
   | "too_large"
   | "refused"
-  | "failed";
+  | "failed"
+  /** The credential the deployment holds is missing, or the store does not take it. */
+  | "unauthenticated"
+  /** The store in place does not have this read yet. */
+  | "unsupported";
+
+/** The store is at its limit of reads: one at a time in a session, a few in all. */
+export class StaffObservabilityBusyError extends HandledError {
+  declare readonly code: "staff_observability_busy";
+
+  constructor({
+    store,
+    limit,
+  }: {
+    store: StaffObservabilityStore;
+    limit: "session" | "process" | "store";
+  }) {
+    super("staff_observability_busy", "This store is at its limit of reads at once.", {
+      httpStatus: 429,
+      fault: "customer",
+      meta: { store, limit },
+      ...remediation("staff_observability_busy"),
+    });
+    this.name = "StaffObservabilityBusyError";
+  }
+}
 
 export class StaffObservabilityStoreUnavailableError extends HandledError {
   declare readonly code: "staff_observability_store_unavailable";
@@ -347,7 +372,7 @@ export class StaffObservabilityStoreUnavailableError extends HandledError {
     reason: StaffObservabilityStoreFailure;
   }) {
     super("staff_observability_store_unavailable", "The store did not answer the read.", {
-      httpStatus: 502,
+      httpStatus: 503,
       fault: "platform",
       meta: { store, reason },
       ...remediation("staff_observability_store_unavailable"),
@@ -364,7 +389,7 @@ export class StaffTraceStoreUnavailableError extends HandledError {
 
   constructor({ reason }: { reason: StaffTraceStoreFailure }) {
     super("staff_trace_store_unavailable", "The trace store did not answer the read.", {
-      httpStatus: 502,
+      httpStatus: 503,
       fault: "platform",
       meta: { reason },
       ...remediation("staff_trace_store_unavailable"),

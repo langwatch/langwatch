@@ -37,6 +37,7 @@ import {
   type ModelProviderTestConnectionRequest,
   type ModelProviderRequester,
   type ModelProviderWriteRequest,
+  type ModelProviderCreateRequest,
   type ModelCost,
   type ModelCostEstimateInput,
   type ModelCostListInput,
@@ -71,6 +72,7 @@ import {
   type ModelProviderListProjectInput,
   type ModelProviderWithServedModels,
   type BuiltInModel,
+  type DecisionModelChoice,
   type DecisionModelResolution,
   type ModelProviderResolution,
   type ModelProviderSummary,
@@ -769,6 +771,10 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#evaluatorModelEnv.prepare(input);
   }
 
+  assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void> {
+    return this.#evaluatorModelEnv.assertEnabled(input);
+  }
+
   generateStructured(input: ModelProviderStructuredGenerationInput): Promise<unknown> {
     return this.#structuredGeneration.generate(input);
   }
@@ -882,6 +888,13 @@ export class ModelProviderModule implements ModelProviderApi {
     input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester },
   ): Promise<ModelProviderSave> {
     const saved = await this.#modelProviders.upsertByProviderKey(input);
+    this.#refreshServedModels(saved);
+    return saved;
+  }
+
+  /** A key's new row, asked of the key at every scope it names; no stored row is written over. */
+  async createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave> {
+    const saved = await this.#modelProviders.createForKey(input);
     this.#refreshServedModels(saved);
     return saved;
   }
@@ -1186,7 +1199,9 @@ export class ModelProviderModule implements ModelProviderApi {
     return this.#modelProviders.resolveDecisionModel(input);
   }
 
-  listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]> {
+  listDecisionModelsForProject(input: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]> {
     return this.#modelProviders.listDecisionModelsForProject(input);
   }
 

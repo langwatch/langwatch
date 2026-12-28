@@ -39,6 +39,8 @@ interface SpanPlan {
   refs: { attrKey: string; fetchKey: string }[];
   /** False when the span had no eventrefs (returned untouched). */
   hadRefs: boolean;
+  /** True when a ref names no event, so its preview is all there is to answer. */
+  lacksEvent: boolean;
 }
 
 /** Logs a per-field resolution failure at warn level (no silent truncation). */
@@ -69,7 +71,7 @@ function warnResolutionFailure({
         spanId: span.spanId,
         traceId: span.traceId,
         attrKey,
-        error: (error as Error).message,
+        error,
       },
       "event_log row not found for eventref — keeping preview value",
     );
@@ -80,7 +82,7 @@ function warnResolutionFailure({
         spanId: span.spanId,
         traceId: span.traceId,
         attrKey,
-        error: error instanceof Error ? error.message : String(error),
+        error,
       },
       "Failed to resolve eventref from event_log — keeping preview value",
     );
@@ -167,7 +169,7 @@ function planSpan({
 }): SpanPlan {
   const attrs = span.spanAttributes;
   if (!hasEventRefs(attrs)) {
-    return { cleanedAttrs: attrs, refs: [], hadRefs: false };
+    return { cleanedAttrs: attrs, refs: [], hadRefs: false, lacksEvent: false };
   }
 
   const { cleanedAttrs, eventrefEntries, missingEventIdKeys } = parseSpanEventRefs(attrs);
@@ -186,7 +188,7 @@ function planSpan({
     return { attrKey, fetchKey: offloadedFieldKey(reference) };
   });
 
-  return { cleanedAttrs, refs, hadRefs: true };
+  return { cleanedAttrs, refs, hadRefs: true, lacksEvent: missingEventIdKeys.length > 0 };
 }
 
 /** One trace's spans with fetched values scattered back, and its IO recomputed if any landed. */
@@ -206,6 +208,7 @@ function assembleTrace({
   projectId: string;
 }): ResolvedTraceSpans {
   let anyResolved = false;
+  let isPreviewKept = spanPlans.some((plan) => plan.lacksEvent);
   const resolvedSpans: NormalizedSpan[] = spanPlans.map((plan, spanIdx) => {
     const span = originalSpans[spanIdx]!;
     if (!plan.hadRefs) {
@@ -218,16 +221,19 @@ function assembleTrace({
       if (result?.ok) {
         resolvedAttrs[attrKey] = result.value;
         anyResolved = true;
-      } else if (result && !result.ok) {
-        warnResolutionFailure({ logger, projectId, span, attrKey, error: result.error });
+        continue;
       }
+      isPreviewKept = true;
+      if (result) warnResolutionFailure({ logger, projectId, span, attrKey, error: result.error });
     }
 
     return { ...span, spanAttributes: resolvedAttrs };
   });
 
+  const kept = isPreviewKept ? { keptPreview: true } : {};
   if (!anyResolved) {
-    return { resolvedSpans, recomputedInput: null, recomputedOutput: null, anyResolved: false };
+    const none = { recomputedInput: null, recomputedOutput: null, anyResolved: false };
+    return { resolvedSpans, ...none, ...kept };
   }
 
   return {
@@ -235,5 +241,6 @@ function assembleTrace({
     recomputedInput: ioExtractionService.extractFirstInput(resolvedSpans),
     recomputedOutput: ioExtractionService.extractLastOutput(resolvedSpans),
     anyResolved: true,
+    ...kept,
   };
 }

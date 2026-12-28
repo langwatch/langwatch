@@ -158,7 +158,7 @@ describe("GroupQueue reclaims a claim whose worker's beacon is gone", () => {
       it("brings the group up again when its active key lapses, not a recheck interval later", async () => {
         const q = freshQueue();
         const now = Date.now();
-        const holdMs = 5_000;
+        const holdMs = CLAIM_RECHECK_MS / 2;
         await q.stage("job-1", now - 1_000);
         await q.alive("live-owner");
         await q.claim({ nowMs: now, workerId: "live-owner" });

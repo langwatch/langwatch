@@ -78,8 +78,8 @@ import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
+import { StaffAccessLogFunctionReadsService } from "../features/logs/services/staff-access-log-function-reads.service.ts";
 import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
-import { StaffAccessTraceSlotsService } from "../features/traces/services/staff-access-trace-slots.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -88,6 +88,7 @@ import { StaffAccessBillingFunctionReadsService } from "../services/staff-access
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
+import { StaffAccessErasureFunctionService } from "../services/staff-access-erasure-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
 import { StaffAccessExperimentReplayFunctionService } from "../services/staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
@@ -96,6 +97,7 @@ import { StaffAccessFunctionService } from "../services/staff-access-function.se
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
+import { StaffAccessModelShutdownProjectsService } from "../services/staff-access-model-shutdown-projects.service.ts";
 import { StaffAccessModelShutdownReadsService } from "../services/staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
@@ -107,6 +109,7 @@ import { StaffAccessPlatformFunctionReadsService } from "../services/staff-acces
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
+import { StaffAccessReadSlotsService } from "../services/staff-access-read-slots.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
@@ -115,6 +118,7 @@ import {
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
+import { StaffAccessStoredErrorFunctionService } from "../services/staff-access-stored-error-function.service.ts";
 import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../services/staff-access-topic-function-reads.service.ts";
@@ -342,6 +346,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
           evaluations: dependencies.evaluations,
+          evaluators: dependencies.evaluators,
           automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,
@@ -353,6 +358,7 @@ export class StaffAccessModule implements StaffAccessApiContract {
             modelProviders: dependencies.modelProviders,
             projects: dependencies.projects,
           }),
+          modelShutdownProjects: StaffAccessModelShutdownProjectsService.create(dependencies),
           billing: dependencies.billing,
           lease,
         }),
@@ -365,10 +371,29 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           ops: dependencies.ops,
         }),
+        erasures: StaffAccessErasureFunctionService.create({
+          organizations: dependencies.organizations,
+          projects: dependencies.projects,
+          traces: dependencies.traces,
+        }),
         observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
           tempo: channels.tempo,
-          slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
+          slots: StaffAccessReadSlotsService.create({
+            store: "traces",
+            events: repositories.events,
+            now,
+          }),
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+        }),
+        logs: StaffAccessLogFunctionReadsService.create({
+          logs: channels.logs,
+          slots: StaffAccessReadSlotsService.create({
+            store: "logs",
+            events: repositories.events,
+            now,
+          }),
           projects: dependencies.projects,
           organizations: dependencies.organizations,
         }),
@@ -395,6 +420,11 @@ export class StaffAccessModule implements StaffAccessApiContract {
         privacy: StaffAccessPrivacyFunctionService.create({
           projects: dependencies.projects,
           dataPrivacy: dependencies.dataPrivacy,
+        }),
+        storedErrors: StaffAccessStoredErrorFunctionService.create({
+          evaluations: dependencies.evaluations,
+          experiments: dependencies.experiments,
+          scenarios: dependencies.scenarios,
         }),
       }),
       refusals,

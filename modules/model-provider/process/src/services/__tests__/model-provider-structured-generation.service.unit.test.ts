@@ -28,9 +28,12 @@ function harness() {
     executionProxyBaseUrl: "https://nlp.example.test/go/proxy/v1",
   });
   const model: LanguageModel = "test-model";
-  const resolve = vi
-    .spyOn(execution, "resolveWithModel")
-    .mockResolvedValue({ handle: model, model: "openai/test-model", dialect: "chat" });
+  const resolve = vi.spyOn(execution, "resolveWithModel").mockResolvedValue({
+    handle: model,
+    model: "openai/test-model",
+    dialect: "chat",
+    projectRates: [],
+  });
   const service = ModelProviderStructuredGenerationService.create({ execution });
 
   return {

@@ -4,12 +4,12 @@
  */
 import * as react from "@tanstack/react-query";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, render } from "@testing-library/react";
+import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { useState, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 type Call = { id: string; settled: boolean; resolve: () => void; reject: () => void };
-const server = vi.hoisted(() => ({ calls: [] as unknown[] }));
+const server = vi.hoisted(() => ({ calls: [] as unknown[], peak: 0 }));
 const calls = () => server.calls as Call[];
 
 vi.mock("../../experiment-api.ts", () => {
@@ -57,6 +57,7 @@ vi.mock("../../experiment-api.ts", () => {
                     },
                   };
                   server.calls.push(call);
+                  server.peak = Math.max(server.peak, inFlight().length);
                 }),
             }),
         },
@@ -70,6 +71,11 @@ import { useExperimentListRuns } from "../use-experiment-list-runs.ts";
 
 const inFlight = () => calls().filter((call) => !call.settled);
 const ids = (list: Call[]) => list.map((call) => call.id).toSorted();
+/** A freed slot reaches the next row over several timers and renders, so its call is awaited. */
+const eventually = (assertion: () => void) => waitFor(assertion, { timeout: 4_000 });
+/** Waits until exactly these rows' calls are in flight. */
+const expectInFlight = (expected: string[]) =>
+  eventually(() => expect(ids(inFlight())).toEqual(expected));
 
 /** One list row's hook, the way the row component calls it. */
 function Row({
@@ -111,17 +117,30 @@ function setup({ ids: rowIds, cached = false }: { ids: string[]; cached?: boolea
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
 const flush = () => act(async () => void (await tick()));
-/** Runs `change`, then lets the hooks and the query client catch up. */
+/** Runs `change`, then one tick; what follows from it later is awaited with `eventually`. */
 const afterwards = (change: () => void) =>
   act(async () => {
     change();
     await tick();
   });
 
+/** Answers every row's call, one at a time, with the other slots full while rows still wait. */
+async function answerAll({ rows }: { rows: number }) {
+  for (let left = rows; left > 0; left--) {
+    await eventually(() => expect(inFlight()).toHaveLength(Math.min(4, left)));
+    await afterwards(() => inFlight()[0]!.resolve());
+  }
+}
+
 beforeEach(() => {
   server.calls = [];
+  server.peak = 0;
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  if (server.peak > 4)
+    throw new Error(`${server.peak} calls were in flight at once; the limit is 4`);
+});
 
 describe("given a list whose rows call useExperimentListRuns", () => {
   describe("when the rows come back with answers cached past the cache time", () => {
@@ -131,16 +150,9 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       const { slots, wrap } = setup({ ids: rowIds, cached: true });
       render(wrap(rowIds.map((id) => <Row key={id} id={id} slots={slots} />)));
       await flush();
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
-      let answered = 0;
-      while (inFlight().length > 0) {
-        expect(inFlight().length).toBeLessThanOrEqual(4);
-        const [first] = inFlight();
-        await afterwards(() => first!.resolve());
-        answered += 1;
-      }
-      expect(answered).toBe(10);
-      expect(new Set(calls().map((call) => call.id)).size).toBe(10);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
+      await answerAll({ rows: 10 });
+      expect(ids(calls())).toEqual(rowIds.toSorted());
     });
   });
 
@@ -163,10 +175,9 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       const view = render(wrap(<List />));
       await flush();
       await afterwards(() => view.getByText("open").click());
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
       await afterwards(() => inFlight()[0]!.resolve());
-      // The freed slot reaches e6 over a few renders; a loaded runner needs more than one tick.
-      await vi.waitFor(() => expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e6"]));
+      await expectInFlight(["e2", "e3", "e4", "e6"]);
     });
   });
 
@@ -189,9 +200,9 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       const view = render(wrap(<List />));
       await flush();
       await afterwards(() => view.getByText("toggle").click());
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
       await afterwards(() => view.getByText("toggle").click());
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
     });
   });
 
@@ -211,10 +222,9 @@ describe("given a list whose rows call useExperimentListRuns", () => {
         );
         await flush();
         await afterwards(() => requeues.e1!());
-        expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+        await expectInFlight(["e1", "e2", "e3", "e4"]);
         await afterwards(() => inFlight()[0]!.resolve());
-        expect(inFlight().length).toBeLessThanOrEqual(4);
-        expect(calls().filter((call) => call.id === "e1")).toHaveLength(2);
+        await eventually(() => expect(calls().filter((call) => call.id === "e1")).toHaveLength(2));
       });
     }
   });
@@ -226,13 +236,13 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       const { slots, wrap } = setup({ ids: rowIds });
       render(wrap(rowIds.map((id) => <Row key={id} id={id} slots={slots} />)));
       await flush();
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
       await afterwards(() =>
         calls()
           .find((call) => call.id === "e1")!
           .reject(),
       );
-      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e5"]);
+      await expectInFlight(["e2", "e3", "e4", "e5"]);
     });
   });
 
@@ -254,15 +264,15 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       }
       const view = render(wrap(<List />));
       await flush();
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
       await afterwards(() => view.getByText("drop").click());
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
       await afterwards(() =>
         calls()
           .find((call) => call.id === "e1")!
           .resolve(),
       );
-      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e5"]);
+      await expectInFlight(["e2", "e3", "e4", "e5"]);
     });
   });
 
@@ -285,12 +295,13 @@ describe("given a list whose rows call useExperimentListRuns", () => {
       const view = render(wrap(<List />));
       await flush();
       await afterwards(() => view.getByText("drop").click());
+      await eventually(() => expect(slots.queued("e5")).toBe(false));
       await afterwards(() =>
         calls()
           .find((call) => call.id === "e1")!
           .resolve(),
       );
-      expect(ids(inFlight())).toEqual(["e2", "e3", "e4", "e6"]);
+      await expectInFlight(["e2", "e3", "e4", "e6"]);
     });
   });
 
@@ -308,15 +319,16 @@ describe("given a list whose rows call useExperimentListRuns", () => {
         ),
       );
       await flush();
-      while (inFlight().length > 0) await afterwards(() => inFlight()[0]!.resolve());
+      await answerAll({ rows: 5 });
+      await eventually(() => expect(rowIds.some((id) => slots.granted(id))).toBe(false));
       calls().length = 0;
       await afterwards(() => {
         for (const requeue of requeues.values()) requeue();
       });
-      expect(ids(inFlight())).toEqual(["e1", "e2", "e3", "e4"]);
+      await expectInFlight(["e1", "e2", "e3", "e4"]);
       await afterwards(() => inFlight()[0]!.resolve());
-      expect(inFlight()).toHaveLength(4);
-      expect(new Set(calls().map((call) => call.id)).size).toBe(5);
+      await expectInFlight(["e2", "e3", "e4", "e5"]);
+      expect(ids(calls())).toEqual(rowIds);
     });
   });
 });
