@@ -5,7 +5,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { checkMarking, markingShortfallReason } from "../trace-erasure-marking.rules.ts";
+import {
+  checkMarking,
+  isShortfallGone,
+  markingShortfallReason,
+} from "../trace-erasure-marking.rules.ts";
 
 describe("checkMarking", () => {
   it("is complete when marking found at least what was filed, and unrecorded without a count", () => {
@@ -21,5 +25,22 @@ describe("checkMarking", () => {
     expect(markingShortfallReason(check.shortfall)).toBe(
       "Marking found 2 of the 5 traces filed in this project",
     );
+  });
+});
+
+describe("isShortfallGone", () => {
+  const window = { fromOccurredAt: 1, toOccurredAt: 9, traceCount: 40 };
+
+  it("is gone when the window, less the traces this request marked, lost every filed trace", () => {
+    expect(
+      isShortfallGone({ shortfall: { filed: 5, marked: 2, window }, tracesInWindow: 35 }),
+    ).toBe(true);
+  });
+
+  it("is not gone while the window still holds them, or when filing measured no window", () => {
+    expect(
+      isShortfallGone({ shortfall: { filed: 5, marked: 2, window }, tracesInWindow: 36 }),
+    ).toBe(false);
+    expect(isShortfallGone({ shortfall: { filed: 5, marked: 0 }, tracesInWindow: 0 })).toBe(false);
   });
 });

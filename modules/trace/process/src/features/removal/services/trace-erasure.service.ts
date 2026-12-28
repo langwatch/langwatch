@@ -6,6 +6,7 @@ import {
   type ErasureRequestList,
   type ErasureRequestRow,
   type ErasureRetryResult,
+  type FiledProject,
   NoMatchingTracesError,
   type TraceErasureFiled,
   TraceErasureRequestNotFoundError,
@@ -20,7 +21,10 @@ import type {
   TraceErasureRequestRecord,
   TraceErasureRequestReader,
 } from "../repositories/trace-erasure-request.repository.ts";
-import type { TraceRemovalRepository } from "../repositories/trace-removal.repository.ts";
+import type {
+  TraceRemovalRepository,
+  TraceUserCount,
+} from "../repositories/trace-removal.repository.ts";
 import { erasureProgressPercent, filedTraceCountOf } from "../rules/trace-erasure-request.rules.ts";
 import {
   chunkTraceIds,
@@ -161,10 +165,12 @@ export class TraceErasureService {
       userId,
     });
     const holding = new Map(
-      counts.filter(({ count }) => count > 0).map((entry) => [entry.tenantId, entry.count]),
+      counts.filter(({ count }) => count > 0).map((entry) => [entry.tenantId, entry]),
     );
     if (holding.size === 0) throw new NoMatchingTracesError();
-    const holdingIds = kept.map((project) => project.id).filter((id) => holding.has(id));
+    const held = kept.flatMap((project) => holding.get(project.id) ?? []);
+    const holdingIds = held.map((entry) => entry.tenantId);
+    const filed = await Promise.all(held.map((entry) => this.filedProject({ held: entry })));
     return this.file({
       organizationId,
       requestedByUserId: callerUserId,
@@ -172,11 +178,8 @@ export class TraceErasureService {
       subject: { kind: "user_id", userId },
       source: "settings",
       projectIds: holdingIds,
-      traceCount: [...holding.values()].reduce((sum, count) => sum + count, 0),
-      filed: holdingIds.map((projectId) => ({
-        projectId,
-        traceCount: holding.get(projectId) ?? 0,
-      })),
+      traceCount: filed.reduce((sum, project) => sum + project.traceCount, 0),
+      filed,
       selected: [],
     });
   }
@@ -287,6 +290,24 @@ export class TraceErasureService {
   }
 
   /** One command, so the request and its selected traces' marks are recorded together. */
+  /** What filing counted in one project, and the window that tells later if traces left it. */
+  private async filedProject({ held }: { held: TraceUserCount }): Promise<FiledProject> {
+    const { firstOccurredAt: fromOccurredAt, lastOccurredAt: toOccurredAt } = held;
+    if (fromOccurredAt === null || toOccurredAt === null) {
+      return { projectId: held.tenantId, traceCount: held.count };
+    }
+    const window = { fromOccurredAt, toOccurredAt };
+    const traceCount = await this.deps.removals.countTracesBetween({
+      tenantId: held.tenantId,
+      ...window,
+    });
+    return {
+      projectId: held.tenantId,
+      traceCount: held.count,
+      window: { ...window, traceCount },
+    };
+  }
+
   private async file(filing: ErasureFiling): Promise<TraceErasureFiled> {
     const requestId = generate(TRACE_ERASURE_KSUID_RESOURCE).toString();
     await this.deps.commands.erasure.requestErasure.send({

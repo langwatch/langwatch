@@ -46,7 +46,18 @@ const erasureProjectProgressSchema = z.object({
   chunks: z.record(z.string(), erasureChunkProgressSchema),
   erasedLogged: z.boolean(),
   /** What filing counted here (#11118); absent on a request filed before it was recorded. */
-  filed: z.object({ traceCount: z.number().int().nonnegative() }).optional(),
+  filed: z
+    .object({
+      traceCount: z.number().int().nonnegative(),
+      window: z
+        .object({
+          fromOccurredAt: z.number().int(),
+          toOccurredAt: z.number().int(),
+          traceCount: z.number().int().nonnegative(),
+        })
+        .optional(),
+    })
+    .optional(),
   /** Where marking stopped after its retries, so a retry goes on from there. */
   markingFailure: z
     .object({ nextChunkIndex: z.number().int().nonnegative(), afterTraceId: z.string() })
@@ -157,9 +168,9 @@ function withFiled({
   filed: readonly FiledProject[];
 }): ErasureProgress {
   return filed.reduce(
-    (next, { projectId, traceCount }) => ({
+    (next, { projectId, traceCount, window }) => ({
       ...next,
-      [projectId]: { ...projectProgress(next, projectId), filed: { traceCount } },
+      [projectId]: { ...projectProgress(next, projectId), filed: { traceCount, window } },
     }),
     progress,
   );

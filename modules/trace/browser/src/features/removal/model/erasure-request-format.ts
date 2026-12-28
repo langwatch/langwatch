@@ -43,14 +43,18 @@ export function describeSubject({ row }: { row: ErasureRow }): string {
 }
 
 /** What filing counted; a request filed before that was recorded shows the count it kept. */
-export function filedCount({ row }: { row: ErasureRow }): number {
-  return row.filedTraceCount ?? row.traceCount;
+const NOT_RECORDED = "Not recorded";
+
+/** The traces filing counted, or "Not recorded" for a request filed before the count was kept. */
+export function describeFiled({ row }: { row: ErasureRow }): string {
+  return row.filedTraceCount === null ? NOT_RECORDED : row.filedTraceCount.toLocaleString("en-US");
 }
 
-/** "3 of 5 erased": the Traces column, both counts in plain words. */
+/** "3 of 5 erased" in the Traces column; "3 erased" when the filed count was not recorded. */
 export function describeErased({ row }: { row: ErasureRow }): string {
-  const filed = filedCount({ row });
-  return `${row.erasedTraceCount.toLocaleString("en-US")} of ${filed.toLocaleString("en-US")} erased`;
+  const erased = row.erasedTraceCount.toLocaleString("en-US");
+  if (row.filedTraceCount === null) return `${erased} erased`;
+  return `${erased} of ${row.filedTraceCount.toLocaleString("en-US")} erased`;
 }
 
 export function requesterName({ row }: { row: ErasureRow }): string {
@@ -135,7 +139,7 @@ export function requestsCsv({ rows }: { rows: ErasureRow[] }): string {
       requesterName({ row }),
       describeSubject({ row }),
       row.reference ?? "",
-      String(filedCount({ row })),
+      describeFiled({ row }),
       String(row.erasedTraceCount),
       STATUS_LABEL[row.status],
       row.finishedAt !== null ? formatDayTime({ at: row.finishedAt }) : "",
@@ -152,7 +156,7 @@ export function recordFields({ detail }: { detail: ErasureDetail }): [string, st
     ["For", describeSubject({ row: detail })],
     ["Projects", detail.projects.map((project) => project.name).join(", ")],
     ["Reason or reference", detail.reference ?? "-"],
-    ["Traces filed", filedCount({ row: detail }).toLocaleString("en-US")],
+    ["Traces filed", describeFiled({ row: detail })],
     ["Traces erased", detail.erasedTraceCount.toLocaleString("en-US")],
     ["Requested", formatDayTime({ at: detail.requestedAt })],
     ["By", requesterName({ row: detail })],

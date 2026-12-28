@@ -948,13 +948,34 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         const userId = `Cust_${nanoid(6)}`;
         const traceIds = Array.from({ length: 5 }, () => trace("filed")).toSorted();
         await storage.seedTraces({ projectId: SUPPORT, traceIds, userId });
+        const [held] = await removals.countByUserId({ tenantIds: [SUPPORT], userId });
+        const fromOccurredAt = held?.firstOccurredAt ?? null;
+        const toOccurredAt = held?.lastOccurredAt ?? null;
+        if (fromOccurredAt === null || toOccurredAt === null) {
+          throw new Error("the seeded traces are not readable");
+        }
+        const between = { fromOccurredAt, toOccurredAt };
+        const window = {
+          ...between,
+          traceCount: await removals.countTracesBetween({ tenantId: SUPPORT, ...between }),
+        };
         const filing = {
           userId,
           projectIds: [SUPPORT],
           traceCount: 5,
-          filed: [{ projectId: SUPPORT, traceCount: 5 }],
+          filed: [{ projectId: SUPPORT, traceCount: 5, window }],
         };
         return { filing, traceIds };
+      }
+      /** Sets the user ID every summary row of these traces carries, as a newer row would. */
+      async function setUserId({ traceIds, userId }: { traceIds: string[]; userId: string }) {
+        await ch.command({
+          query: `ALTER TABLE trace_summaries
+            UPDATE Attributes = mapUpdate(Attributes, map('langwatch.user_id', {userId:String}))
+            WHERE TenantId = {tenantId:String} AND TraceId IN {traceIds:Array(String)}`,
+          query_params: { tenantId: SUPPORT, traceIds, userId },
+          clickhouse_settings: { mutations_sync: "2" },
+        });
       }
       const filed5 = { recorded: true, traceCount: 5 };
 
@@ -974,12 +995,12 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
       }, 60_000);
 
       /** @scenario Marking that keeps finding fewer traces than were filed reads Failed with the difference */
-      it("reads failed with filed 5 and erased 0 when every read stays empty, and Retry marks them", async () => {
-        const { deletePerson, settle, recordOf, faults, retry } = compose();
+      it("reads failed with filed 5 and erased 0 when the traces lose the user ID, and Retry marks them once it is back", async () => {
+        const { deletePerson, settle, recordOf, retry } = compose();
         const { filing, traceIds } = await filePerson();
-        faults.emptyFirstPage = TRACE_ERASURE_CHUNK_ATTEMPTS;
 
         const requestId = await deletePerson(filing);
+        await setUserId({ traceIds, userId: "" });
         await settle();
 
         const failed = await recordOf(requestId);
@@ -993,6 +1014,7 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         });
         expect(await storage.readable(inSupport(traceIds))).toHaveLength(5);
 
+        await setUserId({ traceIds, userId: filing.userId });
         expect((await retry(requestId)).retriedChunkCount).toBe(1);
         await settle();
 
@@ -1027,20 +1049,43 @@ describe.skipIf(!DB_URL || !testClickHouseConfigured()).each(["postgres", "memor
         expect(await summariesLeft(traceIds)).toBe(0);
       }, 60_000);
 
+      /** @scenario Marking that keeps finding fewer traces than were filed reads Failed with the difference */
+      it("counts each trace once when a Retry reads the project again while some still wait to be erased", async () => {
+        const { deletePerson, settle, recordOf, faults, retry } = compose();
+        const { filing, traceIds } = await filePerson();
+        faults.missedOnFirstPage = 2;
+        faults.storageErase = TRACE_ERASURE_CHUNK_ATTEMPTS;
+
+        const requestId = await deletePerson(filing);
+        await settle();
+        expect((await recordOf(requestId)).status).toBe("failed");
+
+        await retry(requestId);
+        await settle();
+
+        expect(await recordOf(requestId)).toMatchObject({
+          status: "done",
+          traceCount: 5,
+          erasedTraceCount: 5,
+        });
+        expect(await summariesLeft(traceIds)).toBe(0);
+      }, 60_000);
+
       /** @scenario Traces another request for the same person erased in between are not missing */
       it("finishes when an earlier request for the person erased them after this one counted", async () => {
         const { deletePerson, settle, recordOf } = compose();
         const { filing, traceIds } = await filePerson();
         const earlier = await deletePerson(filing);
+        await settle();
+        expect((await recordOf(earlier)).status).toBe("done");
+        expect(await summariesLeft(traceIds)).toBe(0);
 
         const requestId = await deletePerson(filing);
         await settle();
 
-        expect((await recordOf(earlier)).status).toBe("done");
         const record = await recordOf(requestId);
-        expect(record.status).toBe("done");
+        expect(record).toMatchObject({ status: "done", traceCount: 0, erasedTraceCount: 0 });
         expect(filedTraceCountOf(record)).toEqual(filed5);
-        expect(await summariesLeft(traceIds)).toBe(0);
       }, 60_000);
 
       /** @scenario Traces retention erased in between are not missing */

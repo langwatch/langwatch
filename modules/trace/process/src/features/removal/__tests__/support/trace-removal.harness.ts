@@ -110,7 +110,7 @@ export function traceRemovalHarness({ removals, requests, storage }: TraceRemova
         }
         return page;
       },
-      countUnmarkedByUserId: (query) => removals.countUnmarkedByUserId(query),
+      countTracesBetween: (query) => removals.countTracesBetween(query),
     },
     requests,
     commands,

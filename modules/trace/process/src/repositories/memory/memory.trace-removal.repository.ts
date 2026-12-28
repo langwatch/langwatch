@@ -141,28 +141,26 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     });
   }
 
-  async countUnmarkedByUserId({
+  async countTracesBetween({
     tenantId,
-    userId,
-    seenBy,
+    fromOccurredAt,
+    toOccurredAt,
+    skipMarkedBy,
   }: {
     tenantId: string;
-    userId: string;
-    seenBy: number;
+    fromOccurredAt: number;
+    toOccurredAt: number;
+    skipMarkedBy?: string | undefined;
   }): Promise<number> {
-    const marked = new Set(
-      this.rows
-        .filter((row) => row.tenantId === tenantId && row.state === "deleted")
-        .map((row) => row.traceId),
-    );
-    const left = this.traces.filter(
+    const skipped = this.markedBy({ tenantId, requestId: skipMarkedBy });
+    const within = this.traces.filter(
       (trace) =>
         trace.tenantId === tenantId &&
-        trace.userId === userId &&
-        trace.occurredAt <= seenBy &&
-        !marked.has(trace.traceId),
+        trace.occurredAt >= fromOccurredAt &&
+        trace.occurredAt <= toOccurredAt &&
+        !skipped.has(trace.traceId),
     );
-    return new Set(left.map((trace) => trace.traceId)).size;
+    return new Set(within.map((trace) => trace.traceId)).size;
   }
 
   async findTraceIdsByUserId({
@@ -170,16 +168,35 @@ export class MemoryTraceRemovalRepository extends TraceRemovalRepository {
     userId,
     afterTraceId,
     limit,
+    requestId,
   }: {
     tenantId: string;
     userId: string;
     afterTraceId: string;
     limit: number;
+    requestId: string;
   }): Promise<string[]> {
+    const marked = this.markedBy({ tenantId, requestId });
     const ids = this.traces
-      .filter((trace) => trace.tenantId === tenantId && trace.userId === userId)
+      .filter(
+        (trace) =>
+          trace.tenantId === tenantId && trace.userId === userId && !marked.has(trace.traceId),
+      )
       .map((trace) => trace.traceId)
       .filter((traceId) => traceId > afterTraceId);
     return [...new Set(ids)].toSorted().slice(0, limit);
+  }
+
+  private markedBy({
+    tenantId,
+    requestId,
+  }: {
+    tenantId: string;
+    requestId: string | undefined;
+  }): Set<string> {
+    const marked = this.rows.filter(
+      (row) => row.tenantId === tenantId && row.requestId === requestId && row.state === "deleted",
+    );
+    return new Set(marked.map((row) => row.traceId));
   }
 }

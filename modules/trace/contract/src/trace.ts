@@ -414,9 +414,18 @@ export const traceRestoredEventDataSchema: TraceRestoredEventDataSchema =
 export type TraceRestoredEventData = z.infer<typeof traceRestoredEventDataSchema>;
 
 /** One project's traces of the person as filing counted them. */
+/** Every trace of the project, anyone's, from the person's first to last trace at filing. */
+const filedWindowSchema = z.object({
+  fromOccurredAt: z.number().int(),
+  toOccurredAt: z.number().int(),
+  traceCount: z.number().int().nonnegative(),
+});
+export type FiledWindow = z.infer<typeof filedWindowSchema>;
+
 const filedProjectSchema = z.object({
   projectId: z.string().min(1),
   traceCount: z.number().int().nonnegative(),
+  window: filedWindowSchema.optional(),
 });
 export type FiledProject = z.infer<typeof filedProjectSchema>;
 

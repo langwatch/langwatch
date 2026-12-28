@@ -61,18 +61,26 @@ export abstract class TraceRemovalRepository {
     userId: string;
   }): Promise<TraceUserCount[]>;
 
-  /** Traces carrying `userId` first seen by `seenBy` (epoch ms) that no erasure has marked. */
-  abstract countUnmarkedByUserId(params: {
+  /**
+   * The project's traces, anyone's, started between two times (epoch ms), less those marked by
+   * `skipMarkedBy`.
+   */
+  abstract countTracesBetween(params: {
     tenantId: string;
-    userId: string;
-    seenBy: number;
+    fromOccurredAt: number;
+    toOccurredAt: number;
+    skipMarkedBy?: string | undefined;
   }): Promise<number>;
 
-  /** One page of a project's trace ids carrying `userId`, in id order after `afterTraceId`. */
+  /**
+   * One page of a project's trace ids carrying `userId`, in id order after `afterTraceId`,
+   * leaving out those `requestId` already marked: a Retry from the start counts each once.
+   */
   abstract findTraceIdsByUserId(params: {
     tenantId: string;
     userId: string;
     afterTraceId: string;
     limit: number;
+    requestId: string;
   }): Promise<string[]>;
 }

@@ -450,6 +450,12 @@ Feature: Archive traces and delete them forever (GDPR)
     Then the history reads "3 of 5 erased" and the record reads 5 traces filed and 3 erased
 
   @integration
+  Scenario: A request filed before the filed count was recorded shows only what is known
+    Given a request filed before the filed count was recorded, with 3 traces erased
+    When Ana opens Data deletion, the request's record and its CSV
+    Then the history reads "3 erased" and the record and the CSV read "Not recorded" for traces filed
+
+  @integration
   Scenario: Projects the requester cannot remove traces from are left out
     Given Ana is an Admin of "support-agent" but only a Member of "triage"
     When Ana deletes the data of user ID "cust_8812" forever (GDPR)

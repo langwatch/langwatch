@@ -196,8 +196,32 @@ describe("given a request filed with 5 traces of which 3 are erased so far", () 
     const row = within(await screen.findByTestId("erasure-request-row"));
     expect(row.getByText("3 of 5 erased")).toBeInTheDocument();
     const record = within(await screen.findByRole("dialog"));
-    expect(record.getByText("Traces filed").parentElement).toHaveTextContent("5");
-    expect(record.getByText("Traces erased").parentElement).toHaveTextContent("3");
+    expect(record.getByText("Traces filed").nextElementSibling).toHaveTextContent(/^5$/);
+    expect(record.getByText("Traces erased").nextElementSibling).toHaveTextContent(/^3$/);
+  });
+
+  /** @scenario "A request filed before the filed count was recorded shows only what is known" */
+  it("reads 3 erased in the history, and Not recorded for traces filed on the record and in the CSV", async () => {
+    const saved: Blob[] = [];
+    Object.assign(URL, {
+      createObjectURL: (blob: Blob) => `blob:${saved.push(blob)}`,
+      revokeObjectURL: () => void 0,
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => void 0);
+    const older = { ...erasing, filedTraceCount: null };
+    renderPage({
+      canRemove: true,
+      openRequestId: older.id,
+      list: () => answered({ requests: [older] }),
+      detail: { ...older, timeline: [] },
+    });
+
+    const row = within(await screen.findByTestId("erasure-request-row"));
+    expect(row.getByText("3 erased")).toBeInTheDocument();
+    const record = within(await screen.findByRole("dialog"));
+    expect(record.getByText("Traces filed").nextElementSibling).toHaveTextContent(/^Not recorded$/);
+    await userEvent.click(record.getByRole("button", { name: "CSV" }));
+    expect(await saved[0]?.text()).toMatch(/Traces filed,Not recorded/);
   });
 });
 
