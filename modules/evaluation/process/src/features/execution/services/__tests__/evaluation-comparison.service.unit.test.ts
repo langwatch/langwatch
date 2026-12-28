@@ -499,4 +499,18 @@ describe("given a row or a judge that cannot be compared", () => {
 
     await expect(run({ isQueued: true })).rejects.toBeInstanceOf(EvaluatorExecutionError);
   });
+
+  /** @scenario "The check that answered is paid for when the other is tried again" */
+  it.each([1, 2])("hands back what the answered check cost when call %i fails", async (failed) => {
+    const busy = refusal("Rate limit reached (429)", { retryable: true });
+    const { run } = setup((_, call) => {
+      if (call === failed) throw busy;
+      return pickingFirst();
+    });
+
+    await expect(run({ isQueued: true })).rejects.toMatchObject({
+      retryable: true,
+      spentUsd: CALL_USD,
+    });
+  });
 });

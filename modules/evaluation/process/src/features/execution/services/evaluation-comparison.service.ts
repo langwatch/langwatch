@@ -3,6 +3,7 @@
  * the candidates in reversed order, on the model the comparison names.
  * @see specs/experiments/comparison.feature
  */
+import { EvaluatorExecutionError } from "@langwatch/evaluation-contract";
 import type {
   EvaluatorApi,
   EvaluatorTypes,
@@ -74,8 +75,10 @@ export class EvaluationComparisonService {
     await this.deps.models.assertEvaluatorModelEnabled({ projectId, model: settings.model });
 
     const orders = settings.swap_and_reconcile ? [ordered, ordered.toReversed()] : [ordered];
-    const passes = await Promise.all(
-      orders.map((candidates) => this.judge({ run, settings, data, candidates })),
+    const passes = passesOf(
+      await Promise.allSettled(
+        orders.map((candidates) => this.judge({ run, settings, data, candidates })),
+      ),
     );
     return this.deps.evaluators.augmentResult({
       evaluatorType,
@@ -132,6 +135,19 @@ export class EvaluationComparisonService {
       return { kind: "failed", result, costUsd };
     }
   }
+}
+
+/**
+ * Every pass, or the failure one of them threw. A queued run is judged again after a passing
+ * failure, so that failure carries what the answered pass cost.
+ */
+function passesOf(settled: readonly PromiseSettledResult<ComparisonPass>[]): ComparisonPass[] {
+  const passes = settled.flatMap((one) => (one.status === "fulfilled" ? [one.value] : []));
+  const [thrown] = settled.flatMap((one) => (one.status === "rejected" ? [one] : []));
+  if (!thrown) return passes;
+  const error: unknown = thrown.reason;
+  if (error instanceof EvaluatorExecutionError) error.spentUsd = costOf(passes).cost?.amount;
+  throw error;
 }
 
 /**

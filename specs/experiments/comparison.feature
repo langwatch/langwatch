@@ -111,6 +111,21 @@ Feature: Comparison evaluator (pairwise or multi-candidate preference judging)
     And each result has a label equal to the winning candidate's identifier or "tie"
     And each result has a reasoning string
 
+  @unit
+  Scenario: The check that answered is paid for when the other is tried again
+    Given an online evaluation that judges each row twice
+    When one check answers and the provider refuses the other for a moment
+    Then the run is tried again later
+    And what the answered check cost is recorded for this evaluation
+    And another attempt's cost is recorded beside it
+
+  @integration
+  Scenario: A comparison over the API that failed halfway still records what it paid
+    Given a comparison over the evaluate API that judges the row twice
+    When one check answers and the other fails
+    Then the caller reads an error with no verdict
+    And what the answered check cost is recorded
+
   Scenario: The verdict names only the winner
     Given a Comparison evaluator is configured with three variants
     And a row has been evaluated with "variant_2" winning

@@ -41,6 +41,7 @@ import {
   getEvaluatorIncludingCustom,
   hasNoVerdict,
   namespacedEvaluatorParamsSchema,
+  paidBeforeFailureOf,
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
   type EvaluationMonitorSummary,
@@ -1398,14 +1399,16 @@ async function runAndReport({
     runEval,
     evaluatorType: checkType,
     wait,
-    failed: (error) =>
-      failedRunResult({
+    failed: (error) => ({
+      ...failedRunResult({
         error,
         projectId,
         evaluatorId,
         evaluatorType: checkType,
         engine: saved.verdictEngine ?? null,
       }),
+      ...paidBeforeFailureOf(error),
+    }),
   });
   if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
 
