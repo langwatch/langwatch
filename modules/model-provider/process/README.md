@@ -275,7 +275,7 @@ resolveDecisionModel(input: { projectId: string; model?: string; }): Promise<Dec
 The decision models this project may be offered, hosted first; see `resolveDecisionModel`.
 
 ```typescript
-listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]>;
+listDecisionModelsForProject(input: { projectId: string; }): Promise<readonly DecisionModelChoice[]>;
 ```
 
 #### `listDecisionModelsForScopes`
@@ -833,10 +833,11 @@ type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract
 
 // modelProvider.listDecisionModelsForProject
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-// Output: inline, ../contract/src/model-provider.trpc.ts:69
+// Output: inline, ../contract/src/model-provider.trpc.ts:70
 type Output = {
   value: string;
   label: string;
+  onlyIfPicked?: true;
 }[];
 
 // modelProvider.listDecisionModelsForScopes
@@ -848,7 +849,7 @@ interface Input {
     scopeId: string;
   }[];
 }
-// Output: inline, ../contract/src/model-provider.trpc.ts:77
+// Output: inline, ../contract/src/model-provider.trpc.ts:85
 type Output = {
   value: string;
   label: string;
@@ -859,7 +860,7 @@ type Output = {
 interface Input {
   organizationId: string;
 }
-// Output: z.array(modelProviderListEntrySchema) (inline, ../contract/src/model-provider.trpc.ts:82)
+// Output: z.array(modelProviderListEntrySchema) (inline, ../contract/src/model-provider.trpc.ts:90)
 
 // modelProvider.update
 type Input = z.infer<typeof modelProviderUpdateTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:141
@@ -987,7 +988,7 @@ interface Input {
   projectId: string;
   featureKey: string;
 }
-// Output: inline, ../contract/src/model-provider.trpc.ts:134
+// Output: inline, ../contract/src/model-provider.trpc.ts:142
 type Output = {
   model: string;
   source: "feature_override" | "role_default" | "inferred";
