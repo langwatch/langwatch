@@ -25,6 +25,8 @@ import {
 import { startMigratedTestClickHouses } from "../../testing/migrated-test-clickhouse.ts";
 import { nativeAddressOf } from "./native-address.ts";
 
+export { A_TABLE_OF_EACH_KIND } from "../../testing/migrated-test-clickhouse.ts";
+
 /** Where the suites that drive a move can run. */
 export const HAS_CLICKHOUSE = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
 
@@ -144,12 +146,22 @@ export class MoveHarness {
     private readonly access: { address: string; secure: boolean; user: string; password: string },
   ) {}
 
-  /** `memoryMib` is what each statement of a driver, of `shared` and of `own` may take. */
-  static async open({ memoryMib }: { memoryMib?: number } = {}): Promise<MoveHarness> {
+  /**
+   * `memoryMib` is what each statement of a driver, of `shared` and of `own` may take. Without
+   * `tables` both servers have every table of the app.
+   */
+  static async open({
+    memoryMib,
+    tables,
+  }: {
+    memoryMib?: number;
+    tables?: readonly string[];
+  } = {}): Promise<MoveHarness> {
     const run = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const [shared, own] = await startMigratedTestClickHouses({
       suite: "organization-move",
       names: [`shared_${run}`, `own_${run}`],
+      tables,
       environment: process.env,
     });
     if (!shared || !own) throw new Error("No migrated test databases");

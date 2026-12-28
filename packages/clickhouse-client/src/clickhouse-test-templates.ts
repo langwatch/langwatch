@@ -30,6 +30,7 @@ export async function cloneClickHouseTemplate({
   target,
   build,
   supersedes,
+  tables,
   lock = ClickHouseSchemaLock.create(),
 }: {
   /** An administrative client on the server, not bound to either database. */
@@ -40,6 +41,8 @@ export async function cloneClickHouseTemplate({
   build: (input: { database: string; lock: ClickHouseSchemaLock }) => Promise<void>;
   /** The name every version of this template starts with; building drops the other versions. */
   supersedes?: string;
+  /** The only tables to copy, with the views between them; absent, every one. */
+  tables?: readonly string[] | undefined;
   lock?: ClickHouseSchemaLock;
 }): Promise<void> {
   // The copy holds the lock too, so building another version never drops its source mid-copy.
@@ -54,7 +57,7 @@ export async function cloneClickHouseTemplate({
         query: `CREATE TABLE ${template}.${TEMPLATE_READY_TABLE} (ready UInt8) ENGINE = TinyLog`,
       });
     }
-    await cloneClickHouseDatabase({ client, from: template, to: target });
+    await cloneClickHouseDatabase({ client, from: template, to: target, only: tables });
   } finally {
     release();
   }
@@ -99,18 +102,20 @@ async function isTemplateReady({
 }
 
 /**
- * Recreates `to` with every object of `from`, their statements read back from the server and
- * pointed at `to`. Tables come first and get their rows, then views, so a materialised view
- * never sees the copied rows; an object waiting on another not yet created is retried.
+ * Recreates `to` with every object of `from`, or with the tables of `only` and no view that names
+ * another. Tables come first and get their rows, then views, so a materialised view never sees
+ * the copied rows; an object waiting on another not yet created is retried.
  */
 export async function cloneClickHouseDatabase({
   client,
   from,
   to,
+  only,
 }: {
   client: ClickHouseClient;
   from: string;
   to: string;
+  only?: readonly string[] | undefined;
 }): Promise<void> {
   const result = await client.query({
     query:
@@ -119,7 +124,9 @@ export async function cloneClickHouseDatabase({
     query_params: { db: from, ready: TEMPLATE_READY_TABLE },
     format: "JSONEachRow",
   });
-  const objects = await result.json<TemplateObject>();
+  const every = await result.json<TemplateObject>();
+  const left = only === undefined ? [] : leftOut({ objects: every, only });
+  const objects = every.filter(({ name }) => !left.includes(name));
   const statementFor = (object: TemplateObject) =>
     redirectDatabase({ statement: object.create_table_query, from, to });
 
@@ -138,6 +145,26 @@ export async function cloneClickHouseDatabase({
     },
   });
   await createAll({ client, statements: views.map(statementFor) });
+}
+
+/** The tables that `only` does not name, and the views that read or fill one of them. */
+function leftOut({
+  objects,
+  only,
+}: {
+  objects: readonly TemplateObject[];
+  only: readonly string[];
+}): string[] {
+  const tables = objects.filter(({ engine }) => !VIEW_ENGINES.has(engine)).map(({ name }) => name);
+  const unknown = only.filter((name) => !tables.includes(name));
+  if (unknown.length > 0) throw new Error(`The template has no table ${unknown.join(", ")}`);
+  const without = tables.filter((name) => !only.includes(name));
+  const views = objects.filter(
+    ({ engine, create_table_query: statement }) =>
+      VIEW_ENGINES.has(engine) &&
+      without.some((table) => new RegExp(`\\.\`?${table}\\b`).test(statement)),
+  );
+  return [...without, ...views.map(({ name }) => name)];
 }
 
 /** One single-quoted SQL literal, escapes included. */

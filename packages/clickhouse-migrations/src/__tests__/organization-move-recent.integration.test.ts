@@ -12,7 +12,11 @@ import { OrganizationMoveContents } from "../organization-move.contents.ts";
 import { partsSeenBy } from "../organization-move.touched.ts";
 import type { MoveStep } from "../organization-move.ts";
 import { unseenByTheHold } from "../organization-move.unseen.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const DAY_MS = 24 * 3_600_000;
 
@@ -22,7 +26,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
   const at = nowInstant().epochMilliseconds - DAY_MS;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
   }, 180_000);
   afterEach(() => harness.close(), 60_000);
 
@@ -100,7 +104,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
     const few = await rowsReadInTheHold(20_000);
     expect(await eventsOn("own")).toBe(20_010);
     await harness.close();
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     const many = await rowsReadInTheHold(200_000);
 
     expect(await eventsOn("own")).toBe(200_010);
@@ -234,7 +238,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
   /** @scenario "A run right after the switch waits as long as the first one would have" */
   it("brings over a row that comes after the second run began", async () => {
     await harness.dieAfter({ direction: "out", step: "switched" });
-    const driver = await harness.driver({ direction: "out", timing: { watchLateMs: 20_000 } });
+    const driver = await harness.driver({ direction: "out", timing: { watchLateMs: 10_000 } });
     const isWatching = harness.saidThat(/^Watching the old server/);
     const run = driver.run();
     await isWatching;
@@ -343,12 +347,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization with a large week", () =
     };
     const driver = await harness.driver({
       direction: "out",
+      // A move begins no hold that it expects to take more than 5.6 of these 8 seconds.
+      timing: { maxHoldMs: 8_000 },
       onContents: (contents) => {
         const read = contents.differences.bind(contents);
         contents.differences = async (input) => {
           // A whole partition of the event log that takes long to read.
           if (input.partitions?.has("event_log") === true) {
-            await new Promise((resolve) => setTimeout(resolve, 9_000));
+            await new Promise((resolve) => setTimeout(resolve, 6_000));
           }
           return read(input);
         };

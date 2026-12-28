@@ -12,7 +12,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { messageOf, rowsOf } from "../organization-copy.replicas.ts";
 import { describeEstimate, type MoveStep } from "../organization-move.ts";
 import { neverAnswer } from "./support/never-answer.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const BEFORE_THE_SWITCH: readonly MoveStep[] = ["prepared", "held", "closed", "last copy"];
 const SERVED_AS_BEFORE = {
@@ -76,7 +80,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     await harness.add({ into: harness.shared, trace: "t1" });
   }, 180_000);
 
@@ -148,14 +152,14 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     let holds = 0;
     const driver = await harness.driver({
       direction: "out",
-      timing: { maxHoldMs: 12_000, holdAgainAfterMs: 2_000 },
+      timing: { maxHoldMs: 8_000, holdAgainAfterMs: 2_000 },
       afterStep: async (step) => {
         if (step !== "closed") return;
         holds += 1;
-        if (holds === 1) await pause(12_500);
+        if (holds === 1) await pause(8_500);
       },
     });
-    const opened = harness.saidThat(/hold reached its limit of 12\.0 s/);
+    const opened = harness.saidThat(/hold reached its limit of 8\.0 s/);
     const moving = driver.run();
     await opened;
     await vi.waitFor(
@@ -315,7 +319,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     const afterwards: Promise<string>[] = [];
     const driver = await harness.driver({
       direction: "out",
-      timing: { holdAgainAfterMs: 100 },
+      timing: { maxHoldMs: 8_000, holdAgainAfterMs: 100 },
       afterStep: writeAtFirstHold(harness),
       copyOf: ({ request, copy }) => {
         const { limit } = request;
@@ -338,7 +342,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     await driver.run();
 
     expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 15\.0 s$/),
+      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 8\.0 s$/),
     );
     expect(await Promise.all(afterwards)).toEqual([
       expect.stringMatching(/^Copying \w+ failed: the hold reached its limit/),
@@ -350,7 +354,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     let isHung = false;
     const driver = await harness.driver({
       direction: "out",
-      timing: { maxHoldMs: 12_000, holdAgainAfterMs: 100 },
+      timing: { maxHoldMs: 8_000, holdAgainAfterMs: 100 },
       afterStep: async (step) => {
         if (step !== "held" || isHung) return;
         isHung = true;
@@ -361,7 +365,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move whose driver stops", () => {
     await driver.run();
 
     expect(harness.said).toContainEqual(
-      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 12\.0 s$/),
+      expect.stringMatching(/^Writes run again on the old server.* reached its limit of 8\.0 s$/),
     );
     expect(await harness.tracesOn(harness.own)).toEqual(["t1"]);
   }, 280_000);

@@ -6,7 +6,10 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { fenceLabelOf } from "@langwatch/clickhouse-migrations";
-import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
+import {
+  A_TABLE_OF_EACH_KIND,
+  startMigratedTestClickHouses,
+} from "@langwatch/clickhouse-migrations/testing";
 import { PlacementMoveLedger } from "@langwatch/process-stores/placement-move-ledger";
 import { ledgerTables } from "@langwatch/upgrade";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -185,6 +188,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     const [from, to] = await startMigratedTestClickHouses({
       suite: "move-group",
       names: [`shared_${RUN}`, `placement_${RUN}`],
+      tables: A_TABLE_OF_EACH_KIND,
       environment: process.env,
     });
     if (!from || !to || !DB_URL) throw new Error("No migrated test databases");

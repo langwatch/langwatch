@@ -9,7 +9,11 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { rowsOf } from "../organization-copy.replicas.ts";
 import type { MoveStep } from "../organization-move.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 type Client = MoveHarness["own"];
 
@@ -17,7 +21,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given an organization that writes when a week 
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
   }, 180_000);
   afterEach(() => harness.close(), 60_000);
 

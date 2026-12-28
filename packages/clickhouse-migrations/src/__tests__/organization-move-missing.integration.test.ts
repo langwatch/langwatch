@@ -6,7 +6,11 @@
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const LATE_WATCHED = { watchLateMs: 200 };
 
@@ -14,7 +18,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move at its end", () => {
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     for (const trace of ["t1", "t2"]) await harness.add({ into: harness.shared, trace });
   }, 180_000);
 

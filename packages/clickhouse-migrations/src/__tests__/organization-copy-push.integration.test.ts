@@ -10,7 +10,10 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import type { CopyWindow, OrganizationCopyReport } from "../organization-copy.report.ts";
 import { ClickHouseOrganizationCopy } from "../organization-copy.ts";
-import { startMigratedTestClickHouses } from "../testing/migrated-test-clickhouse.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  startMigratedTestClickHouses,
+} from "../testing/migrated-test-clickhouse.ts";
 import { nativeAddressOf } from "./support/native-address.ts";
 
 const enabled = Boolean(process.env.LANGWATCH_TEST_CLICKHOUSE_URL ?? process.env.CI);
@@ -178,6 +181,7 @@ describe.skipIf(!enabled)("ClickHouseOrganizationCopy pushed by the source", () 
     const [sourceEndpoint, targetEndpoint] = await startMigratedTestClickHouses({
       suite: "organization-copy-push",
       names: [`source_${RUN}`, `target_${RUN}`],
+      tables: A_TABLE_OF_EACH_KIND,
       environment: process.env,
     });
     if (!sourceEndpoint || !targetEndpoint) throw new Error("No migrated test databases");

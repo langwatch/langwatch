@@ -10,8 +10,16 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { rowsOf } from "../organization-copy.replicas.ts";
 import type { OrganizationMoveContents } from "../organization-move.contents.ts";
 import type { MoveStep } from "../organization-move.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
+const ALSO_WRITTEN = ["coding_agent_sessions", "experiment_runs", "simulation_runs"];
+/** A move begins no hold that it expects to take more than 5.6 of these 8 seconds. */
+const SHORT_HOLD = { maxHoldMs: 8_000 };
+const TOO_LONG_MS = 6_500;
 const TABLE = "trace_summaries";
 const OTHER = "project_globex";
 const HOURS = 24 * 21;
@@ -20,7 +28,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given organizations that delete rows all the t
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: [...A_TABLE_OF_EACH_KIND, ...ALSO_WRITTEN] });
     for (let n = 0; n < 16; n += 1) {
       await harness.add({ into: harness.shared, trace: `t${n}`, hoursAgo: HOURS });
     }
@@ -78,12 +86,13 @@ describe.skipIf(!HAS_CLICKHOUSE)("given organizations that delete rows all the t
     const { shared, own } = harness;
     const driver = await harness.driver({
       direction: "out",
+      timing: SHORT_HOLD,
       ...afterEachTrial(async (trial) => {
         if (trial > 2) return;
         if (trial === 2) await shared.command({ query: `SYSTEM STOP MERGES ${TABLE}` });
         await harness.remove({ from: shared, trace: `t${trial}` });
         if (trial === 2) {
-          void setTimeout(10_000).then(() =>
+          void setTimeout(TOO_LONG_MS).then(() =>
             shared.command({ query: `SYSTEM START MERGES ${TABLE}` }),
           );
         }
@@ -129,12 +138,12 @@ describe.skipIf(!HAS_CLICKHOUSE)("given organizations that delete rows all the t
     const { tables, removeFrom } = await tablesOfAnother();
     const hooks = afterEachTrial(async (trial) => {
       // What the trial takes is what the hold is expected to take.
-      if (trial === 4) await setTimeout(12_000);
+      if (trial === 4) await setTimeout(TOO_LONG_MS);
       for (const { name } of tables.slice(trial - 1, Math.min(trial, 3))) {
         await removeFrom(name);
       }
     });
-    await (await harness.driver({ direction: "out", ...hooks })).run();
+    await (await harness.driver({ direction: "out", timing: SHORT_HOLD, ...hooks })).run();
 
     expect(harness.said).toContainEqual(
       expect.stringMatching(/after a delete: both servers are compared again$/),

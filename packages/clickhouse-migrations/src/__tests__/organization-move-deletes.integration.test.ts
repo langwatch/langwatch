@@ -7,7 +7,11 @@
 import { nowInstant } from "@langwatch/time";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const DELETED = ["d1", "d2", "d3", "d4", "d5"];
 
@@ -15,7 +19,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a table that remembers few finished dele
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     for (const trace of ["t1", ...DELETED]) await harness.add({ into: harness.shared, trace });
   }, 180_000);
 

@@ -6,7 +6,10 @@
  */
 import { type ClickHouseClient, createClient } from "@clickhouse/client";
 import { ClickHouseOrganizationCopy } from "@langwatch/clickhouse-migrations";
-import { startMigratedTestClickHouses } from "@langwatch/clickhouse-migrations/testing";
+import {
+  A_TABLE_OF_EACH_KIND,
+  startMigratedTestClickHouses,
+} from "@langwatch/clickhouse-migrations/testing";
 import {
   PrismaConfigService,
   PrismaConnectionService,
@@ -91,6 +94,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given an organization on the shared server"
     const [from, to] = await startMigratedTestClickHouses({
       suite: "move-organization-lease",
       names: [`shared_${RUN}`, `staged_${RUN}`],
+      tables: A_TABLE_OF_EACH_KIND,
       environment: process.env,
     });
     if (!from || !to) throw new Error("No migrated test databases");

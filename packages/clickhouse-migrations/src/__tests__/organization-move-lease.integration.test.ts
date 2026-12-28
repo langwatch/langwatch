@@ -9,7 +9,11 @@ import type { ClickHouseClient } from "@clickhouse/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { messageOf, rowsOf } from "../organization-copy.replicas.ts";
-import { HAS_CLICKHOUSE, MoveHarness } from "./support/organization-move.harness.ts";
+import {
+  A_TABLE_OF_EACH_KIND,
+  HAS_CLICKHOUSE,
+  MoveHarness,
+} from "./support/organization-move.harness.ts";
 
 const NOT_BEGUN = { phase: "open", writeDatabase: null, recordedLabel: null, copiedSince: null };
 
@@ -46,7 +50,7 @@ describe.skipIf(!HAS_CLICKHOUSE)("given a move that has to stop or wait", () => 
   let harness: MoveHarness;
 
   beforeEach(async () => {
-    harness = await MoveHarness.open();
+    harness = await MoveHarness.open({ tables: A_TABLE_OF_EACH_KIND });
     await harness.add({ into: harness.shared, trace: "t1" });
   }, 180_000);
 
