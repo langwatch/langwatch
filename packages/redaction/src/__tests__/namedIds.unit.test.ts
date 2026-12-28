@@ -79,10 +79,27 @@ describe("findNamedIds", () => {
     "langwatch.customer_id",
     "customer_id",
     "metadata.customer_id",
-    "langwatch.metadata.customerId",
-    "langwatch.trace.customer_id",
+    "ai.telemetry.metadata.customer_id",
+    "ai.telemetry.metadata.customerId",
   ])("leaves the value of the attribute %s", (attributeName) => {
     expect(findNamedIds({ text: "730915528", attributeName })).toEqual([]);
+  });
+
+  /** @scenario "Fields that are no personal number stay readable" */
+  it.each(["ai.telemetry.metadata.customer_id", "ai.telemetry.metadata.customerId"])(
+    "leaves a customer id with letters under %s",
+    (attributeName) => {
+      expect(findNamedIds({ text: "CUST-1042", attributeName })).toEqual([]);
+    },
+  );
+
+  /** @scenario "Fields that are no personal number stay readable" */
+  it.each([
+    '{"title":"Order [draft","customer_id":"CUST-1042"}',
+    '{"note":"{","customer_id":"GROUP550218"}',
+    '{"note":"a \\"}\\" b","customerId":"CUST-1042"}',
+  ])("leaves the customer id of the metadata %s", (text) => {
+    expect(findNamedIds({ text, attributeName: "langwatch.metadata" })).toEqual([]);
   });
 
   /** @scenario "Fields that are no personal number stay readable" */
@@ -93,22 +110,6 @@ describe("findNamedIds", () => {
     expect(inMetadata.map(({ start, end }) => text.slice(start, end))).toEqual(["X4417082"]);
     expect(found(text)).toEqual(["TNT550218", "X4417082"]);
   });
-
-  /** @scenario "A number is hidden by the field name that stands before it" */
-  it("hides a customer id in an object inside the metadata", () => {
-    const text = '{"crm":{"customer_id":"TNT550218"},"customer_id":"GROUP550218"}';
-    const inMetadata = findNamedIds({ text, attributeName: "langwatch.metadata" });
-
-    expect(inMetadata.map(({ start, end }) => text.slice(start, end))).toEqual(["TNT550218"]);
-  });
-
-  /** @scenario "A number is hidden by the field name that stands before it" */
-  it.each(["crm.customerId", "crm.notmetadata.customerId", "metadata.crm.customer_id"])(
-    "hides the value of the attribute %s, which groups no traces",
-    (attributeName) => {
-      expect(findNamedIds({ text: "TNT550218", attributeName })).toHaveLength(1);
-    },
-  );
 
   /** @scenario "Fields that are no personal number stay readable" */
   it.each([

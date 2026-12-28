@@ -56,7 +56,6 @@ Feature: Finding names and places inside the process
     Then nothing is found under it, such as "Claude Sonnet 4.5" under "model" or "Morgan Stanley" under "company_name"
     And in XML or on a line such a value is still hidden when it can be a person's name
     And one name alone stays under the name of a file, a host, a tool, an app or a project, in Hindi too, but a full name there is found
-    And the same holds for the name inside a company's or a tool's own object, in whatever order its fields stand
 
   @unit
   Scenario: Ordinary words with a capital stay readable
@@ -113,7 +112,7 @@ Feature: Finding names and places inside the process
     Given counts, amounts of money, dates, times, token counts, model ids, and trace, span, request, thread and user ids
     When they stand after their field name
     Then none is hidden, nor is an id after a number field that is empty
-    And the name of a trace's customer id, at the top of its metadata or as an attribute of its own, hides no value, since traces are grouped by it
+    And the name of a trace's customer id, in its metadata or as an attribute of its own, hides no value, since traces are grouped by it
 
   # The essential patterns read an IBAN only without spaces, and a citizen number only with dots.
   @unit

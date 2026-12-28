@@ -25,25 +25,13 @@ const PRODUCT_KEY =
 const THING_KEY =
   /["_. -](?:(?:engine|tool|function|package|library|framework)(?:[_ -]?(?:name|id))?|(?:file|host|server|project|repo(?:sitory)?|app)[_ -]?(?:full[_ -]?)?name)\\*"/;
 
-const NAME_KEY = /^\\*"(?:full[_ -]?)?name\\*"/;
+const NAME_KEY = /^\\*"name\\*"/;
 
-/** What stands right before the "name" key of a tool: `"function":{` or `"type":"function",`. */
+/** What stands before the "name" key of a tool: `"function":{` or `"type":"function",`. */
 const TOOL_BEFORE = /"(?:function|tool\w{0,10})\\*" ?[:,] ?\{? ?$/;
 
-/** The object a tool is, whatever the order of its fields. */
-const TOOL_OBJECT = /"(?:function|tool(?:[_ -]?call)?)\\*" ?: ?\{$/i;
-
-/** The object a company is: `"company":{`. */
-const PRODUCT_OBJECT = /"(?:model|product|company|organi[sz]ation|business|brand)\\*" ?: ?\{$/i;
-
-/** A JSON key and what stands around it. */
-type PlacedKey = Readonly<{
-  key: string;
-  /** The text up to the key. */
-  before: string;
-  /** The text up to the object the key is in, its bracket included. */
-  owner: string;
-}>;
+/** And before the "name" key of a company: `"company":{`. */
+const PRODUCT_BEFORE = /"(?:model|product|company|organi[sz]ation|business|brand)\\*" ?: ?\{ ?$/i;
 
 /** The unbroken row of identifier characters around a word, cut at 64 to each side. */
 function rowAround({ text, start, end }: PlacedWord): { before: string; after: string } {
@@ -75,19 +63,15 @@ export function isInIdentifier({
   return /\d/.test(row) && (row.match(/[-_]/g)?.length ?? 0) >= 2;
 }
 
-/** Whether a JSON key says its value is an identifier. */
-export function isIdentifierKey(placed: PlacedKey): boolean {
-  return IDENTIFIER_KEY.test(placed.key) || isNameOfTool(placed);
+/** Whether a JSON key says its value is an identifier; `before` is the text up to the key. */
+export function isIdentifierKey({ key, before }: { key: string; before: string }): boolean {
+  return IDENTIFIER_KEY.test(key) || isNameOfTool({ key, before });
 }
 
 /** Whether a JSON key says its value is the name of a model, a product or a company. */
-export function isProductKey({ key, owner }: Pick<PlacedKey, "key" | "owner">): boolean {
-  return PRODUCT_KEY.test(key) || (NAME_KEY.test(key) && isProductObject(owner));
-}
-
-/** Whether an object is a model, a product or a company; `owner` is the text up to it. */
-export function isProductObject(owner: string): boolean {
-  return PRODUCT_OBJECT.test(owner.replace(/\s+/g, " "));
+export function isProductKey({ key, before }: { key: string; before: string }): boolean {
+  if (PRODUCT_KEY.test(key)) return true;
+  return NAME_KEY.test(key) && PRODUCT_BEFORE.test(before.replace(/\s+/g, " "));
 }
 
 /** Whether an attribute's name says its value is the name of a product: "company.name". */
@@ -101,15 +85,12 @@ export function asFieldName(key: string): string {
 }
 
 /** Whether a JSON key says its value is the name of a file, a tool or a project. */
-export function isThingKey(placed: PlacedKey): boolean {
-  return THING_KEY.test(placed.key) || isNameOfTool(placed);
+export function isThingKey({ key, before }: { key: string; before: string }): boolean {
+  return THING_KEY.test(key) || isNameOfTool({ key, before });
 }
 
-function isNameOfTool({ key, before, owner }: PlacedKey): boolean {
-  if (!NAME_KEY.test(key)) return false;
-  return (
-    TOOL_BEFORE.test(before.replace(/\s+/g, " ")) || TOOL_OBJECT.test(owner.replace(/\s+/g, " "))
-  );
+function isNameOfTool({ key, before }: { key: string; before: string }): boolean {
+  return NAME_KEY.test(key) && TOOL_BEFORE.test(before.replace(/\s+/g, " "));
 }
 
 /** Whether a word stands in the text between quotes that is the value of the key before it. */

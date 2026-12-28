@@ -60,10 +60,10 @@ function valuesAfter({
   named: RegExp;
   value: RegExp;
   /** Whether the number after these words stays. */
-  isLeft?: (found: Readonly<{ words: string; index: number }>) => boolean;
+  isLeft?: (words: string) => boolean;
 }): { raw: string; start: number; words: string }[] {
   const found = matchesOf({ expression: named, text }).flatMap(({ 0: words, index }) => {
-    if (isLeft({ words, index })) return [];
+    if (isLeft(words)) return [];
     const start = index + words.length;
     const read = new RegExp(value);
     read.lastIndex = start;
@@ -134,11 +134,10 @@ function citizenNumbers(text: string): { raw: string; start: number }[] {
 const CUSTOMER_ID = /^customer[_-]?id(?![a-z])/i;
 
 /** Traces are grouped by the customer id in their metadata, so it has to stay readable there. */
-const METADATA = /^(?:metadata|langwatch\.(?:metadata|trace))$/i;
+const isMetadata = (attributeName: string) => /metadata/i.test(attributeName);
 
 /** The trace's own customer id also comes as an attribute of its own. */
-const TRACE_CUSTOMER_ID =
-  /^(?:langwatch\.|metadata\.|langwatch\.(?:metadata|trace)\.)?customer[_-]?id$/i;
+const TRACE_CUSTOMER_ID = /^(?:langwatch\.)?customer[_-]?id$/i;
 
 /** The longest attribute value read as one number under the attribute's own name. */
 const MAX_NAMED_VALUE_LENGTH = 64;
@@ -146,22 +145,11 @@ const MAX_NAMED_VALUE_LENGTH = 64;
 /** A short value written after the last part of its attribute's name, as a sentence would be. */
 function labelOf({ text, attributeName }: { text: string; attributeName: string }): string {
   const name = attributeName.slice(attributeName.lastIndexOf(".") + 1);
-  const isRead = text.length <= MAX_NAMED_VALUE_LENGTH && !TRACE_CUSTOMER_ID.test(attributeName);
+  const isTraceCustomer = isMetadata(attributeName)
+    ? CUSTOMER_ID.test(name)
+    : TRACE_CUSTOMER_ID.test(attributeName);
+  const isRead = text.length <= MAX_NAMED_VALUE_LENGTH && !isTraceCustomer;
   return isRead ? `${name}: ` : "";
-}
-
-/** How many objects and lists of a JSON text are open at each place, asked in order. */
-function depthIn(text: string): (at: number) => number {
-  let read = 0;
-  let depth = 0;
-  return (at) => {
-    for (; read < at; read += 1) {
-      const sign = text[read] ?? "";
-      if (sign === "{" || sign === "[") depth += 1;
-      else if (sign === "}" || sign === "]") depth -= 1;
-    }
-    return depth;
-  };
 }
 
 /**
@@ -178,10 +166,7 @@ export function findNamedIds({
 }): { entity: string; start: number; end: number }[] {
   const label = labelOf({ text: value, attributeName });
   const text = label + value;
-  const depthAt = depthIn(text);
-  // Only the metadata's own field groups traces; the one of an object inside it is any number.
-  const isLeft = ({ words, index }: { words: string; index: number }) =>
-    METADATA.test(attributeName) && CUSTOMER_ID.test(words) && depthAt(index) <= 1;
+  const isLeft = (words: string) => isMetadata(attributeName) && CUSTOMER_ID.test(words);
   const named = [
     ...valuesAfter({ text, named: NAMED, value: ID_VALUE, isLeft }).filter(isIdentifier),
     ...valuesAfter({ text, named: NAMED_BANK_CODE, value: BANK_CODE }).filter(

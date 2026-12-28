@@ -3,8 +3,6 @@
  * The whole value is a name there, also where its word is an ordinary one, such as "April".
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { isProductObject } from "./pii-identifiers.rules.ts";
-import { jsonOwnersOf } from "./pii-json-objects.rules.ts";
 import { CUE_WORDS } from "./pii-name-cue-words.rules.ts";
 import type { TextRange } from "./pii-name-rule.rules.ts";
 import { nameFactsOf } from "./pii-name-words.rules.ts";
@@ -78,13 +76,10 @@ const COMPANY: ReadonlySet<string> = new Set(CUE_WORDS.company.split(" "));
 
 /** Every value of a name field in the text, in order. */
 export function keyedNamesIn(text: string): TextRange[] {
-  const ownerAt = jsonOwnersOf(text);
   const fields = Array.from(text.matchAll(NAME_FIELD), ({ 0: name, index: start }) => ({
     start,
     end: start + name.length,
-    // The full name of a company, in `"company":{"full_name":`.
-    isOfProduct: /^full/i.test(name) && isProductObject(ownerAt(start)),
-  })).filter(({ start, isOfProduct }) => !isOfProduct && isNameOfPerson({ text, start }));
+  })).filter(({ start }) => isNameOfPerson({ text, start }));
   return fields.flatMap(({ start, end }, at) => {
     const until = fields[at + 1]?.start ?? text.length;
     const found = quotedAfter({ text, end });
