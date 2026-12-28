@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
 	bfanthropic "github.com/maximhq/bifrost/core/providers/anthropic"
 )
 
@@ -104,9 +105,13 @@ func checkDocumentBlocks(blocks []bfanthropic.AnthropicContentBlock, path string
 	for k := range blocks {
 		at := fmt.Sprintf("%s.source.content.%d", path, k)
 		switch kind := blocks[k].Type; {
+		case kind == bfanthropic.AnthropicContentBlockTypeText && aws.ToString(blocks[k].Text) == "":
+			return fmt.Errorf("%s: the text block has no text", at)
 		case kind == bfanthropic.AnthropicContentBlockTypeText:
 		case kind == bfanthropic.AnthropicContentBlockTypeImage && refuseImages:
 			return fmt.Errorf("%s: an image inside a document in a tool result cannot be passed on to this model; send the image in a user message", at)
+		case kind == bfanthropic.AnthropicContentBlockTypeImage && (blocks[k].Source == nil || blocks[k].Source.SourceObj == nil):
+			return fmt.Errorf("%s: the image has no source", at)
 		case kind == bfanthropic.AnthropicContentBlockTypeImage:
 		default:
 			return fmt.Errorf("%s: a document's content holds only text and image blocks, not %q", at, kind)

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"testing"
 	"time"
 
@@ -851,4 +852,11 @@ func TestParameterRefusal_ReleasesTheHalfOpenProbe(t *testing.T) {
 	assert.Len(t, el.Events(), 1, "a refusal never dials the next credential")
 	assert.Equal(t, breaker.HalfOpen, b.State("cred-1"), "the refusal neither closes nor reopens the circuit")
 	assert.True(t, allowed(b, "cred-1"), "a later request can take the half-open probe")
+}
+
+// A refusal the gateway wrote before dialing, such as a request body it could
+// not build, leaves the breaker and the fallback chain alone.
+func TestClassifyProviderError_NotDialedUpstreamError(t *testing.T) {
+	err := domain.WithNotDialed(&domain.UpstreamError{StatusCode: http.StatusBadRequest, Message: "messages.0.content.1: the document has no content"})
+	assert.Equal(t, retry.ReasonNotDialed, classifyProviderError(err))
 }

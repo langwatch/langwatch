@@ -39,7 +39,7 @@ func buildCodexMessagesRequest(
 	bare := strings.TrimPrefix(model, codexModelPrefix)
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, bfschemas.OpenAI, bare)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, err.Error()))
 	}
 
 	wire := bfopenai.ToOpenAIResponsesRequest(bfCtx, bfReq)

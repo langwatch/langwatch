@@ -184,6 +184,10 @@ func TestContentDocumentThatCannotBeCarriedIsRefused(t *testing.T) {
 			`messages.0.content.0.source.content.1: a document's content holds only text and image blocks, not "tool_use"`},
 		{"an image in a document in a tool result", askedToolCall + `,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"document","source":{"type":"content","content":[{"type":"text","text":"Chart:"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgo="}}]}}]}]}`,
 			"messages.2.content.0.content.0.source.content.1: an image inside a document in a tool result cannot be passed on to this model; send the image in a user message"},
+		{"a text block without text", `{"role":"user","content":[{"type":"document","source":{"type":"content","content":[{"type":"text","text":"a"},{"type":"text"}]}}]}`,
+			"messages.0.content.0.source.content.1: the text block has no text"},
+		{"an image without a source", `{"role":"user","content":[{"type":"document","source":{"type":"content","content":[{"type":"image"}]}}]}`,
+			"messages.0.content.0.source.content.0: the image has no source"},
 		{"in a tool result", askedToolCall + `,{"role":"user","content":[{"type":"tool_result","tool_use_id":"c1","content":[{"type":"document","source":{"type":"content","content":[]}}]}]}`,
 			"messages.2.content.0.content.0: the document has no content"},
 	}
@@ -198,6 +202,7 @@ func TestContentDocumentThatCannotBeCarriedIsRefused(t *testing.T) {
 				assert.Equal(t, http.StatusBadRequest, refusal.StatusCode)
 				assert.Equal(t, "invalid_request_error", gjson.GetBytes(refusal.Body, "error.type").String())
 				assert.Equal(t, c.says, gjson.GetBytes(refusal.Body, "error.message").String())
+				assert.True(t, domain.IsNotDialed(err), "a refusal before dialing says nothing about the provider")
 			})
 		})
 	}

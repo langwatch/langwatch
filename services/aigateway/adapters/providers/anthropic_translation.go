@@ -232,7 +232,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, err.Error()))
 	}
 
 	// Managed Bedrock with a private runtime endpoint must not reach the
@@ -327,7 +327,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return nil, domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, err.Error()))
 	}
 
 	// Same endpoint pinning as the non-streaming lane above.
