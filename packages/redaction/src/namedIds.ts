@@ -134,7 +134,8 @@ function citizenNumbers(text: string): { raw: string; start: number }[] {
 const CUSTOMER_ID = /^customer[_-]?id(?![a-z])/i;
 
 /** Traces are grouped by the customer id in their metadata, so it has to stay readable there. */
-const isMetadata = (attributeName: string) => /metadata/i.test(attributeName);
+const isMetadata = (attributeName: string) =>
+  /metadata|^langwatch\.trace(?:\.|$)/i.test(attributeName);
 
 /** The trace's own customer id also comes as an attribute of its own. */
 const TRACE_CUSTOMER_ID = /^(?:langwatch\.)?customer[_-]?id$/i;

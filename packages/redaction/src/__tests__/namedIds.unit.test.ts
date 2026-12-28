@@ -79,6 +79,7 @@ describe("findNamedIds", () => {
     "langwatch.customer_id",
     "customer_id",
     "metadata.customer_id",
+    "langwatch.trace.customer_id",
     "ai.telemetry.metadata.customer_id",
     "ai.telemetry.metadata.customerId",
   ])("leaves the value of the attribute %s", (attributeName) => {
@@ -100,6 +101,15 @@ describe("findNamedIds", () => {
     '{"note":"a \\"}\\" b","customerId":"CUST-1042"}',
   ])("leaves the customer id of the metadata %s", (text) => {
     expect(findNamedIds({ text, attributeName: "langwatch.metadata" })).toEqual([]);
+  });
+
+  /** @scenario "Fields that are no personal number stay readable" */
+  it("leaves only the customer id under langwatch.trace, another name of the metadata", () => {
+    const text = '{"customer_id":"CUST-1042","passport_number":"X4417082"}';
+    const inTrace = findNamedIds({ text, attributeName: "langwatch.trace" });
+
+    expect(inTrace.map(({ start, end }) => text.slice(start, end))).toEqual(["X4417082"]);
+    expect(findNamedIds({ text: "CUST-1042", attributeName: "crm.customer_id" })).toHaveLength(1);
   });
 
   /** @scenario "Fields that are no personal number stay readable" */
