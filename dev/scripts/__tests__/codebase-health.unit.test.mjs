@@ -263,6 +263,8 @@ void describe("the UI bundle", () => {
     writeFileSync(join(dir, "assets/index-aaaaaaaa.js"), "a".repeat(1000));
     writeFileSync(join(dir, "assets/lazy-bbbbbbbb.js"), "b".repeat(3000));
     writeFileSync(join(dir, "assets/app-cccccccc.css"), "c".repeat(500));
+    mkdirSync(join(dir, "assets/monaco-editor-0.55.1/vs"), { recursive: true });
+    writeFileSync(join(dir, "assets/monaco-editor-0.55.1/vs/loader.js"), "m".repeat(9000));
     const bundle = measureBundle({ dir });
     assert.equal(bundle.totalJsBytes, 4000);
     assert.equal(bundle.totalCssBytes, 500);
