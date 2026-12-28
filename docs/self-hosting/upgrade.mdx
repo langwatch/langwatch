@@ -578,6 +578,58 @@ Check your existing PVC name:
 kubectl -n langwatch get pvc
 ```
 
+## Find and remove keys in old error texts
+
+LangWatch removes keys and passwords from an error text before it stores it. An upgrade also cleans the error texts stored earlier, but it can't rewrite every row. Three commands count what is left in one project, and clean it:
+
+| Command | Error texts it covers |
+| --- | --- |
+| `evaluation-redact-stored-errors` | Evaluation runs |
+| `experiment-redact-stored-errors` | Experiment results |
+| `scenario-redact-stored-errors` | Scenario runs |
+
+Run them in a workers pod, or in any container of the LangWatch image with the app's environment. Without an option, a command only counts:
+
+```bash
+cd /app/apps/tasks
+pnpm task evaluation-redact-stored-errors <projectId>
+```
+
+It prints one JSON line for the project, with counts and never an error text. The counts are under `before`:
+
+| Count | Meaning |
+| --- | --- |
+| `keyLikeRows` | Rows whose error text still holds something that looks like a key |
+| `rewritable` | Rows `--apply` can clean |
+| `pastRetention` | Rows past their storage time. ClickHouse deletes them when it next merges their week, so a cleaned copy could be deleted first |
+| `weekEdge` | Rows at the very end of a week. A cleaned copy would land in the next week and leave the old row in place |
+| `tiedVersion` | Rows with another version in a second week that the cleaned copy would tie with |
+| `deletable` | Rows `--delete-expired` can delete |
+
+`keptByWeek` lists the rows `--apply` can't clean by week, as year and week number. Its `reason` is `past_retention`, `week_edge` or `tied_version`, for the counts `pastRetention`, `weekEdge` and `tiedVersion`.
+
+To clean the rows that can be rewritten, add `--apply`. You can name several projects:
+
+```bash
+pnpm task evaluation-redact-stored-errors --apply <projectId>
+```
+
+To delete rows that are past their storage time, use `--delete-expired`. It takes one project at a time and can't be combined with `--apply`:
+
+```bash
+pnpm task evaluation-redact-stored-errors --delete-expired <projectId>
+```
+
+<Warning>
+Deleted rows can't be restored. Run the command without an option first and check `deletable`.
+</Warning>
+
+It deletes only rows that hold a key and are past their storage time. A row counted under `weekEdge` or `tiedVersion` is deleted only when a newer version of it without a key is stored. The JSON line then has the counts from before and after, and `rowsDeleted`.
+
+A row can have older versions in the same week. They are deleted with it, once they are all past their storage time. An older version in another week stays, so an older result can show again until ClickHouse deletes that one too.
+
+If a delete fails, the line has a `failure` code, `rowsDeleted` counts the rows of the deletes that finished, and `after` counts what is left. Run the same command again to continue. While ClickHouse still works on a delete, the command waits for it.
+
 ## Known Issues
 
 ### 3.20.1 drops OTLP/JSON spans with no attributes
