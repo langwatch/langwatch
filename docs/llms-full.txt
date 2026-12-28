@@ -9000,7 +9000,7 @@ A mint over the cap answers `429 realtime_session_limit`, and the refusal is rec
 
 - **It does not proxy the voice socket of a minted or WebRTC session.** Only the [WebSocket relay](#websocket-relay) carries frames, and it records usage, not content. There is no frame-level tracing. A session minted as a client secret, signed URL or single-use token cannot be ended in progress; a call created on `/v1/live/sessions` or `/v1/realtime/calls` can.
 - **It does not enforce the session's tools.** A hosted agent's tools live at the vendor, and an OpenAI session declares its own.
-- **Guardrails do not run on a voice session.** A mint's body is a session declaration, not a prompt, and a relayed socket carries audio and live events no guardrail can judge. On a key with guardrails, every mint, WebRTC call setup and relayed socket says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (on a socket, in the `101` upgrade answer) and on the session's span as `langwatch.guardrail.not_applied`. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists every route.
+- **Guardrails do not run on a voice session.** On a key with guardrails, every voice route says so on `X-LangWatch-Guardrails-Not-Applied: realtime_session` (a socket, on its `101`) and on the span. [Guardrails](/ai-gateway/guardrails#requests-that-skip-guardrails) lists the routes and why.
 
 Turn-level transcripts and latency reach LangWatch through the SDK in your own application.
 
