@@ -47,6 +47,52 @@ const NOT_FROM_AN_ATTRIBUTE: ReadonlySet<string> = new Set(
     .split(/\s+/),
 );
 
+/** Counts, amounts, times and flags: what a row measures, not what an attribute says. */
+const MEASURES: ReadonlySet<string> = new Set(
+  `
+    OccurredAt UpdatedAt TotalDurationMs TimeToFirstTokenMs TimeToLastTokenMs
+    TokensPerSecond SpanCount ContainsErrorStatus ContainsOKStatus TotalCost
+    UnpricedSpanCount TokensEstimated TotalPromptTokenCount TotalCompletionTokenCount
+    SatisfactionScore ContainsPrompt StartTime EndTime DurationMs SpanKind Sampled Cost
+    NonBilledCost RagContextCount IsGuardrail Score Passed ScheduledAt StartedAt CompletedAt
+    ArchivedAt EvaluatorVersion CostUsd FinishedAt PromptTokens CompletionTokens
+    CacheReadTokens CacheWriteTokens ReasoningTokens HasError BucketStart TraceCount
+    ErrorCount CostSum NonBilledCostSum DurationSum PromptTokensSum CompletionTokensSum
+    CacheReadTokensSum CacheWriteTokensSum ReasoningTokensSum EvalCount PassCount FailCount
+    SkippedCount ScoreSum ScoreCount TraceOccurredAt Evaluations FirstTraceAt LastTraceAt
+    IsFork Auxiliary ModelCalls ToolCalls SubAgents Prompts PromptChars ResponseChars
+    InputTokens OutputTokens CacheCreationTokens AgentReportedCostUsd ModelCallMs ToolMs
+    TtftMsTotal TtftSamples BlockedOnUserMs ActiveTimeUserSec ActiveTimeCliSec
+    ToolResultBytes ToolInputBytes Compactions CompactionTokensBefore CompactionTokensAfter
+    PeakContextTokens CacheRebuildCount LargestCacheRebuildTokens FailedTools ApiErrors
+    RateLimited RateLimitEvents RetriesExhausted RetryMs Attempts Refusals InternalErrors
+    ToolsDenied ToolsAborted PermissionChanges HooksBlocked HooksCancelled HookMs LinesAdded
+    LinesRemoved Commits PullRequests EditsAccepted EditsRejected AtMentions Truncated
+    TimeUnixMs TtftMs Attempt PreTokens PostTokens RetryDurationMs TotalTokens CapturedAt
+    Probability CreatedAt DeduplicationKeyHash EventTimestamp _retention_days Removed
+    LlmCallsTotal LlmCallsTotalTokens LlmCallsTotalCost InsertedAt _size_bytes RowIndex
+    TargetCost TargetDurationMs EvaluationCost EvaluationDurationMs CarriedOver Total
+    Progress CompletedCount FailedCount AvgScoreBps PassRateBps TotalScoreSum PassedCount
+    GradedCount StoppedAt LastEventOccurredAt ExpectedTargetResults ExpectedEvaluatorResults
+    Concurrency AmountUSD TokensInput TokensOutput TokensCacheRead TokensCacheWrite
+    DurationMS AmountNanoUSD PeriodStart SpendUSD RequestCount SpendNanoUSD HttpStatus
+    NeedsReconciliation TokensReasoning CostNanoUSD PodSeq CharsInput AudioMS
+    TokensCacheWrite1h TokensInputAudio TokensOutputAudio TokensInputImage TokensOutputImage
+    ImageCount WebSearchRequests Day AmountNanoUsd AmountNanoMinor RevisionCount
+    PreviousAmountNanoUsd RevisedAt LastObservedAt HourBucket SpendUsd ClassUid CategoryUid
+    ActivityId TypeUid SeverityId EventTime LastUpdatedAt AcceptedAt ProjectedAt
+    EventOccurredAt SeverityNumber Value AcceptedHour CanonicalSourceBytes WrittenAt
+    DedupVersion ResourceDroppedAttributesCount ScopeDroppedAttributesCount TimeUnixNano
+    ObservedTimeUnixNano DroppedAttributesCount Flags IsMonotonic StartTimeUnixNano ValueInt
+    ValueDouble Count Sum Min Max ExplicitBounds BucketCounts ExponentialScale
+    ExponentialZeroThreshold ZeroCount PositiveOffset PositiveBucketCounts NegativeOffset
+    NegativeBucketCounts BucketEnd GaugeLast ResetCount GapCount SourcePointCount LastSeenAt
+    size_bytes created_at inserted_at DataPointCount AsOf PartitionMonth StartedCount
+  `
+    .trim()
+    .split(/\s+/),
+);
+
 const HIDDEN = ["acme.payroll.*"];
 const scope = (sql: string, hiddenAttributes: readonly string[] = HIDDEN) =>
   scopeLangWatchQL({ sql, database: "analytics", views: LWQL_VIEW_CATALOG, hiddenAttributes });
@@ -107,6 +153,18 @@ describe("given the shipped catalogue", () => {
 
       expect([...new Set(unlisted)].filter((name) => !NOT_FROM_AN_ATTRIBUTE.has(name))).toEqual([]);
       expect([...NOT_FROM_AN_ATTRIBUTE].filter((name) => !unlisted.includes(name))).toEqual([]);
+    });
+
+    /** @scenario "Every catalogue column copied from an attribute is covered" */
+    it("lists each number, time and flag as a copy, or as a measure", () => {
+      const unlisted = LWQL_VIEW_CATALOG.filter(({ postgres }) => postgres === undefined)
+        .flatMap(({ columns }) => columns)
+        .filter(({ type }) => !type.includes("String"))
+        .filter((column) => !isAttributeColumnWithheld({ column, hiddenAttributes: ["*"] }))
+        .map(({ name }) => name);
+
+      expect([...new Set(unlisted)].filter((name) => !MEASURES.has(name))).toEqual([]);
+      expect([...MEASURES].filter((name) => !unlisted.includes(name))).toEqual([]);
     });
 
     it("withholds a prompt's version with the attribute that names it", () => {

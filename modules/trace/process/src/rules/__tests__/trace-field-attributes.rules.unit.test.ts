@@ -58,6 +58,17 @@ describe("given a search narrowed by a field read from an attribute", () => {
   });
 });
 
+describe("given a search by a prompt's version", () => {
+  /** @scenario "A search narrowed by a restricted attribute is refused" */
+  it("follows a rule on the version number, and one on the prompt's handle", () => {
+    const isRestricted = restrictedFieldMatcher(hiding("langwatch.prompt.version.number"));
+
+    expect(isRestricted("promptVersion")).toBe(true);
+    expect(isRestricted("lastUsedPrompt")).toBe(false);
+    expect(restrictedFieldMatcher(hiding("langwatch.prompt.handle"))("lastUsedPrompt")).toBe(true);
+  });
+});
+
 describe("given a read that finds or lists traces by their conversation", () => {
   /** @scenario "Conversations are not listed when their id is restricted" */
   it("is refused only under a rule on the conversation id", () => {

@@ -15,7 +15,12 @@ import {
 import type { KnownField } from "../features/query/rules/trace-query-fields.rules.ts";
 import { createAttributeRedactor } from "./trace-attribute-redaction.rules.ts";
 
-export const PROMPT_ATTRIBUTES = ["langwatch.prompt.id", "langwatch.prompt.selected.id"];
+export const PROMPT_ATTRIBUTES = [
+  "langwatch.prompt.id",
+  "langwatch.prompt.handle",
+  "langwatch.prompt.selected.id",
+];
+export const PROMPT_VERSION_ATTRIBUTES = [...PROMPT_ATTRIBUTES, "langwatch.prompt.version.number"];
 export const CONVERSATION_ATTRIBUTE = "gen_ai.conversation.id";
 
 /** The search fields that hold one attribute's values; a facet is named as its field is. */
@@ -33,7 +38,7 @@ const FIELD_ATTRIBUTES: ReadonlyMap<string, readonly string[]> = new Map<
   ["prompt", ["langwatch.prompt_ids"]],
   ["selectedPrompt", PROMPT_ATTRIBUTES],
   ["lastUsedPrompt", PROMPT_ATTRIBUTES],
-  ["promptVersion", PROMPT_ATTRIBUTES],
+  ["promptVersion", PROMPT_VERSION_ATTRIBUTES],
   ["spanType", ["langwatch.span.type"]],
   ["rootSpanType", ["langwatch.span.type"]],
   ["scenarioRun", ["scenario.run_id"]],

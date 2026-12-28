@@ -98,6 +98,24 @@ describe("given a rule on the attribute a row, a step or a nested value is copie
   });
 
   /** @scenario "A trace leaves out a field copied from a restricted attribute" */
+  it("leaves out a list row's labels, prompt and prompt version", () => {
+    const row = { labels: ["beta"], promptId: "prompt-1", promptVersionNumber: 3 };
+    const read = (...patterns: string[]) =>
+      withoutRestrictedCopies({ row, protections: hiding(...patterns) });
+
+    expect(read("langwatch.labels", "langwatch.prompt.version.number")).toEqual({
+      labels: [],
+      promptId: "prompt-1",
+      promptVersionNumber: null,
+    });
+    expect(read("langwatch.prompt.id")).toEqual({
+      labels: ["beta"],
+      promptId: null,
+      promptVersionNumber: null,
+    });
+  });
+
+  /** @scenario "A trace leaves out a field copied from a restricted attribute" */
   it("leaves out the model and type of each step of the tree", () => {
     const nodes = [{ spanId: "span-1", model: "model-1", type: "llm", cost: 1 }] as Parameters<
       typeof gateTreeNodes

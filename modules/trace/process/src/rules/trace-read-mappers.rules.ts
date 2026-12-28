@@ -76,6 +76,7 @@ import {
 import {
   CONVERSATION_ATTRIBUTE,
   PROMPT_ATTRIBUTES,
+  PROMPT_VERSION_ATTRIBUTES,
   restrictedAttributeMatcher,
 } from "./trace-field-attributes.rules.ts";
 
@@ -763,8 +764,16 @@ const COPIED_FIELDS: readonly { field: string; attributes: readonly string[]; hi
     { field: "rootSpanType", attributes: ["langwatch.span.type"], hidden: null },
     { field: "selectedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
     { field: "lastUsedPromptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
-    { field: "lastUsedPromptVersionId", attributes: PROMPT_ATTRIBUTES, hidden: null },
-    { field: "lastUsedPromptVersionNumber", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    {
+      field: "lastUsedPromptVersionId",
+      attributes: [...PROMPT_ATTRIBUTES, "langwatch.prompt.version.id"],
+      hidden: null,
+    },
+    { field: "lastUsedPromptVersionNumber", attributes: PROMPT_VERSION_ATTRIBUTES, hidden: null },
+    // A row of the trace list.
+    { field: "labels", attributes: ["langwatch.labels"], hidden: [] },
+    { field: "promptId", attributes: PROMPT_ATTRIBUTES, hidden: null },
+    { field: "promptVersionNumber", attributes: PROMPT_VERSION_ATTRIBUTES, hidden: null },
   ];
 
 /** A copied field is left out rather than replaced, as the app links by its value. */
