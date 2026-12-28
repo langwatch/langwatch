@@ -52,3 +52,23 @@ Feature: A Studio evaluation run always closes
     When its Stop is posted through another API replica and reaches another engine replica
     Then the API replica streaming the evaluation closes its request to the engine
     And the engine running the rows cancels them
+
+  # The engine asks the app to run a row's evaluators, and the app can be away while it restarts.
+  @unit
+  Scenario: An evaluator call the app never took is sent again until the app is back
+    Given an app that refuses connections, then answers that it is starting
+    When a row's evaluator is called
+    Then the call is sent again with growing waits, and its verdict is returned
+
+  @unit
+  Scenario: An evaluator call fails once the app stayed away too long
+    Given an app that keeps refusing connections
+    When every attempt was refused
+    Then the evaluator fails with the refusal
+
+  # Sending it again could run the evaluator twice and pay its model twice.
+  @unit
+  Scenario: An evaluator call the app may have run is not sent again
+    Given an evaluator call whose connection is lost, or which a handler answered with a 503
+    When the answer reaches the engine
+    Then the call was sent once
