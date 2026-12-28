@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"net/http"
 	"net/url"
 	"os"
@@ -1519,65 +1520,6 @@ func webSearchRequestsFromRawJSON(body []byte) int {
 	return int(gjson.GetBytes(body, `output.#(type=="web_search_call")#`).Get("#").Int())
 }
 
-// statedWebSearches is the search count a provider body states itself:
-// Anthropic's usage.server_tool_use.web_search_requests, or the queries Gemini
-// lists in its candidates' groundingMetadata. ok is false when it states none.
-func statedWebSearches(body []byte) (int, bool) {
-	return statedWebSearchesIn(func(path string) gjson.Result { return gjson.GetBytes(body, path) })
-}
-
-func statedWebSearchesIn(get func(path string) gjson.Result) (int, bool) {
-	if n := get("usage.server_tool_use.web_search_requests"); n.Type == gjson.Number {
-		return max(int(n.Int()), 0), true
-	}
-	// Gemini states a count only where a candidate lists the queries it ran.
-	if listed := get("candidates.#.groundingMetadata.webSearchQueries"); len(listed.Array()) > 0 {
-		queries := 0
-		for _, candidate := range listed.Array() {
-			queries += len(candidate.Array())
-		}
-		return queries, true
-	}
-	return 0, false
-}
-
-// searchTally keeps the largest search count the chunks of one stream state.
-// Providers repeat a running total, so the counts are never added.
-type searchTally struct {
-	count  int
-	stated bool
-}
-
-func (s *searchTally) read(raw []byte, held bool) {
-	if held {
-		s.take(statedWebSearches(raw))
-	}
-}
-
-// readEvent reads one stream event's raw payload. Bifrost holds a streamed
-// event as a string, which is read in place rather than copied per chunk.
-func (s *searchTally) readEvent(raw any) {
-	if event, ok := raw.(string); ok {
-		s.take(statedWebSearchesIn(func(path string) gjson.Result { return gjson.Get(event, path) }))
-		return
-	}
-	s.read(extractRawResponseBytes(raw))
-}
-
-func (s *searchTally) take(n int, ok bool) {
-	if ok {
-		s.count, s.stated = max(s.count, n), true
-	}
-}
-
-// settle puts the stated count on the usage; without one the engine's stands.
-func (s *searchTally) settle(u domain.Usage) domain.Usage {
-	if s.stated {
-		u.WebSearchRequests = s.count
-	}
-	return u
-}
-
 // openAIUsage reads an OpenAI usage object under the names of either dialect:
 // Responses (input_tokens / output_tokens) or chat (prompt_tokens /
 // completion_tokens). The input total includes the tokens read from the prompt
@@ -2824,6 +2766,11 @@ func (it *bifrostStreamIterator) takePassthrough(body []byte) {
 	if u, ok := parser(scan); ok {
 		it.mergePassthroughUsage(u)
 	}
+	// Searches are counted over the whole events of the stream, never a part.
+	for frame := range sseDataFrames(scan[:len(scan)-len(it.usageTail)]) {
+		it.searches.read(frame, true)
+	}
+	it.usage = it.searches.settle(it.usage)
 }
 
 // mergePassthroughUsage adds one chunk's counts to the running usage.
@@ -2846,7 +2793,8 @@ func mergeStreamedUsage(total *domain.Usage, u domain.Usage) {
 	keepNonZero(&total.InputAudioTokens, u.InputAudioTokens)
 	keepNonZero(&total.OutputAudioTokens, u.OutputAudioTokens)
 	keepNonZero(&total.ReasoningTokens, u.ReasoningTokens)
-	keepNonZero(&total.WebSearchRequests, u.WebSearchRequests)
+	// Search counts are a running total: the largest wins across reads.
+	total.WebSearchRequests = max(total.WebSearchRequests, u.WebSearchRequests)
 	// Prefer the parser's total: Gemini's totalTokenCount can exceed
 	// prompt+completion (thinking tokens). Anthropic reports none on the wire.
 	if u.TotalTokens > 0 {
@@ -2896,8 +2844,8 @@ func passthroughUsageTail(scan []byte) []byte {
 
 // parseGeminiPassthroughUsage reads Gemini's usageMetadata off a whole
 // generateContent body or a streamed read of `data: {...}` frames. A read may
-// hold several frames: the last usage wins and the largest search count is
-// kept. ok is false when no frame carries usage, so the iterator keeps its own.
+// hold several frames: the last usage wins and the searches are counted over
+// all of them. ok is false when no frame states either.
 func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 	// A frame starts a line, and no line of a JSON body starts with "data:",
 	// so answer text that says "data:" never reads as a frame.
@@ -2906,22 +2854,28 @@ func parseGeminiPassthroughUsage(body []byte) (domain.Usage, bool) {
 	}
 	var usage domain.Usage
 	var matched bool
-	for line := range bytes.Lines(body) {
-		frame, isData := bytes.CutPrefix(line, []byte("data:"))
-		if !isData {
-			continue
+	var searches searchTally
+	for frame := range sseDataFrames(body) {
+		searches.read(frame, true)
+		if u, ok := geminiFrameUsage(frame); ok && u.TotalTokens > 0 {
+			usage, matched = u, true
 		}
-		u, ok := geminiFrameUsage(frame)
-		if !ok {
-			continue
-		}
-		searches := max(u.WebSearchRequests, usage.WebSearchRequests)
-		if u.TotalTokens > 0 {
-			usage = u
-		}
-		usage.WebSearchRequests, matched = searches, true
+	}
+	if n, ok := searches.stated(); ok {
+		usage.WebSearchRequests, matched = n, true
 	}
 	return usage, matched
+}
+
+// sseDataFrames yields the payload of each `data:` line of a stream read.
+func sseDataFrames(body []byte) iter.Seq[[]byte] {
+	return func(yield func([]byte) bool) {
+		for line := range bytes.Lines(body) {
+			if frame, isData := bytes.CutPrefix(line, []byte("data:")); isData && !yield(frame) {
+				return
+			}
+		}
+	}
 }
 
 // geminiFrameUsage reads the usage and the search queries of the one JSON

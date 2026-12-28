@@ -41,6 +41,12 @@ type anthropicTranslatedStreamIterator struct {
 	gemini, wantsUsage bool
 	// searches is the search count the provider states on the raw events.
 	searches searchTally
+	// doneSearches counts finished web_search_call items, the count of last
+	// resort when neither the provider nor the final response states one
+	// (the Codex backend completes with an empty output); countStated marks
+	// that the engine stated one.
+	doneSearches int
+	countStated  bool
 }
 
 func (it *anthropicTranslatedStreamIterator) RawFraming() bool { return true }
@@ -183,7 +189,14 @@ func anthropicEndedEarly(ctx context.Context) error {
 // consume converts one Bifrost Responses stream event into framed Anthropic
 // events and folds its usage into the running totals.
 func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResponsesStreamResponse) {
+	if resp.Type == bfschemas.ResponsesStreamResponseTypeOutputItemDone && resp.Item != nil &&
+		resp.Item.Type != nil && *resp.Item.Type == bfschemas.ResponsesMessageTypeWebSearchCall {
+		it.doneSearches++
+	}
 	if resp.Response != nil && resp.Response.Usage != nil {
+		if d := resp.Response.Usage.OutputTokensDetails; d != nil && d.NumSearchQueries != nil {
+			it.countStated = true
+		}
 		u := extractResponsesUsage(resp.Response)
 		if u.PromptTokens > 0 {
 			it.usage.PromptTokens = u.PromptTokens
@@ -215,6 +228,9 @@ func (it *anthropicTranslatedStreamIterator) consume(resp *bfschemas.BifrostResp
 	}
 	it.searches.readEvent(resp.ExtraFields.RawResponse)
 	it.usage = it.searches.settle(it.usage)
+	if _, stated := it.searches.stated(); !stated && !it.countStated {
+		it.usage.WebSearchRequests = max(it.usage.WebSearchRequests, it.doneSearches)
+	}
 
 	if madeUpFinal(resp, finalCheck{wantsUsage: it.wantsUsage, stopless: it.gemini, gemini: it.gemini, wrote: it.framer.nextDense > 0}) {
 		it.endEarly(anthropicUpstreamError(http.StatusBadGateway, streamEndedEarlyMessage))

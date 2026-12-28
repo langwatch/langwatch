@@ -10,7 +10,9 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	bfschemas "github.com/maximhq/bifrost/core/schemas"
 	"github.com/stretchr/testify/assert"
@@ -244,10 +246,66 @@ func TestGemini_WebSearchesFromGroundingQueries(t *testing.T) {
 	assert.Equal(t, 3, extractResponsesUsage(responses).WebSearchRequests, "Responses lane, not streamed")
 	responses.ExtraFields.RawResponse = geminiGroundedNoQuery
 	assert.Equal(t, 1, extractResponsesUsage(responses).WebSearchRequests, "grounded with no query keeps the engine's count")
+}
 
-	twoCandidates := `{"candidates":[{"groundingMetadata":{"webSearchQueries":["a","b"]}},` +
-		`{"groundingMetadata":{"webSearchQueries":["c"]}}]}`
-	assert.Equal(t, 3, webSearchRequestsFromRawJSON([]byte(twoCandidates)), "each candidate ran its own searches")
+// groundedGemini is a grounded Gemini answer from model whose candidates list
+// the given queries.
+func groundedGemini(model string, queries ...string) string {
+	candidates := make([]string, 0, len(queries))
+	for _, list := range queries {
+		candidates = append(candidates, `{"groundingMetadata":{"webSearchQueries":[`+list+`]}}`)
+	}
+	return `{"modelVersion":"` + model + `","candidates":[` + strings.Join(candidates, ",") + `]}`
+}
+
+// @scenario "A Gemini answer is counted the way Google bills its model"
+func TestGemini_CountsAsGoogleBillsTheModel(t *testing.T) {
+	const four = `"a","b","c","d"`
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"Gemini 3, four queries", groundedGemini("gemini-3-flash", four), 4},
+		{"Gemini 2.5, the same four queries", groundedGemini("gemini-2.5-flash", four), 1},
+		{"Gemini 2.0, one grounded prompt", groundedGemini("gemini-2.0-flash-001", four), 1},
+		{"a name it cannot place takes the newer rule", groundedGemini("gemini-flash-latest", four), 4},
+		{"a repeated query counts once", groundedGemini("gemini-3-pro", `"a","a","b"`), 2},
+		{"an empty query is ignored", groundedGemini("gemini-3-pro", `"a",""," "`), 1},
+		{"only empty queries state nothing", groundedGemini("gemini-3-pro", `""`), 0},
+		{"two candidates, unique over the answer", groundedGemini("gemini-3-pro", `"a","b"`, `"b","c"`), 3},
+		{"two candidates on Gemini 2.5 are one prompt", groundedGemini("gemini-2.5-pro", `"a","b"`, `"b","c"`), 1},
+	} {
+		assert.Equal(t, tc.want, webSearchRequestsFromRawJSON([]byte(tc.body)), tc.name)
+	}
+}
+
+// @scenario "A Gemini answer is counted the way Google bills its model"
+func TestGemini_StreamedQueriesInPartsCountOnce(t *testing.T) {
+	first := groundedGemini("gemini-3-flash", `"a","b"`)
+	second := groundedGemini("gemini-3-flash", `"b","c","d"`)
+
+	native := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	native.takePassthrough([]byte("data: " + first + "\n\n"))
+	native.takePassthrough([]byte("data: " + second + "\n\n"))
+	assert.Equal(t, 4, native.Usage().WebSearchRequests, "native stream across reads")
+
+	ch := make(chan *bfschemas.BifrostStreamChunk, 2)
+	for _, raw := range []string{first, second} {
+		chunk := &bfschemas.BifrostChatResponse{}
+		chunk.ExtraFields.RawResponse = raw
+		ch <- &bfschemas.BifrostStreamChunk{BifrostChatResponse: chunk}
+	}
+	close(ch)
+	chat := &bifrostStreamIterator{ch: ch}
+	for chat.Next(context.Background()) {
+		_ = chat.Chunk()
+	}
+	assert.Equal(t, 4, chat.Usage().WebSearchRequests, "chat stream")
+
+	older := &bifrostStreamIterator{parseUsage: parseGeminiPassthroughUsage}
+	older.takePassthrough([]byte("data: " + groundedGemini("gemini-2.5-flash", `"a","b"`) + "\n\n"))
+	older.takePassthrough([]byte("data: " + groundedGemini("gemini-2.5-flash", `"c"`) + "\n\n"))
+	assert.Equal(t, 1, older.Usage().WebSearchRequests, "Gemini 2.5 stream is one grounded prompt")
 }
 
 // @scenario "A Gemini answer counts the search queries it lists"
@@ -347,6 +405,43 @@ func TestResponsesStream_FinalResponseWithoutUsageCountsItsSearches(t *testing.T
 	translated := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m")}
 	translated.consume(&bfschemas.BifrostResponsesStreamResponse{Response: final})
 	assert.Equal(t, whole, translated.Usage().WebSearchRequests, "translated Messages stream")
+}
+
+// @scenario "A Codex answer counts its web search calls"
+func TestTranslatedStream_CountsFinishedSearchItemsWhenNothingStatesACount(t *testing.T) {
+	search := bfschemas.ResponsesMessageTypeWebSearchCall
+	done := func() *bfschemas.BifrostResponsesStreamResponse {
+		return &bfschemas.BifrostResponsesStreamResponse{
+			Type: bfschemas.ResponsesStreamResponseTypeOutputItemDone, Item: &bfschemas.ResponsesMessage{Type: &search},
+		}
+	}
+	completed := &bfschemas.BifrostResponsesStreamResponse{Response: &bfschemas.BifrostResponsesResponse{
+		Usage: &bfschemas.ResponsesResponseUsage{InputTokens: 3, OutputTokens: 2},
+	}}
+
+	codex := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m"), bfCtx: bfschemas.NewBifrostContext(context.Background(), time.Time{})}
+	codex.consume(done())
+	codex.consume(done())
+	codex.consume(completed)
+	assert.Equal(t, 2, codex.Usage().WebSearchRequests, "completed with an empty output")
+
+	billed := 1
+	stated := &anthropicTranslatedStreamIterator{framer: newAnthropicStreamFramer("", "m"), bfCtx: bfschemas.NewBifrostContext(context.Background(), time.Time{})}
+	stated.consume(done())
+	stated.consume(done())
+	stated.consume(&bfschemas.BifrostResponsesStreamResponse{Response: &bfschemas.BifrostResponsesResponse{
+		Usage: &bfschemas.ResponsesResponseUsage{OutputTokensDetails: &bfschemas.ResponsesResponseOutputTokens{NumSearchQueries: &billed}},
+	}})
+	assert.Equal(t, 1, stated.Usage().WebSearchRequests, "a stated count wins over the items")
+}
+
+// @scenario "A Gemini answer counts the search queries it lists"
+func TestMergeStreamedUsage_KeepsTheLargestSearchCountAcrossReads(t *testing.T) {
+	it := &bifrostStreamIterator{}
+	it.mergePassthroughUsage(domain.Usage{WebSearchRequests: 3})
+	it.mergePassthroughUsage(domain.Usage{WebSearchRequests: 1})
+
+	assert.Equal(t, 3, it.Usage().WebSearchRequests)
 }
 
 // @scenario "A translated streamed Messages answer keeps its web search count"

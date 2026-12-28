@@ -73,9 +73,16 @@ Feature: The spend wire rates every billed quantity and marks what it cannot pri
       Given a Gemini answer whose grounding lists three search queries
       When it is read on the chat, Responses and native lanes, streamed or not
       Then the usage records three web searches
-      And each candidate's queries count, since each candidate ran its own
       And a grounded answer that lists no query keeps the engine's count
       And a stream whose frames arrive in one read keeps the count
+
+    @unit
+    Scenario: A Gemini answer is counted the way Google bills its model
+      Given a grounded Gemini answer that lists four search queries
+      When it comes from Gemini 3 or a model name the gateway cannot place
+      Then each unique non-empty query counts once over the whole answer, streamed or not
+      When it comes from Gemini 2.5 or older
+      Then it counts as one grounded prompt, however many queries or candidates
 
     @unit
     Scenario: A translated streamed Messages answer keeps its web search count
