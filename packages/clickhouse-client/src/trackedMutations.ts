@@ -164,8 +164,11 @@ export class TrackedMutations {
     const look = await this.lookAt({ mutation: first, waitsUntil });
     const open = await this.statesOf({ mutations, look });
     if ([...open.values()].some(({ kind }) => kind === "absent")) {
-      if (performance.now() + LISTED_WITHIN_MS > (waitsUntil ?? Infinity)) throw stillOpen(open);
+      const isOver = (afterMs: number) => performance.now() + afterMs > (waitsUntil ?? Infinity);
+      if (isOver(LISTED_WITHIN_MS)) throw stillOpen(open);
       await sleep(LISTED_WITHIN_MS);
+      // The wait of a busy process ends late.
+      if (isOver(0)) throw stillOpen(open);
       for (const [mutation, state] of await this.statesOf({ mutations, look })) {
         open.set(mutation, state);
       }

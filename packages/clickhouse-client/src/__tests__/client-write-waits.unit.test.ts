@@ -4,7 +4,7 @@
  * packages/clickhouse-client/specs/tracked-mutations.feature
  */
 import type { LimiterStats } from "@langwatch/limiter";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ClickHouseQueryClient } from "../client.ts";
 import {
@@ -67,12 +67,14 @@ function serverOf({ runsMs = 0 }: { runsMs?: number } = {}) {
     hasRoom: true,
     /** The reads it still refuses, one after the other. */
     refusedReads: 0,
+    reads: 0,
     tries: 0,
     stored: [] as string[][],
     commands: [] as string[],
   };
   const driver: QueryDriver = {
     async execute() {
+      server.reads += 1;
       if (server.refusedReads > 0) {
         server.refusedReads -= 1;
         throw noRoom();
@@ -137,7 +139,18 @@ function processOf({
     moves.follow({ states: [HELD] });
     setTimeout(() => moves.follow({ states: [OPENED] }), ms);
   };
-  return { client, holdFor };
+  return {
+    client,
+    holdFor,
+    follow: (state: OrganizationMoveState) => moves.follow({ states: [state] }),
+  };
+}
+
+/** As a process that stood still: its clock has gone on, and none of its timers fired yet. */
+function standStill({ ms }: { ms: number }) {
+  const now = performance.now.bind(performance);
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => now() + ms);
+  onTestFinished(() => clock.mockRestore());
 }
 
 const insertOf = (id: string, changes: Partial<InsertRequest> = {}): InsertRequest => ({
@@ -275,6 +288,43 @@ describe("given an API process whose organization's writes are held", () => {
     });
   });
 
+  describe("when the process wakes up late from the hold", () => {
+    /** @scenario "A write is not sent when its process wakes up after its limit" */
+    it("refuses the insert, though its organization may write again", async () => {
+      const { server, driver } = serverOf();
+      const { client, follow } = processOf({ role: "api", driver });
+      follow(HELD);
+
+      const insert = ending(client.insert(insertOf("a")));
+      await vi.advanceTimersByTimeAsync(1_000);
+      standStill({ ms: API_LIMIT_MS + 1 });
+      follow(OPENED);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect((await insert).outcome).toBeInstanceOf(OverloadedError);
+      expect([server.tries, server.stored]).toEqual([0, []]);
+    });
+
+    /** @scenario "A write is not sent when its process wakes up after its limit" */
+    it("does not send an insert again that the closed server refused", async () => {
+      const { server, driver } = serverOf();
+      const { client, follow } = processOf({ role: "api", driver });
+      const way = "langwatch_move_acme_2";
+      follow({ ...FREE, number: 2, writeDatabase: way });
+      vi.spyOn(driver, "insert").mockImplementationOnce(async () => {
+        follow(OPENED);
+        standStill({ ms: API_LIMIT_MS + 1 });
+        throw Object.assign(new Error(`Database ${way} does not exist`), { code: "81" });
+      });
+
+      const insert = ending(client.insert(insertOf("a")));
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect((await insert).outcome).toBeInstanceOf(OverloadedError);
+      expect([server.tries, server.stored]).toEqual([0, []]);
+    });
+  });
+
   describe("when the server takes long to store the rows", () => {
     /** @scenario "The limit of a write's waits never cuts off a statement the server runs" */
     it("waits for the insert that runs, however late it began", async () => {
@@ -322,6 +372,23 @@ describe("given an API process whose organization's writes are held", () => {
       expect(outcome).toBeInstanceOf(ClickHouseMutationRunningError);
       expect(afterMs).toBeGreaterThan(API_LIMIT_MS - 1_000);
       expect(afterMs).toBeLessThanOrEqual(API_LIMIT_MS);
+    });
+
+    /** @scenario "Asking whether deletes are done has the same limit" */
+    it("does not look again when its process wakes up after the limit", async () => {
+      const { server, driver } = serverOf();
+      const { client } = processOf({ role: "api", driver });
+      const asked = ending(
+        client.settleMutations({ mutations: [{ ...DELETE, requestId: "r-1" }] }),
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      const readsBefore = server.reads;
+      standStill({ ms: API_LIMIT_MS + 1 });
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect((await asked).outcome).toBeInstanceOf(ClickHouseMutationRunningError);
+      expect(readsBefore).toBeGreaterThan(0);
+      expect(server.reads).toBe(readsBefore);
     });
 
     /** @scenario "Looking for an earlier delete takes from the same time" */
@@ -373,6 +440,24 @@ describe("given a write that has used all the time it may wait", () => {
     await client.insert(insertOf("a", { waitsUntil: performance.now() - 1 }));
 
     expect(server.stored).toEqual([["a"]]);
+  });
+
+  /** @scenario "A write with no time left is refused where it would have to wait" */
+  it("is refused where the slot is taken, also when that comes free before the timer", async () => {
+    const { server, driver } = serverOf({ runsMs: 30 });
+    const { client } = processOf({ role: "api", driver });
+    const running = client.insert(insertOf("running", { table: "other_table" }));
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(server.tries).toBe(1);
+    // Now the slot comes free before any timer that starts from here.
+    const began = performance.now();
+    while (performance.now() < began + 60);
+
+    const late = ending(client.insert(insertOf("late", { waitsUntil: began })));
+    await running;
+
+    expect((await late).outcome).toBeInstanceOf(OverloadedError);
+    expect(server.stored).toEqual([["running"]]);
   });
 });
 

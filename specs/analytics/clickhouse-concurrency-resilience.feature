@@ -89,7 +89,7 @@ Feature: ClickHouse analytics stays available under concurrent query load
   @unit
   Scenario: A write is not sent when its process wakes up after its limit
     Given an API process so busy that a wait of a write ends later than it should
-    When a statement slot or the next try comes only after the write's limit
+    When the end of the hold, a statement slot or the next try comes only after the write's limit
     Then the write is refused with a 503 that says to try again
     And its rows are not stored
 
@@ -98,6 +98,13 @@ Feature: ClickHouse analytics stays available under concurrent query load
     Given an API process whose write has used all the time it may wait
     When a statement slot is free and the server has room
     Then the write runs once
+
+  @unit
+  Scenario: A write with no time left is refused where it would have to wait
+    Given an API process whose write has used all the time it may wait
+    When every statement slot is taken
+    Then the write is refused as overloaded
+    And its rows are not stored when a slot comes free
 
   @unit
   Scenario: The limit of a write's waits never cuts off a statement the server runs
@@ -142,4 +149,5 @@ Feature: ClickHouse analytics stays available under concurrent query load
     When ClickHouse is overloaded and a read fails
     Then no timer retries it
     And the view updates again on the next server event that names new traces
+
 

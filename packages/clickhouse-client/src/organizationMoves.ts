@@ -306,6 +306,7 @@ export class OrganizationMoves {
         const rows = rowsOf(request);
         const entry = admission.heldBy;
         await this.waitForChange({ entry, organizationId, rows, deadline, signal });
+        this.assertInTime({ request, organizationId });
         continue;
       }
       try {
@@ -315,10 +316,22 @@ export class OrganizationMoves {
         const targetNow = async () => targetOf?.(organizationId);
         const asked = { admission, error, targetNow, deadline, signal };
         if (!(await this.isClosed(asked))) throw error;
+        this.assertInTime({ request, organizationId });
       } finally {
         admission.end();
       }
     }
+  }
+
+  /** A busy process ends a wait late: the write is then refused, though it could run now. */
+  private assertInTime({
+    request: { waitsUntil = Infinity },
+    organizationId,
+  }: {
+    request: Pick<QueryRequest, "waitsUntil">;
+    organizationId: string;
+  }): void {
+    if (this.now() > waitsUntil) throw new ClickHouseWritesHeldError(organizationId);
   }
 
   /** When a statement that waits now stops waiting: its own limit, or this gate's if sooner. */
