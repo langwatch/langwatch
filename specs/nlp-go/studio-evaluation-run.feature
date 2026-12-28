@@ -72,3 +72,4 @@ Feature: A Studio evaluation run always closes
     Given an evaluator call whose connection is lost, or which a handler answered with a 503
     When the answer reaches the engine
     Then the call was sent once
+    And a lost connection fails the evaluator with a sentence that says so and to run it again

@@ -77,6 +77,10 @@ func TestExecute_DoesNotSendAgainWhatMayHaveRun(t *testing.T) {
 			}))
 			require.Error(t, err)
 			assert.Equal(t, 1, calls)
+			if name == "a lost connection" {
+				require.ErrorIs(t, err, io.EOF)
+				assert.Regexp(t, "^The connection was lost .* Run it again", err.Error())
+			}
 		})
 	}
 }

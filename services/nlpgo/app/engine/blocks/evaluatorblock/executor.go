@@ -260,12 +260,18 @@ func (e *Executor) Execute(ctx context.Context, req Request) (*Result, error) {
 
 	start := time.Now()
 	resp, err := e.send(reqCtx, httpReq)
+	if connectionWasLost(err) {
+		return nil, &connectionLostError{cause: err}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("evaluatorblock: send: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+	if connectionWasLost(err) {
+		return nil, &connectionLostError{cause: err}
+	}
 	if err != nil {
 		return nil, fmt.Errorf("evaluatorblock: read body: %w", err)
 	}

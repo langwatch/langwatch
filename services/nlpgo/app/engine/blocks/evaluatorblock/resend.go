@@ -45,6 +45,20 @@ func (e *Executor) send(ctx context.Context, req *http.Request) (*http.Response,
 	return e.client.Do(req)
 }
 
+// connectionLostError is a call the app may have run: its answer is not known, and the row says so.
+type connectionLostError struct{ cause error }
+
+func (*connectionLostError) Error() string {
+	return "The connection was lost while this was running, so its result is not known. Run it again to get a result."
+}
+
+func (e *connectionLostError) Unwrap() error { return e.cause }
+
+func connectionWasLost(err error) bool {
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, syscall.ECONNRESET) || errors.Is(err, syscall.EPIPE)
+}
+
 func neverTaken(resp *http.Response, err error) bool {
 	if err != nil {
 		return errors.Is(err, syscall.ECONNREFUSED)
