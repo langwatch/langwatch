@@ -130,6 +130,21 @@ describe("findNamedIds", () => {
     ]);
   });
 
+  /** @scenario "An IBAN in groups and a labelled citizen service number are hidden" */
+  it.each([
+    ["NL92 ABNA 0417 1643 00 NL91 ABNA 0417 1643 00", "NL91 ABNA 0417 1643 00"],
+    ["DE88 3704 0044 0532 0130 00 AT61 1904 3002 3457 3201", "AT61 1904 3002 3457 3201"],
+    ["Het BSN van Joost is 100 111 222 333", "111 222 333"],
+  ])("finds the number after one with wrong check digits in %s", (text, id) => {
+    expect(found(text)).toEqual([id]);
+  });
+
+  /** @scenario "Fields that are no personal number stay readable" */
+  it("finds no bank code in the field after an empty one", () => {
+    expect(found('{"swift_code":"","id":"DEUTDEFF"}')).toEqual([]);
+    expect(found('{"swift_code":"DEUTDEFF","id":""}')).toEqual(["DEUTDEFF"]);
+  });
+
   /** @scenario "A number straight after the words that name it is hidden" */
   it.each(["Ab1234567", "EMP_123456", "Emp-00412x"])("finds %s, which mixes its letters", (id) => {
     expect(found(`passport number: ${id}, employee id: ${id}`)).toEqual([id, id]);

@@ -81,18 +81,35 @@ function valuesAfter({
 const GROUPED_IBAN = /\b[A-Z]{2}\d{2}(?:[ -][A-Z\d]{4}){2,7}(?:[ -][A-Z\d]{1,3})?(?![A-Z\d])/g;
 
 function groupedIbans(text: string): { raw: string; start: number }[] {
+  return numbersIn({
+    text,
+    expression: GROUPED_IBAN,
+    partOf: (groups) =>
+      Array.from(groups.matchAll(/[ -]|$/g), ({ index }) => groups.slice(0, index)).find(
+        (iban) => isRegisteredIban(iban) && ibanValid(iban.replaceAll("-", "")),
+      ),
+  });
+}
+
+/** The valid numbers in groups: one with wrong check digits hides no number that starts in it. */
+function numbersIn({
+  text,
+  expression,
+  partOf,
+}: {
+  text: string;
+  expression: RegExp;
+  /** The part of the groups that is the number, or nothing. */
+  partOf: (groups: string) => string | undefined;
+}): { raw: string; start: number }[] {
   const found: { raw: string; start: number }[] = [];
-  const scan = new RegExp(GROUPED_IBAN);
+  const scan = new RegExp(expression);
   for (let match = scan.exec(text); match; match = scan.exec(text)) {
-    const { 0: groups, index: start } = match;
-    const ends = Array.from(groups.matchAll(/[ -]|$/g), ({ index }) => index);
-    const raw = ends
-      .map((end) => groups.slice(0, end))
-      .find((iban) => isRegisteredIban(iban) && ibanValid(iban.replaceAll("-", "")));
-    if (raw === undefined) continue;
-    found.push({ raw, start });
-    // The groups may run into the next IBAN, so the search goes on where this one ends.
-    scan.lastIndex = start + raw.length;
+    const start = match.index;
+    const raw = partOf(match[0]);
+    if (raw !== undefined) found.push({ raw, start });
+    // The groups may run into the next number, so the search goes on where this one ends.
+    scan.lastIndex = start + (raw?.length ?? 1);
   }
   return found;
 }
@@ -101,13 +118,17 @@ function groupedIbans(text: string): { raw: string; start: number }[] {
 const CITIZEN_NUMBER = /(?<![\d.,-])(?:\d{3}[ .]?\d{3}[ .]?\d{3}|\d{4} \d{2} \d{3})(?![.,-]?\d)/g;
 
 function citizenNumbers(text: string): { raw: string; start: number }[] {
-  return Array.from(text.matchAll(CITIZEN_NUMBER), ({ 0: raw, index: start }) => ({
-    raw,
-    start,
-  })).filter(({ raw, start }) => {
-    const range = { start, end: start + raw.length };
-    return nlBsnValid(raw) && isNamedNearby({ text, range, words: CITIZEN_NUMBER_NAMES });
-  });
+  return numbersIn({
+    text,
+    expression: CITIZEN_NUMBER,
+    partOf: (raw) => (nlBsnValid(raw) ? raw : undefined),
+  }).filter(({ raw, start }) =>
+    isNamedNearby({
+      text,
+      range: { start, end: start + raw.length },
+      words: CITIZEN_NUMBER_NAMES,
+    }),
+  );
 }
 
 const CUSTOMER_ID = /^customer[_-]?id(?![a-z])/i;
@@ -148,7 +169,9 @@ export function findNamedIds({
   const isLeft = (words: string) => isMetadata(attributeName) && CUSTOMER_ID.test(words);
   const named = [
     ...valuesAfter({ text, named: NAMED, value: ID_VALUE, isLeft }).filter(isIdentifier),
-    ...valuesAfter({ text, named: NAMED_BANK_CODE, value: BANK_CODE }),
+    ...valuesAfter({ text, named: NAMED_BANK_CODE, value: BANK_CODE }).filter(
+      ({ words }) => !PAST_THE_VALUE.test(words),
+    ),
   ];
   return [
     { entity: "NL_BSN", found: citizenNumbers(text) },
