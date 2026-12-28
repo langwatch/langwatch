@@ -301,6 +301,7 @@ export function protectionsFingerprint(protections: LangWatchQLProtections): str
     // An unnamed tools category reads as visible, as the LangWatchQL gates read it.
     protections.contentCategories?.tools?.canSee !== false,
     [...protections.catalogue.permissions].toSorted(),
+    [...(protections.hiddenAttributes ?? [])].toSorted(),
   ]);
 }
 

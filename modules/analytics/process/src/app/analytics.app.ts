@@ -161,6 +161,7 @@ import {
   type LwqlCredentials,
   resolveLwqlCredentials,
 } from "../rules/lwql-default-credentials.rules.ts";
+import { isAttributeHidden } from "../rules/lwql-hidden-attributes.rules.ts";
 import {
   keyMapModeOf,
   LWQL_PRIVATE_KEY_MAP_ENV_PREFIX,
@@ -1090,6 +1091,7 @@ export class AnalyticsModule
     if (filterFieldRequiresSubkey(request.field) && !request.subkey) {
       throw new ValidationError(`Field ${request.field} requires a subkey to be defined`);
     }
+    if (await this.#isMetadataKeyHidden({ request, authorization })) return [];
     const scopeFilters = Object.fromEntries(
       Object.entries(request.filters ?? {}).filter(([name]) => name !== request.field),
     );
@@ -1116,6 +1118,24 @@ export class AnalyticsModule
       authorization,
       ...floorField,
     });
+  }
+
+  /** Whether the picker asks for the values of an attribute a rule restricts from this reader. */
+  async #isMetadataKeyHidden({
+    request: { field, key, projectId },
+    authorization,
+  }: {
+    request: AnalyticsFilterOptionsRequest;
+    authorization: Authorization;
+  }): Promise<boolean> {
+    if (field !== "metadata.value" || !key) return false;
+    const { principal } = authorization;
+    const { hiddenAttributes = [] } =
+      principal.type === "user"
+        ? await this.resolveProtections({ userId: principal.id, projectId, authorization })
+        : await this.resolveProjectProtections({ projectId });
+    // The picker sends a key's dots as middle dots.
+    return isAttributeHidden({ key: key.replaceAll("·", "."), hiddenAttributes });
   }
 
   /**

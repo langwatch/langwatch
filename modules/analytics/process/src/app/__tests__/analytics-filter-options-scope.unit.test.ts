@@ -1,6 +1,10 @@
-import type { AuthzApi } from "@langwatch/authz-contract";
 import type { ClickHouseQueryClient } from "@langwatch/clickhouse-client";
-import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
+import {
+  EMPTY_AUDIENCE,
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+  type DataPrivacyApi,
+  type ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -18,10 +22,11 @@ import { describe, expect, it, vi } from "vitest";
 import { analyticsProof } from "../../repositories/__tests__/analytics-proof.fixture.ts";
 import { FilterOptionsClickHouseRepository } from "../../repositories/clickhouse/clickhouse.filter-options.repository.ts";
 import { MemoryAnalyticsRepositories } from "../../repositories/memory/memory.analytics.repositories.ts";
+import { authzGranting } from "../../services/__tests__/lwql-catalogue-access.fixture.ts";
 import { AnalyticsModule } from "../analytics.app.ts";
 import { analyticsTestSecrets } from "./analytics-secrets.fixture.ts";
 
-async function appOver() {
+async function appOver({ policy }: { policy?: ResolvedDataPrivacy } = {}) {
   const translateLegacyFilters = vi.fn<TraceApi["translateLegacyFilters"]>(() => ({
     conditions: ["ts.ContainsErrorStatus = true"],
     params: { f0_values: ["otlp2"] },
@@ -37,8 +42,15 @@ async function appOver() {
   const app = await AnalyticsModule.create({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>(),
-      authz: createApiFixture<AuthzApi>(),
-      dataPrivacy: createApiFixture<DataPrivacyApi>(),
+      authz: authzGranting({ grants: () => true }).authz,
+      dataPrivacy: createApiFixture<DataPrivacyApi>(
+        policy
+          ? {
+              getResolvedForProject: async () => policy,
+              getResolvedForProjects: async () => policy,
+            }
+          : {},
+      ),
       projects: createApiFixture<ProjectApi>(),
       plans: createApiFixture<EntitlementApi>(),
       traces: createApiFixture<TraceApi>({ translateLegacyFilters }),
@@ -72,6 +84,35 @@ async function appOver() {
 }
 
 describe("AnalyticsModule.filterOptions", () => {
+  describe("given a metadata key restricted to a group the member is not in", () => {
+    /** @scenario "The metadata value picker is empty for a restricted key" */
+    it("offers none of its values, and reads another key's as before", async () => {
+      const { app, statements } = await appOver({
+        policy: {
+          ...PLATFORM_DEFAULT_DATA_PRIVACY,
+          customAttributes: [
+            {
+              pattern: "acme.salary_band",
+              disposition: "restrict",
+              audience: { ...EMPTY_AUDIENCE, groupIds: ["group-people"] },
+            },
+          ],
+        },
+      });
+      const valuesOf = (key: string) =>
+        app.filterOptions(
+          { projectId: "project-1", field: "metadata.value", key, startDate: 1, endDate: 2 },
+          { authorization: analyticsProof({ projectId: "project-1" }) },
+        );
+
+      expect(await valuesOf("acme·salary_band")).toEqual([]);
+      expect(statements).toEqual([]);
+
+      await valuesOf("channel");
+      expect(statements).toHaveLength(1);
+    });
+  });
+
   describe("given a picker for one field with other filters selected", () => {
     /** @scenario "Analytics' filter picker is scoped through Trace's translation" */
     it("asks Trace to translate the other filters, leaving out the field being picked", async () => {
