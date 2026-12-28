@@ -306,6 +306,25 @@ describe("given a code evaluator or a workflow as a guardrail, on a flag that is
   });
 });
 
+describe("given a comparison whose second check failed after the first was paid", () => {
+  /** @scenario "A comparison over the API that failed halfway still records what it paid" */
+  it("answers the error and records the cost of the first", async () => {
+    const recordEvaluationCost = vi.fn(() => Promise.resolve({ id: "cost-1" }));
+    const error = new EvaluatorExecutionError("The judge model could not be reached");
+    error.spentUsd = 0.002;
+    const send = mountWith({ runEvaluator: () => Promise.reject(error), recordEvaluationCost });
+
+    const response = await send("/api/evaluations/langevals/valid_format/evaluate", EVALUATE_BODY);
+
+    const body = await response.json();
+    expect(body).toMatchObject({ status: "error" });
+    expect(body).not.toHaveProperty("cost");
+    expect(recordEvaluationCost).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ amount: 0.002, currency: "USD" }),
+    );
+  });
+});
+
 describe("given an evaluation whose cost cannot be recorded", () => {
   /** @scenario "A cost that cannot be recorded is the platform's failure, not the provider's" */
   it("answers a generic error with no provider hint and logs the cause at error", async () => {

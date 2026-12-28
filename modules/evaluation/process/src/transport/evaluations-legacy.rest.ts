@@ -41,6 +41,7 @@ import {
   getEvaluatorIncludingCustom,
   hasNoVerdict,
   namespacedEvaluatorParamsSchema,
+  paidBeforeFailureOf,
   type EvaluationDispatchData,
   type EvaluatorIncludingCustom,
   type EvaluationMonitorSummary,
@@ -81,8 +82,8 @@ import { fromZodError } from "zod-validation-error";
 
 import { acceptsEventStream } from "../rules/evaluation-accept.rules.ts";
 import {
-  stripIncompatiblePairwisePrompt,
   translateLegacyPairwisePayload,
+  translateLegacyPairwiseSettings,
 } from "../rules/evaluation-dispatch.rules.ts";
 import {
   resultReasonFieldOf,
@@ -1220,40 +1221,26 @@ async function mergeEvaluatorSettings({
   const stored = saved.settings ?? monitor?.parameters ?? {};
 
   try {
-    // NB: `select_best_compare`'s settings schema is non-strict, so a legacy
-    // `swap_and_confirm` key with no equivalent field is silently dropped by
-    // the parse below rather than translated.
-    const mergedSettings = callSettingsOver({
+    // Translated as one with the call's own settings, so a prompt sent in the
+    // request body is read by the same rule as a saved one.
+    const asked = callSettingsOver({
       checkType,
-      saved: {
-        // Custom evaluator definitions have no `settings` to derive defaults
-        // from — getEvaluatorDefaultSettings returns {} for that arm instead of
-        // crashing. (Workflow evaluators never reach it: this branch.)
-        ...(!saved.workflowDefinition
-          ? getEvaluatorDefaultSettings(
-              evaluatorDefinition,
-              await resolveEvaluatorSettingsDefaults(app, projectId),
-              { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
-            )
-          : {}),
-        ...(stored as Record<string, unknown>),
-      },
+      saved: stored as Record<string, unknown>,
       call: params.settings ?? undefined,
     });
-
-    // Stripped AFTER the full merge — including `params.settings` — so a prompt
-    // arriving via the request body can't bypass the strip the way stripping
-    // only the pre-merge DB/monitor settings would.
-    const { settings: finalSettings, droppedPrompt } = isLegacyPairwiseDispatch
-      ? stripIncompatiblePairwisePrompt(mergedSettings)
-      : { settings: mergedSettings, droppedPrompt: false };
-
-    if (droppedPrompt) {
-      logger.warn(
-        { projectId, checkType: LEGACY_PAIRWISE_EVALUATOR_TYPE },
-        "legacy pairwise_compare dispatch had a customized prompt with no {candidates} placeholder — dropping it in favor of select_best_compare's default rather than forwarding unrendered pairwise placeholders",
-      );
-    }
+    const finalSettings = {
+      // Custom evaluator definitions have no `settings` to derive defaults
+      // from — getEvaluatorDefaultSettings returns {} for that arm instead of
+      // crashing. (Workflow evaluators never reach it: this branch.)
+      ...(!saved.workflowDefinition
+        ? getEvaluatorDefaultSettings(
+            evaluatorDefinition,
+            await resolveEvaluatorSettingsDefaults(app, projectId),
+            { defaultModel: DEFAULT_MODEL, embeddingsModel: DEFAULT_EMBEDDINGS_MODEL },
+          )
+        : {}),
+      ...(isLegacyPairwiseDispatch ? translateLegacyPairwiseSettings(asked) : asked),
+    };
 
     // The generated schema declares only the evaluator's own fields, so the model editor's
     // generation parameters are put back after the parse, as a scenario run forwards them.
@@ -1412,14 +1399,16 @@ async function runAndReport({
     runEval,
     evaluatorType: checkType,
     wait,
-    failed: (error) =>
-      failedRunResult({
+    failed: (error) => ({
+      ...failedRunResult({
         error,
         projectId,
         evaluatorId,
         evaluatorType: checkType,
         engine: saved.verdictEngine ?? null,
       }),
+      ...paidBeforeFailureOf(error),
+    }),
   });
   if (ran === STOPPED) return stoppedAnswer({ projectId, checkType });
 

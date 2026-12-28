@@ -42,6 +42,7 @@ function setup() {
     .fn<NonNullable<EvaluationExecutionDeps["llmJudge"]>["judge"]>()
     .mockResolvedValue({ status: "processed", score: 0.9, passed: true });
   const execution = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     traces: { readTracesWithSpans, readThreadsTraces: async () => [] },
     runs: createApiFixture<EvaluationExecutionDeps["runs"]>({}, "runs"),

@@ -97,6 +97,7 @@ function buildService() {
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization-1" }),
+    comparisons: createApiFixture(),
     privacy: createApiFixture<DataPrivacyApi>(),
     media: judgeFiles(),
     llmJudge: {

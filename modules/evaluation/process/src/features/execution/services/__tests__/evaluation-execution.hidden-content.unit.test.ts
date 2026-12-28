@@ -103,6 +103,7 @@ function buildService({
     anonymized: undefined,
   }));
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     traces: createApiFixture<TraceApi>({
       readTracesWithSpans,

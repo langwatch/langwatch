@@ -71,6 +71,7 @@ function setup({ enabled = true }: { enabled?: boolean } = {}) {
     return { object, model: MODEL, usage: USAGE, costUsd: 0.001 };
   };
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     traces: createApiFixture(),
     runs: { findTraceEvaluations: async () => [] },

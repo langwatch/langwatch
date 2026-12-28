@@ -117,6 +117,7 @@ import { LangevalsProviderSpendHandOffService } from "../features/evaluators/ser
 import { LangevalsProviderSpendService } from "../features/evaluators/services/langevals-provider-spend.service.ts";
 import { LangevalsRequestCountService } from "../features/evaluators/services/langevals-request-count.service.ts";
 import { WorkflowEvaluationService } from "../features/evaluators/services/workflow-evaluation.service.ts";
+import { EvaluationComparisonService } from "../features/execution/services/evaluation-comparison.service.ts";
 import { EvaluationConfirmedOrganizationService } from "../features/execution/services/evaluation-confirmed-organization.service.ts";
 import { EvaluationConversationMarkService } from "../features/execution/services/evaluation-conversation-mark.service.ts";
 import { EvaluationCostService } from "../features/execution/services/evaluation-cost.service.ts";
@@ -817,6 +818,10 @@ export class EvaluationModule implements EvaluationApiContract {
       projects: dependencies.projects,
       plans: dependencies.plans,
       telemetry,
+      comparisons: EvaluationComparisonService.create({
+        models: dependencies.modelProviders,
+        evaluators: dependencies.evaluators,
+      }),
       llmJudge: EvaluationLlmJudgeService.create({
         models: dependencies.modelProviders,
         flags: dependencies.featureFlags,

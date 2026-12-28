@@ -111,6 +111,7 @@ function projectWith({
     throw new Error("no such call in these cases");
   };
   const execution = EvaluationExecutionService.create({
+    comparisons: { run: async () => ({ status: "processed", details: "compared" }) },
     isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: unused, readThreadsTraces: unused },
@@ -259,17 +260,19 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
   });
 
   describe("given a project with release_online_evaluations_editor on", () => {
-    /** @scenario "Only an LLM judge call moves" */
-    it("leaves every other evaluator on langevals", async () => {
+    /** @scenario "A comparison over the evaluate API is not run as an LLM judge" */
+    it("asks no judge for a comparison", async () => {
       const { call, judged, evaluate } = projectWith({ flag: ON });
 
       const candidates = [
         { id: "one", output: "It ships tomorrow." },
         { id: "two", output: "It ships today." },
       ];
-      await call("langevals/select_best_compare", { data: { ...data, candidates }, settings: {} });
+      const body = { data: { ...data, candidates }, settings: {} };
+      const answer = await call("langevals/select_best_compare", body);
 
-      expect(evaluate).toHaveBeenCalledTimes(1);
+      expect(answer.body).toMatchObject({ details: "compared" });
+      expect(evaluate).not.toHaveBeenCalled();
       expect(judged).toEqual([]);
     });
 
@@ -311,19 +314,25 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(JSON.stringify(judged[0]?.messages)).toContain("Compare  with  and {{policy}}");
     });
 
-    /** @scenario "A judge that names the expected output or the conversation is not sent to langevals" */
+    const talk = { conversation: [{ input: "Where is it?", output: "On its way." }] };
+    const expected = { ...data, expected_output: "Where is it?" };
+
+    /** @scenario "A judge reads the conversation or the expected output its text names" */
     it.each([
-      { prompt: "Read {{conversation}}" },
-      { prompt: "Be fair.", messages: [{ role: "user", content: "Read {{conversation}}" }] },
-      { prompt: "Match {{expected_output}}", expected_output: "Read Where is it?" },
-    ])("runs a judge asking %j here with the flag off", async ({ expected_output, ...asks }) => {
+      { asks: { prompt: "Read {{conversation}}" }, sent: talk },
+      {
+        asks: {
+          prompt: "Be fair.",
+          messages: [{ role: "user", content: "Read {{conversation}}" }],
+        },
+        sent: talk,
+      },
+      { asks: { prompt: "Match {{expected_output}}" }, sent: expected },
+    ])("judges what $asks names, with the flag off", async ({ asks, sent }) => {
       const { call, judged, evaluate } = projectWith({ flag: OFF });
-      const fields = expected_output
-        ? { ...data, expected_output }
-        : { conversation: [{ input: "Where is it?", output: "On its way." }] };
 
       const { body } = await call(BOOLEAN.type, {
-        data: fields,
+        data: sent,
         settings: { model: MODEL, ...asks },
       });
 

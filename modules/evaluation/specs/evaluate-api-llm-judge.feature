@@ -19,10 +19,15 @@ Feature: The evaluate API and guardrails run the same LLM judge as online evalua
     And langevals is never called
 
   @unit
-  Scenario: Only an LLM judge call moves
-    Given a project with release_online_evaluations_editor on
+  Scenario: A judge reads the conversation or the expected output its text names
+    Given a project with release_online_evaluations_editor off
+    When a judge whose prompt or messages name either field is called over the evaluate API
+    Then it is asked through judgeStructured with that field
+
+  @unit
+  Scenario: A comparison over the evaluate API is not run as an LLM judge
     When a comparison is called over the evaluate API
-    Then langevals answers it as before
+    Then the comparison judge answers it, and langevals is not called
 
   # --- What the caller reads ---
 

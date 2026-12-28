@@ -401,6 +401,8 @@ export class EvaluatorInputTooLargeError extends HandledError {
 
 export class EvaluatorExecutionError extends HandledError {
   declare readonly code: "evaluator_execution_error";
+  /** What the run paid before it failed, for the caller's cost record. */
+  spentUsd?: number | undefined;
 
   /** `httpStatus` 503 with `retryable` marks an evaluator service that is not up yet. */
   constructor(message: string, options: HandledErrorOptions & { httpStatus?: number } = {}) {
@@ -414,6 +416,14 @@ export class EvaluatorExecutionError extends HandledError {
     });
     this.name = "EvaluatorExecutionError";
   }
+}
+
+/** What a failed run paid before it failed, such as the answered pass of a comparison. */
+export function paidBeforeFailureOf(error: unknown): {
+  cost?: { currency: string; amount: number };
+} {
+  if (!(error instanceof EvaluatorExecutionError) || !error.spentUsd) return {};
+  return { cost: { currency: "USD", amount: error.spentUsd } };
 }
 
 /**

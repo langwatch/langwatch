@@ -137,6 +137,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    comparisons: { run: async () => ({ status: "processed", details: "compared" }) },
     isSaas: true,
     media: judgeFiles(),
     traces: {
@@ -306,7 +307,7 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       it("never asks judgeStructured", async () => {
         const { service, evaluate, calls } = buildService();
 
-        await service.execute({
+        const result = await service.execute({
           ...judgeRun,
           evaluatorType: "langevals/select_best_compare",
           monitor: monitorWith({
@@ -314,8 +315,10 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
             evaluatorType: "langevals/select_best_compare",
           }),
         });
+
+        expect(result).toMatchObject({ details: "compared" });
         expect(calls).toHaveLength(0);
-        expect(evaluate).toHaveBeenCalledTimes(1);
+        expect(evaluate).not.toHaveBeenCalled();
       });
     });
 

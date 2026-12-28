@@ -75,6 +75,7 @@ function buildService({ flag = true, output }: { flag?: boolean; output?: string
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const service = EvaluationExecutionService.create({
+    comparisons: createApiFixture(),
     isSaas: true,
     traces: { readTracesWithSpans: async () => [judged], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
