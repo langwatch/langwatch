@@ -34,6 +34,7 @@ describe("given a text checked for names and places in this process", () => {
       "Hi, my name is Julia Brandt and I live in Rotterdam.",
       "Hi, my name is [PERSON] and I live in [LOCATION].",
     ],
+    ["I am Pedro Garcia", "I am [PERSON]"],
     ["Ich heiße Jonas Weber und wohne in Hamburg.", "Ich heiße [PERSON] und wohne in [LOCATION]."],
     [
       "Bonjour, je m'appelle Camille Laurent, j'habite à Lyon.",
@@ -119,6 +120,27 @@ describe("given a text checked for names and places in this process", () => {
     "# System Prompt\n## Tone and Style\nBe concise. Never Reveal Internal Notes.",
   ])("finds nothing in %s", (text) => {
     expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "A product with the name of a person stays readable" */
+  it.each([
+    "Ask Claude to review it.",
+    "You are Claude, a helpful assistant.",
+    "Written in Ruby.",
+    "Is it on Siri, Alexa or both?",
+    "It speaks French, German and Dutch.",
+    "The next release is on Jan 5.",
+  ])("finds nothing in %s", (text) => {
+    expect(hidden(text)).toBe(text);
+  });
+
+  /** @scenario "A product with the name of a person stays readable" */
+  it.each([
+    ["Did you ask Claude Brandt?", "Did you ask [PERSON]?"],
+    ["My name is Claude.", "My name is [PERSON]."],
+    ['{"content":"I am Julia Brandt"}', '{"content":"I am [PERSON]"}'],
+  ])("hides the person in %s", (text, expected) => {
+    expect(hidden(text)).toBe(expected);
   });
 
   /** @scenario "The values of a JSON object are checked and its keys are kept" */

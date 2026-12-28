@@ -1,5 +1,6 @@
 import { isRegisteredIban, ibanValid } from "./essentialPii.ts";
 import { NAMED_ID_MARKER_ENTITY } from "./markers.ts";
+import { BANK_CODE_NAMES, CITIZEN_NUMBER_NAMES, ID_NAMES, LINK_WORDS } from "./namedIdWords.ts";
 import { nlBsnValid } from "./nationalIdChecks.ts";
 import { isNamedNearby } from "./strictOnlyIds.ts";
 
@@ -8,91 +9,12 @@ import { isNamedNearby } from "./strictOnlyIds.ts";
  * and customer numbers. Each is found only straight after the words that name it.
  */
 
-/** What announces an identifier, in the languages the name lists are written in. */
-const ID_NAMES = [
-  // English
-  "passport",
-  "driv(?:er|ing)(?:['’]?s)?[ _-]?licen[cs]e",
-  "(?:id|identity|identification)[ _-]?card",
-  "national[ _-]?id(?:entity)?",
-  "medical[ _-]?record",
-  "mrn",
-  "health[ _-]?(?:plan|insurance)(?:[ _-]?(?:beneficiary|member))?",
-  // No space before "id" here: a "Policy ID" in prose is often the name of a document.
-  "(?:policy|claim)[_-]?id(?![a-z])",
-  "(?:customer|patient|employee|member|beneficiary)(?=[ _-]?(?:id|no|nr|num|number|#)(?![a-z]))",
-  "(?:policy|claim)(?=[ _-]?(?:no|nr|num|number)(?![a-z]))",
-  "(?:certificate|certification|professional)[ _/-]{0,3}licen[cs]e",
-  "licen[cs]e(?=[ _-]?(?:no|number|#)(?![a-z]))",
-  "(?:licen[cs]e|number|registration)[ _-]?plate",
-  "vehicle[ _-]?(?:identifier|identification|registration)",
-  "vin",
-  "social[ _-]?security",
-  "tax(?:payer)?[ _-]?(?:id|identification|number)",
-  // German
-  "(?:reise)?pass(?=[ _-]?(?:nummer|nr))",
-  "reisepass",
-  "(?:personal)?ausweis",
-  "führerschein",
-  "(?:kunden|personal|mitarbeiter|patienten|versicherten|sozialversicherungs|steuer)(?=[ _-]?(?:nummer|nr|id))",
-  "(?:kfz-?)?kennzeichen",
-  // Dutch
-  "paspoort",
-  "rijbewijs",
-  "(?:identiteits|id-?)kaart",
-  "(?:klant|relatie|personeels|pati[eë]nt|polis|schade|claim|dossier)(?=[ _-]?(?:nummer|nr|id))",
-  "kenteken",
-  "(?:bsn|burger ?service ?nummer)",
-  // French
-  "passeport",
-  "permis de conduire",
-  "carte (?:nationale )?d['’]identité",
-  "(?:numéro|n°|code) (?:de |du )?(?:client|patient|salarié)",
-  "matricule",
-  "(?:plaque d['’])?immatriculation",
-  "sécurité sociale",
-  "numéro fiscal",
-  // Spanish
-  "pasaporte",
-  "(?:permiso|licencia|carn[eé]t?) de conduc(?:ir|ción)",
-  "(?:documento|tarjeta|carn[eé]t?) (?:nacional )?de identidad",
-  "dni",
-  "número de identificación",
-  "(?:número|código) de (?:cliente|paciente|empleado)",
-  "historia clínica",
-  "matrícula",
-  "seguridad social",
-  // Italian
-  "passaporto",
-  "patente(?: di guida)?",
-  "carta d['’]identità",
-  "(?:numero|codice) (?:di )?(?:cliente|paziente|dipendente)",
-  "cartella clinica",
-  "matricola",
-  "targa",
-  "codice fiscale",
-  // Hindi
-  "पासपोर्ट",
-  "ड्राइविंग लाइसेंस",
-  "पहचान पत्र",
-  "(?:आईडी|आधार) कार्ड",
-  "(?:ग्राहक|कर्मचारी|मरीज) (?:आईडी|संख्या|नंबर)",
-  // Telugu
-  "పాస్‌?పోర్ట్",
-  "డ్రైవింగ్ లైసెన్స్",
-  "గుర్తింపు కార్డు?",
-  "ఐడి కార్డ్",
-  "(?:కస్టమర్|ఉద్యోగి|రోగి) (?:ఐడి|నంబర్|సంఖ్య)",
-];
-
 /** What may stand between the name and the identifier: "number", "is", a colon, quotes. */
-const LINK =
-  "(?:[\\s\"'\\\\*_:=#|()<>-]|(?:numbers?|num|no\\.?|nr\\.?|id|code|of|is|was|nummer|ist|lautet|" +
-  "numéro|n°|est|número|numero|es|è|di guida|संख्या|नंबर|నంబర్|సంఖ్య)(?![\\p{L}\\d])){1,30}";
+const LINK = `(?:[\\s"'\\\\*_:=#|()<>-]|(?:${LINK_WORDS.join("|")})(?![\\p{L}\\d])){1,30}`;
 
 const NAMED = new RegExp(`(?<![\\p{L}\\d])(?:${ID_NAMES.join("|")})${LINK}`, "giu");
 const NAMED_BANK_CODE = new RegExp(
-  `(?<![\\p{L}\\d])(?:(?:swift[ _/-]{0,3})?bic|swift(?=[ _-]?(?:code|number|no|id)(?![a-z]))|swift(?=["'*\\s]{0,4}[:=|]))${LINK}`,
+  `(?<![\\p{L}\\d])(?:${BANK_CODE_NAMES.join("|")})${LINK}`,
   "giu",
 );
 
@@ -104,6 +26,14 @@ const DATE = /^(?:\d{4}[-/. ]\d{1,2}[-/. ]\d{1,2}|\d{1,2}[-/. ]\d{1,2}[-/. ]\d{2
 
 function isIdentifier(raw: string): boolean {
   return raw.replace(/\D/g, "").length >= 3 && !DATE.test(raw);
+}
+
+/** Not `matchAll`: it copies the expression, and a copy of a large one is compiled anew. */
+function matchesOf({ expression, text }: { expression: RegExp; text: string }): RegExpExecArray[] {
+  const found: RegExpExecArray[] = [];
+  expression.lastIndex = 0;
+  for (let match = expression.exec(text); match; match = expression.exec(text)) found.push(match);
+  return found;
 }
 
 function valuesAfter({
@@ -118,7 +48,7 @@ function valuesAfter({
   /** Whether the number after these words stays. */
   isLeft?: (words: string) => boolean;
 }): { raw: string; start: number }[] {
-  const found = Array.from(text.matchAll(named)).flatMap(({ 0: words, index }) => {
+  const found = matchesOf({ expression: named, text }).flatMap(({ 0: words, index }) => {
     if (isLeft(words)) return [];
     const start = index + words.length;
     const read = new RegExp(value);
@@ -148,7 +78,6 @@ function groupedIbans(text: string): { raw: string; start: number }[] {
 
 /** A Dutch citizen service number, as nine digits or in groups: order numbers look like it too. */
 const CITIZEN_NUMBER = /(?<![\d.,-])(?:\d{3}[ .]?\d{3}[ .]?\d{3}|\d{4} \d{2} \d{3})(?![.,-]?\d)/g;
-const CITIZEN_NUMBER_NAMES = ["bsn", "burger ?service ?nummer", "sofi-?nummer"];
 
 function citizenNumbers(text: string): { raw: string; start: number }[] {
   return Array.from(text.matchAll(CITIZEN_NUMBER), ({ 0: raw, index: start }) => ({

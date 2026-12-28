@@ -4,6 +4,11 @@
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
 import {
+  HYPHENATED_JOINING_WORDS,
+  JOINING_WORDS,
+  STREET_ENDINGS,
+} from "./pii-name-cue-words.rules.ts";
+import {
   isNamePair,
   jsonKeysOf,
   nameEvidenceIn,
@@ -37,8 +42,9 @@ const BESIDE_A_NAME = -1.5;
 const BESIDE = /^(?: |-|\. ?)$/;
 
 /** What joins two found words into one name: "van der", "aan den", an initial's dot. */
-const JOINS =
-  /^(?: |-|\. ?|['’]| - | (?:van|de|der|den|von|da|do|dos|das|di|del|della|dei|la|le|las|los|les|van der|van den|van de|de la|de los|du|bin|ibn|al|el|ten|ter|of|og|en|y|e|i|aan den|aan de|am|an der|sur|sous|the|of the) |-(?:de|le|la|les|sur|sous|en|am|an der|de la|du)-)$/;
+const JOINS = new RegExp(
+  `^(?: |-|\\. ?|['’]| - | (?:${JOINING_WORDS.join("|")}) |-(?:${HYPHENATED_JOINING_WORDS.join("|")})-)$`,
+);
 
 /** How ordinary a word is from which a list that holds it is not enough: "Nice", "Will". */
 const EVERYDAY = 2;
@@ -55,8 +61,7 @@ const SAYS_SO: Readonly<Record<LocalName["entity"], RegExp>> = {
 const HOUSE_NUMBER_BEFORE =
   /(?<![\p{L}\d.,/:-])\d{1,5}[A-Za-z]?(?: \d{1,3}(?:st|nd|rd|th))?(?: [NSEW]\.?)? $/u;
 const HOUSE_NUMBER_REACH = 22;
-const STREET_ENDING =
-  /(?:straat|weg|laan|plein|dijk|kade|straße|strasse|allee|platz|gatan|vägen|vej|gade|ulica|улица)$/iu;
+const STREET_ENDING = new RegExp(`(?:${STREET_ENDINGS.join("|")})$`, "iu");
 const HOUSE_NUMBER_AFTER = /^ \d{1,4}[A-Za-z]?(?![\p{L}\d])/u;
 
 export function localNamesIn({

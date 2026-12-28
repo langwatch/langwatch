@@ -724,19 +724,17 @@ Feature: Redacting personal data out of a span at ingestion
 
   @unit
   Scenario: A surname written first is masked whole after the model's name rule
-    Given the model found the name after "DE LA CRUZ, ", "GARCIA LOPEZ, " or "O'BRIEN, " and joined only the word next to the comma
+    Given a surname of several words, or one with a hyphen or an apostrophe, before a comma and a first name
+    And the model found the first name alone, or with only the word next to the comma
     When the text is cleared or evaluated, whole or cut into pieces
-    Then the whole surname and the name after it are masked as one person
-    And a lone word before the comma, as in "the CRM, Maria", is left as the model answered it
-    And "the ERP, then Maria" keeps "ERP"
-    And words before a surname count only before one in capitals, as particles or name-like capital words of four letters or more
-    And "do Friday, Maria", "SAP CRM, Maria", "HR SUPPORT, Maria", "PLEASE NOTE, Maria", "THE END, Maria" and "ACME CORP, Maria" are left as the model answered them
+    Then the whole surname and the name after it are masked as one person, in capitals or not
+    And one plain surname, a role, a heading, a closing line or another person before the comma is left as the model answered it
 
   @unit
   Scenario: A single evaluated text with a whole surname added gets a masked text that matches its findings
-    Given an uncut evaluator text whose answer joined only "CRUZ, Ana" of "DE LA CRUZ, Ana"
+    Given an uncut evaluator text whose answer joined only "KWAST, Gerben" of "VAN DER KWAST, Gerben"
     When it is evaluated
-    Then the findings hold "DE LA CRUZ, Ana" and the masked text masks it
+    Then the findings hold "VAN DER KWAST, Gerben" and the masked text masks it
 
   @unit
   Scenario: Escaped line breaks are read as the model reads them when names are searched

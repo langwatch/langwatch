@@ -411,12 +411,12 @@ describe("given the strict analysis service cannot run", () => {
   /** @scenario "A number is hidden by the field name that stands before it" */
   it("masks an attribute named for a number and keeps the ids that traces are grouped by", async () => {
     const attributes = {
-      "app.policy_number": "204417734",
-      polisnummer: "204417735",
-      "app.order_count": "204417736",
-      "langwatch.customer_id": "CUS137284",
-      "langwatch.user.id": "u204417737",
-      metadata: '{"customer_id":"CUS137284","thread_id":"t204417738"}',
+      "app.policy_number": "731550862",
+      "form.versicherungsnummer": "731550863",
+      "app.order_count": "731550864",
+      "langwatch.customer_id": "KD-4471902",
+      "langwatch.user.id": "u731550865",
+      metadata: '{"customer_id":"KD-4471902","thread_id":"t731550866"}',
     };
     const span = spanWith(
       Object.entries(attributes).map(([key, stringValue]) => ({ key, value: { stringValue } })),
@@ -432,7 +432,7 @@ describe("given the strict analysis service cannot run", () => {
     ).toEqual({
       ...attributes,
       "app.policy_number": "[PERSONAL_ID_NUMBER]",
-      polisnummer: "[PERSONAL_ID_NUMBER]",
+      "form.versicherungsnummer": "[PERSONAL_ID_NUMBER]",
     });
   });
 

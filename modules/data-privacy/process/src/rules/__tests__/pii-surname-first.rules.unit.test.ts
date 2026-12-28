@@ -12,128 +12,155 @@ import {
 } from "../pii-redaction-split.rules.ts";
 import { withWholeSurnames } from "../pii-surname-first.rules.ts";
 
-/** A PERSON finding over the first place `needle` stands, as the model answers it. */
-function person({ text, needle }: { text: string; needle: string }): PresidioFinding {
-  const start = text.indexOf(needle);
-  if (start < 0) throw new Error(`"${needle}" is not in the text`);
-  return { entity_type: "PERSON", start, end: start + needle.length, score: 0.9 };
-}
+const personAt = (text: string, name: string): PresidioFinding => {
+  const start = text.lastIndexOf(name);
+  return { entity_type: "PERSON", start, end: start + name.length, score: 0.85 };
+};
 
-function namesOf({ text, findings }: { text: string; findings: readonly PresidioFinding[] }) {
-  return findings.map(({ start, end }) => text.slice(start, end));
-}
-
-/** The model's answer for a whole text: its findings and its own masked text. */
-function modelAnswerOf({
-  text,
-  needles,
-}: {
-  text: string;
-  needles: readonly string[];
-}): Omit<PieceAnswer, "piece"> {
-  const findings = needles.map((needle) => person({ text, needle }));
-  let anonymized = text;
-  for (const needle of needles) anonymized = anonymized.replace(needle, "<PERSON>");
-  return { findings, anonymized };
+/** The texts of the findings added for the given names. */
+function addedFor({ text, names }: { text: string; names: readonly string[] }): string[] {
+  const findings = names.map((name) => personAt(text, name));
+  const all = withWholeSurnames({ text, findings });
+  expect(all.slice(0, findings.length)).toEqual(findings);
+  return all.slice(findings.length).map(({ start, end }) => text.slice(start, end));
 }
 
 describe("withWholeSurnames", () => {
-  describe("when the model's rule joined only the word next to the comma", () => {
+  describe("given a surname of several words before the comma", () => {
     /** @scenario "A surname written first is masked whole after the model's name rule" */
     it.each([
-      ["Ticket from DE LA CRUZ, Ana about the late refund.", "CRUZ, Ana", "DE LA CRUZ, Ana"],
-      ["Ticket from GARCIA LOPEZ, Maria about it.", "LOPEZ, Maria", "GARCIA LOPEZ, Maria"],
-      ["Ticket from O'BRIEN, Sean about it.", "BRIEN, Sean", "O'BRIEN, Sean"],
-      ["Signed van der BERG, Anna", "BERG, Anna", "van der BERG, Anna"],
-      ["Ticket FROM DE LA CRUZ, Ana", "CRUZ, Ana", "DE LA CRUZ, Ana"],
-    ])("masks the whole surname in %j", (text, joined, whole) => {
-      const findings = withWholeSurnames({ text, findings: [person({ text, needle: joined })] });
-
-      expect(namesOf({ text, findings })).toEqual([whole, joined]);
+      ["VAN DER KWAST, Gerben", "Gerben", "VAN DER KWAST, Gerben"],
+      ["van der Kwast, Gerben belde", "Gerben", "van der Kwast, Gerben"],
+      ["Report\nVAN 'T HOFF, Ilse", "Ilse", "VAN 'T HOFF, Ilse"],
+      ["ROOM 4\nDELLA TORRE, Fiorella", "Fiorella", "DELLA TORRE, Fiorella"],
+      ["PROJECT LEAD: DOS SANTOS, Luzia", "Luzia", "DOS SANTOS, Luzia"],
+      ["Paid to von Ahlefeld, Traudel", "Traudel", "von Ahlefeld, Traudel"],
+      ["Seen by Dal Pozzo, Ubaldo", "Ubaldo", "Dal Pozzo, Ubaldo"],
+      ["Present: GARCÍA LLORENTE, Iker", "Iker", "GARCÍA LLORENTE, Iker"],
+      ["1. Le Goff, Apolline", "Apolline", "Le Goff, Apolline"],
+      ["- Del Rio, Amancio", "Amancio", "Del Rio, Amancio"],
+      ["| de la Peña, Rocío |", "Rocío", "de la Peña, Rocío"],
+      ['{"name": "ter Horst, Sietske"}', "Sietske", "ter Horst, Sietske"],
+    ])("adds the whole name in %j", (text, name, whole) => {
+      expect(addedFor({ text, names: [name] })).toEqual([whole]);
     });
   });
 
-  describe("when the model found only the name after the comma", () => {
-    /** @scenario "A surname written first is masked whole after the model's name rule" */
-    it("masks the surname before the comma with it", () => {
-      const text = "OKONKWO, Tobias; DE LA CRUZ, Ana.";
-      const found = [person({ text, needle: "Tobias" }), person({ text, needle: "Ana" })];
-
-      const findings = withWholeSurnames({ text, findings: found });
-
-      expect(namesOf({ text, findings })).toEqual(["Tobias", "DE LA CRUZ, Ana", "Ana"]);
+  describe("given a surname with a hyphen or an apostrophe", () => {
+    it.each([
+      ["see also O'HANLON, Colm", "Colm", "O'HANLON, Colm"],
+      ["D’Angelis, Ornella", "Ornella", "D’Angelis, Ornella"],
+      ["Smit-Bakker, Wim", "Wim", "Smit-Bakker, Wim"],
+      ["AL-KHATIB, Nour", "Nour", "AL-KHATIB, Nour"],
+    ])("adds the whole name in %j", (text, name, whole) => {
+      expect(addedFor({ text, names: [name] })).toEqual([whole]);
     });
   });
 
-  describe("when the word before the comma is one plain word", () => {
+  describe("given words before the comma that are no such surname", () => {
     /** @scenario "A surname written first is masked whole after the model's name rule" */
     it.each([
-      ["Ticket from GONZALEZ, Maria", "GONZALEZ, Maria"],
-      ["Migrated to the CRM, Maria approved it.", "CRM, Maria"],
-      ["Migrated to the CRM, Maria approved it.", "Maria"],
-      ["Call IT SUPPORT, Maria", "SUPPORT, Maria"],
-      ["Rolled out the ERP, then Maria signed off.", "Maria"],
-      ["Customer: Moreau, Lucie", "Moreau, Lucie"],
-      ["Can you do Friday, Maria?", "Friday, Maria"],
-      ["Migrated to the SAP CRM, Maria approved it.", "CRM, Maria"],
-      ["Escalated to HR SUPPORT, Maria confirmed.", "SUPPORT, Maria"],
-      ["PLEASE NOTE, Maria will call back.", "NOTE, Maria"],
-      ["Call IT SUPPORT, Ana", "SUPPORT, Ana"],
-      ["THE END, Maria", "END, Maria"],
-      ["Sent to ACME CORP, Maria", "CORP, Maria"],
-      ["Moved to E-MAIL, Maria", "MAIL, Maria"],
-    ])("leaves %j as the model answered it", (text, needle) => {
-      const found = [person({ text, needle })];
-
-      expect(withWholeSurnames({ text, findings: found })).toEqual(found);
+      ["one plain surname", "BAKKER, Wim", "Wim"],
+      ["an ordinary word", "Kind regards, Wim", "Wim"],
+      ["a heading", "TERMS AND CONDITIONS, Wim", "Wim"],
+      ["a role", "Vice President, Wim Bakker", "Wim Bakker"],
+      ["a list of people", "Flemming Vik, Tyra Ekdahl", "Tyra Ekdahl"],
+      ["the end of a sentence part", "According to the report, Wim left", "Wim"],
+      ["no comma", "VAN DER KWAST Gerben", "Gerben"],
+      ["a line break before the comma's line", "VAN DER\n, Gerben", "Gerben"],
+    ])("adds nothing after %s", (_, text, name) => {
+      expect(addedFor({ text, names: [name] })).toEqual([]);
     });
+  });
+
+  it("reaches back when the finding holds part of the surname and the comma", () => {
+    const text = "Paid to VAN DER KWAST, Gerben";
+    expect(addedFor({ text, names: ["KWAST, Gerben"] })).toEqual(["VAN DER KWAST, Gerben"]);
+  });
+
+  it("adds nothing when a finding reaches the start of the surname already", () => {
+    const text = "VAN DER KWAST, Gerben";
+    expect(addedFor({ text, names: ["VAN DER KWAST", "Gerben"] })).toEqual([]);
+    expect(addedFor({ text, names: [text] })).toEqual([]);
+  });
+
+  it("adds a person once when it is given twice", () => {
+    const text = "VAN DER KWAST, Gerben";
+    expect(addedFor({ text, names: ["Gerben", "Gerben"] })).toEqual([text]);
+  });
+
+  it("reads an escaped line break as a line break and keeps the places", () => {
+    const text = '"Report\\nVAN DER KWAST, Gerben"';
+    expect(addedFor({ text, names: ["Gerben"] })).toEqual(["VAN DER KWAST, Gerben"]);
+  });
+
+  it("leaves other kinds alone", () => {
+    const text = "VAN DER KWAST, Gerben";
+    const findings = [{ entity_type: "LOCATION", start: 15, end: 21, score: 0.8 }];
+    expect(withWholeSurnames({ text, findings })).toEqual(findings);
+  });
+
+  it("stays fast on many findings", () => {
+    const line = "VAN DER KWAST, Gerben\n";
+    const text = line.repeat(20_000);
+    const findings = Array.from({ length: 20_000 }, (_, at) => ({
+      entity_type: "PERSON",
+      start: at * line.length + 15,
+      end: at * line.length + 21,
+      score: 0.8,
+    }));
+    const before = performance.now();
+    expect(withWholeSurnames({ text, findings })).toHaveLength(40_000);
+    expect(performance.now() - before).toBeLessThan(3000);
   });
 });
 
+/** The model's answer for a whole text that holds one name: its finding and its masked text. */
+function modelAnswerOf({ text, name }: { text: string; name: string }): Omit<PieceAnswer, "piece"> {
+  return { findings: [personAt(text, name)], anonymized: text.replace(name, "<PERSON>") };
+}
+
+const textsOf = ({ text, findings }: { text: string; findings: readonly PresidioFinding[] }) =>
+  findings.map(({ start, end }) => text.slice(start, end));
+
 describe("a whole surname through the model's answers", () => {
-  const text = "Ticket from DE LA CRUZ, Ana about the late refund.";
-  const answer = modelAnswerOf({ text, needles: ["CRUZ, Ana"] });
+  const text = "Paid to VAN DER KWAST, Gerben in March.";
+  const answer = modelAnswerOf({ text, name: "KWAST, Gerben" });
 
-  describe("when a text is cleared whole", () => {
-    /** @scenario "A surname written first is masked whole after the model's name rule" */
-    it("masks the whole surname", () => {
-      const layouts = [layoutOf(text)];
-      const plan = planBatch({ texts: [text], layouts, held: [[]], splitting: false });
-      const answers = plan.pieces.map((piece) => ({ piece, ...answer }));
+  /** @scenario "A surname written first is masked whole after the model's name rule" */
+  it("masks the whole surname when a text is cleared whole", () => {
+    const layouts = [layoutOf(text)];
+    const plan = planBatch({ texts: [text], layouts, held: [[]], splitting: false });
+    const answers = plan.pieces.map((piece) => ({ piece, ...answer }));
 
-      const cleared = clearPlannedBatch({ texts: [text], layouts, plan, answers });
+    const cleared = clearPlannedBatch({ texts: [text], layouts, plan, answers });
 
-      expect(cleared).toMatchObject({ texts: ["Ticket from [PERSON] about the late refund."] });
-    });
+    expect(cleared).toMatchObject({ texts: ["Paid to [PERSON] in March."] });
   });
 
-  describe("when the text is evaluated in pieces", () => {
-    /** @scenario "A surname written first is masked whole after the model's name rule" */
-    it("answers the whole surname", () => {
-      const piece = { text: 0, start: 0, end: text.length, whole: false };
+  /** @scenario "A surname written first is masked whole after the model's name rule" */
+  it("answers the whole surname when the text is evaluated in pieces", () => {
+    const piece = { text: 0, start: 0, end: text.length, whole: false };
 
-      const evaluated = splitEvaluationOf({ text, answers: [{ piece, ...answer }] });
+    const evaluated = splitEvaluationOf({ text, answers: [{ piece, ...answer }] });
 
-      expect(namesOf({ text, findings: evaluated.findings })).toEqual(["DE LA CRUZ, Ana"]);
-      expect(evaluated.anonymized).toBe("Ticket from <PERSON> about the late refund.");
-    });
+    expect(textsOf({ text, findings: evaluated.findings })).toEqual(["VAN DER KWAST, Gerben"]);
+    expect(evaluated.anonymized).toBe("Paid to <PERSON> in March.");
   });
 
-  describe("when one uncut text is evaluated", () => {
-    /** @scenario "A single evaluated text with a whole surname added gets a masked text that matches its findings" */
-    it("answers the whole surname once and masks it", () => {
-      const evaluated = singleEvaluationOf({ text, answer });
+  /** @scenario "A single evaluated text with a whole surname added gets a masked text that matches its findings" */
+  it("answers the whole surname once and masks it when one text is evaluated", () => {
+    const evaluated = singleEvaluationOf({ text, answer });
 
-      expect(namesOf({ text, findings: evaluated.findings })).toEqual(["DE LA CRUZ, Ana"]);
-      expect(evaluated.anonymized).toBe("Ticket from <PERSON> about the late refund.");
-    });
+    expect(textsOf({ text, findings: evaluated.findings })).toEqual(["VAN DER KWAST, Gerben"]);
+    expect(evaluated.anonymized).toBe("Paid to <PERSON> in March.");
+  });
 
-    /** @scenario "A single evaluated text with a whole surname added gets a masked text that matches its findings" */
-    it("keeps the model's masked text where nothing is added", () => {
-      const plain = "Ticket from GONZALEZ, Maria.";
-      const own = modelAnswerOf({ text: plain, needles: ["GONZALEZ, Maria"] });
+  /** @scenario "A single evaluated text with a whole surname added gets a masked text that matches its findings" */
+  it("keeps the model's masked text where nothing is added", () => {
+    const plain = "Paid to BAKKER, Wim.";
+    const own = modelAnswerOf({ text: plain, name: "BAKKER, Wim" });
 
-      expect(singleEvaluationOf({ text: plain, answer: own }).anonymized).toBe(own.anonymized);
-    });
+    expect(singleEvaluationOf({ text: plain, answer: own }).anonymized).toBe(own.anonymized);
   });
 });

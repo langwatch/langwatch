@@ -1,35 +1,35 @@
+import { isIdentifierKey, isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
 /**
  * What speaks for and against each word of a text being a name or a place: the word, the words
  * beside it and where it stands. Each piece of evidence is a key of the weight table.
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
-import { isIdentifierKey, isInIdentifier, isWholeValue } from "./pii-identifiers.rules.ts";
 import {
+  BE_WORDS,
+  CONTRACTED_WORDS,
   type CueKind,
-  isSentenceEnd,
-  type NameToken,
-  nameTokensOf,
-} from "./pii-name-tokens.rules.ts";
+  PERSON_KEY_WORDS,
+  PLACE_KEY_WORDS,
+  SELF_WORDS,
+} from "./pii-name-cue-words.rules.ts";
+import { isSentenceEnd, type NameToken, nameTokensOf } from "./pii-name-tokens.rules.ts";
 import { isPlacePhrase, startsPlacePhrase } from "./pii-name-words.rules.ts";
 
 /** A word and its evidence; none for a word that cannot be a name where it stands. */
 export type WordEvidence = Readonly<{ token: NameToken; evidence: readonly string[] }>;
 
 const JSON_KEY = /(?<!\\)\\*"([\p{L}\p{M}\p{N}_ .-]{1,80}?)\\*"\s{0,3}:/gu;
-const PERSON_KEY =
-  /(?:^|["_. -])(?:name|author|person|customer|user|contact|recipient|sender|patient|passenger|attendee|owner|assignee|guest|student|employee)s?\\*"/;
-const PLACE_KEY =
-  /city|location|address|country|town|destination|origin|place|region|state|departure|arrival/;
+const PERSON_KEY = new RegExp(`(?:^|["_. -])(?:${PERSON_KEY_WORDS.join("|")})s?\\\\*"`);
+const PLACE_KEY = new RegExp(PLACE_KEY_WORDS.join("|"));
 
 /** What starts a sentence, a list item, a cell or a quote before a word. */
 const FRESH_START = /^$|[.!?:;\n\r•*|"“”«»„[\]{}()<>#=\\]|\s[-–—]\s|^\s*[-–—'‘]\s?$/;
 const CUE_GAP = /^[ :"\\'“„«,.\n*-]{0,6}$/;
 const RUN_GAP = /^(?: |-|\. ?)$/;
 const NEIGHBOUR_GAP = /^(?:[ \u00a0]|-|\. ?|, )$/;
-const CONTRACTION =
-  /^(?:i|you|we|they|he|she|it|that|there|what|who|let|here|where|don|can|won|isn|didn|doesn)['’]/;
-const BE = /^(?:is|am|ist|es|est|è|é|ben|bin)$/;
-const SELF = /^(?:this|i|ich|here|ik|it)$/;
+const CONTRACTION = new RegExp(`^(?:${CONTRACTED_WORDS.join("|")})['’]`);
+const BE = new RegExp(`^(?:${BE_WORDS.join("|")})$`);
+const SELF = new RegExp(`^(?:${SELF_WORDS.join("|")})$`);
 
 const REGION_CODES: ReadonlySet<string> = new Set(
   "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY DC UK USA US UAE EU NZ".split(
@@ -119,7 +119,7 @@ function isKnownOtherwise({
   runCue: CueKind;
 }): boolean {
   const token = tokens[at];
-  if (!token || !isDateOrProduct(token)) return false;
+  if (!token || !isDateOrProduct(token) || isFullName({ tokens, at })) return false;
   return !["named", "title", "greeting"].includes(runCue) && !(runs[at] ?? NO_RUN).hasName;
 }
 
@@ -179,12 +179,11 @@ function isFullName({ tokens, at }: { tokens: readonly NameToken[]; at: number }
 /** A common first name and a common surname beside each other, in either order. */
 export function isNamePair({ left, right }: { left: NameToken; right: NameToken }): boolean {
   if (!/^[ -]$/.test(right.gap)) return false;
-  const isWritten = [left, right].every(
-    ({ shape, cue }) => shape.startsWith("capital") && cue !== "term",
-  );
-  if (!isWritten) return false;
+  if (![left, right].every(({ shape }) => shape.startsWith("capital"))) return false;
   const [a, b] = [left.facts, right.facts];
-  return (a.given >= 2 && b.surname >= 2) || (a.surname >= 2 && b.given >= 2);
+  // A product may be a first name beside a surname, "Claude Moreau", and is no surname itself.
+  const isGivenFirst = a.given >= 2 && b.surname >= 2 && right.cue !== "term";
+  return isGivenFirst || (a.surname >= 2 && b.given >= 2 && left.cue !== "term");
 }
 
 /** The JSON key before each place of a text, asked in order, and whether it is inside a key. */
@@ -259,7 +258,12 @@ type Cues = Readonly<{ nearest: CueKind; second: CueKind }>;
 function cuesBefore({ tokens, at }: { tokens: readonly NameToken[]; at: number }): Cues {
   const before = tokens[at - 1];
   if (!before || !CUE_GAP.test(tokens[at]?.gap ?? "")) return { nearest: "", second: "" };
-  return { nearest: before.cue, second: before.gap === " " ? (tokens[at - 2]?.cue ?? "") : "" };
+  // "am" names a place in "am Markt", not in "I am".
+  const isWhoSomebodyIs = before.cue === "place" && saysWhoBefore({ tokens, at });
+  return {
+    nearest: isWhoSomebodyIs ? "" : before.cue,
+    second: before.gap === " " ? (tokens[at - 2]?.cue ?? "") : "",
+  };
 }
 
 /** "this is", "I am": the words before \`at\` say who somebody is. */

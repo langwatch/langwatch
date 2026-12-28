@@ -28,6 +28,13 @@ Feature: Finding names and places inside the process
     Then nothing is found
 
   @unit
+  Scenario: A product with the name of a person stays readable
+    Given text about a product, a programming language or a nationality that is also a first name
+    When the process looks for names and places
+    Then it is not found where it stands alone
+    And it is found with a surname beside it, and after words that announce a name
+
+  @unit
   Scenario: The values of a JSON object are checked and its keys are kept
     Given a JSON object with a name and a city among its values
     When the process looks for names and places
@@ -130,6 +137,13 @@ Feature: Finding names and places inside the process
     When the process checks the batch
     Then the event loop gets a turn at least every 50,000 characters
     And two texts just under that size do not share a turn
+
+  @unit
+  Scenario: The first check of a process gives other work its turns
+    Given a process that has checked no text yet
+    When it looks for names or for a rule's named patterns the first time
+    Then the event loop gets a turn after each step of getting ready
+    And later checks need no such steps
 
   @unit
   Scenario: A name at the end of a slice of a long text is found whole
