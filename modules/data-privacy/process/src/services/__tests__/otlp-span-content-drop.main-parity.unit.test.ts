@@ -1,0 +1,144 @@
+import {
+  codingAgentSpanContentKeys,
+  codingAgentSpanEventContentKeys,
+} from "@langwatch/coding-agent-contract";
+import {
+  CHAT_ARRAY_KEYS,
+  CONTENT_KEY_CATALOG,
+  PLATFORM_DEFAULT_DATA_PRIVACY,
+  stripRolesFromChatArrayJson,
+  type ResolvedDataPrivacy,
+} from "@langwatch/data-privacy-contract";
+import type { OtlpSpan } from "@langwatch/otlp/trace-request";
+import { describe, expect, it } from "vitest";
+
+import { isIndexedDroppedKey } from "../../rules/otlp-content-strip.rules.ts";
+import { indexedTurnMatcher } from "../../rules/otlp-indexed-turns.rules.ts";
+import { OtlpSpanContentDropService } from "../otlp-span-content-drop.service.ts";
+import { OWN_DATA_SPANS, TOOL_CALL_FORMATS, spanOf } from "./tool-call-formats.fixture.ts";
+
+/** Spec: modules/data-privacy/specs/span-content-drop.feature */
+
+/** Own lists main emptied by their shape alone, which the branch keeps on purpose. */
+const KEPT_ON_PURPOSE: ReadonlySet<string> = new Set([
+  "Own list shaped like tool calls (plain input)",
+  "Own list shaped like tool calls (langwatch.input json)",
+  "Own rows with a role field (plain output)",
+]);
+
+const TOOL_ROLES = new Set(["tool", "function"]);
+
+/**
+ * Main's tool drop as it was before this change (origin/main f4c17b45679), rebuilt from the same
+ * unchanged contract and rule functions: the tools keys, numbered tool turns under any chat key,
+ * and the role strip on every chat-array key.
+ */
+function mainToolDrop(span: OtlpSpan): void {
+  const keys = new Set(CONTENT_KEY_CATALOG.tools);
+  const pass = (
+    attributes: OtlpSpan["attributes"],
+    agentKeys: Readonly<Record<string, readonly string[]>>,
+  ): OtlpSpan["attributes"] => {
+    const dropped = new Set(keys);
+    for (const [key, gates] of Object.entries(agentKeys))
+      if (gates.includes("tools")) dropped.add(key);
+    const inTurn = indexedTurnMatcher({ attributes, roles: TOOL_ROLES, stripToolCalls: true });
+
+    return attributes
+      .filter(({ key }) => !inTurn(key) && !dropped.has(key) && !isIndexedDroppedKey(key, dropped))
+      .map((attr) => {
+        const json = attr.value?.stringValue;
+        if (!CHAT_ARRAY_KEYS.has(attr.key) || typeof json !== "string") return attr;
+        const result = stripRolesFromChatArrayJson(json, TOOL_ROLES, true);
+
+        return result.kind === "stripped" ? { ...attr, value: { stringValue: result.json } } : attr;
+      });
+  };
+  const spanName = span.name;
+  span.attributes = pass(span.attributes, codingAgentSpanContentKeys({ spanName }));
+  for (const event of span.events) {
+    event.attributes = pass(
+      event.attributes,
+      codingAgentSpanEventContentKeys({ spanName, eventName: event.name }),
+    );
+  }
+}
+
+const dropsTools: ResolvedDataPrivacy = {
+  ...PLATFORM_DEFAULT_DATA_PRIVACY,
+  categories: {
+    ...PLATFORM_DEFAULT_DATA_PRIVACY.categories,
+    tools: { ...PLATFORM_DEFAULT_DATA_PRIVACY.categories.tools, disposition: "drop" },
+  },
+};
+
+const service = OtlpSpanContentDropService.create({
+  dataPrivacy: { getResolvedForProject: () => Promise.reject(new Error("not resolved here")) },
+  nativePolicyEnforced: true,
+});
+
+/** How many times each text and number appears in a span, JSON values read through. */
+function leafCounts(span: OtlpSpan): Map<string, number> {
+  const counts = new Map<string, number>();
+  const visit = (value: unknown): void => {
+    if (typeof value === "string") {
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+      try {
+        const parsed: unknown = JSON.parse(value);
+        if (typeof parsed === "object" && parsed !== null) visit(parsed);
+      } catch {
+        // Plain text is a leaf.
+      }
+    } else if (typeof value === "number") {
+      counts.set(String(value), (counts.get(String(value)) ?? 0) + 1);
+    } else if (typeof value === "object" && value !== null) {
+      for (const held of Object.values(value)) visit(held);
+    }
+  };
+  visit([span.attributes, span.events]);
+
+  return counts;
+}
+
+/** The texts main removed from a span that the branch still stores. */
+function survivorsOfMainDrop(span: OtlpSpan): string[] {
+  const sent = leafCounts(span);
+  const byMain: OtlpSpan = structuredClone(span);
+  mainToolDrop(byMain);
+  const byBranch: OtlpSpan = structuredClone(span);
+  service.stripSpanContent({ span: byBranch, policy: dropsTools });
+  const mainCounts = leafCounts(byMain);
+  const branchCounts = leafCounts(byBranch);
+
+  return [...sent.keys()].filter((leaf) => {
+    const keptByMain = mainCounts.get(leaf) ?? 0;
+
+    return keptByMain < (sent.get(leaf) ?? 0) && (branchCounts.get(leaf) ?? 0) > keptByMain;
+  });
+}
+
+describe("OtlpSpanContentDropService against main's tool drop", () => {
+  describe("given tool calls set to Dropped", () => {
+    describe.each(
+      [...TOOL_CALL_FORMATS, ...OWN_DATA_SPANS]
+        .filter(({ name }) => !KEPT_ON_PURPOSE.has(name))
+        .map((format) => [format.name, format] as const),
+    )("when a span carries %s", (_name, format) => {
+      /** @scenario "Nothing main removed for tool calls is stored on the branch" */
+      it("stores nothing that main removed", () => {
+        expect(survivorsOfMainDrop(spanOf(format))).toEqual([]);
+      });
+    });
+
+    describe.each([...KEPT_ON_PURPOSE].map((name) => [name] as const))(
+      "when a step carries %s",
+      (name) => {
+        it("keeps what main emptied by its shape alone", () => {
+          const format = OWN_DATA_SPANS.find((own) => own.name === name)!;
+
+          expect(survivorsOfMainDrop(spanOf(format))).not.toEqual([]);
+        });
+      },
+    );
+  });
+});

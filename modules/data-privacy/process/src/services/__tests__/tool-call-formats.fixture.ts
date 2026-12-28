@@ -265,6 +265,35 @@ export const TOOL_CALL_FORMATS: readonly ToolCallFormat[] = [
     hasText: true,
   },
   {
+    name: "Messages without a role (gen_ai.input.messages)",
+    spanName: "chat",
+    attributes: {
+      "gen_ai.input.messages": json([
+        { content: `ask ${TEXT_MARKER}` },
+        {
+          content: "",
+          tool_calls: [{ id: "c1", function: { name: "search", arguments: argsJson } }],
+        },
+        { role: "tool", tool_call_id: "c1", content: RESULT_MARKER },
+      ]),
+    },
+    hasText: true,
+  },
+  {
+    name: "Numbered input on a model step (langwatch.input.N)",
+    spanName: "chat",
+    attributes: {
+      ...llmStep,
+      "langwatch.input.0.role": "user",
+      "langwatch.input.0.content": `ask ${TEXT_MARKER}`,
+      "langwatch.input.1.role": "assistant",
+      "langwatch.input.1.tool_calls.0.function.arguments": argsJson,
+      "langwatch.input.2.role": "tool",
+      "langwatch.input.2.content": RESULT_MARKER,
+    },
+    hasText: true,
+  },
+  {
     name: "OpenInference flat messages (llm.input_messages.N)",
     spanName: "ChatCompletion",
     attributes: {

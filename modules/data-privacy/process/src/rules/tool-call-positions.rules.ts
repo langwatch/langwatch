@@ -112,9 +112,12 @@ export function toolKeysOf(step: StepKind): ReadonlySet<string> {
   return keys;
 }
 
-/** Whether a list spelled out one attribute at a time is a model's messages by convention. */
-export function isMessageAttribute(key: string): boolean {
-  return MESSAGE_ATTRIBUTES.has(key);
+/**
+ * Whether a list spelled out one attribute at a time is a model's messages: a message attribute
+ * by convention, or a model step's own input or output.
+ */
+export function isNumberedMessageRoot({ key, step }: { key: string; step: StepKind }): boolean {
+  return MESSAGE_ATTRIBUTES.has(key) || (step === "model" && STEP_CONTENT_KEYS.has(key));
 }
 
 /**

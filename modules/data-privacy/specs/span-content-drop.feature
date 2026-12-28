@@ -120,6 +120,12 @@ Feature: Dropping span content a project asked never to store
     And they are kept under a plain input on any other step
 
   @unit
+  Scenario: Nothing main removed for tool calls is stored on the branch
+    Given a policy dropping tool calls
+    When main's tool drop and this one run over every covered format and own-data span
+    Then no text main removed is stored, except the own lists main emptied by their shape alone
+
+  @unit
   Scenario: Captured tool calls leave every format as it arrived
     Given a policy capturing tool calls
     When a span carries tool arguments and results in any covered format

@@ -21,7 +21,7 @@ import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
 import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
 import {
   eventReadingOf,
-  isMessageAttribute,
+  isNumberedMessageRoot,
   isToolEventKey,
   type StepKind,
   stepKindOf,
@@ -237,7 +237,7 @@ export class OtlpSpanContentDropService {
       attributes,
       roles: rules.toolRoles,
       stripToolCalls: dropsTools,
-      isChatArrayKey: isMessageAttribute,
+      isChatArrayKey: (key) => isNumberedMessageRoot({ key, step }),
     });
     const isToolEvent = (key: string) =>
       dropsTools && eventName !== undefined && isToolEventKey({ eventName, key, step });

@@ -126,7 +126,7 @@ function stripToolPartsOfMessage(message: UnknownRecord): Stripped {
   const role = roleOf(message);
   if (L.toolRoles.has(role)) return { next: undefined, removed: 1 };
   let removed = 0;
-  const next: UnknownRecord = {};
+  const kept: [string, unknown][] = [];
   for (const [field, value] of Object.entries(message)) {
     if (L.messageFields.includes(field as never) && value != null) {
       removed++;
@@ -135,27 +135,43 @@ function stripToolPartsOfMessage(message: UnknownRecord): Stripped {
     const isPartList = L.partLists.includes(field as never) && Array.isArray(value);
     const parts = isPartList ? stripEach(value, stripPart) : { next: value, removed: 0 };
     removed += parts.removed;
-    next[field] = parts.next;
+    kept.push([field, parts.next]);
   }
 
-  return removed === 0 ? { next: message, removed } : { next, removed };
+  // Built from entries, so an own `__proto__` field stays a field.
+  return removed === 0 ? { next: message, removed } : { next: Object.fromEntries(kept), removed };
 }
 
-/** One entry of a conversation: a message, a wrapped `{message}`, a Responses item or a value. */
+/** A copy of an object with one field replaced, keeping every other own field, `__proto__` too. */
+function withField(owner: UnknownRecord, field: string, value: unknown): UnknownRecord {
+  return Object.fromEntries(
+    Object.entries(owner).map(([key, held]) => [key, key === field ? value : held]),
+  );
+}
+
+/** Whether an entry without a role still carries a message's fields, which a convention allows. */
+function hasMessageFields(entry: UnknownRecord): boolean {
+  return L.chatContentFields.some((field) => Object.hasOwn(entry, field));
+}
+
+/**
+ * One entry of a conversation a convention names: a message (its role may be left out), a
+ * wrapped `{message}`, a Responses item, or any other value, which stays.
+ */
 function stripEntry(entry: unknown): Stripped {
   if (!isRecord(entry)) return { next: entry, removed: 0 };
   if (roleOf(entry) !== "") return stripToolPartsOfMessage(entry);
   if (typeof entry.type === "string" && L.itemTypes.has(entry.type)) {
     return { next: undefined, removed: 1 };
   }
-  if (!isRecord(entry.message) || roleOf(entry.message) === "") {
-    return { next: entry, removed: 0 };
+  if (!isRecord(entry.message)) {
+    return hasMessageFields(entry) ? stripToolPartsOfMessage(entry) : { next: entry, removed: 0 };
   }
   const inner = stripToolPartsOfMessage(entry.message);
   if (inner.removed === 0) return { next: entry, removed: 0 };
 
   return {
-    next: inner.next === undefined ? undefined : { ...entry, message: inner.next },
+    next: inner.next === undefined ? undefined : withField(entry, "message", inner.next),
     removed: inner.removed,
   };
 }
@@ -170,12 +186,12 @@ function stripField(
   field: string,
   strip: (value: unknown) => Stripped,
 ): Stripped {
-  if (!(field in owner)) return { next: owner, removed: 0 };
+  if (!Object.hasOwn(owner, field)) return { next: owner, removed: 0 };
   const result = strip(owner[field]);
 
   return result.removed === 0
     ? { next: owner, removed: 0 }
-    : { next: { ...owner, [field]: result.next }, removed: result.removed };
+    : { next: withField(owner, field, result.next), removed: result.removed };
 }
 
 /** Applies each step to the object in turn, adding up what each removed. */

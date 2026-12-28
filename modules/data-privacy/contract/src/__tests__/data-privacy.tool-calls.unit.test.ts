@@ -39,6 +39,20 @@ describe("tool call positions", () => {
     });
   });
 
+  describe("given a message with an own field named __proto__", () => {
+    describe("when its tool calls are removed", () => {
+      it("keeps that field as a field", () => {
+        const json =
+          '[{"role":"assistant","content":"keep","__proto__":{"own":"kept"},"tool_calls":[{}]}]';
+        const result = stripToolCallsFromConversationJson({ json, reading: "payload" });
+
+        expect(result.kind === "stripped" && result.json).toBe(
+          '[{"role":"assistant","content":"keep","__proto__":{"own":"kept"}}]',
+        );
+      });
+    });
+  });
+
   describe("given a value that is not JSON", () => {
     describe("when it is read for tool calls", () => {
       it("leaves it unchanged", () => {
