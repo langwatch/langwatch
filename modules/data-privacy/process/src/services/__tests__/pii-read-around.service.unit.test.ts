@@ -233,6 +233,19 @@ describe("PiiReadAroundService", () => {
     expect(maskedWords(LETTER, findings[0])).toEqual(["Tillemans", "Orla Tillemans"]);
   });
 
+  /** @scenario "Likely names leave ordinary words alone" */
+  it.each([
+    ["Kind regards,\nCarolina", "Carolina"],
+    ["Kind regards,\nMia", "Mia"],
+  ])("masks the first name in %j over the limit, though it is a word too", async (end, name) => {
+    const { find, isFree } = setup();
+    await isFree(PII_DAILY_LIMIT_NANO_USD);
+    const text = `${FILLER}\n${end}`;
+    const { findings } = await find([text]);
+
+    expect(maskedWords(text, findings[0])).toEqual([name]);
+  });
+
   /** @scenario "The model is not asked while the day's spend cannot be read" */
   it("masks likely names while the store is down", async () => {
     const { find, reader, repository, log } = setup();

@@ -62,6 +62,7 @@ _ALL_CAPITALS = re.compile(r"^(?:Am{0,2}){1,40}(?:['-](?:Am{0,2}){1,40}){0,4}\Z"
 _AS_WRITTEN = re.compile(r"^A'?[Aaom]{0,30}(?:['-][Aaom]{1,30}){0,4}\Z")
 _UNCASED = re.compile(r"^[om]{1,30}(?:['-][om]{1,30}){0,4}\Z")
 _GENITIVE = re.compile(r"'[sS]\Z")
+_OPENING_QUOTE = re.compile(r"^'A[Aaom']")
 _ORGANISATION = re.compile(r"^A{2,}-Aa")
 _JOINED = re.compile(r"[Aaom]['-][Aao]")
 _TWO_WORDS = re.compile(r"[Aaom][ \t]+[Aao]")
@@ -123,6 +124,9 @@ def _words_before(*, text: str, end: int) -> list[_Word]:
     for match in _WORD.finditer(line):
         opening = _OPENING_SIGNS.match(match[0])
         signs = opening.end() if opening else 0
+        # The straight quote of "'GARCIA" opens a value; that of "'t Hart" is a letter's.
+        if _OPENING_QUOTE.match(_shape_of(match[0][signs:])):
+            signs += 1
         if match.start() == 0 and line_start == begin > 0 and signs == 0:
             continue
         word = match[0][signs:]
@@ -277,7 +281,15 @@ def _whole_names(*, content: str, persons: list[Any]) -> list[tuple[int, int]]:
         if reached <= comma and (start, person.end) not in known:
             known.add((start, person.end))
             added.append((start, person.end))
-    return added
+    return _widest_of(added)
+
+def _widest_of(ranges: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """The ranges, in order, without those inside another one."""
+    widest: list[tuple[int, int]] = []
+    for start, end in sorted(ranges, key=lambda each: (each[0], -each[1])):
+        if not widest or end > widest[-1][1]:
+            widest.append((start, end))
+    return widest
 
 
 def with_whole_surnames(

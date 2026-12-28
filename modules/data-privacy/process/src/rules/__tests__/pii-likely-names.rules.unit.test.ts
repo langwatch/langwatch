@@ -51,6 +51,13 @@ describe("likelyNamesIn", () => {
     expect(namesIn("Dear Customer,\nInvoice Number and Payment Date are below.")).toEqual([]);
   });
 
+  /** @scenario "Likely names leave ordinary words alone" */
+  it("takes a name found by the words around it, though it is a word too", () => {
+    const text = "Dear Mia,\nthe invoice is due.";
+    const found = likelyNamesIn({ text, within: whole(text), known: [{ start: 5, end: 8 }] });
+    expect(found.map(({ start, end }) => text.slice(start, end))).toEqual(["Mia"]);
+  });
+
   it("keeps a surname that is an ordinary word at the end of a sentence", () => {
     expect(namesIn("Ada Short. The invoice is due")).toEqual(["Ada Short"]);
   });
@@ -94,7 +101,10 @@ describe("likelyNamesIn", () => {
 
   it("gives ranges in order that do not overlap", () => {
     const text = "Lorna Bickerstaff met Colm Garrity, then Veit Morgenroth.";
-    const found = likelyNamesIn({ text, within: [...whole(text), { start: 5, end: 30 }] });
+    const found = likelyNamesIn({
+      text,
+      within: [...whole(text), { start: 5, end: 30 }],
+    });
     expect(found.length).toBeGreaterThan(2);
     found.slice(1).forEach(({ start }, at) => {
       expect(start).toBeGreaterThanOrEqual(found[at]?.end ?? Infinity);

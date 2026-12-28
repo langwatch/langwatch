@@ -245,9 +245,12 @@ function partsOf({
 export function likelyNamesIn({
   text,
   within,
+  known = [],
 }: {
   text: string;
   within: readonly TextRange[];
+  /** Names of `text` found by the words around them, as "Mia" in "Dear Mia,". */
+  known?: readonly TextRange[];
 }): TextRange[] {
   if (within.length === 0) return [];
   const readText = readEscapedLetters(readableViewOf(text));
@@ -263,11 +266,16 @@ export function likelyNamesIn({
     ];
   });
   const spellings = new Set(
-    names.flatMap(({ start, end }) => searchedSpellingsOf(read.slice(start, end))),
+    [
+      ...names.map(({ start, end }) => read.slice(start, end)),
+      ...known.map(({ start, end }) => readEscapedLetters(text.slice(start, end)).text),
+    ].flatMap(searchedSpellingsOf),
   );
   const isOrdinary = (word: string) =>
     reading.small.has(wordIn(word)) || LABEL_WORDS.has(wordIn(word));
   const elsewhere = findNames({ text: read, names: [...spellings].filter((w) => !isOrdinary(w)) });
   const isInMarker = coveringIn(redactionMarkerRanges(text));
-  return mergedRanges([...names, ...elsewhere].map(sourceOf).filter((range) => !isInMarker(range)));
+  return mergedRanges(
+    [...[...names, ...elsewhere].map(sourceOf), ...known].filter((range) => !isInMarker(range)),
+  );
 }

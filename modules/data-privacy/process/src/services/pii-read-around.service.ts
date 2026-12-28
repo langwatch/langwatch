@@ -6,6 +6,7 @@
 import { type PresidioFinding } from "../rules/pii-analysis.rules.ts";
 import { withNamesAcrossTexts } from "../rules/pii-batch-names.rules.ts";
 import { likelyNamesIn } from "../rules/pii-likely-names.rules.ts";
+import { namesInTurns } from "../rules/pii-local-check.rules.ts";
 import type { TextRange } from "../rules/pii-name-rule.rules.ts";
 import { withNamesAcrossPieces } from "../rules/pii-names-across-pieces.rules.ts";
 import {
@@ -36,6 +37,9 @@ export type StretchReading =
       callDurationsMs: readonly number[];
     }>
   | Readonly<{ kind: "failed"; unsent?: true; callDurationsMs?: readonly number[] }>;
+
+/** Splits Chinese, which has no spaces, into words. */
+const SEGMENTER = new Intl.Segmenter("zh", { granularity: "word" });
 
 /** Told how long a call took that was answered after its batch had failed without it. */
 type LateAnswers = Readonly<{ onLateAnswer?: ((durationMs: number) => void) | undefined }>;
@@ -138,10 +142,14 @@ export class PiiReadAroundService {
       stretches,
       onLateAnswer,
     });
-    const found = texts.map((text, index) => ({
-      text,
-      findings: findingsOf({ text, around: around[index] ?? NO_STRETCHES, answers }),
-    }));
+    const found: { text: string; findings: PresidioFinding[] }[] = [];
+    for (const [index, text] of texts.entries()) {
+      const stretchesOf = around[index] ?? NO_STRETCHES;
+      const within = unreadIn({ around: stretchesOf, answers });
+      const known = await this.#namesWithin({ text, within });
+      const findings = findingsOf({ text, around: stretchesOf, within, known, answers });
+      found.push({ text, findings });
+    }
     const naming = new Set(
       around.flatMap((stretches, index) =>
         isNameExempt[index] ? [] : stretches.sent.map((stretch) => stretch.text),
@@ -201,6 +209,26 @@ export class PiiReadAroundService {
     return { source: "model", ...sent, answers: new Map([...kept, ...fresh]) };
   }
 
+  /** The names the local check finds in the parts no answer covers, as "Mia" in "Dear Mia,". */
+  async #namesWithin({
+    text,
+    within,
+  }: {
+    text: string;
+    within: readonly TextRange[];
+  }): Promise<TextRange[]> {
+    if (within.length > 0) await this.#firstUse.forLocalCheck({ segmenter: SEGMENTER });
+    const names: TextRange[] = [];
+    for (const part of within) {
+      const slice = text.slice(part.start, part.end);
+      for (const found of await namesInTurns({ text: slice, segmenter: SEGMENTER })) {
+        if (found.entity_type !== NAME_ENTITY) continue;
+        names.push({ start: part.start + found.start, end: part.start + found.end });
+      }
+    }
+    return names;
+  }
+
   async #read(input: StretchRequest): Promise<StretchReading> {
     try {
       return await this.deps.reader.read(input);
@@ -243,25 +271,39 @@ function charactersOf(texts: readonly string[]): number {
   return texts.reduce((total, text) => total + text.length, 0);
 }
 
+/** The stretches of a text no answer covers, and the rest that was not searched. */
+function unreadIn({
+  around: { windows, sent, unsearched },
+  answers,
+}: {
+  around: TextStretches;
+  answers: WindowAnswers;
+}): TextRange[] {
+  const unread = windows.filter((_, index) => {
+    const stretch = sent[index]?.text ?? "";
+    return stretch.length > 0 && !answers.has(stretch);
+  });
+  return [...unread, ...(unsearched ? [unsearched] : [])];
+}
+
 /**
  * One text's findings: the model's, spread to the same names elsewhere in it, and the likely
  * names of the stretches no answer covers.
  */
 function findingsOf({
   text,
-  around: { windows, sent, unsearched },
+  around: { windows, sent },
+  within,
+  known,
   answers,
 }: {
   text: string;
   around: TextStretches;
+  within: readonly TextRange[];
+  known: readonly TextRange[];
   answers: WindowAnswers;
 }): PresidioFinding[] {
-  const unread = windows.filter((_, index) => {
-    const stretch = sent[index]?.text ?? "";
-    return stretch.length > 0 && !answers.has(stretch);
-  });
-  const within = [...unread, ...(unsearched ? [unsearched] : [])];
-  const likely = likelyNamesIn({ text, within }).map((range) => ({
+  const likely = likelyNamesIn({ text, within, known }).map((range) => ({
     entity_type: NAME_ENTITY,
     ...range,
     score: 1,

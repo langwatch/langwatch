@@ -3,6 +3,7 @@
  * Spec: modules/data-privacy/specs/pii-local-names.feature
  */
 import { asFieldName, isThingKey, isIdentifierKey, isProductKey } from "./pii-identifiers.rules.ts";
+import { jsonOwnersOf } from "./pii-json-objects.rules.ts";
 
 /** A key stands first in its object or line, or after a comma; other quotes are a value's. */
 const JSON_KEY =
@@ -33,6 +34,7 @@ export function jsonKeysOf(text: string): (at: number) => JsonPlace {
     key: match[0].toLowerCase(),
     field: asFieldName(match[0]),
   }));
+  const ownerAt = jsonOwnersOf(text);
   let next = 0;
   let key = "";
   let keyEnd = 0;
@@ -44,9 +46,10 @@ export function jsonKeysOf(text: string): (at: number) => JsonPlace {
       key = found.key;
       const before = text.slice(Math.max(0, found.start - KEY_REACH), found.start);
       keyEnd = found.end;
-      isIdentifier = isIdentifierKey({ key: found.field, before });
-      isProduct = isProductKey({ key: found.field, before });
-      isThing = isThingKey({ key: found.field, before });
+      const placed = { key: found.field, before, owner: ownerAt(found.start) };
+      isIdentifier = isIdentifierKey(placed);
+      isProduct = isProductKey(placed);
+      isThing = isThingKey(placed);
       next += 1;
     }
     const isKey = (keys[next]?.start ?? Number.POSITIVE_INFINITY) <= at;

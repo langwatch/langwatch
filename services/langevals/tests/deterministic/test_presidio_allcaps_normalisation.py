@@ -621,6 +621,8 @@ def names_in(
         ("Paid to VAN DER KWAST, Gerben", "KWAST, Gerben", "VAN DER KWAST, Gerben"),
         ("Seen by Dal Pozzo, Ubaldo", "Ubaldo", "Dal Pozzo, Ubaldo"),
         ("\U0001f642 O'HANLON, Colm", "Colm", "O'HANLON, Colm"),
+        ("'GARCIA LOPEZ, Ana'", "Ana", "GARCIA LOPEZ, Ana"),
+        ("'O'HANLON, Colm'", "Colm", "O'HANLON, Colm"),
         ('"Report\\nVAN DER KWAST, Gerben"', "Gerben", "VAN DER KWAST, Gerben"),
         ("VAN DER KWAST,    Gerben", "Gerben", "VAN DER KWAST,    Gerben"),
         (
@@ -660,6 +662,14 @@ def test_a_surname_found_alone_in_capitals_joins_its_forename(
     results = [result_at(content=content, name=name) for name in names]
 
     assert [name for _, name in names_in(content=content, results=results)] == found
+
+# @scenario "One name is counted once, at its widest span"
+def test_two_spans_of_one_name_become_the_widest():
+    content = "VAN DER KWAST, Gerben Jan"
+    results = [RecognizerResult("PERSON", *span, 0.8) for span in ((8, 21), (15, 25))]
+
+    assert names_in(content=content, results=results) == [("PERSON", content)]
+
 
 # @scenario "A surname before a comma and a forename is one person"
 def test_the_kinds_named_give_way_inside_the_person():

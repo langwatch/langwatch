@@ -29,12 +29,15 @@ export function uncasedNamesIn(text: string): LocalName[] {
   return joined({ text, names });
 }
 
+/** The spaces between two words of one name; more stand between two columns. */
+const SPACES = /^[ \t\u00a0]{1,8}$/;
+
 /** A first name and its surname as one name. */
 function joined({ text, names }: { text: string; names: readonly LocalName[] }): LocalName[] {
   const whole: LocalName[] = [];
   for (const name of names) {
     const last = whole.at(-1);
-    const isNext = last?.entity === name.entity && text.slice(last.end, name.start) === " ";
+    const isNext = last?.entity === name.entity && SPACES.test(text.slice(last.end, name.start));
     if (last && isNext) whole[whole.length - 1] = { ...last, end: name.end };
     else whole.push(name);
   }

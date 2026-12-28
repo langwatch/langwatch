@@ -59,6 +59,11 @@ describe("withWholeSurnames", () => {
       ["D’Angelis, Ornella", "Ornella", "D’Angelis, Ornella"],
       ["Smit-Bakker, Wim", "Wim", "Smit-Bakker, Wim"],
       ["AL-KHATIB, Nour", "Nour", "AL-KHATIB, Nour"],
+      ["'GARCIA LOPEZ, Ana'", "Ana", "GARCIA LOPEZ, Ana"],
+      ["('Garcia Lopez, Ana')", "Ana", "Garcia Lopez, Ana"],
+      ["O'HANLON SMIT, Colm", "Colm", "O'HANLON SMIT, Colm"],
+      ["'O'HANLON, Colm'", "Colm", "O'HANLON, Colm"],
+      ["'t Hoff Smit, Ilse", "Ilse", "'t Hoff Smit, Ilse"],
     ])("adds the whole name in %j", (text, name, whole) => {
       expect(addedFor({ text, names: [name] })).toEqual([whole]);
     });

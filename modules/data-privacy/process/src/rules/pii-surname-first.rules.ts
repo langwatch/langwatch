@@ -59,6 +59,8 @@ const WORD = /[^\s]{1,60}/gu;
 const LINE_BREAK = /[\n\r\u2028\u2029]/u;
 /** Signs that open a value: they stand before a surname and are no part of it. */
 const OPENING_SIGNS = /^.{0,40}["“”‘«»„([{<>|:;=*_#/\\,.]/u;
+/** So does a straight quote, as in "'GARCIA"; the one of "'t Hart" and "O'Neill" is a letter's. */
+const OPENING_QUOTE = /^['’](?=\p{Lu}[\p{L}\p{M}'’])/u;
 const ALL_CAPITALS = /^(?:\p{Lu}\p{M}{0,2}){1,40}(?:['’-](?:\p{Lu}\p{M}{0,2}){1,40}){0,4}$/u;
 const SMALL_START = "(?:[dlDL]['’]|[aA][lnrsd]-|[eE]l-|['’]t-?|[hnt](?=\\p{Lu}))?";
 const PART = "\\p{Lu}['’]?[\\p{L}\\p{M}]{0,30}";
@@ -83,7 +85,8 @@ function wordsBefore({ text, end }: { text: string; end: number }): Word[] {
   const line = text.slice(from, end).split(LINE_BREAK).at(-1) ?? "";
   const lineStart = end - line.length;
   return [...line.matchAll(WORD)].flatMap((match) => {
-    const signs = OPENING_SIGNS.exec(match[0])?.[0].length ?? 0;
+    const marks = OPENING_SIGNS.exec(match[0])?.[0].length ?? 0;
+    const signs = marks + (OPENING_QUOTE.test(match[0].slice(marks)) ? 1 : 0);
     const word = match[0].slice(signs);
     const start = lineStart + match.index + signs;
     const isCut = match.index === 0 && lineStart === from && from > 0 && signs === 0;

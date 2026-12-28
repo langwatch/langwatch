@@ -297,6 +297,7 @@ Feature: Reading only the text around chosen patterns with the PII redaction mod
     Given a text that writes a capitalised word in small letters elsewhere
     When its likely names are masked
     Then that word, labels and markers of earlier redaction are left
+    And a first name beside a greeting or a closing line is masked, though it is an ordinary word too
 
   @unit
   Scenario: A likely name in brackets is masked, a marker is not

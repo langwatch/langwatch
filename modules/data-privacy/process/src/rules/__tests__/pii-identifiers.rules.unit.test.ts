@@ -77,6 +77,9 @@ describe("given the identifiers a trace holds", () => {
     '{"product_name":"राहुल शर्मा"}',
     '{"brand_name":"王小明"}',
     '{"company":{"name":"Morgan Stanley"}}',
+    '{"company":{"id":3,"address":{"city":null},"name":"Morgan Stanley"}}',
+    '{"company":{"full_name":"Morgan Stanley"}}',
+    '{"customer":{"id":7},"company":{"id":3,"full_name":"Morgan Stanley"}}',
     '{"file_name":"April"}',
     '{"file_name":"mark-laptop"}',
     '{"host_name":"grace"}',
@@ -101,7 +104,10 @@ describe("given the identifiers a trace holds", () => {
     ['{"function":{"name":"Letter for Julia Brandt"}}', "Julia Brandt"],
     ['{"provider":"王小明医生"}', "王小明"],
     ['{"project_name":"राहुल शर्मा"}', "राहुल शर्मा"],
+    ['{"project_name":"राहुल  शर्मा"}', "राहुल  शर्मा"],
     ['{"tool_name":"दिल्ली","city":"मुंबई"}', "मुंबई"],
+    ['{"company":{"id":3,"contact":{"full_name":"Julia Brandt"}}}', "Julia Brandt"],
+    ['{"company":{"id":3},"full_name":"Julia Brandt"}', "Julia Brandt"],
   ])("finds the person in %s", (text, name) => {
     expect(foundIn(text).join(" ")).toContain(name);
   });
@@ -113,6 +119,16 @@ describe("given the identifiers a trace holds", () => {
 
     expect(foundIn(JSON.stringify({ tools: [tool] }, null, 4))).toEqual([]);
     expect(foundIn(JSON.stringify([message], null, 4))).toEqual(["jasmine"]);
+  });
+
+  /** @scenario "Identifiers are kept" */
+  it("leaves the name of a tool wherever it stands among the tool's fields", () => {
+    const description = "Reads the weather of a place, for any day of the year. ".repeat(20);
+    const tool = { description, parameters: { type: "object" }, name: "jasmine" };
+
+    expect(foundIn(JSON.stringify({ function: tool }))).toEqual([]);
+    expect(foundIn(JSON.stringify({ function: tool }, null, 2))).toEqual([]);
+    expect(foundIn(JSON.stringify({ function: {}, name: "jasmine" }))).toEqual(["jasmine"]);
   });
 
   /** @scenario "Identifiers are kept" */
