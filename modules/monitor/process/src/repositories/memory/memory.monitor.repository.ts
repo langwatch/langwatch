@@ -453,6 +453,8 @@ export class MemoryMonitorRepository implements MonitorRepository {
     revision: Instant;
     readCheckType: string;
     checkType: string;
+    /** The evaluator a monitor without one is given; refused when it has one by now. */
+    evaluatorId?: string;
     query?: Readonly<{
       statement: string;
       matchPlan: MonitorMatchPlan;
@@ -465,9 +467,11 @@ export class MemoryMonitorRepository implements MonitorRepository {
     const row = this.#find(input);
     if (row?.updatedAt.getTime() !== input.revision.epochMilliseconds) return false;
     if (row.checkType !== input.readCheckType) return false;
+    if (input.evaluatorId && row.evaluatorId) return false;
     if (input.query && row.query != null) return false;
     if (input.queryOnlyPreconditions && row.query == null) return false;
     row.checkType = input.checkType;
+    if (input.evaluatorId) row.evaluatorId = input.evaluatorId;
     if (input.switchOff) {
       const updatedAt = toDate(switchOffRevisionOf(input.revision));
       Object.assign(row, { enabled: false, updatedAt });

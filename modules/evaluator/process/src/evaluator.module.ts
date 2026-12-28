@@ -80,7 +80,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
         });
       },
     }),
-    // Every organization moves by itself; on Cloud a project waits while its editor flag is off.
+    // Every organization moves by itself.
     defineMigrationStep({
       id: "evaluator:move-to-engines",
       kind: "tenant",

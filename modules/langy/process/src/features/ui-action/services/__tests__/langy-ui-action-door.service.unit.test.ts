@@ -2,7 +2,6 @@ import { ConfirmationRequiredError } from "@langwatch/api";
 import type { RestConfirmationGate, RestConfirmationRequest } from "@langwatch/api/rest";
 import type { RestResolvedProjectCredential } from "@langwatch/authorization";
 import type { AuthzApi } from "@langwatch/authz-contract";
-import type { FrontendFeatureFlag } from "@langwatch/feature-flag-contract";
 import type { LangyRestCaller } from "@langwatch/langy-contract";
 /** @see specs/langy/langy-ui-actions.feature */
 /** @see modules/monitor/specs/online-evaluation-editor-filled-in-by-langy.feature */
@@ -91,7 +90,6 @@ function door(options: {
   caller?: LangyRestCaller;
   allowed?: boolean;
   held?: readonly string[];
-  closed?: FrontendFeatureFlag[];
   actions?: Pick<LangyUiActionService, "dispatch">;
   gate?: RestConfirmationGate;
 }) {
@@ -101,10 +99,6 @@ function door(options: {
         options.caller ?? { dark: false, projectId: PROJECT.id, userId: "user-1" },
     },
     catalog: LangyUiActionCatalogService.create(),
-    releases: {
-      findClosed: async ({ flags }) =>
-        flags.filter((flag) => (options.closed ?? []).includes(flag)),
-    },
     authz: createApiFixture<AuthzApi>({
       hasApiKeyPermission: async ({ permission }) =>
         options.held ? options.held.includes(permission) : (options.allowed ?? true),
@@ -223,23 +217,6 @@ describe("given the CLI's UI-action door", () => {
         ),
       ).rejects.toMatchObject({ code: "api_key_permission_denied" });
       expect(page.sent).toEqual([]);
-    });
-  });
-
-  describe("when the online evaluation editor is not released for the project", () => {
-    const closed: FrontendFeatureFlag[] = ["release_online_evaluations_editor"];
-
-    /** @scenario "The actions are absent while the editor is not released" */
-    it("lists none of its actions and refuses one as unknown", async () => {
-      const listed = await door({ closed }).list({ actor: null, projectId: PROJECT.id });
-      if (listed.dark) throw new Error("the channel is open in this test");
-      const kinds = listed.actions.map((action) => action.kind);
-      expect(kinds.filter((kind) => kind.startsWith("monitor."))).toEqual([]);
-      expect(kinds).toContain("workbench.duplicateTarget");
-
-      await expect(
-        door({ closed }).dispatch(dispatch({ conversationId: "c", kind: "monitor.getState" })),
-      ).rejects.toMatchObject({ code: "langy_ui_action_unknown" });
     });
   });
 

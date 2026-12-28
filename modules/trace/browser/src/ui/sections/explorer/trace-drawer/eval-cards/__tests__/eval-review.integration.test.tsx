@@ -12,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { held, calls } = vi.hoisted(() => ({
   held: {
-    isOn: true,
     isReadOnly: false,
     tenantId: null as string | null,
     grants: [] as string[],
@@ -21,11 +20,6 @@ const { held, calls } = vi.hoisted(() => ({
   calls: { commentsAt: vi.fn(), invalidate: vi.fn(), toast: vi.fn() },
 }));
 
-vi.mock("@langwatch/feature-flag-client", () => ({
-  useFeatureFlag: (_flag: string, { enabled }: { enabled: boolean }) => ({
-    enabled: held.isOn && enabled,
-  }),
-}));
 vi.mock("@langwatch/design-system/toaster", () => ({ toaster: { create: calls.toast } }));
 /** Monitor's form as a button that saves, so the test reads what the card hands it. */
 vi.mock("@langwatch/browser-host/lent", () => ({
@@ -55,12 +49,6 @@ vi.mock("../../../../../../behavior/explorer/use-trace-query-args.ts", () => ({
 }));
 vi.mock("../../../../../../behavior/trace-host.ts", () => ({
   useTraceHost: () => ({ hasPermission: (grant: string) => held.grants.includes(grant) }),
-}));
-vi.mock("../../../../../../behavior/use-organization-team-project.ts", () => ({
-  useOrganizationTeamProject: () => ({
-    project: { id: "project_test" },
-    organization: { id: "organization_test" },
-  }),
 }));
 vi.mock("../../../../../../features/annotation/behavior/use-anchored-annotations.ts", () => ({
   useAnchoredAnnotations: () => ({
@@ -94,7 +82,6 @@ const without = (grant: string) => REVIEWER.filter((one) => one !== grant);
 
 beforeEach(() => {
   Object.assign(held, {
-    isOn: true,
     isReadOnly: false,
     tenantId: null,
     grants: [...REVIEWER, "evaluations:update"],
@@ -164,7 +151,6 @@ describe("given an earlier run of the evaluation that a person corrected", () =>
 describe("given a correction that could not be saved", () => {
   /** @scenario Disagree is offered only where a correction can be saved */
   it.each([
-    ["online evaluations are off", { isOn: false }, passed],
     ["the trace is shared read-only", { isReadOnly: true }, passed],
     ["the person may not annotate", { grants: without("annotations:create") }, passed],
     ["the person may not view annotations", { grants: without("annotations:view") }, passed],

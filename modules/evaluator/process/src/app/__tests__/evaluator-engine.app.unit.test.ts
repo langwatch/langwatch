@@ -5,11 +5,7 @@
 import {
   apiResponseEvaluatorSchema,
   evaluatorVersionListResponseSchema,
-  readEvaluatorEngine,
 } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { isDecisionModelId } from "@langwatch/model-provider-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
@@ -35,11 +31,11 @@ async function createJudge(app: ReturnType<typeof createEvaluatorTestApp>["app"]
 }
 
 describe("Feature: The engine an evaluator judges with", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     describe("when a user creates an LLM judge and later moves it to a decision model", () => {
       /** @scenario A save records the engine on the evaluator and on the version it appends */
       it("records the engine on the evaluator and snapshots each on its version", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const { app } = createEvaluatorTestApp({});
         await createJudge(app);
         await app.update({
           id: "evaluator_1",
@@ -61,7 +57,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when a caller saves a type the catalogue does not hold", () => {
       /** @scenario A save of an unknown legacy type records no engine */
       it("saves the evaluator with no engine", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const { app } = createEvaluatorTestApp({});
         const created = await app.create({
           id: "evaluator_2",
           projectId,
@@ -78,7 +74,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when a caller moves a recorded LLM judge to a type the catalogue does not hold", () => {
       /** @scenario A move to an unknown legacy type clears the stored engine */
       it("clears the engine on the evaluator and the version it appends", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const { app } = createEvaluatorTestApp({});
         await createJudge(app);
         await app.update({
           id: "evaluator_1",
@@ -98,54 +94,11 @@ describe("Feature: The engine an evaluator judges with", () => {
     });
   });
 
-  describe("given a project with release_online_evaluations_editor off", () => {
-    describe("when a user creates an evaluator on langevals/exact_match", () => {
-      /** @scenario A save with the flag off records no engine */
-      it("records no engine, and reading still derives the specialised engine", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: false });
-        const created = await app.create({
-          id: "evaluator_3",
-          projectId,
-          name: "Exact",
-          type: "evaluator",
-          config: { evaluatorType: "langevals/exact_match", settings: {} },
-          caller: ada,
-        });
-
-        expect(created.engine ?? null).toBeNull();
-        const { versions } = await app.listVersions({ projectId, evaluatorId: "evaluator_3" });
-        expect(versions[0]?.engine ?? null).toBeNull();
-        expect(readEvaluatorEngine({ ...created, isDecisionModel: isDecisionModelId })).toEqual({
-          kind: "engine",
-          engine: { kind: "specialised", evaluatorType: "langevals/exact_match" },
-        });
-      });
-    });
-  });
-
-  describe("given a project whose flag read fails", () => {
-    describe("when a user creates an evaluator", () => {
-      /** @scenario A flag that cannot be read records no engine and the save goes through */
-      it("saves the evaluator with no engine", async () => {
-        const flags = createApiFixture<FeatureFlagApi>({
-          isEnabled: async () => {
-            throw new Error("flag store down");
-          },
-        });
-        const { app } = createEvaluatorTestApp({ flags });
-        await createJudge(app);
-
-        const evaluator = await app.getById({ id: "evaluator_1", projectId });
-        expect(evaluator.engine ?? null).toBeNull();
-      });
-    });
-  });
-
   describe("given an archived evaluator whose row records the specialised engine", () => {
     describe("when a monitor that follows it is read to run an evaluation", () => {
       /** @scenario An archived evaluator reads its engine from its stored row and runs no version */
       it("reads with no version and the engine of its stored row", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const { app } = createEvaluatorTestApp({});
         const created = await app.create({
           id: "evaluator_4",
           projectId,
@@ -173,7 +126,7 @@ describe("Feature: The engine an evaluator judges with", () => {
     describe("when it is read through the REST API or its versions are listed there", () => {
       /** @scenario REST and the version list publish no engine */
       it("carries the same fields as before engines existed", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const { app } = createEvaluatorTestApp({});
         await createJudge(app);
 
         const evaluator = await app.findByIdOrSlugWithFields({ idOrSlug: "polite", projectId });

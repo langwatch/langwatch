@@ -1,5 +1,5 @@
 Feature: A topic clustering online evaluation writes each item's topic as its result
-  Behind release_online_evaluations_editor, a batch-level online evaluation can run the topic
+  A batch-level online evaluation can run the topic
   clustering engine (evaluator type langwatch/topic_clustering). Each closed window of its
   schedule reads its items as any batch does, groups them into topics through the topic module,
   and writes one evaluation result per item whose label is its topic, on its trace with its
@@ -10,7 +10,7 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
   finish (ADR-275).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a batch-level online evaluation over FROM conversations that runs the topic clustering engine
 
   # --- One window ---
@@ -200,9 +200,3 @@ Feature: A topic clustering online evaluation writes each item's topic as its re
     Given no other evaluation has results on the topics' conversations
     When the topics are read
     Then no outcome is named and no topic reads a resolved share
-
-  @unit
-  Scenario: Without the flag the topics read answers nothing
-    Given release_online_evaluations_editor is off for the project
-    When the topics are read
-    Then no topic is listed

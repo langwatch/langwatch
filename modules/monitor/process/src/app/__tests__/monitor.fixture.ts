@@ -127,21 +127,13 @@ export class FakeMonitorEvaluators {
   }
 }
 
-/**
- * The operator's settings-recovery rollback switch, off until a test turns it on or breaks it,
- * and release_online_evaluations_editor, off until a test turns it on.
- */
+/** The operator's settings-recovery rollback switch, off until a test turns it on or breaks it. */
 export class FakeRecoverySwitch {
   recoveryDisabled = false;
-  onlineEvaluationsEditor = false;
   unreadable = false;
 
   async isEnabled(flagKey: string): Promise<boolean> {
     if (this.unreadable) throw new Error("flag store unreachable");
-    if (flagKey === "release_online_evaluations_editor") {
-      return this.onlineEvaluationsEditor;
-    }
-
     return flagKey === "ops_evaluator_settings_recovery_disabled" && this.recoveryDisabled;
   }
 }
@@ -192,8 +184,6 @@ export function createMonitorTestApp(
     recoverySwitch?: FakeRecoverySwitch;
     replication?: FakeMonitorReplication;
     publicBaseUrl?: string;
-    /** Cloud, where the move holds a project until its editor flag is on; absent, self-hosted. */
-    isSaas?: boolean;
     projects?: ProjectApi;
     users?: UserApi;
     notifications?: NotificationService;
@@ -222,7 +212,6 @@ export function createMonitorTestApp(
     },
     config: {
       publicBaseUrl: input.publicBaseUrl ?? "https://app.langwatch.test",
-      isSaas: input.isSaas ?? false,
     },
     dependencies: {
       permissions:
@@ -239,11 +228,6 @@ export function createMonitorTestApp(
         }),
       featureFlags: createApiFixture<FeatureFlagApi>({
         isEnabled: (flagKey) => recoverySwitch.isEnabled(flagKey),
-        resolveEnabledState: async (flagKey) =>
-          recoverySwitch.isEnabled(flagKey).then(
-            (on) => (on ? "on" : "off"),
-            () => "unreadable",
-          ),
       }),
       workflows: createApiFixture<WorkflowApi>({
         deleteUncommitted: (reference) => replication.deleteUncommitted(reference),

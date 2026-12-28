@@ -28,13 +28,10 @@ daily clustering and langevals can be removed later (row 9.3).
 1. **Two releases.** The first release added the step, the default mark, the seeded topics and
    the backfill. The second switches the readers and stops the daily clustering (decision 10).
    Between the two, a moved project ran both.
-2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step runs
-   only when the project's organization has `release_online_evaluations_editor` on; otherwise the
-   project is held (`person`) and the hourly passes move it once the flag turns on. An unreadable
-   flag holds it as `pending`. Cloud and self-hosted both run it automatically from the second
-   release. The flag is on by default, so every project with topics moves after the upgrade; one
-   whose flag an operator turned off stays held, on the daily clustering. So does every project of
-   an install with no NLP service configured (`nlp_service_not_configured`): the daily clustering
+2. **A tenant step per project.** Candidates are projects with any `Topic` row. The step
+   runs for every project (the flag `release_online_evaluations_editor` is gone, ADR-274 decision 14). Cloud and self-hosted both run it automatically from the second
+   release, so every project with topics moves after the upgrade. A project of an install with no NLP
+   service configured (`nlp_service_not_configured`) stays held, on the daily clustering: the daily clustering
    runs on langevals, while the evaluation's embeddings and names go through the NLP service.
 3. **Through the owners' APIs.** The evaluator (`langwatch/topic_clustering`, slug
    `topics-from-daily-clustering`) is created through `EvaluatorApi` as the `system` caller, which
@@ -154,8 +151,8 @@ daily clustering and langevals can be removed later (row 9.3).
    scan gets its result from the evaluation's own daily run instead.
    A pass creates and seeds the evaluation and leaves its history for the next one
    (`history_waits`), so no long history holds back another project's evaluation. The runner starts
-   that next pass at once, since the project advanced. Both are behind the same
-   `release_online_evaluations_editor` flag: there is no second switch. A project an earlier pass
+   that next pass at once, since the project advanced. There is no
+   switch for either. A project an earlier pass
    left created and seeded but without history (cut short, or held by a release that still had a
    separate backfill flag) gets it on its next pass from the saved window; a finished move is
    never backfilled again.
@@ -199,7 +196,7 @@ daily clustering and langevals can be removed later (row 9.3).
       evaluation created and that evaluation still exists, enabled, as the move's kind, its run
       intent and the manual clustering task run no page and record no run event. A member who
       deletes or disables the evaluation brings the daily clustering back at its next slot, so
-      topics never stop silently. A project not moved yet (its organization's flag off, or no
+      topics never stop silently. A project not moved yet (held, or no
       topics) keeps the daily clustering and its readers read it as before.
     - **Run topic clustering** on such a project starts nothing. It answers
       `topics_from_evaluation` with the evaluation's id, and the settings page shows that the

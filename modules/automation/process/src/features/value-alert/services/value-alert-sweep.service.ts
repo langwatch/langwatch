@@ -10,19 +10,17 @@ import type { ValueAlertIncidentRepository } from "../../../repositories/value-a
 import { isValueAlertDue, isValueQueryTrigger } from "../../../rules/value-alert.rules.ts";
 import type { AutomationLogger } from "../../../services/automation.service.ts";
 import type { TriggerLatestEvaluationService } from "../../../services/trigger-latest-evaluation.service.ts";
-import type { TriggerQueryFlag } from "../../../services/trigger-query-flag.service.ts";
 
 export type ValueAlertSweepDeps = Readonly<{
   incidents: Pick<ValueAlertIncidentRepository, "findProjectsWithValueAlerts">;
   triggers: Pick<TriggerRepository, "findActiveForProject">;
   latestEvaluations: Pick<TriggerLatestEvaluationService, "findByTriggerId">;
-  flag: TriggerQueryFlag;
   logger: AutomationLogger;
 }>;
 
 /**
- * Which alerts on a query's value the graph alert sweep checks now: those of projects with the
- * editor flag on, each due every twelfth of its window and at most once a minute.
+ * Which alerts on a query's value the graph alert sweep checks now: each is due every twelfth of
+ * its window and at most once a minute.
  */
 export class ValueAlertSweepService {
   static create(deps: ValueAlertSweepDeps): ValueAlertSweepService {
@@ -54,7 +52,6 @@ export class ValueAlertSweepService {
     projectId: string;
     now: Instant;
   }): Promise<GraphTriggerSweepCandidate[]> {
-    if (!(await this.deps.flag.isOn(projectId))) return [];
     const triggers = await this.deps.triggers.findActiveForProject(projectId);
     const due: GraphTriggerSweepCandidate[] = [];
     for (const trigger of triggers) {

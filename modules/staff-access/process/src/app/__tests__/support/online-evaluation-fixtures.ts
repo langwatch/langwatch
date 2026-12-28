@@ -21,7 +21,6 @@ import { ACME, GLOBEX, OLIVIA, redeemedSession, staffAccessWorld } from "./staff
 export const NAME = "org.online_evaluations";
 export const ACME_PROJECT = `${ACME.id}_project`;
 export const GLOBEX_PROJECT = `${GLOBEX.id}_project`;
-export const EDITOR_FLAG = "release_online_evaluations_editor";
 export const JUDGE_DEFAULT = "evaluator.create_default";
 export const RECOVERY_OFF_FLAG = "ops_evaluator_settings_recovery_disabled";
 

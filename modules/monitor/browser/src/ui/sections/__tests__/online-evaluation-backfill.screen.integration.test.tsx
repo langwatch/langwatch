@@ -250,7 +250,6 @@ const openPage = (grants: string[] = MANAGER) =>
   renderWithMonitorHost(
     <OnlineEvaluationDetailsScreen />,
     new FakeMonitorHost({
-      editorEnabled: true,
       timeZone: "UTC",
       params: { monitorId: MONITOR_ID },
       grants: new Set(grants),

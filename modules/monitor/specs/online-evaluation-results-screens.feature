@@ -3,18 +3,15 @@ Feature: The online evaluations list and an evaluation's Results tab
   I want each evaluation's last week in the list and its results over any window on its own page
   So that I see which evaluation fails, what it costs, and whether a new version changed its result
 
-  While release_online_evaluations_editor is on for the project, the online
-  evaluations list shows each evaluation's engine, level, last seven days,
+  The online evaluations list shows each evaluation's engine, level, last seven days,
   runs, cost a day and status, read from
   evaluations.listOnlineEvaluationSummaries, and a click anywhere on an
   evaluation's row opens its details page with the Results tab, read from
-  evaluations.getOnlineEvaluationResults. Off, the list stays as it was and the
-  details page says the results are not on for the project.
+  evaluations.getOnlineEvaluationResults.
   The reads are specified in modules/evaluation/specs/online-evaluation-results.feature.
 
   Background:
-    Given a project with the online evaluations editor on
-    And a viewer who may view the project's evaluations
+    Given a viewer who may view the project's evaluations
 
   Rule: The list shows each evaluation's last seven days
 
@@ -320,14 +317,6 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given the evaluation is saved and the connection drops while the list is read
       When five seconds pass
       Then the save is confirmed and the list opens
-
-    @integration
-    Scenario: The list stays as it was while the editor is off
-      Given a project without the online evaluations editor
-      When the viewer opens the online evaluations list
-      Then the list shows the performance column it showed before
-      And the header still offers "Set up guardrail"
-      And the seven-day summaries are not read
 
     @integration
     Scenario: The list shows placeholders while the seven-day results load
@@ -656,13 +645,6 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a viewer who may view evaluations but not cost
       When the viewer opens the Results tab
       Then the cost reads "Hidden" in the totals and in every version row
-
-    @integration
-    Scenario: The details page says the results are off while the editor is off
-      Given a project without the online evaluations editor
-      When the viewer opens an evaluation's details page
-      Then it reads "Results are not on for this project"
-      And no results are read
 
     @integration
     Scenario: The details page offers a retry when the evaluation cannot be read

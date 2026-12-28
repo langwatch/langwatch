@@ -1,5 +1,5 @@
 Feature: Start an online evaluation from templates
-  Behind release_online_evaluations_editor, New online evaluation opens on Templates: a gallery of
+  New online evaluation opens on Templates: a gallery of
   evaluator templates grouped by use case, Security among them. Clicking a card opens it in the
   editor, unsaved, so the member sees what it does before turning it on. Your evaluators, under
   Security in the rail, starts from a saved evaluator, reused. The header's middle offers
@@ -9,7 +9,7 @@ Feature: Start an online evaluation from templates
   ADR-265.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @integration
   Scenario: Turn on creates an evaluator and an online evaluation per template
@@ -54,13 +54,6 @@ Feature: Start an online evaluation from templates
     When a member turns on two templates and the second is refused while it is created
     Then the refusal is returned
     And the first template's online evaluation and evaluator are removed
-
-  @integration
-  Scenario: Turning on templates is refused with the editor flag off
-    Given release_online_evaluations_editor is off for the project
-    When a member turns on "Task resolved"
-    Then it is refused with monitor_templates_not_enabled
-    And the span names for a template slot are refused the same way
 
   @integration
   Scenario: Turning on templates needs evaluations:create

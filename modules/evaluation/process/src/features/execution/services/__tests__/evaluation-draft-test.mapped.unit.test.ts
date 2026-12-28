@@ -149,7 +149,6 @@ async function testedInputOf(monitor: MonitorWithEvaluator): Promise<unknown> {
   const runner = EvaluationVerdictRunService.create({ execution });
   const service = EvaluationDraftTestService.create({
     examples: taughtJudge().examples,
-    flag: { isOn: async () => true },
     monitors: createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: monitor.matchPlan! }),
     }),
@@ -311,7 +310,6 @@ describe.each(CASES)("given $kind at $level level with $stored mappings", (moved
     const monitors = monitorsOverMemory({
       evaluators: evaluatorOverMemory(),
       seed: [monitor],
-      isEditorOn: true,
       analytics: createApiFixture<AnalyticsApi>({
         describeLangWatchQLStatement: async ({ sql }) => describedAs(sql),
       }),

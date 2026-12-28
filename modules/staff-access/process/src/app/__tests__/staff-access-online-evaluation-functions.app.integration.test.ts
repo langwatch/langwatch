@@ -62,7 +62,6 @@ function scenarios(repositories: () => StaffAccessRepositories): void {
         dailyCapUsd: 5,
         cappedUntil: null,
         conversationIdleSeconds: 300,
-        editorFlagOn: true,
         hasQuery: true,
         matchedBy: "query",
         matchPlanMode: "conversation_end",

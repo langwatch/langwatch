@@ -4,23 +4,17 @@
  * The Results tab's topics read over the memory twin of the `evaluation_runs` read.
  */
 import type { EvaluationRunData } from "@langwatch/evaluation-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   MonitorNotFoundError,
   type MonitorApi,
   type MonitorWithEvaluator,
 } from "@langwatch/monitor-contract";
-import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { TraceApi } from "@langwatch/trace-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { buildMonitor } from "../../../../__tests__/support/evaluation-execution.fixtures.ts";
 import { MemoryEvaluationRepositories } from "../../../../repositories/memory/memory.evaluation.repositories.ts";
-import {
-  EvaluationEditorFlagService,
-  ONLINE_EVALUATIONS_EDITOR_FLAG,
-} from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationResultsService } from "../online-evaluation-results.service.ts";
 
 const PROJECT = "project-topics";
@@ -69,7 +63,7 @@ const RUNS = [
   run({ evaluatorId: OUTCOME, conversationId: "conv-2", passed: false }),
 ];
 
-async function serviceOver({ editorOn }: { editorOn: boolean }) {
+async function serviceOver() {
   const repositories = MemoryEvaluationRepositories.create();
   for (const data of RUNS) await repositories.runs.upsert({ tenantId: PROJECT, data });
   const repository = repositories.onlineResults;
@@ -91,12 +85,6 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
       protectionsOf: async () => ({ canSeeCosts: true }),
     },
     traces: createApiFixture<TraceApi>({}),
-    editorFlag: EvaluationEditorFlagService.create({
-      flags: createApiFixture<FeatureFlagApi>({
-        isEnabled: async (flagKey) => editorOn && flagKey === ONLINE_EVALUATIONS_EDITOR_FLAG,
-      }),
-      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
-    }),
   });
   return { service, findTopicCounts: vi.spyOn(repository, "findTopicCounts") };
 }
@@ -104,21 +92,9 @@ async function serviceOver({ editorOn }: { editorOn: boolean }) {
 const input = { projectId: PROJECT, monitorId: TOPICS, start: NOW_MS - 24 * HOUR_MS, end: NOW_MS };
 
 describe("OnlineEvaluationResultsService.listTopics", () => {
-  describe("when release_online_evaluations_editor is off for the project", () => {
-    /** @scenario "Without the flag the topics read answers nothing" */
-    it("refuses the read and lists no topic", async () => {
-      const { service, findTopicCounts } = await serviceOver({ editorOn: false });
-
-      await expect(service.listTopics(input)).rejects.toMatchObject({
-        code: "online_evaluations_editor_not_enabled",
-      });
-      expect(findTopicCounts).not.toHaveBeenCalled();
-    });
-  });
-
-  describe("when the flag is on", () => {
+  describe("when the evaluation answers with topics", () => {
     it("reads the memory twin's topics with the default outcome, Other last", async () => {
-      const { service } = await serviceOver({ editorOn: true });
+      const { service } = await serviceOver();
 
       const read = await service.listTopics(input);
 
@@ -136,7 +112,7 @@ describe("OnlineEvaluationResultsService.listTopics", () => {
     });
 
     it("refuses an evaluation the project does not have", async () => {
-      const { service } = await serviceOver({ editorOn: true });
+      const { service } = await serviceOver();
 
       await expect(service.listTopics({ ...input, monitorId: "elsewhere" })).rejects.toMatchObject({
         code: new MonitorNotFoundError("elsewhere").code,

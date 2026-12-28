@@ -231,9 +231,6 @@ export function verdictTallyLineOf(rows: readonly OnlineEvaluationStoredVerdict[
 /** A refused backtest's words: the wire message is the code slug, which the pane explains. */
 export function backtestFailureWordsOf(error: unknown): string {
   const message = error instanceof Error ? error.message : "";
-  if (message === "online_evaluation_test_unavailable") {
-    return "Backtest is not on for this project.";
-  }
   if (message === "online_evaluation_backtest_dataset_not_found") {
     return "The dataset was not found. It may have been archived; pick another one.";
   }

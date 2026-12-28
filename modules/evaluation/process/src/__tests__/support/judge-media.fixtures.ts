@@ -78,7 +78,6 @@ export function project({
   decisionModel = { kind: "langwatch" },
   stalled = [],
   readTimeoutMs,
-  isMediaOn = true,
   keepsVerdicts = false,
 }: {
   stored?: Record<string, JudgeTestFile>;
@@ -89,8 +88,6 @@ export function project({
   /** Stored files, as "project/id", whose bytes never arrive. */
   stalled?: readonly string[];
   readTimeoutMs?: number;
-  /** Whether the project has release_online_evaluations_editor on. */
-  isMediaOn?: boolean;
   /** Whether a monitor's decision verdicts are kept and reused. */
   keepsVerdicts?: boolean;
 } = {}) {
@@ -176,8 +173,6 @@ export function project({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isMediaOn }),
-      projects,
       evaluators,
     }),
   });

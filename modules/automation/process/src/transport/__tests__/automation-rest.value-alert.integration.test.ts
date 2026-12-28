@@ -69,7 +69,7 @@ const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = async ({
   throw new Error(`no description for ${sql}`);
 };
 
-const ON: RigQuery = { flagOn: true, describe: describeStatement, monitorIds: [] };
+const ON: RigQuery = { describe: describeStatement, monitorIds: [] };
 
 const alert = {
   name: "Failure rate",
@@ -80,7 +80,7 @@ const alert = {
 } as const;
 
 describe("Feature: an alert on a query's value written over the API", () => {
-  describe("given release_online_evaluations_editor is on", () => {
+  describe("given an automation written with a value query", () => {
     /** @scenario "Creating a value alert over the API stores the query, its value plan and the rule" */
     it("stores the ALERT kind, the value plan and the rule with its defaults", async () => {
       const rig = createPublicApiRig({ query: ON });

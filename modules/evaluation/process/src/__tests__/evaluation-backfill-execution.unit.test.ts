@@ -11,7 +11,6 @@ import { MemoryProviderSpendChannel } from "../channels/memory/memory.provider-s
 import { ExecuteEvaluationCommand } from "../eventing/evaluation-execution.intent.ts";
 import { EvaluationBackfillProgressService } from "../features/backfill/services/evaluation-backfill-progress.service.ts";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
-import { EvaluationResultColumnsService } from "../features/execution/services/evaluation-result-columns.service.ts";
 import type { OnlineEvaluationBudgetService } from "../features/execution/services/online-evaluation-budget.service.ts";
 import { MemoryEvaluationBackfillRepository } from "../repositories/memory/memory.evaluation-backfill.repository.ts";
 import {
@@ -57,14 +56,12 @@ function backfilled(
 async function executionOver({
   budget = async () => ({ decision: "allow" }),
   limitUsd = 5,
-  flagOn = true,
   isConfirmed = true,
   dailyCapUsd,
   ...options
 }: {
   budget?: (input: { isFresh?: boolean }) => Promise<OnlineEvaluationBudgetCheck>;
   limitUsd?: number;
-  flagOn?: boolean;
   dailyCapUsd?: number;
   /** Whether the organization holds a confirmed member (ADR-220). */
   isConfirmed?: boolean;
@@ -105,10 +102,6 @@ async function executionOver({
     queryMatch: matchHarness().queryMatch,
     monitorErrorRates,
     budgets,
-    resultColumns: EvaluationResultColumnsService.create({
-      flags: { isEnabled: async () => flagOn },
-      projects: { findOrganizationId: async () => "organization-test" },
-    }),
     backfills: EvaluationBackfillProgressService.create({
       backfills,
       budgets: spend,
@@ -132,8 +125,8 @@ const SPENT = { outcome: "judged", costUsd: 5, nowMs: TRACE_AT } as const;
 
 describe("a backfilled trace at the judge", () => {
   /** @scenario "A backfilled result carries the origin backfill" */
-  it("records its result with the origin backfill, even with the flag off", async () => {
-    const { intent } = await executionOver({ flagOn: false });
+  it("records its result with the origin backfill", async () => {
+    const { intent } = await executionOver();
 
     const [event] = await intent.handle(backfilled());
 

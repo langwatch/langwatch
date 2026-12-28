@@ -12,9 +12,7 @@ import {
   type UiRoute,
   type UiSession,
 } from "@langwatch/browser-host/capabilities";
-import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
 import type { UiScopeHost } from "@langwatch/browser-host/use-organization-team-project";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import { useMemo, type ReactNode } from "react";
 
 import {
@@ -102,7 +100,6 @@ class HostServiceGatewayHost extends GatewayHostApi {
   private readonly feedback: UiFeedback;
   private readonly organizations_: readonly GatewayOrganization[];
   private readonly plan_: GatewayPlan;
-  private readonly flags: UiFlags;
 
   constructor({
     activeScope,
@@ -114,7 +111,6 @@ class HostServiceGatewayHost extends GatewayHostApi {
     feedback,
     organizations,
     plan,
-    flags,
   }: {
     activeScope: GatewayScope;
     scopeHost: UiScopeHost | undefined;
@@ -125,7 +121,6 @@ class HostServiceGatewayHost extends GatewayHostApi {
     feedback: UiFeedback;
     organizations: readonly GatewayOrganization[];
     plan: GatewayPlan;
-    flags: UiFlags;
   }) {
     super();
     this.activeScope = activeScope;
@@ -137,7 +132,6 @@ class HostServiceGatewayHost extends GatewayHostApi {
     this.feedback = feedback;
     this.organizations_ = organizations;
     this.plan_ = plan;
-    this.flags = flags;
   }
 
   scope(): GatewayScope {
@@ -182,10 +176,6 @@ class HostServiceGatewayHost extends GatewayHostApi {
 
   plan(): GatewayPlan {
     return this.plan_;
-  }
-
-  guardrailsNameEvaluators(): boolean {
-    return this.flags.flag(FrontendFlags.release_online_evaluations_editor) === true;
   }
 
   deployment(): GatewayDeployment {
@@ -233,7 +223,6 @@ export default function GatewayHostMount({ children }: { children?: ReactNode })
   const { session, navigation, route, feedback } = useUiHostServices();
   const { organizationId, projectId } = useUiScope().activeScope();
   const scopeHost = useUiScope().scopeHost();
-  const flags = useUiFlags();
   const { isSaaS, appBaseUrl, gatewayBaseUrl } = useUiDeployment();
 
   // Shares the tRPC cache entry with every other reader of this procedure, so
@@ -269,7 +258,6 @@ export default function GatewayHostMount({ children }: { children?: ReactNode })
         feedback,
         organizations,
         plan,
-        flags,
       }),
     [
       organizationId,
@@ -284,7 +272,6 @@ export default function GatewayHostMount({ children }: { children?: ReactNode })
       feedback,
       organizations,
       plan,
-      flags,
     ],
   );
 

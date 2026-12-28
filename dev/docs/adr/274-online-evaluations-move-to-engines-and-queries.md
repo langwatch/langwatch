@@ -95,6 +95,9 @@ every row the move writes, and so does this release with the editor flag turned 
    | `AS_GUARDRAIL`, `MANUALLY`                                                                | left `not_online`                                  |
    | a monitor with no evaluator row                                                           | engine reported as `no_evaluator_row`              |
 
+   A guardrail with no evaluator row gets one from `monitor:give-guardrails-an-evaluator`, with the
+   check type and settings it runs with, because its settings are edited on its evaluator.
+
    `MONITOR_MOVED_QUERY` is `SELECT TraceId FROM traces`: a version 2 streaming plan with no
    condition and no variable. `MONITOR_MOVED_CONVERSATION_QUERY` is
    `SELECT TraceId, ConversationId FROM conversations` with the end rule
@@ -163,7 +166,7 @@ every row the move writes, and so does this release with the editor flag turned 
    cleared, and the idle timeout stays as written. An edit in the old drawer with the flag off never
    leaves a stale query or quiet end.
 
-8. **Rollout.** Both steps and `monitor:move-retired-evaluators` set `runsAutomaticallyOnSelfHosted: true`,
+8. **Rollout.** Both steps, `monitor:move-retired-evaluators` and `monitor:give-guardrails-an-evaluator` set `runsAutomaticallyOnSelfHosted: true`,
    `enrolledAutomatically: true` and `requiresOperatorConfirmation: false`, and
    `release_online_evaluations_editor` is on by default from the same release.
    - Cloud: the first release of the steps enrolled one organization at a time, run by an operator
@@ -246,12 +249,20 @@ every row the move writes, and so does this release with the editor flag turned 
     `Monitor.piiPriceConfirmedAt` are no longer read or written.
     See `modules/monitor/specs/monitor-pii-switched-on.feature`.
 
+14. **The flag is gone.** The old online evaluation drawer, its list and
+    `release_online_evaluations_editor` are removed now that it is on for everyone. The evaluator
+    drawer stays for ready-made and workflow evaluators and for experiments, and the old automation
+    drawer for the actions the new editor does not offer. Every project records engines, runs
+    its queries and is moved: the rules above for a flag that is off hold only on an older release
+    after a rollback, and a project held for its flag is moved by the next hourly pass. The
+    query-only mark of decision 6 stays while a rollback to such a release is supported.
+
 ## Rollback
 
 The previous release reads every row the move writes. A stored engine parses on its schema
 (`llm_judge`, `decision` and `specialised` are kinds it knows) and agrees with the legacy fields,
 which win on read. A moved monitor carries a query, plan and end rule it already
-reads; on the previous release, and on this one with the flag off, the monitor runs on its
+reads; on the previous release with the flag off, the monitor runs on its
 preconditions, which judge the same traces (decision 9). The previous release does not check
 preconditions after a query matches (decision 6) and never reads the mark, so with the flag on it
 judges every trace, or every conversation end, of a moved monitor whose preconditions are not

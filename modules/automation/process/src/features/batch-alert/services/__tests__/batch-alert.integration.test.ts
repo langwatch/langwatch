@@ -26,7 +26,6 @@ import {
 } from "../../../../__tests__/fixtures/graph-activity.fixture.ts";
 import {
   createTestSlackDestinations,
-  fixedQueryFlag,
   followUpMonitor,
   monitorGateOver,
 } from "../../../../__tests__/testing.ts";
@@ -112,7 +111,6 @@ describe.skipIf(!databaseUrl)("given a batch alert stored in Postgres", () => {
     );
     const incidents = PrismaValueAlertIncidentRepository.create(database());
     return BatchAlertService.create({
-      flag: fixedQueryFlag(true),
       triggers,
       monitorGate: monitorGateOver([followUpMonitor({ id: MONITOR })]),
       incidents,

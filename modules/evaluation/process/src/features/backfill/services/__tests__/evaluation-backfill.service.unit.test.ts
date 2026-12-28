@@ -126,20 +126,6 @@ describe("which evaluations and dates a backfill takes", () => {
     expect(byConversation.to).toBe(NOW - 30 * MINUTE_MS);
     expect(byConversation.unit).toBe("conversation");
   });
-
-  /** @scenario "Without the flag no backfill is previewed, started or run" */
-  it("refuses a preview and a start with the flag off, and stops a running one", async () => {
-    const harness = backfillHarness({ traces: storedTraces({ count: 3 }) });
-    await harness.start(WEEK_AGO);
-    harness.state.flag = false;
-
-    const refused = { code: "online_evaluations_editor_not_enabled" };
-    await expect(harness.preview(WEEK_AGO)).rejects.toMatchObject(refused);
-    await expect(harness.start(WEEK_AGO)).rejects.toMatchObject(refused);
-    await harness.run();
-    expect(await harness.read()).toMatchObject({ status: "stopped", stopReason: "not_enabled" });
-    expect(harness.sent).toEqual([]);
-  });
 });
 
 describe("a backfill's preview", () => {

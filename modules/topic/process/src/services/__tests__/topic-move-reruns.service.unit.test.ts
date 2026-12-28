@@ -1,5 +1,5 @@
 /**
- * The move run again, held on its flags or a refusal, and over an evaluation a member deleted or
+ * The move run again, held on its settings or a refusal, and over an evaluation a member deleted or
  * changed. Spec: modules/topic/specs/topic-move-to-evaluation.feature.
  */
 import { EvaluatorNotFoundError } from "@langwatch/evaluator-contract";
@@ -108,28 +108,7 @@ describe("TopicMoveService re-runs and holds", () => {
     });
   });
 
-  describe("given its flags", () => {
-    /** @scenario "An organization with the flag off is held and moved once the flag is on" */
-    it("holds the project while the flag is off and moves it once on", async () => {
-      const h = harness({ flag: "off" });
-
-      const held = await h.move();
-
-      expect(held).toMatchObject({
-        status: "migrated",
-        heldReason: "person",
-        report: { reason: "online_evaluations_editor_off" },
-      });
-      expect(h.evaluators).toHaveLength(0);
-      expect(h.monitors).toHaveLength(0);
-
-      h.state.flag = "on";
-      const moved = await h.move();
-
-      expect(moved.status).toBe("finalized");
-      expect(h.monitors).toHaveLength(1);
-    });
-
+  describe("given its settings", () => {
     /** @scenario "Without the NLP service a project keeps the daily clustering" */
     it("holds the project and creates nothing when no NLP service is configured", async () => {
       const h = harness({ nlpServiceUrl: null });
@@ -141,16 +120,6 @@ describe("TopicMoveService re-runs and holds", () => {
       });
       expect(h.evaluators).toHaveLength(0);
       expect(h.monitors).toHaveLength(0);
-    });
-
-    it("waits without a person when the flag cannot be read", async () => {
-      const h = harness({ flag: "unreadable" });
-
-      await expect(h.move()).resolves.toMatchObject({
-        status: "migrated",
-        heldReason: "pending",
-        report: { reason: "flag_unreadable" },
-      });
     });
 
     /** @scenario "Every project gets its evaluation before any history is sent" */

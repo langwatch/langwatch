@@ -6,8 +6,7 @@ Feature: PII detection in the online evaluation editor points at Data privacy
   redaction level from Data privacy, and offers to turn redaction on (modules/data-privacy/adrs/002).
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And a member who manages evaluations opens the editor
+    Given a member who manages evaluations opens the editor
 
   # The PII body
 

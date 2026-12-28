@@ -1,6 +1,6 @@
 /**
  * @see modules/automation/specs/trigger-query-value-alerts.feature
- * Alerts on a query's value over the memory store: the sweep's cadence and flag, and one check's
+ * Alerts on a query's value over the memory store: the sweep's cadence, and one check's
  * statement, groups and incidents, with analytics answering from a table of rows.
  */
 import {
@@ -36,7 +36,6 @@ import {
 } from "../../../../__tests__/fixtures/tools-restricted-project.fixture.ts";
 import {
   createTestSlackDestinations,
-  fixedQueryFlag,
   followUpMonitor,
   monitorGateOver,
 } from "../../../../__tests__/testing.ts";
@@ -187,12 +186,11 @@ describe("ValueAlertSweepService", () => {
     });
   });
 
-  function sweep(flagOn: boolean) {
+  function sweep() {
     return ValueAlertSweepService.create({
       incidents: MemoryValueAlertIncidentRepository.create(store),
       triggers: MemoryTriggerRepository.create(store),
       latestEvaluations: latest,
-      flag: fixedQueryFlag(flagOn),
       logger: new SilentLogger(),
     });
   }
@@ -212,18 +210,11 @@ describe("ValueAlertSweepService", () => {
       skipCode: null,
     });
 
-    const candidates = await sweep(true).decide({ now: NOW });
+    const candidates = await sweep().decide({ now: NOW });
 
     expect(candidates).toEqual([
       { triggerId: "trigger-1", projectId: PROJECT, reason: "scheduled-check" },
     ]);
-  });
-
-  /** @scenario "With the flag off a value alert is not checked" */
-  it("returns nothing with the flag off", async () => {
-    store.triggers.set("trigger-1", valueTrigger());
-
-    expect(await sweep(false).decide({ now: NOW })).toEqual([]);
   });
 });
 

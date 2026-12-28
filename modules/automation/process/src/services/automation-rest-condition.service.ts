@@ -22,7 +22,6 @@ import {
 import { assertValueAlertKeepsACondition } from "../rules/trigger-query-save.rules.ts";
 import type { AutomationLogger } from "./automation.service.ts";
 import type { TriggerFilterValidationService } from "./trigger-filter-validation.service.ts";
-import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 import type { TriggerQueryMigrationService } from "./trigger-query-migration.service.ts";
 import type { TriggerQueryPlanner, TriggerSwitchOnCheck } from "./trigger-query.service.ts";
 
@@ -33,7 +32,6 @@ export interface AutomationRestConditionCollaborators {
   logger: AutomationLogger;
   /** Translate on write (ADR-258): absent, a save keeps today's columns. */
   queryMigration?: Pick<TriggerQueryMigrationService, "decide">;
-  queryFlag?: TriggerQueryFlag;
 }
 
 /** The query-born columns an update writes; empty when the save does not touch them. */
@@ -65,16 +63,16 @@ export class AutomationRestConditionService {
   private constructor(private readonly deps: AutomationRestConditionCollaborators) {}
 
   /**
-   * The statement an old condition proves equal to, when the project's flag is on (ADR-258).
-   * Empty when off or when deciding fails, so the save keeps today's columns.
+   * The statement an old condition proves equal to (ADR-258). Empty when deciding fails, so the
+   * save keeps the filter alone.
    */
   async translateConditionToQuery(input: {
     projectId: string;
     filterQuery: string | null;
     filters: Record<string, unknown>;
   }): Promise<DerivedQuery | undefined> {
-    const { queryMigration, queryFlag } = this.deps;
-    if (!queryMigration || !queryFlag || !(await queryFlag.isOn(input.projectId))) return undefined;
+    const { queryMigration } = this.deps;
+    if (!queryMigration) return undefined;
     try {
       return await queryMigration.decide({
         projectId: input.projectId,
@@ -162,7 +160,7 @@ export class AutomationRestConditionService {
       saver,
       triggerId: stored.id,
     });
-    // A graph alert keeps its graph for the flag-off path; only a value query can stand in for it.
+    // A graph alert keeps its graph; only a value query can stand in for its series.
     if (stored.customGraphId !== null && planned.matchPlan.shape !== "value") {
       throw new TriggerQueryConflictError({ field: "customGraphId" });
     }
@@ -173,7 +171,7 @@ export class AutomationRestConditionService {
     return { ...planned, filters: {}, filterQuery: null, queryMigration: null };
   }
 
-  /** A trace automation's condition after this save, translated when the flag is on. */
+  /** A trace automation's condition after this save, translated to a statement. */
   private async derivedUpdate({
     projectId,
     stored,

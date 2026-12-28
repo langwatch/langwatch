@@ -45,20 +45,17 @@ const checkTypeOf = (id: string) => (id === "pii" ? "presidio/pii_detection" : i
 
 function catalogueWith({
   seeds,
-  isEditorOn = true,
   monitored = [],
   piiAccess = { kind: "available" },
   piiTerms = { kind: "charged", by: "checks_price", since: 0 },
 }: {
   seeds: Record<string, SeededEvaluator>;
-  isEditorOn?: boolean;
   /** The evaluators that have an enabled guardrail monitor. */
   monitored?: string[];
   piiAccess?: PiiEvaluationAccess;
   piiTerms?: PiiCheckTerms["terms"];
 }) {
   const evaluators = evaluatorsOf(seeds);
-  const flag = { isEditorOn };
   const plan = { access: piiAccess, terms: piiTerms };
   const listEnabledGuardrailMonitors = vi.fn<MonitorApi["listEnabledGuardrailMonitors"]>(
     async ({ evaluatorIds }) =>
@@ -77,7 +74,7 @@ function catalogueWith({
       repository: repositories.guardrails,
       transactions: repositories.transactions,
       evaluators,
-      guardrailEvaluators: guardrailEvaluatorsWith({ evaluators, isEditorOn: flag.isEditorOn }),
+      guardrailEvaluators: guardrailEvaluatorsWith({ evaluators }),
       monitors: createApiFixture<MonitorApi>({ listEnabledGuardrailMonitors }),
       privacy: createApiFixture<DataPrivacyApi>({
         getPiiEvaluationAccess: async () => plan.access,
@@ -111,7 +108,6 @@ function catalogueWith({
     service,
     create,
     edit,
-    flag,
     plan,
     listEnabledGuardrailMonitors,
     repositories,
@@ -129,7 +125,7 @@ const TWO_VERSIONS: SeededEvaluator = {
 };
 
 describe("GatewayGuardrailService", () => {
-  describe("when the editor flag is on", () => {
+  describe("when a guardrail is saved on an evaluator", () => {
     /** @scenario "A guardrail is saved on an evaluator and a label with no monitor" */
     it("keeps the evaluator, the label and its variables without asking for a monitor", async () => {
       const { create, listEnabledGuardrailMonitors } = catalogueWith({
@@ -496,7 +492,7 @@ describe("GatewayGuardrailService", () => {
 
     /** @scenario "The guardrail list says which guardrails detect PII" */
     it("lists which ones detect it, at their label or by their online evaluation", async () => {
-      const { create, flag, service } = catalogueWith({
+      const { create, repositories, service } = catalogueWith({
         seeds: SEEDS,
         monitored: ["pii", "judge"],
       });
@@ -504,9 +500,16 @@ describe("GatewayGuardrailService", () => {
       await create({ evaluatorId: "judge", name: "b" });
       await create({ evaluatorId: "moved", name: "c", evaluatorLabel: "production" });
       await create({ evaluatorId: "moved", name: "d" });
-      flag.isEditorOn = false;
-      await create({ evaluatorId: "pii", name: "e" });
-      await create({ evaluatorId: "judge", name: "f" });
+      const onMonitor = {
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        direction: "PRE",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
+      } as const;
+      await repositories.guardrails.create({ ...onMonitor, evaluatorId: "pii", name: "e" });
+      await repositories.guardrails.create({ ...onMonitor, evaluatorId: "judge", name: "f" });
 
       const rows = await service().list(PROJECT_ID);
 
@@ -645,7 +648,7 @@ describe("GatewayGuardrailService", () => {
       },
     );
 
-    /** A guardrail made on a monitor of "check", as they were before the editor flag was on. */
+    /** A guardrail made on a monitor of "check", with no variables of its own. */
     const onMonitor = async ({
       check,
       monitor = {},
@@ -653,12 +656,17 @@ describe("GatewayGuardrailService", () => {
       check: SeededEvaluator;
       monitor?: Partial<EnabledGuardrailMonitor>;
     }) => {
-      const catalogue = catalogueWith({
-        seeds: { check },
-        isEditorOn: false,
-        monitored: ["check"],
+      const catalogue = catalogueWith({ seeds: { check }, monitored: ["check"] });
+      const { id } = await catalogue.repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        direction: "POST",
+        evaluatorId: "check",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
       });
-      const { id } = await catalogue.create({ evaluatorId: "check", direction: "POST" });
       const [enabled] = await catalogue.listEnabledGuardrailMonitors({
         projectId: PROJECT_ID,
         evaluatorIds: ["check"],
@@ -717,13 +725,20 @@ describe("GatewayGuardrailService", () => {
         seeds: { check: labelled, other: { versions: [textCheck] } },
         monitored: ["check"],
       });
-      const { create, flag } = catalogue;
+      const { create } = catalogue;
       const variables = { input: "input" } as const;
       await create({ evaluatorId: "check", evaluatorLabel: "production", variables });
       await create({ evaluatorId: "other", variables });
-      flag.isEditorOn = false;
-      await create({ evaluatorId: "check" });
-      flag.isEditorOn = true;
+      await catalogue.repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        direction: "PRE",
+        evaluatorId: "check",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
+      });
       const after = codeTaking("input", "output");
       await expect(askAbout({ ...catalogue, after })).resolves.toEqual([]);
 
@@ -743,30 +758,23 @@ describe("GatewayGuardrailService", () => {
     });
   });
 
-  describe("when the editor flag is off", () => {
-    /** @scenario "With the editor flag off a guardrail still needs a guardrail monitor" */
-    it("refuses an evaluator with no guardrail monitor", async () => {
-      const { create } = catalogueWith({
-        seeds: { judge: { versions: [decisionJudge] } },
-        isEditorOn: false,
-      });
-
-      await expect(create({ evaluatorId: "judge" })).rejects.toMatchObject({
-        code: "gateway_guardrail_evaluator_invalid",
-      });
-    });
-  });
-
-  describe("when a guardrail made on a monitor is edited with the flag on", () => {
+  describe("when a guardrail made on a monitor is edited", () => {
     /** @scenario "Editing a guardrail made on a monitor keeps it on the monitor" */
     it("keeps running the monitor's evaluator", async () => {
-      const { create, service, flag } = catalogueWith({
+      const { service, repositories } = catalogueWith({
         seeds: { judge: { versions: [llmJudge] } },
-        isEditorOn: false,
         monitored: ["judge"],
       });
-      const { id } = await create({ evaluatorId: "judge" });
-      flag.isEditorOn = true;
+      const { id } = await repositories.guardrails.create({
+        projectId: PROJECT_ID,
+        actorUserId: "user-1",
+        name: "Guardrail",
+        direction: "PRE",
+        evaluatorId: "judge",
+        evaluatorLabel: null,
+        variables: null,
+        usesMonitor: true,
+      });
 
       await expect(
         service().update({

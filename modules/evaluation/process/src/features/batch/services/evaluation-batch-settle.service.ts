@@ -37,11 +37,9 @@ export class EvaluationBatchSettleService {
   /** Never throws: the clock's tick goes on, and an unrecorded window is tried on the next one. */
   async reportSettled({
     monitorIds,
-    isOn,
     nowMs,
   }: {
     monitorIds: readonly string[];
-    isOn: (projectId: string) => Promise<boolean>;
     nowMs: number;
   }): Promise<void> {
     try {
@@ -55,7 +53,7 @@ export class EvaluationBatchSettleService {
         byMonitor.set(key, [...(byMonitor.get(key) ?? []), window]);
       }
       for (const group of byMonitor.values()) {
-        await this.reportMonitor({ windows: group, isOn, nowMs });
+        await this.reportMonitor({ windows: group, nowMs });
       }
     } catch (error) {
       logger.warn({ error }, "The batch clock could not read the windows to record as settled");
@@ -64,15 +62,13 @@ export class EvaluationBatchSettleService {
 
   private async reportMonitor({
     windows,
-    isOn,
     nowMs,
   }: {
     windows: readonly BatchWindowRecord[];
-    isOn: (projectId: string) => Promise<boolean>;
     nowMs: number;
   }): Promise<void> {
     const [first] = windows;
-    if (!first || !(await isOn(first.projectId))) return;
+    if (!first) return;
     const key = { projectId: first.projectId, monitorId: first.monitorId };
     try {
       const counts = await this.deps.results.findBatchCounts({

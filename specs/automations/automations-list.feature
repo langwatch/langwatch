@@ -44,7 +44,6 @@ Feature: Seeing what your automations are doing
       Given an automation that has fired several times this month
       When I look at the automations page
       Then it shows when it last fired
-      And it shows how often it fired recently
 
     # Gap: only the view drawer asserts the never-fired copy; no test renders the automations list for it.
     @unimplemented

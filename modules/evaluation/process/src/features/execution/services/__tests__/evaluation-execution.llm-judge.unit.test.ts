@@ -6,7 +6,6 @@
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { evaluatorFailureOf } from "@langwatch/evaluation-contract";
 import type { EvaluatorApi, EvaluatorEngine } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   AiCallFailedError,
   AiContentFilteredError,
@@ -23,7 +22,6 @@ import { notKeptMonitorJudgments } from "../../../../__tests__/support/instant-e
 import { judgeFiles } from "../../../../__tests__/support/judge-files.fixtures.ts";
 import { MemoryMonitorErrorRateRepository } from "../../../../repositories/memory/memory.monitor-error-rate.repository.ts";
 import { EvaluationLifecycleService } from "../../../../services/evaluation-lifecycle.service.ts";
-import type { LangevalsEvaluatorService } from "../../../evaluators/services/langevals-evaluator.service.ts";
 import { MonitorErrorRateService } from "../../../monitors/services/monitor-error-rate.service.ts";
 import { EvaluationExecutionService } from "../evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../evaluation-llm-judge.service.ts";
@@ -38,17 +36,6 @@ vi.mock("@langwatch/observability", async (importOriginal) => {
 
 const MODEL = "openai/gpt-6-luna";
 const PASS_FAIL: EvaluatorEngine = { kind: "llm_judge", resultType: "pass_fail" };
-const CORRECTED: EvaluatorEngine = {
-  ...PASS_FAIL,
-  examples: [
-    {
-      annotationId: "annotation-1",
-      variables: { output: "Try looking harder." },
-      expected: { passed: false },
-      note: "It mocks the customer",
-    },
-  ],
-};
 
 function buildTrace(overrides: Partial<Trace> = {}): Trace {
   return {
@@ -107,13 +94,11 @@ function stableBlockMemory() {
 }
 
 function buildService({
-  flag = async () => true,
   answer = TRUE_VERDICT,
   trace = buildTrace(),
   augmentResult = ({ result }: { result: unknown }) => result,
   stableBlocks = stableBlockMemory(),
 }: {
-  flag?: () => Promise<boolean>;
   answer?: () => Promise<unknown>;
   trace?: Trace;
   augmentResult?: (input: { result: unknown }) => unknown;
@@ -125,10 +110,6 @@ function buildService({
     code: "instant_eval_hosted_disabled" as const,
     message: "refused for this test",
   }));
-  const evaluate = vi
-    .fn<LangevalsEvaluatorService["evaluate"]>()
-    .mockResolvedValue({ status: "processed", score: 1, passed: true, details: "langevals" });
-  const isEnabled = vi.fn(flag);
   const augment = vi.fn(augmentResult);
   const evaluators = createApiFixture<EvaluatorApi>({
     augmentResult: (input) => augment(input) as ReturnType<EvaluatorApi["augmentResult"]>,
@@ -149,8 +130,8 @@ function buildService({
       },
     },
     spanDigest: { format: vi.fn().mockResolvedValue(""), formatThread: vi.fn() },
-    modelEnvResolver: { resolveForEvaluator: vi.fn().mockResolvedValue({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: {
       run: () => {
@@ -173,20 +154,20 @@ function buildService({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
-    privacy: createApiFixture<DataPrivacyApi>(),
+    privacy: createApiFixture<DataPrivacyApi>({
+      evaluatePiiOnModel: async () => ({ kind: "answered", findings: [], anonymized: undefined }),
+    }),
     llmJudge: EvaluationLlmJudgeService.create({
       media: judgeFiles(),
       models: createApiFixture<ModelProviderApi>({
         judgeStructured,
         assertEvaluatorModelEnabled: async () => {},
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled }),
-      projects,
       evaluators,
       stableBlocks,
     }),
   });
-  return { service, evaluate, calls, augment, decide };
+  return { service, calls, augment, decide };
 }
 
 const monitorWith = (engine: EvaluatorEngine | null) => ({
@@ -205,7 +186,7 @@ const judgeRun = {
 };
 
 describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     describe("when a pass/fail LLM judge evaluation runs for a trace", () => {
       /** @scenario "A judge call's spend row names the online evaluation it was made for" */
       it("names the online evaluation on the judge's call", async () => {
@@ -218,12 +199,11 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
       });
 
       /** @scenario An LLM judge engine runs in TypeScript */
-      it("asks judgeStructured with the evaluator's model and never calls langevals", async () => {
-        const { service, evaluate, calls } = buildService();
+      it("asks judgeStructured with the evaluator's model", async () => {
+        const { service, calls } = buildService();
 
         const result = await service.execute(judgeRun);
 
-        expect(evaluate).not.toHaveBeenCalled();
         const call = calls[0];
         expect(call).toMatchObject({ projectId: "proj-1", model: MODEL });
         expect(call?.system).toContain("Return false when the output is rude");
@@ -274,19 +254,18 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
     describe("when the run's saved version names no engine", () => {
       /** @scenario A judge saved with no engine runs as the judge its settings name */
       it("asks judgeStructured with the model its settings name", async () => {
-        const { service, evaluate, calls } = buildService();
+        const { service, calls } = buildService();
 
         await service.execute({ ...judgeRun, monitor: monitorWith(null) });
 
         expect(calls).toMatchObject([{ model: judgeRun.settings.model }]);
-        expect(evaluate).not.toHaveBeenCalled();
       });
     });
 
     describe("when a judge on a decision model runs", () => {
       /** @scenario A judge on a decision model and a specialised check do not run as an LLM judge */
       it("asks the decision model and never judgeStructured", async () => {
-        const { service, evaluate, calls, decide } = buildService();
+        const { service, calls, decide } = buildService();
 
         await service.execute({
           ...judgeRun,
@@ -296,22 +275,20 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
         expect(calls).toHaveLength(0);
         expect(decide).toHaveBeenCalledTimes(1);
-        expect(evaluate).not.toHaveBeenCalled();
       });
     });
 
     describe("when a specialised check runs", () => {
       /** @scenario A judge on a decision model and a specialised check do not run as an LLM judge */
       it("never asks judgeStructured", async () => {
-        const { service, evaluate, calls } = buildService();
+        const { service, calls } = buildService();
 
         await service.execute({
           ...judgeRun,
-          evaluatorType: "ragas/response_relevancy",
-          monitor: monitorWith({ kind: "specialised", evaluatorType: "ragas/response_relevancy" }),
+          evaluatorType: "presidio/pii_detection",
+          monitor: monitorWith({ kind: "specialised", evaluatorType: "presidio/pii_detection" }),
         });
         expect(calls).toHaveLength(0);
-        expect(evaluate).toHaveBeenCalledTimes(1);
       });
     });
 
@@ -438,13 +415,12 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
 
       /** @scenario "An LLM judge on a server with no NLP service says so" */
       it("records an error that names the service, not a model provider", async () => {
-        const { service, evaluate } = buildService({ answer });
+        const { service } = buildService({ answer });
 
         const result = await service.execute(judgeRun);
 
         expect(result.error).toMatch(/^The NLP service is needed for LLM judges, /);
         expect(result.reason).toBe("evaluator_cannot_run");
-        expect(evaluate).not.toHaveBeenCalled();
       });
 
       /** @scenario "An LLM judge on a server with no NLP service says so" */
@@ -644,27 +620,6 @@ describe("Feature: An online evaluation's LLM judge runs in TypeScript", () => {
         expect(refusal.fault).toBe("customer");
         expect(refusal.retryable).toBe(false);
       });
-    });
-  });
-
-  describe("given a project with release_online_evaluations_editor off, or an unreadable flag", () => {
-    /** @scenario The editor flag does not decide where an LLM judge runs */
-    it.each([
-      ["off", async () => false],
-      [
-        "unreadable",
-        async () => {
-          throw new Error("flag store down");
-        },
-      ],
-    ])("asks judgeStructured with the flag %s", async (_name, flag) => {
-      const { service, evaluate, calls } = buildService({ flag });
-      const corrected = { ...judgeRun, monitor: monitorWith(CORRECTED) };
-
-      expect((await service.execute(corrected)).status).toBe("processed");
-      expect(calls).toHaveLength(1);
-      expect(JSON.stringify(calls[0]?.messages)).toContain("It mocks the customer");
-      expect(evaluate).not.toHaveBeenCalled();
     });
   });
 
@@ -877,7 +832,7 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
 
     /** @scenario "A re-score reads the trace's system instructions as an online run does" */
     it("judges a re-score here with the request an online run sends", async () => {
-      const { service, calls, evaluate } = buildService({
+      const { service, calls } = buildService({
         trace: buildTrace({ spans: [agentSpan] as Trace["spans"] }),
       });
       const { monitor: _monitor, ...run } = judgeRun;
@@ -892,7 +847,6 @@ describe("Feature: An online evaluation's LLM judge reuses a cached prompt prefi
       expect(JSON.stringify(again?.messages)).toContain("Never promise refunds.");
       expect(again?.messages).toEqual(online?.messages);
       expect(rescored).toMatchObject({ status: "processed", passed: true });
-      expect(evaluate).not.toHaveBeenCalled();
     });
 
     /** @scenario A trace with only system instructions has nothing to evaluate */

@@ -1,4 +1,4 @@
-/** One evaluation's Results tab, read while the editor flag is on (ADR-245). */
+/** One evaluation's Results tab (ADR-245). */
 
 import { nowEpochMs } from "@langwatch/time";
 import { useState } from "react";
@@ -18,7 +18,6 @@ export function useOnlineEvaluationResults({
   projectId,
   monitorId,
   timeZone,
-  enabled,
   linked,
   refreshMs,
   now = nowEpochMs,
@@ -26,7 +25,6 @@ export function useOnlineEvaluationResults({
   projectId: string | undefined;
   monitorId: string | undefined;
   timeZone: string;
-  enabled: boolean;
   linked?: { start: number; end: number } | undefined;
   /** How long until the results are read again; false while nothing adds to them. */
   refreshMs: () => number | false;
@@ -60,7 +58,7 @@ export function useOnlineEvaluationResults({
       end: bounds.end,
       timeZone,
     },
-    { enabled: !!projectId && !!monitorId && enabled, refetchInterval: refreshMs },
+    { enabled: !!projectId && !!monitorId, refetchInterval: refreshMs },
   );
 
   const pickWindow = (next: ResultWindowValue) => {

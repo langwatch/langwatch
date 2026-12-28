@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * Tests the online evaluations list while the editor is on: each row's last seven days, runs,
+ * Tests the online evaluations list: each row's last seven days, runs,
  * cost a day, cap and status, and the way to its Results tab.
  * @see modules/monitor/specs/online-evaluation-results-screens.feature
  * @see modules/monitor/specs/monitor-model-shutdown-notice.feature
@@ -32,7 +32,6 @@ const { state, calls } = vi.hoisted(() => ({
   calls: {
     summariesQuery: vi.fn(),
     summariesRefetch: vi.fn(),
-    performanceQuery: vi.fn(),
     toggle: vi.fn(),
     accept: vi.fn(),
     written: vi.fn(),
@@ -131,12 +130,6 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       },
       evaluations: {
         availableEvaluators: { useQuery: () => ({ data: {} }) },
-        getMonitorPerformanceForProject: {
-          useQuery: (input: unknown, options: { enabled: boolean }) => {
-            if (options.enabled) calls.performanceQuery(input);
-            return { data: [], isError: false, refetch: () => {} };
-          },
-        },
         listOnlineEvaluationSummaries: {
           useQuery: (input: unknown, options: { enabled: boolean }) => {
             if (options.enabled) calls.summariesQuery(input);
@@ -201,9 +194,8 @@ const summary = (overrides: Record<string, unknown> = {}) => ({
   ...overrides,
 });
 
-const editorOn = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}) =>
+const managerHost = (options: ConstructorParameters<typeof FakeMonitorHost>[0] = {}) =>
   new FakeMonitorHost({
-    editorEnabled: true,
     grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view", "cost:view"]),
     ...options,
   });
@@ -225,11 +217,11 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-describe("given the online evaluations editor is on", () => {
+describe("given a project with online evaluations", () => {
   describe("when the viewer opens the list", () => {
     /** @scenario Each row shows the engine, level, last seven days, runs, cost a day and status */
     it("reads the engine, level, week, runs, cost a day and an on switch", () => {
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("LLM judge")).toBeInTheDocument();
@@ -269,7 +261,7 @@ describe("given the online evaluations editor is on", () => {
         monitor({ createdBy: { id: "u1", name: "Ana" }, createdAt: "2026-12-03T23:30:00.000Z" }),
       ];
       state.summaries = [summary({ lastRunAt: Date.now() - 2 * 60 * 60 * 1000 })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(screen.getByRole("columnheader", { name: "Last ran" })).toBeInTheDocument();
@@ -286,7 +278,7 @@ describe("given the online evaluations editor is on", () => {
     it("says when it was created and shows no last run", () => {
       state.monitors = [monitor({ createdBy: null, createdAt: "2026-12-03T12:00:00.000Z" })];
       state.summaries = [summary({ lastRunAt: null })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       const lastRun = within(row).getByTestId("monitor-last-run-mon_judge");
@@ -305,7 +297,7 @@ describe("given the online evaluations editor is on", () => {
         monitor({ evaluator: { id: "evaluator_model", type: "evaluator", config } }),
         monitor({ id: "mon_plain", name: "Plain" }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
       vi.useRealTimers();
 
       expect(within(rowOf("mon_judge")).getByTestId("monitor-model-notice")).toHaveTextContent(
@@ -335,7 +327,7 @@ describe("given the online evaluations editor is on", () => {
           evaluator: { id: "evaluator_code", type: "code", config: { code: "x = 1" } },
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const model = within(rowOf("mon_model")).getByTestId("monitor-model-mon_model");
       expect(model).toHaveTextContent("gpt-6-luna");
@@ -360,7 +352,7 @@ describe("given the online evaluations editor is on", () => {
           },
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const model = within(rowOf("mon_decision")).getByTestId("monitor-model-mon_decision");
       expect(model).toHaveTextContent("LangWatch Instant (preview)");
@@ -386,7 +378,7 @@ describe("given the online evaluations editor is on", () => {
           },
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const model = within(rowOf("mon_retired")).getByTestId("monitor-model-mon_retired");
       expect(model).toHaveTextContent(/^Model no longer offered$/);
@@ -401,7 +393,7 @@ describe("given the online evaluations editor is on", () => {
         monitor(),
         monitor({ id: "mon_topics", name: "Topics", checkType: "langwatch/topic_clustering" }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       for (const [id, name] of [
         ["mon_judge", "LLM judge"],
@@ -441,7 +433,7 @@ describe("given the online evaluations editor is on", () => {
           }),
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_topics");
       expect(within(row).getByTestId("monitor-result-mon_topics-headline")).toHaveTextContent(
@@ -457,7 +449,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario The list leads to a new evaluation from the templates and to the guardrail drawer */
     it("opens the guardrail drawer and the evaluation templates, with no explanation line", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const host = editorOn();
+      const host = managerHost();
       renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
 
       await user.click(screen.getByRole("button", { name: /Set up guardrail/ }));
@@ -495,7 +487,7 @@ describe("given the online evaluations editor is on", () => {
           }),
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_score")).getByText("Mean score 0.72")).toBeInTheDocument();
       expect(within(rowOf("mon_topic")).getByText("billing 60%")).toBeInTheDocument();
@@ -506,7 +498,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario An evaluation without runs this week waits for traces */
     it("waits for traces and counts no runs", () => {
       state.summaries = [];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("Waiting for traces")).toBeInTheDocument();
@@ -521,7 +513,7 @@ describe("given the online evaluations editor is on", () => {
     it("says an older evaluation had no results this week", () => {
       state.monitors = [monitor({ createdAt: new Date(Date.now() - 30 * DAY).toISOString() })];
       state.summaries = [];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(screen.getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
         "No results in the last 7 days",
@@ -541,7 +533,7 @@ describe("given the online evaluations editor is on", () => {
         ...Object.keys(ids).map((monitorId) => summary({ monitorId, lastRunAt: quietAt })),
         summary({ monitorId: "mon_live", lastRunAt: Date.now() - 2 * 60 * 60 * 1000 }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
       vi.useRealTimers();
 
       expect(screen.getByTestId("monitor-quiet-mon_quiet")).toHaveTextContent(
@@ -561,7 +553,7 @@ describe("given the online evaluations editor is on", () => {
       state.summaries = [
         summary({ monitorId: "mon_paused", metric: null, totals: totals(), costPerDayUsd: null }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       for (const [id, word] of [
         ["mon_off", "Off"],
@@ -580,7 +572,7 @@ describe("given the online evaluations editor is on", () => {
     it("says everything was skipped, not that it waits for traces", () => {
       state.monitors = [monitor({ level: "thread" })];
       state.summaries = [summary({ metric: null, totals: totals({ skipped: 12 }) })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_judge")).getByText("All 12 conversations skipped")).toBeVisible();
     });
@@ -591,7 +583,7 @@ describe("given the online evaluations editor is on", () => {
         monitor({ level: "batch", query: "SELECT ConversationId FROM conversations" }),
       ];
       state.summaries = [summary({ metric: null, totals: totals({ skipped: 12 }) })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_judge")).getByText("All 12 conversations skipped")).toBeVisible();
     });
@@ -600,7 +592,7 @@ describe("given the online evaluations editor is on", () => {
     it("keeps a label with a comma on the first line", () => {
       const labels = [{ label: "late, but refunded", count: 79, share: 0.79, grouped: false }];
       state.summaries = [summary({ metric: "label", totals: totals({ runs: 100, labels }) })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
@@ -614,7 +606,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario "An evaluation that judged nothing because traces arrived too late says so" */
     it("says how many traces arrived too late instead of waiting for traces", () => {
       state.summaries = [summary({ metric: null, totals: totals({}), lateTraces: 120 })];
-      const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      const { unmount } = renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_judge")).getByTestId("monitor-result-mon_judge")).toHaveTextContent(
         "120 traces in this project arrived more than 3 days after they ran, so they weren't judged on arrival",
@@ -622,14 +614,14 @@ describe("given the online evaluations editor is on", () => {
       unmount();
 
       state.summaries = [summary({ metric: null, totals: totals({}), lateTraces: 0 })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
       expect(within(rowOf("mon_judge")).getByText("Waiting for traces")).toBeInTheDocument();
     });
 
     /** @scenario An evaluation whose runs all errored says so instead of waiting for traces */
     it("says how many traces failed with an error", () => {
       state.summaries = [summary({ metric: null, totals: totals({ errors: 8 }) })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("8 traces failed with an error")).toBeInTheDocument();
@@ -645,7 +637,7 @@ describe("given the online evaluations editor is on", () => {
           totals: totals({ runs: 40, passCount: 40, passed: 40, passRate: 1, errors: 8 }),
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText(/100% pass/)).toBeInTheDocument();
@@ -664,7 +656,7 @@ describe("given the online evaluations editor is on", () => {
         }),
       ];
       state.monitors = [monitor({ level: "thread" })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByTestId("monitor-result-mon_judge-headline")).toHaveTextContent(
@@ -684,7 +676,7 @@ describe("given the online evaluations editor is on", () => {
       state.summaries = [summary({ cappedUntil: tomorrow.getTime() })];
       renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
-        editorOn({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+        managerHost({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       );
 
       expect(within(rowOf("mon_judge")).getByText("Stopped until tomorrow")).toBeInTheDocument();
@@ -698,7 +690,7 @@ describe("given the online evaluations editor is on", () => {
       state.summaries = [summary({ cappedUntil: tomorrow.getTime() })];
       renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
-        editorOn({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
+        managerHost({ timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone }),
       );
 
       expect(within(rowOf("mon_judge")).getByText("Guardrail")).toBeInTheDocument();
@@ -708,7 +700,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario A built-in check that follows fixed rules shows Code as its engine */
     it("names a rule-based check's engine Code", () => {
       state.monitors = [monitor({ checkType: "langevals/competitor_blocklist" })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_judge")).getByText("Code")).toBeInTheDocument();
       expect(within(rowOf("mon_judge")).queryByText("Specialised model")).toBeNull();
@@ -743,7 +735,7 @@ describe("given the online evaluations editor is on", () => {
           costPerDayUsd: 0,
         }),
       ];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("Exact checks")).toBeInTheDocument();
@@ -756,7 +748,7 @@ describe("given the online evaluations editor is on", () => {
       state.summaries = [summary({ costPerDayUsd: null })];
       renderWithMonitorHost(
         <OnlineEvaluationsScreen />,
-        editorOn({ grants: new Set(["evaluations:view"]) }),
+        managerHost({ grants: new Set(["evaluations:view"]) }),
       );
 
       const cost = screen.getByTestId("monitor-cost-mon_judge");
@@ -767,7 +759,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario Cost that was never recorded reads as not recorded */
     it("reads an unrecorded cost as not recorded", () => {
       state.summaries = [summary({ costPerDayUsd: null })];
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(screen.getByTestId("monitor-cost-mon_judge")).toHaveTextContent("Not recorded");
     });
@@ -775,7 +767,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario The list shows placeholders while the seven-day results load */
     it("shows placeholders, not zero runs, until the results arrive", () => {
       state.summariesLoading = true;
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByTestId("monitor-result-loading-mon_judge")).toBeInTheDocument();
@@ -786,7 +778,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario The list explains a summaries read that failed */
     it("keeps every row and says the results are unavailable", () => {
       state.summariesError = true;
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       expect(within(rowOf("mon_judge")).getByText("Results unavailable")).toBeInTheDocument();
       expect(within(rowOf("mon_judge")).getByText("Refund within policy")).toBeInTheDocument();
@@ -798,7 +790,7 @@ describe("given the online evaluations editor is on", () => {
     it("reads the summaries again on Try again", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       state.summariesError = true;
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const banner = screen.getByTestId("summaries-error");
       expect(banner).toHaveTextContent("Couldn't load the last 7 days");
@@ -810,7 +802,7 @@ describe("given the online evaluations editor is on", () => {
     it("keeps the held results and offers a retry", () => {
       state.summariesError = true;
       state.summariesHeld = true;
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const row = rowOf("mon_judge");
       expect(within(row).getByText("85% pass")).toBeInTheDocument();
@@ -824,7 +816,7 @@ describe("given the online evaluations editor is on", () => {
   describe("when the viewer turns a status switch off", () => {
     beforeEach(async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
       await user.click(screen.getByRole("checkbox", { name: "Pause Refund within policy" }));
     });
 
@@ -862,7 +854,7 @@ describe("given the online evaluations editor is on", () => {
           preconditions: [],
         }),
       ];
-      const host = editorOn();
+      const host = managerHost();
       renderWithMonitorHost(<OnlineEvaluationsScreen />, host);
 
       await user.click(screen.getByRole("button", { name: /Actions for Refund within policy/ }));
@@ -878,7 +870,7 @@ describe("given the online evaluations editor is on", () => {
     it("reports the failure and leaves the evaluation running", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
       state.toggleError = new Error("internal_error");
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       const toggle = screen.getByRole("checkbox", { name: "Pause Refund within policy" });
       await user.click(toggle);
@@ -895,7 +887,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario A click on an evaluation opens its details page */
     it("opens its details page from the name", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       await user.click(screen.getByRole("link", { name: "Refund within policy" }));
 
@@ -917,7 +909,7 @@ describe("given the online evaluations editor is on", () => {
           },
         }),
       ];
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       await user.click(within(rowOf("mon_judge")).getByText("gpt-6-luna"));
 
@@ -927,7 +919,7 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario A click on an evaluation opens its details page */
     it("opens its details page from anywhere on the row, but not from its switch", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       await user.click(within(rowOf("mon_judge")).getByText("Trace"));
       expect(host.navigations).toEqual(["/web-app/online-evaluations/mon_judge"]);
@@ -939,28 +931,12 @@ describe("given the online evaluations editor is on", () => {
     /** @scenario A click on an evaluation opens its details page */
     it("stays on the list for a click on its actions menu or an item in it", async () => {
       const user = userEvent.setup({ pointerEventsCheck: 0 });
-      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+      const { host } = renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
       await user.click(screen.getByRole("button", { name: /Actions for Refund within policy/ }));
       await user.click(await screen.findByText("Delete"));
 
       expect(host.navigations).toEqual([]);
-    });
-  });
-});
-
-describe("given the online evaluations editor is off", () => {
-  describe("when the viewer opens the list", () => {
-    /** @scenario The list stays as it was while the editor is off */
-    it("shows the performance column and never reads the summaries", () => {
-      renderWithMonitorHost(<OnlineEvaluationsScreen />, new FakeMonitorHost());
-
-      expect(
-        screen.getByRole("columnheader", { name: "Performance, last 7 days" }),
-      ).toBeInTheDocument();
-      expect(calls.performanceQuery).toHaveBeenCalled();
-      expect(calls.summariesQuery).not.toHaveBeenCalled();
-      expect(screen.getByRole("button", { name: /Set up guardrail/ })).toBeInTheDocument();
     });
   });
 });
@@ -972,7 +948,7 @@ describe("given an evaluation that was paused automatically", () => {
     state.monitors = [
       monitor({ enabled: false, autoPausedAt: 1, autoPausedReason: "Too many errors" }),
     ];
-    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
   });
 
   /** @scenario An evaluation paused automatically says so under its switch */
@@ -1021,7 +997,7 @@ describe("given PII detection in the list", () => {
       monthlyMaximumNanoUsd: 100_000_000_000,
       pausedUntil: null,
     };
-    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
     await user.click(
       within(rowOf("mon_judge")).getByRole("button", { name: /^Confirm the price of/ }),
@@ -1038,7 +1014,7 @@ describe("given PII detection in the list", () => {
   it("says in its row that the monthly maximum is reached", () => {
     state.monitors = [pii({ enabled: true })];
     state.terms = { kind: "charged", pausedUntil: Date.UTC(2027, 0, 1) };
-    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
     expect(within(rowOf("mon_judge")).getByText("Monthly maximum reached")).toBeInTheDocument();
   });
@@ -1046,7 +1022,7 @@ describe("given PII detection in the list", () => {
   /** @scenario "PII detection that is on with no accepted price offers the price again" */
   it("offers nothing once the price is accepted", () => {
     state.monitors = [pii({ enabled: true })];
-    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
     expect(screen.queryByRole("button", { name: /^Confirm the price of/ })).toBeNull();
   });
@@ -1055,7 +1031,7 @@ describe("given PII detection in the list", () => {
   it("says on the switch that a guardrail that is off checks nothing", async () => {
     const user = userEvent.setup({ pointerEventsCheck: 0 });
     state.monitors = [pii({ enabled: false, executionMode: "AS_GUARDRAIL" })];
-    renderWithMonitorHost(<OnlineEvaluationsScreen />, editorOn());
+    renderWithMonitorHost(<OnlineEvaluationsScreen />, managerHost());
 
     await user.hover(screen.getByRole("checkbox", { name: "Resume Refund within policy" }));
 

@@ -141,7 +141,6 @@ function mountRunning({
 }: { estimates?: Estimates; seed?: MonitorWithEvaluator[] } = {}) {
   return mountMonitorRest({
     seed,
-    onlineEvaluationsEditor: true,
     analytics,
     evaluatorConfigs: {
       "evaluator-1": judge,
@@ -153,10 +152,9 @@ function mountRunning({
   });
 }
 
-function mount(isLangy = true, onlineEvaluationsEditor = true) {
+function mount(isLangy = true) {
   return mountMonitorRest({
     seed: [off, on],
-    onlineEvaluationsEditor,
     analytics,
     key: { isLangy, confirmations },
   });
@@ -164,11 +162,8 @@ function mount(isLangy = true, onlineEvaluationsEditor = true) {
 
 /** Over the real evaluator module, whose templates a Turn on reads. */
 function mountTemplates(isLangy = true) {
-  const evaluators = evaluatorOverMemory({
-    enabledFlags: ["release_online_evaluations_editor"],
-  });
+  const evaluators = evaluatorOverMemory();
   const api = mountMonitorRest({
-    onlineEvaluationsEditor: true,
     analytics,
     evaluatorApi: evaluators,
     modelProviders: createApiFixture<ModelProviderApi>({
@@ -263,14 +258,6 @@ describe("given a Langy key that creates one the save would refuse or not stop",
     const response = await mount().post("/api/monitors", { ...create, evaluatorId: "missing" });
 
     expect(await errorCodeOf(response)).toBe("evaluator_not_found");
-    expect(cards).toEqual([]);
-  });
-
-  /** @scenario "A save that would be refused shows no card" */
-  it("refuses a daily limit on a project without the new editor, with no card", async () => {
-    const response = await mount(true, false).post("/api/monitors", { ...create, dailyCapUsd: 5 });
-
-    expect(response.status).toBe(422);
     expect(cards).toEqual([]);
   });
 });
@@ -450,7 +437,6 @@ describe("given a Langy key that changes a saved online evaluation", () => {
     const settings = { model: "openai/gpt-5-mini" };
     const api = mountMonitorRest({
       seed: [off],
-      onlineEvaluationsEditor: true,
       analytics,
       evaluatorConfigs: { "evaluator-1": { ...judge, settings } },
       key: { isLangy: true, confirmations },
@@ -462,16 +448,6 @@ describe("given a Langy key that changes a saved online evaluation", () => {
 
     expect((await enable()).status).toBe(409);
     expect(cards).toHaveLength(2);
-  });
-
-  /** @scenario "The card promises no daily limit where the editor is off" */
-  it("says there is no daily limit on a project without the new editor", async () => {
-    await mount(true, false).post("/api/monitors/monitor-off/toggle", { enabled: true });
-
-    expect(shown().at(-1)?.starts).toEqual({
-      recordId: "monitor-off",
-      cost: "It has no daily limit.",
-    });
   });
 
   /** @scenario "The card promises no daily limit on a guardrail" */
@@ -655,26 +631,6 @@ describe("given a Langy key that changes one that is on", () => {
       expect(cards).toHaveLength(asked);
     },
   );
-
-  /** @scenario "A change that cannot cost more runs while the limit cannot be read" */
-  it("renames one that is on while it cannot be read whether the limit holds", async () => {
-    const api = mountRunning();
-    api.recoverySwitch.unreadable = true;
-
-    expect((await api.patch(RUNNING, { name: "Renamed" })).status).toBe(200);
-    expect(cards).toEqual([]);
-  });
-
-  /** @scenario "A limit that cannot be read refuses the change" */
-  it("refuses with no card when it cannot be read whether the limit holds", async () => {
-    const api = mountRunning();
-    api.recoverySwitch.unreadable = true;
-
-    expect((await api.patch(RUNNING, { dailyCapUsd: 50 })).status).toBe(500);
-    expect(cards).toEqual([]);
-    api.recoverySwitch.unreadable = false;
-    expect(await monitorsOf(api)).toEqual([expect.objectContaining({ dailyCapUsd: 1 })]);
-  });
 
   /** @scenario "Raising the cost of an online evaluation that is on waits for a click" */
   it.each<ConditionsCase>([

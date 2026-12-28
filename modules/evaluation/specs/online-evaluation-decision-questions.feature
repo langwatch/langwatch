@@ -6,8 +6,7 @@ Feature: A decision model judge asks several questions in one request, with a re
   count failures by their reason
 
   An evaluator on a decision model (the decision engine) can hold extra questions and a list of
-  reason codes beside its own question (ADR-240). While a project has
-  release_online_evaluations_editor on, an online evaluation asks them all in the same Instant
+  reason codes beside its own question (ADR-240). An online evaluation asks them all in the same Instant
   Evals request as the verdict question. The verdict question, built from the evaluator's own
   prompt and result type, alone decides the verdict. The extra answers are written to the
   details. The reason answer is read only when the run fails, after the failing answers decided
@@ -17,28 +16,15 @@ Feature: A decision model judge asks several questions in one request, with a re
 
   @unit
   Scenario: The extra questions and the reason question ride the verdict question's request
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a monitor whose evaluator is a pass/fail judge on a decision model with a "tone" question and three reasons
     When an evaluation runs for a trace
     Then Instant Evals is called once, with the verdict question, then "tone", then the reason question
     And the reason question offers the three reasons and "other"
 
   @unit
-  Scenario: The flag off asks the verdict question alone
-    Given a project with release_online_evaluations_editor off
-    When the same evaluation runs for a trace
-    Then Instant Evals is asked the verdict question alone
-    And the run records no reason
-
-  @unit
-  Scenario: A flag that cannot be read asks the verdict question alone
-    Given a project whose release_online_evaluations_editor flag read fails
-    When the same evaluation runs for a trace
-    Then Instant Evals is asked the verdict question alone and the run is not held up
-
-  @unit
   Scenario: Only a monitor's decision engine asks extra questions
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a decision judge with no questions or reasons, or a run with no monitor, evaluates a trace
     Then Instant Evals is asked the verdict question alone
 
@@ -108,7 +94,7 @@ Feature: A decision model judge asks several questions in one request, with a re
 
   @unit
   Scenario: Questions and reasons are saved on a decision model judge's engine
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a user saves a pass/fail judge on a decision model with a "tone" question and reasons
     Then the evaluator records the decision engine with the question and the reasons
     And a later save that does not name them keeps them, and sending null clears them
@@ -122,12 +108,6 @@ Feature: A decision model judge asks several questions in one request, with a re
   Scenario: Invalid questions and reasons are refused
     When a user saves reasons on a score judge, a reserved or repeated question id, "other" in the reasons, or a score question past 10 levels
     Then each save is refused as a validation error on decisionAsks
-
-  @unit
-  Scenario: Questions and reasons are refused while the project records no engine
-    Given a project with release_online_evaluations_editor off
-    When a user saves a decision model judge with reasons
-    Then the save is refused, so they are never silently dropped
 
   @unit
   Scenario: A stored decision engine keeps its questions while its model stays a decision model

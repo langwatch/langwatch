@@ -5,11 +5,7 @@ Feature: An online evaluation runs an evaluator the project already has
 
   Specialised model in How to judge lists the project's evaluators. Picking one points the online
   evaluation at it: saving writes the evaluation, never the evaluator. An evaluation whose
-  evaluator this form does not write, such as a workflow, opens with it already picked. Behind
-  release_online_evaluations_editor.
-
-  Background:
-    Given a project with release_online_evaluations_editor on
+  evaluator this form does not write, such as a workflow, opens with it already picked.
 
   @unit
   Scenario: The list holds the evaluators that can judge one trace

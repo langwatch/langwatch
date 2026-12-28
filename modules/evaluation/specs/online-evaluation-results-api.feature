@@ -4,12 +4,12 @@ Feature: Online evaluation results over the API
   So that I can see how they do and find what failed without opening the page
 
   Background:
-    Given a project with the online evaluations editor on
+    Given a project with online evaluations
 
   Rule: The API reads what the Results tab reads
 
-    The routes call the same reads as the page, under the same editor flag, window
-    and row limits. A window is the last days, seven unless named, or a start and
+    The routes call the same reads as the page, under the same window and row
+    limits. A window is the last days, seven unless named, or a start and
     an end in epoch milliseconds. Every route asks for evaluations:view.
 
     @integration
@@ -64,12 +64,6 @@ Feature: Online evaluation results over the API
     Scenario: The results of an evaluation the project does not have are not found
       When a key reads the results of an id the project does not have
       Then the request is refused with 404
-
-    @integration
-    Scenario: The API refuses results while the editor is off
-      Given a project with the online evaluations editor off
-      When a key reads the results
-      Then the request is refused with 403 and says results are not enabled
 
     @unit
     Scenario: Times keep their size in a generated client

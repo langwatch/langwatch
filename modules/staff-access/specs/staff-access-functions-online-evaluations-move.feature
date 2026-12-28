@@ -14,12 +14,6 @@ Feature: Online evaluations move ops function
     And the move ran as a dry run
 
   @unit
-  Scenario: org.online_evaluations_move lists the projects held for the editor flag
-    Given one of ACME's projects is held because the editor flag is off
-    When the agent calls "org.online_evaluations_move"
-    Then the held project comes back with its reason before its project's evaluations
-
-  @unit
   Scenario: org.online_evaluations_move never answers a free text type, a label name or a query
     Given an evaluation whose check type is free text, whose labels moved and whose query was left
     When the agent calls "org.online_evaluations_move"

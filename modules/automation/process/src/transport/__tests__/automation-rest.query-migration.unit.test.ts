@@ -72,10 +72,10 @@ const createdRow = async (rig: ReturnType<typeof createPublicApiRig>, filterQuer
 };
 
 describe("Feature: a filter saved over the API also gets the statement it proves equal to", () => {
-  describe("given the trigger query flag is on", () => {
-    /** @scenario "Saving a filter under the flag also stores the statement it proves equal to" */
+  describe("given a filter query saved over the API", () => {
+    /** @scenario "Saving a filter also stores the statement it proves equal to" */
     it("stores the filter query, the proven statement, its plan and an adopted decision", async () => {
-      const rig = createPublicApiRig({ query: { flagOn: true, migration } });
+      const rig = createPublicApiRig({ query: { migration } });
 
       const stored = await createdRow(rig, "cost:>0.5");
 
@@ -87,9 +87,9 @@ describe("Feature: a filter saved over the API also gets the statement it proves
       });
     });
 
-    /** @scenario "Saving a filter under the flag that does not prove equal keeps the old path" */
+    /** @scenario "Saving a filter that does not prove equal keeps the old path" */
     it("stores the filter query alone with a decision kept back for span_fields", async () => {
-      const rig = createPublicApiRig({ query: { flagOn: true, migration } });
+      const rig = createPublicApiRig({ query: { migration } });
 
       const stored = await createdRow(rig, "span.name:retrieve");
 
@@ -103,7 +103,7 @@ describe("Feature: a filter saved over the API also gets the statement it proves
 
     /** @scenario "Changing the filter of a migrated automation derives its statement again" */
     it("re-derives the statement and the decision from the new filter query", async () => {
-      const rig = createPublicApiRig({ rows: [migratedRow()], query: { flagOn: true, migration } });
+      const rig = createPublicApiRig({ rows: [migratedRow()], query: { migration } });
 
       const response = await rig.api.patch("/api/triggers/trigger_migrated", {
         filterQuery: "cost:>1",
@@ -117,47 +117,11 @@ describe("Feature: a filter saved over the API also gets the statement it proves
         queryMigration: { status: "adopted", source: decision("cost:>1", "adopted").source },
       });
     });
-  });
-
-  describe("given the trigger query flag is off", () => {
-    /** @scenario "Saving a filter with the flag off keeps today's columns" */
-    it("stores the filter query with no statement and no decision", async () => {
-      const rig = createPublicApiRig({ query: { flagOn: false, migration } });
-
-      const stored = await createdRow(rig, "cost:>0.5");
-
-      expect(stored).toMatchObject({
-        filterQuery: "cost:>0.5",
-        query: null,
-        matchPlan: null,
-        queryMigration: null,
-      });
-    });
-
-    /** @scenario "Changing the filter of a migrated automation with the flag off clears its statement" */
-    it("clears the statement, the plan and the decision", async () => {
-      const rig = createPublicApiRig({
-        rows: [migratedRow()],
-        query: { flagOn: false, migration },
-      });
-
-      const response = await rig.api.patch("/api/triggers/trigger_migrated", {
-        filterQuery: "cost:>1",
-      });
-
-      expect(response.status).toBe(200);
-      expect(rig.rows.get("trigger_migrated")).toMatchObject({
-        filterQuery: "cost:>1",
-        query: null,
-        matchPlan: null,
-        queryMigration: null,
-      });
-    });
 
     it("lets a migrated automation clear its filter only as one with no condition", async () => {
       const rig = createPublicApiRig({
         rows: [migratedRow()],
-        query: { flagOn: false, migration },
+        query: { migration },
       });
 
       const response = await rig.api.patch("/api/triggers/trigger_migrated", { filterQuery: "" });

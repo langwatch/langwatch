@@ -5,9 +5,8 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   So that a judge's verdict follows what I mean, and each run records what it cost
 
   An online evaluation whose evaluator version resolves to the LLM judge engine is judged in the
-  evaluation module through `ModelProviderApi.judgeStructured` (ADR-236, ADR-238), whatever the
-  project's release_online_evaluations_editor says (ADR-292). The variables are the trace data
-  the monitor maps today.
+  evaluation module through `ModelProviderApi.judgeStructured` (ADR-236, ADR-238). The variables
+  are the trace data the monitor maps today.
 
   # --- Routing ---
 
@@ -16,14 +15,6 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a monitor whose evaluator version is the LLM judge engine with a pass/fail result
     When an evaluation runs for a trace
     Then the judge is asked through judgeStructured with the evaluator's model
-    And langevals is never called
-
-  @unit
-  Scenario: The editor flag does not decide where an LLM judge runs
-    Given a project with release_online_evaluations_editor off, or one whose flag read fails
-    When an LLM judge evaluation runs for a trace
-    Then the judge is asked through judgeStructured and langevals is never called
-    And it reads the corrections saved with its evaluator
 
   @unit
   Scenario: A judge saved with no engine runs as the judge its settings name
@@ -41,7 +32,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
     Given a server that names no NLP service, or one whose name does not resolve
     When an LLM judge evaluates a trace
     Then the evaluation is an error that says LLM judges need the NLP service
-    And it names no model provider, and langevals is not asked
+    And it names no model provider
     And a queued run is tried again, and ends with the same text
 
   @unit

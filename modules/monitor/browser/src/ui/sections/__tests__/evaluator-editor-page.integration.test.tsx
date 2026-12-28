@@ -547,7 +547,6 @@ function renderPage(
   return renderWithMonitorHost(
     <EvaluatorEditorPage projectId="proj-1" projectSlug="web-app" {...target} />,
     new FakeMonitorHost({
-      editorEnabled: true,
       grants: new Set(grants),
     }),
   );
@@ -1885,7 +1884,7 @@ describe("given the examples a judge learns from", () => {
     function Page() {
       const [grants, setGrants] = useState<readonly string[]>(GRANTS);
       lose = (lost) => setGrants((held) => held.filter((grant) => grant !== lost));
-      const host = new FakeMonitorHost({ editorEnabled: true, grants: new Set(grants) });
+      const host = new FakeMonitorHost({ grants: new Set(grants) });
       return (
         <MonitorHostProvider value={host}>
           <EvaluatorEditorPage projectId="proj-1" projectSlug="web-app" evaluatorId="evaluator_1" />

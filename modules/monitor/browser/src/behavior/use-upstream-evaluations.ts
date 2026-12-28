@@ -1,10 +1,8 @@
 /**
- * The project's online evaluations a query can run after, read where the project runs the
- * micro-batch, since only the micro-batch runs them (ADR-254).
+ * The project's online evaluations a query can run after (ADR-254).
  */
 import { createContext, useContext } from "react";
 
-import { useMonitorHost } from "../model/monitor-host.ts";
 import {
   NO_UPSTREAM_EVALUATIONS,
   upstreamEvaluationsOf,
@@ -29,11 +27,7 @@ export function useUpstreamEvaluationChoices({
   /** The evaluation being edited; absent for a new one. */
   monitorId: string | undefined;
 }): UpstreamEvaluations {
-  const isMicrobatchOn = useMonitorHost().isEditorEnabled() === true;
-  const monitors = monitorApi.monitors.getAllForProject.useQuery(
-    { projectId },
-    { enabled: isMicrobatchOn },
-  );
+  const monitors = monitorApi.monitors.getAllForProject.useQuery({ projectId });
   const choices = upstreamEvaluationsOf({ monitors: monitors.data ?? [], monitorId });
   // A failed refetch keeps the choices already loaded; only a first read that failed asks to retry.
   if (!monitors.isError || monitors.data) return choices;

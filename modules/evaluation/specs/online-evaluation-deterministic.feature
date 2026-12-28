@@ -6,7 +6,7 @@ Feature: A deterministic online evaluation reads its result from a column of its
   (dev/docs/adr/247-online-deterministic-engine.md), on the runner of ADR-246.
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
     And a trace-level online evaluation whose query selects TraceId and "max_tool_repeats(TraceId) >= 5 AS matched"
     And its evaluator runs the query engine on the column "matched", where a match fails
 
@@ -62,7 +62,6 @@ Feature: A deterministic online evaluation reads its result from a column of its
     Given a deterministic evaluation with a query at trace level
     When its match plan is from an earlier release
     Then the run is dropped because the query has no current match plan
-    And with release_online_evaluations_editor off it is dropped because online evaluation queries are off
 
   @unit
   Scenario: The micro-batch keeps a deterministic evaluation whose plan streams

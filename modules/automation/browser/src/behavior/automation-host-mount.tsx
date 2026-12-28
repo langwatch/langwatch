@@ -15,13 +15,11 @@ import {
   type UiSession,
 } from "@langwatch/browser-host/capabilities";
 import { useDrawer } from "@langwatch/browser-host/drawer";
-import { type UiFlags, useUiFlags } from "@langwatch/browser-host/feature-flag";
 import { resolveUiFailureCopy } from "@langwatch/browser-host/feedback";
 import type { UiScopeHost } from "@langwatch/browser-host/use-organization-team-project";
 import { readPublicAppConfig } from "@langwatch/browser/public-config";
 import { AddOrEditDatasetRoutedDrawerToken } from "@langwatch/dataset-client";
 import type { DatasetColumns } from "@langwatch/dataset-contract";
-import { FrontendFlags } from "@langwatch/feature-flag-contract";
 import type { SlackConnectionSaved } from "@langwatch/slack-contract";
 import { useMemo, type ReactNode } from "react";
 
@@ -85,7 +83,6 @@ class HostServiceAutomationHost extends AutomationHost {
       organizations: readonly AutomationOrganizationGraph[];
       hasEmailProvider: boolean;
       appBaseUrl: string;
-      flags: UiFlags;
     },
   ) {
     super();
@@ -118,10 +115,6 @@ class HostServiceAutomationHost extends AutomationHost {
 
   hasPermission(permission: string): boolean {
     return this.members.session.hasPermission(permission);
-  }
-
-  isQueryEditorEnabled(): boolean | undefined {
-    return this.members.flags.flag(FrontendFlags.release_online_evaluations_editor);
   }
 
   route(): AutomationRouteReading {
@@ -232,7 +225,6 @@ export default function AutomationHostMount({ children }: { children?: ReactNode
   const scopeHost: UiScopeHost | undefined = useUiScope().scopeHost();
   const { openDrawer: openRegisteredDrawer, goBack, closeDrawer } = useDrawer();
   const deployment = useUiDeployment();
-  const flags = useUiFlags();
 
   const hostScope = useMemo<AutomationScope>(
     () => ({ organizationId, teamId: scopeHost?.team()?.id ?? null, projectId }),
@@ -264,7 +256,6 @@ export default function AutomationHostMount({ children }: { children?: ReactNode
         organizations,
         hasEmailProvider: deployment.hasEmailProvider,
         appBaseUrl: deployment.appBaseUrl,
-        flags,
       }),
     [
       hostScope,
@@ -279,7 +270,6 @@ export default function AutomationHostMount({ children }: { children?: ReactNode
       organizations,
       deployment.hasEmailProvider,
       deployment.appBaseUrl,
-      flags,
     ],
   );
 

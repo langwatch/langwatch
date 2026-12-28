@@ -3,8 +3,6 @@
  * @see modules/evaluator/specs/evaluator-engine.feature
  */
 import type { DecisionAsks } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
-import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it } from "vitest";
 
 import { createEvaluatorTestApp } from "./evaluator.fixture.ts";
@@ -27,14 +25,6 @@ const ASKING_ENGINE = {
 };
 
 type App = ReturnType<typeof createEvaluatorTestApp>["app"];
-
-/** The editor flag on in the projects listed, off in every other one. */
-function editorFlagIn(projectIds: string[]): FeatureFlagApi {
-  return createApiFixture<FeatureFlagApi>({
-    isEnabled: async (_flag, target) =>
-      target.kind === "project" && projectIds.includes(target.projectId),
-  });
-}
 
 function judgeConfig(model = DECISION_MODEL) {
   return { evaluatorType: "langevals/llm_boolean", settings: { model, prompt: "Was it right?" } };
@@ -73,12 +63,10 @@ async function versionEngines(
 
 describe("Feature: The engine an evaluator judges with, on copies", () => {
   describe("given a decision model judge with failing answers, a question and reasons", () => {
-    describe("when it is copied into a project that records engines", () => {
+    describe("when it is copied into another project", () => {
       /** @scenario A copy carries the source's engine with its failing answers, questions and reasons */
       it("records the source's engine on the copy and its first version", async () => {
-        const { app } = createEvaluatorTestApp({
-          flags: editorFlagIn([sourceProjectId, targetProjectId]),
-        });
+        const { app } = createEvaluatorTestApp({});
         await createAskingJudge(app);
 
         const copy = await copyInto(app);
@@ -87,38 +75,6 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
         expect(
           await versionEngines(app, { projectId: targetProjectId, evaluatorId: copy.id }),
         ).toEqual([[1, ASKING_ENGINE]]);
-      });
-    });
-
-    describe("when it is copied into a project that records no engine", () => {
-      /** @scenario A copy into a project that records no engine keeps what only the engine holds */
-      it("copies without a refusal and keeps the failing answers, questions and reasons", async () => {
-        const { app } = createEvaluatorTestApp({ flags: editorFlagIn([sourceProjectId]) });
-        await createAskingJudge(app);
-
-        const copy = await copyInto(app);
-
-        expect(copy.engine).toEqual(ASKING_ENGINE);
-        expect(
-          await versionEngines(app, { projectId: targetProjectId, evaluatorId: copy.id }),
-        ).toEqual([[1, ASKING_ENGINE]]);
-      });
-
-      /** @scenario A copy into a project that records no engine keeps what only the engine holds */
-      it("records no engine when the source's engine holds nothing its config does not", async () => {
-        const { app } = createEvaluatorTestApp({ flags: editorFlagIn([sourceProjectId]) });
-        await app.create({
-          id: "evaluator_source",
-          projectId: sourceProjectId,
-          name: "Plain",
-          type: "evaluator",
-          config: judgeConfig("openai/gpt-6-luna"),
-          caller: ada,
-        });
-
-        const copy = await copyInto(app);
-
-        expect(copy.engine).toBeNull();
       });
     });
   });
@@ -127,9 +83,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
     describe("when the source's engine changes alone and it is pushed, then cleared and synced", () => {
       /** @scenario Pushing to copies and syncing a copy carry the source's engine */
       it("carries each engine onto the copy with a version snapshotting it", async () => {
-        const { app } = createEvaluatorTestApp({
-          flags: editorFlagIn([sourceProjectId, targetProjectId]),
-        });
+        const { app } = createEvaluatorTestApp({});
         await app.create({
           id: "evaluator_source",
           projectId: sourceProjectId,
@@ -191,7 +145,7 @@ describe("Feature: The engine an evaluator judges with, on copies", () => {
     describe("when a user saves it with failOn alone", () => {
       /** @scenario A save that changes only the engine appends a version */
       it("appends a version snapshotting the new failOn", async () => {
-        const { app } = createEvaluatorTestApp({ editorFlag: true });
+        const { app } = createEvaluatorTestApp({});
         await app.create({
           id: "evaluator_source",
           projectId: sourceProjectId,

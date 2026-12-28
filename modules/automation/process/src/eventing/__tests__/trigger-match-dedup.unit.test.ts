@@ -23,7 +23,6 @@ import {
 } from "../../__tests__/fixtures/pipeline-test-harness.ts";
 import {
   failingResultsPlan,
-  fixedQueryFlag,
   labelRemovalOver,
   monitorGateOver,
   recordingMicrobatchQueue,
@@ -211,7 +210,6 @@ async function matchTraces(events: readonly Event[]): Promise<Match[]> {
         triggers: triggerCatalogue(),
         triggerMatches: recorderInto(sent),
         metrics: inertMetrics(),
-        queryFlag: fixedQueryFlag(false),
         microbatchQueue: recordingMicrobatchQueue(),
       },
       { occurredAt: staged.occurredAt },
@@ -238,7 +236,6 @@ async function matchEvaluations(
       readsEvaluations: () => true,
     }),
     metrics: inertMetrics(),
-    queryFlag: fixedQueryFlag(false),
     microbatchQueue: recordingMicrobatchQueue(),
   };
   for (const evaluation of evaluations) {
@@ -526,7 +523,6 @@ describe("trace trigger matching on a spent job", () => {
           readsEvaluations: () => false,
         }),
         metrics: inertMetrics(),
-        queryFlag: fixedQueryFlag(true),
         microbatchQueue: recordingMicrobatchQueue(),
       };
       for (const staged of woken) {

@@ -6,8 +6,7 @@ Feature: A member backfills an online evaluation from its details page
   modules/evaluation/specs/online-evaluation-backfill.feature.
 
   Background:
-    Given a project with release_online_evaluations_editor on
-    And an online evaluation with a query, opened on its details page
+    Given an online evaluation with a query, opened on its details page
 
   @integration
   Scenario: A member sees the count and the cost before starting a backfill

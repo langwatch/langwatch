@@ -1,7 +1,7 @@
 /**
- * The Automations tab with release_online_evaluations_editor on: one list of every trigger,
- * what it is about, when it fires in plain words, what it does, its status and when it last
- * fired, filtered by subject and action. Spec: modules/automation/specs/automations-page.feature
+ * The Automations tab: one list of every trigger, what it is about, when it fires in plain
+ * words, what it does, its status and when it last fired, filtered by subject and action.
+ * Spec: modules/automation/specs/automations-page.feature
  */
 import type { TriggerAction } from "@langwatch/automation-contract";
 import { Chip } from "@langwatch/design-system/chip";

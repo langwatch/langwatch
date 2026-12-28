@@ -65,7 +65,7 @@ function scoreLabelOn(conditions: TriggerMatchPlan["evaluationRow"]) {
     },
   });
   return (score: number | null) =>
-    deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({ passed: null, score }) });
+    deriveLabelRemovedOnPass({ trigger, row: row({ passed: null, score }) });
 }
 
 describe("the trigger sample rate", () => {
@@ -135,7 +135,6 @@ describe("deriveLabelRemovedOnPass", () => {
   it("names the label for a passing result of the watched evaluation", () => {
     const label = deriveLabelRemovedOnPass({
       trigger: labelTrigger({ label: "needs-review" }),
-      queryFlagOn: true,
       row: row({}),
     });
 
@@ -174,7 +173,6 @@ describe("deriveLabelRemovedOnPass", () => {
   it("names none when removal is turned off", () => {
     const label = deriveLabelRemovedOnPass({
       trigger: labelTrigger({ label: "needs-review", removeOnPass: false }),
-      queryFlagOn: true,
       row: row({}),
     });
 
@@ -188,13 +186,10 @@ describe("deriveLabelRemovedOnPass", () => {
     expect(
       deriveLabelRemovedOnPass({
         trigger,
-        queryFlagOn: true,
         row: row({ evaluatorId: "monitor_2" }),
       }),
     ).toBeUndefined();
-    expect(
-      deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({ passed: false }) }),
-    ).toBeUndefined();
+    expect(deriveLabelRemovedOnPass({ trigger, row: row({ passed: false }) })).toBeUndefined();
   });
 
   /** @scenario "A trigger on passing results keeps the label it adds" */
@@ -214,7 +209,7 @@ describe("deriveLabelRemovedOnPass", () => {
       },
     });
 
-    expect(deriveLabelRemovedOnPass({ trigger, queryFlagOn: true, row: row({}) })).toBeUndefined();
+    expect(deriveLabelRemovedOnPass({ trigger, row: row({}) })).toBeUndefined();
   });
 });
 
@@ -243,7 +238,6 @@ describe("a label removed on a pass names one evaluation", () => {
 
     const label = deriveLabelRemovedOnPass({
       trigger,
-      queryFlagOn: true,
       row: row({ evaluatorId: "monitor_2" }),
     });
 

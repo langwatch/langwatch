@@ -9,7 +9,6 @@ import {
   TriggerMonitorMismatchError,
   TriggerMonitorNotFoundError,
   TriggerQueryInvalidError,
-  TriggerQueryUnavailableError,
   TriggerQueryUnsupportedError,
   TriggerValueAlertLimitError,
   VALUE_ALERT_PROJECT_LIMIT,
@@ -26,7 +25,6 @@ import {
   TRIGGER_MICROBATCH_LIMIT,
 } from "../rules/automation-microbatch.rules.ts";
 import { runsOnTriggerMicrobatch } from "../rules/trigger-match-path.rules.ts";
-import type { TriggerQueryFlag } from "./trigger-query-flag.service.ts";
 
 /** The columns a write with a query stores. */
 export type TriggerQueryColumns = Readonly<{
@@ -79,7 +77,6 @@ type TriggerQueryDeps = Readonly<{
   analytics: Pick<AnalyticsApi, "describeLangWatchQLStatement">;
   monitors: Pick<MonitorApi, "findById">;
   triggers: Pick<TriggerRepository, "findAllByProjectId" | "findById">;
-  flag: TriggerQueryFlag;
 }>;
 
 /** Validates a trigger's statement through analytics and derives its plan. trigger-query.feature */
@@ -101,9 +98,6 @@ export class TriggerQueryService implements TriggerQueryPlanner {
     saver: LangWatchQLStatementSaver;
   }): Promise<TriggerQueryDescription> {
     const { projectId } = input;
-    if (!(await this.deps.flag.isOn(projectId))) {
-      return refusedAs({ code: "unavailable", error: new TriggerQueryUnavailableError() });
-    }
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,
       sql: input.query.trim(),
@@ -129,7 +123,6 @@ export class TriggerQueryService implements TriggerQueryPlanner {
 
   async planFor(input: TriggerQueryPlanInput): Promise<TriggerQueryColumns> {
     const { projectId, monitorId } = input;
-    if (!(await this.deps.flag.isOn(projectId))) throw new TriggerQueryUnavailableError();
     const query = input.query.trim();
     const description = await this.deps.analytics.describeLangWatchQLStatement({
       projectId,

@@ -11,6 +11,10 @@ import { fakeAutomationHost, renderWithAutomationHost } from "../../../testing.t
 import type { AutomationSection } from "../automations-layout.tsx";
 import { AutomationsPage } from "../automations-screen.tsx";
 import type * as ListPagesFixture from "./list-pages.fixture.ts";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
 
 vi.mock("../../../behavior/automation-session.ts", () => ({
   useOrganizationTeamProject: () => ({
@@ -27,7 +31,10 @@ vi.mock("../../../behavior/automation-api.ts", async () => {
 
 function renderPage(section: AutomationSection) {
   const host = fakeAutomationHost({ permissions: ["triggers:manage"], query: {} });
-  const view = renderWithAutomationHost(<AutomationsPage section={section} />, { host });
+  const view = renderWithAutomationHost(
+    withPeerReads({ reads: {}, element: <AutomationsPage section={section} /> }),
+    { host },
+  );
   return { host, view };
 }
 

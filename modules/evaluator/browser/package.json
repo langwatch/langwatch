@@ -19,12 +19,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@hookform/resolvers": "catalog:",
-    "@langwatch/analytics-client": "workspace:*",
-    "@langwatch/analytics-contract": "workspace:*",
-    "@langwatch/analytics-filters": "workspace:*",
     "@langwatch/api": "workspace:*",
-    "@langwatch/api-key-client": "workspace:*",
     "@langwatch/browser": "workspace:*",
     "@langwatch/browser-host": "workspace:*",
     "@langwatch/dataset-contract": "workspace:*",
@@ -51,7 +46,6 @@
     "@langwatch/time": "workspace:*",
     "@langwatch/trace-client": "workspace:*",
     "@langwatch/trace-contract": "workspace:*",
-    "@langwatch/workflow-client": "workspace:*",
     "@langwatch/workflow-contract": "workspace:*",
     "@monaco-editor/react": "catalog:",
     "@xyflow/react": "catalog:",
@@ -61,13 +55,10 @@
     "monaco-editor": "catalog:",
     "monacopilot": "catalog:",
     "motion": "catalog:",
-    "numeral": "catalog:",
-    "qs": "catalog:",
     "react-feather": "catalog:",
     "react-hook-form": "catalog:",
     "react-icons": "catalog:",
     "safe-regex2": "catalog:",
-    "usehooks-ts": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {
@@ -79,8 +70,6 @@
     "@testing-library/react": "catalog:",
     "@testing-library/user-event": "catalog:",
     "@types/lodash-es": "catalog:",
-    "@types/numeral": "catalog:",
-    "@types/qs": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
     "jsdom": "catalog:",

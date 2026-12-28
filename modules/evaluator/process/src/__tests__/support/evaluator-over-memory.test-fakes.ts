@@ -8,7 +8,6 @@ import type { AuthzApi } from "@langwatch/authz-contract";
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
 import type { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
 import type { ModelProviderApi, ModelProviderExecution } from "@langwatch/model-provider-contract";
 import { ResourceScope } from "@langwatch/process";
@@ -65,21 +64,31 @@ function unreachable(what: string): () => never {
   };
 }
 
+/** The memory rows as a release before engines saved them: only the move stores an engine. */
+function withoutSavedEngines(): MemoryEvaluatorRepository {
+  const repository = MemoryEvaluatorRepository.create();
+  const create = repository.create.bind(repository);
+  const update = repository.update.bind(repository);
+  repository.create = async (input) => create({ ...input, engine: null });
+  repository.update = async (input) => update({ ...input, engine: null });
+  return repository;
+}
+
 /** `EvaluatorApi` as the evaluator module answers it; `workflows` adds what a run reaches. */
 export function evaluatorOverMemory({
   workflows = {},
-  enabledFlags = [],
   piiAccess = { kind: "available" },
   azureSafety = false,
+  savesEngines = true,
   isSaas = false,
 }: {
   workflows?: Partial<WorkflowApi>;
-  /** The feature flags on for every project, release_online_evaluations_editor among them. */
-  enabledFlags?: readonly string[];
   /** Whether a project may run the PII model, or a read that fails; available unless said. */
   piiAccess?: PiiEvaluationAccess | Error;
   /** Whether every project has its Azure Safety keys. */
   azureSafety?: boolean;
+  /** False keeps every saved evaluator without an engine, as an earlier release left it. */
+  savesEngines?: boolean;
   /** The hosted product, whose moved language checks ask LangWatch Instant. */
   isSaas?: boolean;
 } = {}): EvaluatorApi {
@@ -92,7 +101,9 @@ export function evaluatorOverMemory({
 
   return EvaluatorModule.createWithGraph(
     {
-      repositories: { evaluators: MemoryEvaluatorRepository.create() },
+      repositories: {
+        evaluators: savesEngines ? MemoryEvaluatorRepository.create() : withoutSavedEngines(),
+      },
       dependencies: {
         permissions: createApiFixture<AuthzApi>({
           hasPermission: async () => true,
@@ -132,9 +143,6 @@ export function evaluatorOverMemory({
           getOrganizationId: async () => "organization-1",
           findOrganizationId: async () => "organization-1",
           listIdsByOrganization: async ({ organizationId }) => [organizationId],
-        }),
-        flags: createApiFixture<FeatureFlagApi>({
-          isEnabled: async (flagKey) => enabledFlags.includes(flagKey),
         }),
         plans: createApiFixture<EntitlementApi>({
           getActivePlan: async () => ({

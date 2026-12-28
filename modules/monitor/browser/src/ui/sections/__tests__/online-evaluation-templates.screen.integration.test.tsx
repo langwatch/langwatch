@@ -422,7 +422,6 @@ function renderWithModelSelector(template: string) {
       <NewOnlineEvaluationScreen />
     </UiHostServicesContextProvider>,
     new FakeMonitorHost({
-      editorEnabled: true,
       query: { template },
       grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
     }),
@@ -455,7 +454,6 @@ class RoutedHost extends FakeMonitorHost {
     scope?: { projectId: string; projectSlug: string },
   ) {
     super({
-      editorEnabled: true,
       query: Object.fromEntries(new URLSearchParams(address.split("?")[1])),
       ...(scope ? { scope } : {}),
     });
@@ -505,7 +503,7 @@ async function search(words: string) {
   await user().type(box, words);
 }
 
-describe("given a project with the online evaluation editor on", () => {
+describe("given a project", () => {
   describe("when a member opens New online evaluation", () => {
     /** @scenario "The gallery lists templates by use case, Security among them" */
     it("lists the use cases and Security in one list with icons, and a use case shows its templates with engine, level and result", async () => {
@@ -604,7 +602,6 @@ describe("given a project with the online evaluation editor on", () => {
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
-          editorEnabled: true,
           query: { template: "right-language" },
           grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
         }),
@@ -709,7 +706,6 @@ describe("given a project with the online evaluation editor on", () => {
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
-          editorEnabled: true,
           query: { template: "prompt-injection" },
           grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
         }),
@@ -780,7 +776,6 @@ describe("given a project with the online evaluation editor on", () => {
       renderWithMonitorHost(
         <NewOnlineEvaluationScreen />,
         new FakeMonitorHost({
-          editorEnabled: true,
           query: { template: "confirmation-code-matches" },
         }),
       );
@@ -841,7 +836,6 @@ describe("given a member who does not find the evaluation in the templates", () 
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { proposal },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
@@ -1017,7 +1011,6 @@ describe("given a project with a saved evaluator", () => {
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { evaluator: "evaluator_saved" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
@@ -1058,7 +1051,6 @@ describe("given a project with a saved evaluator", () => {
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { evaluator: "evaluator_code" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),
@@ -1084,7 +1076,6 @@ describe("given a project with a saved evaluator", () => {
     renderWithMonitorHost(
       <NewOnlineEvaluationScreen />,
       new FakeMonitorHost({
-        editorEnabled: true,
         query: { evaluator: "evaluator_saved" },
         grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
       }),

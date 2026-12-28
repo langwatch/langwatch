@@ -21,13 +21,11 @@ import type {
   LangyUiActionCatalogService,
   LangyUiActionConfirmation,
 } from "./langy-ui-action-catalog.service.ts";
-import type { LangyUiActionReleaseService } from "./langy-ui-action-release.service.ts";
 import type { LangyUiActionService } from "./langy-ui-action.service.ts";
 
 type LangyUiActionDoorDependencies = {
   callers: Pick<LangyRestCallerService, "getCaller">;
   catalog: LangyUiActionCatalogService;
-  releases: Pick<LangyUiActionReleaseService, "findClosed">;
   authz: Pick<AuthzApi, "hasApiKeyPermission" | "can">;
   actions: Pick<LangyUiActionService, "dispatch">;
   confirmations: RestConfirmationGate;
@@ -83,10 +81,7 @@ export class LangyUiActionDoorService {
   async list(input: LangyKeyCaller): Promise<LangyUiActionsListed> {
     const caller = await this.deps.callers.getCaller({ ...input, surface: "ui_actions" });
     if (caller.dark) return { dark: true };
-    const { projectId, userId } = caller;
-    const flags = this.deps.catalog.listFlags();
-    const closed = await this.deps.releases.findClosed({ flags, projectId, userId });
-    return { dark: false, actions: this.deps.catalog.list({ closed }) };
+    return { dark: false, actions: this.deps.catalog.list() };
   }
 
   /** Unknown kinds refuse before the ceiling, so the error names the real problem. */
@@ -99,9 +94,7 @@ export class LangyUiActionDoorService {
     if (caller.dark) return { dark: true };
     const { conversationId, kind, payload, experimentSlug } = parseDispatchBody(input.raw);
     const { projectId, userId } = caller;
-    const flags = this.deps.catalog.listFlags({ kind });
-    const closed = await this.deps.releases.findClosed({ flags, projectId, userId });
-    const definition = this.deps.catalog.getOffered({ kind, closed });
+    const definition = this.deps.catalog.getOffered(kind);
     for (const permission of [definition.requiredPermission, ...(definition.alsoRequires ?? [])]) {
       await this.assertCeiling({ credential: input.credential, permission });
     }

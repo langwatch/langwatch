@@ -24,7 +24,6 @@ import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { EvaluatorRepository } from "../repositories/evaluator.repository.ts";
 import { changedExamplesOf } from "../rules/evaluator-example.rules.ts";
 import { saysTheSame } from "../rules/evaluator-version.rules.ts";
-import type { EvaluatorEngineService } from "./evaluator-engine.service.ts";
 import { EvaluatorFreshWriteService } from "./evaluator-fresh-write.service.ts";
 
 type ExampleTarget = { projectId: string; evaluatorId: string; caller: EvaluatorCaller };
@@ -40,7 +39,6 @@ export class EvaluatorExampleService {
   private constructor(
     private readonly deps: Readonly<{
       repository: Pick<EvaluatorRepository, "findById" | "findAll" | "update" | "findVersion">;
-      engines: Pick<EvaluatorEngineService, "isRecording">;
     }>,
   ) {}
 
@@ -80,7 +78,6 @@ export class EvaluatorExampleService {
     annotationId: string;
     correction: Pick<JudgeExample, "expected" | "note"> | null;
   }): Promise<void> {
-    if (!(await this.deps.engines.isRecording(projectId))) return;
     const evaluators = await this.deps.repository.findAll({ projectId });
     const holding = evaluators.filter(({ engine }) =>
       judgeExamplesOf(engine).some((example) => example.annotationId === annotationId),
@@ -127,11 +124,7 @@ export class EvaluatorExampleService {
     });
   }
 
-  private async change(input: ExampleChange): Promise<JudgeExamplesHeld> {
-    const { projectId, evaluatorId } = input.target;
-    if (!(await this.deps.engines.isRecording(projectId))) {
-      throw new EvaluatorExamplesUnavailableError(evaluatorId);
-    }
+  private change(input: ExampleChange): Promise<JudgeExamplesHeld> {
     return this.freshly.run(() => this.changeOnce(input));
   }
 

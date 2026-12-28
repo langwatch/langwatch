@@ -128,12 +128,13 @@ export const describeStatement: AnalyticsApi["describeLangWatchQLStatement"] = a
 
 /** The rig: everything reads and writes the one memory trigger table. */
 export function followUpRig({
-  flagOffProjects = [],
+  refusingProjects = [],
   monitorIds = ["mon-1", "mon-2", "mon-9"],
   failsDelete = false,
   refusedSaver,
 }: {
-  flagOffProjects?: string[];
+  /** Projects where analytics hides cost from everyone, so no statement plans there. */
+  refusingProjects?: string[];
   monitorIds?: string[];
   failsDelete?: boolean;
   /** The member analytics hides cost from; every statement of the rig reads it for them. */
@@ -166,8 +167,10 @@ export function followUpRig({
   const queries = TriggerQueryService.create({
     analytics: createApiFixture<AnalyticsApi>({
       describeLangWatchQLStatement: async (input) => {
-        const { saver } = input;
-        if (!refusedSaver || !saver || !("userId" in saver) || saver.userId !== refusedSaver) {
+        const { projectId, saver } = input;
+        const isSaverRefused =
+          !!refusedSaver && !!saver && "userId" in saver && saver.userId === refusedSaver;
+        if (!isSaverRefused && !refusingProjects.includes(projectId)) {
           return describeStatement(input);
         }
         const issue = { code: "GATED_COLUMN", message: "column TotalCost is hidden" };
@@ -178,10 +181,6 @@ export function followUpRig({
       findById: async ({ id }) => (monitorIds.includes(id) ? ({ id } as never) : undefined),
     }),
     triggers,
-    flag: {
-      isOn: async (projectId) => !flagOffProjects.includes(projectId),
-      readState: async (projectId) => (flagOffProjects.includes(projectId) ? "off" : "on"),
-    },
   });
   const slackConnections = createTestSlackConnections();
   const collaborators = {

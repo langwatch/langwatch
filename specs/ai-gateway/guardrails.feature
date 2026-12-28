@@ -448,7 +448,7 @@ Feature: Guardrails wrap every gateway dispatch
 
     @integration
     Scenario: Saving an incomplete guardrail names the missing name and evaluator
-      Given the new-guardrail form is open and nothing is filled in
+      Given the form of a guardrail made on a guardrail monitor, with its name and evaluator cleared
       Then the save action is enabled and no error is shown
       When the save action is pressed
       Then "Enter a name." and "Choose an evaluator." are shown

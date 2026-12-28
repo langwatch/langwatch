@@ -1,6 +1,6 @@
 /**
  * @vitest-environment node
- * Guardrail calls while release_online_evaluations_editor is on (ADR-282), over the real router.
+ * Guardrail calls (ADR-282), over the real router.
  * @see ../../../../specs/guardrail-api.feature
  */
 import {
@@ -63,9 +63,8 @@ type Body = Record<string, unknown>;
 
 function door({
   permits,
-  isOn = true,
   ...overrides
-}: Overrides & { permits?: (permission: string) => boolean; isOn?: boolean } = {}) {
+}: Overrides & { permits?: (permission: string) => boolean } = {}) {
   const runEvaluator = vi.fn(
     overrides.runEvaluator ?? (async (_input: RunEvaluatorInput) => PASSED),
   );
@@ -98,7 +97,6 @@ function door({
         listCustomEvaluators: async () => [],
         findModelForFeature: async () => null,
         resolveSavedEvaluator: async () => JUDGE,
-        guardrailCallsFailClosed: async () => isOn,
         ...overrides,
         runEvaluator,
         reportEvaluation,
@@ -302,18 +300,15 @@ describe("given a guardrail call that names its thread", () => {
 
   /** @scenario "A thread_id that is not read asks for no permission" */
   it.each([
-    ["the flag is off", JUDGE_PATH, { isOn: false }, { data: { order: ORDER } }],
-    ["the call sends the conversation", JUDGE_PATH, {}, { order: ORDER, conversation: "hi" }],
+    ["the call sends the conversation", JUDGE_PATH, { order: ORDER, conversation: "hi" }],
     [
       "the evaluator reads none",
       "/api/guardrails/langevals/competitor_blocklist/evaluate",
-      {},
       { output: "No" },
     ],
-  ])("runs for a key without traces:view while %s", async (_name, path, flag, sent) => {
+  ])("runs for a key without traces:view while %s", async (_name, path, sent) => {
     const { post, runEvaluator, readGuardrailConversation } = door({
       permits: WITHOUT_TRACES,
-      ...flag,
     });
 
     const { status, body } = await post(path, { ...sent, thread_id: "th_41c9" });
@@ -419,14 +414,9 @@ describe("given the evaluator a guardrail call names", () => {
     const batch = { findMonitorBySlug: async () => ({ ...MONITOR, level: "batch" }) };
     const call = { data: { output: "No" } };
 
-    const on = await door(batch).post("/api/evaluations/weekly-review/evaluate", call);
-    const off = await door({ ...batch, isOn: false }).post(
-      "/api/evaluations/weekly-review/evaluate",
-      call,
-    );
+    const answer = await door(batch).post("/api/evaluations/weekly-review/evaluate", call);
 
-    expect(on).toMatchObject({ status: 422, body: { code: "engine_not_realtime" } });
-    expect(off).toMatchObject({ status: 200, body: { status: "processed" } });
+    expect(answer).toMatchObject({ status: 422, body: { code: "engine_not_realtime" } });
   });
 
   /** @scenario "A guardrail that names no evaluator does not pass" */
@@ -549,15 +539,6 @@ describe("given a guardrail whose evaluator did not judge", () => {
       );
     });
 
-    /** @scenario "A guardrail whose evaluator gave no verdict does not pass" */
-    it("passes a label alone while the flag is off", async () => {
-      const { post } = door({ isOn: false, runEvaluator: async () => LABELLED });
-
-      const { body } = await post(JUDGE_PATH, { data: { order: ORDER } });
-
-      expect(body).toMatchObject({ status: "processed", label: "complaint", passed: true });
-    });
-
     /** @scenario "A guardrail whose evaluator answered only a score passes" */
     it("passes a score alone, zero included", async () => {
       const { post } = door({
@@ -612,25 +593,12 @@ describe("given a guardrail whose evaluator did not judge", () => {
     expect(reportEvaluation).not.toHaveBeenCalled();
   });
 
-  /** @scenario "With the flag off a failed guardrail passes as before" */
-  it("passes an errored evaluator while the flag is off", async () => {
-    const { post } = door({ isOn: false, runEvaluator: async () => FAILED });
-
-    const { body } = await post(JUDGE_PATH, { data: { order: ORDER } });
-
-    expect(body).toMatchObject({ status: "error", passed: true });
-    expect(body).not.toHaveProperty("code");
-  });
-
   /** @scenario "A code or workflow evaluator guardrail that got no free slot does not pass" */
   it.each([
-    { kind: "code", isOn: true, busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
-    { kind: "code", isOn: false, busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
-    { kind: "workflow", isOn: true, busy: WORKFLOW_BUSY },
-    { kind: "workflow", isOn: false, busy: WORKFLOW_BUSY },
-  ])("does not pass a busy $kind evaluator with the flag on: $isOn", async ({ isOn, busy }) => {
+    { kind: "code", busy: { error_type: CODE_ENGINE_ERROR_TYPES.busy } },
+    { kind: "workflow", busy: WORKFLOW_BUSY },
+  ])("does not pass a busy $kind evaluator", async ({ busy }) => {
     const { post } = door({
-      isOn,
       resolveSavedEvaluator: async () => CODE,
       runEvaluator: async () => ({
         status: "error",
@@ -655,11 +623,6 @@ describe("given a guardrail whose flag read took part of a millisecond", () => {
   /** @scenario "A guardrail names its own time limit to the engine" */
   it("hands the evaluator a time a real timer takes", async () => {
     const { post, runEvaluator } = door({
-      guardrailCallsFailClosed: async () => {
-        const startedAt = performance.now();
-        while (performance.now() - startedAt < 0.3);
-        return true;
-      },
       resolveSavedEvaluator: async () => CODE,
       runEvaluator: async ({ answerWithinMs }) => {
         AbortSignal.timeout(answerWithinMs ?? 0);
@@ -681,9 +644,8 @@ describe("given a guardrail that must answer in time", () => {
   /** @scenario "A guardrail names its own time limit to the engine" */
   it("tells the evaluator what is left of the 28 seconds", async () => {
     const { post, runEvaluator } = door({
-      guardrailCallsFailClosed: () =>
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_500)),
-      resolveSavedEvaluator: async () => CODE,
+      resolveSavedEvaluator: () =>
+        new Promise<SavedEvaluatorResolution>((resolve) => setTimeout(() => resolve(CODE), 1_500)),
     });
     const answered = post(CODE_PATH, { reply: "Done", order: ORDER });
 
@@ -727,23 +689,8 @@ describe("given a guardrail that must answer in time", () => {
     expect(runEvaluator).not.toHaveBeenCalled();
   });
 
-  /** @scenario "A flag read that stalls reads as off" */
-  it("runs as with the flag off once the flag took 2 seconds", async () => {
+  it("counts the time the evaluator took to resolve in the deadline", async () => {
     const { post } = door({
-      guardrailCallsFailClosed: () => new Promise<boolean>(() => undefined),
-      runEvaluator: async () => ({ status: "skipped", details: "none" }),
-    });
-    const answered = post(JUDGE_PATH, { data: { order: ORDER } });
-
-    await vi.advanceTimersByTimeAsync(2_000);
-
-    expect((await answered).body).toMatchObject({ status: "skipped", passed: true });
-  });
-
-  it("counts the time the flag took in the deadline", async () => {
-    const { post } = door({
-      guardrailCallsFailClosed: () =>
-        new Promise<boolean>((resolve) => setTimeout(() => resolve(true), 1_500)),
       resolveSavedEvaluator: () => new Promise<SavedEvaluatorResolution>(() => undefined),
     });
     let isAnswered = false;

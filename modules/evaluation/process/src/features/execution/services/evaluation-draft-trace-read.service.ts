@@ -1,7 +1,6 @@
 import { type AnalyticsApi, type LangWatchQLRunCaller } from "@langwatch/analytics-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import {
-  OnlineEvaluationTestUnavailableError,
   type OnlineEvaluationTestInput,
   type OnlineEvaluationTestPreview,
   type OnlineEvaluationTestWindow,
@@ -43,7 +42,6 @@ import {
   withMappedInputs,
   type DraftMappings,
 } from "./evaluation-draft-test-mapped.service.ts";
-import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 import type { EvaluationExecutionService } from "./evaluation-execution.service.ts";
 
 const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms).toString();
@@ -51,7 +49,6 @@ const isoOf = (ms: number): string => Temporal.Instant.fromEpochMilliseconds(ms)
 type Draft = OnlineEvaluationTestInput["draft"];
 
 export type EvaluationDraftTraceReadDeps = Readonly<{
-  flag: Pick<EvaluationEditorFlagService, "isOn">;
   monitors: Pick<MonitorApi, "describeQuery">;
   analytics: Pick<
     AnalyticsApi,
@@ -147,9 +144,6 @@ export class EvaluationDraftTraceReadService {
   }): Promise<MatchedTraces> {
     const deadlineMs = this.deps.deadlineMs ?? DRAFT_TEST_DEADLINE_MS;
     const bounded = <T>(read: Promise<T>) => beforeDeadline({ read, signal, deadlineMs });
-    if (!(await bounded(this.deps.flag.isOn(projectId)))) {
-      throw new OnlineEvaluationTestUnavailableError();
-    }
     const hasMappings = canReadMappings({ level, mapped });
     const read = await bounded(
       this.readOf({ projectId, level, query, schedule, asked, userId, hasMappings }),

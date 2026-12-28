@@ -1,7 +1,6 @@
 /**
  * Turning evaluator templates on as online evaluations: the request, what it created and the
- * span names a template's span slot is filled from. Behind release_online_evaluations_editor.
- * ADR-265.
+ * span names a template's span slot is filled from. ADR-265.
  */
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 import type { Named } from "@langwatch/module";

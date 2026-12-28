@@ -26,7 +26,6 @@ import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repos
 import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
 import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
 import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
-import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
 const clickHouseUrl =
@@ -204,12 +203,6 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
       judgeRouting,
       judges: createApiFixture<InstantEvalJudgeApi>(),
       projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
-      editorFlag: EvaluationEditorFlagService.create({
-        flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
-        projects: createApiFixture<ProjectApi>({
-          findOrganizationId: async () => "organization_1",
-        }),
-      }),
       preconditions: { pickInTime: async () => ({ ids: [], checked: 0 }) },
       cache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       now: () => NOW,

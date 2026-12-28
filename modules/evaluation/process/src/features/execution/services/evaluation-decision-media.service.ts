@@ -39,14 +39,13 @@ export class EvaluationDecisionMediaService {
 
   private constructor(private readonly deps: EvaluationDecisionMediaDeps) {}
 
-  /** `isOn` and `resolve` are asked only for a run that holds a file. */
+  /** `resolve` is asked only for a run that holds a file. */
   async read({
     projectId,
     data,
     prompt,
     traceMedia,
     hostedName,
-    isOn,
     resolve,
     signal,
   }: {
@@ -56,7 +55,6 @@ export class EvaluationDecisionMediaService {
     traceMedia: JudgeTraceMedia | undefined;
     /** The LangWatch model the judge picked, as the customer reads its name. */
     hostedName: string;
-    isOn: () => Promise<boolean>;
     resolve: () => Promise<DecisionModelResolution>;
     signal: AbortSignal | undefined;
   }): Promise<EvaluationDecisionMedia> {
@@ -65,7 +63,7 @@ export class EvaluationDecisionMediaService {
     const names = [...llmJudgeFieldNamesOf({ prompt }), ...named.map(({ name }) => name)];
     const scan = judgeMediaScanOf({ data, names, traceMedia });
     const { found } = scan;
-    if (found.length === 0 || !(await isOn())) return { kind: "read", view: NO_FILES };
+    if (found.length === 0) return { kind: "read", view: NO_FILES };
     const resolved = await resolve();
     // A model that cannot run answers with its own refusal, which no file changes.
     if (resolved.kind === "own_unavailable") return { kind: "read", view: NO_FILES };

@@ -212,7 +212,6 @@ export function GuardrailAttachmentsSection({
 /** Opens the guardrail drawer for this key; what it creates is on for the key at once. */
 function AddGuardrailButton({ vkId, projectId }: { vkId: string; projectId: string }) {
   const host = useGatewayHost();
-  if (!host.guardrailsNameEvaluators()) return null;
   if (!host.hasPermission("gatewayGuardrails:manage")) return null;
   return (
     <Button

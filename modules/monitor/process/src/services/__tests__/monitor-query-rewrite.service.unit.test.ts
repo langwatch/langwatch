@@ -110,13 +110,11 @@ function libraryError(fields: { name: string; message: string; isRetryable?: boo
 function serviceWith({
   answers = [],
   descriptions = [ACCEPTED],
-  enabled = true,
   findEvaluations = async () => [{ id: "monitor_refunds", name: "Refund promised" }],
 }: {
   /** One per try: what the model answers, or the error it throws. */
   answers?: readonly unknown[];
   descriptions?: readonly MonitorQueryDescription[];
-  enabled?: boolean;
   findEvaluations?: () => Promise<{ id: string; name: string }[]>;
 } = {}) {
   const asked: { system: string; prompt: string; featureKey: string }[] = [];
@@ -134,7 +132,6 @@ function serviceWith({
       describeLangWatchQLSchema: async () => SCHEMA,
     }),
     models: createApiFixture<ModelProviderApi>({ generateStructured }),
-    isEnabled: async () => enabled,
     describe: async (input) => {
       described.push(input);
       return descriptions[described.length - 1] ?? ACCEPTED;
@@ -299,17 +296,6 @@ describe("MonitorQueryRewriteService.rewrite()", () => {
     });
 
     await expect(service.rewrite(INPUT)).rejects.toBe(outage);
-    expect(generateStructured).not.toHaveBeenCalled();
-  });
-
-  /** @scenario "Edit with Langy is refused without the online evaluations editor" */
-  it("refuses with the editor flag off and never calls the model", async () => {
-    const { service, generateStructured } = serviceWith({ enabled: false });
-
-    await expect(service.rewrite(INPUT)).resolves.toMatchObject({
-      outcome: "refused",
-      issues: [{ field: "query", code: "query_fields_unavailable" }],
-    });
     expect(generateStructured).not.toHaveBeenCalled();
   });
 });

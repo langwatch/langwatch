@@ -12,6 +12,8 @@ import { describe, expect, it, vi } from "vitest";
 import { EvaluationExecutionIntentService } from "../features/execution/services/evaluation-execution-intent.service.ts";
 import { EvaluationPreconditionService } from "../features/execution/services/evaluation-precondition.service.ts";
 import { EvaluationQueryMatchService } from "../features/execution/services/evaluation-query-match.service.ts";
+import { EvaluationMicrobatchQueueService } from "../features/microbatch/services/evaluation-microbatch-queue.service.ts";
+import { MemoryEvaluationMicrobatchQueueRepository } from "../repositories/memory/memory.evaluation-microbatch-queue.repository.ts";
 import { arrivingTracePlan } from "../rules/evaluation-query-match.rules.ts";
 import {
   buildExecuteCommand,
@@ -98,11 +100,10 @@ function monitorWith(input: { moved: boolean }) {
 async function prepareTrace(input: {
   monitor: ReturnType<typeof buildMonitor>;
   trace: (typeof TRACES)[number];
-  editorFlag: boolean;
   /** The trace has not settled yet, so its summary cannot be found. */
   unsettled?: boolean;
 }) {
-  const { monitor, trace, editorFlag } = input;
+  const { monitor, trace } = input;
   const foldState = input.unsettled
     ? null
     : { ...SUMMARY, ...trace.summary, traceId: trace.traceId };
@@ -115,9 +116,10 @@ async function prepareTrace(input: {
     matchesFilterQuery: vi.fn(matcher.matchesFilterQuery),
   };
   const queryMatch = EvaluationQueryMatchService.create({
-    flags: { isEnabled: async () => editorFlag },
-    projects: { findOrganizationId: async () => "organization-test" },
     traces,
+    microbatchQueue: EvaluationMicrobatchQueueService.create({
+      queue: MemoryEvaluationMicrobatchQueueRepository.create(),
+    }),
   });
   const deps = { ...buildExecutionDeps({ monitor }), queryMatch };
   const events = await EvaluationExecutionIntentService.create(deps).handle(
@@ -171,14 +173,14 @@ describe("the every-trace query the upgrade moves to", () => {
     },
   );
 
-  describe.each([true, false])("given release_online_evaluations_editor is %s", (editorFlag) => {
+  describe("given settled traces", () => {
     /** @scenario "The every-trace query the upgrade moves to judges what empty preconditions judge" */
     it("prepares every settled trace the same way the empty preconditions did", async () => {
       const decisions = await Promise.all(
         TRACES.map(async (trace) => ({
           traceId: trace.traceId,
-          before: await prepareTrace({ monitor: monitorWith({ moved: false }), trace, editorFlag }),
-          after: await prepareTrace({ monitor: monitorWith({ moved: true }), trace, editorFlag }),
+          before: await prepareTrace({ monitor: monitorWith({ moved: false }), trace }),
+          after: await prepareTrace({ monitor: monitorWith({ moved: true }), trace }),
         })),
       );
 
@@ -212,13 +214,11 @@ describe("given a trace whose summary is not readable yet", () => {
         before: await prepareTrace({
           monitor: monitorWith({ moved: false }),
           trace: candidate,
-          editorFlag: true,
           unsettled: true,
         }),
         after: await prepareTrace({
           monitor: monitorWith({ moved: true }),
           trace: candidate,
-          editorFlag: true,
           unsettled: true,
         }),
       })),

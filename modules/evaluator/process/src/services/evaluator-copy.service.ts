@@ -133,7 +133,7 @@ export class EvaluatorCopyService {
     const { id, projectId } = copy;
     const read = await this.#deps.repository.findById({ id, projectId });
     const stored = read?.engine;
-    const engine = await this.#deps.engines?.forCopy({ projectId, source, stored });
+    const engine = this.#deps.engines?.forCopy({ source, stored });
     await this.#deps.repository.updateNameAndConfig({
       id,
       projectId,

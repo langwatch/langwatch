@@ -141,7 +141,6 @@ const batch = (overrides: Record<string, unknown>) => ({
 
 const host = () =>
   new FakeMonitorHost({
-    editorEnabled: true,
     timeZone: "UTC",
     params: { monitorId: "mon_batch" },
     grants: new Set(["evaluations:view", "evaluations:manage", "cost:view"]),

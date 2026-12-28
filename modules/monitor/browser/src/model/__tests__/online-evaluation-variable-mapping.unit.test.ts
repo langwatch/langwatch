@@ -30,17 +30,11 @@ describe("the variable mapping", () => {
     const full = variableMappingSourcesOf({
       level: "trace",
       fields: { spanNames: ["get_order"], metadataKeys: ["customer_tier", "bad key"] },
-      offersSpanOutputs: true,
     });
     const fieldNames = full[0]?.fields.map((field) => field.name);
     expect(fieldNames?.slice(-2)).toEqual(["metadata", "spans"]);
     const metadata = full[0]?.fields.find((field) => field.name === "metadata");
     expect(metadata?.children?.map((child) => child.name)).toEqual(["customer_tier"]);
-    const noSpans = variableMappingSourcesOf({
-      level: "trace",
-      fields: { spanNames: ["get_order"], metadataKeys: [] },
-    });
-    expect(noSpans[0]?.fields.map((field) => field.name)).not.toContain("spans");
     expect(
       variableMappingSourcesOf({ level: "conversation", fields: FIELDS })[0]?.fields.map(
         (field) => field.name,

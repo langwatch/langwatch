@@ -208,7 +208,7 @@ getCreationAllowance(input: { projectId: string }): Promise<EvaluatorCreationAll
 
 #### `listTemplates`
 
-Every shipped evaluator template in gallery order (ADR-265); none with the editor flag off.
+Every shipped evaluator template in gallery order (ADR-265).
 
 ```typescript
 listTemplates(input: { projectId: string }): Promise<EvaluatorTemplate[]>;

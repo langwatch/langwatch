@@ -19,6 +19,7 @@ import {
 import { AutomationAuthoringService } from "../automation-authoring.service.ts";
 import { AutomationRulesService } from "../automation-rules.service.ts";
 import type { AutomationService } from "../automation.service.ts";
+import type { TriggerQueryPlanner } from "../trigger-query.service.ts";
 
 function trigger(overrides: Partial<Trigger> & Pick<Trigger, "id" | "projectId">): Trigger {
   return {
@@ -95,6 +96,7 @@ function harness(rows: Trigger[]) {
     limits: { count: async () => ({ allowed: true, resetAt: 0 }) },
     filterValidation: { assertWritable: async () => undefined },
     logger: new SilentLogger(),
+    queries: createApiFixture<TriggerQueryPlanner>({}),
   });
 
   return { service, triggers, updates, schedulesRemoved };

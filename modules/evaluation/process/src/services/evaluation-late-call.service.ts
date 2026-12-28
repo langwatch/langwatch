@@ -267,7 +267,7 @@ async function untilCut<T>({
 
 type StoreAnswer<T> = Readonly<{ kind: "answered"; value: T }> | Readonly<{ kind: "stalled" }>;
 
-/** The store's answer, or that it took longer than it may: like `failsClosedInTime`. */
+/** The store's answer, or that it took longer than it may. */
 async function askStore<T>(ask: () => Promise<T>): Promise<StoreAnswer<T>> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const stalled = new Promise<StoreAnswer<T>>((resolve) => {

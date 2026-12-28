@@ -37,7 +37,6 @@ import { type ZodType, z } from "zod";
 import { ModelSelector } from "../../../behavior/lent-model-provider.tsx";
 import { useEvaluatorDefaultModels } from "../../../behavior/use-evaluator-default-models.ts";
 import { isSettingShownForModel } from "../../../model/instant-eval-only-settings.ts";
-import type { CheckConfigFormData } from "./check-config-form.tsx";
 import { EvaluatorLLMConfigField } from "./evaluator-llm-config-field.tsx";
 
 const EvaluatorModelSelector = ({
@@ -332,7 +331,7 @@ const DynamicZodForm = ({
   schema: ZodType;
   evaluatorType: string;
   prefix: string;
-  errors: FieldErrors<CheckConfigFormData>["settings"];
+  errors: FieldErrors<{ settings: Record<string, unknown> }>["settings"];
   variant?: "default" | "studio";
   onlyFields?: string[];
   skipFields?: string[];

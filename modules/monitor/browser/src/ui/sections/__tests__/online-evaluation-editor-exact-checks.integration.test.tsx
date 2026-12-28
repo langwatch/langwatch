@@ -40,10 +40,7 @@ async function pause() {
 }
 
 async function openNew({ statement }: { statement?: string } = {}) {
-  renderWithMonitorHost(
-    <NewOnlineEvaluationScreen />,
-    new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
-  );
+  renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants: GRANTS }));
   fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Exact answers" } });
   if (statement) {
     await user().click(screen.getByText("Query", { selector: "span" }));
@@ -74,7 +71,6 @@ async function openSaved(
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants,
-      editorEnabled: true,
     }),
   );
   await pause();

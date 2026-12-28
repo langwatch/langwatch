@@ -87,11 +87,9 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
    the longest chain ending at it, or none inside a loop. The subscriber drops and logs a dependent
    past place three or inside a loop. Two concurrent saves can still leave a loop; this check bounds
    it without a depth counter on the command.
-7. **Same flag, no new one.** Dependent runs ride on `release_online_evaluations_editor`, which
-   also turns the micro-batch on. Only the micro-batch runs them, so that flag already gates every
-   dependent run and the editor offers "Another evaluation" only where it is on. A third flag
-   could be off while the micro-batch is on, which would silently drop every dependent plan on
-   arrival and queue nothing when results land.
+7. **No flag of its own.** Dependent runs work in every project, like the micro-batch that runs them.
+   A flag that was off while the micro-batch is on would silently drop every dependent plan on arrival
+   and queue nothing when results land.
 8. **Trace level only.** Conversation and batch level monitors with such a condition are saved and
    checked for loops, but run as before; their own runners own that change.
 
@@ -101,8 +99,8 @@ settled trace sits in the queue for three ticks even when the upstream evaluatio
   the ADR-246 behaviour (queued on settle, three ticks) until it is saved again and its plan gains
   `runsAfter`.
 - During a rolling deploy, a worker of the previous release reads a dependent run's slot as a
-  trace id, finds no match and lets it expire unjudged. Only projects with both release flags on
-  queue such slots, and only during the overlap.
+  trace id, finds no match and lets it expire unjudged. That happens only
+  during the overlap.
 
 - A dependent result is judged about a minute after its upstream result lands, however late that
   is, and traces the upstream evaluation never answered cost no queue slot or ClickHouse read.

@@ -215,6 +215,11 @@
       "seed": "unplanned",
       "note": "the saved evaluators of upgradelab evaluators reach the same rows through monitor:move-to-queries first; an organization that finished both earlier steps on an older release has no seed, modules/monitor monitor-retired-move.service.unit.test.ts runs that pass"
     },
+    "monitor:give-guardrails-an-evaluator": {
+      "status": "pending",
+      "seed": "unplanned",
+      "note": "needs a guardrail online evaluation with no evaluator, which releases before August 2026 could save; monitor-process unit and repository contract tests cover it meanwhile"
+    },
     "monitor:move-retired-evaluators": {
       "status": "pending",
       "seed": "unplanned",

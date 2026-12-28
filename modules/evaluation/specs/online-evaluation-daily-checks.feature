@@ -3,10 +3,9 @@ Feature: An online evaluation's judge is checked once a day
   I want its results compared with what my users say and with a stronger model
   So that I see when it stops being right without reviewing results by hand
 
-  Behind release_online_evaluations_editor (ADR-283). Once a UTC day each enabled online evaluation
-  that runs on arriving traces is checked, and the Review tab shows what the checks found. The
-  thumbs check calls no model and runs for everyone. A stronger model judges results again only
-  where a member switched that on.
+  Once a UTC day each enabled online evaluation that runs on arriving traces is checked, and the
+  Review tab shows what the checks found (ADR-283). The thumbs check calls no model and runs for
+  everyone. A stronger model judges results again only where a member switched that on.
 
   # --- The clock ---
 
@@ -15,7 +14,6 @@ Feature: An online evaluation's judge is checked once a day
     Given two online evaluations, one checked today already
     When the hourly clock ticks
     Then one check is sent, for the other one
-    And an evaluation of a project without the editor flag gets none
 
   @unit
   Scenario: The day's checks are spread over its first hours

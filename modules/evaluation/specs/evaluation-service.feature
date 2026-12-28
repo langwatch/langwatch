@@ -149,7 +149,7 @@ Feature: Evaluation service boundary
     Then the answer is 200 with status "error" and kind "evaluator_credential_invalid"
     And it carries a hint pointing at the model provider settings
     And neither the answer nor the recorded evaluation holds any part of the key
-    And a guardrail call still answers passed true, as the guardrail door documents
+    And a guardrail call answers passed false (guardrail-api.feature)
 
   @unit
   Scenario: An evaluator failure message never carries key text

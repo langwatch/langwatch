@@ -26,12 +26,6 @@ import {
   REFUSING_PRECONDITIONS,
 } from "./support/evaluation-query-match.fixtures.ts";
 
-/** Refused on the message, and with a span condition, so the thread path reads the spans. */
-const REFUSED_WITH_SPANS = [
-  ...REFUSING_PRECONDITIONS,
-  { field: "spans.type", rule: "is", value: "llm" },
-];
-
 const PROJECT = "project-evaluation-test";
 const MONITOR = "monitor-test";
 const TRACE = "trace-evaluation-test";
@@ -103,7 +97,7 @@ describe("a conversation-level online evaluation", () => {
   describe("when a trace of the conversation settles", () => {
     /** @scenario "A settled trace of a conversation is queued as an arrival when the end rule reads it" */
     it("queues the trace as an arrival and records nothing", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: conversationMonitor(),
@@ -127,7 +121,7 @@ describe("a conversation-level online evaluation", () => {
 
     /** @scenario "An end rule with quiet minutes only queues nothing on arrival" */
     it("queues nothing when only quiet minutes end the conversation", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { events } = await prepare({
         monitor: conversationMonitor({ endRule: QUIET_ONLY }),
@@ -142,7 +136,7 @@ describe("a conversation-level online evaluation", () => {
 
     /** @scenario "A trace with no conversation is never judged at conversation level" */
     it("judges and queues nothing without a conversation id", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET }),
@@ -158,7 +152,7 @@ describe("a conversation-level online evaluation", () => {
 
     /** @scenario "A stored conversation-level query over traces judges nothing until saved again" */
     it("skips a stored query over traces with no run", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       const { deps, events } = await prepare({
         monitor: conversationMonitor({ query: "SELECT TraceId FROM traces WHERE 1 = 1" }),
@@ -177,7 +171,7 @@ describe("a conversation-level online evaluation", () => {
   describe("when the delayed thread command runs after the quiet minutes", () => {
     /** @scenario "The quiet command queues the conversation's end on its last trace" */
     it("queues its trace as the conversation's end", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       await prepare({
         monitor: conversationMonitor({ endRule: QUIET_ONLY }),
@@ -199,7 +193,7 @@ describe("a conversation-level online evaluation", () => {
     let harness: ReturnType<typeof matchHarness>;
 
     beforeEach(() => {
-      harness = matchHarness({ withMicrobatch: true, conversationMarks: markOver().service });
+      harness = matchHarness({ conversationMarks: markOver().service });
       vi.spyOn(harness.queue, "enqueue").mockResolvedValue("full");
     });
 
@@ -213,7 +207,7 @@ describe("a conversation-level online evaluation", () => {
         attempt: 1,
         overrides: command,
       });
-      const other = matchHarness({ withMicrobatch: true });
+      const other = matchHarness();
       vi.spyOn(other.queue, "enqueue").mockResolvedValue("full");
       const refused = await prepare({
         monitor: conversationMonitor({
@@ -285,7 +279,7 @@ describe("a conversation-level online evaluation", () => {
   describe("when a trace's own quiet end runs after the quiet minutes", () => {
     /** @scenario "The quiet command queues the conversation's end on its last trace" */
     it("queues that trace as the conversation's end", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
 
       await prepare({
         monitor: conversationMonitor({ endRule: QUIET_ONLY }),
@@ -307,63 +301,10 @@ describe("a conversation-level online evaluation", () => {
     });
   });
 
-  describe("when release_online_evaluations_editor is off", () => {
-    /** @scenario "Without the flag a quiet end per trace is dropped" */
-    it("drops a trace's quiet end without reading the trace", async () => {
-      const harness = matchHarness({ withMicrobatch: true, flag: false });
-
-      const quiet = await prepare({
-        monitor: conversationMonitor({ endRule: QUIET_ONLY }),
-        harness,
-        attempt: 1,
-        overrides: {
-          threadId: CONVERSATION,
-          threadIdleTimeout: QUIET_SECONDS,
-          conversation: ENDED,
-        },
-      });
-
-      expect(quiet.events).toEqual([]);
-      expect(quiet.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
-      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      expect(await queued(harness)).toEqual([]);
-    });
-
-    /** @scenario "Without the flag a marked arrival is dropped and the thread path runs as before" */
-    it("drops a marked arrival and judges the thread command on its preconditions", async () => {
-      const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({
-        endRule: ATTRIBUTE_OR_QUIET,
-        preconditions: REFUSED_WITH_SPANS,
-      });
-
-      const arrival = await prepare({
-        monitor,
-        harness,
-        attempt: 1,
-        overrides: { threadId: CONVERSATION, conversation: { stage: "arrival" } },
-      });
-      const thread = await prepare({
-        monitor,
-        harness,
-        attempt: 1,
-        overrides: { threadId: CONVERSATION, threadIdleTimeout: QUIET_SECONDS },
-      });
-
-      expect(arrival.events).toEqual([]);
-      expect(arrival.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      // The thread path reads the trace's spans for the preconditions, which the fixture refuses.
-      expect(arrival.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
-      expect(thread.deps.traces.getEvaluationSpans).toHaveBeenCalledTimes(1);
-      expect(thread.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      expect(await queued(harness)).toEqual([]);
-    });
-  });
-
   describe("when the monitor's query was cleared after an arrival check was queued", () => {
     /** @scenario "An arrival check whose monitor no longer runs a conversation query is dropped" */
     it("drops the arrival without reading the trace", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const monitor = { ...conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET }), query: null };
 
       const arrival = await prepare({
@@ -382,7 +323,7 @@ describe("a conversation-level online evaluation", () => {
   describe("when the monitor's query was cleared after a quiet end was sent", () => {
     /** @scenario "A quiet end whose monitor no longer runs a conversation query is dropped" */
     it("drops the quiet end without reading the trace", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const monitor = { ...conversationMonitor({ endRule: QUIET_ONLY }), query: null };
 
       const quiet = await prepare({
@@ -405,7 +346,7 @@ describe("a conversation-level online evaluation", () => {
   describe("when it samples part of the conversations", () => {
     /** @scenario "A conversation is sampled by its id, the same for every trace" */
     it("puts every trace of one conversation in the sample, or none", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
+      const harness = matchHarness();
       const monitor = conversationMonitor({ sample: 0.5 });
       const conversations = Array.from({ length: 8 }, (_, index) => `conversation-${index + 1}`);
       const tracesOf = (conversation: string) =>
@@ -438,52 +379,13 @@ describe("a conversation-level online evaluation", () => {
         expect(traces.map((traceId) => queuedIds.has(traceId))).toEqual(traces.map(() => sampled));
       }
     });
-
-    /** @scenario "Without the flag a conversation-level monitor samples each trace as before" */
-    it("samples by trace when the flag is off", async () => {
-      const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({ sample: 0.5 });
-      const traceIds = Array.from({ length: 24 }, (_, index) => `trace-${index}`);
-
-      let judged = 0;
-      for (const traceId of traceIds) {
-        const run = await prepare({
-          monitor,
-          harness,
-          attempt: 1,
-          traceId,
-          overrides: { threadId: CONVERSATION, threadIdleTimeout: QUIET_SECONDS },
-        });
-        judged += vi.mocked(run.deps.evaluations.executeForTrace).mock.calls.length;
-      }
-
-      expect(judged).toBeGreaterThan(0);
-      expect(judged).toBeLessThan(traceIds.length);
-    });
-
-    /** @scenario "One command reads the flag once, for its sample and its route" */
-    it("routes by the flag answer it sampled with, even when the flag flips", async () => {
-      const harness = matchHarness({ withMicrobatch: true });
-      harness.flags.isEnabled.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
-
-      const run = await prepare({
-        monitor: conversationMonitor(),
-        harness,
-        attempt: 1,
-        overrides: { threadId: CONVERSATION },
-      });
-
-      expect(harness.flags.isEnabled).toHaveBeenCalledTimes(1);
-      expect(run.deps.traces.getEvaluationSpans).not.toHaveBeenCalled();
-      expect((await queued(harness)).map(({ entry }) => entry?.data.traceId)).toEqual([TRACE]);
-    });
   });
 
   describe("when the micro-batch sends a matched end", () => {
     /** @scenario "The same end is judged once" */
     it("drops a second matched command for the same end trace", async () => {
       const mark = markOver();
-      const harness = matchHarness({ withMicrobatch: true, conversationMarks: mark.service });
+      const harness = matchHarness({ conversationMarks: mark.service });
       const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
       const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
 
@@ -508,7 +410,7 @@ describe("a conversation-level online evaluation", () => {
     /** @scenario "A redelivered matched end is still judged" */
     it("judges the same command delivered twice", async () => {
       const mark = markOver();
-      const harness = matchHarness({ withMicrobatch: true, conversationMarks: mark.service });
+      const harness = matchHarness({ conversationMarks: mark.service });
       const monitor = conversationMonitor();
       const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
 
@@ -524,7 +426,7 @@ describe("a conversation-level online evaluation", () => {
         { evaluatorId: MONITOR, evaluationId: "evaluation-arrival", status: "processed" },
       ]);
       mark.marks.forgetAll();
-      const harness = matchHarness({ withMicrobatch: true, conversationMarks: mark.service });
+      const harness = matchHarness({ conversationMarks: mark.service });
 
       const { deps, events } = await prepare({
         monitor: conversationMonitor(),
@@ -546,7 +448,7 @@ describe("a conversation-level online evaluation", () => {
     /** @scenario "A resumed conversation is judged again at its new end" */
     it("judges the conversation again at a new end trace", async () => {
       const mark = markOver();
-      const harness = matchHarness({ withMicrobatch: true, conversationMarks: mark.service });
+      const harness = matchHarness({ conversationMarks: mark.service });
       const monitor = conversationMonitor();
       const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
 
@@ -566,80 +468,6 @@ describe("a conversation-level online evaluation", () => {
       });
 
       expect(resumed.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe("when the flag turns off after the micro-batch matched an end", () => {
-    /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
-    it("judges a quiet end on the thread path and drops an end the trace's attribute marked", async () => {
-      const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
-      const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
-
-      const quiet = await prepare({
-        monitor,
-        harness,
-        attempt: 1,
-        overrides: { ...end, threadIdleTimeout: QUIET_SECONDS },
-      });
-      const marked = await prepare({ monitor, harness, attempt: 1, overrides: end });
-
-      expect(quiet.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-      expect(marked.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-      expect(await queued(harness)).toEqual([]);
-    });
-
-    /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
-    it("drops the quiet end when the end attribute's command already judged that end", async () => {
-      const mark = markOver();
-      const monitor = conversationMonitor({ endRule: ATTRIBUTE_OR_QUIET });
-      const end = { threadId: CONVERSATION, conversation: ENDED, microbatch: MATCHED };
-      const on = matchHarness({ withMicrobatch: true, conversationMarks: mark.service });
-      const off = matchHarness({
-        withMicrobatch: true,
-        flag: false,
-        conversationMarks: mark.service,
-      });
-
-      const marked = await prepare({
-        monitor,
-        harness: on,
-        attempt: 1,
-        overrides: { ...end, evaluationId: "evaluation-arrival" },
-      });
-      const quiet = await prepare({
-        monitor,
-        harness: off,
-        attempt: 1,
-        overrides: { ...end, evaluationId: "evaluation-quiet", threadIdleTimeout: QUIET_SECONDS },
-      });
-
-      expect(marked.deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
-      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
-    });
-
-    /** @scenario "A matched quiet end goes back to the thread path when the flag turned off" */
-    it("checks the stored preconditions on the thread path", async () => {
-      const harness = matchHarness({ withMicrobatch: true, flag: false });
-      const monitor = conversationMonitor({
-        endRule: QUIET_ONLY,
-        preconditions: REFUSED_WITH_SPANS,
-      });
-
-      const quiet = await prepare({
-        monitor,
-        harness,
-        attempt: 1,
-        overrides: {
-          threadId: CONVERSATION,
-          threadIdleTimeout: QUIET_SECONDS,
-          conversation: ENDED,
-          microbatch: MATCHED,
-        },
-      });
-
-      expect(quiet.deps.traces.getEvaluationSpans).toHaveBeenCalledTimes(1);
-      expect(quiet.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
     });
   });
 });

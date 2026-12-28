@@ -19,7 +19,6 @@ export const DETERMINISTIC_SKIP = {
   needsMicrobatch: "The query engine runs only in the one-minute micro-batch",
   needsQuery: "The query engine needs a query at trace level",
   stalePlan: "The query has no current match plan: save the evaluation again to plan it",
-  editorOff: "Online evaluation queries are off for this project",
   noValue: "The query computed nothing for this trace",
 } as const;
 

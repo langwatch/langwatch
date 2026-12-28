@@ -20,11 +20,7 @@ import { fromDate } from "@langwatch/time";
 import { describe, expect, it, vi } from "vitest";
 
 import { MemoryMonitorRepository } from "../../repositories/memory/memory.monitor.repository.ts";
-import {
-  createMonitorTestApp,
-  createMonitorTestRepositories,
-  FakeRecoverySwitch,
-} from "./monitor.fixture.ts";
+import { createMonitorTestApp, createMonitorTestRepositories } from "./monitor.fixture.ts";
 
 const PROJECT = "project-1";
 const EVERY_TRACE_PLAN = deriveMonitorMatchPlan({
@@ -81,13 +77,10 @@ function movedConversation(overrides: Partial<Monitor> = {}): Monitor {
   });
 }
 
-function harness({ editor, seed = movedMonitor() }: { editor: boolean; seed?: Monitor }) {
+function harness({ seed = movedMonitor() }: { seed?: Monitor } = {}) {
   const repository = MemoryMonitorRepository.create({ seed: [{ ...seed, evaluator: null }] });
-  const recoverySwitch = new FakeRecoverySwitch();
-  recoverySwitch.onlineEvaluationsEditor = editor;
   const app = createMonitorTestApp({
     repositories: createMonitorTestRepositories(repository),
-    recoverySwitch,
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
   });
   const stored = () => repository.findById({ id: "monitor-moved", projectId: PROJECT });
@@ -96,73 +89,40 @@ function harness({ editor, seed = movedMonitor() }: { editor: boolean; seed?: Mo
 
 describe("a moved query after a later write", () => {
   /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
-  it.each([false, true])(
-    "clears a trace-level moved query when it becomes a guardrail (editor %s)",
-    async (editor) => {
-      const { app, stored } = harness({ editor });
+  it("clears a trace-level moved query when it becomes a guardrail", async () => {
+    const { app, stored } = harness();
 
-      await app.patch({
-        id: "monitor-moved",
-        projectId: PROJECT,
-        changes: { executionMode: "AS_GUARDRAIL" },
-      });
-
-      expect(await stored()).toMatchObject({ query: null, matchPlan: null });
-    },
-  );
-
-  /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
-  it.each([false, true])(
-    "clears a conversation's query, end rule and plan when the idle timeout changes (editor %s)",
-    async (editor) => {
-      const { app, stored } = harness({ editor, seed: movedConversation() });
-
-      await app.patch({
-        id: "monitor-moved",
-        projectId: PROJECT,
-        changes: { threadIdleTimeout: 600 },
-      });
-
-      expect(await stored()).toMatchObject({
-        query: null,
-        endRule: null,
-        matchPlan: null,
-        threadIdleTimeout: 600,
-        preconditions: ORIGIN_IS_APPLICATION,
-      });
-    },
-  );
-
-  /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
-  it("still refuses an end rule the write sends itself while the editor flag is off", async () => {
-    const { app, stored } = harness({ editor: false, seed: movedConversation() });
-    const endRule = { onEndedAttribute: false, alsoEndsWhen: null, quietMinutes: 10 };
-
-    const refused: unknown = await app
-      .patch({
-        id: "monitor-moved",
-        projectId: PROJECT,
-        changes: { threadIdleTimeout: 600, endRule },
-      })
-      .then(
-        () => undefined,
-        (thrown: unknown) => thrown,
-      );
-
-    expect(refused).toMatchObject({
-      code: "validation_error",
-      meta: { issues: [expect.objectContaining({ code: "query_fields_unavailable" })] },
+    await app.patch({
+      id: "monitor-moved",
+      projectId: PROJECT,
+      changes: { executionMode: "AS_GUARDRAIL" },
     });
+
+    expect(await stored()).toMatchObject({ query: null, matchPlan: null });
+  });
+
+  /** @scenario "Editing a moved evaluation so the move would not map it clears the moved query" */
+  it("clears a conversation's query, end rule and plan when the idle timeout changes", async () => {
+    const { app, stored } = harness({ seed: movedConversation() });
+
+    await app.patch({
+      id: "monitor-moved",
+      projectId: PROJECT,
+      changes: { threadIdleTimeout: 600 },
+    });
+
     expect(await stored()).toMatchObject({
-      query: MONITOR_MOVED_CONVERSATION_QUERY,
-      endRule: QUIET_END,
-      threadIdleTimeout: 300,
+      query: null,
+      endRule: null,
+      matchPlan: null,
+      threadIdleTimeout: 600,
+      preconditions: ORIGIN_IS_APPLICATION,
     });
   });
 
   /** @scenario "A write that keeps the preconditions keeps the moved query" */
-  it.each([false, true])("keeps them on a rename (editor %s)", async (editor) => {
-    const { app, stored } = harness({ editor });
+  it("keeps them on a rename", async () => {
+    const { app, stored } = harness();
 
     await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { name: "Renamed" } });
 
@@ -174,28 +134,25 @@ describe("a moved query after a later write", () => {
   });
 
   /** @scenario "A write that keeps the preconditions keeps the moved query" */
-  it.each([false, true])(
-    "keeps them when other readable preconditions are written (editor %s)",
-    async (editor) => {
-      const { app, stored } = harness({ editor, seed: movedConversation() });
-      const preconditions = [{ field: "input", rule: "contains", value: "refund" }];
+  it("keeps them when other readable preconditions are written", async () => {
+    const { app, stored } = harness({ seed: movedConversation() });
+    const preconditions = [{ field: "input", rule: "contains", value: "refund" }];
 
-      await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { preconditions } });
+    await app.patch({ id: "monitor-moved", projectId: PROJECT, changes: { preconditions } });
 
-      expect(await stored()).toMatchObject({
-        preconditions,
-        query: MONITOR_MOVED_CONVERSATION_QUERY,
-        endRule: QUIET_END,
-        matchPlan: CONVERSATION_END_PLAN,
-        threadIdleTimeout: 300,
-      });
-    },
-  );
+    expect(await stored()).toMatchObject({
+      preconditions,
+      query: MONITOR_MOVED_CONVERSATION_QUERY,
+      endRule: QUIET_END,
+      matchPlan: CONVERSATION_END_PLAN,
+      threadIdleTimeout: 300,
+    });
+  });
 });
 
 describe("whether a query match answers to the preconditions", () => {
   const olderQueryRow = () =>
-    harness({ editor: true, seed: movedMonitor({ preconditions: ORIGIN_IS_APPLICATION }) });
+    harness({ seed: movedMonitor({ preconditions: ORIGIN_IS_APPLICATION }) });
 
   /** @scenario "A write that names the preconditions makes a query match answer to them" */
   it("leaves an older query row unmarked on a patch that does not name them", async () => {
@@ -223,7 +180,6 @@ describe("whether a query match answers to the preconditions", () => {
   /** @scenario "A write that names the preconditions makes a query match answer to them" */
   it("marks a monitor that gets its first query from a patch that does not name them", async () => {
     const { app, stored } = harness({
-      editor: true,
       seed: movedMonitor({ preconditions: ORIGIN_IS_APPLICATION, query: null, matchPlan: null }),
     });
 
@@ -244,7 +200,6 @@ describe("whether a query match answers to the preconditions", () => {
 describe("an evaluation written with a query the old path cannot judge", () => {
   const editorQuery = () =>
     harness({
-      editor: true,
       seed: movedMonitor({ query: "SELECT TraceId FROM traces WHERE TraceName = 'checkout'" }),
     });
 
@@ -455,7 +410,7 @@ describe("a patch written after the move changed the check type", () => {
 });
 
 describe("queryRunsAsPreconditions", () => {
-  /** @scenario "A moved query runs as its preconditions while the editor flag is off" */
+  /** @scenario "A moved query is recognised as its preconditions" */
   it("holds only for the move's mapping of the monitor's own level, preconditions and idle timeout", () => {
     expect(queryRunsAsPreconditions(movedMonitor())).toBe(true);
     expect(queryRunsAsPreconditions(movedMonitor({ preconditions: ORIGIN_IS_APPLICATION }))).toBe(

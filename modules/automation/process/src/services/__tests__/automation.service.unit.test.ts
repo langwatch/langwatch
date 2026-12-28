@@ -17,7 +17,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createAutomationTestRuntime,
   createTestSlackConnections,
-  fixedQueryFlag,
   NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import { AutomationGraphService } from "../../features/graph-alert/services/trigger-graph.service.ts";
@@ -302,7 +301,6 @@ const makeService = (
       slackConnections: createTestSlackConnections(),
       dispatchErrors: runtime.dispatchErrors,
       runaway: runtime.runaway,
-      queryFlag: fixedQueryFlag(false),
       latestEvaluations: { record: async () => undefined },
       clock,
       baseHost: runtime.baseHost,

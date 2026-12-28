@@ -1,5 +1,5 @@
 Feature: A gateway guardrail runs an evaluator at a label
-  With release_online_evaluations_editor on, a new guardrail names an evaluator and a deploy label
+  A new guardrail names an evaluator and a deploy label
   itself, with no monitor in between. Only fast engines run on the gateway: a decision model, a
   specialised model or code. Each variable the evaluator declares reads the input or the output of
   the call in flight, and the guardrail's failure mode decides what a slow or failing evaluator does (ADR-285).
@@ -8,14 +8,14 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A guardrail is saved on an evaluator and a label with no monitor
-      Given the editor flag is on and a decision judge labelled "production"
+      Given a decision judge labelled "production"
       When a guardrail is created on it at "production"
       Then the guardrail keeps the evaluator, the label and its variables
       And no monitor is asked for
 
     @unit
     Scenario Outline: An engine that is too slow for a request in flight is refused
-      Given the editor flag is on and <evaluator>
+      Given <evaluator>
       When a guardrail is created on it
       Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "<reason>"
 
@@ -30,13 +30,13 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A decision model is refused on a streamed chunk
-      Given the editor flag is on and a decision judge
+      Given a decision judge
       When a guardrail on each streamed chunk is created on it
       Then it is refused with "gateway_guardrail_engine_not_allowed" and the reason "no_stream_chunks"
 
     @unit
     Scenario Outline: A fast engine is accepted
-      Given the editor flag is on and <evaluator>
+      Given <evaluator>
       When a guardrail is created on it
       Then the guardrail is saved
 
@@ -66,7 +66,7 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @unit
     Scenario: A specialised model after the model call reads only the reply by default
-      Given the editor flag is on, PII detection and a decision judge
+      Given PII detection and a decision judge
       When a guardrail after the model call is created on each with no variables named
       Then PII detection reads only the reply
       And the decision judge reads the request and the reply
@@ -77,14 +77,8 @@ Feature: A gateway guardrail runs an evaluator at a label
       Then it is mapped by default and named when nothing is mapped to it
 
     @unit
-    Scenario: With the editor flag off a guardrail still needs a guardrail monitor
-      Given the editor flag is off and an evaluator with no guardrail monitor
-      When a guardrail is created on it
-      Then it is refused with "gateway_guardrail_evaluator_invalid"
-
-    @unit
     Scenario: Editing a guardrail made on a monitor keeps it on the monitor
-      Given the editor flag is on and a guardrail made on a guardrail monitor
+      Given a guardrail made on a guardrail monitor
       When its name and failure mode are edited
       Then it still runs the monitor's evaluator
 
@@ -174,7 +168,6 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: The drawer shows the price before a guardrail starts PII detection
-      Given the editor flag is on
       When a new guardrail on PII detection is saved, or one on another evaluator is moved to it
       Then the price is asked before anything is written
       And a yes saves the guardrail
@@ -235,7 +228,6 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: The drawer asks no price for other edits
-      Given the editor flag is on
       When a guardrail on a decision judge is saved, a PII guardrail is only renamed
       Or one that detects PII already is moved to a version that does too
       Then no price is asked
@@ -447,13 +439,12 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: The drawer offers fast engines and shows why the others cannot be picked
-      Given the editor flag is on
       When the new guardrail drawer is opened
       Then a decision judge can be picked and an LLM judge is disabled, saying it does not run on the gateway
 
     @integration
     Scenario: The drawer saves the evaluator, the label and the variables
-      Given the editor flag is on and a code evaluator with a "question" variable
+      Given a code evaluator with a "question" variable
       When it is picked at "production" to run before the model call and saved
       Then the guardrail is created with that label and "question" read from the input
 
@@ -465,7 +456,7 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: A guardrail made from a virtual key is attached to it
-      Given the editor flag is on and the drawer was opened from a virtual key with one guardrail
+      Given the drawer was opened from a virtual key with one guardrail
       When a guardrail is created
       Then the key keeps the guardrail it had and gains the new one
 
@@ -483,7 +474,7 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: The drawer does not offer a decision model on streamed chunks
-      Given the editor flag is on and a decision judge
+      Given a decision judge
       Then "On each streamed chunk" cannot be picked for it
       And picking the judge after that choice says why and sends nothing
 
@@ -550,12 +541,11 @@ Feature: A gateway guardrail runs an evaluator at a label
 
     @integration
     Scenario: The virtual key page opens the drawer for that key
-      Given the editor flag is on
       When "Add guardrail" is pressed on a virtual key
       Then the drawer opens for that key
 
     @integration
-    Scenario: With the editor flag off the drawer is the one on monitors
-      Given the editor flag is off
-      When the new guardrail drawer is opened
+    Scenario: A guardrail made on a guardrail monitor is edited on the monitors
+      Given a guardrail made on a guardrail monitor
+      When its drawer is opened
       Then it lists the evaluators with a guardrail monitor and no labels

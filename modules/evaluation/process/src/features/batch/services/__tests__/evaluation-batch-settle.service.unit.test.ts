@@ -22,7 +22,7 @@ const FINISHED = END + 60_000;
 
 type Fact = Omit<EvaluationBatchWindowSettledEventData, "tenantId">;
 
-function harness({ flagOn = true }: { flagOn?: boolean } = {}) {
+function harness() {
   const windows = MemoryEvaluationBatchWindowRepository.create();
   const runs = MemoryEvaluationRunRepository.create();
   const facts: Fact[] = [];
@@ -35,8 +35,7 @@ function harness({ flagOn = true }: { flagOn?: boolean } = {}) {
       },
     },
   });
-  const report = (nowMs: number) =>
-    service.reportSettled({ monitorIds: [MONITOR], isOn: async () => flagOn, nowMs });
+  const report = (nowMs: number) => service.reportSettled({ monitorIds: [MONITOR], nowMs });
   const judged = async (run: { traceId: string; passed: boolean | null; score: number | null }) =>
     runs.upsert({ tenantId: PROJECT, data: runOf(run) });
   return { windows, facts, report, judged };
@@ -162,17 +161,12 @@ describe("a finished batch window's settled fact", () => {
     ]);
   });
 
-  /** @scenario "Only recent windows of projects with the flag are recorded as settled" */
-  it("leaves windows that finished over 2 hours ago, and projects with the flag off", async () => {
+  /** @scenario "Only recent windows are recorded as settled" */
+  it("leaves windows that finished over 2 hours ago", async () => {
     const old = harness();
     await finished(old.windows, { status: "failed", sent: 0, finishedAtMs: FINISHED });
     await old.report(FINISHED + 2 * 60 * 60 * 1000 + 1);
     expect(old.facts).toEqual([]);
-
-    const off = harness({ flagOn: false });
-    await finished(off.windows, { status: "failed", sent: 0 });
-    await off.report(FINISHED);
-    expect(off.facts).toEqual([]);
   });
 
   /** @scenario "A settled fact recorded twice is one event" */

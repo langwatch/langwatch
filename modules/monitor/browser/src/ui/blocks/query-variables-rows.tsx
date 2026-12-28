@@ -27,7 +27,6 @@ import { MessagesSquare, Plus, ScrollText, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 import { useUpstreamEvaluations } from "../../behavior/use-upstream-evaluations.ts";
-import { useMonitorHost } from "../../model/monitor-host.ts";
 import {
   expressionOfMapping,
   NO_PROJECT_FIELDS,
@@ -329,7 +328,6 @@ export function QueryVariablesRows({
   const sources = variableMappingSourcesOf({
     level,
     fields: projectFields,
-    offersSpanOutputs: useMonitorHost().isEditorEnabled() === true,
   });
 
   return (

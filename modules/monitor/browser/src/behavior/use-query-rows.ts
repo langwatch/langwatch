@@ -7,7 +7,6 @@ import { useEffect, useRef } from "react";
 
 import { type JudgeTestRow, rowsOfTraces } from "../model/judge-test-rows.ts";
 import type { JudgeTestWork } from "../model/judge-test-work.ts";
-import { useMonitorHost } from "../model/monitor-host.ts";
 import type { EditOrigin } from "../model/online-evaluation-edit.ts";
 import { openedQueryOf } from "../model/online-evaluation-opened-draft.ts";
 import {
@@ -181,7 +180,6 @@ export function useQueryRows({
   const mappingSources = variableMappingSourcesOf({
     level: what.level,
     fields: projectFields,
-    offersSpanOutputs: useMonitorHost().isEditorEnabled() === true,
   });
   const rows: readonly JudgeTestRow[] = rowsOfTraces(preview.data?.traces ?? []);
   const read = (name: string, expression: string) =>

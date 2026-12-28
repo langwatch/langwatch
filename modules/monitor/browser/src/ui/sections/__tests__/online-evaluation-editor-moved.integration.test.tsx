@@ -81,7 +81,6 @@ async function open(monitor: unknown) {
     new FakeMonitorHost({
       params: { monitorId: "monitor_1" },
       grants: GRANTS,
-      editorEnabled: true,
     }),
   );
   await pause();
@@ -265,10 +264,7 @@ describe("given an evaluation that reads nothing", () => {
 
   /** @scenario "An evaluation that reads nothing still says so" */
   it("says so for a new evaluation whose query selects no variable", async () => {
-    renderWithMonitorHost(
-      <NewOnlineEvaluationScreen />,
-      new FakeMonitorHost({ grants: GRANTS, editorEnabled: true }),
-    );
+    renderWithMonitorHost(<NewOnlineEvaluationScreen />, new FakeMonitorHost({ grants: GRANTS }));
     fireEvent.change(screen.getByTestId("evaluation-name"), { target: { value: "Price told" } });
     await user().click(screen.getByTestId("engine-llm_judge"));
     await writeQuery(MONITOR_MOVED_QUERY);

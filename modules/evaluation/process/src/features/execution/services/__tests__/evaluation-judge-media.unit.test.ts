@@ -18,7 +18,7 @@ import {
 } from "../../../../__tests__/support/judge-media.fixtures.ts";
 
 describe("Feature: An LLM judge reads the images and audio it is asked about", () => {
-  describe("given a project with release_online_evaluations_editor on", () => {
+  describe("given a project", () => {
     /** @scenario "An input, output or context that is one image is sent as an image" */
     it.each([
       ["an input as a data URI", { input: dataUriOf(CAT) }],

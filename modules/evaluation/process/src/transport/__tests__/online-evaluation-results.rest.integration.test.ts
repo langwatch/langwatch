@@ -117,14 +117,12 @@ const ERRORED = run({ id: "errored", status: "error", error: "The model timed ou
 async function mount({
   runs = [],
   protections = SEES_ALL,
-  editorOn = true,
   permitted = true,
   batchWindow = false,
   batchError,
 }: {
   runs?: EvaluationRunData[];
   protections?: Protections;
-  editorOn?: boolean;
   permitted?: boolean;
   batchWindow?: boolean;
   batchError?: string;
@@ -162,7 +160,6 @@ async function mount({
       return found;
     },
   });
-  const editorFlag = { isOnStrictly: async () => editorOn };
   const readers = OnlineEvaluationReaderService.create({
     analytics: createApiFixture<AnalyticsApi>({}),
     traces: createApiFixture<TraceApi>({ resolveApiKeyProtections: async () => protections }),
@@ -176,14 +173,12 @@ async function mount({
       findTraceHeadlines: async () => [],
       countLateTraces: async ({ since }) => since.map(() => 0),
     }),
-    editorFlag,
   });
   const batches = EvaluationBatchResultsService.create({
     windows: repositories.batchWindows,
     results: repositories.onlineResults,
     monitors,
     readers,
-    editorFlag,
   });
   const app = createApiFixture<EvaluationApi>({
     listOnlineEvaluationSummaries: (input, by) => results.listSummaries(input, by),
@@ -447,15 +442,5 @@ describe("every results route", () => {
     expect(status).toBe(403);
     expect(body.code).toBe("permission_denied");
     expect(JSON.stringify(body)).toContain("evaluations:view");
-  });
-
-  /** @scenario "The API refuses results while the editor is off" */
-  it.each(ROUTES)("refuses %s while the editor is off", async (route) => {
-    const get = await mount({ editorOn: false });
-
-    const { status, body } = await get(route);
-
-    expect(status).toBe(403);
-    expect(body.code).toBe("online_evaluations_editor_not_enabled");
   });
 });

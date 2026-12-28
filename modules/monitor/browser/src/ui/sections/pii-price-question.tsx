@@ -1,5 +1,5 @@
 /**
- * The PII price dialog as monitor lends it to the evaluator drawer, which saves on a yes.
+ * The PII price dialog as monitor lends it to a peer's form, which saves on a yes.
  * @see modules/monitor/specs/monitor-pii-switched-on.feature
  */
 import type { PiiPriceQuestionProps } from "@langwatch/monitor-client";
@@ -31,16 +31,11 @@ function LabelMoveQuestion({
   return <Question {...question} />;
 }
 
-function Question({
-  projectId,
-  offersOff,
-  onConfirm,
-  onClose,
-}: Omit<PiiPriceQuestionProps, "movedLabels">) {
+function Question({ projectId, onConfirm, onClose }: Omit<PiiPriceQuestionProps, "movedLabels">) {
   return (
     <PiiPriceDialog
       projectId={projectId}
-      asked={{ pending: { run: onConfirm, offersOff }, confirm: onConfirm, close: onClose }}
+      asked={{ pending: { run: onConfirm }, confirm: onConfirm, close: onClose }}
     />
   );
 }

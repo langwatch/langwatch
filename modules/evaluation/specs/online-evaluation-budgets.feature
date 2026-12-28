@@ -1,5 +1,5 @@
 Feature: Online evaluations spend within the gateway's budgets
-  Behind release_online_evaluations_editor, an online evaluation asks the gateway before each judge
+  An online evaluation asks the gateway before each judge
   call whether its daily cap and the project's, team's and organization's blocking budgets have room
   (modules/gateway/specs/online-evaluation-budget-check.feature). The spend row the call already
   writes names the evaluation and charges all of them, so evaluation keeps no spend counter of its
@@ -11,7 +11,7 @@ Feature: Online evaluations spend within the gateway's budgets
   (dev/docs/adr/275-online-evaluation-spend-is-checked-and-charged-on-the-gateway-ledger.md).
 
   Background:
-    Given a project with release_online_evaluations_editor on
+    Given a project
 
   @unit
   Scenario Outline: A judge call's spend row names the online evaluation it was made for
@@ -172,13 +172,6 @@ Feature: Online evaluations spend within the gateway's budgets
   Scenario: A guardrail is charged but never stopped
     Given the organization's blocking budget is spent
     When a guardrail is evaluated
-    Then it is judged without asking the gateway
-
-  @unit
-  Scenario: Without the flag no limit is enforced
-    Given the project has release_online_evaluations_editor off
-    And the evaluation's daily cap is spent
-    When a trace is evaluated
     Then it is judged without asking the gateway
 
   @unit

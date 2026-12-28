@@ -23,7 +23,6 @@ import {
   dueBatchWindows,
 } from "../../../rules/evaluation-batch.rules.ts";
 import type { EvaluationBackfillRunService } from "../../backfill/services/evaluation-backfill-run.service.ts";
-import type { EvaluationEditorFlagService } from "../../execution/services/evaluation-editor-flag.service.ts";
 import type { EvaluationStuckRunSweepService } from "../../execution/services/evaluation-stuck-run-sweep.service.ts";
 import type { EvaluationDailyCheckService } from "../../review/services/evaluation-daily-check.service.ts";
 import type { EvaluationBatchRunService } from "./evaluation-batch-run.service.ts";
@@ -33,7 +32,6 @@ type EvaluationBatchClockDeps = Readonly<{
   runner: Pick<EvaluationBatchRunService, "runMonitor">;
   monitors: Pick<MonitorApi, "listBatchSchedules">;
   windows: Pick<EvaluationBatchWindowRepository, "findLatestEnds" | "failStale">;
-  flag: Pick<EvaluationEditorFlagService, "isOn">;
   /** Records the finished windows whose results settled (ADR-263). */
   settle: Pick<EvaluationBatchSettleService, "reportSettled">;
   /** The running backfills and what runs one, on this pipeline's own clock (ADR-277). */
@@ -99,12 +97,6 @@ export class EvaluationBatchClockService {
    */
   async findDueRuns({ nowMs }: { nowMs: number }): Promise<RunOnlineEvaluationBatchCommandData[]> {
     const runs: RunOnlineEvaluationBatchCommandData[] = [];
-    const flags = new Map<string, Promise<boolean>>();
-    const isOn = (projectId: string) => {
-      const known = flags.get(projectId) ?? this.deps.flag.isOn(projectId);
-      flags.set(projectId, known);
-      return known;
-    };
     let afterId: string | undefined;
     for (let pages = 0; pages < BATCH_SCHEDULE_PAGES_PER_TICK; pages += 1) {
       const page = await this.deps.monitors.listBatchSchedules({
@@ -119,7 +111,7 @@ export class EvaluationBatchClockService {
         error: BATCH_STALE_REASON,
         nowMs,
       });
-      await this.deps.settle.reportSettled({ monitorIds, isOn, nowMs });
+      await this.deps.settle.reportSettled({ monitorIds, nowMs });
       const latest = await this.deps.windows.findLatestEnds({
         monitorIds,
       });
@@ -136,7 +128,7 @@ export class EvaluationBatchClockService {
           first: firstOf.get(monitor.id),
         });
         const last = due.at(-1);
-        if (!last || !(await isOn(monitor.projectId))) continue;
+        if (!last) continue;
         runs.push({
           tenantId: monitor.projectId,
           monitorId: monitor.id,

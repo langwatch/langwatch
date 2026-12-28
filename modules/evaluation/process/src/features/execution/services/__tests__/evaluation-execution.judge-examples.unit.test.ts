@@ -4,7 +4,6 @@
  */
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import type { EvaluatorApi, EvaluatorEngine, JudgeExample } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import {
   INSTANT_EVAL_JUDGE_MODEL_ID,
   type InstantEvalJudgeCall,
@@ -51,7 +50,7 @@ function unreachable(): never {
   throw new Error("not reached here");
 }
 
-function buildService({ flag = true, output }: { flag?: boolean; output?: string } = {}) {
+function buildService({ output }: { output?: string } = {}) {
   const judged = output === undefined ? trace : { ...trace, output: { value: output } };
   const listed = { items: [{ item: "It is on its way", reason: "Fine", passes: true }] };
   const asked: JudgeStructuredInput[] = [];
@@ -81,8 +80,8 @@ function buildService({ flag = true, output }: { flag?: boolean; output?: string
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unreachable },
     spanDigest: { format: vi.fn().mockResolvedValue(""), formatThread: vi.fn() },
-    modelEnvResolver: { resolveForEvaluator: vi.fn().mockResolvedValue({ env: {}, headers: {} }) },
-    langevalsClient: { evaluate: unreachable },
+    azureSafety: { resolveForTenant: async () => ({ kind: "unconfigured" }) },
+    environment: { read: () => ({}) },
     evaluators,
     workflowExecutor: { run: unreachable },
     judges: {
@@ -118,8 +117,6 @@ function buildService({ flag = true, output }: { flag?: boolean; output?: string
       models: createApiFixture<ModelProviderApi>({
         judgeStructured: judgeStructured as ModelProviderApi["judgeStructured"],
       }),
-      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => flag }),
-      projects,
       evaluators,
       media: judgeFiles(),
     }),
@@ -364,17 +361,6 @@ describe("Feature: A judge reads the results people corrected", () => {
       expect(carried).toBeGreaterThan(whole.length + 300);
       expect(textIn(carried * 4)).toBe(whole);
       expect(textIn((carried - 1) * 4)).toBe("");
-    });
-
-    describe("when online evaluations are off", () => {
-      /** @scenario Examples are read only while online evaluations are on */
-      it("asks the instructions alone", async () => {
-        const { judgeWith, decided } = buildService({ flag: false });
-
-        await judgeWith(decision([example()]));
-
-        expect(decided[0]?.questions[0]?.instructions).toBe(PROMPT);
-      });
     });
   });
 });

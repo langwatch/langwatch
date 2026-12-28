@@ -77,8 +77,7 @@ export class GraphTriggerEvaluatorService {
     projectId: string;
   }): Promise<boolean> {
     const trigger = await this.deps.triggers.findById(input);
-    if (!trigger || !isValueQueryTrigger(trigger)) return false;
-    return this.deps.queryFlag.isOn(input.projectId);
+    return !!trigger && isValueQueryTrigger(trigger);
   }
 
   private async decide(plan: GraphEvaluationPlan): Promise<GraphTriggerEvaluationResult> {

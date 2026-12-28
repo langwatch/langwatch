@@ -1,7 +1,6 @@
 /** The evaluator engine move over the memory twin, shared by its unit suites. */
 import type { DataPrivacyApi, PiiEvaluationAccess } from "@langwatch/data-privacy-contract";
 import type { EvaluatorConfig, EvaluatorEngine } from "@langwatch/evaluator-contract";
-import type { FeatureFlagApi, FeatureFlagState } from "@langwatch/feature-flag-contract";
 import {
   type DecisionModelResolution,
   EvaluatorConfigError,
@@ -22,7 +21,6 @@ export const PROJECT_MODEL = "openai/gpt-5-mini";
 /** One move service over the memory twin, with the install answers a test may change. */
 export function setup({
   isSaas = false,
-  flag = "off",
   projectIds = [projectId],
   piiAccess = { kind: "available" },
   decisionModels = [],
@@ -33,7 +31,6 @@ export function setup({
   projectModelRuns = true,
 }: {
   isSaas?: boolean;
-  flag?: FeatureFlagState | ((projectId: string) => FeatureFlagState);
   projectIds?: string[];
   /** Whether a project may run the PII model, or a read that fails. */
   piiAccess?: PiiEvaluationAccess | Error;
@@ -92,10 +89,6 @@ export function setup({
       },
     }),
     projects: createApiFixture<ProjectApi>({ listIdsByOrganization: async () => projectIds }),
-    flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async (_flag, target) =>
-        typeof flag === "function" ? flag(target.kind === "project" ? target.projectId : "") : flag,
-    }),
     isSaas,
     isOpenAiKeySet,
   });

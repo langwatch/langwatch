@@ -39,7 +39,7 @@ describe("GET /api/v1/monitors/defaults", () => {
   describe("when the project has the query fields", () => {
     /** @scenario "The REST API answers the default query of a level" */
     it("answers the conversation query, its variables and its end rule", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true });
+      const api = mountMonitorRest({});
 
       const response = await api.get("/api/v1/monitors/defaults?level=conversation");
 
@@ -55,22 +55,10 @@ describe("GET /api/v1/monitors/defaults", () => {
     });
   });
 
-  describe("when the project does not have the query fields", () => {
-    /** @scenario "The defaults say when the project cannot save a query yet" */
-    it("answers the trace query as not available", async () => {
-      const api = mountMonitorRest();
-
-      const body: MonitorQueryDefaults = await (await api.get("/api/v1/monitors/defaults")).json();
-
-      expect(body).toMatchObject({ level: "trace", isAvailable: false, endRule: null });
-    });
-  });
-
   describe("when an evaluator is named", () => {
     /** @scenario "The defaults answer what an evaluator reads" */
     it("answers its checkType and the names its prompt reads", async () => {
       const api = mountMonitorRest({
-        onlineEvaluationsEditor: true,
         evaluatorConfigs: {
           "evaluator-1": {
             evaluatorType: "langevals/llm_boolean",
@@ -94,7 +82,7 @@ describe("GET /api/v1/monitors/defaults", () => {
 
     /** @scenario "The defaults for an evaluator the project does not have are refused" */
     it("answers 404 for one the project does not have", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true });
+      const api = mountMonitorRest({});
 
       const response = await api.get("/api/v1/monitors/defaults?evaluatorId=evaluator-9");
 
@@ -106,7 +94,7 @@ describe("GET /api/v1/monitors/defaults", () => {
   describe("when the level does not exist", () => {
     /** @scenario "The defaults of a level that does not exist are refused" */
     it("answers 422 validation_error", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true });
+      const api = mountMonitorRest({});
 
       const response = await api.get("/api/v1/monitors/defaults?level=session");
 
@@ -120,7 +108,7 @@ describe("POST /api/v1/monitors/describe-query", () => {
   describe("when the query is valid", () => {
     /** @scenario "The REST API checks a query without saving it" */
     it("answers its match plan and creates nothing", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true, analytics: ACCEPTING });
+      const api = mountMonitorRest({ analytics: ACCEPTING });
 
       const response = await api.post("/api/v1/monitors/describe-query", {
         level: "trace",
@@ -140,7 +128,7 @@ describe("POST /api/v1/monitors/describe-query", () => {
   describe("when the query does not parse", () => {
     /** @scenario "The REST check answers every issue of an invalid query" */
     it("answers 200 with the issue and where it is", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true, analytics: UNPARSEABLE });
+      const api = mountMonitorRest({ analytics: UNPARSEABLE });
 
       const response = await api.post("/api/v1/monitors/describe-query", {
         level: "trace",
@@ -166,7 +154,6 @@ describe("POST /api/v1/monitors/describe-query", () => {
     /** @scenario "Checking a query needs permission to view evaluations" */
     it("refuses the defaults and the check with 403", async () => {
       const api = mountMonitorRest({
-        onlineEvaluationsEditor: true,
         analytics: ACCEPTING,
         holds: (permission) => permission !== "evaluations:view",
       });
@@ -186,7 +173,7 @@ describe("POST /api/v1/monitors", () => {
   describe("when the create sends no query", () => {
     /** @scenario "A create without a query applies no default" */
     it("stores neither a query nor an end rule", async () => {
-      const api = mountMonitorRest({ onlineEvaluationsEditor: true, analytics: ACCEPTING });
+      const api = mountMonitorRest({ analytics: ACCEPTING });
 
       const response = await api.post("/api/v1/monitors", {
         name: "Web answers",

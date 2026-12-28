@@ -27,14 +27,6 @@ vi.mock("@langwatch/browser-host/drawer", () => ({
   },
 }));
 
-let editorFlag = false;
-vi.mock("@langwatch/browser-host/feature-flag", () => ({
-  useUiFlags: () => ({
-    flag: ({ name }: { name: string }) =>
-      name === "release_online_evaluations_editor" ? editorFlag : undefined,
-  }),
-}));
-
 const PII_CHECK: Evaluator = {
   id: "evaluator-1",
   projectId: "test-project-id",
@@ -60,7 +52,6 @@ describe("GuardrailsDrawer", () => {
     vi.clearAllMocks();
     clearGuardrailsDrawerState();
     registeredOnSelect = undefined;
-    editorFlag = false;
   });
 
   afterEach(() => {
@@ -167,7 +158,7 @@ describe("GuardrailsDrawer", () => {
     });
   });
 
-  describe("given release_online_evaluations_editor is on", () => {
+  describe("given an evaluator that reads more than an input", () => {
     const judgeAsking = (prompt: string): Evaluator => ({
       ...PII_CHECK,
       name: "Refund policy",
@@ -176,7 +167,6 @@ describe("GuardrailsDrawer", () => {
     });
 
     const open = async (evaluator: Evaluator) => {
-      editorFlag = true;
       const user = userEvent.setup();
       renderDrawer();
       await selectEvaluator(user, evaluator);

@@ -75,7 +75,6 @@ function queriesOver({
       findById: async ({ triggerId: id }) =>
         triggerRow({ id, action: "SEND_EMAIL", query: COST_QUERY, active: false, ...stored }),
     },
-    flag: { isOn: async () => true, readState: async () => "on" },
   });
 }
 

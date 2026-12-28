@@ -19,16 +19,10 @@ Feature: Setting up an online evaluation's query without the editor
 
   @integration
   Scenario: The REST API answers the default query of a level
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When the defaults of level conversation are read over REST
     Then the answer carries the query, the names it selects and the end rule
     And it says the project can save a query
-
-  @integration
-  Scenario: The defaults say when the project cannot save a query yet
-    Given a project with release_online_evaluations_editor off
-    When the defaults of level trace are read over REST
-    Then the answer says the project cannot save a query
 
   @unit
   Scenario: Each kind of evaluator says which names it reads from the query
@@ -85,7 +79,7 @@ Feature: Setting up an online evaluation's query without the editor
 
   @integration
   Scenario: The REST API checks a query without saving it
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When a valid query is sent to be checked over REST
     Then the answer is valid with its match plan
     And no online evaluation is created
@@ -104,6 +98,6 @@ Feature: Setting up an online evaluation's query without the editor
 
   @integration
   Scenario: A create without a query applies no default
-    Given a project with release_online_evaluations_editor on
+    Given a project
     When an online evaluation is created over REST without a query
     Then it is stored without a query or an end rule, as before

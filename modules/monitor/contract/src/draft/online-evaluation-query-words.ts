@@ -132,14 +132,6 @@ function isMetadataField(key: string): boolean {
   return key === METADATA_FIELD_KEYS.trace || key === METADATA_FIELD_KEYS.conversation;
 }
 
-/** The fields offered where the micro-batch runs, and nowhere else (ADR-246, ADR-254). */
-const MICROBATCH_FIELD_KEYS: readonly string[] = [CUSTOM_FIELD_KEY, EVALUATION_FIELD_KEY];
-
-/** Whether a field is offered only where the micro-batch runs. */
-export function isMicrobatchField(key: ConditionFieldKey): boolean {
-  return MICROBATCH_FIELD_KEYS.includes(key);
-}
-
 /** The fields only the `conversations` view answers. */
 const CONVERSATION_FIELD_KEYS: readonly string[] = [
   APPLICATION_FIELD_KEYS.conversation,
@@ -166,19 +158,13 @@ export function isFieldInScope({ key, scope }: { key: string; scope: ConditionSc
   return scope === "trace" || !NOT_AN_END_FIELD_KEYS.includes(key);
 }
 
-/** The fields the condition form offers, by scope and whether the project runs the micro-batch. */
+/** The fields the condition form offers in a scope. */
 export function offeredConditionFields({
-  isMicrobatchOn,
   scope = "trace",
 }: {
-  isMicrobatchOn: boolean;
   scope?: ConditionScope;
 }): ConditionField[] {
-  return CONDITION_FIELDS.filter(
-    (field) =>
-      (isMicrobatchOn || !MICROBATCH_FIELD_KEYS.includes(field.key)) &&
-      isFieldInScope({ key: field.key, scope }),
-  );
+  return CONDITION_FIELDS.filter((field) => isFieldInScope({ key: field.key, scope }));
 }
 
 type ConditionField = (typeof CONDITION_FIELDS)[number];

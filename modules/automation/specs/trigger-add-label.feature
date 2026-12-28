@@ -117,13 +117,11 @@ Feature: A trigger can add a label to the traces it matches
 
     @integration
     Scenario: The REST door creates an ADD_LABEL trigger on a rows query
-      Given a project with the online evaluations editor on
       When an ADD_LABEL automation is created with a rows query and the label "needs-review"
       Then it is created and reads back with action ADD_LABEL and the label
 
     @integration
     Scenario: The REST door refuses a label on a value query
-      Given a project with the online evaluations editor on
       When an ADD_LABEL automation is created with a value query
       Then it is refused with code trigger_value_alert_action_unsupported
 
@@ -140,7 +138,6 @@ Feature: A trigger can add a label to the traces it matches
 
     @integration
     Scenario: The REST door refuses a label automation without a query
-      Given a project with the online evaluations editor on
       When an ADD_LABEL automation is created with filters only, or a PATCH clears its query
       Then it is refused with code automation_label_query_required
 
@@ -151,7 +148,6 @@ Feature: A trigger can add a label to the traces it matches
 
     @integration
     Scenario: The REST door refuses a label removed on a pass whose query names no evaluation
-      Given a project with the online evaluations editor on
       When an ADD_LABEL automation is created, or a PATCH sets its query, to evaluations with no EvaluatorId
       Then it is refused with code automation_label_query_required and reason no_evaluator
       And the same create with removeOnPass false is accepted

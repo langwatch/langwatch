@@ -149,11 +149,6 @@ Feature: Explicit application origin for race condition prevention
 
   # --- Precondition matcher changes ---
 
-  # Removed scenario: "Precondition matcher does not default empty origin to application"
-  # Contradicts current code as of 2026-05-01: normalizePreconditionTraceData in
-  # precondition-matchers.ts:223 intentionally defaults empty/undefined origin to
-  # "application" (preconditions.unit.test.ts:55-65 documents the OPPOSITE assertion).
-
   @unit
   Scenario: Precondition matcher matches explicit application origin
     Given a precondition: traces.origin is "application"

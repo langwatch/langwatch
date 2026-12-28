@@ -46,16 +46,6 @@ export const projectRoutes = {
     title: "New Evaluation",
     parent: "online_evaluations",
   },
-  evaluations_edit_choose: {
-    path: "/[project]/evaluations/[id]/edit/choose",
-    title: "Editing Evaluation",
-    parent: "online_evaluations",
-  },
-  evaluations_edit: {
-    path: "/[project]/evaluations/[id]/edit",
-    title: "Editing Evaluation",
-    parent: "online_evaluations",
-  },
   experiments_workbench: {
     path: "/[project]/experiments/workbench/[slug]",
     title: "Experiments Workbench",

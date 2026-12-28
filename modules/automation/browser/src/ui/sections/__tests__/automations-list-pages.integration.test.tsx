@@ -12,6 +12,10 @@ import type { AutomationSection } from "../automations-layout.tsx";
 import { AutomationsPage } from "../automations-screen.tsx";
 import type * as ListPagesFixture from "./list-pages.fixture.ts";
 import { listPagesMocks } from "./list-pages.fixture.ts";
+import { withPeerReads } from "./peer-reads.fixture.tsx";
+
+// The real dataset client, answered by withPeerReads, in place of the setup file's empty list.
+vi.unmock("@langwatch/dataset-client");
 
 const { projectKind } = vi.hoisted(() => ({ projectKind: { current: "application" } }));
 
@@ -35,7 +39,10 @@ vi.mock("../../../behavior/automation-api.ts", async () => {
 
 function renderPage(section: AutomationSection) {
   const host = fakeAutomationHost({ permissions: ["triggers:manage"], query: {} });
-  const view = renderWithAutomationHost(<AutomationsPage section={section} />, { host });
+  const view = renderWithAutomationHost(
+    withPeerReads({ reads: {}, element: <AutomationsPage section={section} /> }),
+    { host },
+  );
   return { host, view };
 }
 
@@ -79,9 +86,10 @@ describe("given the unified automations table", () => {
       const table = within(screen.getByRole("table"));
       expect(table.getByText("Cost spike")).toBeInTheDocument();
       expect(table.getByText("Flag failures")).toBeInTheDocument();
-      expect(table.getByText("Graph · Cost graph")).toBeInTheDocument();
-      expect(table.getAllByText("Trace filter").length).toBeGreaterThan(0);
-      expect(table.getAllByText("status:error").length).toBeGreaterThan(0);
+      expect(table.getByText("Custom")).toBeInTheDocument();
+      expect(table.getByText("graph value above 10 over 1 hour")).toBeInTheDocument();
+      expect(table.getAllByText("Traces").length).toBeGreaterThan(0);
+      expect(table.getAllByText("every matching trace").length).toBeGreaterThan(0);
       expect(table.getByText("a@b.com")).toBeInTheDocument();
       expect(table.getByText("Slack app · channel C0999999")).toBeInTheDocument();
       expect(table.getByText("https://example.com/hooks/langwatch")).toBeInTheDocument();

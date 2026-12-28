@@ -10,7 +10,6 @@ import { nowEpochMs } from "@langwatch/time";
 import type { EvaluationProviderSpend } from "../../../channels/evaluation.channels.ts";
 import { spendDayOf } from "../../../rules/online-evaluation-budget.rules.ts";
 import type { EvaluationLifecycleService } from "../../../services/evaluation-lifecycle.service.ts";
-import type { EvaluationEditorFlagService } from "./evaluation-editor-flag.service.ts";
 
 /** How many recorded stops one process remembers; a forgotten one is sent again and absorbed. */
 const STOPS_REMEMBERED = 5_000;
@@ -29,12 +28,11 @@ const MAY_RUN: OnlineEvaluationBudgetAnswer = { kind: "may_run" };
 type OnlineEvaluationBudgetDeps = Readonly<{
   budgets: Pick<EvaluationProviderSpend, "checkOnlineEvaluationBudget">;
   lifecycle: Pick<EvaluationLifecycleService, "onlineEvaluationCapped" | "onlineEvaluationResumed">;
-  editorFlag: Pick<EvaluationEditorFlagService, "isOn">;
   logger?: Logger;
 }>;
 
 /**
- * Behind release_online_evaluations_editor, asks the gateway's budgets before a judge call and
+ * Asks the gateway's budgets before a judge call and
  * records a stop and its end. A gateway that cannot answer lets the run through. ADR-275.
  * Spec: modules/evaluation/specs/online-evaluation-budgets.feature
  */
@@ -71,7 +69,6 @@ export class OnlineEvaluationBudgetService {
     asksEveryBudget?: boolean;
   }): Promise<OnlineEvaluationBudgetAnswer> {
     if (data.isGuardrail) return MAY_RUN;
-    if (!(await this.deps.editorFlag.isOn(data.tenantId))) return MAY_RUN;
     const projectId = data.tenantId;
     const models = [...new Set([...otherModels, model])];
     let answer = await this.askForEach({ projectId, monitor, models });

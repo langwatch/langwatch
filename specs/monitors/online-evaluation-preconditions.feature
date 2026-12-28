@@ -3,12 +3,10 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 30 of 34 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # @unimplemented scenarios:
   # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
   # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
   # - "Migration adds origin precondition": no migration test exists
-  # - "Clicking add precondition expands": covered by the drawer integration test
-  #   "expands the form showing the origin row", not bound yet
 
   Background:
     Given I am logged in to a project
@@ -35,19 +33,6 @@ Feature: Online Evaluation Preconditions Renewal
   # ────────────────────────────────────────────
   # Precondition Field Registry (derived from filters)
   # ────────────────────────────────────────────
-
-  @unit
-  Scenario: All filter fields plus input/output are available as precondition fields
-    Given the filter registry defines these fields:
-      | topics.topics | topics.subtopics | metadata.user_id | metadata.thread_id |
-      | metadata.customer_id | metadata.labels | metadata.key | metadata.value |
-      | metadata.prompt_ids | traces.origin | traces.error | spans.type |
-      | spans.model | evaluations.evaluator_id | evaluations.evaluator_id.guardrails_only |
-      | evaluations.passed | evaluations.score | evaluations.state | evaluations.label |
-      | events.event_type | events.metrics.key | events.metrics.value |
-      | events.event_details.key | annotations.hasAnnotation | sentiment.input_sentiment |
-    Then preconditions accept all filter fields plus "input" and "output"
-    And each field uses the registry name as its label
 
   @unit
   Scenario: Allowed rules derive from field characteristics
@@ -80,13 +65,6 @@ Feature: Online Evaluation Preconditions Renewal
     When a precondition says spans.model matches_regex "luna"
     Then the precondition passes
     And the preview and the run on the worker give the same answer
-
-  @unit
-  Scenario: Try it out reads a sample trace's own events for an event precondition
-    Given a sample trace that carries a thumbs_up_down event with a vote metric
-    And a precondition: events.metrics.key is "vote" for event type "thumbs_up_down"
-    When Try it out checks the sample against the preconditions
-    Then the sample passes, as it does in the server preview
 
   # ────────────────────────────────────────────
   # In-Memory Trace Matching
@@ -294,16 +272,8 @@ Feature: Online Evaluation Preconditions Renewal
     Then it is refused naming precondition 0
 
   # ────────────────────────────────────────────
-  # Default Origin Precondition
+  # Origin On Monitors Set Up Before It
   # ────────────────────────────────────────────
-
-  @integration
-  Scenario: New evaluator includes default origin precondition
-    Given the online evaluation drawer is open
-    When I select an evaluator
-    Then the preconditions list includes a default entry:
-      | field         | rule | value       |
-      | traces.origin | is   | application |
 
   @integration @unimplemented
   Scenario: Migration adds origin precondition to ALL existing monitors
@@ -311,33 +281,6 @@ Feature: Online Evaluation Preconditions Renewal
     When the migration runs
     Then monitors with empty or null preconditions get origin=application prepended
     And monitors with existing preconditions get origin=application prepended
-
-  # ────────────────────────────────────────────
-  # Collapsed / Expanded UI State
-  # ────────────────────────────────────────────
-
-  @integration
-  Scenario: Default-only precondition shows collapsed summary
-    Given an online evaluator with only the default origin=application precondition
-    When I view the preconditions section
-    Then I see the text "This evaluation will run on every application trace"
-    And I see an "Add precondition" button
-
-  @integration @unimplemented
-  Scenario: Clicking add precondition expands the form
-    Given the preconditions section is in collapsed state
-    When I click "Add precondition"
-    Then the precondition form fields are shown
-    And a new empty precondition row is added
-
-  @integration
-  Scenario: Multiple preconditions always show expanded form
-    Given an online evaluator with preconditions:
-      | field         | rule     | value       |
-      | traces.origin | is       | application |
-      | input         | contains | hello       |
-    When I view the preconditions section
-    Then I see the precondition form fields (expanded state)
 
   # ────────────────────────────────────────────
   # Event Sourcing Pipeline Data Flow

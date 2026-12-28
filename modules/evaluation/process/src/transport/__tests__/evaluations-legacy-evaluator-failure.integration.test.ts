@@ -43,13 +43,10 @@ function mountWith({
   runEvaluator,
   reportEvaluation = vi.fn(() => Promise.resolve()),
   recordEvaluationCost = () => Promise.resolve({ id: "cost-1" }),
-  isFailingClosed = false,
 }: {
   runEvaluator: EvaluationApi["runEvaluator"];
   reportEvaluation?: EvaluationApi["reportEvaluation"];
   recordEvaluationCost?: EvaluationApi["recordEvaluationCost"];
-  /** Whether the project has release_online_evaluations_editor on. */
-  isFailingClosed?: boolean;
 }) {
   const runtime = createRestRuntime({
     authorization: restTestAuthorization(),
@@ -68,7 +65,6 @@ function mountWith({
     app: () =>
       createApiFixture<EvaluationApi>({
         ...lateEvaluateCallsOverMemory(),
-        guardrailCallsFailClosed: async () => isFailingClosed,
         findMonitorBySlug: ({ slug }) =>
           Promise.resolve(slug === GUARDRAIL_SLUG ? GUARDRAIL_MONITOR : null),
         listCustomEvaluators: () => Promise.resolve([]),
@@ -119,7 +115,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
 
   describe("when it is called as a guardrail", () => {
     /** @scenario "A guardrail call whose judge key is rejected names the failure and echoes no key" */
-    it("answers the named failure with a setup hint, no key text, and passed true", async () => {
+    it("answers the named failure with a setup hint, no key text, and passed false", async () => {
       const reportEvaluation = vi.fn(() => Promise.resolve());
       const send = mountWith({ runEvaluator: () => Promise.resolve(rejected), reportEvaluation });
 
@@ -131,7 +127,7 @@ describe("given an evaluator whose judge provider rejects its key", () => {
         status: "error",
         error_type: "EVALUATOR_ERROR",
         kind: "evaluator_credential_invalid",
-        passed: true,
+        passed: false,
       });
       expect(String(body.hint)).toContain("Model Providers");
       expect(JSON.stringify(body)).not.toMatch(KEY_FRAGMENT);
@@ -238,33 +234,30 @@ describe("given an exact check this server cannot run", () => {
   const texts = Object.values(EXACT_CHECK_UNAVAILABLE_TEXTS);
 
   /** @scenario "A guardrail call whose check cannot run on this server does not pass" */
-  it.each(texts.flatMap((details) => [false, true].map((isOn) => [isOn, details] as const)))(
-    "answers passed false, with the flag on: %s, and says: %s",
-    async (isFailingClosed, details) => {
-      const reportEvaluation = vi.fn(() => Promise.resolve());
-      const runEvaluator = () =>
-        Promise.resolve({
-          status: "error" as const,
-          error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
-          details,
-          traceback: [],
-        });
-      const send = mountWith({ runEvaluator, reportEvaluation, isFailingClosed });
-
-      const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
-
-      expect(response.status).toBe(200);
-      expect(await response.json()).toMatchObject({
-        status: "error",
-        kind: "evaluator_error",
-        hint: details,
-        passed: false,
+  it.each(texts)("answers passed false, and says: %s", async (details) => {
+    const reportEvaluation = vi.fn(() => Promise.resolve());
+    const runEvaluator = () =>
+      Promise.resolve({
+        status: "error" as const,
+        error_type: EXACT_CHECK_ENGINE_UNAVAILABLE,
+        details,
+        traceback: [],
       });
-      expect(reportEvaluation).toHaveBeenCalledWith(
-        expect.objectContaining({ error: details, reason: "evaluator_cannot_run" }),
-      );
-    },
-  );
+    const send = mountWith({ runEvaluator, reportEvaluation });
+
+    const response = await send(`/api/guardrails/${GUARDRAIL_SLUG}/evaluate`, EVALUATE_BODY);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({
+      status: "error",
+      kind: "evaluator_error",
+      hint: details,
+      passed: false,
+    });
+    expect(reportEvaluation).toHaveBeenCalledWith(
+      expect.objectContaining({ error: details, reason: "evaluator_cannot_run" }),
+    );
+  });
 });
 
 describe("given an evaluation whose cost cannot be recorded", () => {

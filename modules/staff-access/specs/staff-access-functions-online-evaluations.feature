@@ -53,20 +53,12 @@ Feature: Online evaluation configuration ops function
     Then the row answers the monitor's own model, as the run would judge with
 
   @unit
-  Scenario: What decides a match follows the editor flag as read now
-    Then a trace evaluation with a query and match plan is matched by its query under the flag
-    And by its preconditions without the flag or without a query
-    And a batch or query-engine evaluation without the flag or a query matches nothing
+  Scenario: A match is decided by the query, the preconditions or nothing
+    Then a trace evaluation with a query and match plan is matched by its query
+    And by its preconditions without a query
+    And a batch or query-engine evaluation without a query matches nothing
     And a trace evaluation whose match plan is out of date matches nothing
     And a conversation evaluation is matched by its query only with a current conversation-end plan reading FROM conversations, else nothing
-
-  @integration
-  Scenario: org.online_evaluations reads the editor flag per project now
-    Given ACME has two projects with a query evaluation each
-    And release_online_evaluations_editor is off for one of them
-    When the agent calls "org.online_evaluations"
-    Then that project's row answers the flag off and matched by preconditions
-    And the other project's row answers the flag on and matched by its query
 
   @integration
   Scenario: org.online_evaluations reads only the approved organization

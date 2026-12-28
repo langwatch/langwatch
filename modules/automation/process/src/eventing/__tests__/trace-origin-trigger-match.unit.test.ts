@@ -38,7 +38,6 @@ import {
   settlementTrigger,
 } from "../../__tests__/fixtures/settlement.fixtures.ts";
 import {
-  fixedQueryFlag,
   labelRemovalOver,
   monitorGateOver,
   recordingMicrobatchQueue,
@@ -141,7 +140,6 @@ async function alertsSentWhenOriginIsStoredAfter(foldLagMs: number): Promise<str
     matchRecordMetrics: createApiFixture<AutomationMatchRecordMetricsSink>({
       countRecorded: () => undefined,
     }),
-    queryFlag: fixedQueryFlag(false),
     microbatchQueue: recordingMicrobatchQueue(),
     runs: createApiFixture<EvaluationApi>(),
   });
@@ -200,7 +198,6 @@ async function alertsSentWhenOriginIsStoredAfter(foldLagMs: number): Promise<str
     traces: createApiFixture(),
     evaluationFilters: createApiFixture(),
     spans: createApiFixture(),
-    queryFlag: fixedQueryFlag(false),
     traceFilters: createApiFixture<AutomationSettlementTraceFilters>({
       matchesTraceFilters: ({ foldState }) =>
         foldState.attributes?.["langwatch.origin"] === "application",

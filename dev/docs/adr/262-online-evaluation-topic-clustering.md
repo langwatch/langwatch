@@ -9,7 +9,7 @@
 [ADR-261](261-online-evaluation-batch-level.md) (the batch level),
 [ADR-051](051-event-sourced-topic-clustering.md) (the daily topic clustering).
 
-> One line: behind `release_online_evaluations_editor`, an online evaluation at batch level can
+> One line: an online evaluation at batch level can
 > run the topic clustering engine. Each window embeds its items with the project's own embeddings
 > model, groups up to 2,000 of them with Ward linkage ported from scipy, names the topics with the
 > project's topic model, assigns the rest to the nearest topic, and writes one evaluation result
@@ -113,7 +113,8 @@ compared with them.
     online evaluation passed, joined on the same key. The outcome evaluation is the one the member
     picks, by default the one with a verdict sharing the most items with the topics. With none,
     the column is not shown.
-11. **Flag.** Everything above reads `release_online_evaluations_editor`.
+11. **Flag.** The flag `release_online_evaluations_editor` gated this at first and is gone (ADR-274 decision
+    14), so it holds for every project.
 
 ## Rationale / Trade-offs
 

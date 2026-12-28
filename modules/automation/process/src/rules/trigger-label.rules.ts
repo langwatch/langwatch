@@ -119,14 +119,13 @@ function isRemovingPass(input: {
 /** The label a trigger takes off on a passing result, or none when it keeps its label. */
 export function deriveLabelRemovedOnPass(input: {
   trigger: LabelTrigger;
-  queryFlagOn: boolean;
   row: TriggerEvaluationRow | undefined;
 }): string | undefined {
   const { trigger, row } = input;
   if (trigger.action !== "ADD_LABEL" || row === undefined) return undefined;
   const params = labelActionParamsSchema.safeParse(trigger.actionParams);
   if (!params.success || !params.data.removeOnPass) return undefined;
-  const path = triggerMatchPathFor({ trigger, queryFlagOn: input.queryFlagOn });
+  const path = triggerMatchPathFor(trigger);
   if (path.kind !== "plan" && path.kind !== "microbatch") return undefined;
   if (path.plan.subject !== "evaluations") return undefined;
   const [evaluatorId] = findLabelRemovalEvaluatorIds({

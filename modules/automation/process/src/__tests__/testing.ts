@@ -20,7 +20,6 @@ import type { TriggerSecretSeal } from "../repositories/trigger.repository.ts";
 import type { AutomationHolds } from "../services/automation-owner-hold.service.ts";
 import { AutomationLogger } from "../services/automation.service.ts";
 import { TriggerMonitorGateService } from "../services/trigger-monitor-gate.service.ts";
-import type { TriggerQueryFlag } from "../services/trigger-query-flag.service.ts";
 
 /** Stores secrets as given, as the memory trigger repository does, for fixtures that read none. */
 const PLAIN_SECRETS: TriggerSecretSeal = {
@@ -180,16 +179,6 @@ export function createAutomationTestRuntime(): {
     runaway: new TestRunaway(),
     testFire: new TestFireDelivery(),
   };
-}
-
-/** The editor flag as a trigger reads it, fixed on or off for the test. */
-export function fixedQueryFlag(on: boolean): TriggerQueryFlag {
-  return { isOn: async () => on, readState: async () => (on ? "on" : "off") };
-}
-
-/** The editor flag when its organization or flag store cannot be read. */
-export function unreadableQueryFlag(): TriggerQueryFlag {
-  return { isOn: async () => false, readState: async () => "unreadable" };
 }
 
 /** A rows plan over traces whose settled-trace conditions are `traceFilter`. */

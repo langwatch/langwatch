@@ -65,6 +65,7 @@ export type CodeStepId =
   | "monitor:move-to-queries"
   | "monitor:move-retired-evaluators"
   | "monitor:move-dropped-evaluators"
+  | "monitor:give-guardrails-an-evaluator"
   | "nurturing:replay-user-erasure-marks"
   | "nurturing:replay-identity-erasure-marks"
   | "nurturing:replay-virtual-keys"

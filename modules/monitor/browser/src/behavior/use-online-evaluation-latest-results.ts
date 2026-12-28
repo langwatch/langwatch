@@ -1,4 +1,4 @@
-/** One evaluation's latest results on the Results tab, read while the editor is on (ADR-245). */
+/** One evaluation's latest results on the Results tab (ADR-245). */
 
 import { monitorApi } from "./monitor-api.ts";
 

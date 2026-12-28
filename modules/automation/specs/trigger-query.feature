@@ -1,13 +1,12 @@
 Feature: A trigger written as one LangWatchQL statement
 
-  Behind release_online_evaluations_editor, a trigger can hold one LangWatchQL statement in
-  `query` instead of `filterQuery` or `filters`. The statement says what the trigger is about
-  and when it fires. On every write it is read through AnalyticsApi.describeLangWatchQLStatement
-  and turned into a stored match plan: its subject (FROM traces or FROM evaluations), its shape
-  (rows fire once per row, a value fires when it crosses a line) and where each condition is
-  checked. The plan reuses the online evaluation's condition rules from the monitor contract.
-  `triggerKind` is derived from the shape. `monitorId` links a follow-up action to the online
-  evaluation whose results it reads. With the flag off, triggers behave exactly as before.
+  A trigger can hold one LangWatchQL statement in `query` instead of `filterQuery` or `filters`.
+  The statement says what the trigger is about and when it fires. On every write it is read
+  through AnalyticsApi.describeLangWatchQLStatement and turned into a stored match plan: its
+  subject (FROM traces or FROM evaluations), its shape (rows fire once per row, a value fires when
+  it crosses a line) and where each condition is checked. The plan reuses the online evaluation's
+  condition rules from the monitor contract. `triggerKind` is derived from the shape. `monitorId`
+  links a follow-up action to the online evaluation whose results it reads.
   Design: the online evaluations makeover, phase 4, deliveries 4.2 and 4.3.
 
   Rule: The plan is derived from the described statement
@@ -72,26 +71,16 @@ Feature: A trigger written as one LangWatchQL statement
       Then it is refused with the reason "period", since a rows trigger has no window to bind
       And a period parameter inside a trace subquery is refused the same way
 
-  Rule: The query flag is cheap on the hot path
-
-    @unit
-    Scenario: The query flag is read once per project for a short while
-      Given a project whose triggers hold queries
-      When many traces and evaluation results of it land within thirty seconds
-      Then the flag and the project's organization are read once for all of them
-      And a read that fails answers off and is read again on the next event
-
   Rule: A write with a query is validated and stored with its plan
 
     @integration
     Scenario: Creating an automation over the API with a query stores the query and its plan
-      Given release_online_evaluations_editor is on for the project
       When an automation is created over the API with a query over traces
       Then it is stored with the query, its plan and the AUTOMATION kind, and no filterQuery
 
     @integration
     Scenario: A follow-up action names its online evaluation in monitorId
-      Given release_online_evaluations_editor is on and the project has the online evaluation "monitor_1"
+      Given the project has the online evaluation "monitor_1"
       When an automation is created with monitorId "monitor_1" and a query reading that evaluation's results
       Then it is stored with monitorId "monitor_1"
 
@@ -102,14 +91,7 @@ Feature: A trigger written as one LangWatchQL statement
       Then monitorId is cleared and its query and plan stay
 
     @integration
-    Scenario: A query is refused while the flag is off
-      Given release_online_evaluations_editor is off for the project
-      When an automation is created over the API with a query
-      Then it is refused with "trigger_query_unavailable" and nothing is stored
-
-    @integration
     Scenario: An unreadable query is refused with the parser's code
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with a query the parser refuses
       Then it is refused with "trigger_query_invalid"
 
@@ -164,25 +146,21 @@ Feature: A trigger written as one LangWatchQL statement
 
     @integration
     Scenario: A query with a condition only ClickHouse can check is saved to run on the micro-batch
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with a condition only ClickHouse can check
       Then it is saved with a rows plan that needs ClickHouse (trigger-query-microbatch.feature)
 
     @integration
     Scenario: A query sent with filterQuery is refused
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with both query and filterQuery
       Then it is refused with "trigger_query_conflict"
 
     @integration
     Scenario: A query over traces with no condition is refused as matching every trace
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with "SELECT TraceId FROM traces"
       Then it is refused with "trigger_filters_required"
 
     @integration
     Scenario: A monitorId that names no evaluation, or a query that does not read it, is refused
-      Given release_online_evaluations_editor is on for the project
       When an automation is created with a monitorId the project does not have, or whose query reads another evaluation
       Then it is refused with "trigger_monitor_not_found" or "trigger_monitor_mismatch"
 
@@ -202,50 +180,38 @@ Feature: A trigger written as one LangWatchQL statement
 
     @unit
     Scenario: A trace statement's plan filter is confirmed at settlement
-      Given release_online_evaluations_editor is on and a trigger whose plan is over traces
+      Given a trigger whose plan is over traces
       When a match of it settles
       Then the plan's trace filter is checked against the settled trace
       And the trace's spans are read only when the filter names span fields
 
     @unit
     Scenario: An evaluations trigger fires only from the evaluation event, never from the trace event
-      Given release_online_evaluations_editor is on and a trigger whose plan is over evaluations
+      Given a trigger whose plan is over evaluations
       When a trace settles with no evaluation result
       Then no match is recorded for it
 
     @unit
     Scenario: An evaluation result that passes the evaluation-event conditions records a match
-      Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
+      Given a trigger on failing results of "monitor_1"
       When an online result of "monitor_1" fails
       Then one match is recorded for its trace
 
     @unit
     Scenario: A result that does not pass the evaluation-event conditions records nothing
-      Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
+      Given a trigger on failing results of "monitor_1"
       When a result of "monitor_1" passes, or a result of another evaluation fails
       Then no match is recorded
 
     @unit
     Scenario: Backfill and audit results never fire and guardrail results do
-      Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
+      Given a trigger on failing results of "monitor_1"
       When a failing result of "monitor_1" arrives from a backfill, an audit, or a guardrail
       Then only the guardrail result records a match
 
     @unit
     Scenario: A failing result fires its trigger whatever else lands on the trace
-      Given release_online_evaluations_editor is on and a trigger on failing results of "monitor_1"
+      Given a trigger on failing results of "monitor_1"
       And a failing result of "monitor_1" and passing results of other evaluations arrive on one trace inside one settle window
       When the passing results arrive last and no result can be read back from storage yet
       Then one match is recorded for the trace
-
-    @unit
-    Scenario: With the flag off a trigger that has only a query matches nothing
-      Given release_online_evaluations_editor is off and a trigger with a query and no filterQuery or filters
-      When a trace settles and an evaluation result arrives
-      Then no match is recorded and a recorded match is not confirmed
-
-    @unit
-    Scenario: With the flag off a trigger that also has filterQuery keeps matching by it
-      Given release_online_evaluations_editor is off and a trigger with both a query and a filterQuery
-      When a match of it settles
-      Then the filterQuery is checked, as before
