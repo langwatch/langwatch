@@ -102,6 +102,7 @@ export async function clickhousePlacementList({
     `${isAdded ? "Added to" : "Taken off"} the ${asked.decision} list: ${asked.isPlan ? 0 : changed} of ${changed}`,
     `${isAdded ? "Already on" : "Not on"} the ${asked.decision} list: ${unchanged}`,
     `The lists now: ${now.approved} approved, ${now.held} held, ${now.both} on both, which stay`,
+    `Held, but a placement serves them already: ${now.heldThere}`,
     `A group may take ${now.mayMove} organizations now`,
     ...(asked.isPlan ? ["dry run: nothing was written"] : []),
   ];

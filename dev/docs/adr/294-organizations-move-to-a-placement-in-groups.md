@@ -23,7 +23,8 @@
 6. **Nothing is deleted on the server a group leaves.** The rows there are what the way back starts from: only what changed since the switch is copied.
 7. **Others keep writing while a group leaves a placement.** Members name a role that the hold takes away. Every other organization on the placement names a second role that stays, until the server takes writes without a role again.
 8. **A label is read again at each step.** A process remembers where an organization is. It forgets that whenever the record of a placement changes, before a write that waited runs.
-9. **A process that cannot read the record holds writes after 5 minutes.** It cannot know which organizations were added to a group since. This holds for organizations without a server of their own, on processes with a route to a placement. A write to the wrong server would be worse than one that waits. The process logs one error that says why writes wait, and a line when they go on. A queued job goes back to the queue for as long as it takes, without using an attempt.
+9. **A process that cannot read the record holds writes after 5 minutes.** It cannot know which organizations were added to a group since. This holds for organizations without a server of their own, on processes with a route to a placement. A write to the wrong server would be worse than one that waits. A write that names a role of a managed server, as those of the others do while a group moves back, still goes through: the server itself refuses it once the role is taken away. The process logs one error that says why writes wait, and a line when they go on. A queued job goes back to the queue for as long as it takes, without using an attempt.
+10. **A read over every server runs between two moves.** Such a read asks each server on its own, so a switch between two of them could lose the rows of a group or keep old ones. It compares the records before and after, and runs again when they changed. It waits while a move is prepared, and says that it is not complete after 5 minutes.
 
 ## Alternatives
 
@@ -36,6 +37,7 @@
 
 - Every process must run this release, with the placement's variables, before the first group moves. The driver sees one that does not follow and switches nothing.
 - With Postgres away for more than 5 minutes, a process with a route to a placement holds the writes of every organization without a server of its own. An API request then waits 18 seconds and answers 503. A worker's job stays in the queue and runs by itself once Postgres answers. An outage of less than 5 minutes changes nothing, and neither does a longer one for a process without such a route.
+- An organization that stays after its rows were copied leaves that copy on the placement. No read counts it, because each asks which server serves the organization. The next move of that organization builds on it, and the placement's retention deletes it with the other rows. Purging it is a separate step.
 - A copy takes rows with it that expired and that the shared server has not deleted yet. The placement deletes them by the same rule.
 - The switch writes no LangWatchQL project keys. The placement has to read them from Postgres (`LWQL_PRIVATE_KEY_MAP` at `postgres`, its default).
 

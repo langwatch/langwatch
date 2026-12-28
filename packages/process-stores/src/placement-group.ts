@@ -3,6 +3,7 @@
  * that an operator holds and those that an agreement or a server of their own keeps.
  * Spec: specs/private-dataplane/clickhouse-placement-moves.feature
  */
+import { PLACEMENT_ID_PREFIX } from "@langwatch/clickhouse-client";
 import { Prisma } from "@langwatch/prisma-client/generated";
 import { z } from "zod";
 
@@ -16,8 +17,15 @@ const refusedSchema = z.array(
   z.object({ id: z.string(), refusal: z.enum(["unknown", "held", "not_approved", "kept"]) }),
 );
 const countsSchema = z.tuple([
-  z.object({ approved: z.number(), held: z.number(), both: z.number(), mayMove: z.number() }),
+  z.object({
+    approved: z.number(),
+    held: z.number(),
+    both: z.number(),
+    heldThere: z.number(),
+    mayMove: z.number(),
+  }),
 ]);
+type PlacementDecisionCounts = z.output<typeof countsSchema>[0];
 const changeSchema = z.tuple([
   z.object({ known: z.number(), changed: z.number(), unchanged: z.number() }),
 ]);
@@ -123,17 +131,40 @@ export async function organizationsThatMovedTo({
   return idsSchema.parse(rows);
 }
 
-/** How many organizations are on each list, on both, and how many of them a group may take now. */
+/** Those of these organizations with no record of a switch between this placement and the shared. */
+export async function organizationsWithoutSwitch({
+  client,
+  placementId,
+  organizationIds,
+}: {
+  client: OrganizationMoveRows;
+  placementId: string;
+  organizationIds: readonly string[];
+}): Promise<readonly string[]> {
+  const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
+    ${OWN_ROW}
+    SELECT asked."id" FROM unnest(${[...organizationIds]}::text[]) AS asked("id")
+    WHERE NOT EXISTS (
+      SELECT 1 FROM "ClickHouseServerMove" m WHERE m."organizationId" = asked."id"
+        AND m."label" = ${placementId} AND m."note" = ${SWITCHED})
+    ORDER BY asked."id"
+  `);
+  return idsSchema.parse(rows);
+}
+
+/** Organizations on each list and on both, held ones a placement serves, and those free to move. */
 export async function countPlacementDecisions({
   client,
 }: {
   client: OrganizationMoveRows;
-}): Promise<{ approved: number; held: number; both: number; mayMove: number }> {
+}): Promise<PlacementDecisionCounts> {
   const rows = await client.$queryRaw<unknown[]>(Prisma.sql`
     ${OWN_ROW}
     SELECT count(*) FILTER (WHERE l."isApproved")::int AS "approved",
            count(*) FILTER (WHERE l."isHeld")::int AS "held",
            count(*) FILTER (WHERE l."isApproved" AND l."isHeld")::int AS "both",
+           (SELECT count(*)::int FROM "Organization" o WHERE ${decided("held")}
+              AND starts_with(o."privateClickHouseLabel", ${PLACEMENT_ID_PREFIX})) AS "heldThere",
            (SELECT count(*)::int FROM "Organization" o WHERE ${MAY_MOVE}) AS "mayMove"
     FROM (SELECT bool_or("decision" = 'approved') AS "isApproved",
                  bool_or("decision" = 'held') AS "isHeld"
@@ -160,7 +191,10 @@ export interface PlacementDecisionChange {
   readonly unchanged: number;
 }
 
-/** Puts organizations on one list or takes them off it: every id asked for, or none. */
+/**
+ * Puts organizations on one list or takes them off it: every id asked for, or none. It locks them
+ * as a group's switch does, so a hold is there before the switch reads the lists, or waits for it.
+ */
 export async function changePlacementDecisions({
   client,
   request: { organizationIds, decision, action, reason, isPlan },
@@ -182,6 +216,7 @@ export async function changePlacementDecisions({
       SELECT o."id", ${decided(decision)} AS "isOn"
       FROM unnest(${[...organizationIds]}::text[]) AS asked("id")
       JOIN "Organization" o ON o."id" = asked."id"
+      ORDER BY o."id" ${isPlan ? Prisma.empty : Prisma.sql`FOR NO KEY UPDATE OF o`}
     ), written AS (${written})
     SELECT count(*)::int AS "known",
            count(*) FILTER (WHERE "isOn" <> ${isAdded})::int AS "changed",

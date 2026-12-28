@@ -52,19 +52,27 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
   static create(
     resolveInstances: GatewayClickHouseInstanceResolver,
     servingServersOf: ServingServersOf = async () => new Map(),
+    moveMark: () => string | null = () => "",
   ): ClickHouseGatewayPiiRedactionLedgerRepository {
-    return new ClickHouseGatewayPiiRedactionLedgerRepository(resolveInstances, servingServersOf);
+    return new ClickHouseGatewayPiiRedactionLedgerRepository(
+      resolveInstances,
+      servingServersOf,
+      moveMark,
+    );
   }
 
   private constructor(
     private readonly resolveInstances: GatewayClickHouseInstanceResolver,
     private readonly servingServersOf: ServingServersOf,
+    /** The same before and after a read that no move of organizations fell into. */
+    private readonly moveMark: () => string | null,
   ) {
     super();
   }
 
   async findDays(input: { fromMs: number; toMs: number }): Promise<GatewayPiiRedactionLedgerRead> {
     if (input.toMs <= input.fromMs) return { days: [], unreadServers: 0 };
+    const markBefore = this.moveMark();
     const instances = await this.resolveInstances();
     const results = await Promise.allSettled(
       instances.map(async ({ client, url }) => ({
@@ -88,9 +96,11 @@ export class ClickHouseGatewayPiiRedactionLedgerRepository extends GatewayPiiRed
       );
     });
     const { days, unreadServers } = await this.servedDays(read);
+    // An organization that switched servers between two of the reads may be in neither.
+    const isUnmoved = markBefore !== null && this.moveMark() === markBefore;
     return {
       days: summedPiiLedgerDays(days),
-      unreadServers: instances.length - read.length + unreadServers,
+      unreadServers: instances.length - read.length + unreadServers + (isUnmoved ? 0 : 1),
     };
   }
 

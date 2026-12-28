@@ -552,6 +552,11 @@ export class ClickHouseQueryClient {
     return this.routes;
   }
 
+  /** What a read over several servers compares before and after it (`OrganizationMoves.mark`). */
+  moveMark(): string | null {
+    return this.moves === undefined ? "" : this.moves.mark();
+  }
+
   /** The placements this client can reach: databases that many organizations share (ADR-293). */
   placements(): readonly string[] {
     return placementIdsOf({ routes: this.routes });

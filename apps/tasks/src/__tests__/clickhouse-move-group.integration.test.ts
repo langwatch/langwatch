@@ -336,6 +336,46 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     TIMEOUT_MS,
   );
 
+  /** @scenario "An organization that may no longer move stops the switch of its group" */
+  it(
+    "names an organization that was held during the copy, and moves the rest of its group",
+    async () => {
+      await addOrganizations("ab");
+      let isFirst = true;
+
+      const moving = move({
+        afterStep: async ({ step }) => {
+          if (step === "copied" && isFirst) await postgres.hold(org("b"));
+          if (step === "copied") isFirst = false;
+        },
+      });
+
+      await expect(moving).rejects.toMatchObject({
+        code: "placement_move_incomplete",
+        message: `${org("b")} stayed where it was: it may no longer move to a placement (it is on the list of those that stay)`,
+      });
+      expect(await postgres.labels()).toEqual({ [org("a")]: PLACEMENT, [org("b")]: null });
+    },
+    TIMEOUT_MS,
+  );
+
+  /** @scenario "An organization whose switch is not recorded is refused where it already is" */
+  it("refuses to bring late rows over for an organization with no switch, by name", async () => {
+    await addOrganizations("ab");
+    await postgres.pool.query(
+      `INSERT INTO "ClickHouseServerMove" ("organizationId", "label", "number", "phase", "note")
+       VALUES ($1, $2, 1, 'open', 'Switched')`,
+      [org("a"), PLACEMENT],
+    );
+
+    const moving = move({ args: ["--to=shared", `--orgs=${org("a")},${org("b")}`] });
+
+    await expect(moving).rejects.toMatchObject({
+      code: "placement_group_changed",
+      message: `these organizations are where they were to go, and no switch of theirs is recorded: ${org("b")}`,
+    });
+  }, 60_000);
+
   /** @scenario "An operator undoes a group's move" */
   it(
     "opens the writes again after a driver that died, and drops what it made",

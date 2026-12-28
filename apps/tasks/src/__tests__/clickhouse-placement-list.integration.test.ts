@@ -82,6 +82,7 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
         "Added to the approved list: 2 of 2",
         "Already on the approved list: 0",
         "The lists now: 2 approved, 0 held, 0 on both, which stay",
+        "Held, but a placement serves them already: 0",
         "A group may take 2 organizations now",
         "",
       ].join("\n"),
@@ -109,9 +110,43 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
     });
 
     expect(whileHeld).toEqual(["org_b"]);
-    expect(held).toContain("2 approved, 1 held, 1 on both, which stay\nA group may take 1 ");
+    expect(held).toContain("2 approved, 1 held, 1 on both, which stay");
+    expect(held).toContain("A group may take 1 organizations now");
     expect(released).toContain("Taken off the held list: 1 of 1");
     expect(await mayMove()).toEqual(["org_a", "org_b"]);
+  });
+
+  /** @scenario "A hold waits for a switch that began before it" */
+  it("holds an organization only once the switch that has it ended, and says so", async () => {
+    const switching = await postgres.pool.connect();
+    await switching.query("BEGIN");
+    const { rows } = await switching.query("SELECT pg_backend_pid() AS pid");
+    await switching.query(`SELECT 1 FROM "Organization" WHERE "id" = 'org_a' FOR NO KEY UPDATE`);
+    let isHeld = false;
+    const holding = fill({ lines: ["org_a"], args: ["--list=held", "--dry-run=false"] }).then(
+      (printed) => {
+        isHeld = true;
+        return printed;
+      },
+    );
+    await expect
+      .poll(async () => {
+        const waiting = await postgres.pool.query(
+          "SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid))",
+          [rows[0].pid],
+        );
+        return waiting.rowCount;
+      })
+      .toBeGreaterThan(0);
+    const wasHeldBefore = isHeld;
+    await switching.query(
+      `UPDATE "Organization" SET "privateClickHouseLabel" = 'placement_free1' WHERE "id" = 'org_a'`,
+    );
+    await switching.query("COMMIT");
+    switching.release();
+
+    expect(wasHeldBefore).toBe(false);
+    expect(await holding).toContain("Held, but a placement serves them already: 1");
   });
 
   /** @scenario "A line of the file that is no id stops the task" */

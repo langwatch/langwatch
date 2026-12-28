@@ -3,6 +3,7 @@ import {
   type ClickHouseQueryClient,
   isServedBy,
   privateServersOf,
+  readBetweenMoves,
 } from "@langwatch/clickhouse-client";
 import { createLogger } from "@langwatch/observability";
 
@@ -28,7 +29,7 @@ const NON_TERMINAL_STATUSES = ["QUEUED", "PENDING", "IN_PROGRESS"] as const;
 
 type StalledSimulationRunClickHouseClient = Pick<
   ClickHouseQueryClient,
-  "query" | "privateRoutes" | "servingServersOfTenants"
+  "query" | "privateRoutes" | "servingServersOfTenants" | "moveMark"
 >;
 
 type StalledRunsQuery = { now: number; thresholdMs: number };
@@ -51,6 +52,13 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
   constructor(private readonly client: StalledSimulationRunClickHouseClient) {}
 
   async findStalledRuns(query: StalledRunsQuery): Promise<StalledRunsFound> {
+    const { client } = this;
+    const read = await readBetweenMoves({ client, read: () => this.readEveryServer(query) });
+    // A copy read before a move refreshed it would close a run that goes on: the step retries.
+    return read?.answer ?? { runs: [], everyServerRead: false };
+  }
+
+  private async readEveryServer(query: StalledRunsQuery): Promise<StalledRunsFound> {
     const privateServers = privateServersOf({ routes: this.client.privateRoutes() });
     const onShared = this.findStalledRunsOn({ query });
     const results = await Promise.allSettled([
@@ -70,16 +78,15 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
     }
 
     const read = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));
-    // Before the copies are left out: each server cuts its own answer at the cap.
-    if (read.reduce((sum, { runs }) => sum + runs.length, 0) >= MAX_ROWS) {
-      throw new Error(
-        `Stalled-run sweep hit the ${MAX_ROWS}-row sanity cap; refusing to mass-error what is probably a live population. Check the query and deploy ordering before re-running.`,
-      );
-    }
+    // Each server cuts its own answer at the cap, copies included.
+    for (const { runs } of read) assertUnderCap(runs);
     const everyServerRead = failures.length === 0;
-    if (privateServers.length === 0)
-      return { runs: read.flatMap(({ runs }) => runs), everyServerRead };
-    return this.servedNow({ read, everyServerRead });
+    const found =
+      privateServers.length === 0
+        ? { runs: read.flatMap(({ runs }) => runs), everyServerRead }
+        : await this.servedNow({ read, everyServerRead });
+    assertUnderCap(found.runs);
+    return found;
   }
 
   /** The runs on the server that serves their tenant, asked once every server was read. */
@@ -160,4 +167,11 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
 function noRunsWhereNoSharedServer(error: unknown): StalledRunsOnServer {
   if (error instanceof ClickHouseNotConfiguredError) return { url: undefined, runs: [] };
   throw error;
+}
+
+function assertUnderCap(runs: readonly StalledHistoricalRun[]): void {
+  if (runs.length < MAX_ROWS) return;
+  throw new Error(
+    `Stalled-run sweep hit the ${MAX_ROWS}-row sanity cap; refusing to mass-error what is probably a live population. Check the query and deploy ordering before re-running.`,
+  );
 }

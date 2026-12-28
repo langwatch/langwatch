@@ -23,6 +23,7 @@ import {
   countPlacementDecisions,
   organizationsThatMayMove,
   organizationsThatMovedTo,
+  organizationsWithoutSwitch,
   type RefusedOrganization,
   refusedToMove,
 } from "@langwatch/process-stores/placement-group";
@@ -208,6 +209,7 @@ async function runGroups(task: GroupTask): Promise<void> {
   }
   const { stayed, unfinished, parts } = run;
   say(`Moved ${run.moved} organizations`);
+  if (stayed.size > 0) say("Rows copied for those that stayed are left where they were copied to");
   const lines = [
     ...describeAll({ what: "stayed where it was", reasons: stayed }),
     ...describeAll({
@@ -233,7 +235,8 @@ async function moveNext({ task, run }: { task: GroupTask; run: GroupRun }): Prom
   // The lease is taken for each group, so a deploy runs between two of them.
   await leasedDatabaseOf(task.input).hold(async ({ signal }) => {
     const except = [...run.stayed.keys(), ...run.unfinished.keys()];
-    members = await nextGroup({ task, except, part });
+    members =
+      part === undefined ? await nextGroup({ task, except }) : await partOf({ task, run, part });
     if (members.length > 0) outcome = await moveGroup({ task, members, signal });
   });
   record({ run, members, outcome });
@@ -283,18 +286,17 @@ function describeAll({
 async function nextGroup({
   task: { input, parsed },
   except,
-  part,
 }: {
   task: GroupTask;
   except: readonly string[];
-  /** A part of a group that failed. */
-  part?: readonly string[] | undefined;
 }): Promise<readonly string[]> {
   const { placementId, direction, organizationIds, groupSize: limit } = parsed;
   const { client } = leasedDatabaseOf(input);
   if (direction === "back") {
-    if (part !== undefined) return part;
-    if (organizationIds.length > 0) return organizationIds.filter((id) => !except.includes(id));
+    if (organizationIds.length > 0) {
+      await assertSwitchesKnown({ client, parsed });
+      return organizationIds.filter((id) => !except.includes(id));
+    }
     return organizationsThatMovedTo({ client, placementId, limit, except });
   }
   if ((await countPlacementDecisions({ client })).held === 0) {
@@ -303,26 +305,88 @@ async function nextGroup({
     );
   }
   const elsewhere = [...routedOrganizations(input.environment), ...except];
-  const refusedOf = async (asked: readonly string[]): Promise<readonly RefusedOrganization[]> => [
-    ...(await refusedToMove({ client, organizationIds: asked })),
-    ...elsewhere.filter((id) => asked.includes(id)).map((id) => ({ id, reason: ROUTED })),
-  ];
-  const mayMove = async (asked: readonly string[]) => {
-    const refused = new Set((await refusedOf(asked)).map(({ id }) => id));
-    return asked.filter((id) => !refused.has(id));
-  };
-  if (part !== undefined) return mayMove(part);
   if (organizationIds.length > 0) {
-    return namedGroup({
-      client,
-      placementId,
-      organizationIds,
-      refused: await refusedOf(organizationIds),
-    });
+    await assertSwitchesKnown({ client, parsed });
+    const refused = await refusedOf({ client, organizationIds, elsewhere });
+    return namedGroup({ client, placementId, organizationIds, refused });
   }
   // A group whose copy ended in a run that then died goes on first: its rows are there already.
-  const begun = await mayMove(await copiedBefore({ input, placementId }));
+  const copied = await copiedBefore({ input, placementId });
+  const refused = await refusedOf({ client, organizationIds: copied, elsewhere });
+  const begun = without({ organizationIds: copied, refused });
   return begun.length > 0 ? begun : organizationsThatMayMove({ client, limit, except: elsewhere });
+}
+
+/** Those that may not leave the shared server now, by Postgres or by a variable of this process. */
+async function refusedOf({
+  client,
+  organizationIds,
+  elsewhere,
+}: {
+  client: ReturnType<typeof leasedDatabaseOf>["client"];
+  organizationIds: readonly string[];
+  elsewhere: readonly string[];
+}): Promise<readonly RefusedOrganization[]> {
+  const routed = new Set(elsewhere);
+  return [
+    ...(await refusedToMove({ client, organizationIds })),
+    ...organizationIds.filter((id) => routed.has(id)).map((id) => ({ id, reason: ROUTED })),
+  ];
+}
+
+/**
+ * What an operator names again where it was to go gets only its late rows, from the time of its
+ * switch. One without that time would hide the others' too, so it is refused by name.
+ */
+async function assertSwitchesKnown({
+  client,
+  parsed: { placementId, direction, organizationIds },
+}: {
+  client: ReturnType<typeof leasedDatabaseOf>["client"];
+  parsed: MoveGroupArguments;
+}): Promise<void> {
+  const destination = direction === "out" ? placementId : null;
+  const there = await client.organization.count({
+    where: { id: { in: [...organizationIds] }, privateClickHouseLabel: destination },
+  });
+  if (there !== organizationIds.length) return;
+  const unknown = await organizationsWithoutSwitch({ client, placementId, organizationIds });
+  if (unknown.length === 0) return;
+  throw new PlacementGroupChangedError({
+    reason: "these organizations are where they were to go, and no switch of theirs is recorded",
+    organizationIds: unknown,
+  });
+}
+
+function without({
+  organizationIds,
+  refused,
+}: {
+  organizationIds: readonly string[];
+  refused: readonly RefusedOrganization[];
+}): readonly string[] {
+  const ids = new Set(refused.map(({ id }) => id));
+  return organizationIds.filter((id) => !ids.has(id));
+}
+
+/** A part of a group that failed, less those that may no longer move: the run names them. */
+async function partOf({
+  task: { input, parsed },
+  run,
+  part,
+}: {
+  task: GroupTask;
+  run: GroupRun;
+  part: readonly string[];
+}): Promise<readonly string[]> {
+  if (parsed.direction === "back") return part;
+  const { client } = leasedDatabaseOf(input);
+  const elsewhere = routedOrganizations(input.environment);
+  const refused = await refusedOf({ client, organizationIds: part, elsewhere });
+  for (const { id, reason } of refused) {
+    run.stayed.set(id, `it may no longer move to a placement (${reason})`);
+  }
+  return without({ organizationIds: part, refused });
 }
 
 /** What an operator named: all of them may move, or all have moved and only late rows are left. */

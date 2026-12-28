@@ -212,6 +212,17 @@ export class OrganizationMoves {
       .map(({ id }) => id);
   }
 
+  /**
+   * The same before and after a read that no switch fell into. Null while a move is prepared or
+   * held, or its record is not known: every process follows a prepared move before its switch.
+   */
+  mark(): string | null {
+    const entries = [...this.followed.values(), ...this.placements.values()];
+    const now = this.now();
+    const isQuiet = entries.every((entry) => isAtRest(entry) && !isStale({ entry, now }));
+    return isQuiet ? entries.map(({ id, state }) => `${id}:${state?.number}`).join(" ") : null;
+  }
+
   /** What this process now follows; a record that was never read is left out. */
   reports(): readonly OrganizationMoveReport[] {
     return [...this.followed.values(), ...this.placements.values()].flatMap((entry) => {
@@ -396,6 +407,12 @@ function nameOf({ writeDatabase, writeRole }: WriteWay): string | null {
 
 function isStale({ entry, now }: { entry: Followed; now: number }): boolean {
   return now - entry.readAt > MOVE_RECORD_TRUSTED_MS;
+}
+
+/** Whether no move is under way in a record: every write goes to its server directly. */
+function isAtRest({ state }: Followed): boolean {
+  if (state === undefined || state.phase !== "open") return false;
+  return nameOf(state) === null && (state.returnRole ?? null) === null;
 }
 
 /** Whether a record is about the move of this organization, not of others on its placement. */

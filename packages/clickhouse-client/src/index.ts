@@ -121,6 +121,7 @@ export type {
   StagedServer,
 } from "./organizationMoves.ts";
 export { OrganizationMoves } from "./organizationMoves.ts";
+export { readBetweenMoves } from "./readBetweenMoves.ts";
 export {
   DEFAULT_CLIENTS_PER_PROCESS,
   DEFAULT_SERVER_MAX_CONCURRENT_QUERIES,

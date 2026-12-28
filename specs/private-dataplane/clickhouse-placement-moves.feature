@@ -96,6 +96,53 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And the other organization is written on the shared server all the time
 
   # ---------------------------------------------------------------------------
+  # Reads over every server while a group switches
+  # ---------------------------------------------------------------------------
+
+  @unit
+  Scenario: A read over every server runs again when a group switched during it
+    Given a read of the shared server and of the placement for all organizations
+    When a group switches after one of them was read and before the other
+    Then both are read again, and the second answer counts
+
+  @unit
+  Scenario: A read over every server waits while a move is prepared
+    Given a group's move is prepared or held
+    When a read over every server begins
+    Then it runs once the group is open again
+    And it gives up after 5 minutes, and a process with no move reads at once
+
+  @unit
+  Scenario: Stalled runs are closed only from a read that no switch fell into
+    Given organizations move for as long as the sweep waits
+    When the stalled runs are swept
+    Then no run is found and not every server counts as read, so the step runs again
+
+  @unit
+  Scenario: Copies that a move left behind do not fill the sweep's cap
+    Given as many stalled runs on the placement as half the cap, and their copies on the server left
+    When the stalled runs are swept
+    Then the runs of the placement are found
+
+  @unit
+  Scenario: The PII ledger says that a switch fell into its read
+    Given an organization switched servers while the ledger was read
+    When the ledger answers
+    Then it counts one server as not read
+
+  @unit
+  Scenario: An open admission read on two servers is settled once
+    Given an organization switched between the sweep's reads of two servers
+    When the settlement sweep runs
+    Then its open admission is found once
+
+  @unit
+  Scenario: A replay fails where a tenant's server cannot be reached
+    Given a tenant that moved to a server this process has no route to
+    When a replay lists its tenants
+    Then the listing fails and names the tenant
+
+  # ---------------------------------------------------------------------------
   # Which organizations move
   # ---------------------------------------------------------------------------
 
@@ -145,6 +192,13 @@ Feature: Moving groups of organizations to a placement while the platform runs
     When it is put on the list of those that stay too
     Then no group may take it
     And a group may once it is taken off that list
+
+  @integration
+  Scenario: A hold waits for a switch that began before it
+    Given the switch of a group with "org_1" is being recorded
+    When an operator puts "org_1" on the list of those that stay
+    Then the hold is recorded after the switch
+    And the task says that a placement serves a held organization already
 
   @unit
   Scenario: A line of the file that is no id stops the task
@@ -215,6 +269,12 @@ Feature: Moving groups of organizations to a placement while the platform runs
     And other organizations write to the same server all the time
     When the placement is closed for the group
     Then it is closed once the first write has ended, and does not wait for the others
+
+  @integration
+  Scenario: An organization whose switch is not recorded is refused where it already is
+    Given "org_1" moved back to the shared server and "org_2" never left it
+    When an operator names both for the way back
+    Then the task refuses "org_2" by name, so the late rows of "org_1" are not left out unsaid
 
   @integration
   Scenario: An operator undoes a group's move

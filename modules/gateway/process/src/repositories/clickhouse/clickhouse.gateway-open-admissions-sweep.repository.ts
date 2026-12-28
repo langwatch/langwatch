@@ -64,10 +64,13 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
       }),
     );
 
-    const open: OpenAdmission[] = [];
+    // By request: an organization that moves during the sweep can be read on both servers.
+    const found = new Map<string, OpenAdmission>();
     results.forEach((result, index) => {
       if (result.status === "fulfilled") {
-        open.push(...result.value);
+        for (const admission of result.value) {
+          found.set(`${admission.tenantId} ${admission.gatewayRequestId}`, admission);
+        }
         return;
       }
       logger.warn(
@@ -84,7 +87,7 @@ export class ClickHouseGatewayOpenAdmissionsSweepRepository extends GatewayOpenA
     // true to the documented bound. Sorting oldest-first before the cap sheds
     // the newest rows rather than whichever instance answered last, draining
     // the longest-waiting backlog first.
-    open.sort((a, b) => a.admittedAtMs - b.admittedAtMs);
+    const open = [...found.values()].toSorted((a, b) => a.admittedAtMs - b.admittedAtMs);
     return open.slice(0, MAX_OPEN_ADMISSIONS_PER_SWEEP);
   }
 }

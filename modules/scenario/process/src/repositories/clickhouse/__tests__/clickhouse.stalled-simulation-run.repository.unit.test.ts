@@ -1,7 +1,11 @@
 /** Spec: modules/scenario/specs/close-stalled-runs-step.feature */
-import { ClickHouseNotConfiguredError, type QueryRequest } from "@langwatch/clickhouse-client";
+import {
+  ClickHouseNotConfiguredError,
+  type ClickHouseServingServer,
+  type QueryRequest,
+} from "@langwatch/clickhouse-client";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ClickHouseStalledSimulationRunRepository } from "../clickhouse.stalled-simulation-run.repository.ts";
 
@@ -12,9 +16,13 @@ const MANAGED_URL = "http://managed.test/free1";
 function sweepOver({
   privateRoutes = {},
   answer = () => [],
+  serving = { kind: "unavailable" },
+  moveMark = () => "",
 }: {
   privateRoutes?: Record<string, string>;
   answer?: (organizationId: string | undefined) => unknown[];
+  serving?: ClickHouseServingServer;
+  moveMark?: () => string | null;
 }) {
   const query = vi.fn(async (request: QueryRequest) => ({ rows: answer(request.organizationId) }));
   const repository = ClickHouseStalledSimulationRunRepository.create(
@@ -22,7 +30,8 @@ function sweepOver({
       query,
       privateRoutes: () => new Map(Object.entries(privateRoutes)),
       servingServersOfTenants: async ({ tenantIds }) =>
-        new Map([...tenantIds].map((tenantId) => [tenantId, { kind: "unavailable" }])),
+        new Map([...tenantIds].map((tenantId) => [tenantId, serving])),
+      moveMark,
     }),
   );
   return { repository, requests: () => query.mock.calls.map(([request]) => request) };
@@ -55,6 +64,41 @@ describe("ClickHouseStalledSimulationRunRepository", () => {
       });
 
       expect(await repository.findStalledRuns(SWEEP)).toEqual({ runs: [], everyServerRead: false });
+    });
+  });
+
+  describe("given a group of organizations that moved to a placement", () => {
+    const runs = Array.from({ length: 50_000 }, (_, index) => ({
+      tenantId: "project_1",
+      scenarioRunId: `run_${index}`,
+    }));
+    const moved = {
+      privateRoutes: { placement_free1: MANAGED_URL },
+      answer: () => runs,
+      serving: { kind: "private", url: MANAGED_URL },
+    } as const;
+
+    /** @scenario "Copies that a move left behind do not fill the sweep's cap" */
+    it("counts the runs of the placement alone against the cap", async () => {
+      const { repository } = sweepOver(moved);
+
+      const found = await repository.findStalledRuns(SWEEP);
+
+      expect(found.everyServerRead).toBe(true);
+      expect(found.runs).toHaveLength(runs.length);
+    });
+
+    /** @scenario "Stalled runs are closed only from a read that no switch fell into" */
+    it("finds no run while organizations move, so that the step runs again", async () => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] });
+      onTestFinished(() => void vi.useRealTimers());
+      const { repository, requests } = sweepOver({ ...moved, moveMark: () => null });
+
+      const finding = repository.findStalledRuns(SWEEP);
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      expect(await finding).toEqual({ runs: [], everyServerRead: false });
+      expect(requests()).toEqual([]);
     });
   });
 

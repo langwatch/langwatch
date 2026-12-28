@@ -65,4 +65,6 @@ export interface EventingClickHouseReplayClient {
   servingServersOfTenants?(input: {
     tenantIds: Iterable<string>;
   }): Promise<ReadonlyMap<string, ClickHouseServingServer>>;
+  /** The same before and after a read that no move of organizations fell into. */
+  moveMark?(): string | null;
 }

@@ -68,6 +68,7 @@ export class LiveGatewayRepositories {
       piiRedactionLedger: ClickHouseGatewayPiiRedactionLedgerRepository.create(
         () => Promise.resolve(servers.all()),
         (organizationIds) => servers.servingServersOf(organizationIds),
+        () => clickhouse.moveMark(),
       ),
       langwatchModelsSpend:
         ClickHouseGatewayLangWatchModelsSpendRepository.create(resolveClickHouse),
