@@ -232,7 +232,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, err.Error()))
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	// Managed Bedrock with a private runtime endpoint must not reach the
@@ -249,7 +249,7 @@ func (r *BifrostRouter) dispatchMessagesTranslated(
 	}
 
 	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return nil, refusedBeforeDial(refusalText(err))
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
@@ -327,7 +327,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, provider, model)
 	if err != nil {
-		return nil, domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, err.Error()))
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	// Same endpoint pinning as the non-streaming lane above.
@@ -338,7 +338,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 	}
 
 	if err := prepareBedrockMessages(bfCtx, bfReq, cred); err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest, refusalText(err))
+		return nil, refusedBeforeDial(refusalText(err))
 	}
 
 	bfReq.Provider = r.pinnedProvider(cred, bfReq.Provider)
@@ -371,7 +371,7 @@ func (r *BifrostRouter) dispatchMessagesTranslatedStream(
 func resolveBedrockConverseEndpoint(cred domain.Credential, model string, policy customerEndpointPolicy) (string, error) {
 	endpoint, err := bedrockConverseEndpoint(cred, model, policy)
 	if err != nil {
-		return "", anthropicUpstreamError(http.StatusBadRequest, err.Error())
+		return "", refusedBeforeDial(err.Error())
 	}
 	return endpoint, nil
 }

@@ -218,6 +218,7 @@ func TestContentDocumentRefusalIsTheSameOnBedrockAndMistral(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, http.StatusBadRequest, refusal.StatusCode)
 	assert.Equal(t, says, gjson.GetBytes(refusal.Body, "error.message").String())
+	assert.True(t, domain.IsNotDialed(err))
 
 	eachMistralRoute(t, func(t *testing.T, stream, baseURL bool) {
 		t.Helper()
@@ -227,5 +228,6 @@ func TestContentDocumentRefusalIsTheSameOnBedrockAndMistral(t *testing.T) {
 		require.ErrorAs(t, err, &refusal)
 		assert.Equal(t, http.StatusBadRequest, refusal.StatusCode)
 		assert.Equal(t, says, gjson.GetBytes(refusal.Body, "error.message").String())
+		assert.True(t, domain.IsNotDialed(err))
 	})
 }

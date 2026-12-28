@@ -39,18 +39,16 @@ func buildCodexMessagesRequest(
 	bare := strings.TrimPrefix(model, codexModelPrefix)
 	bfReq, err := buildMessagesResponsesRequest(bfCtx, req, bfschemas.OpenAI, bare)
 	if err != nil {
-		return nil, domain.WithNotDialed(anthropicUpstreamError(http.StatusBadRequest, err.Error()))
+		return nil, refusedBeforeDial(err.Error())
 	}
 
 	wire := bfopenai.ToOpenAIResponsesRequest(bfCtx, bfReq)
 	if wire == nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest,
-			"anthropic messages body could not be converted for codex")
+		return nil, refusedBeforeDial("anthropic messages body could not be converted for codex")
 	}
 	body, err := sonic.Marshal(wire)
 	if err != nil {
-		return nil, anthropicUpstreamError(http.StatusBadRequest,
-			"anthropic messages body could not be encoded for codex")
+		return nil, refusedBeforeDial("anthropic messages body could not be encoded for codex")
 	}
 
 	return &domain.Request{
