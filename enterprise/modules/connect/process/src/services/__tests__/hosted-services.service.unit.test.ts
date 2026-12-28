@@ -1,4 +1,7 @@
-import type { HostedCaller } from "@langwatch/enterprise-connect-contract";
+import {
+  type HostedCaller,
+  hostedClassifyAnswerSchema,
+} from "@langwatch/enterprise-connect-contract";
 import {
   ConnectLicenseRequiredError,
   connectUsageAnswerSchema,
@@ -144,6 +147,51 @@ describe("HostedServicesService.classify", () => {
     expect(answer).not.toHaveProperty("cost_usd");
     expect(spend[0]?.costUsd).toBeCloseTo(0.042, 10);
     expect(spend[0]?.priceUsd).toBeCloseTo(0.042 * 1.3, 10);
+  });
+
+  /** @scenario "A connected install receives the original shortening evidence" */
+  it("returns the original fitting from the judged text without changing the charge", async () => {
+    const { service, spend } = harness({
+      judgement: {
+        verdicts: [{ questionId: "q1", probability: 0.9 }],
+        inputTokens: 13_500,
+        isTextTruncated: true,
+        textFitting: { originalTokens: 100_000, fittedTokens: 13_500 },
+      },
+    });
+
+    const answer = await service.classify({
+      caller: CALLER,
+      payload: { text: "hello", questions: [QUESTION] },
+    });
+
+    expect(answer).toMatchObject({
+      verdicts: [{ questionId: "q1", probability: 0.9 }],
+      input_tokens: 13_500,
+      is_text_truncated: true,
+      text_fitting: { original_tokens: 100_000, fitted_tokens: 13_500 },
+    });
+    expect(hostedClassifyAnswerSchema.parse(answer)).toEqual(answer);
+    expect(answer.charged_usd).toBeCloseTo((13_500 / 1_000_000) * 0.042 * 1.3, 10);
+    expect(spend).toHaveLength(1);
+  });
+
+  it("does not invent fitting when another routed leg was truncated but the verdict has no fitting", async () => {
+    const { service } = harness({
+      judgement: {
+        verdicts: [{ questionId: "q1", probability: 0.9 }],
+        inputTokens: 13_500,
+        isTextTruncated: true,
+      },
+    });
+
+    const answer = await service.classify({
+      caller: CALLER,
+      payload: { text: "hello", questions: [QUESTION] },
+    });
+
+    expect(answer.is_text_truncated).toBe(true);
+    expect(answer).not.toHaveProperty("text_fitting");
   });
 
   /** @scenario "A hosted judgement that was routed is charged at the summed cost of its calls" */

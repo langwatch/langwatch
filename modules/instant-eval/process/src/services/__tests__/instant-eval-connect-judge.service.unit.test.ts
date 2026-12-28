@@ -65,6 +65,35 @@ describe("the Connect judge", () => {
     expect(calls.classifies).toBe(1);
   });
 
+  /** @scenario "A connected install receives the original shortening evidence" */
+  it("passes original fitting evidence to the normal judge result formatter", async () => {
+    const { judge, calls } = harness({
+      answer: {
+        ...ANSWER,
+        isTextTruncated: true,
+        textFitting: { originalTokens: 900, fittedTokens: 120 },
+      },
+    });
+
+    await expect(judge.classify(REQUEST)).resolves.toEqual({
+      verdicts: ANSWER.verdicts,
+      inputTokens: ANSWER.inputTokens,
+      isTextTruncated: true,
+      textFitting: { originalTokens: 900, fittedTokens: 120 },
+    });
+    expect(calls.classifies).toBe(1);
+  });
+
+  /** @scenario "A connected install accepts a legacy hosted classify response" */
+  it("does not manufacture the sizes for an older host's truncation flag", async () => {
+    const { judge } = harness({ answer: { ...ANSWER, isTextTruncated: true } });
+
+    const result = await judge.classify(REQUEST);
+
+    expect(result.isTextTruncated).toBe(true);
+    expect(result).not.toHaveProperty("textFitting");
+  });
+
   /** @scenario "With the search router flag on a judged query is routed under its cost ceiling" */
   it("sends a routed query's text through Connect with no route and no ceiling", async () => {
     const { judge, calls } = harness();

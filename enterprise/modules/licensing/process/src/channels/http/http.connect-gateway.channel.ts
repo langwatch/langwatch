@@ -50,6 +50,14 @@ export class HttpConnectGatewayChannel extends ConnectGatewayChannel {
       ...(answer.skipped_reason ? { skippedReason: answer.skipped_reason } : {}),
       inputTokens: answer.input_tokens,
       isTextTruncated: answer.is_text_truncated,
+      ...(answer.text_fitting
+        ? {
+            textFitting: {
+              originalTokens: answer.text_fitting.original_tokens,
+              fittedTokens: answer.text_fitting.fitted_tokens,
+            },
+          }
+        : {}),
       chargedUsd: answer.charged_usd,
     };
   }

@@ -97,6 +97,14 @@ export class HostedServicesService {
       ...(judgement.skippedReason ? { skipped_reason: judgement.skippedReason } : {}),
       input_tokens: judgement.inputTokens,
       is_text_truncated: judgement.isTextTruncated,
+      ...(judgement.textFitting
+        ? {
+            text_fitting: {
+              original_tokens: judgement.textFitting.originalTokens,
+              fitted_tokens: judgement.textFitting.fittedTokens,
+            },
+          }
+        : {}),
       charged_usd: priceUsd,
     };
   }
