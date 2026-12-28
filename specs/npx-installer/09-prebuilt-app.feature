@@ -183,7 +183,7 @@ Feature: `npx @langwatch/server` runs a prebuilt app
     Given the Postgres, Redis and ClickHouse binaries are ready but the app is still downloading
     When the CLI starts
     Then Postgres, Redis and ClickHouse start at once
-    And the Go services start as soon as their binary and the stores are ready
+    And the Go services start once their binary, the stores and the Python the app's list describes are ready
     And the backend starts only once the app and the stores are in place
 
   @unit

@@ -4,7 +4,7 @@ Releases are cut by [release-please](https://github.com/googleapis/release-pleas
 conventional commits on `main`. Config lives in `.github/release-please-config.json`,
 current versions in `.github/.release-please-manifest.json`.
 
-This repo publishes nine independently versioned components:
+This repo publishes eight independently versioned components:
 
 | component                                 | path                           | shim                                                |
 | ----------------------------------------- | ------------------------------ | --------------------------------------------------- |

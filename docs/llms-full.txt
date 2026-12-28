@@ -85104,7 +85104,7 @@ docker compose -f infra/compose.yml --project-directory . up
 
 ### Disable optional services
 
-If you don't need workflows, code evaluators or the playground, comment out the NLP service in `infra/compose.yml`:
+Workflows, the playground, topic clustering, LLM judges, comparisons, code evaluators, regex rules, blocklists, and format and context checks need the NLP service. If you use none of them, comment out the NLP service in `infra/compose.yml`:
 
 ```yaml
 services:
@@ -85112,7 +85112,7 @@ services:
   #   ...
 ```
 
-Remove `LANGWATCH_NLP_SERVICE` from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` from the app and worker environments too. An evaluator that needs the service then answers with an error, and a guardrail that runs one blocks.
 
 ### Connect to external databases
 
@@ -86322,7 +86322,7 @@ title: Architecture & Infrastructure
 description: "How LangWatch components fit together, what you're deploying and how data flows through the system"
 ---
 
-A self-hosted LangWatch deployment runs the app, the workers, the AI Gateway, the Langy agent, PostgreSQL, Redis, ClickHouse with S3 storage, and the NLP and evaluation services, connected by an event-sourcing pipeline. The `langwatch` Helm chart deploys all of them; the AI Gateway and the Langy agent come from its `gateway` and `langyagent` subcharts.
+A self-hosted LangWatch deployment runs the app, the workers, the AI Gateway, the Langy agent, PostgreSQL, Redis, ClickHouse with S3 storage, and the NLP service, connected by an event-sourcing pipeline. The `langwatch` Helm chart deploys all of them; the AI Gateway and the Langy agent come from its `gateway` and `langyagent` subcharts.
 
 ## System Overview
 
@@ -89445,7 +89445,7 @@ See [Kubernetes (Helm)](/self-hosting/deployment/kubernetes-helm#production-depl
 
 ### Can I run without NLP?
 
-Yes. Without it, workflows, code evaluators and the playground don't run. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
+Yes, if you don't use what needs it. Workflows, the playground and topic clustering don't run without it. LLM judges, comparisons, code evaluators, regex rules, blocklists, and format and context checks answer with an error that says what is missing, and a guardrail that runs one of them blocks. `enabled: false` removes the Deployment, Service and PodDisruptionBudget:
 
 ```yaml
 langwatch_nlp:
@@ -90506,7 +90506,7 @@ When you upgrade again, set the variable to `1`, or remove it to go back to the 
 
 ### Docker Compose
 
-Pin every LangWatch image to the previous version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
+Use the `infra/compose.yml` of the version you go back to. A version that still ran langevals needs that service and its address, and the current file has neither. Pin every LangWatch image in it to that version instead of `latest`, the workers' included, and set `RELEASE_ONLINE_EVALUATIONS_EDITOR=0` in the env file the app and workers read:
 
 ```yaml
 services:
@@ -90517,7 +90517,7 @@ services:
   langwatch_nlp:
     image: langwatch/langwatch_nlp:<previous-version>
   langevals:
-    image: langwatch/langevals:<previous-version>
+    image: langwatch/langevals:<previous-version> # only in versions that still ran it
 ```
 
 Then restart and check the images and the variable. Each `printenv` must print `0`:
@@ -90541,8 +90541,19 @@ Evaluators, guardrails and topic clustering now run inside LangWatch, so there i
 
 - **Helm**: the chart accepts and ignores `langevals`, `images.langevals` and `app.upstreams.langevals`, including `langevals.enabled: true`. While your release still sets one of them, `helm install` and `helm upgrade` print a note. Remove them from your values file. An upgrade with `--reuse-values` also carries over the old chart's defaults, so it keeps printing the note. Use `--reset-then-reuse-values` instead (Helm 3.14 or later).
 - **Docker Compose**: run `docker compose -f infra/compose.yml --project-directory . up -d --remove-orphans` once, to remove the old container.
-- **LANGEVALS_ENDPOINT**: LangWatch ignores it. Remove the line from your env file or your `extraEnvs`.
+- **LANGEVALS_ENDPOINT**: LangWatch no longer needs it, and logs a warning at start while it is set. Remove the line from your env file or your `extraEnvs`.
 - **npx @langwatch/server**: langevals is no longer installed or started. To free the disk its Python environment used, delete `~/.langwatch/venvs`.
+- **npx @langwatch/server, Python libraries**: SQL, markdown and JSON schema format checks, and context checks that compare texts, now run on a Python that the installer prepares in `~/.langwatch/sandbox-python`. It needs Python 3.11 or newer with its `venv` module, or `uv`. If your machine has neither, the start prints one line that names these checks, and everything else runs.
+
+To prepare that Python yourself, for example on a machine without access to PyPI, create a virtual environment with the versions LangWatch tests with:
+
+```bash
+python3 -m venv ~/langwatch-python
+~/langwatch-python/bin/pip install "sqlglot[rs]==28.9.0" markdown==3.11.4 \
+  jsonschema==4.26.0 rapidfuzz==3.14.5 requests httpx pydantic
+```
+
+Then set `SANDBOX_PYTHON` in `~/.langwatch/.env` to the full path of its `bin/python` and restart. LangWatch starts that Python without your user packages, so `pip install --user` has no effect here.
 
 The upgrade frees 1 CPU and 6 Gi of memory requests on a default Helm install.
 

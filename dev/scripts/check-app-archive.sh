@@ -66,6 +66,8 @@ required=(
   # The tokenizer download script, and its files, so a first start downloads none.
   dev/scripts/download-tiktoken-encodings.mjs
   tiktoken/cl100k_base.tiktoken
+  # What the CLI installs for nlpgo's format and context checks.
+  services/nlpgo/app/engine/blocks/codeblock/sandbox-requirements.txt
   LICENSE.md
 )
 for path in "${required[@]}"; do

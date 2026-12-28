@@ -56,7 +56,7 @@ What runs today:
 | Tiers L / XL, tenant counts 10 / 100+ | ❌                                                                       | L4 SNAP-GEN-SCALE, seed SG1                         |
 | Snapshot restore as the cell's origin | ❌ (`snapshot restore` exists, the cell does not use it)                 | L6a / L8                                            |
 | Drills K1-K6                          | ❌ in upgradelab (rehearsal phase 5 has LEASE, SIGKILL, CH pause, NO-OP) | L6b                                                 |
-| Flow rounds on a haven stack          | ✅ for every flow except hybrid flows and Go topic clustering            | §4                                                  |
+| Flow rounds on a haven stack          | ✅ for every flow except hybrid flows                                    | §4                                                  |
 
 ---
 
@@ -430,20 +430,16 @@ to run each flow. It does not copy the rows.
 
 ### 4.11 Topic clustering
 
-**Verified 2026-10-09:**
+Topics come from the daily **Topics** online evaluation of a project, which the worker runs. Its
+model calls go through the NLP service (ADR-262).
 
-| Engine                             | Where                                                                                                                         | On this branch?                                                                               | Started by                                                                                                                 |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| Python langevals (production path) | `services/langevals/evaluators/topic_clustering`                                                                              | ✅                                                                                            | `haven up +langevals` (sets `LANGEVALS_ENDPOINT`)                                                                          |
-| Pure Go                            | `services/nlpgo/modules/evaluators` (`POST /go/evaluators/topics/{batch,incremental}_clustering`, behind the internal secret) | ❌ only on `feat/langevals-go` (commit `f34ed27cee`, worktree `.worktrees/feat-langevals-go`) | the nlp lane (`go`) on that branch; ❌ no TS engine switch selects Go yet (`specs/evaluators/topic-clustering-go.feature`) |
-
-|                    |                                                                                                                                                            |
-| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pre                | `+langevals +llm` (embeddings `text-embedding-llmsim`, naming via llmsim); at least 10 traces with input for batch mode (incremental needs 1,200 assigned) |
-| Steps              | `haven sim telemetry send --preset llm-trace --seed 7 --batches 200`, then trigger a clustering run by hand                                                |
-| Assert             | run history shows a finished run; traces carry topic and subtopic names (`analytics-topics-page`)                                                          |
-| Failure signatures | warn-and-skip when `LANGEVALS_ENDPOINT` is unset; outbox retries (3 attempts, 12 min deadline)                                                             |
-| Bind to            | `modules/topic/specs/topic-manual-trigger.feature`, `run-history.feature`, `trace-assignment.feature`                                                      |
+|                    |                                                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pre                | `haven up +llm` (embeddings `text-embedding-llmsim`, naming via llmsim); the project has a **Topics** online evaluation that is on                               |
+| Steps              | `haven sim telemetry send --preset llm-trace --seed 7 --batches 200`, then wait for the evaluation's daily window                                                |
+| Assert             | the evaluation's results carry one topic name per item; traces show the topic (`analytics-topics-page`)                                                          |
+| Failure signatures | an error result on the evaluation's page                                                                                                                         |
+| Bind to            | `modules/evaluation/specs/online-evaluation-topic-clustering.feature`, `modules/topic/specs/topic-window-clustering.feature`, `topic-move-to-evaluation.feature` |
 
 ---
 
@@ -467,7 +463,6 @@ round and correct this table.
 | ---------------------------------------------------------- | -------------------- | --------------------------------------------------- |
 | One cell (old app + worker, then head api + worker, redis) | 6-8 GB at the switch | ≤ 2                                                 |
 | One flow stack (`haven up` + 4 sims)                       | 4-6 GB               | ≤ 2                                                 |
-| `+langevals`                                               | +2-3 GB              | 1                                                   |
 | Tier L or XL                                               | n/a                  | never on the laptop's shared native ClickHouse (R3) |
 
 ---
@@ -538,7 +533,6 @@ Re-fetch the body right before each edit, because other runs update it too.
 | [ ] | Drills K1, K2, K4, K6 in upgradelab; live lock drill for the migration guards                                                                            | ruling "graceful"       | L6b                            |
 | [ ] | I5 read models, I7 stored events parse, I10 bounds, I11 coverage                                                                                         | invariants              | L3, L7, L4, SG6                |
 | [ ] | Accepted log-signature baseline for I9                                                                                                                   | §3.6                    | harness lane                   |
-| [ ] | Go topic clustering merged and selectable from TS                                                                                                        | 4.11 on Go              | langevals-go lane              |
 | [ ] | A typical-shape SSO-string org, so 4.3 runs inside a cell                                                                                                | 4.3                     | SG4                            |
 | [ ] | The `down` phase between old stop and head start (no overlap) is a finding under "api stays up": decide whether the cell should overlap old and new apps | ruling                  | coordinator → Alex             |
 | [ ] | RAM figures in §5 measured, not estimated                                                                                                                | parallel rounds         | first round's runner           |

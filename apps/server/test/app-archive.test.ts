@@ -108,6 +108,16 @@ describe("the prebuilt app archive", () => {
       );
       expect(requiredPaths()).toContain("tiktoken/cl100k_base.tiktoken");
     });
+
+    /** @scenario "The prebuilt app carries the list of libraries" */
+    it("packs the library list the image installs from, and the check requires it", () => {
+      const list = "services/nlpgo/app/engine/blocks/codeblock/sandbox-requirements.txt";
+      const builder = read("dev/scripts/build-app-archive.sh");
+
+      expect(read("infra/docker/Dockerfile.go-services")).toContain(list);
+      expect(builder.slice(builder.indexOf("prune-runtime-tree.sh built"))).toContain(list);
+      expect(requiredPaths()).toContain(list);
+    });
   });
 
   describe("when its production dependencies are installed", () => {

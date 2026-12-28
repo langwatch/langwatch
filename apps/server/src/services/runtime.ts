@@ -22,6 +22,7 @@ import { monobinarySupportsLangyagent, startLangyagent } from "./langyagent.ts";
 import { ensureTiktokenEncodings } from "./offline-defaults.ts";
 import { startPostgres } from "./postgres.ts";
 import { startRedis } from "./redis.ts";
+import { ensureSandboxPython } from "./sandbox-python.ts";
 import { stopEverySupervised, type SupervisedHandle } from "./spawn.ts";
 
 // One bus per RuntimeContext. The CLI calls events(ctx) before startAll
@@ -54,10 +55,16 @@ const runtimeImpl: RuntimeApi = {
     const bus = busFor(ctx);
     // The app tree is already in place: the `app` predep installed the prebuilt app, or this is a
     // checkout its developer installed and built (ADR-180). What is left is per machine and
-    // idempotent: a checkout's tokenizer cache and the assistant's CLI.
+    // idempotent: a checkout's tokenizer cache, nlpgo's Python and the assistant's CLI.
     const features = resolveEffectiveFeatures(ctx.envFile);
     await Promise.all([
       ensureTiktokenEncodings({ paths: ctx.paths, bus, appRootDir: appRoot() }),
+      ensureSandboxPython({
+        paths: ctx.paths,
+        bus,
+        appRootDir: appRoot(),
+        env: { ...process.env, ...readEnvFile(ctx.envFile), ...ctx.userEnv },
+      }),
       // The assistant's CLI: only an install running it needs the download.
       ...(features.isLangyEnabled ? [ensureLangyCli(ctx, bus)] : []),
     ]);
@@ -109,8 +116,18 @@ const runtimeImpl: RuntimeApi = {
     const isLangyRunnable = predepsReady(["aigateway"]).then(() =>
       langyRunnable({ ctx, bus, isLangyEnabled: features.isLangyEnabled }),
     );
-    const go = Promise.all([infra, isLangyRunnable]).then(([, runnable]) =>
-      keep(() => startGoServices(ctx, bus, envFor(runnable))),
+    // The library list comes with the app; nlpgo reads its interpreter once, as it starts.
+    const sandboxPython = predepsReady(["app"]).then(() =>
+      ensureSandboxPython({
+        paths: ctx.paths,
+        bus,
+        appRootDir: appRoot(),
+        env: { ...process.env, ...userEnv },
+      }),
+    );
+    const go = Promise.all([infra, isLangyRunnable, sandboxPython]).then(
+      ([, runnable, pythonEnv]) =>
+        keep(() => startGoServices(ctx, bus, { ...envFor(runnable), ...pythonEnv })),
     );
     // The assistant boots before the backend, so the app is told whether it is really there.
     const isLangyUp = Promise.all([

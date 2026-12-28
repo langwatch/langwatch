@@ -85,6 +85,35 @@ Feature: Service orchestration after pre-deps are installed
     Then "ai-gateway" receives the same environment as "langwatch"
 
   # =========================================================================
+  # The Python nlpgo runs the format and context checks on
+  # =========================================================================
+
+  @unit
+  Scenario: The CLI prepares the Python the checks run on
+    Given a host with Python 3.11 or newer, or with uv
+    When the CLI starts LangWatch for the first time
+    Then it installs the versions the image pins into "~/.langwatch/sandbox-python" and starts nlpgo on that Python
+    And a later start installs nothing again until the pinned versions change
+
+  @unit
+  Scenario: Without a usable Python the CLI says which checks need it
+    Given a host with no Python 3.11 and no uv, or where the libraries cannot be installed
+    When the CLI starts LangWatch
+    Then one line names the checks that need the libraries and what to do
+    And every service starts
+
+  @unit
+  Scenario: A Python the person named is used as it is
+    Given the .env or the shell sets SANDBOX_PYTHON
+    When the CLI starts LangWatch
+    Then nlpgo runs on that Python and the CLI installs none
+
+  @unit
+  Scenario: The prebuilt app carries the list of libraries
+    When the prebuilt app is packed
+    Then it holds the list the image installs from, and the check before shipping requires it
+
+  # =========================================================================
   # Logs + event stream
   # =========================================================================
 

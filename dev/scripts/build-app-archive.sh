@@ -101,7 +101,9 @@ echo "→ laying the built trees over the production install"
 node infra/docker/check-links.mjs "$APP"
 
 # What the npx install adds to the image's tree.
-copy_tracked "$APP" dev/scripts/download-tiktoken-encodings.mjs LICENSE.md
+# The library list is for the Python nlpgo runs the format and context checks on.
+copy_tracked "$APP" dev/scripts/download-tiktoken-encodings.mjs LICENSE.md \
+  services/nlpgo/app/engine/blocks/codeblock/sandbox-requirements.txt
 
 # The tokenizer files (TIKTOKENS_PATH), as the image fetches them at build, so a first start
 # downloads none.

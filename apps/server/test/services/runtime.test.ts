@@ -64,6 +64,14 @@ vi.mock("../../src/services/langyagent.ts", () => ({
 vi.mock("../../src/services/langy-cli.ts", () => ({
   ensureLangyCli: langyCliFn,
 }));
+const sandboxPythonFn = vi.fn(
+  async (_input: { env: Record<string, string | undefined> }): Promise<Record<string, string>> => ({
+    SANDBOX_PYTHON: "/tmp/.langwatch-test/sandbox-python/bin/python",
+  }),
+);
+vi.mock("../../src/services/sandbox-python.ts", () => ({
+  ensureSandboxPython: sandboxPythonFn,
+}));
 vi.mock("../../src/services/app-dir.ts", () => ({
   appRoot: () => "/tmp/.langwatch-test/app",
 }));
@@ -201,6 +209,37 @@ describe("services/runtime", () => {
       expect(names).not.toContain("workers");
     });
 
+    /** @scenario "The CLI prepares the Python the checks run on" */
+    it("starts nlpgo on the Python it prepared", async () => {
+      await runtime.startAll(fakeCtx());
+
+      expect(goStub.fn.mock.calls.at(-1)![2]).toMatchObject({
+        SANDBOX_PYTHON: "/tmp/.langwatch-test/sandbox-python/bin/python",
+      });
+    });
+
+    /** @scenario "Without a usable Python the CLI says which checks need it" */
+    it("starts every service when no Python could be prepared", async () => {
+      sandboxPythonFn.mockResolvedValueOnce({});
+
+      expect(await runtime.startAll(fakeCtx())).toHaveLength(6);
+      expect(goStub.fn.mock.calls.at(-1)![2]).not.toHaveProperty("SANDBOX_PYTHON");
+    });
+
+    /** @scenario "A Python the person named is used as it is" */
+    it("tells the preparation which Python the .env names, and starts nlpgo on it", async () => {
+      envFileContent = { SANDBOX_PYTHON: "/opt/python3" };
+      sandboxPythonFn.mockResolvedValueOnce({});
+      try {
+        await runtime.startAll(fakeCtx());
+      } finally {
+        envFileContent = {};
+      }
+
+      expect(sandboxPythonFn.mock.calls.at(-1)![0].env.SANDBOX_PYTHON).toBe("/opt/python3");
+      expect(goStub.fn.mock.calls.at(-1)![2]).toMatchObject({ SANDBOX_PYTHON: "/opt/python3" });
+    });
+
     it("starts the assistant alongside the rest of the app tier", async () => {
       await runtime.startAll(fakeCtx());
       expect(callLog).toContain("start:langyagent");
@@ -223,8 +262,9 @@ describe("services/runtime", () => {
       ctx.userEnv = { OPENAI_API_KEY: "sk-user" };
       await runtime.startAll(ctx);
       const gatewayEnv = goStub.fn.mock.calls.at(-1)![2];
-      const appEnv = langwatchStub.fn.mock.calls.at(-1)![2];
-      expect(gatewayEnv).toEqual(appEnv);
+      const appEnv = langwatchStub.fn.mock.calls.at(-1)![2] as Record<string, string>;
+      // Only nlpgo, in the same process, reads the interpreter.
+      expect(gatewayEnv).toEqual({ ...appEnv, SANDBOX_PYTHON: expect.any(String) });
       expect(gatewayEnv).toMatchObject({ OPENAI_API_KEY: "sk-user" });
     });
   });
@@ -457,20 +497,23 @@ describe("services/runtime while the predeps are still arriving", () => {
   });
 
   /** @scenario "The stores start while the app is still arriving" */
-  it("starts the stores and the Go services before the app is in place, and the backend only after", async () => {
+  it("starts the stores before the app is in place, and what needs the app only after", async () => {
     const { ctx, arrive } = gatedCtx();
     const booting = runtime.startAll(ctx);
 
     arrive("postgres", "redis", "clickhouse", "aigateway", "pnpm", "opencode");
-    await vi.waitFor(() => expect(callLog).toContain("start:go"));
-    expect(callLog).toEqual(
-      expect.arrayContaining(["start:postgres", "start:redis", "start:clickhouse"]),
+    await vi.waitFor(() =>
+      expect(callLog).toEqual(
+        expect.arrayContaining(["start:postgres", "start:redis", "start:clickhouse"]),
+      ),
     );
+    // The library list nlpgo's Python is made from arrives with the app.
+    expect(callLog).not.toContain("start:go");
     expect(callLog).not.toContain("start:langwatch");
 
     arrive("app");
     await booting;
-    expect(callLog).toContain("start:langwatch");
+    expect(callLog).toEqual(expect.arrayContaining(["start:go", "start:langwatch"]));
   });
 });
 

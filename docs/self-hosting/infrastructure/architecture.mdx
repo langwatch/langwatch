@@ -3,7 +3,7 @@ title: Architecture & Infrastructure
 description: "How LangWatch components fit together, what you're deploying and how data flows through the system"
 ---
 
-A self-hosted LangWatch deployment runs the app, the workers, the AI Gateway, the Langy agent, PostgreSQL, Redis, ClickHouse with S3 storage, and the NLP and evaluation services, connected by an event-sourcing pipeline. The `langwatch` Helm chart deploys all of them; the AI Gateway and the Langy agent come from its `gateway` and `langyagent` subcharts.
+A self-hosted LangWatch deployment runs the app, the workers, the AI Gateway, the Langy agent, PostgreSQL, Redis, ClickHouse with S3 storage, and the NLP service, connected by an event-sourcing pipeline. The `langwatch` Helm chart deploys all of them; the AI Gateway and the Langy agent come from its `gateway` and `langyagent` subcharts.
 
 ## System Overview
 

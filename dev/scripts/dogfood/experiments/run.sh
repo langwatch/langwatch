@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs one experiment SDK cell (log_steps or compare) with the in-repo Python SDK against
 # this worktree's haven stack, every model call answered by llmsim (`haven up +llm`).
-# compare also needs langevals. dspy<3.4: the SDK's LM patch breaks on 3.4. Usage: ./run.sh log_steps|compare
+# dspy<3.4: the SDK's LM patch breaks on 3.4. Usage: ./run.sh log_steps|compare
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
