@@ -99,7 +99,9 @@ X-Langwatch-Route: decision
 }
 ```
 
-`verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars. `usage.escalated` is `true` when a question the decision model was unsure of was passed on to an LLM, and `usage.fallback` is `true` when a step did not answer and its fallback did. Either one usually means a slower call that also bills output tokens.
+`verdicts` holds an entry for each question the model answered, in the order asked, each with the question's `id`. A question the model left unanswered has no entry and the call is still `200`, so match verdicts to questions by `id` and do not index by position. `model` is the model's own id, also when you sent its older name. `usage.cost_usd` is what this call was charged, in US dollars.
+
+`usage.escalated` is `true` when a question the decision model was unsure of was passed on to an LLM, and `usage.fallback` is `true` when a step did not answer and its fallback did. Either one usually means a slower call that also bills output tokens.
 
 `X-Langwatch-Route` says how the call was answered. On Instant: `decision` when the decision model answered alone, `escalated` when a question was passed on to an LLM, `fallback` when a fallback answered. On Evals: `llm`.
 
