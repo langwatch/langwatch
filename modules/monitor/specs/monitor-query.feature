@@ -206,13 +206,13 @@ Feature: An online evaluation is defined by a LangWatchQL query
   Scenario: The link of a monitor with a query opens its own page
     When a monitor with a query is read over REST
     Then its platformUrl opens the monitor's own page, which has its results and Edit
-    And a monitor read without the query fields links to the online evaluation drawer
+    And a monitor without a query has the same kind of link
 
   @unit
   Scenario: The level thread is stored and read as thread
     When a monitor is saved with level "thread"
     Then it is stored with level "thread", so the evaluation runtime keeps treating it as a thread monitor
-    And a reader of the project sees level "thread", the one the online evaluation drawer knows
+    And a reader of the project sees level "thread", the name earlier releases gave it
 
   @unit
   Scenario: Level conversation is stored as thread

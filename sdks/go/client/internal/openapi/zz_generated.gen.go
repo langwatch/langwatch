@@ -62127,7 +62127,7 @@ type PostApiDatasetEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false, since no text was judged; true for a guardrail that is switched off and for PII detection that is not paid for
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                            `json:"passed,omitempty"`
 	Status PostApiDatasetEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62488,7 +62488,7 @@ type PostApiEvaluationsBatchLogResultsJSONBody_Targets_Type struct {
 
 // PostApiEvaluationsByEvaluatorEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorEvaluate.
 type PostApiEvaluationsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -62553,7 +62553,7 @@ type PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false, since no text was judged; true for a guardrail that is switched off and for PII detection that is not paid for
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                           `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -62605,7 +62605,7 @@ type PostApiEvaluationsByEvaluatorEvaluate504JSONResponseBodyFault string
 
 // PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiEvaluationsByEvaluatorBySubpathEvaluate.
 type PostApiEvaluationsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data What the evaluator scores. Which fields are required depends on the evaluator; its own entry under Built-in Evaluators lists them.
@@ -62670,7 +62670,7 @@ type PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false, since no text was judged; true for a guardrail that is switched off and for PII detection that is not paid for
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                                    `json:"passed,omitempty"`
 	Status PostApiEvaluationsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -65290,7 +65290,7 @@ type PostApiGroupsByIdMembersJSONBody struct {
 
 // PostApiGuardrailsByEvaluatorEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorEvaluate.
 type PostApiGuardrailsByEvaluatorEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data The evaluator's variables. They can be top-level keys instead, and a call that sends `thread_id` may send none.
@@ -65355,7 +65355,7 @@ type PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false, since no text was judged; true for a guardrail that is switched off and for PII detection that is not paid for
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                          `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -65407,7 +65407,7 @@ type PostApiGuardrailsByEvaluatorEvaluate504JSONResponseBodyFault string
 
 // PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody defines parameters for PostApiGuardrailsByEvaluatorBySubpathEvaluate.
 type PostApiGuardrailsByEvaluatorBySubpathEvaluateJSONBody struct {
-	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless it is switched off or is PII detection that is not paid for. The /api/guardrails path sets this for you.
+	// AsGuardrail Evaluate as a guardrail: a skipped or failed evaluation answers `passed` rather than an error, so a caller can gate on one field. A guardrail that judged no text answers `passed: false`, unless the check cannot run at all: it is switched off, it is PII detection that is not paid for or has no PII model on the server, or it is an older check whose provider keys were never set up. The /api/guardrails path sets this for you.
 	AsGuardrail *bool `json:"as_guardrail,omitempty"`
 
 	// Data The evaluator's variables. They can be top-level keys instead, and a call that sends `thread_id` may send none.
@@ -65472,7 +65472,7 @@ type PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1 struct {
 	// Details Why the evaluator declined to score this input
 	Details *string `json:"details,omitempty"`
 
-	// Passed In guardrail mode, false, since no text was judged; true for a guardrail that is switched off and for PII detection that is not paid for
+	// Passed In guardrail mode, false, since no text was judged; true when the check cannot run at all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or an older check whose provider keys were never set up
 	Passed *bool                                                                   `json:"passed,omitempty"`
 	Status PostApiGuardrailsByEvaluatorBySubpathEvaluate200JSONResponseBody1Status `json:"status"`
 }
@@ -218421,7 +218421,7 @@ type GetApiMonitorsDefaultsResponse struct {
 		// Evaluator What the evaluator asked about reads from a query; null when none was asked.
 		Evaluator *GetApiMonitorsDefaults200JSONResponseBody_Evaluator `json:"evaluator"`
 
-		// IsAvailable Whether online evaluations on this project can carry a query yet.
+		// IsAvailable Always true: every online evaluation can carry a query.
 		IsAvailable bool                                           `json:"isAvailable"`
 		Level       GetApiMonitorsDefaults200JSONResponseBodyLevel `json:"level"`
 
@@ -261121,7 +261121,7 @@ func ParseGetApiMonitorsDefaultsResponse(rsp *http.Response) (*GetApiMonitorsDef
 			// Evaluator What the evaluator asked about reads from a query; null when none was asked.
 			Evaluator *GetApiMonitorsDefaults200JSONResponseBody_Evaluator `json:"evaluator"`
 
-			// IsAvailable Whether online evaluations on this project can carry a query yet.
+			// IsAvailable Always true: every online evaluation can carry a query.
 			IsAvailable bool                                           `json:"isAvailable"`
 			Level       GetApiMonitorsDefaults200JSONResponseBodyLevel `json:"level"`
 

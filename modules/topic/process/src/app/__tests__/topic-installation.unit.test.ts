@@ -1,7 +1,6 @@
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
-import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { bootInstalledProcess } from "@langwatch/process";
@@ -28,7 +27,6 @@ function process(role: "api" | "worker") {
       testPeer({ token: ModelProviderApi, instance: createApiFixture<ModelProviderApi>({}) }),
       testPeer({ token: EvaluatorApi, instance: createApiFixture<EvaluatorApi>({}) }),
       testPeer({ token: MonitorApi, instance: createApiFixture<MonitorApi>({}) }),
-      testPeer({ token: FeatureFlagApi, instance: createApiFixture<FeatureFlagApi>({}) }),
       testPeer({ token: ProjectApi, instance: createApiFixture<ProjectApi>({}) }),
     ],
   });

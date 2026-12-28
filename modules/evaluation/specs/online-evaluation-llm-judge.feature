@@ -7,7 +7,7 @@ Feature: An online evaluation's LLM judge runs in TypeScript
   An online evaluation whose
   evaluator version resolves to the LLM judge engine is judged in the evaluation module through
   `ModelProviderApi.judgeStructured` (ADR-236), not by the langevals service (ADR-238). The
-  variables are the trace data the monitor maps today. Off, every judge runs on langevals.
+  variables are the trace data the monitor maps today.
 
   # --- Routing ---
 

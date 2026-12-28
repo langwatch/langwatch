@@ -301,9 +301,9 @@ Feature: The PII evaluator and guardrail run on the LangWatch PII model
 
   Rule: A PII guardrail on the evaluate API blocks when its check fails, not when it cannot run
 
-    The evaluate API's guardrail mode answers `passed: true` for most evaluators that error, so a
-    judge outage does not block the caller's traffic. A PII check whose model failed has not read the
-    text, so letting it through would leak exactly what the guardrail is there to stop. One that
+    The evaluate API's guardrail mode answers `passed: false` for an evaluator that errors, a PII
+    check included: its model has not read the text, so letting it through would leak exactly what
+    the guardrail is there to stop. One that
     cannot run at all is skipped instead: a price that was never accepted, or a model that was never
     set up, must not stop the caller's traffic.
 

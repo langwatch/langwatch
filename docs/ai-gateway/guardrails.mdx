@@ -12,7 +12,7 @@ A guardrail has three parts:
 
 | Part         | Values                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------- |
-| Evaluator    | Any evaluator of the project that has an enabled monitor set to run as a guardrail.     |
+| Evaluator    | An evaluator of the project that answers fast enough to run on the gateway.             |
 | Direction    | **Pre (request)**, **Post (response)** or **Stream chunk**.                             |
 | Failure mode | Fail closed (default) or fail open. Decides what happens when the evaluator cannot run. |
 
@@ -50,7 +50,7 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 ## Failure modes
 
-An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
+An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that can no longer run on the gateway) is not a pass.
 
 - **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
@@ -86,16 +86,8 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
 ## Set up a guardrail
 
 <Steps>
-  <Step title="Mark an evaluator as a guardrail">
-    Open **Online Evals**, edit the evaluator's monitor and set **Execution Mode** to **As a Guardrail**. The option exists only on evaluators that can run as a guardrail. Only evaluators with an enabled monitor in that mode appear in the next step.
-  </Step>
   <Step title="Create the guardrail">
-    Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`). Click **New guardrail**, pick the evaluator, the direction and the failure mode.
-
-    <Frame caption="The New guardrail drawer. The evaluator list holds only the evaluators marked as guardrails in the previous step.">
-
-  <img src="/images/ai-gateway/guardrail-drawer.png" alt="The New guardrail drawer with the name, evaluator, direction and failure mode fields" />
-</Frame>
+    Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`) and click **New guardrail**. Give it a name, pick the [evaluator](#choose-an-evaluator-and-a-version), choose when it runs and what happens if the evaluator is slow or fails. Click **Create**.
 
     <Frame caption="The Guardrails list: one guardrail on the request, one on the response.">
 
@@ -118,9 +110,9 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
   </Step>
 </Steps>
 
-## Choose an evaluator and a label
+## Choose an evaluator and a version
 
-A simpler setup is being rolled out gradually. When your project has it, the **New guardrail** drawer asks for the evaluator directly, and no monitor in guardrail mode is needed. Open the drawer from **AI Gateway, Guardrails**, or with **Add guardrail** on a virtual key's detail page, which also turns the new guardrail on for that key.
+The **New guardrail** drawer has these fields. **Add guardrail** on a virtual key's detail page opens the same drawer, and **Create and turn on** then also turns the guardrail on for that key.
 
 | Field                               | What it sets                                                                                                                                                |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |

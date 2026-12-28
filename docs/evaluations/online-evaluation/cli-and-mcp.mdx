@@ -168,7 +168,6 @@ The default query is not used when:
 
 - the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
 - the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
-- the project cannot save a query on an online evaluation yet.
 
 A create through the [REST API](/api-reference/monitors/overview) never adds a query.
 

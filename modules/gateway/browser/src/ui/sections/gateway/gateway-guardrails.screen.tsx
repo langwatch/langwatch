@@ -520,8 +520,7 @@ function MonitorGuardrailDrawer({
               </NativeSelect.Field>
             </NativeSelect.Root>
             <Field.HelperText>
-              Only evaluators with executionMode AS_GUARDRAIL are listed. Set one up in Online
-              evaluations.
+              To run another evaluator, create a new guardrail and choose it there.
             </Field.HelperText>
             <Field.ErrorText>Choose an evaluator.</Field.ErrorText>
           </Field.Root>

@@ -9287,9 +9287,6 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
-      '@langwatch/feature-flag-contract':
-        specifier: workspace:*
-        version: link:../../feature-flag/contract
       '@langwatch/gateway-contract':
         specifier: workspace:*
         version: link:../../gateway/contract
@@ -12447,9 +12444,6 @@ importers:
       '@langwatch/experiment-contract':
         specifier: workspace:*
         version: link:../../experiment/contract
-      '@langwatch/feature-flag-contract':
-        specifier: workspace:*
-        version: link:../../feature-flag/contract
       '@langwatch/gateway-client':
         specifier: workspace:*
         version: link:../../gateway/client
@@ -17029,9 +17023,6 @@ importers:
       '@langwatch/eventing':
         specifier: workspace:*
         version: link:../../../packages/eventing
-      '@langwatch/feature-flag-contract':
-        specifier: workspace:*
-        version: link:../../feature-flag/contract
       '@langwatch/handled-error':
         specifier: workspace:*
         version: link:../../../packages/handled-error

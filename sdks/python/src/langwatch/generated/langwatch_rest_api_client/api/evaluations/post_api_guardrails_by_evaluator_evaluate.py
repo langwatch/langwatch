@@ -192,8 +192,9 @@ def sync_detailed(
     seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
     false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
     detection that is not paid for or has no PII model on the server, or whose guardrails are all
-    switched off, answers `status: \"skipped\"` with `passed: true`, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):
@@ -245,8 +246,9 @@ def sync(
     seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
     false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
     detection that is not paid for or has no PII model on the server, or whose guardrails are all
-    switched off, answers `status: \"skipped\"` with `passed: true`, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):
@@ -292,8 +294,9 @@ async def asyncio_detailed(
     seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
     false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
     detection that is not paid for or has no PII model on the server, or whose guardrails are all
-    switched off, answers `status: \"skipped\"` with `passed: true`, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):
@@ -343,8 +346,9 @@ async def asyncio(
     seconds, and an evaluator that skips, fails, misses a variable or runs out of time answers `passed:
     false` with a `code`; an evaluation that reads stored traces answers `engine_not_realtime`. PII
     detection that is not paid for or has no PII model on the server, or whose guardrails are all
-    switched off, answers `status: \"skipped\"` with `passed: true`, and its text goes through
-    unchecked. When you need a completed check, also read `status`.
+    switched off, and an older check whose provider keys were never set up, answer `status: \"skipped\"`
+    with `passed: true`, and the text goes through unchecked. When you need a completed check, also read
+    `status`.
 
     Args:
         evaluator (str):

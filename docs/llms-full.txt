@@ -12891,7 +12891,7 @@ A guardrail has three parts:
 
 | Part         | Values                                                                                  |
 | ------------ | --------------------------------------------------------------------------------------- |
-| Evaluator    | Any evaluator of the project that has an enabled monitor set to run as a guardrail.     |
+| Evaluator    | An evaluator of the project that answers fast enough to run on the gateway.             |
 | Direction    | **Pre (request)**, **Post (response)** or **Stream chunk**.                             |
 | Failure mode | Fail closed (default) or fail open. Decides what happens when the evaluator cannot run. |
 
@@ -12929,7 +12929,7 @@ A request is checked with all its messages and tool definitions, so a long conve
 
 ## Failure modes
 
-An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that is no longer marked as a guardrail) is not a pass.
+An evaluation that cannot complete (a timeout, an evaluator error, an evaluator that can no longer run on the gateway) is not a pass.
 
 - **Fail closed** refuses the request. This is the default. An evaluator that throws or returns an error answers `403 guardrail_blocked` with the message `guardrail evaluator failed to run`, or the evaluator's own error text. When the gateway cannot reach LangWatch, the check runs out of time, its code finds too many code runs in progress, or LangWatch cannot read the guardrail's evaluator, the answer is `503 guardrail_upstream_unavailable` with the message `guardrail could not be evaluated`.
 - **Fail open** lets the request through and stamps `langwatch.guardrail.fail_open=true` and `langwatch.guardrail.direction` on the span, with a `guardrail_fail_open` span event that carries the cause.
@@ -12965,16 +12965,8 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
 ## Set up a guardrail
 
 <Steps>
-  <Step title="Mark an evaluator as a guardrail">
-    Open **Online Evals**, edit the evaluator's monitor and set **Execution Mode** to **As a Guardrail**. The option exists only on evaluators that can run as a guardrail. Only evaluators with an enabled monitor in that mode appear in the next step.
-  </Step>
   <Step title="Create the guardrail">
-    Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`). Click **New guardrail**, pick the evaluator, the direction and the failure mode.
-
-    <Frame caption="The New guardrail drawer. The evaluator list holds only the evaluators marked as guardrails in the previous step.">
-
-  <img src="/images/ai-gateway/guardrail-drawer.png" alt="The New guardrail drawer with the name, evaluator, direction and failure mode fields" />
-</Frame>
+    Open **AI Gateway, Guardrails** in the sidebar (`/gateway/guardrails`) and click **New guardrail**. Give it a name, pick the [evaluator](#choose-an-evaluator-and-a-version), choose when it runs and what happens if the evaluator is slow or fails. Click **Create**.
 
     <Frame caption="The Guardrails list: one guardrail on the request, one on the response.">
 
@@ -12997,9 +12989,9 @@ A realtime session mint (`POST /v1/realtime/client_secrets`, `GET /v1/convai/con
   </Step>
 </Steps>
 
-## Choose an evaluator and a label
+## Choose an evaluator and a version
 
-A simpler setup is being rolled out gradually. When your project has it, the **New guardrail** drawer asks for the evaluator directly, and no monitor in guardrail mode is needed. Open the drawer from **AI Gateway, Guardrails**, or with **Add guardrail** on a virtual key's detail page, which also turns the new guardrail on for that key.
+The **New guardrail** drawer has these fields. **Add guardrail** on a virtual key's detail page opens the same drawer, and **Create and turn on** then also turns the guardrail on for that key.
 
 | Field                               | What it sets                                                                                                                                                |
 | ----------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -37985,7 +37977,7 @@ A source named **Full Thread (AI-Readable)** is also available. It renders the w
 
 Traces without a `thread_id` are grouped into one row named `no_thread`.
 
-**Also check:** [Thread-level online evaluation](/evaluations/online-evaluation/setup-monitors#evaluate-whole-threads) to score conversations on production traffic, and [Datasets](/datasets/overview) for the trace mapping.
+**Also check:** [Conversation-level online evaluation](/evaluations/online-evaluation/setup-monitors#choose-the-level) to score conversations on production traffic, and [Datasets](/datasets/overview) for the trace mapping.
 
 ---
 
@@ -44513,7 +44505,6 @@ The default query is not used when:
 
 - the evaluator reads a name it does not select, such as `contexts`. At level `trace` or `thread` the online evaluation is created without a query, runs on every trace, and the answer says so. At `conversation` or `batch` the create is refused, and you send your own query.
 - the execution mode is `AS_GUARDRAIL` or `MANUALLY`, which judge only what they are called with.
-- the project cannot save a query on an online evaluation yet.
 
 A create through the [REST API](/api-reference/monitors/overview) never adds a query.
 
@@ -44637,8 +44628,8 @@ User request → Your application → Response → Trace in LangWatch → Monito
 ```
 
 1. Your application sends traces to LangWatch through an SDK or OpenTelemetry.
-2. Each monitor checks its preconditions and its sampling rate against the incoming trace.
-3. The monitor runs its evaluator on the trace, or on the whole thread once the thread goes idle.
+2. Each monitor checks whether the trace matches what it evaluates, and whether it is in the sample.
+3. The monitor runs its evaluator on the trace, on the whole conversation once it ends, or on a batch on a schedule.
 4. The result lands on the trace and in the evaluations analytics, where an automation can pick it up.
 
 The evaluator runs after the response is sent. A monitor never delays or blocks a response. To block a request, run the evaluator as a [guardrail](/evaluations/guardrails/overview) from your code.
@@ -44650,7 +44641,7 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 | Quality monitoring | An LLM-as-a-Judge with your criteria scores every conversation, and the pass rate trend shows a regression after a deploy. |
 | Safety monitoring | PII detection, jailbreak detection or content moderation flags the traces that need a look. |
 | Dataset building | An automation adds the traces a monitor failed to a dataset, so the next experiment runs on real failures. |
-| Thread-level checks | A judge reads the whole conversation once it goes idle and checks whether the user's problem was resolved. |
+| Conversation checks | A judge reads the whole conversation once it ends and checks whether the user's problem was resolved. |
 
 ## Monitors and guardrails
 
@@ -44662,13 +44653,14 @@ The evaluator runs after the response is sent. A monitor never delays or blocks 
 
 ## Create a monitor
 
-1. Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New Online Evaluation**.
-2. Pick an evaluator category and an evaluator, name it and map its inputs to the trace.
-3. Pick **Trace Level** or **Thread Level**, add preconditions and a sampling rate if you need them, and click **Create Online Evaluation**.
+1. Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New online evaluation**.
+2. Pick a template or one of your evaluators, describe what you want, or click **Build your own**.
+3. Choose what to evaluate, how to judge it and how often it runs.
+4. Try it on your own traces under **Test it**, then click **Turn on**.
 
 To create one from the terminal or from a coding agent, with a query that chooses what to judge, see [CLI and MCP](/evaluations/online-evaluation/cli-and-mcp).
 
-The full walkthrough, with the thread-level options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
+The full walkthrough, with the conversation options and where the results show, is in [Setting up Monitors](/evaluations/online-evaluation/setup-monitors).
 
 ## Daily cap and budgets
 
@@ -44774,12 +44766,12 @@ See [Custom scoring](/evaluations/evaluators/custom-scoring) for the result fiel
 ---
 title: "Online Evaluations: monitor your production traffic"
 sidebarTitle: Setting up Monitors
-description: Create an online evaluation that scores every incoming trace or thread with an evaluator, filter and sample the traffic it runs on, and read the results on the trace and in analytics.
+description: Create an online evaluation that judges each trace, conversation or batch of your production traffic, choose what it judges and how, and read the results on the trace and in analytics.
 ---
 
-A monitor is an evaluator attached to your production traffic. Traces that match its preconditions and sampling rate are scored asynchronously, so the score never delays the response to your user. A Trace Level monitor scores each trace as it arrives; a Thread Level monitor waits for the thread to go idle first.
+An online evaluation, also called a monitor, runs an evaluator on your production traffic. It judges each trace as it arrives, each conversation once it ends, or a batch on a schedule. It runs after your application has answered, so it never delays a response.
 
-This guide sets up an LLM-as-a-Judge monitor named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any evaluator, for example PII detection or jailbreak detection.
+This guide sets up an LLM judge named `Off-topic reply` that flags replies that drift away from the customer's question. The same steps apply to any other evaluator, such as PII detection.
 
 To do it from the terminal or from a coding agent, see [Set up online evaluations from the CLI or MCP](/evaluations/online-evaluation/cli-and-mcp).
 
@@ -44788,51 +44780,138 @@ To do it from the terminal or from a coding agent, see [Set up online evaluation
 - Your application sends traces to LangWatch. See the [integration quick start](/integration/quick-start).
 - For evaluators that call a model, a model provider configured in Settings.
 
-## Create a monitor
+## Create an online evaluation
 
 <Steps>
-<Step title="Pick an evaluator">
-Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New Online Evaluation**. In the drawer, pick the **Evaluation Level**, then click **Select Evaluator**. Pick one of your saved evaluators, or click **New Evaluator** to open **Choose Evaluator Category**: **Expected Answer**, **LLM as Judge**, **RAG Quality**, **Quality Aspects** and **Safety**, plus **Custom (Code)** for a Python evaluator and **Custom (from Workflow)** for a workflow.
+<Step title="Pick where to start">
+Open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) and click **New online evaluation**. The page offers four ways to start:
 
-Pick **LLM as Judge**, then **LLM-as-a-Judge Boolean Evaluator**.
+- **Templates**: ready-made evaluations, by use case and for security. Click one to open it in the editor.
+- **Your evaluators**, in the list on the left: the evaluators you saved before.
+- **Describe it**: write what good or bad looks like and Langy proposes an evaluation.
+- **Build your own**: an empty editor.
 
-<Frame>
-<img src="/images/evaluations/online-evaluation-category.png" alt="The Choose Evaluator Category drawer" />
-</Frame>
+For this guide, click **Build your own**.
 </Step>
 
-<Step title="Configure the evaluator">
-Name the evaluator, pick the judge model and write the criteria in **Prompt**, for example: the reply passes only when it answers the customer's question and stays on the topic of the customer's order. A built-in evaluator such as PII Detection shows its own options here instead, for example the entity types to flag.
+<Step title="Choose what to evaluate">
+The first section is one sentence: which traces the evaluation judges, and what the judge reads from them.
 
-Under **Variables**, map the evaluator's fields to the trace. For an LLM-as-judge evaluator, `input` maps to **Full Trace (AI-Readable)** (`formatted_trace`) by default: every span of the trace, tool calls with their arguments and results included, so the judge can check what the agent did as well as what it replied. `output` maps to the trace output.
+- Click **Condition** to judge only the traces that match, for example by metadata, model, trace name or a tool that was called.
+- Click **Variable** to give the judge something more to read. Your question uses each one by its name, such as `{{input}}` and `{{output}}`.
+- Click the word for the level to change [what one judged item is](#choose-the-level).
 
-Other evaluators map `input` to the trace input and `output` to the trace output. Click **Create Evaluator**.
+The sentence is under **Simple**. **Variables** shows where each variable comes from, and **Query** shows the same choice as a LangWatchQL statement you can edit.
 
+The editor starts on application traffic only, so simulations, experiments and other tests are left out.
 </Step>
 
-<Step title="Set the level, the filter and the sampling">
-Back in the **New Online Evaluation** drawer, the evaluator is selected.
+<Step title="Choose how to judge">
+Pick one of these:
 
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluation-drawer.png"
-    alt="The New Online Evaluation drawer with the evaluation level, the evaluator, the name, a precondition and the sampling rate"
-  />
-</Frame>
+| Choice | Use it for |
+| ------ | ---------- |
+| **LLM judge** | A question a language model answers with pass or fail, a score or a category. |
+| **Decision model** | The same kinds of question on a small, fast model made for them. |
+| **Code** | A check you write in Python. |
+| **Exact checks** | Exact match, text rules, or the result of a query. No model is called. |
+| **PII detection** | Personal data such as names, emails and card numbers. |
+| **Topic clustering** | Groups a batch by topic. Only for the **Batch** level. |
+| **Specialised model** | The other built-in evaluators. |
 
-| Field                | What it does                                                                                                                                                                                                                                                                                                                                    |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Evaluation Level** | **Trace Level** scores each trace on its own as it arrives. **Thread Level** scores all traces of a thread together. See [Evaluate whole threads](#evaluate-whole-threads).                                                                                                                                                                     |
-| **Name**             | The name shown in the list, on the trace and in analytics.                                                                                                                                                                                                                                                                                      |
-| **Preconditions**    | Optional. Click **Add Precondition** to run the monitor only on traces that match. Each rule reads one of the [precondition fields](#precondition-fields) and applies **contains**, **does not contain**, **matches regex** or **is**. With no precondition, the monitor runs on every trace. |
-| **Sampling**         | Optional. The share of matching traces to score, from `0.01` (1%) to `1.0` (100%). Lower it on expensive evaluators.                                                                                                                                                                                                                            |
+For this guide, pick **LLM judge**, choose the model and write the question. For example: does the reply answer the customer's question and stay on the topic of the order?
+</Step>
 
-Click **Create Online Evaluation**. The monitor is active as soon as it is created.
+<Step title="Choose when it runs">
+**Runs on** is **Every match**, or **Sample** with the percentage of matches to judge. Lower it for an expensive judge.
 
+Under **Follow-up** you can send an alert, add the trace to a dataset or add a label when a result calls for it.
+
+Beside the estimated cost, **Daily cap** sets the most the evaluation may spend in a day, in USD. See [Daily cap and budgets](/evaluations/online-evaluation/overview#daily-cap-and-budgets).
+</Step>
+
+<Step title="Test it and turn it on">
+**Test it**, on the right, lists traces that match. Run it to see the verdict on each one before you save. **Backtest** runs the evaluation on a dataset. Each call to a judge is billed as a test.
+
+Give the evaluation a name and click **Turn on**. It starts with the next trace that arrives.
 </Step>
 </Steps>
 
+## Choose the level
+
+Click the level in the sentence and pick one:
+
+| Level | What it judges |
+| ----- | -------------- |
+| **Trace** | Each trace on its own, as it arrives. |
+| **Conversation** | Each conversation once it ends. Its traces share the `thread_id` you send in the metadata. |
+| **Batch** | All the traces or conversations of an hour, a day or a week, on a schedule. |
+
+Some checks only make sense on the conversation: whether the user's problem was solved, whether the assistant stayed consistent, or whether the tone drifted. The judge reads it as `{{conversation}}`.
+
+### When a conversation ends
+
+Under **When a conversation ends**, switch on at least one:
+
+- **The agent marks it ended**: a trace sets the attribute `langwatch.conversation.ended`. See [Metadata and labels](/integration/metadata-and-labels).
+- **It goes quiet**: no new trace for the minutes you set, 30 by default and up to 10,080, which is 7 days.
+- **A condition**: a trace of the conversation matches it. Click **Add condition**.
+
+### Long traces and conversations
+
+A text longer than the judge's max tokens setting, or than what its model can read, is shortened. The judge reads the start and the end, and the result says how many tokens were left out.
+
+## Traces that arrive late
+
+A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
+
+## Read the results
+
+On a trace, the **Evals** section of the trace drawer lists each online evaluation that ran, with its verdict, score and reason. The header shows an **Eval** chip for each one. The trace table has an **Evals** column too.
+
+<Frame>
+  <img
+    src="/images/evaluations/trace-evals.png"
+    alt="The Evals section of a trace drawer with the Off-topic reply verdict"
+  />
+</Frame>
+
+The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) list shows each evaluation with its results of the last 7 days, what it costs a day, when it last ran and whether it is on. Click one to open its **Results** tab.
+
+### Filter traces by result
+
+In the Trace Explorer filter sidebar, open **Evaluator** and pick the online evaluation. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
+
+You can type the same filters in the search bar. Each condition in brackets applies to that evaluation's own result:
+
+```text
+(evaluator:<online evaluation id> AND evaluatorVerdict:fail)
+(evaluator:<online evaluation id> AND evaluatorScore:>=0.5)
+(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
+```
+
+On the **Results** tab of an online evaluation, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
+
+The [evaluations analytics page](https://app.langwatch.ai/@project/analytics/evaluations) covers all of them. **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time. Below, each online evaluation has its pass and fail share, the results per day and a **Pass Rate Trend** line, or an average score.
+
+<Frame>
+  <img
+    src="/images/evaluations/online-evaluation-analytics.png"
+    alt="The evaluations analytics page with the Off-topic reply monitor: the pass and fail share, the passed and failed evaluations per day and the Pass Rate Trend"
+  />
+</Frame>
+
+## Pause, edit and remove an online evaluation
+
+Use the switch in the **Status** column to pause an online evaluation and to turn it on again. A paused one keeps its results and judges no new traces.
+
+The row menu has **Edit**, **Replicate to another project** and **Delete**. In the editor, **Save changes** applies to the traces that arrive from then on.
+
+An online evaluation that runs as a guardrail has no query to edit. Open its evaluator under **Evaluators** to change what it checks.
+
 ## Precondition fields
+
+An online evaluation from an earlier release can have preconditions. The editor shows them under **Only when**, where you can change or remove them. To add a new one, use **Condition** in the sentence. The REST API still takes preconditions.
 
 A precondition reads one of these fields. The API refuses any other field, on create and on update, naming the precondition and the field.
 
@@ -44855,91 +44934,19 @@ A precondition reads one of these fields. The API refuses any other field, on cr
 | **Event**                  | `events.event_type`         | The types of the trace's events                                       |
 | **Metric**                 | `events.metrics.key`        | A metric of an event; `key` names the event type                      |
 | **Event Detail**           | `events.event_details.key`  | A detail of an event; `key` names the event type                      |
-| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so a monitor reads it as not annotated |
+| **Annotations**            | `annotations.hasAnnotation` | Whether the trace has an annotation; a trace is judged as it arrives, before anyone annotates it, so it always reads as not annotated |
 
 A precondition cannot read earlier evaluations or the trace name.
 
-A monitor saved before these fields were checked keeps running: a **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the monitor, with the reason shown on each skipped trace. Edit the monitor's preconditions to change either.
-
-## Traces that arrive late
-
-A trace that reaches LangWatch up to 3 days after it started is scored like any other, with the same preconditions and sampling. A trace that arrives later than that, such as an import of old traffic, is stored but not scored.
-
-## Evaluate whole threads
-
-A trace is one request and response. A thread is the whole conversation, grouped by the `thread_id` you send in the trace metadata. Some checks only make sense on the conversation: whether the user's problem was resolved, whether the assistant stayed consistent across turns, whether the tone drifted.
-
-Pick **Thread Level** in the drawer. The evaluator's variables now map to the **Current Thread** source. An LLM-as-judge evaluator's `input` maps to **Full Thread (AI-Readable)** by default; other evaluators map it to the `traces` field, which holds every trace in the thread with its input and output.
-
-The **Full Thread (AI-Readable)** field (`formatted_traces`) holds the thread as one text: each turn once, with the agent's work between the user message and the reply (model calls with token counts, tool calls with their arguments and results, retrievals). It is the same rendering as the [`llm_readable_thread`](/api-reference/query/extraction-functions#which-thread-function-to-use) query function.
-
-The thread is rendered under half of the evaluator's max tokens setting: 64,000 tokens at the default of 128,000, less when the judge model's context window is smaller. A long thread shortens every turn before it drops one.
-
-An LLM-as-judge evaluator always runs on long content. When the text is still longer than the evaluator's max tokens setting or the model's context window, the judge reads its opening and its ending with a marker naming how many tokens were left out of the middle, and the result details say so.
-
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluation-thread-level.png"
-    alt="The drawer with Thread Level selected and the Thread Idle Time select"
-  />
-</Frame>
-
-**Thread Idle Time** sets how long the monitor waits after the last message before it scores the thread, from 1 to 30 minutes, 5 minutes by default. Without it the thread would be scored again on every new message. Pick **Disabled - evaluate on every trace** to score after each message anyway.
-
-## Read the results
-
-On a trace, the **Evals** section of the trace drawer lists each monitor that ran with its verdict, score and the reason it returned, and the header shows an **Eval** chip per monitor. The trace table has an **Evals** column too, so you can filter and sort the [Trace Explorer](https://app.langwatch.ai/@project/traces) by the monitor's result.
-
-<Frame>
-  <img
-    src="/images/evaluations/trace-evals.png"
-    alt="The Evals section of a trace drawer with the Off-topic reply verdict"
-  />
-</Frame>
-
-The [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations) list shows every monitor with its mode, its status and **Performance, last 7 days**: the pass rate or the average score with a trend against the previous week.
-
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluations-list.png"
-    alt="The Online Evaluations list with the active Off-topic reply monitor and its 7 day pass rate"
-  />
-</Frame>
-
-### Filter traces by result
-
-In the Trace Explorer filter sidebar, open **Evaluator** and pick the monitor. Its verdicts (pass, fail, error, skipped) and its labels show under it with their counts, and a score evaluator gets a score range. Click a verdict once to keep only those traces, and again to leave them out.
-
-You can type the same filters in the search bar. Each condition in brackets applies to that monitor's own result:
-
-```text
-(evaluator:<monitor id> AND evaluatorVerdict:fail)
-(evaluator:<monitor id> AND evaluatorScore:>=0.5)
-(evaluator:<id A> AND evaluatorVerdict:pass) AND (evaluator:<id B> AND evaluatorVerdict:fail)
-```
-
-On a monitor's **Results** tab, **View traces** and **View failed traces** open the same filters over the window you are looking at, and clicking a point on the chart opens the traces of that hour, day or week. A conversation evaluation starts the explorer one quiet period and an hour earlier, and a batch evaluation one batch span earlier, so the conversations and traces it judged are inside the window.
-
-**View analytics** in the row menu opens the evaluations analytics page. At the top, **Overall Health** counts the evaluation runs and **Pass / Fail Trend** plots them over time across every monitor. Below, each monitor has a pass and fail share, a bar chart of passed and failed evaluations per day and a **Pass Rate Trend** line. A score evaluator shows its average score instead of a pass rate.
-
-<Frame>
-  <img
-    src="/images/evaluations/online-evaluation-analytics.png"
-    alt="The evaluations analytics page with the Off-topic reply monitor: the pass and fail share, the passed and failed evaluations per day and the Pass Rate Trend"
-  />
-</Frame>
-
-## Pause, edit and remove a monitor
-
-The row menu on the list has **Edit**, **Disable** (or **Enable** on a paused monitor), **Replicate to another project** and **Delete**. A paused monitor keeps its history and stops scoring new traces.
+An online evaluation saved before these fields were checked keeps running. A **does not contain** rule with a value of 1 to 500 characters on a field outside this list, or on **Metadata**, **Metric** or **Event Detail** with no `key`, matches every trace, as it always did, and any other rule on such a field stops the evaluation, with the reason shown on each skipped trace. Edit the preconditions to change either.
 
 ## Act on the results
 
-- To be notified when a monitor fails, create an automation on the evaluation result. See [Automations](/features/automations).
-- To collect the flagged traces into a dataset, add an automation with the **Add To Dataset** action. See [Build datasets from traces](/datasets/automatically-from-traces).
-- To block a request before the response reaches the user, run the evaluator as a guardrail from your code instead of as a monitor. See [Guardrails](/evaluations/guardrails/overview).
+- To be notified when an online evaluation fails, use **Follow-up** in the editor or create an automation. See [Automations](/features/automations).
+- To collect the traces that failed, add them to a dataset. See [Build datasets from traces](/datasets/automatically-from-traces).
+- To block a request before the response reaches the user, use a [guardrail](/evaluations/guardrails/overview) instead.
 
-**Also check:** [Evaluators](/evaluations/evaluators/overview) for the full list of evaluators a monitor can run, and [Saved evaluators](/evaluations/evaluators/saved-evaluators) to reuse one evaluator across experiments and monitors.
+**Also check:** [Evaluators](/evaluations/evaluators/overview) for the evaluators you can run, and [Saved evaluators](/evaluations/evaluators/saved-evaluators) to use one evaluator in experiments and online evaluations.
 
 ---
 
@@ -45034,7 +45041,7 @@ await evaluation.run(dataset, async ({ item, index }) => {
 
 
 
-To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New Online Evaluation**, pick an evaluator, set the trace filter and the sampling rate, and save. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
+To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New online evaluation**, pick a template or build your own, choose which traces it judges, and click **Turn on**. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
 
 To block a response, call the evaluator from your code with `as_guardrail=True` and check `passed` before you answer the user:
 

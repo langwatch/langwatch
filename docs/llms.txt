@@ -133,7 +133,7 @@ For agents: if anything in these docs is wrong, confusing, or fails when you try
 ### Online Evaluation
 
 - [Online Evaluation Overview](https://langwatch.ai/docs/evaluations/online-evaluation/overview.md): Score your production traffic as it arrives with monitors that run an evaluator on every matching trace or thread, and read the results on the trace, in the list and in analytics.
-- [Online Evaluations: monitor your production traffic](https://langwatch.ai/docs/evaluations/online-evaluation/setup-monitors.md): Create an online evaluation that scores every incoming trace or thread with an evaluator, filter and sample the traffic it runs on, and read the results on the trace and in analytics.
+- [Online Evaluations: monitor your production traffic](https://langwatch.ai/docs/evaluations/online-evaluation/setup-monitors.md): Create an online evaluation that judges each trace, conversation or batch of your production traffic, choose what it judges and how, and read the results on the trace and in analytics.
 - [Set up online evaluations from the CLI or MCP](https://langwatch.ai/docs/evaluations/online-evaluation/cli-and-mcp.md): Create, check, price and change an online evaluation from the LangWatch CLI or from your own coding agent over MCP, then read the results and add the alert.
 
 ### Instant Evals

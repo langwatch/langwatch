@@ -84,7 +84,7 @@ await evaluation.run(dataset, async ({ item, index }) => {
   </Tab>
 </Tabs>
 
-To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New Online Evaluation**, pick an evaluator, set the trace filter and the sampling rate, and save. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
+To score production traffic, open [Online Evaluations](https://app.langwatch.ai/@project/online-evaluations), click **New online evaluation**, pick a template or build your own, choose which traces it judges, and click **Turn on**. See [Setting up monitors](/evaluations/online-evaluation/setup-monitors).
 
 To block a response, call the evaluator from your code with `as_guardrail=True` and check `passed` before you answer the user:
 

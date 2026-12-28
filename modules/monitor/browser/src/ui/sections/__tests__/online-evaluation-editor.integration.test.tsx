@@ -2256,14 +2256,14 @@ describe("given Test it", () => {
     expect(await screen.findByTestId("test-rows")).toBeInTheDocument();
   });
 
-  /** @scenario "Test it off for the project says so" */
-  it("says Test it is not on for this project", async () => {
-    store.test = { kind: "fail", message: "online_evaluation_test_unavailable" };
+  /** @scenario "A test that reads too long says so" */
+  it("says the traces took too long to read", async () => {
+    store.test = { kind: "fail", message: "query_timeout" };
     renderNew();
     await pickEngine("llm_judge");
     await user().click(screen.getByTestId("run-test"));
     expect(await screen.findByTestId("test-failed")).toHaveTextContent(
-      "Test it is not on for this project.",
+      "Reading the traces took too long. Try again.",
     );
   });
 

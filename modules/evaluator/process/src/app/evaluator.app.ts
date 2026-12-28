@@ -191,7 +191,6 @@ export class EvaluatorModule implements EvaluatorApi, EvaluatorBrowserApi {
     projects: ProjectApi,
     /** The plan whose cloud Free evaluator cap a create is checked against. */
     plans: EntitlementApi,
-    /** Whether a project's saves record the evaluator engine (online evaluations editor). */
     /** Whether the PII model runs for a project, and whether its price is accepted. */
     privacy: DataPrivacyApi,
   };

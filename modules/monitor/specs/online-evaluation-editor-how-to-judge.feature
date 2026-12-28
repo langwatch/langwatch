@@ -828,9 +828,9 @@ Feature: How to judge, Test it and Save in the online evaluation editor
     Then the pane says to create one on the Datasets page
 
   @integration
-  Scenario: Test it off for the project says so
-    When Test it answers that it is unavailable
-    Then the panel says Test it is not on for this project
+  Scenario: A test that reads too long says so
+    When Test it answers that reading the traces timed out
+    Then the panel says it took too long and offers Retry
 
   # Header
 

@@ -27,8 +27,9 @@ class PostApiEvaluationsByEvaluatorEvaluateResponse200Type1:
         details (str | Unset): Why the evaluator declined to score this input
         cost (PostApiEvaluationsByEvaluatorEvaluateResponse200Type1Cost | Unset): What the attempt cost, when the
             evaluator spent money before declining to score
-        passed (bool | Unset): In guardrail mode, false, since no text was judged; true for a guardrail that is switched
-            off and for PII detection that is not paid for
+        passed (bool | Unset): In guardrail mode, false, since no text was judged; true when the check cannot run at
+            all: a guardrail that is switched off, PII detection that is not paid for or has no PII model on the server, or
+            an older check whose provider keys were never set up
     """
 
     status: Literal["skipped"]

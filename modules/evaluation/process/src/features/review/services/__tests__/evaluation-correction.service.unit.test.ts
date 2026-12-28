@@ -435,7 +435,7 @@ describe("Feature: People correct what an online evaluation answered", () => {
 
       expect(ofJudge).toMatchObject({
         kind: "pass_fail",
-        example: { kind: "available", max: 8 },
+        example: { kind: "available", held: 0, max: 8 },
       });
       expect(ofCode).toMatchObject({ kind: "pass_fail", example: { kind: "unavailable" } });
       expect(ofExperiment).toMatchObject({ kind: "pass_fail", example: { kind: "unavailable" } });
