@@ -1340,7 +1340,7 @@ const registry = {
     tips: [
       "Rules that already hide names keep working and can still be edited",
       "An organization admin accepts the price of the LangWatch PII Redaction Model in Settings, then Data privacy; an API key cannot",
-      "Nothing was changed; send the same write again once the price is accepted",
+      "The PII rule was not changed; send it again once the price is accepted",
     ],
   },
 
