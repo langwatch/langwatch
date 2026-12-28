@@ -703,7 +703,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
     const effective = await this.#retention.getResolvedForProject({ projectId: input.projectId });
     const appliedRetentionDays = effective[input.category];
     if (await this.#rewriteHold.isHeld({ projectId: input.projectId })) {
-      await this.#requestProjectApply(input);
+      await this.#requestProjectApply({ ...input, retentionDays: appliedRetentionDays });
       return { tables: [], appliedRetentionDays };
     }
     const result = await this.#storedRetention.triggerRetroactiveUpdate({
@@ -718,9 +718,11 @@ export class DataRetentionModule implements DataRetentionApiContract {
   async #requestProjectApply({
     projectId,
     category,
+    retentionDays,
   }: {
     projectId: string;
     category: RetentionCategory;
+    retentionDays: number;
   }): Promise<void> {
     const scope: ScopeAssignment = { scopeType: "PROJECT", scopeId: projectId };
     const at = nowInstant().epochMilliseconds;
@@ -728,6 +730,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
       organizationId: await this.#retention.getScopeOrganizationId({ scope }),
       scope,
       categories: [category],
+      askedPeriods: [{ retention: [{ category, retentionDays }], projectIds: [projectId] }],
       requestId: `apply:PROJECT:${projectId}:${category}:${at}`,
       at,
     });

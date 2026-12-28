@@ -135,26 +135,43 @@ export class RetentionExtensionService {
     organizationId,
     scope,
     categories,
+    askedPeriods,
     requestId,
     at,
   }: {
     organizationId: string;
     scope: ScopeAssignment;
     categories: readonly RetentionCategory[];
+    /** The periods the caller already answered with; resolved here when it names none. */
+    askedPeriods?: readonly AskedRetentionPeriods[];
     requestId: string;
     at: number;
   }): Promise<void> {
-    const projectIds = await this.options.projects.findScopeProjectIds({ organizationId, scope });
-    const resolved = await this.options.projects.getResolvedForProjects({ projectIds });
     await this.senders().request({
       tenantId: organizationId,
       organizationId,
       requestId,
       scope,
       categories: [...categories],
-      askedPeriods: groupedByPeriods({ resolved, categories }),
+      askedPeriods: [
+        ...(askedPeriods ?? (await this.#periodsInForce({ organizationId, scope, categories }))),
+      ],
       requestedAt: at,
     });
+  }
+
+  async #periodsInForce({
+    organizationId,
+    scope,
+    categories,
+  }: {
+    organizationId: string;
+    scope: ScopeAssignment;
+    categories: readonly RetentionCategory[];
+  }): Promise<AskedRetentionPeriods[]> {
+    const projectIds = await this.options.projects.findScopeProjectIds({ organizationId, scope });
+    const resolved = await this.options.projects.getResolvedForProjects({ projectIds });
+    return groupedByPeriods({ resolved, categories });
   }
 
   /**
