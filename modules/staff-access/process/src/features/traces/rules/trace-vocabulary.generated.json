@@ -813,6 +813,7 @@
     "LlmModelNotSetError",
     "LwqlForeignTenantLimitError",
     "LwqlKeyMapSplitRouteError",
+    "LwqlManagedPostgresLoginError",
     "LwqlManagedServerOtherReaderError",
     "LwqlManagedServerUnprovenError",
     "LwqlPrivateCollectionAbsentError",

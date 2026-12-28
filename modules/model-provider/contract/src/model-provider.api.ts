@@ -49,7 +49,7 @@ import type {
   TranslateInput,
   TranslateOutput,
 } from "./model-provider.ts";
-import type { BuiltInModel } from "./model-selection.ts";
+import type { BuiltInModel, DecisionModelChoice } from "./model-selection.ts";
 import type {
   LangevalsModelCall,
   OrganizationPrivateModelEndpoint,
@@ -410,7 +410,9 @@ export interface ModelProviderApi {
     model?: string;
   }): Promise<DecisionModelResolution>;
   /** The decision models this project may be offered, hosted first; see `resolveDecisionModel`. */
-  listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]>;
+  listDecisionModelsForProject(input: {
+    projectId: string;
+  }): Promise<readonly DecisionModelChoice[]>;
   /**
    * The decision models a Default models config on these scopes may hold, hosted first: an own
    * one only when it runs from every scope's own chain. Scopes outside the project's

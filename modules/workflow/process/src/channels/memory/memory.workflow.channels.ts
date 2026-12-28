@@ -5,13 +5,18 @@ import { MemoryWorkflowProviderSpendChannel } from "./memory.workflow-provider-s
 
 const REASON = "This process runs the memory tier, which has no NLP engine to reach.";
 
-/** No engine is reached: every studio stream and run refuses by name; spend is kept in memory. */
+/** No engine is reached: every studio stream and run refuses by name; spend is kept in memory,
+ * and any version may be published. */
 export class MemoryWorkflowChannels {
   static readonly requires = [] as const;
 
   static create(): WorkflowChannels {
     return {
       spend: MemoryWorkflowProviderSpendChannel.create(),
+      evaluators: {
+        assertWorkflowPublishable: async () => void 0,
+        assertWorkflowUnpublishable: async () => void 0,
+      },
       engine: {
         kind: "single",
         stream: UnconfiguredWorkflowStudioStreamAdapter.create({ reason: REASON }),

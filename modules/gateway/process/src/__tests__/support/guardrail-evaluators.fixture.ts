@@ -6,6 +6,7 @@ import {
   EvaluatorVersionNotFoundError,
   findEvaluatorDefinitions,
 } from "@langwatch/evaluator-contract";
+import { HandledError } from "@langwatch/handled-error";
 import { INSTANT_EVAL_JUDGE_MODEL_ID } from "@langwatch/instant-eval-judge-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 
@@ -16,7 +17,16 @@ type EvaluatorVersion = Pick<Evaluator, "type" | "config"> & {
   workflowId?: string;
   /** What this version reads, when it is not what the evaluator's others read. */
   fields?: EvaluatorField[];
+  /** Its workflow is archived, so its fields cannot be read. */
+  isWorkflowArchived?: boolean;
 };
+
+/** Workflow's refusal for an archived workflow, by the code its contract gives it. */
+class ArchivedWorkflowError extends HandledError {
+  constructor() {
+    super("workflow_not_found", "Workflow wf-1 not found.", { httpStatus: 404, fault: "customer" });
+  }
+}
 
 export const decisionJudge: EvaluatorVersion = {
   type: "evaluator",
@@ -111,16 +121,22 @@ export function evaluatorsOf(seeds: Record<string, SeededEvaluator>): EvaluatorA
       })),
     };
   };
-  const withFields = (evaluator: Evaluator | undefined) =>
-    evaluator && {
-      ...evaluator,
-      fields:
-        declaredFieldsOf(evaluator) ??
-        seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1]?.fields ??
-        seeds[evaluator.id]?.fields ??
-        builtInFieldsOf(evaluator),
-      outputFields: [],
-    };
+  const withFields = (evaluator: Evaluator | undefined) => {
+    const row = evaluator && seeds[evaluator.id]?.versions[(evaluator.version ?? 1) - 1];
+    if (row?.isWorkflowArchived && evaluator?.type === "workflow")
+      throw new ArchivedWorkflowError();
+    return (
+      evaluator && {
+        ...evaluator,
+        fields:
+          declaredFieldsOf(evaluator) ??
+          row?.fields ??
+          seeds[evaluator.id]?.fields ??
+          builtInFieldsOf(evaluator),
+        outputFields: [],
+      }
+    );
+  };
 
   return createApiFixture<EvaluatorApi>({
     findById: async ({ id }) => at({ id }),

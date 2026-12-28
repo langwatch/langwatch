@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`EvaluatorApi`)
 
-Peers call these through the token, declared at `../contract/src/evaluator.api.ts:181`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/evaluator.api.ts:188`; nothing else in this package is public.
 
 #### `executeCode`
 
@@ -284,6 +284,22 @@ Unpins a workflow evaluator: it follows each version its workflow publishes (ADR
 
 ```typescript
 followLatestWorkflowVersion(input: EvaluatorScope & { caller?: EvaluatorCaller }): Promise<Evaluator>;
+```
+
+#### `assertWorkflowPublishable`
+
+Asked by workflow before it publishes a version, which every evaluator with no pin then runs.
+
+```typescript
+assertWorkflowPublishable(input: EvaluatorWorkflowPublish): Promise<void>;
+```
+
+#### `assertWorkflowUnpublishable`
+
+Asked by workflow before it withdraws its published version: then no run of it is answered, so an evaluator on it stops too, pinned or not.
+
+```typescript
+assertWorkflowUnpublishable(input: Omit<EvaluatorWorkflowPublish, "workflowVersionId">): Promise<void>;
 ```
 
 #### `resolveWorkflowVersion`

@@ -262,6 +262,12 @@ const STRING = String.raw`'((?:[^'\\]|\\.)*)'`;
 const OPERATOR = String.raw`(=|!=|<>|>=|<=|>|<)`;
 const NUMBER = String.raw`(-?\d+(?:\.\d+)?)`;
 
+/** The text's string literals. One that never closes is read once, and is none. */
+function stringLiteralsOf(text: string): string[] {
+  const read = text.match(/'(?:[^'\\]|\\.)*'?/g) ?? [];
+  return read.filter((literal) => /^'(?:[^'\\]|\\.)*'$/.test(literal));
+}
+
 /** Escapes the printer writes back the same way; any other one keeps a condition out of words. */
 const PRINTED_ESCAPES = /^(?:[^\\]|\\[\\'])*$/;
 
@@ -317,15 +323,22 @@ function spanOutputBaseName(words: SpanOutputWords): string {
     .toLowerCase()
     .replace(/[^a-z0-9_]+/g, "_")
     .replace(/^[^a-z]+/, "")
-    .replace(/_+$/, "");
+    .replace(/(?<!_)_+$/, "");
   return name === "" ? "span_output" : name;
 }
 
 const METADATA = new RegExp(
   String.raw`^Attributes\['metadata\.([^']+)'\]\s*${OPERATOR}\s*${STRING}$`,
 );
-/** A condition on a conversation's last trace, whose id is the row's own. */
-const LAST_TRACE = /^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+traces\s+WHERE\s+(.+?)\s*\)$/i;
+const LAST_TRACE_HEAD = /^TraceId\s+IN\s*\(\s*SELECT\s+TraceId\s+FROM\s+traces\s+WHERE\s/i;
+
+/** The condition put on a conversation's last trace, whose id is the row's own, on one line. */
+function findLastTraceConditions(text: string): string[] {
+  const head = LAST_TRACE_HEAD.exec(text)?.[0];
+  if (head === undefined || !text.endsWith(")")) return [];
+  const condition = text.slice(head.length, -1).trim();
+  return condition === "" || /[\n\r\u2028\u2029]/.test(condition) ? [] : [condition];
+}
 
 const normaliseOp = (op: string) => (op === "<>" ? "!=" : op);
 
@@ -352,7 +365,7 @@ const CONVERSATION_TEXT_COLUMNS: Readonly<Record<string, ConditionFieldKey>> = {
 
 /** The condition as a field, operator and value; undefined when its form could not write it. */
 export function parseConditionWords(condition: QueryCondition): ConditionWords | undefined {
-  const literals = condition.text.match(new RegExp(STRING, "g")) ?? [];
+  const literals = stringLiteralsOf(condition.text);
   const isReprintable = literals.every((literal) => PRINTED_ESCAPES.test(literal.slice(1, -1)));
   if (!isReprintable || /[\r\n]/.test(literals.join(""))) return undefined;
   const words = parseCondition(condition);
@@ -376,7 +389,7 @@ function parseCondition(condition: QueryCondition): ConditionWords | undefined {
   const text = condition.text.trim();
   const application = parseApplicationCondition(text);
   if (application) return application;
-  const lastTrace = LAST_TRACE.exec(text)?.[1];
+  const [lastTrace] = findLastTraceConditions(text);
   const metadata = METADATA.exec(lastTrace ?? text);
   if (metadata) {
     const [, key = "", op = "=", value = ""] = metadata;
@@ -716,8 +729,8 @@ export function freeVariableName(
 /** A selection's expression without its trailing alias, written with AS or without it. */
 export function expressionOf({ text, name }: { text: string; name: string }): string {
   const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const alias = new RegExp(String.raw`\s+(?:AS\s+)?[\x60"]?${escaped}[\x60"]?\s*$`, "i");
-  return text.replace(alias, "").trim();
+  const alias = new RegExp(String.raw`\s(?:AS\s+)?[\x60"]?${escaped}[\x60"]?$`, "i");
+  return text.trimEnd().replace(alias, "").trim();
 }
 
 /** The parts of a statement as describe planned it; a batch's window bounds are not parts. */

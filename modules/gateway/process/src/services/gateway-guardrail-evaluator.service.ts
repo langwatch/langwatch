@@ -27,6 +27,7 @@ import {
   guardrailSettingsOf,
   monitorGuardrailRuns,
 } from "../rules/gateway-guardrail-engine.rules.ts";
+import { isWorkflowNotFound } from "../rules/gateway-guardrail-workflow.rules.ts";
 
 /** What a check runs for one evaluator: its type, settings, version and verdict engine. */
 export type GuardrailEvaluatorRun = {
@@ -187,34 +188,76 @@ export class GatewayGuardrailEvaluatorService {
   }
 
   /**
-   * The guardrails, of those given on this evaluator, that its latest version runs today and could
-   * not once it is as given. One that refuses already, or that a label holds, is not stopped by it.
+   * The guardrails, of those given on this evaluator, that run it today and could not once it is
+   * as given: those on the label that moves, else those on its latest version. One that refuses
+   * already is not stopped by it.
    */
   async findStoppedBy<T extends StoppableGuardrail>({
     evaluator,
+    label,
+    nothingRuns,
     guardrails,
   }: {
     evaluator: Evaluator;
+    label: string | undefined;
+    nothingRuns: boolean;
     guardrails: readonly T[];
   }): Promise<T[]> {
     const { id, projectId } = evaluator;
-    const latest = await this.deps.evaluators.findByIdWithFields({ id, projectId });
+    const following =
+      label === undefined
+        ? await this.findOnLatest({ evaluator, guardrails })
+        : guardrails.filter(({ evaluatorLabel }) => evaluatorLabel === label);
+    if (following.length === 0) return [];
+    const latest = await this.deps.evaluators.findById({ id, projectId });
     if (!latest) return [];
-    const labels = new Set((latest.labels ?? []).map(({ label }) => label));
-    const following = guardrails.filter(
-      ({ evaluatorLabel }) => evaluatorLabel === null || !labels.has(evaluatorLabel),
-    );
+    const at = { evaluator: latest, label: label ?? null };
+    const running = await this.deps.evaluators.atLabelOrLatest(at);
     const stopped = await Promise.all(
       following.map(
         async (guardrail) =>
-          (await this.canRun({ guardrail, evaluator: latest })) &&
-          !(await this.canRun({ guardrail, evaluator })),
+          (await this.canRun({ guardrail, evaluator: running })) &&
+          (nothingRuns || !(await this.canRun({ guardrail, evaluator }))),
       ),
     );
     return following.filter((_, index) => stopped[index]);
   }
 
-  private async canRun({
+  /** Those on no label the evaluator has; none when its latest version's workflow is gone. */
+  private async findOnLatest<T extends StoppableGuardrail>({
+    evaluator: { id, projectId },
+    guardrails,
+  }: {
+    evaluator: Evaluator;
+    guardrails: readonly T[];
+  }): Promise<T[]> {
+    try {
+      const latest = await this.deps.evaluators.findByIdWithFields({ id, projectId });
+      if (!latest) return [];
+      const labels = new Set((latest.labels ?? []).map(({ label }) => label));
+      return guardrails.filter(
+        ({ evaluatorLabel }) => evaluatorLabel === null || !labels.has(evaluatorLabel),
+      );
+    } catch (error) {
+      if (isWorkflowNotFound(error)) return [];
+      throw error;
+    }
+  }
+
+  /** Whether a guardrail can run a version; one whose workflow is gone runs nowhere. */
+  private async canRun(input: {
+    guardrail: StoppableGuardrail;
+    evaluator: Evaluator;
+  }): Promise<boolean> {
+    try {
+      return await this.readsAll(input);
+    } catch (error) {
+      if (isWorkflowNotFound(error)) return false;
+      throw error;
+    }
+  }
+
+  private async readsAll({
     guardrail: { monitor, direction, variables },
     evaluator,
   }: {
