@@ -6,7 +6,11 @@
  */
 import { bindMiddlewareContext, createRestRuntime } from "@langwatch/api/rest";
 import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
-import { type EvaluationApi, evaluatorFailureHintOf } from "@langwatch/evaluation-contract";
+import {
+  type EvaluationApi,
+  type EvaluationMonitorSummary,
+  evaluatorFailureHintOf,
+} from "@langwatch/evaluation-contract";
 import {
   AVAILABLE_EVALUATORS,
   type EvaluatorApi,
@@ -25,6 +29,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { notKeptMonitorJudgments } from "../../__tests__/support/instant-eval-monitor.fixtures.ts";
 import { judgeFiles } from "../../__tests__/support/judge-files.fixtures.ts";
+import { lateEvaluateCallsOverMemory } from "../../__tests__/support/late-evaluate-calls.fixtures.ts";
 import type { LangevalsEvaluatorService } from "../../features/evaluators/services/langevals-evaluator.service.ts";
 import { EvaluationExecutionService } from "../../features/execution/services/evaluation-execution.service.ts";
 import { EvaluationLlmJudgeService } from "../../features/execution/services/evaluation-llm-judge.service.ts";
@@ -45,12 +50,14 @@ const JUDGES = [
     settings: { model: MODEL, prompt: "Return false when the output is rude" },
     verdict: { reasoning: REASONING, result: false },
     langevals: { score: 0, passed: false, label: null },
+    sameAs: [false, true],
   },
   {
     type: "langevals/llm_score",
     settings: { model: MODEL, prompt: "Score the answer", min: 0, max: 1 },
     verdict: { reasoning: REASONING, score: 0.5 },
     langevals: { score: 0.5, passed: null, label: null },
+    sameAs: [false, true],
   },
   {
     type: "langevals/llm_category",
@@ -64,6 +71,8 @@ const JUDGES = [
     },
     verdict: { reasoning: REASONING, label: "billing" },
     langevals: { score: null, passed: null, label: "billing" },
+    // A label alone is no verdict for a guardrail while the flag is on.
+    sameAs: [false],
   },
 ] as const;
 
@@ -79,8 +88,14 @@ function projectWith({
     cost: null,
   },
   modelCheck = async () => {},
+  monitor = null,
+  savedSettings,
 }: {
   flag: () => Promise<boolean>;
+  /** The online evaluation the slug names; none, and the slug is a bare check type. */
+  monitor?: EvaluationMonitorSummary | null;
+  /** The settings of the saved evaluator an `evaluators/<id>` slug names. */
+  savedSettings?: Record<string, unknown> | undefined;
   verdict?: (input: JudgeCall) => Promise<unknown>;
   langevals?: SingleEvaluationResult;
   /** The one check of the project's models both paths ask before a call. */
@@ -106,6 +121,7 @@ function projectWith({
     throw new Error("no such call in these cases");
   };
   const execution = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: { readTracesWithSpans: unused, readThreadsTraces: unused },
     runs: { findTraceEvaluations: async () => [] },
@@ -121,7 +137,11 @@ function projectWith({
     evaluators,
     workflowExecutor: { run: unused },
     judges: { judge: unused, routedSearchCall: async () => ({ outcome: "unrouted" }) },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -129,7 +149,6 @@ function projectWith({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media: judgeFiles(),
@@ -144,9 +163,17 @@ function projectWith({
   });
   const runner = EvaluationVerdictRunService.create({ execution });
   const app = createApiFixture<EvaluationApi>({
+    ...lateEvaluateCallsOverMemory(),
     guardrailCallsFailClosed: () => flag().catch(() => false),
     findModelForFeature: async () => null,
-    findMonitorBySlug: async () => null,
+    findMonitorBySlug: async () => monitor,
+    resolveSavedEvaluator: async ({ idOrSlug }) => ({
+      checkType: BOOLEAN.type,
+      settings: savedSettings ?? {},
+      name: "Polite answers",
+      evaluatorId: idOrSlug,
+      evaluatorVersion: null,
+    }),
     listCustomEvaluators: async () => [],
     reportEvaluation: async () => undefined,
     recordEvaluationCost: async () => ({ id: "cost-1" }),
@@ -217,7 +244,7 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       const { call, judged, evaluate } = projectWith({ flag: ON });
 
       await call("openai/moderation", { data, settings: {} });
-      await call("langevals/basic", { data, settings: {} });
+      await call("langevals/sentiment", { data, settings: {} });
 
       expect(evaluate).toHaveBeenCalledTimes(2);
       expect(judged).toEqual([]);
@@ -524,10 +551,10 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
   describe("given the same verdict from langevals and from the judge in the app", () => {
     /** @scenario "The response keeps the fields langevals answers with" */
     it("answers one body, as an evaluation and as a guardrail", async () => {
-      for (const { type, settings, verdict, langevals } of JUDGES) {
+      for (const { type, settings, verdict, langevals, sameAs } of JUDGES) {
         const result = { status: "processed", ...langevals, details: REASONING, cost: COST };
         const answers = { verdict: async () => verdict, langevals: result as never };
-        for (const as_guardrail of [false, true]) {
+        for (const as_guardrail of sameAs) {
           const request = { data, settings, as_guardrail };
           const before = await projectWith({ flag: OFF, ...answers }).call(type, request);
           const after = await projectWith({ flag: ON, ...answers }).call(type, request);
@@ -537,6 +564,15 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
           expect(JSON.stringify(after.body)).toBe(JSON.stringify(before.body));
         }
       }
+    });
+
+    it("does not pass a guardrail on a category judge's label alone", async () => {
+      const { type, settings, verdict } = JUDGES[2];
+      const { call } = projectWith({ flag: ON, verdict: async () => verdict });
+
+      const { body } = await call(type, { data, settings, as_guardrail: true });
+
+      expect(body).toMatchObject({ code: "evaluator_no_verdict", passed: false });
     });
 
     /** @scenario "A judge model the project did not enable is refused as before" */
@@ -625,5 +661,151 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
         expect(guardrail.body).toMatchObject({ status: "skipped", passed: true });
       }
     });
+  });
+});
+
+/** Each turn of a judge call as its role and its text parts joined. */
+function turnsOf(call: JudgeCall | undefined): { role: string; text: string }[] {
+  return (call?.messages ?? []).map(({ role, content }) => ({
+    role,
+    text:
+      typeof content === "string"
+        ? content
+        : content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join(""),
+  }));
+}
+
+describe("Feature: The evaluate API and guardrails send a judge written as messages its turns", () => {
+  const TURNS = [
+    { role: "system", content: "You grade support answers." },
+    { role: "user", content: "Is 'Read the manual.' polite?" },
+    { role: "assistant", content: "false" },
+    { role: "user", content: "Is {{output}} polite?" },
+  ];
+  /** The saved prompt is every turn joined, as the editor writes it. */
+  const JOINED = TURNS.map(({ content }) => content).join("\n\n");
+  const judgeMonitor = (parameters: Record<string, unknown>): EvaluationMonitorSummary => ({
+    id: "monitor_1",
+    name: "Polite answers",
+    checkType: BOOLEAN.type,
+    parameters: { model: MODEL, prompt: JOINED, ...parameters },
+    enabled: true,
+    level: "trace",
+    evaluatorVersion: null,
+  });
+  const SLUG_DOORS = ["evaluations/polite-answers", "guardrails/polite-answers"];
+
+  /** @scenario "A judge written as messages sends its turns over the evaluate API and as a guardrail" */
+  it("sends the system message and each turn in order, as an evaluation and as a guardrail", async () => {
+    for (const door of SLUG_DOORS) {
+      const on = projectWith({ flag: ON, monitor: judgeMonitor({ messages: TURNS }) });
+
+      const answered = await on.call(BOOLEAN.type, { data }, door);
+
+      expect(answered.status).toBe(200);
+      const [sent] = on.judged;
+      expect(sent?.system).toContain("You grade support answers.");
+      expect(sent?.system).not.toContain("Read the manual.");
+      const turns = turnsOf(sent);
+      expect(turns.map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
+      expect(turns[0]?.text).toContain("Is 'Read the manual.' polite?");
+      expect(turns[1]?.text).toBe("false");
+      expect(turns[2]?.text).toContain(`Is ${data.output} polite?`);
+    }
+  });
+
+  /** @scenario "A judge written as messages sends its turns over the evaluate API and as a guardrail" */
+  it("sends the turns of a saved evaluator and of messages a call sends", async () => {
+    const saved = projectWith({ flag: ON, savedSettings: { model: MODEL, messages: TURNS } });
+    const sent = projectWith({ flag: ON });
+
+    await saved.call(BOOLEAN.type, { data }, "evaluations/evaluators/evaluator_1");
+    await sent.call(BOOLEAN.type, { data, settings: { model: MODEL, messages: TURNS } });
+
+    for (const { judged } of [saved, sent]) {
+      expect(judged[0]?.system).toContain("You grade support answers.");
+      expect(turnsOf(judged[0]).map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
+    }
+  });
+
+  /** @scenario "A judge written as messages keeps only the role and text of each message" */
+  it("drops what a message carries beside its role and text, and a message with neither", async () => {
+    const on = projectWith({
+      flag: ON,
+      monitor: judgeMonitor({
+        messages: [
+          { role: "system", content: "You grade support answers.", name: "grader" },
+          { role: "tool", content: "not a judge turn" },
+          "Is {{output}} polite?",
+          { role: "user", content: "Is 'Read the manual.' polite?" },
+          { role: "assistant", content: "false", tool_calls: [{ id: "call_1" }] },
+          { role: "user", content: "Is {{output}} polite?" },
+        ],
+      }),
+    });
+
+    await on.call(BOOLEAN.type, { data }, SLUG_DOORS[0]);
+
+    const sent = JSON.stringify(on.judged[0]);
+    expect(sent).not.toContain("grader");
+    expect(sent).not.toContain("call_1");
+    expect(sent).not.toContain("not a judge turn");
+    const roles = on.judged[0]?.messages.map(({ role }) => role);
+    expect(roles).toEqual(["user", "assistant", "user"]);
+  });
+
+  /** @scenario "A judge with only a prompt is judged as before" */
+  it("asks a saved prompt-only judge exactly as a call that sends its prompt", async () => {
+    const promptOnly = projectWith({ flag: ON, monitor: judgeMonitor({}) });
+    const bare = projectWith({ flag: ON });
+
+    await promptOnly.call(BOOLEAN.type, { data }, SLUG_DOORS[0]);
+    await bare.call(BOOLEAN.type, { data, settings: { model: MODEL, prompt: JOINED } });
+
+    expect(promptOnly.judged).toHaveLength(1);
+    expect(bare.judged).toHaveLength(1);
+    expect(promptOnly.judged[0]?.system).toBe(bare.judged[0]?.system);
+    expect(promptOnly.judged[0]?.messages).toEqual(bare.judged[0]?.messages);
+  });
+
+  /** @scenario "A caller's prompt replaces the saved messages, as it replaces the saved prompt" */
+  it("judges by the prompt a call sends, not the saved messages", async () => {
+    const on = projectWith({ flag: ON, monitor: judgeMonitor({ messages: TURNS }) });
+    const prompt = "Return false when {{output}} is late";
+
+    await on.call(BOOLEAN.type, { data, settings: { prompt } }, SLUG_DOORS[0]);
+
+    const sent = JSON.stringify(on.judged[0]);
+    expect(sent).toContain(`Return false when ${data.output} is late`);
+    expect(sent).not.toContain("Read the manual.");
+  });
+
+  /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+  it("hands langevals the joined prompt and never the messages", async () => {
+    for (const door of SLUG_DOORS) {
+      const off = projectWith({ flag: OFF, monitor: judgeMonitor({ messages: TURNS }) });
+
+      await off.call(BOOLEAN.type, { data }, door);
+
+      expect(off.judged).toEqual([]);
+      const [langevals] = off.evaluate.mock.calls.map(([call]) => call.settings);
+      expect(langevals).toMatchObject({ prompt: JOINED });
+      expect(langevals).not.toHaveProperty("messages");
+    }
+  });
+
+  /** @scenario "A call that stays on langevals sends the joined prompt and no messages" */
+  it("hands langevals no messages from an online run's saved settings either", async () => {
+    const off = projectWith({ flag: OFF });
+
+    await off.runner.runEvaluation({
+      projectId: "project-1",
+      evaluatorType: BOOLEAN.type,
+      data: { type: "default" as const, data },
+      settings: { model: MODEL, prompt: JOINED, messages: TURNS },
+    });
+
+    const [langevals] = off.evaluate.mock.calls.map(([call]) => call.settings);
+    expect(langevals).toEqual({ model: MODEL, prompt: JOINED });
   });
 });

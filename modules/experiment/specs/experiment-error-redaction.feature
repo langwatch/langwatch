@@ -63,6 +63,33 @@ Feature: Experiment runs keep no key text in their errors
     Then the expired result is counted as kept, and the step finishes
 
   @integration
+  Scenario: The stored-error task rewrites a result kept before its retention was raised
+    Given a leaked experiment result the background step kept because it was past its retention
+    And its retention was raised before ClickHouse deleted it
+    When an operator runs the "experiment-redact-stored-errors" task for the project
+    Then without --apply it stays as it was, and with --apply it reads "[redacted]" in place of the key
+    And running the task again changes nothing
+
+  @integration
+  Scenario: The stored-error task deletes a result past its retention from ClickHouse
+    Given a leaked experiment result past its retention and others within it
+    When an operator runs the "experiment-redact-stored-errors" task with --delete-expired for the project
+    Then ClickHouse holds no version of the expired result, and every other result as it was
+
+  @integration
+  Scenario: Deleting an expired version of a result leaves its retained version
+    Given one experiment result with an expired version and one within its retention, stored in the same week
+    When the task's delete names both
+    Then only the expired version is gone
+
+  @integration
+  Scenario: The stored-error task keeps an expired result on its week's edge until a clean version exists
+    Given an expired leaked experiment result on its week's last millisecond
+    When an operator runs the "experiment-redact-stored-errors" task with --delete-expired for the project
+    Then the result stays, counted as on its week's edge
+    And once a newer version without a key is stored, the same command deletes the leaked one and keeps the newer
+
+  @integration
   Scenario: A run with an expired result the stored-error cleanup kept still opens and lists
     Given a leaked experiment result past its retention that ClickHouse has not deleted yet
     When the background step "experiment:redact-stored-evaluator-errors" has finished and kept it

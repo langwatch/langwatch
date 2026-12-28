@@ -46,11 +46,13 @@ import {
   type WeekResult,
 } from "../../model/online-evaluation-results-words.ts";
 import { isTopicClusteringEvaluator } from "../../model/online-evaluation-topics.ts";
+import { PII_GUARDRAIL_OFF } from "../../model/pii-price-words.ts";
 import { ModelNotice } from "../elements/model-notice.tsx";
 import {
   LabelDistribution,
   Sparkline,
 } from "../elements/online-evaluation-performance-preview.tsx";
+import { PiiRowStatus } from "../elements/pii-row-status.tsx";
 import {
   CostWords,
   EngineChip,
@@ -82,6 +84,7 @@ export type OnlineEvaluationSummariesTableProps = {
   onEdit: (monitorId: string) => void;
   onReplicate: (monitorId: string) => void;
   onToggle: (monitorId: string) => void;
+  onConfirmPrice: () => void;
   onDelete: (monitorId: string) => void;
 };
 
@@ -276,7 +279,14 @@ function StatusCell({
       onCheckedChange={() => onToggle(row.id)}
     />
   );
-  if (!row.autoPausedReason) return toggle;
+  if (!row.autoPausedReason) {
+    if (row.piiStatus !== "off_guardrail") return toggle;
+    return (
+      <Tooltip content={PII_GUARDRAIL_OFF} showArrow>
+        <Box as="span">{toggle}</Box>
+      </Tooltip>
+    );
+  }
   const words = autoPausedWordsOf({
     reason: row.autoPausedReason,
     cause: row.autoPausedCause,
@@ -354,6 +364,7 @@ function SummaryRow({
   onEdit,
   onReplicate,
   onToggle,
+  onConfirmPrice,
   onDelete,
 }: Omit<OnlineEvaluationSummariesTableProps, "rows"> & {
   row: OnlineEvaluationSummaryRow;
@@ -386,6 +397,7 @@ function SummaryRow({
             testId={`monitor-model-${row.id}`}
           />
           <ModelNotice notice={row.modelNotice} />
+          <PiiRowStatus row={row} canManage={canManage} onConfirmPrice={onConfirmPrice} />
         </VStack>
       </ListTable.Cell>
       <ListTable.Cell>

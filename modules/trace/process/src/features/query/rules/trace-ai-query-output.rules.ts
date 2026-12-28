@@ -117,6 +117,34 @@ export function withRetryNote({
 }
 
 /**
+ * Google answers a wrong key with HTTP 400, `error.status` INVALID_ARGUMENT and the reason
+ * API_KEY_INVALID in `error.details[]`. The AI SDK keeps that body on the error's `responseBody`.
+ * Only the yes or no leaves it; the body is never returned or logged.
+ */
+function googleRefusesKey(err: unknown): boolean {
+  if (typeof err !== "object" || err === null || !("responseBody" in err)) return false;
+  if (typeof err.responseBody !== "string") return false;
+  try {
+    const parsed: unknown = JSON.parse(err.responseBody);
+    const details =
+      typeof parsed === "object" && parsed !== null && "error" in parsed
+        ? (parsed.error as { details?: unknown }).details
+        : undefined;
+    return (
+      Array.isArray(details) &&
+      details.some(
+        (detail) =>
+          typeof detail === "object" &&
+          detail !== null &&
+          (detail as { reason?: unknown }).reason === "API_KEY_INVALID",
+      )
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Curates a provider exception into the disclosure's fields: status, vendor
  * from a fixed list, model id. Never the provider's prose: a rejected key's
  * `message` is the credential itself (main: ai-query.summarize-provider-error).
@@ -145,6 +173,9 @@ export function summarizeProviderError(
       : undefined;
   const httpStatus = structuredStatus ?? (statusMatch ? Number(statusMatch[1]) : undefined);
 
+  const keyRefused =
+    httpStatus === 401 || httpStatus === 403 || (httpStatus === 400 && googleRefusesKey(err));
+
   const providerMatch = cleaned.match(
     /(?:litellm\.|\b)(OpenAI|Azure|Anthropic|Gemini|Google|Cohere|Mistral|Groq|Together|Bedrock|Vertex)(?:Exception|Error|APIError)/i,
   );
@@ -160,6 +191,7 @@ export function summarizeProviderError(
     ...(provider ? { provider } : {}),
     ...(model ? { model } : {}),
     ...(httpStatus ? { httpStatus } : {}),
+    ...(keyRefused ? { keyRefused } : {}),
   };
 }
 

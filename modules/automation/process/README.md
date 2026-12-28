@@ -1107,44 +1107,44 @@ Declared at `src/eventing/automation-microbatch.pipeline.ts:49`.
 
 ### Pipeline `automation_trace_erasure` (aggregate `automation_trace_erasure`)
 
-Declared at `src/eventing/automation-trace-erasure.pipeline.ts:164`. Events: `automationTraceRowsErasedEventSchema`, `automationTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/automation-trace-erasure.pipeline.ts:165`. Events: `automationTraceRowsErasedEventSchema`, `automationTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                              | Declared at                                             |
 | --------------- | ---------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:169` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:170` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/automation-trace-erasure.pipeline.ts:171` |
+| command         | `recordTraceRowsErased`      | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:170` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                    | `src/eventing/automation-trace-erasure.pipeline.ts:171` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../trace/README.md) | `src/eventing/automation-trace-erasure.pipeline.ts:172` |
 
 ### Pipeline `automations` (aggregate `trigger`)
 
-Declared at `src/eventing/automation.pipeline.ts:277`. Events: `triggerMatchRecordedEventSchema`, `...reportScheduleEventSchemas`.
+Declared at `src/eventing/automation.pipeline.ts:280`. Events: `triggerMatchRecordedEventSchema`, `...reportScheduleEventSchemas`.
 
 | Kind            | Name                                 | Handles                                                                                                                                       | Declared at                               |
 | --------------- | ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
-| command         | `recordTriggerMatch`                 | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:284` |
-| command         | `configureReportSchedule`            | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:299` |
-| command         | `pauseReportSchedule`                | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:300` |
-| command         | `resumeReportSchedule`               | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:301` |
-| command         | `requestReportRun`                   | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:302` |
-| command         | `settleReportRun`                    | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:303` |
-| process manager | `triggerSettlement`                  | intents `logOverflow`, `persistMatch`, `notifyDigest`, `persistMatch`, `notifyDigest`, `logOverflow`, `notifyDigest`, `persistMatch` (outbox) | `src/eventing/automation.pipeline.ts:304` |
-| process manager | `reportSchedule`                     | intents `dispatchReport` (outbox)                                                                                                             | `src/eventing/automation.pipeline.ts:409` |
-| process manager | `automationAudit`                    | every 1 d (`AUTOMATION_AUDIT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneAudit`, `recordAudit` (outbox)                          | `src/eventing/automation.pipeline.ts:425` |
-| process manager | `triggerSentRetention`               | every 1 d (`TRIGGER_SENT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneTriggerSent` (outbox)                                       | `src/eventing/automation.pipeline.ts:442` |
-| process manager | `graphAlertSweep`                    | every 30 s (`GRAPH_ALERT_SWEEP_INTERVAL_MS`); intents `evaluateGraph`                                                                         | `src/eventing/automation.pipeline.ts:457` |
-| peer subscriber | `traceSpanTriggerMatch`              | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:468` |
-| peer subscriber | `traceOriginTriggerMatch`            | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:490` |
-| peer subscriber | `evaluationCompletedTriggerMatch`    | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:508` |
-| peer subscriber | `evaluationReportedTriggerMatch`     | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:535` |
-| peer subscriber | `traceSpanGraphActivity`             | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:569` |
-| peer subscriber | `traceOriginGraphActivity`           | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:579` |
-| peer subscriber | `evaluationCompletedGraphActivity`   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:589` |
-| peer subscriber | `evaluationReportedGraphActivity`    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:599` |
-| peer subscriber | `monitorDeletedFollowUps`            | `lw.monitor.deleted` from [monitor](../../monitor/README.md)                                                                                  | `src/eventing/automation.pipeline.ts:613` |
-| peer subscriber | `monitorReplicatedFollowUps`         | `lw.monitor.replicated` from [monitor](../../monitor/README.md)                                                                               | `src/eventing/automation.pipeline.ts:620` |
-| peer subscriber | `evaluationBatchWindowSettledAlerts` | `lw.evaluation.batch_window_settled` from [evaluation](../../evaluation/README.md)                                                            | `src/eventing/automation.pipeline.ts:634` |
-| lane aliases    | `≈ MAIN_TRIGGER_LANE_ALIASES`        | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:640` |
-| retention       | `≈ deps.tenantRetention`             | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:641` |
+| command         | `recordTriggerMatch`                 | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:287` |
+| command         | `configureReportSchedule`            | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:302` |
+| command         | `pauseReportSchedule`                | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:303` |
+| command         | `resumeReportSchedule`               | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:304` |
+| command         | `requestReportRun`                   | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:305` |
+| command         | `settleReportRun`                    | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:306` |
+| process manager | `triggerSettlement`                  | intents `logOverflow`, `persistMatch`, `notifyDigest`, `persistMatch`, `notifyDigest`, `logOverflow`, `notifyDigest`, `persistMatch` (outbox) | `src/eventing/automation.pipeline.ts:307` |
+| process manager | `reportSchedule`                     | intents `dispatchReport` (outbox)                                                                                                             | `src/eventing/automation.pipeline.ts:412` |
+| process manager | `automationAudit`                    | every 1 d (`AUTOMATION_AUDIT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneAudit`, `recordAudit` (outbox)                          | `src/eventing/automation.pipeline.ts:428` |
+| process manager | `triggerSentRetention`               | every 1 d (`TRIGGER_SENT_PRUNE_INTERVAL_MS = 24 * 60 * 60 * 1000`); intents `pruneTriggerSent` (outbox)                                       | `src/eventing/automation.pipeline.ts:445` |
+| process manager | `graphAlertSweep`                    | every 30 s (`GRAPH_ALERT_SWEEP_INTERVAL_MS`); intents `evaluateGraph`                                                                         | `src/eventing/automation.pipeline.ts:460` |
+| peer subscriber | `traceSpanTriggerMatch`              | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:471` |
+| peer subscriber | `traceOriginTriggerMatch`            | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:493` |
+| peer subscriber | `evaluationCompletedTriggerMatch`    | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:515` |
+| peer subscriber | `evaluationReportedTriggerMatch`     | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:542` |
+| peer subscriber | `traceSpanGraphActivity`             | `lw.obs.trace.span_received` from [trace](../../trace/README.md)                                                                              | `src/eventing/automation.pipeline.ts:576` |
+| peer subscriber | `traceOriginGraphActivity`           | `lw.obs.trace.origin_resolved` from [trace](../../trace/README.md)                                                                            | `src/eventing/automation.pipeline.ts:586` |
+| peer subscriber | `evaluationCompletedGraphActivity`   | `lw.evaluation.completed` from [evaluation](../../evaluation/README.md)                                                                       | `src/eventing/automation.pipeline.ts:596` |
+| peer subscriber | `evaluationReportedGraphActivity`    | `lw.evaluation.reported` from [evaluation](../../evaluation/README.md)                                                                        | `src/eventing/automation.pipeline.ts:606` |
+| peer subscriber | `monitorDeletedFollowUps`            | `lw.monitor.deleted` from [monitor](../../monitor/README.md)                                                                                  | `src/eventing/automation.pipeline.ts:620` |
+| peer subscriber | `monitorReplicatedFollowUps`         | `lw.monitor.replicated` from [monitor](../../monitor/README.md)                                                                               | `src/eventing/automation.pipeline.ts:627` |
+| peer subscriber | `evaluationBatchWindowSettledAlerts` | `lw.evaluation.batch_window_settled` from [evaluation](../../evaluation/README.md)                                                            | `src/eventing/automation.pipeline.ts:641` |
+| lane aliases    | `≈ MAIN_TRIGGER_LANE_ALIASES`        | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:647` |
+| retention       | `≈ deps.tenantRetention`             | –                                                                                                                                             | `src/eventing/automation.pipeline.ts:648` |
 
 ### Tasks
 

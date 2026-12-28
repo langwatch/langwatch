@@ -54,7 +54,10 @@ export interface GatewaySpendState {
   httpStatus: number;
   needsReconciliation: boolean;
   settleReason: string;
-  /** Request time (admission), unix ms. Period placement anchors here. */
+  /**
+   * Request time (admission), unix ms. Period placement anchors here. Set once: the table is
+   * partitioned by its month, so a row written again under another month is never merged.
+   */
   occurredAtMs: number;
   durationMs: number;
   createdAt: number;
@@ -121,6 +124,14 @@ function attributionFromAdmission(state: GatewaySpendState, d: AttributionWire):
     labels: d.labels?.length ? d.labels : (state.labels ?? []),
     metadataJson: d.metadata || state.metadataJson,
   };
+}
+
+/** When the request started: as stored, else as its outcome states it, else the outcome's time. */
+function requestTimeFromOutcome(
+  state: GatewaySpendState,
+  d: Readonly<{ admitted_at: number; occurred_at: number }>,
+): number {
+  return state.occurredAtMs || d.admitted_at || d.occurred_at;
 }
 
 export class GatewaySpendFoldProjection
@@ -213,7 +224,7 @@ export class GatewaySpendFoldProjection
         outcomeResolved && state.providerKey !== "" ? state.providerKey : d.model_provider_id,
       podId: d.pod_id,
       podSeq: d.pod_seq,
-      occurredAtMs: d.occurred_at,
+      occurredAtMs: state.occurredAtMs || d.occurred_at,
     };
   }
 
@@ -239,7 +250,7 @@ export class GatewaySpendFoldProjection
       // A confirmation resolving a settled request clears the unknown.
       needsReconciliation: false,
       settleReason: "",
-      occurredAtMs: state.occurredAtMs || d.occurred_at,
+      occurredAtMs: requestTimeFromOutcome(state, d),
     };
   }
 
@@ -267,7 +278,7 @@ export class GatewaySpendFoldProjection
       durationMs: d.duration_ms,
       needsReconciliation: false,
       settleReason: "",
-      occurredAtMs: state.occurredAtMs || d.occurred_at,
+      occurredAtMs: requestTimeFromOutcome(state, d),
     };
   }
 
@@ -286,7 +297,7 @@ export class GatewaySpendFoldProjection
       status: "settled",
       needsReconciliation: true,
       settleReason: event.data.reason,
-      occurredAtMs: state.occurredAtMs || event.data.occurred_at,
+      occurredAtMs: requestTimeFromOutcome(state, event.data),
     };
   }
 }

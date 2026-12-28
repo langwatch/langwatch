@@ -97,6 +97,7 @@ export class ContentSecurityPolicy {
             "'unsafe-inline'",
             "blob:",
             "https://*.posthog.com",
+            // The voice test's audio resampler, for a browser that cannot set the sample rate.
             "https://cdn.jsdelivr.net",
             "https://cdnjs.cloudflare.com",
             "https://*.googletagmanager.com",
@@ -117,7 +118,6 @@ export class ContentSecurityPolicy {
           [
             "'self'",
             "'unsafe-inline'",
-            "https://cdn.jsdelivr.net",
             "https://cdnjs.cloudflare.com",
             "https://*.pendo.io",
             "https://client.crisp.chat",
@@ -133,7 +133,6 @@ export class ContentSecurityPolicy {
             "'self'",
             "blob:",
             "data:",
-            "https://cdn.jsdelivr.net",
             "https://cdnjs.cloudflare.com",
             "https://image.crisp.chat",
             "https://*.googletagmanager.com",
@@ -149,7 +148,6 @@ export class ContentSecurityPolicy {
           [
             "'self'",
             "data:",
-            "https://cdn.jsdelivr.net",
             "https://cdnjs.cloudflare.com",
             "https://client.crisp.chat",
             "https://www.google.com",

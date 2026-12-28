@@ -131,6 +131,7 @@ export function project({
     ...trace,
   } as Trace;
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media,
     traces: { readTracesWithSpans: async () => [judgedTrace], readThreadsTraces: unused },
     runs: { findTraceEvaluations: async () => [] },
@@ -152,7 +153,11 @@ export function project({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => decisionModel },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => decisionModel,
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -163,7 +168,6 @@ export function project({
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => keepsVerdicts }),
     }),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media,

@@ -122,8 +122,11 @@ function categoriesOf(value: unknown): LlmJudgeCategory[] {
   });
 }
 
-/** The saved messages with text; none, and the judge reads its prompt. */
-function findMessagesWithText(value: unknown): LlmJudgeMessage[] {
+/**
+ * The saved messages with text, each its role and text alone; none, and the judge reads its
+ * prompt. Every way a judge is called reads them through this one shape.
+ */
+export function findLlmJudgeMessages(value: unknown): LlmJudgeMessage[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((item: unknown): LlmJudgeMessage[] => {
     const { role, content } = (item ?? {}) as { role?: unknown; content?: unknown };
@@ -157,7 +160,7 @@ export function llmJudgeSettingsOf({
   const saved = categoriesOf(settings?.categories);
   const fallback = defaultOf({ resultType, key: "prompt" });
   const defaultPrompt = typeof fallback === "string" ? fallback : "";
-  const withText = findMessagesWithText(settings?.messages);
+  const withText = findLlmJudgeMessages(settings?.messages);
   const messages = withText.length > 0 ? withText : undefined;
   const systemText = messages
     ?.flatMap((message) => (message.role === "system" ? [message.content] : []))
@@ -239,6 +242,27 @@ function filledPrompt({
   return prompt.replace(PLACEHOLDER, (whole, name: string) =>
     Object.hasOwn(values, name) ? (values[name] ?? "") : whole,
   );
+}
+
+/** Said first, so the filled copy in the user turn is not read as something to judge itself. */
+const FILLED_BELOW =
+  "You are the judge. The user's message repeats the instructions below with the content filled in: judge that content.";
+
+/**
+ * The prompt as the system turn repeats it: a name reads as a pointer to the user turn, the same on
+ * every run. Some models judged the bare `{{output}}` in place of the content.
+ */
+function pointedPrompt(prompt: string): string {
+  const pointed = prompt.replace(
+    PLACEHOLDER,
+    (_whole, name: string) => `the ${name.replace(/[_.]+/g, " ").trim()} below`,
+  );
+  return pointed === prompt ? prompt : `${FILLED_BELOW}\n\n${pointed}`;
+}
+
+/** Values that fill a system message, with the content fields the run does not carry as empty. */
+function systemValuesOf(values: Record<string, string>): Record<string, string> {
+  return { ...Object.fromEntries(CONTENT_KEYS.map((key) => [key, ""])), ...values };
 }
 
 function contextsTextOf(contexts: readonly string[]): string {
@@ -413,19 +437,18 @@ export type LlmJudgeRequest =
     }
   | LlmJudgeSkip;
 
-/** The system turn: the instructions, or a category judge's prompt alone (the task lists them). */
+/** The system turn: the prompt pointing at the content, and what the result type asks. */
 function systemOf({
   resultType,
   settings,
-  instructions,
 }: {
   resultType: EvaluatorJudgeResultType;
   settings: LlmJudgeSettings;
-  instructions: string;
 }): string {
-  if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`;
-  if (resultType === "category") return `${settings.prompt}${TOOL_CALL_SUFFIX}`;
-  return `${settings.prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
+  const prompt = pointedPrompt(settings.prompt);
+  if (resultType === "pass_fail") return `${prompt}\n\n${RESULT_FRAMING}`;
+  if (resultType === "category") return `${prompt}${TOOL_CALL_SUFFIX}`;
+  return `${prompt}${TOOL_CALL_SUFFIX}${scoreRangeLine(settings)}`;
 }
 
 /** Every text the judge's template holds: its messages, or its prompt. */
@@ -449,7 +472,8 @@ function messagesSystemOf({
   settings: LlmJudgeSettings;
   values?: Record<string, string> | undefined;
 }): string {
-  const instructions = taskOf({ resultType, settings, values }).trim();
+  const filled = values ? systemValuesOf(values) : undefined;
+  const instructions = taskOf({ resultType, settings, values: filled }).trim();
   if (resultType === "pass_fail") return `${instructions}\n\n${RESULT_FRAMING}`.trim();
   if (resultType === "category") return `${instructions}${TOOL_CALL_SUFFIX}`;
   return instructions;
@@ -661,7 +685,7 @@ export function llmJudgeRequestOf({
   const template = llmJudgeTemplateOf(settings);
   const system = settings.messages
     ? messagesSystemOf({ resultType, settings })
-    : systemOf({ resultType, settings, instructions });
+    : systemOf({ resultType, settings });
   const budget = llmJudgeTokenBudgetOf({
     maxTokens: settings.maxTokens,
     model: settings.model,

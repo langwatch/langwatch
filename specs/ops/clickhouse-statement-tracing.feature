@@ -18,6 +18,12 @@ Feature: A ClickHouse statement is a span that names its server
     When the process that opened it reads
     Then the span that reaches the exporter names the host alone
 
+  @integration
+  Scenario: The spans of a moved organization name the server that serves it
+    Given an organisation with a staged ClickHouse server
+    When it is switched to that server, and later back
+    Then the spans of its reads carry the host name of the server that answered each of them
+
   @unit
   Scenario: An insert and a command are spans too
     When the app inserts rows or sends a command

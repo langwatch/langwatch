@@ -14,7 +14,11 @@ import {
   RecordingAnalyticsProvider,
   RecordingUiAnalytics,
 } from "../../__tests__/recording-analytics.test-helpers.tsx";
-import { useLangyDraftRestore, useLangyPanelSend } from "../panel/use-langy-panel-send.ts";
+import {
+  type LangyUnsentMessage,
+  useLangyDraftRestore,
+  useLangyPanelSend,
+} from "../panel/use-langy-panel-send.ts";
 import { useLangyQueuedFollowUp } from "../panel/use-langy-queued-follow-up.ts";
 
 const PRIVATE_WORDS = "my private notes on the salary sheet";
@@ -38,14 +42,14 @@ function renderPanel() {
   });
   const hook = renderHook(
     ({ isBusy }: Turn) => {
-      const lastSentTextRef = { current: null as string | null };
-      const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef });
+      const lastSentRef = { current: null as LangyUnsentMessage | null };
+      const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef });
       const send = useLangyPanelSend({
         projectId: "proj_1",
         isBusy,
         holdsFirstMessage: false,
         latestAssistantMessageId: void 0,
-        lastSentTextRef,
+        lastSentRef,
         resetRecovery: vi.fn(),
         sendMessage,
         restoreDraftOnFailure,

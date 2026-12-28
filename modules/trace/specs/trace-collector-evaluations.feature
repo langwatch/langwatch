@@ -18,10 +18,10 @@ Feature: Trace records the evaluations a collector body carries as a fact
     Then it is refused and nothing is recorded
 
   @unit
-  Scenario: The fact lands on the trace's aggregate, once per evaluation and request
+  Scenario: The fact lands on the trace's aggregate, once per report
     When the record command is handled
     Then it emits one evaluations-received event on the trace's aggregate
-    And its idempotency key names the trace, the evaluation and the request instant
+    And its idempotency key names the trace, the evaluation and the time of the report
 
   @unit
   Scenario: Two reports of one evaluation in one collector body are two facts

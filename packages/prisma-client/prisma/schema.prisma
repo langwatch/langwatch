@@ -1228,6 +1228,50 @@ model OrganizationSeatLease {
   createdAt      DateTime @default(now())
 }
 
+/// An organization's move between ClickHouse servers, owned by process-stores: one row per
+/// organization that ever moved. Which server serves it is `Organization.privateClickHouseLabel`.
+/// Spec: specs/private-dataplane/clickhouse-live-switch.feature.
+model ClickHouseServerMove {
+  organizationId String   @id
+  /// The label of the staged route the organization moves to or back from.
+  label          String
+  /// Grows with every change, so a process reports exactly the state it follows.
+  number         Int
+  /// open | held
+  phase          String
+  /// When the hold began, and when any reader opens it again unless its driver renews it.
+  heldSince      DateTime?
+  heldUntil      DateTime?
+  /// The database of aliases its writes go through; null while no move is prepared.
+  writeDatabase  String?
+  /// On a managed server, which has no alias tables: the role its writes name instead.
+  writeRole      String?
+  /// The role its writes name once a hold ran out, while the user's default role is closed.
+  returnRole     String?
+  /// out | back: the way `copiedSince` was copied, kept when a move is undone; null once switched.
+  direction      String?
+  /// Why the state last changed, for the operator who reads it.
+  note           String?
+  /// Every row written before this is on the other server; null until a full copy ended.
+  copiedSince    DateTime?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now())
+}
+
+/// What each serving process follows of a move, stamped by the database's clock. A process that
+/// serves (the upgrade ledger's roster) with no report here does not follow moves.
+model ClickHouseServerMoveReport {
+  organizationId String
+  /// The process id of the serving roster: `<host>:<pid>:<role>`.
+  processId      String
+  number         Int
+  /// Writes that started under an earlier number and still run.
+  earlierWrites  Int
+  reportedAt     DateTime @default(now())
+
+  @@id([organizationId, processId])
+}
+
 /// The mail log for seat requests and refused sign-ins: at most one row per organization,
 /// kind, address and UTC day, each mailed at once.
 model OrganizationAccessNotice {
@@ -1469,6 +1513,14 @@ model Organization {
   piiRedactionModelAcceptedAt DateTime?
   /// The admin who accepted it, so the record names a person.
   piiRedactionModelAcceptedByUserId String?
+  /// When an organization admin accepted the PII price for checks alone, or
+  /// LangWatch staff set it: PII evaluators, guardrails and /v1/pii (ADR-201
+  /// decision 15). Traces keep waiting for the acceptance above. Billing
+  /// counts from the earlier one.
+  piiChecksPriceAcceptedAt DateTime?
+  /// The admin who accepted it. Null beside a date: LangWatch staff set the
+  /// charge, and can take it away until an admin accepts.
+  piiChecksPriceAcceptedByUserId String?
   /// When the last license sync succeeded.
   connectLastSyncAt       DateTime?
   /// The code of the failure the last sync ended on, cleared on the next
@@ -2374,6 +2426,8 @@ model Monitor {
   systemCreated     Boolean                 @default(false) // Made by the system, not a member; its results are not billed (ADR-266)
   batchStartsAt     DateTime? // Where a batch-level evaluation's first window starts; the clock catches up from it (ADR-266)
   evaluatorSince    DateTime? // Since when it runs the evaluator it runs now; null since it was made
+  piiEnabledAt      DateTime? // When paid PII detection was last switched on; null, the move switches it off
+  piiPriceConfirmedAt DateTime? // No longer read or written; the price is accepted for the organization
   preconditionsAfterQuery Boolean @default(false) // A query match still answers to the preconditions (ADR-274); false keeps ADR-239
 
   @@unique([projectId, slug])
@@ -2398,9 +2452,95 @@ model OnlineEvaluationBatchWindow {
   finishedAt  DateTime?
   /// When the batch clock recorded that the window's results settled (ADR-263)
   reportedAt  DateTime?
+  /// Its late traces are judged up to this time (ADR-261); null on an older release's window
+  lateReadAt  DateTime?
+  /// The late traces, or their conversations, that matched and sent already count (ADR-261)
+  lateItems   String[]  @default([])
+  /// The last trace a full read of its late traces reached, and when the read began (ADR-261)
+  lateAfterTraceId String?
+  lateSinceAt DateTime?
+  /// Whether its items are conversations; null on an older release's window: traces
+  byConversation Boolean?
 
   @@unique([projectId, monitorId, periodEnd])
   @@index([monitorId, periodEnd])
+}
+
+/// One batch of an online evaluation's results that people reviewed, and what each of them said
+/// (ADR-283). It holds ids and the answers given, never trace text.
+model EvaluationReviewBatch {
+  id               String    @id
+  projectId        String
+  monitorId        String
+  /// The evaluator version every result in the batch was judged with; null when it has none
+  evaluatorVersion Int?
+  /// [{ evaluationId, traceId, passed, score, label }]
+  items            Json
+  /// By evaluation id: { outcome, userId, annotationId, at }
+  reviews          Json      @default("{}")
+  createdById      String
+  createdAt        DateTime
+  closedAt         DateTime?
+  /// The monitor's id while the batch is open and null after, so only one is open at a time
+  openMonitorId    String?   @unique
+
+  @@index([projectId, monitorId, closedAt])
+}
+
+/// What one daily check of an online evaluation counted (ADR-283): never a trace id or text.
+model EvaluationReviewCheck {
+  id               String   @id
+  projectId        String
+  monitorId        String
+  /// thumbs | rejudge
+  kind             String
+  /// The UTC day it ran, YYYY-MM-DD
+  day              String
+  /// The evaluator version it checked; null when the evaluation has none
+  evaluatorVersion Int?
+  compared         Int
+  agreed           Int
+  /// Why judging again ended early: budget | errors | no_model | no_results
+  note             String?
+  createdAt        DateTime
+
+  @@unique([monitorId, kind, day])
+  @@index([createdAt])
+}
+
+/// One result of an online evaluation judged again by a stronger model (ADR-283). It is never a row
+/// of evaluation_runs, so nothing a customer reads as a result changes. Erased with its trace.
+model EvaluationAuditResult {
+  id               String   @id
+  projectId        String
+  monitorId        String
+  /// The stored result that was judged again
+  evaluationId     String
+  traceId          String
+  evaluatorVersion Int?
+  model            String
+  /// The UTC day it was judged again, YYYY-MM-DD
+  day              String
+  /// agrees | differs | not_compared
+  agreement        String
+  passed           Boolean?
+  label            String?
+  error            String?
+  costUsd          Float?
+  createdAt        DateTime
+
+  @@unique([projectId, evaluationId])
+  @@index([projectId, traceId])
+  @@index([projectId, monitorId, createdAt])
+  @@index([createdAt])
+}
+
+/// The online evaluations a member lets a stronger model judge again; no row means off (ADR-283).
+model EvaluationAuditSwitch {
+  monitorId   String   @id
+  projectId   String
+  enabledById String
+  enabledAt   DateTime
 }
 
 /// One backfill of an online evaluation over the traces a project already stores: where it stands,
@@ -3549,14 +3689,16 @@ model Annotation {
   email          String?
   scoreOptions   Json?
   expectedOutput String?
-  // "span" | "field" | "message"; null = the trace as a whole
+  // "span" | "field" | "message" | "evaluation"; null = the trace as a whole
   anchorKind     String?
   // The element the comment names: a spanId for span and field anchors, the
-  // turn's traceId for a message anchor
+  // turn's traceId for a message anchor, the evaluation's id for an evaluation anchor
   anchorId       String?
   // What inside that element: "output", "params.temperature", or a message's
   // key; null = the whole element
   anchorPath     String?
+  // What an evaluation result should have been: { passed?, label?, score? } (ADR-283)
+  correction     Json?
 
   @@index([projectId])
   @@index([traceId])
@@ -6470,6 +6612,12 @@ model GatewayGuardrail {
   description String?
   evaluatorId String
   evaluator   Evaluator                   @relation("EvaluatorGatewayGuardrails", fields: [evaluatorId], references: [id], onDelete: Restrict)
+  /// The deploy label the evaluator runs at; null runs its latest version (ADR-285).
+  evaluatorLabel String?
+  /// Which part of the call each evaluator variable reads: { name: "input" | "output" }.
+  variables   Json?
+  /// Whether the evaluator's AS_GUARDRAIL monitor says what runs, as for every row before ADR-285.
+  usesMonitor Boolean                     @default(true)
   direction   GatewayGuardrailDirection
   failureMode GatewayGuardrailFailureMode @default(FAIL_CLOSED)
 
@@ -9263,6 +9411,7 @@ model PiiRedactionDailyOutcome {
 
 /// PII redaction model usage per UTC day, organization, use ("trace_masking", "evaluator") and
 /// outcome, owned by data-privacy: batches, texts, characters, model calls and held repeats.
+/// The free columns sum its unpriced calls: billable characters, and what they cost LangWatch.
 model PiiRedactionDailyUsage {
   day              DateTime @db.Date
   organizationId   String
@@ -9275,7 +9424,30 @@ model PiiRedactionDailyUsage {
   heldTexts        BigInt   @default(0)
   heldCalls        BigInt   @default(0)
   oversizedBatches Int      @default(0)
+  freeCharacters   BigInt   @default(0)
+  freeCostNanoUsd  BigInt   @default(0)
   updatedAt        DateTime @updatedAt
 
   @@id([day, organizationId, use, outcome])
+}
+
+/// An organization whose PII redaction model LangWatch pays for, owned by data-privacy: when one
+/// of its admins accepted paying instead, whether staff keep it free whatever its admins change,
+/// and the last month operators heard its cap was reached.
+model PiiModelFinancing {
+  organizationId  String    @id
+  endedAt         DateTime?
+  endedByUserId   String?
+  keptFree        Boolean   @default(false)
+  capNoticedMonth DateTime? @db.Date
+  /// Staff keep PII checks free up to this much a month at list price; null when not.
+  checksFreeMonthlyNanoUsd BigInt?
+  /// The monthly maximum staff set on PII checks; null for the default.
+  checksMaximumNanoUsd     BigInt?
+  /// The last maximum notice sent for checks, kept as capNoticedMonth is.
+  checksNoticedMonth       DateTime? @db.Date
+  /// The maximum that notice named, and whether the checks were paid for; another has its own.
+  checksNoticedMaximumNanoUsd BigInt?
+  checksNoticedCharged        Boolean?
+  updatedAt       DateTime  @updatedAt
 }

@@ -119,6 +119,7 @@ function buildService({
   });
   const projects = createApiFixture<ProjectApi>({ findOrganizationId: async () => "org-1" });
   const service = EvaluationExecutionService.create({
+    isSaas: true,
     media: judgeFiles(),
     traces: {
       readTracesWithSpans: vi.fn().mockResolvedValue([trace]),
@@ -145,7 +146,11 @@ function buildService({
       },
       routedSearchCall: async () => ({ outcome: "unrouted" }),
     },
-    decisionModels: { resolveDecisionModel: async () => ({ kind: "langwatch" }) },
+    projectModels: { findModelToCall: async () => null },
+    decisionModels: {
+      resolveDecisionModel: async () => ({ kind: "langwatch" }),
+      listDecisionModelsForProject: async () => [],
+    },
     judgeRouting: {
       isRouted: async () => false,
       isInstantRouted: async () => false,
@@ -153,7 +158,6 @@ function buildService({
     },
     monitorJudgments: notKeptMonitorJudgments(),
     projects,
-    installEnvironment: {},
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
       media: judgeFiles(),

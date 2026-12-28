@@ -22,20 +22,27 @@ type Recorded = {
   controlledValue: string | undefined;
   provider: Provider | undefined;
   markers: unknown[];
+  decorations: unknown[];
   mounted: FakeModel | undefined;
+  hasFocus: boolean;
 };
 
 const recorded = vi.hoisted((): Recorded => ({
   controlledValue: undefined,
   provider: undefined,
   markers: [],
+  decorations: [],
   mounted: undefined,
+  hasFocus: true,
 }));
 
 class FakeModel {
   readonly uri = { toString: () => "inmemory://lwql/test.lwql" };
   constructor(private text: string) {}
   getValue = () => this.text;
+  setValue = (text: string) => {
+    this.text = text;
+  };
   getOffsetAt = () => this.text.length;
   getPositionAt = (offset: number) => ({ lineNumber: 1, column: offset + 1 });
   getWordAtPosition = () => null;
@@ -85,10 +92,17 @@ vi.mock("@monaco-editor/react", () => ({
       props.onMount(
         {
           getModel: () => model,
-          createDecorationsCollection: () => ({ set: vi.fn() }),
-          hasTextFocus: () => true,
+          createDecorationsCollection: (decorations: unknown[]) => {
+            recorded.decorations = decorations;
+            return {
+              set: (next: unknown[]) => {
+                recorded.decorations = next;
+              },
+            };
+          },
+          hasTextFocus: () => recorded.hasFocus,
           getValue: model.getValue,
-          setValue: vi.fn(),
+          setValue: model.setValue,
           getDomNode: () => element.parentElement,
         },
         monaco,
@@ -111,10 +125,12 @@ function mount({
   schema,
   value = "SEL",
   markers,
+  litLines,
 }: {
   schema?: LangWatchQLSchema;
   value?: string;
   markers?: Marker[];
+  litLines?: readonly number[];
 }) {
   return renderWithDesignSystem(
     <LwqlEditor
@@ -126,6 +142,7 @@ function mount({
         line: m.startLineNumber,
         column: m.startColumn,
       }))}
+      litLines={litLines}
     />,
   );
 }
@@ -144,6 +161,7 @@ describe("LwqlEditor", () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
+    recorded.hasFocus = true;
   });
 
   describe("given an editor given a schema", () => {
@@ -203,6 +221,50 @@ describe("LwqlEditor", () => {
           expect(completionLabels()).toContain("SELECT");
           expect(completionLabels()).not.toContain("count");
         });
+      });
+    });
+  });
+
+  describe("given an editor given lines its host just changed", () => {
+    describe("when the editor is mounted", () => {
+      /** @scenario "Lines the host just changed are tinted whole" */
+      it("tints each of them, and none the statement does not have", async () => {
+        mount({ schema: SCHEMA, value: "SELECT 1\nFROM traces", litLines: [2, 3] });
+        await screen.findByTestId("lwql-input");
+        await waitFor(() =>
+          expect(recorded.decorations).toEqual([
+            {
+              range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 1 },
+              options: { isWholeLine: true, className: "lw-sql-line-lit" },
+            },
+          ]),
+        );
+      });
+    });
+  });
+
+  describe("given an editor the member is not typing in", () => {
+    describe("when the host changes the text and the lines it just changed at once", () => {
+      /** @scenario "Lines of a statement the host just wrote are tinted on that statement" */
+      it("tints the lines of the new text", async () => {
+        recorded.hasFocus = false;
+        const { rerender } = mount({ schema: SCHEMA, value: "SELECT 1" });
+        await screen.findByTestId("lwql-input");
+        await waitFor(() => expect(recorded.mounted?.getValue()).toBe("SELECT 1"));
+
+        rerender(
+          <LwqlEditor
+            schema={SCHEMA}
+            value={"SELECT 1\nFROM traces"}
+            onChange={vi.fn()}
+            litLines={[2]}
+          />,
+        );
+
+        await waitFor(() => expect(recorded.mounted?.getValue()).toBe("SELECT 1\nFROM traces"));
+        expect(recorded.decorations).toEqual([
+          expect.objectContaining({ range: expect.objectContaining({ startLineNumber: 2 }) }),
+        ]);
       });
     });
   });

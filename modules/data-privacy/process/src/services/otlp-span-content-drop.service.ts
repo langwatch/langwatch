@@ -1,15 +1,22 @@
 import {
+  codingAgentSpanContentKeys,
+  codingAgentSpanEventContentKeys,
+} from "@langwatch/coding-agent-contract";
+import {
   DROPPED_ATTRIBUTES_MARKER_MAX_KEYS,
   PRIVACY_DROPPED_ATTRIBUTES_MARKER_ATTR,
   PRIVACY_DROPPED_MARKER_ATTR,
   matchesAnyAttributePattern,
   type CompiledAttributeMatcher,
+  type ContentCategory,
   type ResolvedDataPrivacy,
   type SpanContentDropResult,
 } from "@langwatch/data-privacy-contract";
 import { createLogger } from "@langwatch/observability";
 import type { OtlpSpan } from "@langwatch/otlp/trace-request";
 
+import { isIndexedDroppedKey } from "../rules/otlp-content-strip.rules.ts";
+import { indexedTurnMatcher } from "../rules/otlp-indexed-turns.rules.ts";
 import { ContentDropPolicyService } from "./content-drop-policy.service.ts";
 import type { DataPrivacyResolutionService } from "./data-privacy-resolution.service.ts";
 
@@ -105,19 +112,40 @@ export class OtlpSpanContentDropService {
     // chat-message array. Done before canonicalization can re-derive
     // gen_ai.system_instructions from a system turn that was left behind.
     const roleStrip = this.policies.rolesDroppedFromChatArrays(policy);
-    const pass = (attributes: OtlpSpan["attributes"]): OtlpSpan["attributes"] =>
-      this.stripRoles(
-        this.stripKeys(attributes, { droppedKeys, dropMatchers }, tally),
+    const categories = this.policies.droppedCategories(policy);
+    const pass = (
+      attributes: OtlpSpan["attributes"],
+      agentKeys: Readonly<Record<string, readonly ContentCategory[]>>,
+    ): OtlpSpan["attributes"] => {
+      const keys = new Set(droppedKeys);
+      for (const [key, gates] of Object.entries(agentKeys)) {
+        if (gates.some((gate) => categories.includes(gate))) keys.add(key);
+      }
+
+      const isInDroppedTurn = indexedTurnMatcher({ attributes, ...roleStrip });
+      const turnsKept = attributes.filter(({ key }) => !isInDroppedTurn(key));
+      tally.droppedCount += attributes.length - turnsKept.length;
+
+      return this.stripRoles(
+        this.stripKeys(turnsKept, { droppedKeys: keys, dropMatchers }, tally),
         roleStrip,
         tally,
       );
+    };
 
-    span.attributes = pass(span.attributes);
+    const spanName = span.name;
+    span.attributes = pass(span.attributes, codingAgentSpanContentKeys({ spanName }));
     for (const event of span.events) {
-      event.attributes = pass(event.attributes);
+      event.attributes = pass(
+        event.attributes,
+        codingAgentSpanEventContentKeys({ spanName, eventName: event.name }),
+      );
     }
 
-    const categories = this.policies.droppedCategories(policy);
+    for (const link of span.links) {
+      link.attributes = pass(link.attributes, codingAgentSpanContentKeys({ spanName }));
+    }
+
     const droppedKeyList = [...tally.droppedAttributeKeys];
     this.stampMarkers(span, categories, droppedKeyList);
 
@@ -135,7 +163,7 @@ export class OtlpSpanContentDropService {
     tally: DropTally,
   ): OtlpSpan["attributes"] {
     return attributes.filter((attr) => {
-      if (rules.droppedKeys.has(attr.key)) {
+      if (rules.droppedKeys.has(attr.key) || isIndexedDroppedKey(attr.key, rules.droppedKeys)) {
         tally.droppedCount++;
 
         return false;

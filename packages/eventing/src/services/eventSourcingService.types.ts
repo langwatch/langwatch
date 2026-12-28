@@ -13,6 +13,7 @@ import type {
 } from "../projections/sealedProjection.ts";
 import type { EventSourcedQueueProcessor } from "../queues/index.ts";
 import type { ExecutionTarget, RetentionPolicyResolver } from "../runtime.types.ts";
+import type { EventAdmission } from "../stores/eventAdmission.types.ts";
 import type { EventStore } from "../stores/eventStore.types.ts";
 import type { EventStoreGate } from "../stores/eventStoreGate.types.ts";
 import type { EventSubscriberDefinition } from "../subscribers/eventSubscriber.types.ts";
@@ -74,6 +75,9 @@ export interface EventSourcingServiceOptions<
 
   /** Which of a command's events may be stored; absent, all of them. */
   eventStoreGate?: EventStoreGate<EventType> | undefined;
+
+  /** Which events may still be stored and projected; absent, all of them. */
+  eventAdmission?: EventAdmission<EventType> | undefined;
   /**
    * Global queue processor shared across all pipelines.
    */

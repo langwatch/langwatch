@@ -19,6 +19,7 @@ import {
 } from "../../../__tests__/recording-analytics.test-helpers.tsx";
 import {
   type LangyPanelSend,
+  type LangyUnsentMessage,
   useLangyDraftRestore,
   useLangyPanelSend,
 } from "../../../behavior/panel/use-langy-panel-send.ts";
@@ -46,8 +47,8 @@ function Panel({
   sendMessage,
   handle,
 }: Engine & { sendMessage: SendMessage; handle: { send: LangyPanelSend | null } }) {
-  const lastSentTextRef = useRef<string | null>(null);
-  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentTextRef });
+  const lastSentRef = useRef<LangyUnsentMessage | null>(null);
+  const restoreDraftOnFailure = useLangyDraftRestore({ lastSentRef });
   // use-langy-turn-failure.ts: a turn error gives the failed send's words back.
   useEffect(() => {
     if (failed) restoreDraftOnFailure();
@@ -57,7 +58,7 @@ function Panel({
     isBusy,
     holdsFirstMessage: false,
     latestAssistantMessageId: void 0,
-    lastSentTextRef,
+    lastSentRef,
     resetRecovery: vi.fn(),
     sendMessage,
     restoreDraftOnFailure,

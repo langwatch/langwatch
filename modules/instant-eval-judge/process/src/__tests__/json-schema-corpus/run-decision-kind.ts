@@ -18,6 +18,7 @@ import { HttpInstantEvalHostedDecisionsChannel } from "../../channels/http/http.
 import { MemoryInstantEvalRateLimiter } from "../support/instant-eval-rate-limiter.test-fakes.ts";
 import {
   type DecisionBadCase,
+  FAKE_GATEWAY,
   FAKE_UPSTREAMS,
   installReply,
   MODEL,
@@ -55,11 +56,13 @@ async function askDecisionKind({
   const channel = HttpInstantEvalHostedDecisionsChannel.create({
     apiKey: "fake-key",
     dispatcher: agent,
+    ...(kind === "systemone" ? { gatewayBaseUrl: FAKE_GATEWAY } : {}),
   });
   const judgement = await channel.classify({
     text: "The reply under judgement.",
     questions: [question],
     model: MODEL,
+    isSystemOne: kind === "systemone",
   });
   return judgement.verdicts;
 }

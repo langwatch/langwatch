@@ -635,7 +635,7 @@ bundle): a request can never dispatch to a provider outside
 
 Inline guardrail call. Gateway pipelines multiple guardrails in parallel and aggregates.
 
-The control plane stops each guardrail at 800 ms on a request and 5 s on a response, or 15 s when it runs PII detection. The gateway waits 16 s for a request or a response and 50 ms for a stream chunk.
+The control plane stops each guardrail at 12 s on a request or a response, a retry on a second model included, or at 15 s when it runs PII detection. An `allow` carries a `reason` only when a fail-open guardrail gave no verdict; the gateway then records it as a fail open, not as a pass. The gateway waits 16 s for a request or a response and 50 ms for a stream chunk.
 
 Request:
 
@@ -647,7 +647,7 @@ Request:
   "direction": "request | response | stream_chunk",
   "guardrail_ids": ["guard_01HZ...", "guard_01HZ..."],
   "content": {
-    "messages": [...],           // present when direction=request
+    "messages": [...],           // present when direction=request, or =response when a guardrail has reads_request
     "output":   "...",           // present when direction=response
     "chunk":    "...",           // present when direction=stream_chunk
     "tools":    [...],
@@ -664,9 +664,12 @@ Response:
   "decision": "allow | block | modify",
   "reason": "PII detected: email",
   "modified_content": { "messages": [...] | "output": "..." | "chunk": "..." },
-  "policies_triggered": ["pii-email", "prompt-injection"]
+  "policies_triggered": ["pii-email", "prompt-injection"],
+  "failed_open": [{ "id": "guard_01HZ...", "reason": "guardrail evaluator timed out" }]
 }
 ```
+
+`failed_open` names each guardrail that let the call through without a verdict, on an allow only. The gateway records them on the span. A gateway that does not know the field ignores it.
 
 Gateway applies modifications **before** dispatch (request direction) or **before** returning to client (response/stream_chunk).
 

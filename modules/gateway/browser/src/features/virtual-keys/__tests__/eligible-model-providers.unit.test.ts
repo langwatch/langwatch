@@ -10,6 +10,19 @@ import {
 } from "../model/eligible-model-providers.ts";
 
 describe("resolveProviderDefaultModel", () => {
+  describe("when the provider is Mistral", () => {
+    /** @scenario A project with only Mistral starts on a current Mistral model */
+    it("names Mistral 5 Flash, not the first model listed", () => {
+      expect(
+        resolveProviderDefaultModel({
+          providerKey: "mistral",
+          providerLabel: "Mistral",
+          providerModels: ["codestral-2508", "mistral-5-flash"],
+        }),
+      ).toBe("mistral/mistral-5-flash");
+    });
+  });
+
   describe("when the provider is a self-hosted custom endpoint", () => {
     it("uses the first custom model in resolver-safe vendor/model form", () => {
       expect(

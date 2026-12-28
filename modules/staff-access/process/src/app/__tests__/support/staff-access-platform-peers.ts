@@ -153,7 +153,7 @@ function usageRow(
 
 /**
  * ACME's tallied usage on the first PII day: Strict spans answered in split calls, one held,
- * one timeout to Presidio, and one evaluator check. Globex has none tallied.
+ * one timeout to Presidio, one evaluator check, guardrails and refused API calls.
  */
 function piiUsage(): PiiRedactionUsageCount[] {
   const acme = { day: PII_DAY, organizationId: "org_acme" };
@@ -195,6 +195,23 @@ function piiUsage(): PiiRedactionUsageCount[] {
       texts: 1,
       characters: 200,
       calls: 1,
+    }),
+    usageRow({
+      ...acme,
+      use: "guardrail",
+      outcome: "ok",
+      batches: 4,
+      texts: 4,
+      characters: 320,
+      calls: 4,
+    }),
+    usageRow({
+      ...acme,
+      use: "gateway",
+      outcome: "price_not_accepted",
+      batches: 2,
+      texts: 2,
+      characters: 90,
     }),
   ];
 }

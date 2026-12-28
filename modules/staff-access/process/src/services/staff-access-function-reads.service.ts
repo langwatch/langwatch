@@ -40,6 +40,7 @@ import { isoText } from "../rules/staff-access.rules.ts";
 import type { StaffAccessActivityFunctionReadsService } from "./staff-access-activity-function-reads.service.ts";
 import type { StaffAccessBillingFunctionReadsService } from "./staff-access-billing-function-reads.service.ts";
 import type { StaffAccessDigestFunctionService } from "./staff-access-digest-function.service.ts";
+import type { StaffAccessErasureFunctionService } from "./staff-access-erasure-function.service.ts";
 import type { StaffAccessExperimentFunctionReadsService } from "./staff-access-experiment-function-reads.service.ts";
 import type { StaffAccessExperimentReplayFunctionService } from "./staff-access-experiment-replay-function.service.ts";
 import type { StaffAccessLangyFunctionReadsService } from "./staff-access-langy-function-reads.service.ts";
@@ -50,6 +51,7 @@ import type { StaffAccessPeopleFunctionReadsService } from "./staff-access-peopl
 import type { StaffAccessPlatformFunctionReadsService } from "./staff-access-platform-function-reads.service.ts";
 import type { StaffAccessPrivacyFunctionService } from "./staff-access-privacy-function.service.ts";
 import type { StaffAccessProviderFunctionReadsService } from "./staff-access-provider-function-reads.service.ts";
+import type { StaffAccessStoredErrorFunctionService } from "./staff-access-stored-error-function.service.ts";
 import type { StaffAccessTelemetryFunctionReadsService } from "./staff-access-telemetry-function-reads.service.ts";
 import type { StaffAccessTopicFunctionReadsService } from "./staff-access-topic-function-reads.service.ts";
 
@@ -72,6 +74,7 @@ type ReadsDeps = Readonly<{
   billing: Pick<StaffAccessBillingFunctionReadsService, "reads">;
   experiments: Pick<StaffAccessExperimentFunctionReadsService, "reads">;
   experimentReplay: Pick<StaffAccessExperimentReplayFunctionService, "reads">;
+  erasures: Pick<StaffAccessErasureFunctionService, "reads">;
   observability: Pick<StaffAccessObservabilityFunctionReadsService, "reads">;
   platformTraces: Pick<StaffAccessTraceFunctionReadsService, "reads" | "trailInputOf">;
   logs: Pick<StaffAccessLogFunctionReadsService, "reads">;
@@ -81,6 +84,7 @@ type ReadsDeps = Readonly<{
   onlineEvaluations: Pick<StaffAccessOnlineEvaluationConfigReadsService, "reads">;
   digest: Pick<StaffAccessDigestFunctionService, "reads">;
   privacy: Pick<StaffAccessPrivacyFunctionService, "reads">;
+  storedErrors: Pick<StaffAccessStoredErrorFunctionService, "reads">;
 }>;
 
 /**
@@ -109,6 +113,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.billing.reads,
       ...deps.experiments.reads,
       ...deps.experimentReplay.reads,
+      ...deps.erasures.reads,
       ...deps.observability.reads,
       ...deps.platformTraces.reads,
       ...deps.logs.reads,
@@ -118,6 +123,7 @@ export class StaffAccessFunctionReadsService {
       ...deps.onlineEvaluations.reads,
       ...deps.digest.reads,
       ...deps.privacy.reads,
+      ...deps.storedErrors.reads,
     };
   }
 

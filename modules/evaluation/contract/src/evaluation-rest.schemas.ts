@@ -53,6 +53,9 @@ export type SavedEvaluatorResolution = Readonly<{
 /** One row addressed by the slug it carries inside a project. */
 export type EvaluationSlugLookup = Readonly<{ projectId: string; slug: string }>;
 
+/** The guardrails that run one saved evaluator. */
+export type EvaluationGuardrailsLookup = Readonly<{ projectId: string; evaluatorId: string }>;
+
 /** A row a slug resolved to, where only its identity is read. */
 export type EvaluationSlugMatch = Readonly<{ id: string }>;
 
@@ -70,9 +73,11 @@ export type RunEvaluatorInput = Readonly<{
   evaluatorVersion?: number | null;
   /** Aborts the downstream judge once the caller's deadline passes or its answer is moot. */
   signal?: AbortSignal | undefined;
+  /** How long the caller waits for the answer; absent, as long as the engine call can take. */
+  answerWithinMs?: number | undefined;
   /** Set only on a guardrail check: which part of the call it judges (ADR-174 decision 16). */
   guardrailDirection?: GuardrailCheckDirection | undefined;
-  /** A guardrail run over REST or SDK: it blocks a request, so Instant keeps the single call. */
+  /** A guardrail run over REST or SDK: it blocks a request, so its judge has less time. */
   isGuardrail?: boolean | undefined;
   /** The guardrail's online evaluation, which its judge calls' spend rows name (ADR-275). */
   onlineEvaluation?: Readonly<{ id: string; name: string }> | undefined;
@@ -88,7 +93,8 @@ export type GuardrailCheckInput = Readonly<{
   projectId: string;
   evaluatorType: string;
   settings: Record<string, unknown>;
-  data: Readonly<{ input: string; output: string }>;
+  /** The call's text, and by name each other variable a judge's prompt reads. */
+  data: Readonly<Record<string, string>> & Readonly<{ input: string; output: string }>;
   /** The monitor's mappings; a code or workflow evaluator reads its variables through them. */
   mappings?: unknown;
   /** The saved workflow a `workflow` evaluator runs; other check types name their own. */

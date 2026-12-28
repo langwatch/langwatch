@@ -1,9 +1,10 @@
-import type { RestIdentity } from "@langwatch/api/hosting";
+import type { RestIdentity } from "@langwatch/api/hosting/door";
 /**
  * The AI Gateway's portable capability: operations a process's own doors
  * call, plus the one budget-resolution read the spend graph makes. Replaces
  * the abstract `GatewayService` — an interface plus its token, not a class.
  */
+import type { Evaluator } from "@langwatch/evaluator-contract";
 import { moduleApi } from "@langwatch/module";
 import type { Instant } from "@langwatch/time";
 import type { z } from "zod";
@@ -67,7 +68,9 @@ import type {
 import type {
   ArchiveGatewayGuardrailInput,
   CreateGatewayGuardrailInput,
+  GatewayGuardrailEvaluator,
   GatewayGuardrailResource,
+  ListedGatewayGuardrail,
   UpdateGatewayGuardrailInput,
 } from "./gateway-guardrail.ts";
 import type { GatewayInternalSpendCommandRecord } from "./gateway-internal.schemas.ts";
@@ -192,6 +195,8 @@ export type GatewayVirtualKeyUpdateCommand = Readonly<{
   id: string;
   organizationId: string;
   actorUserId: string;
+  /** The revision this edit was made from; a key saved since is refused. Absent: not checked. */
+  seenRevision?: string;
   name?: string;
   description?: string | null;
   scopes?: GatewayVirtualKeyScope[];
@@ -408,6 +413,7 @@ export type GatewayGuardrailCheckResult =
         reason: string | null;
         modified_content: Record<string, unknown> | null;
         policies_triggered: string[];
+        failed_open: { id: string; reason: string }[];
       };
     };
 
@@ -722,6 +728,17 @@ export interface GatewaySpendDay {
   readonly requestsWithoutAmount: number;
 }
 
+/** What one guardrail runs: its evaluator at its label, or what the evaluator's monitor says. */
+export type GatewayAttachedGuardrail = Readonly<{
+  projectId: string;
+  evaluatorId: string;
+  evaluatorLabel: string | null;
+  usesMonitor: boolean;
+}>;
+
+/** A guardrail an evaluator's save would leave without a verdict, as its refusal names it. */
+export type GatewayStoppedGuardrail = Readonly<Pick<GatewayGuardrailResource, "id" | "name">>;
+
 export interface GatewayApi extends GatewayInternalProtocol {
   /**
    * The door that verifies the Go data plane's signed calls. A peer family the
@@ -870,11 +887,33 @@ export interface GatewayApi extends GatewayInternalProtocol {
     actorUserId: string;
   }): Promise<GatewayA2aTargetDto>;
 
-  listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
+  listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]>;
   findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
+  /** Every evaluator of the project as a guardrail may run it, the refused ones included. */
+  listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
+  /** One evaluator at a label, or its latest version. */
+  getGuardrailEvaluator(input: {
+    projectId: string;
+    evaluatorId: string;
+    label: string | null;
+  }): Promise<GatewayGuardrailEvaluator>;
   createGuardrail(input: CreateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailResource>;
   archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;
+  /** Guardrails on these evaluators that a working key attaches, in any project (staff reads). */
+  findAttachedGuardrails(input: {
+    evaluatorIds: readonly string[];
+  }): Promise<GatewayAttachedGuardrail[]>;
+  /**
+   * The guardrails on this evaluator that check calls today and could not once it is as given:
+   * those on its latest version, or those on the named label. Evaluator asks before it writes.
+   * `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
+   */
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 

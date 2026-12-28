@@ -118,7 +118,7 @@ const gatewayInternalReserveSessionSchemaDefinition = z.object({
    */
   trace_id: z.string().max(128).optional(),
   requested_model: z.string().max(512).optional(),
-  vendor: z.enum(["openai", "elevenlabs"]),
+  vendor: z.enum(["openai", "elevenlabs", "gemini"]),
   agent_id: z.string().max(256).optional(),
   model: z.string().min(1).max(512),
   /** How the session is priced. A string, so a kind added later still books. */
@@ -292,6 +292,8 @@ export const gatewayInternalGuardrailAnswers = {
     reason: z.string().nullable(),
     modified_content: z.record(z.string(), z.unknown()).nullable(),
     policies_triggered: z.array(z.string()),
+    /** The guardrails that let the call through without a verdict, for the gateway's span. */
+    failed_open: z.array(z.object({ id: z.string(), reason: z.string() })),
   }),
 } as const;
 export const gatewayInternalBucketSpendAnswers = {

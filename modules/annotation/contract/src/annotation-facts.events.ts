@@ -63,6 +63,9 @@ const annotationDeletedEventDataSchemaDefinition = z.object({
   annotationId: z.string().min(1),
   projectId: z.string().min(1),
   traceId: z.string().min(1),
+  /** What it was on; absent on a fact recorded before these were. */
+  anchorKind: z.string().nullable().optional(),
+  anchorId: z.string().nullable().optional(),
   occurredAt: epochMillisSchema,
 });
 export interface AnnotationDeletedEventDataSchema extends Named<

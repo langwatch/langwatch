@@ -59,6 +59,7 @@ import {
   monitorQuerySettingIssues,
   monitorStatementIssues,
   microbatchStatementIssues,
+  queryFieldUnavailableIssue,
   unreadableQuerySettingIssue,
   type MonitorQueryState,
 } from "../rules/monitor-query.rules.ts";
@@ -93,7 +94,7 @@ export class MonitorQueryService {
       });
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read whether the project has the online evaluation query fields; reading off",
       );
       return false;
@@ -103,7 +104,7 @@ export class MonitorQueryService {
   /** A draft's match plan, or the issues that keep it from being saved. */
   async describe(input: MonitorDescribeQueryInput): Promise<MonitorQueryDescription> {
     if (!(await this.isEnabled(input.projectId))) {
-      return { valid: false, issues: [unavailable("query")] };
+      return { valid: false, issues: [queryFieldUnavailableIssue("query")] };
     }
     const state: MonitorQueryState = {
       level: monitorQueryLevelOf(storedMonitorLevel(input.level)),
@@ -162,7 +163,7 @@ export class MonitorQueryService {
     const { projectId, existing, isJudgeSavedNext = false } = input;
     const { write, touched, gated } = writeAfterMove({ write: input.write, existing });
     if (gated.length > 0 && !(await this.isEnabled(projectId))) {
-      throw new MonitorQueryInvalidError(gated.map((field) => unavailable(field)));
+      throw new MonitorQueryInvalidError(gated.map((field) => queryFieldUnavailableIssue(field)));
     }
     const state = stateAfter({ write, existing });
     // Only a query can lack TraceId; whatever the write changed, a deterministic one is rechecked.
@@ -377,12 +378,4 @@ export class MonitorQueryService {
   private describeStatement(input: { projectId: string; sql: string }) {
     return this.options.analytics.describeLangWatchQLStatement(input);
   }
-}
-
-function unavailable(field: MonitorQueryIssue["field"]): MonitorQueryIssue {
-  return {
-    field,
-    code: "query_fields_unavailable",
-    message: "Online evaluation queries are not available on this project yet.",
-  };
 }

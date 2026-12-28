@@ -144,6 +144,31 @@ describe("findHiddenOriginConditions", () => {
     });
   });
 
+  describe("given a read that names its trace ids", () => {
+    const conditionFor = (traceIds: readonly string[]) =>
+      findHiddenOriginConditions({ hiddenOrigins: [LANGY_TRACE_ORIGIN], timeRange, traceIds })[0];
+
+    /** @scenario "A search that names its traces checks only those for a hidden origin" */
+    it("bounds both inner reads by those ids, beside the tenant and the window", () => {
+      const condition = conditionFor(["trace-1", "trace-2"]);
+      const innerReads = condition?.sql.split("FROM trace_analytics WHERE ").slice(1) ?? [];
+
+      expect(innerReads).toHaveLength(2);
+      for (const innerRead of innerReads) {
+        expect(innerRead.startsWith("{{tenantSet}} AND OccurredAt >= ")).toBe(true);
+        expect(innerRead).toContain("AND TraceId IN ({traceIds:Array(String)}) AND ");
+      }
+      expect(condition?.params.traceIds).toEqual(["trace-1", "trace-2"]);
+    });
+
+    it("looks the whole window up when the list of ids is empty", () => {
+      const condition = conditionFor([]);
+
+      expect(condition?.sql).not.toContain("traceIds");
+      expect(condition?.params).not.toHaveProperty("traceIds");
+    });
+  });
+
   describe("given origins to hide and a compiled filter", () => {
     /** @scenario "The list leaves out Langy's turns by default" */
     it("keeps the filter whole and ANDs the exclusion after it", () => {

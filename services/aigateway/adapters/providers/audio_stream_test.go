@@ -562,19 +562,35 @@ func TestDirectAudioEndpoint(t *testing.T) {
 	assert.Equal(t, "https://acme.openai.azure.com/openai/deployments/transcribe-prod/audio/transcriptions"+
 		"?api-version="+azureAudioAPIVersion, got.url)
 
-	// A proxy in front of OpenAI and every other provider answer through
+	// Transcription behind a base URL and every other provider answer through
 	// Bifrost. A keyless or blank Azure credential gets no direct audio
 	// endpoint and is refused by credentialGap.
 	proxied := openAIAudioCredential()
 	proxied.Extra = map[string]string{"base_url": "https://proxy.acme.test/v1"}
+	_, ok = router.directAudioEndpoint(audioCall{cred: proxied, model: "whisper-1"}, "transcriptions")
+	assert.False(t, ok, "openai transcription behind a base url")
 	for name, cred := range map[string]domain.Credential{
-		"openai behind a base url": proxied,
-		"azure without a key":      {ProviderID: domain.ProviderAzure, Extra: azure.Extra},
-		"azure with a blank key":   {ProviderID: domain.ProviderAzure, APIKey: "   ", Extra: azure.Extra},
-		"anthropic":                {ProviderID: domain.ProviderAnthropic, APIKey: "sk-ant"},
+		"azure without a key":    {ProviderID: domain.ProviderAzure, Extra: azure.Extra},
+		"azure with a blank key": {ProviderID: domain.ProviderAzure, APIKey: "   ", Extra: azure.Extra},
+		"anthropic":              {ProviderID: domain.ProviderAnthropic, APIKey: "sk-ant"},
 	} {
 		_, ok := router.directAudioEndpoint(audioCall{cred: cred, model: "m"}, "speech")
 		assert.False(t, ok, name)
+	}
+}
+
+// @scenario "Speech on an OpenAI credential goes to the address the credential names"
+func TestOpenAISpeechGoesToTheCredentialAddress(t *testing.T) {
+	t.Parallel()
+
+	for _, address := range []string{"https://eu.api.openai.com/v1", "https://eu.api.openai.com"} {
+		cred := openAIAudioCredential()
+		cred.Extra = map[string]string{"base_url": address}
+
+		got, ok := (&BifrostRouter{}).directAudioEndpoint(audioCall{cred: cred, model: "gpt-4o-mini-tts"}, "speech")
+
+		require.True(t, ok)
+		assert.Equal(t, audioEndpoint{"https://eu.api.openai.com/v1/audio/speech", "Authorization", "Bearer sk-secret"}, got)
 	}
 }
 

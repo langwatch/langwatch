@@ -66,14 +66,32 @@ Feature: Guardrails wrap every gateway dispatch
       And the redaction is transparent to the client (no error, no warning header)
       And the OTel trace has `langwatch.guardrail.post.verdict=modify`
 
-    @integration @unimplemented
-    Scenario: content-block responses skip post-evaluation
-      Given the upstream returns a tool_calls response (no text)
-      When the post-guardrail would otherwise run
-      Then the guardrail is NOT invoked on the tool_calls payload
-      And the OTel trace has `langwatch.guardrail.post.skipped=no_text`
-      # Deny / modify decisions on structured output go through `pre` or a
-      # dedicated content-aware guardrail; post-response only evaluates text.
+    @unit
+    Scenario: a response guardrail reads the text and the tool calls of every format
+      Given the same answer from /v1/chat/completions, /v1/responses, /v1/messages and Gemini's generateContent
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text of the answer, then the name and the arguments of each tool call
+      And it gets every choice of an answer with more than one
+      And it gets no reasoning, id or token count
+
+    @unit
+    Scenario: a part of an answer the gateway does not know is judged as it came
+      Given an answer with a text and a part of another kind, such as a web search the provider ran
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text, then the JSON of that part
+      And only reasoning is left out
+
+    @unit
+    Scenario: a streamed answer is read as the same answer in one piece
+      Given an answer that arrived as a stream of pieces
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the text it would get had the answer not been streamed
+
+    @unit
+    Scenario: an answer the gateway cannot read is judged as it came
+      Given an answer with no text or tool call the gateway knows, or one it cannot read to its end
+      When the gateway sends it to a response guardrail
+      Then the guardrail gets the whole body
 
     @integration @unimplemented
     Scenario: post-guardrail fires on /v1/chat/completions AND /v1/messages
@@ -101,16 +119,16 @@ Feature: Guardrails wrap every gateway dispatch
   Rule: Guardrail latency budget is enforced
 
     @integration @unimplemented
-    Scenario: pre-guardrail exceeding 800ms times out and the request fails closed
-      Given a request-direction guardrail, not PII detection, is slower than 800ms
+    Scenario: pre-guardrail exceeding 12 seconds times out and the request fails closed
+      Given a request-direction guardrail, not PII detection, is slower than 12 seconds
       When a request arrives
       Then the gateway returns 503 with error.type "service_unavailable"
       And the log records `langwatch.guardrail.timeout=pre`
       And the request does NOT silently bypass the guardrail (fail-closed)
 
     @unit
-    Scenario: the control plane stops a request-direction check at its 800ms deadline
-      Given a request-direction guardrail, not PII detection, whose evaluator is still running after 800ms
+    Scenario: the control plane stops a request-direction check at 12 seconds
+      Given a request-direction guardrail, not PII detection, whose evaluator is still running after 12 seconds
       When the guardrail check is asked for a verdict
       Then it answers by the deadline that the check has no verdict, which the data plane receives as a retryable 503
       And the evaluator's run is told to stop
@@ -124,21 +142,21 @@ Feature: Guardrails wrap every gateway dispatch
       And the evaluator answers an error result, never a verdict
 
     @unit
-    Scenario: the control plane stops a response-direction check at 5 seconds
-      Given a response-direction guardrail, not PII detection, whose evaluator is still running after 5 seconds
+    Scenario: the control plane stops a response-direction check at 12 seconds
+      Given a response-direction guardrail, not PII detection, whose evaluator is still running after 12 seconds
       Then a fail-closed guardrail has no verdict, which the data plane receives as a retryable 503
       And a fail-open guardrail allows
       And the evaluator's run is told to stop
 
     @unit
     Scenario: the guardrail lookups stop at the direction's usual limit whatever evaluator they would have found
-      Given a check whose guardrail or monitor lookup does not answer
-      Then a request-direction check answers at 800ms that it has no verdict
-      And a response-direction check answers so at 5 seconds
+      Given a check whose guardrail lookup does not answer
+      Then a request-direction or response-direction check answers at 12 seconds that it has no verdict
+      And a lookup of the monitor or the evaluator that does not answer follows each guardrail's failure mode
 
     @unit
     Scenario: PII detection on a request or a response has 15 seconds
-      Given a request-direction or response-direction guardrail that runs PII detection and answers after 10 seconds
+      Given a request-direction or response-direction guardrail that runs PII detection and answers after 13 seconds
       When the guardrail check is asked for a verdict
       Then it answers allow when no PII was found and block when some was
 
@@ -151,7 +169,7 @@ Feature: Guardrails wrap every gateway dispatch
     @unit
     Scenario: PII detection beside another guardrail leaves the other its usual limit
       Given a request or a response with a PII detection guardrail and another one that does not answer
-      When 800ms have passed on the request, or 5 seconds on the response
+      When 12 seconds have passed
       Then the other evaluator is told to stop and PII detection runs on
       And a block by PII detection is the answer, whatever the other's failure mode
       And when PII detection allows, a fail-closed other leaves the check without a verdict and a fail-open other allows
@@ -181,13 +199,37 @@ Feature: Guardrails wrap every gateway dispatch
     Scenario: a fail-open guardrail allows when the deadline passes
       Given a fail-open request-direction guardrail whose evaluator never answers
       When the deadline passes
-      Then the check answers allow
+      Then the check answers allow, with the reason that no verdict came in time
+
+    @unit
+    Scenario: an allow that no guardrail granted says why
+      Given a fail-open guardrail that gave no verdict, by a timeout or an evaluator error
+      When the check answers allow
+      Then the answer carries the reason
+      And the data plane logs it, counts it as fail open and marks the span `langwatch.guardrail.fail_open=true`
+      But an allow every guardrail granted carries no reason and no mark
+
+    @unit
+    Scenario: a stream chunk let through without a verdict marks the span and the log
+      Given a stream whose chunk guardrail gives no verdict in time, or answers allow with a reason
+      When the chunks pass through
+      Then every chunk reaches the client
+      And the first one is logged as fail open and marks the span `langwatch.guardrail.fail_open=true`
+      And later chunks of the same stream add no log line and no event
 
     @unit
     Scenario: the caller's cancellation reaches the evaluator
       Given the data plane abandons a guardrail check while its evaluator runs
       Then the evaluator's run is told to stop
       And the guardrail fails by its failure mode
+
+    @unit
+    Scenario: a guardrail whose code found no free slot follows its failure mode
+      Given a guardrail that runs a code or workflow evaluator
+      When too many code runs are in progress and its code gets no turn
+      Then the check gives no verdict
+      And a guardrail that fails closed answers a retryable 503, not a block
+      And one that fails open lets the call through, listed as failed open
 
     @unit
     Scenario: a guardrail check answers by its deadline even when the evaluator ignores the abort
@@ -262,6 +304,35 @@ Feature: Guardrails wrap every gateway dispatch
       Given one evaluator with two enabled guardrail monitors on different version labels
       When the gateway checks a request
       Then it runs the monitor created first, by creation time and then id, on every request
+
+    @unit
+    Scenario: the gateway allows a request whose PII detection is switched off
+      Given a fail-closed guardrail whose PII evaluator has only switched-off guardrail monitors
+      When the gateway checks a request
+      Then the request is allowed and no evaluator runs
+      And a guardrail on another evaluator without an enabled monitor still follows its failure mode
+
+    @unit
+    Scenario: a guardrail whose monitor cannot be read follows its failure mode
+      Given a guardrail without an enabled monitor, and a read of its switched-off monitors that fails
+      When the gateway checks a request
+      Then a fail-open guardrail allows the request
+      And a fail-closed one has no verdict, which the data plane receives as a retryable 503
+
+    @unit
+    Scenario: PII detection that is not paid for lets the call through whatever the failure mode
+      Given a guardrail that runs PII detection, on its evaluator or on a monitor
+      And PII detection is skipped because the plan does not include it or its price is not accepted
+      When the gateway checks a request
+      Then the request is allowed on a fail-closed guardrail as on a fail-open one
+      And the answer names the guardrail with why its text was not checked
+      And PII detection that could not run still follows the failure mode
+
+    @unit
+    Scenario: a block wins over a guardrail whose monitor is still being read
+      Given a guardrail that blocks beside one whose switched-off monitors are still being read
+      When the gateway checks a request
+      Then the answer is the block, with its reason
 
     @unit
     Scenario: the gateway hands the monitor's mappings to the guardrail check

@@ -1,10 +1,18 @@
+import { isDeepStrictEqual } from "node:util";
+
 import type {
   GuardrailConversation,
   GuardrailConversationInput,
+  GuardrailConversationReading,
 } from "@langwatch/evaluation-contract";
 import type { Trace, TraceApi } from "@langwatch/trace-contract";
 import { extractReadableText } from "@langwatch/trace-contract/transcript";
 
+import {
+  mayHideContent,
+  type ReadProtections,
+  withContentShown,
+} from "../../../rules/evaluation-read-protections.rules.ts";
 import {
   EVALUATION_THREAD_READ_MAX_BYTES,
   evaluationRenderBudget,
@@ -43,17 +51,52 @@ export class EvaluationGuardrailCallService {
     return this.deps.flag.isOn(projectId);
   }
 
-  /** The thread's stored turns, oldest first, with what the calling key may not read left out. */
+  /** The thread's conversation; hidden when the key may not see all of what is read of it. */
   async readConversation({
+    principal,
+    reads,
+    ...thread
+  }: GuardrailConversationInput): Promise<GuardrailConversationReading> {
+    const protections = await this.deps.traces.resolveApiKeyProtections({
+      projectId: thread.projectId,
+      principal,
+    });
+    if (!mayHideContent(protections)) {
+      return { kind: "read", ...(await this.conversationOf({ ...thread, protections })) };
+    }
+    // Read again on a difference: a turn stored between the two reads differs once, not twice.
+    const visible =
+      (await this.wholeConversation({ ...thread, reads, protections })) ??
+      (await this.wholeConversation({ ...thread, reads, protections }));
+
+    return visible ? { kind: "read", ...visible } : { kind: "hidden" };
+  }
+
+  /** What the key sees of the thread, or undefined when a reader of all content reads more. */
+  private async wholeConversation({
+    reads,
+    protections,
+    ...thread
+  }: Omit<GuardrailConversationInput, "principal"> & {
+    protections: ReadProtections;
+  }): Promise<GuardrailConversation | undefined> {
+    const [visible, whole] = await Promise.all([
+      this.conversationOf({ ...thread, protections }),
+      this.conversationOf({ ...thread, protections: withContentShown(protections) }),
+    ]);
+
+    return isDeepStrictEqual(visible[reads], whole[reads]) ? visible : undefined;
+  }
+
+  /** The thread's stored turns, oldest first, as a reader with these protections sees them. */
+  private async conversationOf({
     projectId,
     threadId,
     settings,
-    principal,
-  }: GuardrailConversationInput): Promise<GuardrailConversation> {
-    const protections = await this.deps.traces.resolveApiKeyProtections({
-      projectId,
-      principal,
-    });
+    protections,
+  }: Omit<GuardrailConversationInput, "principal" | "reads"> & {
+    protections: ReadProtections;
+  }): Promise<GuardrailConversation> {
     const traces = await this.deps.traces.readThreadsTraces({
       projectId,
       threadIds: [threadId],

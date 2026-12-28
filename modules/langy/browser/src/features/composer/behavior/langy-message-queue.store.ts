@@ -4,6 +4,7 @@
  * Spec: modules/langy/specs/langy-queue-while-busy.feature
  */
 import { defineSlice } from "@langwatch/browser-host/global-store";
+import type { LangyChoiceSelection } from "@langwatch/langy-contract";
 
 import {
   hasLeftChat,
@@ -22,6 +23,8 @@ export type LangyQueuedMessage = Readonly<{
   images: readonly LangyDraftImage[];
   /** Its not-sent notice was on screen: only then may a leave drop it. */
   shownAsUnsent?: boolean;
+  /** The card this answers, for a click made while the turn ran; the person typed nothing. */
+  selection?: LangyChoiceSelection;
 }>;
 
 /** The key a conversation's hold is kept under: a conversation with no id yet is "". */

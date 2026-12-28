@@ -42,7 +42,7 @@ export class OnlineEvaluationEstimateRatesService {
       return { readable: true, rates: managed ? [] : rates };
     } catch (error) {
       logger.warn(
-        { projectId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, error },
         "Could not read the project's cost rules for the online evaluation estimate; unpriced",
       );
       return { readable: false };

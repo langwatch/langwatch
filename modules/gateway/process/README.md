@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`GatewayApi`)
 
-Peers call these through the token, declared at `../contract/src/gateway.api.ts:725`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/gateway.api.ts:742`; nothing else in this package is public.
 It extends `GatewayInternalProtocol`.
 
 #### `internalDoor`
@@ -368,13 +368,29 @@ archiveProjectA2aTarget(input: { id: string; projectId: string; actorUserId: str
 #### `listGuardrails`
 
 ```typescript
-listGuardrails(projectId: string): Promise<GatewayGuardrailResource[]>;
+listGuardrails(projectId: string): Promise<ListedGatewayGuardrail[]>;
 ```
 
 #### `findGuardrail`
 
 ```typescript
 findGuardrail(input: { id: string; projectId: string }): Promise<GatewayGuardrailResource | null>;
+```
+
+#### `listGuardrailEvaluators`
+
+Every evaluator of the project as a guardrail may run it, the refused ones included.
+
+```typescript
+listGuardrailEvaluators(projectId: string): Promise<GatewayGuardrailEvaluator[]>;
+```
+
+#### `getGuardrailEvaluator`
+
+One evaluator at a label, or its latest version.
+
+```typescript
+getGuardrailEvaluator(input: { projectId: string; evaluatorId: string; label: string | null; }): Promise<GatewayGuardrailEvaluator>;
 ```
 
 #### `createGuardrail`
@@ -393,6 +409,22 @@ updateGuardrail(input: UpdateGatewayGuardrailInput): Promise<GatewayGuardrailRes
 
 ```typescript
 archiveGuardrail(input: ArchiveGatewayGuardrailInput): Promise<void>;
+```
+
+#### `findAttachedGuardrails`
+
+Guardrails on these evaluators that a working key attaches, in any project (staff reads).
+
+```typescript
+findAttachedGuardrails(input: { evaluatorIds: readonly string[]; }): Promise<GatewayAttachedGuardrail[]>;
+```
+
+#### `findGuardrailsStoppedBy`
+
+The guardrails on this evaluator that check calls today and could not once it is as given: those on its latest version, or those on the named label. Evaluator asks before it writes. `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
+
+```typescript
+findGuardrailsStoppedBy(input: { evaluator: Evaluator; label?: string; nothingRuns?: boolean; }): Promise<GatewayStoppedGuardrail[]>;
 ```
 
 #### `listVisibleVirtualKeys`
@@ -996,7 +1028,7 @@ Answers at `/api/internal/gateway/resolve-key`.
 
 ```typescript
 // Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:157)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:361
 ```
 
 #### `POST /api/internal/gateway/codex/refresh` · `gatewayInternalCodexRefresh`
@@ -1007,7 +1039,7 @@ Answers at `/api/internal/gateway/codex/refresh`.
 
 ```typescript
 // Rawbody: "text" (inline, src/transport/gateway-internal.rest.ts:170)
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:361
 ```
 
 #### `GET /api/internal/gateway/config/:vk_id` · `gatewayInternalConfig`
@@ -1021,7 +1053,7 @@ Answers at `/api/internal/gateway/config/:vk_id`.
 interface Params {
   vk_id: string;
 }
-type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:359
+type Headers = z.infer<typeof gatewayInternalHeadersSchema>; // ../contract/src/gateway-internal.schemas.ts:361
 ```
 
 #### `GET /api/internal/gateway/changes` · `gatewayInternalChanges`
@@ -1031,7 +1063,7 @@ Authenticated: the Go data plane signs every call with the deployment's own gate
 Answers at `/api/internal/gateway/changes`.
 
 ```typescript
-// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:369
+// Query: gatewayInternalChangesQuerySchema, ../contract/src/gateway-internal.schemas.ts:371
 interface Query {
   organization_id?: string;
   since?: string;
@@ -1056,7 +1088,7 @@ Authenticated: the Go data plane signs every call with the deployment's own gate
 Answers at `/api/internal/gateway/budget-bucket-spend`.
 
 ```typescript
-// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:378
+// Query: gatewayInternalBucketQuerySchema, ../contract/src/gateway-internal.schemas.ts:380
 interface Query {
   budget_id?: string;
   end_user_id?: string;
@@ -1829,60 +1861,80 @@ type Output = z.infer<typeof gatewayCacheRuleDtoSchema>; // ../contract/src/gate
 
 ### `gatewayGuardrails`
 
-Contract `../contract/src/gateway-guardrail.trpc.ts:41`, router `src/transport/gateway-guardrail.trpc.ts:12`.
+Contract `../contract/src/gateway-guardrail.trpc.ts:55`, router `src/transport/gateway-guardrail.trpc.ts:12`.
 
-| Procedure                   | Kind     | Gate                                  | Input                        | Output                           |
-| --------------------------- | -------- | ------------------------------------- | ---------------------------- | -------------------------------- |
-| `gatewayGuardrails.list`    | query    | Permission `gatewayGuardrails:view`   | `projectScopeSchema`         | inline                           |
-| `gatewayGuardrails.get`     | query    | Permission `gatewayGuardrails:view`   | `guardrailIdSchema`          | inline                           |
-| `gatewayGuardrails.create`  | mutation | Permission `gatewayGuardrails:manage` | `guardrailCreateInputSchema` | `gatewayGuardrailResourceSchema` |
-| `gatewayGuardrails.update`  | mutation | Permission `gatewayGuardrails:manage` | `guardrailUpdateInputSchema` | `gatewayGuardrailResourceSchema` |
-| `gatewayGuardrails.archive` | mutation | Permission `gatewayGuardrails:manage` | `guardrailIdSchema`          | `guardrailArchivedSchema`        |
+| Procedure                            | Kind     | Gate                                  | Input                           | Output                            |
+| ------------------------------------ | -------- | ------------------------------------- | ------------------------------- | --------------------------------- |
+| `gatewayGuardrails.list`             | query    | Permission `gatewayGuardrails:view`   | `projectScopeSchema`            | inline                            |
+| `gatewayGuardrails.get`              | query    | Permission `gatewayGuardrails:view`   | `guardrailIdSchema`             | inline                            |
+| `gatewayGuardrails.evaluators`       | query    | Permission `gatewayGuardrails:view`   | `projectScopeSchema`            | inline                            |
+| `gatewayGuardrails.evaluatorAtLabel` | query    | Permission `gatewayGuardrails:view`   | `guardrailEvaluatorScopeSchema` | `gatewayGuardrailEvaluatorSchema` |
+| `gatewayGuardrails.create`           | mutation | Permission `gatewayGuardrails:manage` | `guardrailCreateInputSchema`    | `gatewayGuardrailResourceSchema`  |
+| `gatewayGuardrails.update`           | mutation | Permission `gatewayGuardrails:manage` | `guardrailUpdateInputSchema`    | `gatewayGuardrailResourceSchema`  |
+| `gatewayGuardrails.archive`          | mutation | Permission `gatewayGuardrails:manage` | `guardrailIdSchema`             | `guardrailArchivedSchema`         |
 
 ```typescript
 // gatewayGuardrails.list
-// Input: projectScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:16
+// Input: projectScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:19
 interface Input {
   projectId: string;
 }
-// Output: gatewayGuardrailResourceSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:44)
+// Output: listedGatewayGuardrailSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:58)
 
 // gatewayGuardrails.get
-// Input: guardrailIdSchema, ../contract/src/gateway-guardrail.trpc.ts:17
+// Input: guardrailIdSchema, ../contract/src/gateway-guardrail.trpc.ts:20
 interface Input {
   projectId: string;
   id: string;
 }
-// Output: gatewayGuardrailResourceSchema.nullable() (inline, ../contract/src/gateway-guardrail.trpc.ts:48)
+// Output: gatewayGuardrailResourceSchema.nullable() (inline, ../contract/src/gateway-guardrail.trpc.ts:62)
+
+// gatewayGuardrails.evaluators
+type Input = z.infer<typeof projectScopeSchema>; // ../contract/src/gateway-guardrail.trpc.ts:19
+// Output: gatewayGuardrailEvaluatorSchema.array() (inline, ../contract/src/gateway-guardrail.trpc.ts:67)
+
+// gatewayGuardrails.evaluatorAtLabel
+// Input: guardrailEvaluatorScopeSchema, ../contract/src/gateway-guardrail.trpc.ts:46
+interface Input {
+  projectId: string;
+  evaluatorId: string;
+  label: string | null;
+}
+type Output = z.infer<typeof gatewayGuardrailEvaluatorSchema>; // ../contract/src/gateway-guardrail.ts:62
 
 // gatewayGuardrails.create
-// Input: guardrailCreateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:19
+// Input: guardrailCreateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:22
 interface Input {
   projectId: string;
   name: string;
   description?: string | null;
   evaluatorId: string;
+  evaluatorLabel?: string | null;
+  variables?: Record<string, "input" | "output">;
   direction: "PRE" | "POST" | "STREAM_CHUNK";
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:42
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
 
 // gatewayGuardrails.update
-// Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:28
+// Input: guardrailUpdateInputSchema, ../contract/src/gateway-guardrail.trpc.ts:33
 interface Input {
   projectId: string;
   id: string;
   name?: string;
   description?: string | null;
   evaluatorId?: string;
+  evaluatorLabel?: string | null;
+  variables?: Record<string, "input" | "output">;
   direction?: "PRE" | "POST" | "STREAM_CHUNK";
   failureMode?: "FAIL_OPEN" | "FAIL_CLOSED";
+  seenUpdatedAt?: unknown;
 }
-type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:42
+type Output = z.infer<typeof gatewayGuardrailResourceSchema>; // ../contract/src/gateway-guardrail.ts:108
 
 // gatewayGuardrails.archive
-type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:17
-// Output: guardrailArchivedSchema, ../contract/src/gateway-guardrail.trpc.ts:39
+type Input = z.infer<typeof guardrailIdSchema>; // ../contract/src/gateway-guardrail.trpc.ts:20
+// Output: guardrailArchivedSchema, ../contract/src/gateway-guardrail.trpc.ts:53
 interface Output {
   ok: true;
 }
@@ -2033,7 +2085,7 @@ type Input = z.infer<typeof virtualKeyApiCreateInputSchema>; // ../contract/src/
 type Output = z.infer<typeof virtualKeyMintedSchema>; // ../contract/src/gateway.responses.ts:68
 
 // virtualKeys.update
-type Input = z.infer<typeof virtualKeyApiUpdateInputSchema>; // ../contract/src/virtual-key.schemas.ts:146
+type Input = z.infer<typeof virtualKeyApiUpdateInputSchema>; // ../contract/src/virtual-key.schemas.ts:148
 type Output = z.infer<typeof virtualKeyCamelDtoSchema>; // ../contract/src/gateway.responses.ts:55
 
 // virtualKeys.rotate
@@ -2160,10 +2212,10 @@ Run by the tasks process, before serve.
 
 | Kind   | Leaf                          | Environment variable                    | Declared at                            |
 | ------ | ----------------------------- | --------------------------------------- | -------------------------------------- |
-| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1299`          |
-| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1301`          |
-| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1302`          |
-| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1303`          |
+| secret | `internalSecret`              | `LW_GATEWAY_INTERNAL_SECRET`            | `src/app/gateway.app.ts:1334`          |
+| secret | `internalSecretPrevious`      | `LW_GATEWAY_INTERNAL_SECRET_PREVIOUS`   | `src/app/gateway.app.ts:1336`          |
+| secret | `jwtSecret`                   | `LW_GATEWAY_JWT_SECRET`                 | `src/app/gateway.app.ts:1337`          |
+| secret | `virtualKeyPepper`            | `LW_VIRTUAL_KEY_PEPPER`                 | `src/app/gateway.app.ts:1338`          |
 | config | `spendSettlementGraceMs`      | `LW_SPEND_SETTLEMENT_GRACE_MS`          | `../contract/src/gateway.config.ts:30` |
 | config | `internalUrl`                 | `LW_GATEWAY_INTERNAL_URL`               | `../contract/src/gateway.config.ts:32` |
 | config | `controlPlaneUrl`             | `GATEWAY_CONTROL_PLANE_URL`             | `../contract/src/gateway.config.ts:34` |

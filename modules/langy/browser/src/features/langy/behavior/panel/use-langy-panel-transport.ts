@@ -26,7 +26,10 @@ import {
 import { navigateDedupKey, reserveNavigate } from "../../../../model/langy-navigate-dedup.ts";
 import { executeUiAction } from "../../../../model/ui-actions/execute-ui-action.ts";
 import { type LangyUiActionHandlers } from "../../../../model/ui-actions/langy-ui-action-types.ts";
-import { isOnPageOwningAction } from "../../../../model/ui-actions/manifest-routes.ts";
+import {
+  isOnPageOwningAction,
+  pageActionFamiliesOf,
+} from "../../../../model/ui-actions/manifest-routes.ts";
 import {
   type LangyDraftImage,
   useLangyComposerImages,
@@ -41,7 +44,7 @@ import {
 import { isFollowingAnotherPersonsTurn } from "../logic/langy-turn-page-control.ts";
 import { isInternalHref } from "../logic/spa-link.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
-import { holdUnsent } from "./use-langy-panel-send.ts";
+import { holdUnsent, type LangyUnsentMessage } from "./use-langy-panel-send.ts";
 
 type ApiUtils = ReturnType<typeof api.useUtils>;
 type Router = ReturnType<typeof useRouter>;
@@ -331,24 +334,30 @@ function idsDestination({
 /** Another chat's send since the left one keeps its own words here, for its own failure. */
 function forgetLeftFirstSendText({
   store,
-  lastSentTextRef,
+  lastSentRef,
 }: {
   store: LangyStoreState;
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
 }): void {
-  if (lastSentTextRef.current === store.awaitingFirstSend?.text) lastSentTextRef.current = null;
+  if (lastSentRef.current?.words === store.awaitingFirstSend?.text) forgetSentWords(lastSentRef);
+}
+
+/** Drops the words a send carried; its clicks stay, as they go back to their own conversation. */
+function forgetSentWords(lastSentRef: RefObject<LangyUnsentMessage | null>): void {
+  const clicks = lastSentRef.current?.clicks ?? [];
+  lastSentRef.current = clicks.length > 0 ? { words: null, clicks } : null;
 }
 
 /** The left first send's ids landed: its conversation is noted, never opened here. */
 function landLeftFirstSend({
   ids,
-  lastSentTextRef,
+  lastSentRef,
 }: {
   ids: TurnIds;
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
 }): void {
   const store = useLangyStore.getState();
-  forgetLeftFirstSendText({ store, lastSentTextRef });
+  forgetLeftFirstSendText({ store, lastSentRef });
   const firstSendId = store.awaitingFirstSend?.id;
   if (firstSendId !== undefined) {
     useLangyMessageQueue
@@ -389,13 +398,13 @@ function noteUnshownFirstSend({
  * once as not sent wherever the person is, the page's own chat included, and are never sent there.
  */
 function handBackLeftFirstSend({
-  lastSentTextRef,
+  lastSentRef,
 }: {
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
 }): void {
   const store = useLangyStore.getState();
   const waiting = store.awaitingFirstSend;
-  forgetLeftFirstSendText({ store, lastSentTextRef });
+  forgetLeftFirstSendText({ store, lastSentRef });
   if (waiting) {
     useLangyMessageQueue.getState().showUnsent({ firstSendId: waiting.id, text: waiting.text });
   }
@@ -420,19 +429,19 @@ function giveContinueWordsBack({
   destination,
   conversationId,
   words,
-  lastSentTextRef,
+  lastSentRef,
 }: {
   destination: ReturnType<typeof failureDestination>;
   conversationId: string | null;
   words: ContinueWords | null;
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
 }): void {
   if (!words?.text || !conversationId) return;
   if (destination === "own chat") {
     holdUnsent({ text: words.text, conversationId, images: words.images });
   }
   if (destination !== "open chat") return;
-  lastSentTextRef.current = words.text;
+  lastSentRef.current = { words: words.text, clicks: lastSentRef.current?.clicks ?? [] };
   useLangyComposerImages.getState().holdAsLastSent(words.images);
 }
 
@@ -445,12 +454,12 @@ function takeSendFailure({
   sent,
   firstSend,
   continueWords,
-  lastSentTextRef,
+  lastSentRef,
 }: {
   sent: { conversationId: string | null; firstSendId: number | null; aborted: boolean };
   firstSend: FirstSendWords | null;
   continueWords: ContinueWords | null;
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
 }): boolean {
   const store = useLangyStore.getState();
   const { conversationId, firstSendId, aborted } = sent;
@@ -463,7 +472,7 @@ function takeSendFailure({
   const ownFirstSend = firstSendId !== null && store.awaitingFirstSend?.id === firstSendId;
   // No ids will come for a Stop kept for it to name.
   if (firstSendId !== null) store.takeStoppedFirstSend(firstSendId);
-  if (destination === "left first send") handBackLeftFirstSend({ lastSentTextRef });
+  if (destination === "left first send") handBackLeftFirstSend({ lastSentRef });
   // Its chat is off screen and will never be named: it and its set-aside words show as not sent.
   if (destination === "nowhere" && firstSendId !== null && !scopeLeft) {
     useLangyMessageQueue.getState().showUnsent({ firstSendId, text: firstSend?.text ?? null });
@@ -472,7 +481,7 @@ function takeSendFailure({
   if (destination !== "left first send" && ownFirstSend) store.abandonLeftFirstSend();
   // A stopped send may still have landed, so its words are not offered again.
   if (!aborted && !scopeLeft) {
-    giveContinueWordsBack({ destination, conversationId, words: continueWords, lastSentTextRef });
+    giveContinueWordsBack({ destination, conversationId, words: continueWords, lastSentRef });
   }
   if (destination === "left first send") return true;
   return (destination === "nowhere" || destination === "own chat") && !aborted;
@@ -530,7 +539,7 @@ function forgetSettledSend({
 function opensInOpenChat({
   ids,
   sent,
-  lastSentTextRef,
+  lastSentRef,
   strand,
 }: {
   ids: TurnIds;
@@ -543,7 +552,7 @@ function opensInOpenChat({
     /** Stopped here before its ids: nothing of it streams or shows in the chat on screen. */
     stopped: boolean;
   };
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
   strand: () => void;
 }): boolean {
   const store = useLangyStore.getState();
@@ -561,7 +570,7 @@ function opensInOpenChat({
   // Taken whatever the destination: only a send whose chat is gone needs it sent from here.
   const stopKept = sent.firstSendId !== null && store.takeStoppedFirstSend(sent.firstSendId);
   if (destination === "left first send") {
-    landLeftFirstSend({ ids, lastSentTextRef });
+    landLeftFirstSend({ ids, lastSentRef });
     return false;
   }
   // Nothing of it is on screen: stranding, or dropping the held words, would hit the open chat.
@@ -577,7 +586,7 @@ function opensInOpenChat({
   if (destination === "other chat" || sent.stopped) return false;
   if (destination === "elsewhere") {
     // Its turn runs where it was sent, so the words are not handed back as a draft here.
-    lastSentTextRef.current = null;
+    lastSentRef.current = null;
     strand();
     return false;
   }
@@ -600,10 +609,10 @@ function strandWhenPageLeavesFirstSend(strand: () => void): () => void {
  * Leaving a chat forgets what its last send carried, so a failure the next chat shows never hands
  * those words back there. Each send keeps its own words for its own failure.
  */
-function forgetSentWordsOnLeave(lastSentTextRef: RefObject<string | null>): () => void {
+function forgetSentWordsOnLeave(lastSentRef: RefObject<LangyUnsentMessage | null>): () => void {
   return useLangyStore.subscribe((state, previous) => {
     if (!hasLeftChat({ state, previous })) return;
-    lastSentTextRef.current = null;
+    forgetSentWords(lastSentRef);
     useLangyComposerImages.getState().takeLastSent();
   });
 }
@@ -616,14 +625,14 @@ function sendStarted({
   sentScopeRef,
   kickoffNamedRef,
   turnContextRef,
-  lastSentTextRef,
+  lastSentRef,
   firstSendTexts,
   continueWords,
 }: {
   sentScopeRef: RefObject<LangyScope | null>;
   kickoffNamedRef: RefObject<((conversationId: string) => void) | null>;
   turnContextRef: RefObject<LangyTurnRequestContext | null>;
-  lastSentTextRef: RefObject<string | null>;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
   firstSendTexts: Map<number, FirstSendWords>;
   continueWords: Map<number, ContinueWords>;
 }) {
@@ -632,31 +641,39 @@ function sendStarted({
   // Taken by this send alone: a later send's ids never name a kickoff's conversation.
   const onConversationNamed = kickoffNamedRef.current;
   kickoffNamedRef.current = null;
+  const text = lastSentRef.current?.words ?? null;
   // What a first send asks to be is read now: a page later picks for its own chat.
-  const firstSendId = store.recordSend({
-    visibility: turnContextRef.current?.visibility,
-    text: lastSentTextRef.current,
-  });
-  if (firstSendId !== null) {
-    firstSendTexts.set(firstSendId, { text: lastSentTextRef.current, scope: sentScopeRef.current });
-  }
+  const firstSendId = store.recordSend({ visibility: turnContextRef.current?.visibility, text });
+  if (firstSendId !== null) firstSendTexts.set(firstSendId, { text, scope: sentScopeRef.current });
   lastSendId += 1;
   const sendId = lastSendId;
   const sentTo = turnContextRef.current?.conversationId ?? null;
   if (firstSendId === null && sentTo !== null) {
     const images = useLangyComposerImages.getState().lastSent;
     const scope = sentScopeRef.current;
-    continueWords.set(sendId, { text: lastSentTextRef.current, images, scope });
+    continueWords.set(sendId, { text, images, scope });
   }
   return { firstSendId, sendId, onConversationNamed };
+}
+
+/** The page registers without a render of the panel, so what it answers is read at send time. */
+function withPageActions({
+  ctx,
+  handlers = {},
+}: {
+  ctx: LangyTurnRequestContext;
+  handlers?: LangyUiActionHandlers;
+}): LangyTurnRequestContext {
+  const pageActions = pageActionFamiliesOf(handlers);
+  return pageActions.length > 0 ? { ...ctx, pageActions } : ctx;
 }
 
 /** The per-turn bookkeeping the transport and the panel share. */
 export interface LangyPanelTurnRefs {
   /** The turn's request inputs, read at SEND time (so `regenerate()` carries them too). */
   turnContextRef: RefObject<LangyTurnRequestContext | null>;
-  /** The text of the send in flight, held so a failure can hand it back. */
-  lastSentTextRef: RefObject<string | null>;
+  /** What the send in flight carries, held so a failure can hand it back. */
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
   /** The turn this tab's own send started. */
   dispatchedTurnIdRef: RefObject<string | null>;
   /** The adopted turn this tab already reattached to. */
@@ -686,7 +703,7 @@ export function useLangyPanelTransport({
   const utils = api.useUtils();
   const router = useRouter();
   const turnContextRef = useRef<LangyTurnRequestContext | null>(null);
-  const lastSentTextRef = useRef<string | null>(null);
+  const lastSentRef = useRef<LangyUnsentMessage | null>(null);
   const sentScopeRef = useRef<LangyScope | null>(null);
   const sendStrandedRef = useRef<(() => void) | null>(null);
   // Each first send's words and scope until it settles: its failure may come after a later send's.
@@ -723,14 +740,14 @@ export function useLangyPanelTransport({
         getContext: () => {
           const ctx = turnContextRef.current;
           if (!ctx) throw new Error("Langy turn context not ready");
-          return ctx;
+          return withPageActions({ ctx, handlers: actionHandlersRef?.current });
         },
         onSendStart: () =>
           sendStarted({
             sentScopeRef,
             kickoffNamedRef,
             turnContextRef,
-            lastSentTextRef,
+            lastSentRef,
             firstSendTexts: firstSendTextsRef.current,
             continueWords: continueWordsRef.current,
           }),
@@ -760,7 +777,7 @@ export function useLangyPanelTransport({
               firstSendId,
               stopped: stopped === true,
             },
-            lastSentTextRef,
+            lastSentRef,
             strand: () => sendStrandedRef.current?.(),
           });
           if (!opens) return false;
@@ -769,7 +786,7 @@ export function useLangyPanelTransport({
           dispatchedTurnIdRef.current = turnId;
           // The words are a bubble on screen now, so they are no longer a
           // draft to hand back.
-          lastSentTextRef.current = null;
+          lastSentRef.current = null;
           navigatedInstructionsRef.current = new Set();
           uiActionSeenRef.current = new Set();
           return true;
@@ -779,7 +796,7 @@ export function useLangyPanelTransport({
             sent,
             firstSend: takeFirstSendWords({ texts: firstSendTextsRef.current, sent }),
             continueWords: takeContinueWords({ words: continueWordsRef.current, sent }),
-            lastSentTextRef,
+            lastSentRef,
           }),
         onHandOverFailed: (firstSendId) => {
           firstSendTextsRef.current.delete(firstSendId);
@@ -816,11 +833,11 @@ export function useLangyPanelTransport({
   );
 
   useEffect(() => strandWhenPageLeavesFirstSend(() => sendStrandedRef.current?.()), []);
-  useEffect(() => forgetSentWordsOnLeave(lastSentTextRef), []);
+  useEffect(() => forgetSentWordsOnLeave(lastSentRef), []);
 
   const refs: LangyPanelTurnRefs = {
     turnContextRef,
-    lastSentTextRef,
+    lastSentRef,
     dispatchedTurnIdRef,
     resumedTurnIdRef,
     kickoffNamedRef,

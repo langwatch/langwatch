@@ -248,6 +248,8 @@ const READERS: Record<string, Treatment> = {
     "a monitor or a queued run, which holds a project and no person",
   "modules/evaluation/process/src/features/execution/services/evaluation-trace-backtest.service.ts":
     "past verdicts behind the backtest route, whose door asks traces:view and records",
+  "modules/evaluation/process/src/features/review/services/evaluation-daily-check.service.ts":
+    "a worker's daily check with no person behind it, which keeps only counts",
   "modules/evaluation/process/src/services/evaluation.service.ts":
     "other modules' background work on one project",
   "modules/gateway/process/src/features/spend/services/gateway-langwatch-models-spend.service.ts":

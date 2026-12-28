@@ -38,24 +38,36 @@ function harness({ random = () => 0.5 }: { random?: () => number } = {}) {
 }
 
 describe("withSerializationRetry", () => {
-  describe("given a transaction that loses three races before it commits", () => {
+  describe("given a transaction that loses five races before it commits", () => {
     /** @scenario "A transaction that lost a race is run again after a short random wait" */
-    it("runs four times, waiting a draw from a doubling window between each, and never after the last", async () => {
+    it("runs six times, waiting a draw from a doubling window between each, and never after the last", async () => {
       const { log, deps, losing } = harness();
 
-      await expect(withSerializationRetry(losing(3), deps)).resolves.toBe("would_strand_user");
+      await expect(withSerializationRetry(losing(5), deps)).resolves.toBe("would_strand_user");
 
-      expect(log).toEqual(["run 1", "wait 5", "run 2", "wait 10", "run 3", "wait 20", "run 4"]);
+      expect(log).toEqual([
+        "run 1",
+        "wait 10",
+        "run 2",
+        "wait 20",
+        "run 3",
+        "wait 40",
+        "run 4",
+        "wait 80",
+        "run 5",
+        "wait 160",
+        "run 6",
+      ]);
     });
 
     it.each([
-      { draw: 0, waits: [0, 0, 0] },
-      { draw: 0.25, waits: [2.5, 5, 10] },
-      { draw: 0.999, waits: [9.99, 19.98, 39.96] },
-    ])("scales the draw $draw over windows of 10, 20 and 40 ms", async ({ draw, waits }) => {
+      { draw: 0, waits: [0, 0, 0, 0, 0] },
+      { draw: 0.25, waits: [5, 10, 20, 40, 80] },
+      { draw: 0.999, waits: [19.98, 39.96, 79.92, 159.84, 319.68] },
+    ])("scales the draw $draw over windows of 20 to 320 ms", async ({ draw, waits }) => {
       const { deps, losing } = harness({ random: () => draw });
 
-      await withSerializationRetry(losing(3), deps);
+      await withSerializationRetry(losing(5), deps);
 
       expect(deps.wait.mock.calls.map(([ms]) => ms)).toEqual(
         waits.map((ms) => expect.closeTo(ms, 6)),
@@ -65,7 +77,7 @@ describe("withSerializationRetry", () => {
 
   describe("given a transaction that loses every race", () => {
     /** @scenario "A conflict that outlives the retry budget is thrown as it was" */
-    it("throws the fourth conflict after four runs and three waits", async () => {
+    it("throws the sixth conflict after six runs and five waits", async () => {
       const { log, deps, losing } = harness();
       const run = losing(Number.POSITIVE_INFINITY);
 
@@ -73,11 +85,13 @@ describe("withSerializationRetry", () => {
         code: "P2034",
       });
 
-      expect(run).toHaveBeenCalledTimes(4);
+      expect(run).toHaveBeenCalledTimes(6);
       expect(log.filter((entry) => entry.startsWith("wait"))).toEqual([
-        "wait 5",
         "wait 10",
         "wait 20",
+        "wait 40",
+        "wait 80",
+        "wait 160",
       ]);
     });
   });

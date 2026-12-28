@@ -11,6 +11,7 @@ import {
   isoTime,
   pageInput,
   rangeInput,
+  STAFF_ACCESS_FUNCTION_LIMITS,
   staffAccessPageSchema,
   type StaffAccessFunctionEntry,
 } from "./staff-access-function-shapes.ts";
@@ -34,7 +35,7 @@ const piiLedgerFigures = z
   })
   .strict();
 
-/** Batches routed to the model as data-privacy tallies them, of one use. */
+/** Batches routed to the model as data-privacy tallies them, of one use, refused ones by reason. */
 const piiTalliedFigures = z
   .object({
     batches: z.number().int(),
@@ -51,9 +52,29 @@ const piiTalliedFigures = z
     oversizedBatches: z.number().int(),
     /** Batches per outcome: ok, held, or the fallback or failure reason. */
     batchesByOutcome: countsByCode,
-    /** Strict batches that went to Presidio instead; an evaluator check never does. */
+    /** Strict batches that went to Presidio instead, never one stopped at the monthly cap. */
     presidioBatches: z.number().int(),
     presidioCharacters: z.number().int(),
+  })
+  .strict();
+
+/** The tallied figures of each use; `api` is /v1/pii. Guardrails counted as evaluators before. */
+const piiUses = {
+  traceMasking: piiTalliedFigures,
+  evaluator: piiTalliedFigures,
+  guardrail: piiTalliedFigures,
+  api: piiTalliedFigures,
+};
+
+/** The forms of Liquid's {% %} tags a judge's prompt and messages can hold. */
+const promptTagCounts = z
+  .object({
+    /** {% if name %} closed by its {% endif %}. */
+    closedConditions: z.number().int(),
+    /** {% if name %} that nothing closes. */
+    unclosedConditions: z.number().int(),
+    /** Any other form; a whole block is one. */
+    otherTags: z.number().int(),
   })
   .strict();
 
@@ -295,6 +316,61 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .strict(),
     ),
   }),
+  "evaluators.prompt_conditions": entry({
+    title: "Saved judges whose prompt or messages hold {% %} tags, by form",
+    scope: "platform",
+    answers:
+      "How many saved LLM judges hold a {% if name %} closed by its {% endif %}, one that nothing " +
+      "closes, or any other {% %} form, in their latest version and in older ones, how many " +
+      "monitors do in a judge prompt of their own, and which evaluators and monitors they are. " +
+      "Ids and counts only, never prompt text. The totals come with the first page only, and " +
+      "judges.total counts its page.",
+    input: z.object({ ...pageInput }).strict(),
+    output: z
+      .object({
+        /** On the first page only; null on a page read from a cursor. */
+        totals: z
+          .object({
+            evaluators: z.number().int(),
+            monitors: z.number().int(),
+            /** Saved evaluators whose latest version holds each form; two forms count in both. */
+            evaluatorsByLatest: promptTagCounts,
+            /** Saved evaluators with an older version that holds each form. */
+            evaluatorsByOlderVersions: promptTagCounts,
+            /** Monitors that run a judge on their own settings, by the forms those hold. */
+            monitorsOnOwnSettings: promptTagCounts,
+          })
+          .strict()
+          .nullable(),
+        judges: staffAccessPageSchema(
+          z.discriminatedUnion("kind", [
+            z
+              .object({
+                kind: z.literal("evaluator"),
+                projectId: z.string(),
+                evaluatorId: z.string(),
+                isArchived: z.boolean(),
+                /** Tags in the latest version's prompt and messages. */
+                latest: promptTagCounts,
+                /** Older versions that hold each form. */
+                olderVersions: promptTagCounts,
+              })
+              .strict(),
+            z
+              .object({
+                kind: z.literal("monitor"),
+                projectId: z.string(),
+                monitorId: z.string(),
+                enabled: z.boolean(),
+                /** Tags in the prompt and messages of the monitor's own settings. */
+                tags: promptTagCounts,
+              })
+              .strict(),
+          ]),
+        ),
+      })
+      .strict(),
+  }),
   "evaluators.version_coverage": entry({
     title: "Evaluation runs with and without the evaluator version, per evaluator type",
     scope: "platform",
@@ -463,12 +539,71 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         .strict(),
     ),
   }),
-  "pii.redaction_fallbacks": entry({
-    title: "Strict PII redaction fallbacks to Presidio per day and reason, beside model batches",
+  "models.shutdown_projects": entry({
+    title: "Active projects with something running on a model shut down or about to be",
     scope: "platform",
     answers:
-      "How often batches routed to the PII redaction model fell back to Presidio, why, on " +
-      "which days and for which organizations. Days are UTC; organizations page with the input.",
+      "Which projects to write to before a model shuts down: each project with a trace or an " +
+      "evaluation in the last `activeWithinDays` (30 by default) and, per model already shut " +
+      "down or shut down within `withinDays` (30 by default), what runs on it without a person: " +
+      "online evaluations, guardrails, published workflows and topic clusterings. Projects not " +
+      "active are left out. The limit counts projects before that, so a page can be short, empty " +
+      "or, with several models per project, longer; read on while nextCursor is set, and total " +
+      "counts this page.",
+    input: z
+      .object({
+        withinDays: z.number().int().min(0).max(365).optional(),
+        activeWithinDays: z
+          .number()
+          .int()
+          .min(1)
+          .max(STAFF_ACCESS_FUNCTION_LIMITS.maxRangeDays)
+          .optional(),
+        ...pageInput,
+      })
+      .strict(),
+    output: z
+      .object({
+        /** Organizations on this page whose traces, evaluations or plan could not be read. */
+        organizationsUnread: z.array(z.string()),
+        projects: staffAccessPageSchema(
+          z
+            .object({
+              organizationId: z.string(),
+              projectId: z.string(),
+              plan: z.string(),
+              paid: z.boolean(),
+              model: z.string(),
+              /** The provider's shutdown day, UTC, as YYYY-MM-DD. */
+              shutdownDate: z.string(),
+              isShutDown: z.boolean(),
+              /** The newest within `activeWithinDays`, null when there was none. */
+              lastTraceAt: isoTime.nullable(),
+              lastEvaluationAt: isoTime.nullable(),
+              /** Switched on, whether the model is their own or their saved evaluator's. */
+              onlineEvaluations: z.number().int(),
+              /** Switched on and run when the project's own code, or a gateway guardrail, asks. */
+              guardrailMonitors: z.number().int(),
+              /** Attached to a gateway key that works. */
+              gatewayGuardrails: z.number().int(),
+              /** Workflows whose published version, or an evaluator's pinned version, runs it. */
+              publishedWorkflows: z.number().int(),
+              /** The daily clustering that ran lately, and topic clustering online evaluations. */
+              topicClusterings: z.number().int(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
+  "pii.redaction_fallbacks": entry({
+    title: "Strict PII batches the model did not answer per day and reason, beside model batches",
+    scope: "platform",
+    answers:
+      "How often the PII redaction model did not answer a batch routed to it, why, on which " +
+      "days and for which organizations. Presidio reads these batches instead, except under " +
+      "financing_capped, daily_limit and daily_spend_unread. Days are UTC; organizations page " +
+      "with the input.",
     input: z.object({ ...rangeInput, ...pageInput }).strict(),
     output: z
       .object({
@@ -507,7 +642,8 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
     answers:
       "Which organizations sent what to the PII redaction model and what it cost, per UTC day: " +
       "the model's billed batches with their price and our estimated model cost (ledger, every " +
-      "release), and the tallied batches per use with characters, model calls, held repeats, " +
+      "release), and the tallied batches of trace masking, evaluators, guardrails and /v1/pii " +
+      "apart, with characters, model calls, held repeats, " +
       "spans over 8,000 characters, outcomes and Strict fallbacks to Presidio (tallied from " +
       "release 2026-12-09 on). Organizations page most estimated cost first, each with who " +
       "pays for its Strict checks: credits, the monthly bill, none, or unknown.",
@@ -517,8 +653,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
         /** ClickHouse servers whose ledger could not be read; their organizations are missing. */
         ledgerServersUnread: z.number().int(),
         ledger: piiLedgerFigures,
-        traceMasking: piiTalliedFigures,
-        evaluator: piiTalliedFigures,
+        ...piiUses,
         days: staffAccessPageSchema(
           z
             .object({
@@ -526,8 +661,7 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               /** Organizations with any ledger row or tallied batch that day. */
               organizations: z.number().int(),
               ledger: piiLedgerFigures,
-              traceMasking: piiTalliedFigures,
-              evaluator: piiTalliedFigures,
+              ...piiUses,
             })
             .strict(),
         ),
@@ -542,16 +676,14 @@ export const STAFF_ACCESS_PLATFORM_FUNCTIONS = {
               /** Who pays for Strict checks now (ADR-250); "unknown" when billing could not say. */
               payer: z.enum(["credits", "monthly_bill", "none", "unknown"]),
               ledger: piiLedgerFigures,
-              traceMasking: piiTalliedFigures,
-              evaluator: piiTalliedFigures,
+              ...piiUses,
               /** At most one per UTC day of the range, so one page holds them all. */
               days: staffAccessPageSchema(
                 z
                   .object({
                     day: isoTime,
                     ledger: piiLedgerFigures,
-                    traceMasking: piiTalliedFigures,
-                    evaluator: piiTalliedFigures,
+                    ...piiUses,
                   })
                   .strict(),
               ),

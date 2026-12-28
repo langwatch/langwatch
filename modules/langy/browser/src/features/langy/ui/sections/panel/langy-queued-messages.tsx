@@ -30,30 +30,35 @@ function removeQueued(id: string): void {
 }
 
 /** Edit and Remove for a message still queued in the chat on screen. */
-function QueuedActions({ id }: { id: string }) {
+function QueuedActions({ message }: { message: LangyQueuedMessage }) {
   return (
     <>
       <Text textStyle="2xs" color="fg.subtle" fontWeight="medium" marginRight={1}>
         Queued
       </Text>
-      <IconButton
-        aria-label="Edit queued message"
-        size="2xs"
-        variant="ghost"
-        color="fg.muted"
-        onClick={() => editQueued(id)}
-      >
-        <Pencil size={12} />
-      </IconButton>
-      <IconButton
-        aria-label="Remove queued message"
-        size="2xs"
-        variant="ghost"
-        color="fg.muted"
-        onClick={() => removeQueued(id)}
-      >
-        <X size={13} />
-      </IconButton>
+      {/* A click is an answer Langy already has, so there is nothing to edit or take back. */}
+      {message.selection ? null : (
+        <>
+          <IconButton
+            aria-label="Edit queued message"
+            size="2xs"
+            variant="ghost"
+            color="fg.muted"
+            onClick={() => editQueued(message.id)}
+          >
+            <Pencil size={12} />
+          </IconButton>
+          <IconButton
+            aria-label="Remove queued message"
+            size="2xs"
+            variant="ghost"
+            color="fg.muted"
+            onClick={() => removeQueued(message.id)}
+          >
+            <X size={13} />
+          </IconButton>
+        </>
+      )}
     </>
   );
 }
@@ -81,7 +86,7 @@ function QueuedBubble({
             Not sent
           </Text>
         ) : (
-          <QueuedActions id={message.id} />
+          <QueuedActions message={message} />
         )}
       </HStack>
       {message.images.length > 0 ? (
@@ -114,6 +119,14 @@ function QueuedBubble({
       </Box>
     </VStack>
   );
+}
+
+/** A click was recorded as it was made, so it is never called unsent. */
+function unsentNotice(queued: readonly LangyQueuedMessage[]): string {
+  if (queued.some((message) => message.selection)) {
+    return "The last turn didn't finish. Your answer is saved, so tell Langy if you changed your mind.";
+  }
+  return `The last turn didn't finish, so ${queued.length === 1 ? "this wasn't" : "these weren't"} sent.`;
 }
 
 /**
@@ -196,8 +209,7 @@ export function LangyQueuedMessages({
       {paused ? (
         <HStack alignSelf="flex-end" gap={2}>
           <Text textStyle="xs" color="fg.muted">
-            The last turn didn't finish, so {queued.length === 1 ? "this wasn't" : "these weren't"}{" "}
-            sent.
+            {unsentNotice(queued)}
           </Text>
           <LangyCopyButton
             value={queued.map((message) => withImageChipsAsNames(message.text)).join("\n\n")}

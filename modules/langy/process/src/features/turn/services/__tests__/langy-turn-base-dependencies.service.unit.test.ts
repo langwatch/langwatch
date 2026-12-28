@@ -263,7 +263,9 @@ describe("LangyTurnBaseDependenciesService recording a new conversation's scope"
 
       expect(mintTeamTurnKey).toHaveBeenCalledWith({
         projectId: "project-1",
+        organizationId: "organization-1",
         userId: "user-1",
+        conversation: { id: expect.any(String), turnId: expect.any(String) },
         team: "member",
       });
       expect(mint).not.toHaveBeenCalled();
@@ -557,7 +559,9 @@ describe("LangyTurnBaseDependenciesService continuing a team conversation", () =
       expect(new Set(handed).size).toBe(1);
       expect(fixture.mintTeamTurnKey).toHaveBeenCalledWith({
         projectId: "project-1",
+        organizationId: "organization-1",
         userId: "user-1",
+        conversation: { id: expect.any(String), turnId: expect.any(String) },
         team: "member",
       });
     });

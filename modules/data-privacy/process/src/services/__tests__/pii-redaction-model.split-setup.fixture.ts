@@ -49,6 +49,7 @@ import {
   PiiRedactionSpendService,
 } from "../pii-redaction-spend.service.ts";
 import { PresidioRedactionService } from "../presidio-redaction.service.ts";
+import { everyCheckPriced, financingOverMemory } from "./pii-model-financing.fixture.ts";
 import { type FakeTurn, fakePiiModel, type PlantedValue } from "./pii-redaction-split.fixture.ts";
 
 export const PROJECT_ID = dataPrivacyTestGraph.projectId;
@@ -97,6 +98,8 @@ function observations() {
     /** Each batch the model answered or held, as the per-day usage tally counts it. */
     cleared: [] as { outcome: string; sizes: unknown }[],
     priced: [] as PiiRedactionSpendPricedEventData[],
+    /** What unpriced calls cost LangWatch, in nano-USD, as its monthly cap counts them. */
+    freeCosts: [] as number[],
     contexts: [] as ModelCallContext[],
     warnings: [] as string[],
     splitFlagReads: 0,
@@ -143,6 +146,7 @@ function analysisOver({
   seen,
   pieceAnswers,
   keyPepper,
+  freeListed,
 }: {
   presidio: MemoryPresidioChannel;
   channel: PresidioChannel;
@@ -151,11 +155,12 @@ function analysisOver({
   seen: Observations;
   pieceAnswers: PiiPieceAnswerRepository | undefined;
   keyPepper: boolean;
+  freeListed: boolean;
 }) {
   const featureFlags = createApiFixture<FeatureFlagApi>({
     isEnabled: async (key) => {
-      // A paying organization: off the free list, so its accepted calls are priced.
-      if (key === PII_REDACTION_MODEL_FREE_FLAG || key === STRICT_CREDITS_FLAG) return false;
+      if (key === PII_REDACTION_MODEL_FREE_FLAG) return freeListed;
+      if (key === STRICT_CREDITS_FLAG) return false;
       if (key !== PII_REDACTION_MODEL_SPLIT_FLAG) return true;
       seen.splitFlagReads++;
       if (splitFlag === "unreadable") throw new Error("feature flag service unreachable");
@@ -184,6 +189,8 @@ function analysisOver({
     }),
     splitSlots: slots,
     featureFlags,
+    financing: financingOverMemory({ featureFlags }).financing,
+    checkPayers: everyCheckPriced,
     // Credits are not released here, so billing is never asked who pays.
     payers: PiiRedactionPayerService.create({
       featureFlags,
@@ -204,6 +211,7 @@ function analysisOver({
       recordSpendPriced: async (fact) => {
         seen.priced.push(fact);
       },
+      recordFreeCall: ({ costNanoUsd }) => seen.freeCosts.push(costNanoUsd),
       outbox: createApiFixture<PiiRedactionSpendOutbox>(),
     }),
     metrics: {
@@ -258,6 +266,7 @@ export function setup({
   checkTurnOf,
   pieceAnswers,
   keyPepper = true,
+  freeListed = false,
 }: {
   /** Where earlier piece answers are kept (ADR-213 v3); none are reused when absent. */
   pieceAnswers?: PiiPieceAnswerRepository;
@@ -270,6 +279,8 @@ export function setup({
   /** The organization's split flag (ADR-207 decision 9); `unreadable` when its read throws. */
   splitFlag?: boolean | "unreadable";
   slots?: ConcurrencyLimiter;
+  /** LangWatch pays for the organization; otherwise its accepted calls are priced. */
+  freeListed?: boolean;
   /** How the model meets each context's calls that `turns` does not script. */
   singleTurnOf?: (texts: readonly string[]) => FakeTurn;
   splitTurnOf?: (texts: readonly string[]) => FakeTurn;
@@ -291,6 +302,7 @@ export function setup({
     seen,
     pieceAnswers,
     keyPepper,
+    freeListed,
   });
 
   /** An evaluator or guardrail check of one text (ADR-213), for names, places and addresses. */
@@ -347,6 +359,7 @@ export function setup({
     cleared: seen.cleared,
     warnings: seen.warnings,
     priced: seen.priced,
+    freeCosts: seen.freeCosts,
     presidioLevels: seen.presidioLevels,
     presidioLines: seen.presidioLines,
     pieceAnswers: seen.pieceAnswers,

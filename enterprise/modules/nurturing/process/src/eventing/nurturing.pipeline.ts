@@ -17,6 +17,10 @@ import {
   codingAgentSessionStoredEventDataSchema,
 } from "@langwatch/coding-agent-contract";
 import {
+  PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE,
+  piiChecksMaximumNoticedEventDataSchema,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import {
   CHECKOUT_COMPLETED_EVENT_TYPE,
   checkoutCompletedEventDataSchema,
   CREDITS_PURCHASED_EVENT_TYPE,
@@ -56,6 +60,7 @@ import {
   evaluationRanEventDataSchema,
   evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -188,6 +193,7 @@ import {
   userRegisteredSignal,
   workflowCreatedSignal,
 } from "../rules/nurturing-owner-signals.rules.ts";
+import { piiChecksMaximumSignal } from "../rules/nurturing-pii-checks-maximum.rules.ts";
 import {
   scenarioRunGraceEndedSignal,
   scenarioRunsThresholdSignal,
@@ -293,6 +299,8 @@ export function buildNurturingPipeline(deps: {
   }) => Promise<void>;
   /** The organization's member user ids, each told an organization-wide fact. */
   organizationMembers: (organizationId: string) => Promise<string[]>;
+  /** The user ids of the organization's admins who can still sign in. */
+  organizationAdmins: (organizationId: string) => Promise<string[]>;
   /** The organization nurturing's own copy places the project in; null when it knows none. */
   projectOrganization: (projectId: string) => Promise<string | null>;
   guidedTurnFailed: (data: GuidedOnboardingTurnFailedEventData) => Promise<void>;
@@ -431,11 +439,12 @@ export function buildNurturingPipeline(deps: {
         nurturingBatchLane({
           eventType: EVALUATION_REPORTED_EVENT_TYPE,
           data: reportedEvaluationSchema,
+          limitedSlots: "first",
           handleBatch: (items) =>
             deps.evaluationsCompleted({
-              // A result written for history is no use of the product.
+              // A backfill or audit result is no use of the product.
               evaluations: items
-                .filter(({ data }) => data.origin !== "backfill")
+                .filter(({ data }) => !isUnreactedEvaluationOrigin(data.origin))
                 .map(({ data, context }) =>
                   settledEvaluationOfReported({
                     data,
@@ -488,6 +497,14 @@ export function buildNurturingPipeline(deps: {
         eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
         data: evaluationOnlineEvaluationCappedEventDataSchema,
         handle: (data) => tellOnlineEvaluationCapped({ data, deps, deliverSignal }),
+      })
+      .withPeerSubscriber("piiChecksMaximumNoticed", {
+        eventType: PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE,
+        data: piiChecksMaximumNoticedEventDataSchema,
+        handle: async (data) => {
+          const adminUserIds = await deps.organizationAdmins(data.organizationId);
+          return deliverSignal(piiChecksMaximumSignal({ data, adminUserIds }));
+        },
       })
       .withPeerSubscriber("creditsPurchased", {
         eventType: CREDITS_PURCHASED_EVENT_TYPE,

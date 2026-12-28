@@ -165,6 +165,7 @@ export class AnnotationModule implements AnnotationApi {
       recordFailed: (fact) => this.#facts.traceRowsEraseFailed(fact),
     });
     this.#lifecycle = buildAnnotationLifecyclePipeline({
+      erasedTraces: dependencies.traces,
       eraseMarkedTraces: (delivery) => traceErasure.eraseMarkedTraces(delivery),
     });
 
@@ -485,6 +486,7 @@ export class AnnotationModule implements AnnotationApi {
       anchorKind: input.anchorKind,
       anchorId: input.anchorId,
       anchorPath: input.anchorPath,
+      correction: input.correction,
     });
 
     await this.#recordMarkerBestEffort(created);
@@ -520,6 +522,7 @@ export class AnnotationModule implements AnnotationApi {
       isThumbsUp: input.isThumbsUp,
       scoreOptions: input.scoreOptions,
       expectedOutput: input.expectedOutput,
+      correction: input.correction,
     });
   }
 

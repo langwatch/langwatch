@@ -193,12 +193,12 @@ const LIST_REQUEST_FIELDS: Readonly<Record<string, string>> = {
  * person: a long list stops being copy and becomes a dump, and a single
  * oversized entry would push the rest off the screen.
  */
-const strList = (error: HandledErrorShape, key: string): string[] => {
+const strList = (error: HandledErrorShape, key: string, maxLength = 64): string[] => {
   const value = error.meta[key];
   if (!Array.isArray(value)) return [];
   return value
     .filter((entry): entry is string => typeof entry === "string")
-    .filter((entry) => entry.length > 0 && entry.length <= 64)
+    .filter((entry) => entry.length > 0 && entry.length <= maxLength)
     .slice(0, 10);
 };
 
@@ -279,7 +279,7 @@ const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
 const OUTBOUND_REFUSAL_REMEDY =
-  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and a cloud provider's own domains are never allowed.";
 
 /** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
 const INVALID_BASE_URL_REMEDY =
@@ -1419,6 +1419,10 @@ const presentations = {
     describe: () =>
       "This evaluation runs with its evaluator's settings. Change them on the evaluator instead.",
   },
+  monitor_changed: {
+    title: "This online evaluation changed since you opened it",
+    describe: () => "Your change was not saved. Reload the page, then make it again.",
+  },
   monitor_not_found: {
     title: "Online evaluation not found",
     describe: () => "It may have been deleted. Reload the list and pick another one.",
@@ -1448,6 +1452,20 @@ const presentations = {
     describe: () => "Online evaluation templates aren't turned on for this project yet.",
   },
   evaluator_not_found: { title: "Evaluator not found" },
+  evaluator_example_correction_gone: {
+    title: "The correction behind an example was deleted",
+    describe: () => "It is no longer among the examples. Save again to finish.",
+  },
+  evaluator_examples_full: {
+    title: "This judge has all the examples it can hold",
+    describe: (error) =>
+      `A judge holds up to ${num(error, "max", 8)} examples. Remove one in the Review tab, then add this one.`,
+  },
+  evaluator_examples_unavailable: {
+    title: "This evaluator can't use the example",
+    describe: () =>
+      "Only an LLM judge or a decision model learns from examples, and only from an answer it can give.",
+  },
   evaluator_id_taken: {
     title: "That evaluator id is already in use",
     describe: () => "Another evaluator already has this id. Create the evaluator without an id.",
@@ -1465,6 +1483,29 @@ const presentations = {
     describe: (error) => {
       const labels = strList(error, "labels").join(", ") || "a label";
       return `A deploy label (${labels}) points at this evaluator, so deleting it needs the deploy permission. Remove the labels first, or ask someone who can deploy evaluators.`;
+    },
+  },
+  evaluator_guardrails_stopped: {
+    title: "A guardrail needs this evaluator as it is",
+    describe: (error) => {
+      const names = strList(error, "guardrails", 128);
+      let which = `These guardrails run: ${names.join(", ")}. Each runs`;
+      if (names.length === 0) which = "A guardrail runs";
+      if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      if (error.meta?.unpublishes === true) {
+        return `${which} an evaluator on this workflow, which runs only while the workflow is published. In the gateway, choose another evaluator for it, or remove it, then unpublish again.`;
+      }
+      if (str(error, "workflowId", "") !== "") {
+        const labels = strList(error, "labels").map((label) => `"${label}"`);
+        const moves =
+          labels.length === 0 ? "" : `, then move ${labels.join(", ")} to that evaluator version`;
+        return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now${moves}, or remove the guardrail in the gateway, then publish again.`;
+      }
+      const label = str(error, "label", "");
+      if (label !== "") {
+        return `${which} this evaluator at the label "${label}" and could not run it after this change. In the gateway, choose another label for it, or remove it, then save again.`;
+      }
+      return `${which} the latest version of this evaluator and could not run it after this change. In the gateway, choose a label on the current version for it, or remove it, then save again.`;
     },
   },
   evaluator_label_invalid: {
@@ -1567,6 +1608,16 @@ const presentations = {
         ? `Map a value to ${field} before running this evaluator.`
         : "Map all of its required fields before running it.";
     },
+  },
+  evaluator_no_verdict: {
+    title: "The evaluator gave no verdict",
+    describe: () =>
+      "It answered no pass, fail or score, so a guardrail does not pass. Pick an evaluator that answers one.",
+  },
+  evaluator_skipped: {
+    title: "The evaluator skipped this content",
+    describe: () =>
+      "It judged none of what was sent, so a guardrail does not pass. Check the fields you send and the evaluator's settings.",
   },
   evaluator_input_too_large: {
     title: "That's too much text for this evaluator",
@@ -3453,6 +3504,16 @@ const presentations = {
       "Your organization's plan doesn't include this. Talk to your account team about upgrading.",
   },
   evaluation_not_found: { title: "Evaluation not found" },
+  evaluation_not_correctable: {
+    title: "This result has no answer to correct",
+    describe: () =>
+      "Only a result that judged a trace can be corrected, not one that was skipped or failed.",
+  },
+  evaluation_example_text_unreadable: {
+    title: "The text of this result can't be read",
+    describe: () =>
+      "An example copies the text that was judged. You may not read it in full, or it is no longer stored. Your correction is saved.",
+  },
   evaluation_log_results_too_large: {
     title: "That batch of results is too large",
     describe: (error) => {
@@ -3687,6 +3748,29 @@ const presentations = {
     title: "Topics cannot be backtested on past traces",
     describe: () =>
       "Topic clustering finds topics over a whole window, not a verdict per trace. Use Your traces to group the latest window.",
+  },
+  online_evaluation_review_batch_closed: {
+    title: "This review batch is finished",
+    describe: () => "Start a new batch to review more results.",
+  },
+  online_evaluation_review_batch_not_found: {
+    title: "Review batch not found",
+    describe: () => "Reload the page to see the current batch.",
+  },
+  online_evaluation_review_correction_changed: {
+    title: "The corrections of this result changed",
+    describe: () =>
+      "Your review was not kept. Read the corrections shown now, then review the result again. If you corrected it more than once, delete one correction in its trace.",
+  },
+  online_evaluation_review_no_results: {
+    title: "No results to review yet",
+    describe: () =>
+      "The current version of this evaluation has not judged a trace in the last 30 days. Come back once it has.",
+  },
+  online_evaluation_review_unfinished: {
+    title: "Review a few more results first",
+    describe: (error) =>
+      `A batch finishes after ${num(error, "required", 20)} reviews. ${num(error, "remaining", 0)} left.`,
   },
   online_evaluation_test_unavailable: {
     title: "Testing is not available yet",
@@ -5305,10 +5389,39 @@ const presentations = {
     describe: () =>
       "Model fields and skipped categories only apply to a rule at the Strict or Custom level. Set that level on the rule first, or pick the rule that already sets it.",
   },
+  data_privacy_read_around_staff_only: {
+    title: "LangWatch sets these patterns",
+    describe: () =>
+      "The patterns deep detection reads around are set by LangWatch. Contact support@langwatch.ai to add or change them. You can keep them as they are, or take them off the rule. Nothing was changed.",
+  },
   model_call_incomplete: {
     title: "The model could not finish this call",
     describe: () =>
       "It was charged for the work already done; the usage in the answer shows how much. Check it before sending the call again.",
+  },
+  pii_checks_not_paid: {
+    title: "PII checks are a paid feature",
+    describe: (error) => {
+      if (error.meta.reason === "monthly_maximum_reached")
+        return "This month's maximum for PII checks is reached. Checks run again next month (UTC). Contact support@langwatch.ai to raise the maximum. Nothing was charged.";
+      return error.meta.reason === "not_chargeable"
+        ? "PII checks cannot be charged on this organization's plan yet. Contact support@langwatch.ai to turn them on. Nothing was charged."
+        : "PII checks are a paid feature on this plan. An organization admin can accept the price in Settings, Data privacy. Nothing was charged.";
+    },
+  },
+  pii_check_terms_unread: {
+    title: "Couldn't check the price of PII detection",
+    describe: () => "Nothing was changed. Try again in a moment.",
+  },
+  pii_checks_price_admin_only: {
+    title: "The price of PII checks is not accepted yet",
+    describe: () =>
+      "An organization admin accepts it in the app, where a PII check is switched on. An API key cannot. Nothing was changed.",
+  },
+  pii_checks_price_already_accepted: {
+    title: "The price for PII checks is already accepted",
+    describe: () =>
+      "An organization admin accepted the price for PII checks, so they cannot be kept free. Nothing was changed.",
   },
   models_playground_not_enabled: {
     title: "The Playground isn't on for this organisation yet",
@@ -5320,6 +5433,16 @@ const presentations = {
     describe: () =>
       "This organization has no credits left for PII Redaction 1. Add credits in Plan & billing, then send the call again. Nothing was charged.",
   },
+  pii_financing_acceptance_required: {
+    title: "An admin must accept paying for PII redaction",
+    describe: () =>
+      "LangWatch has been paying for this organization's PII redaction. Changing its PII settings moves it to the paid price, which an organization admin accepts in Settings, then Data privacy. The PII settings were not changed.",
+  },
+  pii_financing_not_chargeable: {
+    title: "We cannot charge for this on your plan yet",
+    describe: () =>
+      "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
+  },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",
     describe: () =>
@@ -5327,8 +5450,12 @@ const presentations = {
   },
   pii_model_plan_required: {
     title: "PII detection needs a paid plan",
-    describe: () =>
-      "PII detection runs on the LangWatch PII model, which needs a paid plan, or an Enterprise licence on a self-hosted deployment. Upgrade the organization to use it.",
+    titleFor: (error) =>
+      error.meta.selfHosted === true ? "PII detection needs an Enterprise licence" : undefined,
+    describe: (error) =>
+      error.meta.selfHosted === true
+        ? "Add an Enterprise licence to this server to use it."
+        : "Upgrade your plan to use it.",
   },
   pii_text_too_long: {
     title: "That text is too long for PII detection",
@@ -6503,7 +6630,7 @@ const presentations = {
   langy_confirmation_required: {
     title: "Waiting for your confirmation",
     describe: () =>
-      "Langy asked to remove or turn off something. It runs only after you choose Yes on the card in the conversation.",
+      "Langy asked to remove something, or to switch something on or off. It runs only after you choose Yes on the card in the conversation.",
   },
   langy_wait_expired: {
     title: "That card is not waiting any more",
@@ -6860,7 +6987,7 @@ const presentations = {
   mcp_authorization_required: {
     title: "Sign in to use the LangWatch MCP server",
     describe: () =>
-      "Connect your MCP client to LangWatch, or send a project API key as the bearer.",
+      "Connect your MCP client to LangWatch, or send an API key from Settings > API Keys as the bearer.",
   },
   mcp_invalid_token: {
     title: "Your MCP sign-in has expired",
@@ -6868,7 +6995,8 @@ const presentations = {
   },
   mcp_invalid_api_key: {
     title: "That API key isn't valid",
-    describe: () => "Check the project API key your MCP client sends, or create a new one.",
+    describe: () =>
+      "Check the API key your MCP client sends is current and copied in full, or create a new one in Settings > API Keys.",
   },
   mcp_grant_revoked: {
     title: "Your access to this project has ended",
@@ -6894,6 +7022,11 @@ const presentations = {
   mcp_method_not_allowed: {
     title: "That method isn't supported here",
     describe: () => "Check the MCP server URL and the request your client sends.",
+  },
+  mcp_session_project_mismatch: {
+    title: "This MCP session is for another project",
+    describe: () =>
+      "A session keeps the project it opened with. Open a new session with the X-Project-Id you want.",
   },
   mcp_session_limit_reached: {
     title: "Too many open MCP sessions",
@@ -7383,6 +7516,10 @@ const presentations = {
     title: "The gateway does not call that address",
     describe: () => OUTBOUND_REFUSAL_REMEDY,
   },
+  virtual_key_changed: {
+    title: "This virtual key changed in the meantime",
+    describe: () => "Someone saved this key after you opened it. Check it and try again.",
+  },
   virtual_key_expiry_in_past: {
     // Says what to do rather than what was wrong: the date is still in the
     // field, so the only useful sentence is the one that gets it saved.
@@ -7487,6 +7624,21 @@ const presentations = {
   gateway_guardrail_project_not_found: {
     title: "Project not found",
     describe: () => "It may have been deleted, or your access to it may have been removed.",
+  },
+  gateway_guardrail_changed: {
+    title: "This guardrail changed in the meantime",
+    describe: () =>
+      "Someone changed or removed this guardrail after you opened it. Reload the list and try again.",
+  },
+  gateway_guardrail_engine_not_allowed: {
+    title: "That evaluator does not run on the gateway",
+    describe: () =>
+      "A guardrail holds the request until it answers, so it runs only a decision model, a specialised model or code, and a decision model does not check each streamed chunk. Choose another evaluator or another direction.",
+  },
+  gateway_guardrail_variables_invalid: {
+    title: "Some variables have nothing to read",
+    describe: () =>
+      "Every variable the evaluator requires must read the input or the output of the call. The output exists only after the model call.",
   },
   gateway_guardrail_evaluator_invalid: {
     // The wire message names the stored execution mode and an internal code.
@@ -7959,6 +8111,10 @@ const presentations = {
   },
 
   // ---- code node ----
+  code_runner_busy: {
+    title: "Too many code steps are running at once",
+    describe: () => "Try again in a moment.",
+  },
   code_runner_error: {
     title: "The code step failed",
     describe: () => "Check the node's code and its inputs, then run again.",
@@ -8122,6 +8278,16 @@ const presentations = {
   evaluation_results_not_saved: {
     title: "The evaluation's results could not be saved",
     describe: () => "Run or stop the evaluation again in a moment.",
+  },
+  hosted_models_disabled: {
+    title: "LangWatch's hosted models are switched off for your organization",
+    describe: () =>
+      "LangWatch Instant, Evals and Judge do not run for this organization. Use a model of your own, or contact LangWatch to switch them on. Nothing was charged.",
+  },
+  hosted_model_restricted: {
+    title: "This model is not available for your organization",
+    describe: () =>
+      "Your organization is kept on LangWatch Instant (preview), which cannot answer this call. Use a model of your own, or contact LangWatch. Nothing was charged.",
   },
   hosted_service_unavailable: {
     title: "The hosted service did not answer",

@@ -3,7 +3,7 @@
  * A judge that reads a variable its query does not select: an error naming it, no judge called.
  * @see modules/evaluation/specs/online-evaluation-missing-variables.feature
  */
-import { PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
+import { LANGUAGE_DETECTION, PII_DETECTION_EVALUATOR } from "@langwatch/evaluator-contract";
 import { describe, expect, it, vi } from "vitest";
 
 import { matchedVariablesOf } from "../rules/evaluation-microbatch.rules.ts";
@@ -33,6 +33,10 @@ const decisionJudge = (prompt: string) => ({
     evaluatorType: "langevals/llm_boolean",
     settings: { model: "openai/decisions:gpt-6-luna", prompt },
   },
+});
+const languageCheck = (settings: Record<string, unknown> = {}) => ({
+  type: "evaluator",
+  config: { evaluatorType: LANGUAGE_DETECTION, settings },
 });
 const PII = { type: "evaluator", config: { evaluatorType: PII_DETECTION_EVALUATOR, settings: {} } };
 
@@ -84,6 +88,30 @@ describe("a judge that reads a variable its query does not select", () => {
       expect(check).not.toHaveBeenCalled();
     },
   );
+
+  describe("when the evaluator is a language check the upgrade has not moved", () => {
+    const DUTCH = { check_for: "output_matches_language", expected_language: "NL" };
+
+    /** @scenario "The budget and the variables of an unmoved online evaluation are its judge's" */
+    it("records an error naming a field its question reads", async () => {
+      const { deps, events } = await prepare(matchedRun({ evaluator: languageCheck(DUTCH) }));
+
+      expect(events).toEqual(OUTPUT_MISSING);
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    it("runs on the output alone when its question names the language", async () => {
+      const run = matchedRun({
+        evaluator: languageCheck(DUTCH),
+        selections: [OUTPUT],
+        variables: { output: "Uw bestelling komt morgen aan." },
+      });
+
+      const { deps } = await prepare(run);
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledOnce();
+    });
+  });
 
   /** @scenario "A trace judged on arrival checks the prompt's variables too" */
   it("records an error on a trace the plan matches as it arrives", async () => {

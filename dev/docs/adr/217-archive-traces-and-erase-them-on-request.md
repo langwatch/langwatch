@@ -117,14 +117,27 @@ event log too (`OwnEventStore.findAggregateIdsOfTraces`). It reads the payloads 
 `experiment_run` events, once per marked chunk and only in the background job. The read skips
 events received before the chunk's own floor (`tracesFromMs` on `traces_marked`, a week before the
 traces were first seen). The floor is on the time we received the event, because a caller can
-backdate its occurred time. Before it erases anything it records the runs it found on its own
-erasure aggregate (`lw.experiment.trace_runs_found`). That event exists because a run without an
+backdate its occurred time. Before it erases anything it records the runs it found, with the ids of
+the verdict events on them, on its own erasure aggregate (`lw.experiment.trace_runs_found`). That event exists because a run without an
 experiment has no row: once its events naming the traces are gone, nothing else tells a retry which
-run to rebuild. It holds run ids only, never a trace id or content, and expires with the project's
+run to rebuild, and because a verdict names no trace: once it is gone from one replica, nothing
+else tells a retry to leave it out of a rebuild that reads another. It holds run and event ids only,
+never a trace id or content, and expires with the project's
 experiment retention; the erased and failed facts beside it never expire. It erases the
 verdicts first and the events naming the traces after them. A retry finds the runs in the event
 log until those events are gone, and by that record afterwards, so a run is still rebuilt when an
 attempt stopped between the erase and the rebuild.
+
+Coding Agent and Scenario find their sessions and runs in both places, their rows and the event
+log. An event can be stored just before the deletion and its projection refused after it (§9.15):
+the event log then holds the content and no row names the trace. Each records what it found on its
+own erasure aggregate before it erases (`lw.coding_agent.trace_sessions_found`,
+`lw.scenario.trace_runs_found`), for the same reason as experiment, and starts at the same floor.
+That record expires with the project's retention, for traces and for scenarios; their erased and
+failed facts never do.
+Scenario reads for `traceId` and for the `traceIds` list of a snapshot or a finished run.
+Annotation finds by the event log alone (§9.11). Automation, Data Retention, Governance and Instant
+Eval keep rows by trace ID and store no event that holds a trace's content.
 
 13. **The rebuild runs in the aggregate's own queue slot.** After the erase the owner calls
     `OwnEventStore.rebuild`. Eventing queues one refold job per unkeyed fold under the aggregate's
@@ -172,6 +185,20 @@ attempt stopped between the erase and the rebuild.
     ClickHouse answers a single trace summary's insert before it flushes the row, 200 ms later by
     default. Waiting for the flush took one local insert from 3 to 70 ms, so ingest does not wait. The
     erase after a slow write waits 2 seconds for the row instead.
+    Every other owner starts 60 seconds after the request marks the traces. They do not wait for the
+    mark's age as trace does, so a mark written more than 30 seconds late can leave a row of theirs;
+    `everyTrace` in §9.19 erases it. Annotation, Coding
+    Agent, Experiment and Scenario check their events when a queued job picks them up, before they
+    store or project them: eventing's `withEventAdmission` hands a pipeline's events to one check, and
+    `admitEventsOfKeptTraces` is that check for events that name their traces. Annotation checks only
+    its annotations' own facts, whose created and updated ones carry the comment and the expected
+    output. A failed lookup fails the job, and the queue retries it. A state projection rebuilt from
+    the log leaves out the refused events too, because no erasure refolds it. Governance checks before
+    it pushes. Instant Eval checks before it keeps a judgment or a result and asks a failed lookup
+    again after 0.2 and 1 second. If the lookup still fails, a result is not kept and the failure is
+    logged: the verdict was already delivered. Automation and Data Retention need only the delay,
+    because no queued job of theirs stores content of a trace. An experiment verdict and some
+    scenario events name no trace, so one that arrives later than the delay is not recognised.
 16. **A budget per end user keeps the end user ID.** Three things hold it. The running total
     (`gateway_budget_scope_totals`) holds the ID, amounts, token and request counts and the period.
     The list of requests charged to the budget (`gateway_budget_ledger_events`) holds the ID with each
@@ -203,6 +230,66 @@ attempt stopped between the erase and the rebuild.
     back. A deletion is final. Usage, cost and pull-request totals ignore removals. A pull-request cost
     row keeps the session's numbers and loses its title. A session row stores at most 50 trace IDs;
     beyond that, `coding_agent_trace_sessions` decides whether any trace is left.
+19. **A finished erasure can be checked and repeated.** Rows stored after an erasure finished, before
+    these checks existed or in the cases above, stay in storage: they are hidden, not erased. Two
+    staff functions find them, and both are audited. `platform.erasure_leftovers` counts them for
+    every organization and changes nothing. `traces.repeat_erasures` counts them for one organization
+    and, only with `start`, files a new request for the traces that still have rows. The new request
+    runs every owner again, shows on the Data deletion page and sends the person who asked first one
+    email, which is not sent again if it fails. Its ID is made from the finished request and the
+    traces, so two people who start the same repeat file one request.
+    The count reads trace's own tables and events. `everyTrace` repeats all traces of the finished
+    requests, for rows only another owner holds. Running and failed requests are left out: a failed
+    one has Retry. A call checks at most 5,000 traces and returns a cursor for the next.
+20. **A ClickHouse delete is sent once and waited for across deliveries.** It rewrites every part it
+    touches, which can take longer than the client's request timeout. An owner sends its statement
+    with `mutations_sync = 0` and a mark in its text, a hash of the tenant, table and condition, and
+    reads `system.mutations` until it is done on every replica (`trackedMutations.ts`). One still
+    running after 10 seconds puts the job back in the queue as a planned wait, which spends no
+    delivery. The next one finds the statement by its mark, on any worker, and sends no other. A
+    delete that is done, or that was found running, is sent again only when rows it names were stored
+    since. A server too slow to say so counts as none for 24 hours from when the delete was sent:
+    sending again would end in the same question, and point 9 keeps late spans out. After that the
+    delete is sent again. ClickHouse keeps the last 100 finished mutations of a table, so an owner
+    that deletes for more aggregates than that can send some deletes again, which find no rows, and
+    rebuild those aggregates twice. Evaluation stores a late run first and erases it after: that
+    delete is always sent and not waited for (`sendMutations`), because an earlier one does not
+    cover the run and the replica asked may not hold it yet. One the server reports as failing, or
+    that ran for 24 hours, is an error and spends deliveries. On a replicated server the replicas are asked together by
+    `CLICKHOUSE_CLUSTER`; without it, or when the server does not know that name, only the answering
+    replica is asked, and the unknown name is logged as a warning. A managed server is asked alone
+    too, because its app user may not query other replicas: the delete is in ClickHouse Keeper by
+    then, so the other replicas finish it. Asked alone, a rebuild could still read the erased events
+    from a replica that is behind. So the rebuild is told which traces and events were erased and folds
+    none of them, whatever its read returns, and it reads with `apply_mutations_on_fly`, which also
+    leaves out what another chunk's delete in that replica's queue names.
+
+    Two gaps are left when a replica is asked alone. A rebuild for another request or chunk of the
+    same run knows only its own traces, so a read from a replica that has not heard of the first
+    delete folds those again. And a new event of an aggregate that lost its fold row folds the
+    history from the log without the list or the setting, so a read from a replica that is behind
+    brings erased events back. That second read is the ordinary one of every pipeline, so it does not
+    apply unfinished deletes. Naming the cluster closes both gaps, and a repeat with `everyTrace`
+    (point 19) erases what came back.
+
+    A rebuild deletes an aggregate's old row and stores a new one under the same key, so the check for
+    rows stored since would delete the new one. Its delete carries the id of the marked event instead
+    and is sent once for it (`mutateOnce`). The rebuild waits for that delete, and the owner's job waits
+    with it: for up to three minutes in its worker while no rebuild finishes, and from then on in the
+    queue. The rebuild's job keeps its place in its aggregate's queue group while it waits or retries,
+    and when its worker dies, so live events of that aggregate fold after the rebuild and never onto
+    the old row.
+
+21. **A failure is emailed and alerted.** The person who filed the request gets one email per try,
+    for its first failure, asking them to press Retry. `trace_erasure_failures_total`, by owner,
+    and one error line per failure are for the operator's own alerts, and are written even when the
+    email cannot be sent. A Retry marks the traces again with the start date they were first marked
+    with, so the owners still search from there.
+
+    Two more are for the failed ones. `platform.failed_erasures` lists them per organization, with the
+    projects, the modules that gave up and how many parts, and no trace ID, person or error text.
+    `traces.retry_erasure` does for one request what Retry does on the Data deletion page, as the
+    operator who approved the call.
 
 ## Consequences
 
@@ -225,8 +312,8 @@ counts its cost, so it sums lower than the ungrouped total, which the rollup kee
 A rebuild folds the events the log still holds, so an aggregate whose older events passed retention
 keeps totals for the newer ones only. Its row is missing for the moment between delete and write.
 
-Each marked chunk reads the payloads of the project's experiment run events once, from the chunk's
-floor on. A chunk marked without a floor reads them from the project's first one.
+Each marked chunk reads the payloads of the project's experiment run and coding-agent session events
+once and of its simulation run events twice, from the chunk's floor on. A chunk marked without a floor reads them from the project's first one.
 
 A project's removals are never pruned. A TTL could bring an archived trace back when its retention is
 extended or a late span arrives, and a `deleted` row has to outlive the trace. A row holds ids and

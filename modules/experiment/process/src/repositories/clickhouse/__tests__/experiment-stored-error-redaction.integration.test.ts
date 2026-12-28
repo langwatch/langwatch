@@ -20,13 +20,14 @@ import {
   type PrismaQueryContext,
   type PrismaQueryExecutor,
 } from "@langwatch/prisma-client";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   deleteMigratedTenantRows,
   startMigratedClickHouse,
 } from "../../../__tests__/migrated-clickhouse.harness.ts";
 import { ExperimentStoredErrorRedactionService } from "../../../services/experiment-stored-error-redaction.service.ts";
+import { ExperimentRedactStoredErrorsTask } from "../../../tasks/experiment-redact-stored-errors.task.ts";
 import { MemoryExperimentWorkflowVersionRepository } from "../../memory/memory.experiment.repositories.ts";
 import { ClickHouseExperimentRunRepository } from "../clickhouse.experiment-run.repository.ts";
 import { ClickHouseExperimentStoredErrorRepository } from "../clickhouse.experiment-stored-error.repository.ts";
@@ -217,6 +218,7 @@ describe("given stored experiment results whose errors quote a provider key", ()
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           if (erased) return client.insert(request);
           erased = true;
@@ -292,6 +294,7 @@ describe("given stored experiment results whose errors quote a provider key", ()
       {
         query: (request) => client.query(request),
         command: (request) => client.command(request),
+        mutate: (request) => client.mutate(request),
         insert: async (request) => {
           if (erased) return client.insert(request);
           erased = true;
@@ -505,6 +508,8 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     if (!endpoint) throw new Error("No ClickHouse endpoint was provisioned");
     await reconcileTTL({ connectionUrl: endpoint.url, managedTables: ["experiment_run_items"] });
     client = createClient({ url: endpoint.url });
+    // A migrated test database keeps expired rows; these tests need ClickHouse to delete them.
+    await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
     // As between two merges: only a part whose every row has expired is dropped.
     await client.command({
       query:
@@ -529,6 +534,7 @@ describe("given a leaked result past its retention that ClickHouse has not delet
 
   afterAll(async () => {
     if (!client) return;
+    await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
     await deleteRows();
     await client.close();
   });
@@ -543,6 +549,7 @@ describe("given a leaked result past its retention that ClickHouse has not delet
     return {
       query: (request) => queries.query(request),
       command: (request) => queries.command(request),
+      mutate: (request) => queries.mutate(request),
       insert: async (request) => {
         await queries.insert(request);
         await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
@@ -609,6 +616,182 @@ describe("given a leaked result past its retention that ClickHouse has not delet
       expect(await expiredVersions()).toBe(2);
       expect(report.rowsRewritten).toBe(2);
       expect(report.keptRows).toEqual([{ tenantId: RETENTION_TENANT, key: "run_1\na_expired" }]);
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
+    }
+  });
+
+  /** @scenario "The stored-error task rewrites a result kept before its retention was raised" */
+  it("rewrites the kept result with the operator's task once its retention is raised", async () => {
+    const queries = vendorQueryClient({ vendor: client, indexes: [] });
+    await redact({ from: queries });
+    await expect.poll(expiredVersions, { timeout: 30_000 }).toBe(1);
+    await client.command({
+      query:
+        "ALTER TABLE experiment_run_items UPDATE _retention_days = 400 WHERE TenantId = {tenantId:String}",
+      query_params: { tenantId: RETENTION_TENANT },
+      clickhouse_settings: { mutations_sync: "2" },
+    });
+    const task = ExperimentRedactStoredErrorsTask.create({
+      redaction: ExperimentStoredErrorRedactionService.create({
+        storedErrors: ClickHouseExperimentStoredErrorRepository.create({ client: queries }),
+        traces: { findErasedTraceIds: async () => [] },
+      }),
+      projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+    });
+    const errorAfter = async (...args: string[]) => {
+      await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+      const rows = await client.query({
+        query: `
+          SELECT TargetError AS error FROM experiment_run_items FINAL
+          WHERE TenantId = {tenantId:String} AND ProjectionId = 'a_expired'
+        `,
+        query_params: { tenantId: RETENTION_TENANT },
+        format: "JSONEachRow",
+      });
+      return rows.json();
+    };
+
+    expect(await errorAfter()).toEqual([{ error: LEAKED }]);
+    expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
+    expect(await errorAfter("--apply")).toEqual([{ error: REDACTED }]);
+  });
+
+  /** @scenario "The stored-error task deletes a result past its retention from ClickHouse" */
+  it("deletes the expired result only with --delete-expired, and leaves the others as they were", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
+    const written = vi.spyOn(process.stdout, "write").mockReturnValue(true);
+    try {
+      const task = ExperimentRedactStoredErrorsTask.create({
+        redaction: ExperimentStoredErrorRedactionService.create({
+          storedErrors: ClickHouseExperimentStoredErrorRepository.create({
+            client: vendorQueryClient({ vendor: client, indexes: [] }),
+          }),
+          traces: { findErasedTraceIds: async () => [] },
+        }),
+        projects: { findOrganizationIds: async () => [{ id: RETENTION_TENANT }] },
+      });
+      const keysAfter = async (...args: string[]) => {
+        await task.run({ args: [...args, RETENTION_TENANT], signal: new AbortController().signal });
+        const rows = await client.query({
+          query: `
+            SELECT ProjectionId AS id, TargetError AS error FROM experiment_run_items
+            WHERE TenantId = {tenantId:String} ORDER BY id
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ id: string; error: string }>();
+      };
+
+      const stored = await keysAfter();
+      expect(stored.map(({ id }) => id)).toContain("a_expired");
+      expect(await keysAfter("--delete-expired")).toEqual(
+        stored.filter(({ id }) => id !== "a_expired"),
+      );
+      const outcomes = written.mock.calls
+        .map(([line]) => String(line))
+        .filter((line) => line.startsWith('{"projectId"'))
+        .map((line) => JSON.parse(line) as unknown);
+      expect(outcomes).toMatchObject([
+        { deleteExpired: false, rowsDeleted: 0, before: { pastRetention: 1, deletable: 1 } },
+        {
+          deleteExpired: true,
+          rowsDeleted: 1,
+          before: { pastRetention: 1 },
+          after: { pastRetention: 0, deletable: 0 },
+        },
+      ]);
+    } finally {
+      written.mockRestore();
+      await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
+    }
+  });
+
+  /** @scenario "Deleting an expired version of a result leaves its retained version" */
+  it("deletes a key's expired version and keeps the retained one stored beside it", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
+    try {
+      await deleteRows();
+      for (const days of [49, 400]) {
+        await client.insert({
+          table: "experiment_run_items",
+          format: "JSONEachRow",
+          values: [stored("a_expired", days)],
+          clickhouse_settings: { async_insert: 0, date_time_input_format: "best_effort" },
+        });
+      }
+      const versions = async () => {
+        const rows = await client.query({
+          query: `
+            SELECT toUInt32(_retention_days) AS days, toUInt32(toYearWeek(OccurredAt)) AS week,
+              toString(toUnixTimestamp64Milli(OccurredAt)) AS version
+            FROM experiment_run_items WHERE TenantId = {tenantId:String} ORDER BY days
+          `,
+          query_params: { tenantId: RETENTION_TENANT },
+          format: "JSONEachRow",
+        });
+        return rows.json<{ days: number; week: number; version: string }>();
+      };
+      const both = await versions();
+      expect(both.map(({ days }) => days)).toEqual([49, 400]);
+      const [{ week } = { week: 0 }] = both;
+
+      await ClickHouseExperimentStoredErrorRepository.create({
+        client: vendorQueryClient({ vendor: client, indexes: [] }),
+      }).deleteExpiredRows({
+        tenantId: RETENTION_TENANT,
+        week,
+        versions: both.map(({ version }) => ({ key: "run_1\na_expired", version })),
+        nowSeconds: Math.floor(Date.now() / 1_000),
+      });
+
+      expect(await versions()).toEqual(both.slice(1));
+    } finally {
+      await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
+    }
+  });
+
+  /** @scenario "The stored-error task keeps an expired result on its week's edge until a clean version exists" */
+  it("deletes an expired result on its week's edge only once a clean version exists", async () => {
+    await client.command({ query: "SYSTEM STOP TTL MERGES experiment_run_items" });
+    try {
+      const boundary = await client.query({
+        query: `
+          SELECT toDateTime64(toStartOfWeek(now() - INTERVAL 100 DAY), 3) AS next,
+            toString(next - toIntervalMillisecond(1)) AS edge, toString(next) AS after
+        `,
+        format: "JSONEachRow",
+      });
+      const [week] = await boundary.json<{ edge: string; after: string }>();
+      const put = (occurredAt: string, error: string) =>
+        client.insert({
+          table: "experiment_run_items",
+          format: "JSONEachRow",
+          values: [{ ...stored("a_expired", 49), OccurredAt: occurredAt, TargetError: error }],
+          clickhouse_settings: { async_insert: 0 },
+        });
+      const service = ExperimentStoredErrorRedactionService.create({
+        storedErrors: ClickHouseExperimentStoredErrorRepository.create({
+          client: vendorQueryClient({ vendor: client, indexes: [] }),
+        }),
+        traces: { findErasedTraceIds: async () => [] },
+      });
+      const run = { tenantId: RETENTION_TENANT, signal: new AbortController().signal };
+      await deleteRows();
+      await put(week!.edge, LEAKED);
+
+      expect(await service.survey(run)).toMatchObject({ weekEdge: 1, deletable: 0 });
+      const onDeleted = vi.fn();
+      await service.deleteExpired({ ...run, onDeleted });
+      expect(onDeleted).not.toHaveBeenCalled();
+      expect(await expiredVersions()).toBe(1);
+
+      await put(week!.after, REDACTED);
+      expect(await service.survey(run)).toMatchObject({ weekEdge: 1, deletable: 1 });
+      await service.deleteExpired({ ...run, onDeleted });
+      expect(onDeleted.mock.calls).toEqual([[1]]);
+      expect(await storedErrors()).toEqual([{ id: "a_expired", error: REDACTED }]);
     } finally {
       await client.command({ query: "SYSTEM START TTL MERGES experiment_run_items" });
     }

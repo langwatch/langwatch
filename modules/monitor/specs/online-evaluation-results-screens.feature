@@ -127,7 +127,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens the online evaluations list
       Then the day of its last run reads under its week as "No results since"
       And its Results tab says the same, whatever window is shown and when it only skipped traces
-      And over an older window from a link it goes by the last run of this week, and names no day without one
+      And it goes by its last run of the last year, never by the window a viewer or a link picked
       But an evaluation that ran 2 hours ago, is paused or runs on a schedule says nothing
 
     @integration
@@ -249,7 +249,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @integration
     Scenario: A built-in check that follows fixed rules shows Code as its engine
-      Given an online evaluation running "langevals/exact_match"
+      Given an online evaluation running "langevals/competitor_blocklist"
       When the viewer opens the online evaluations list
       Then its engine reads "Code", not a model
 
@@ -257,7 +257,7 @@ Feature: The online evaluations list and an evaluation's Results tab
     Scenario: A deterministic evaluation reads as matches, at no cost
       Given a deterministic evaluation where a match fails, which matched 42 of 2,140 traces this week at no cost
       When the viewer opens the online evaluations list
-      Then its row reads "Deterministic", "42 matched of 2,140" and "$0.00"
+      Then its row reads "Exact checks", "42 matched of 2,140" and "$0.00"
 
     @unit
     Scenario: Matches are counted from the Matched label, whatever each version counted as a fail
@@ -267,7 +267,7 @@ Feature: The online evaluations list and an evaluation's Results tab
 
     @unit
     Scenario: A window mixing a judge version and a deterministic one reads as a pass rate
-      Given an evaluation that ran as an LLM judge, then as Deterministic, within the window
+      Given an evaluation that ran as an LLM judge, then as a query result, within the window
       When its window, or the judge version's row, is read
       Then it reads as a pass rate, not as matches
 
@@ -481,7 +481,8 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the pass rate, runs and cost show above the chart
       And the chart marks the bar where version 8 started
-      And under "By evaluator version" each version has its own row with its runs, result and cost
+      And under "By evaluator version" each version has its own row with when it ran, its result and its cost
+      And no column there repeats how many were judged
 
     @integration
     Scenario: A scored evaluation shows how its scores spread
@@ -513,6 +514,7 @@ Feature: The online evaluations list and an evaluation's Results tab
       Given a deterministic evaluation where a match fails, which matched 17 of 850 traces in the window
       When the viewer opens its Results tab
       Then the headline reads "Matched", "17" and "of 850 traces, 2%"
+      And the pass rate its chart draws reads "Pass rate", "98%" and "17 of 850 failed" beside it
       And the cost reads "$0.00"
 
     @unit
@@ -536,6 +538,12 @@ Feature: The online evaluations list and an evaluation's Results tab
       When the viewer opens its Results tab
       Then the skipped row reads "Nothing to judge"
       And no row shows "nothing_to_judge"
+
+    @unit
+    Scenario: A PII check skipped at the monthly maximum says so
+      Given a PII check skipped with the code "pii_monthly_maximum_reached"
+      When a member reads why it was skipped
+      Then it reads "The monthly maximum for PII checks is reached", and never as a pass
 
     @unit @regression
     Scenario: A skip code we do not know reads as it was stored
@@ -718,10 +726,10 @@ Feature: The online evaluations list and an evaluation's Results tab
       Then the evaluation's editor page opens, not the drawer
 
     @integration
-    Scenario: Edit on the details page opens an evaluation the editor cannot write in the drawer
-      Given a conversation-level evaluation
+    Scenario: Edit on the details page opens an evaluation set up before the editor there too
+      Given an evaluation without a query
       When the viewer clicks Edit on its details page
-      Then the online evaluation drawer opens for it
+      Then its editor page opens, not the drawer
 
     @integration
     Scenario: A legacy experiment-backed evaluation is edited in its workbench

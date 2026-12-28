@@ -8,4 +8,11 @@ describe("the Instant Evals hosted switch", () => {
     const flag = FEATURE_FLAGS.find((f) => f.key === "instant_evals_hosted_disabled");
     expect(flag).toMatchObject({ scope: "PRODUCT", defaultValue: false });
   });
+
+  /** @scenario "The classifier-only switch is off unless set for an organization" */
+  it("keeps the classifier-only switch a product flag, off by default everywhere", () => {
+    const flag = FEATURE_FLAGS.find((f) => f.key === "instant_evals_hosted_classifier_only");
+    expect(flag).toMatchObject({ scope: "PRODUCT", defaultValue: false });
+    expect(flag).not.toHaveProperty("selfHostedDefaultValue");
+  });
 });

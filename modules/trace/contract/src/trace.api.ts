@@ -114,6 +114,7 @@ import type {
   ModelSpanSampleRow,
 } from "./features/span/trace-span-read-model.ts";
 import type {
+  ThumbsDownTracesInput,
   TraceCandidate,
   TraceCandidatePageInput,
   TraceCandidateRange,
@@ -129,6 +130,8 @@ import type { TraceDateField } from "./trace-legacy-read.types.ts";
 import type { CheckPreconditions } from "./trace-precondition.schemas.ts";
 import type {
   AgentCallGraph,
+  LateArrival,
+  LateArrivalsInput,
   LateTraceCountInput,
   TraceCost,
   TraceHeadline,
@@ -174,7 +177,14 @@ import type {
   TracesSessionsPage,
 } from "./trace.responses.ts";
 import type { NormalizedSpan, OwnedSpan } from "./trace.spans.ts";
-import type { SpanTreeNode, SpanTreePage, TraceRemovalApi, TraceRemovalReadsApi } from "./trace.ts";
+import type {
+  FailedTraceErasureApi,
+  SpanTreeNode,
+  SpanTreePage,
+  TraceErasureRepeatApi,
+  TraceRemovalApi,
+  TraceRemovalReadsApi,
+} from "./trace.ts";
 import type { TraceSessionGroupsInput } from "./traces.trpc.ts";
 
 /** A reviewer correction target owned by Trace, shared structurally with Annotation. */
@@ -235,7 +245,13 @@ export type TraceDrawerReadInput = {
   viewerUserId: string;
 };
 
-export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemovalReadsApi {
+export interface TraceApi
+  extends
+    TraceOtlpIngestApi,
+    TraceRemovalApi,
+    TraceRemovalReadsApi,
+    TraceErasureRepeatApi,
+    FailedTraceErasureApi {
   extractInlineMediaFromEvent(input: {
     event: unknown;
     projectId: string;
@@ -491,6 +507,8 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     protections: unknown;
     occurredAt?: { from: number; to: number };
     withEditOverlay?: boolean;
+    /** One named trace may be answered from a copy read within the last minute, if unchanged. */
+    allowsRecentCopy?: boolean;
   }): Promise<Trace[]>;
   readTracesWithSpansPreview(input: {
     projectId: string;
@@ -595,11 +613,19 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
   countTraceCandidates(input: TraceCandidateRange): Promise<number>;
   /** A spread of the range's stored traces by the hash of their ids, for an estimate. */
   findTraceCandidateSample(input: TraceCandidateSampleInput): Promise<TraceCandidate[]>;
+  /** The traces whose latest vote in the range is a thumbs down, the latest vote first. */
+  findThumbsDownTraceIds(input: ThumbsDownTracesInput): Promise<string[]>;
   /**
    * Traces that reached the project before `until` more than {@link LATE_TRACE_LIMIT_MS} after
    * they started, counted from each moment of `since` (epoch ms), in the order asked.
    */
   countLateTraces(input: LateTraceCountInput): Promise<number[]>;
+  /**
+   * Traces stored after a window holding their start was read, once per such window. Only those
+   * that arrived within {@link LATE_TRACE_LIMIT_MS} of their start. A summary rebuilt after the
+   * read is none when its trace arrived over a day before it.
+   */
+  findLateArrivals(input: LateArrivalsInput): Promise<LateArrival[]>;
   /** Each named trace's latest summary cost inside `occurredAt` (epoch ms); unknown ids absent. */
   findTraceCosts(input: {
     projectId: string;
@@ -909,9 +935,9 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     spanAnalyticsFloor?: SpanAnalyticsFloor | null;
   }): { conditions: string[]; params: Record<string, unknown>; hasUnsupportedFilters: boolean };
   /**
-   * The Explorer's own filter: the query compiled, hidden origins left out
-   * unless the query (or `originNamed`) names one or the project is personal;
-   * `dateField` refuses a span/event clause on the `updated` axis.
+   * The Explorer's own filter: the query compiled, hidden origins left out unless the query (or
+   * `originNamed`) names one or the project is personal; `dateField` refuses a span/event clause
+   * on the `updated` axis; `traceIds`, the ids the read selects, bound the hidden-origin lookup.
    */
   compileExplorerTraceFilter(input: {
     query: string;
@@ -921,6 +947,7 @@ export interface TraceApi extends TraceOtlpIngestApi, TraceRemovalApi, TraceRemo
     originNamed?: boolean;
     dateField?: TraceDateField;
     protections?: Protections;
+    traceIds?: readonly string[];
   }): Promise<{ sql: string; params: Record<string, unknown> }>;
   /**
    * The filter compiled against the LangWatchQL trace view, for a statement a
