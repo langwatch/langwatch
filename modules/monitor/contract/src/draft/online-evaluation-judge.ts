@@ -518,14 +518,17 @@ export function isEditableQuestion(question: DecisionQuestion): question is Edit
 }
 
 const CODE_ENTRY = "def __call__(";
+/** The entry as code: first on its line, so one named in a comment is not taken for it. */
+const CODE_ENTRY_START = /^[ \t]*(?:async[ \t]+)?def __call__\(/m;
 
 /** The code's entry line: where it is and the return type it names, with its arrow. */
 type CodeEntryLine = Readonly<{ start: number; end: number; returnType: string }>;
 
 /** The first `def __call__(...)` up to its colon; none when the code has no such line. */
 function findCodeEntryLines(code: string): CodeEntryLine[] {
-  const start = code.indexOf(CODE_ENTRY);
-  if (start === -1) return [];
+  const opens = CODE_ENTRY_START.exec(code);
+  if (!opens) return [];
+  const start = opens.index + opens[0].length - CODE_ENTRY.length;
   const closes = /\)(\s*->\s*)?/g;
   closes.lastIndex = start + CODE_ENTRY.length;
   const typeEnds = /[:\n]/g;

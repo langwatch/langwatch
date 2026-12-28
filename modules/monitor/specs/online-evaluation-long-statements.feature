@@ -45,4 +45,4 @@ Feature: A long query or program never holds up the page or the server
     @unit
     Scenario: The entry line of the code keeps its return type
       Then a return type stays as written, a colon inside the parameters does not end the line
-      And only the first entry line is rewritten
+      And only the first entry line is rewritten, never one named in a comment

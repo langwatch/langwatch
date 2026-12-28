@@ -79,6 +79,9 @@ describe("given a statement of any shape and length", () => {
   /** @scenario "Code whose entry line never ends is read at once" */
   it.each([
     { unit: "def __call__(" },
+    { unit: "\t" },
+    { unit: "\n\t" },
+    { start: "async", unit: " " },
     { start: "def __call__(", unit: ")" },
     { start: "def __call__(", unit: ")->" },
     { start: "def __call__(", unit: ")->\t\n" },
@@ -154,6 +157,11 @@ describe("given what a statement means", () => {
     ["def __call__(self)-> :", "def __call__(self, x: str = None)-> :"],
     ["def __call__(a):\ndef __call__(b):", "def __call__(self, x: str = None):\ndef __call__(b):"],
     ["def __call__(self) :", "def __call__(self) :"],
+    [
+      "# def __call__(a): the entry\n  def __call__(a):",
+      "# def __call__(a): the entry\n  def __call__(self, x: str = None):",
+    ],
+    ["  async def __call__(a):", "  async def __call__(self, x: str = None):"],
     ["def __call__(self)->:", "def __call__(self)->:"],
   ])("rewrites %j", (code, written) => {
     expect(withCodeInputs(code, ["x"])).toBe(written);
