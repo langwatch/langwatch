@@ -178,6 +178,31 @@ describe("given the Data Privacy page", () => {
     });
   });
 
+  describe("when a rule for two scopes is refused at one of them", () => {
+    /** @scenario A rule refused at one of its scopes says how many it was saved for */
+    it("reads the rules again, says how many were saved and hands over the refusal", async () => {
+      const refused = new Error("refused");
+      api.setForScope.mockResolvedValueOnce(undefined).mockRejectedValueOnce(refused);
+      const { host } = page({ flagOn: true, query: { rule: "new" } });
+      const user = userEvent.setup();
+      const drawer = within(await screen.findByRole("dialog", { name: "Add privacy rule" }));
+
+      const [scopes] = drawer.getAllByRole("combobox");
+      if (!scopes) throw new Error("the drawer shows no scope picker");
+      await user.click(scopes);
+      await user.click(await screen.findByRole("option", { name: "All personal projects" }));
+      await user.keyboard("{Escape}");
+      await user.click(await screen.findByLabelText("PII redaction"));
+      await user.click(await screen.findByRole("option", { name: /^Essential/ }));
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      await waitFor(() => expect(host.failures).toHaveLength(1));
+      expect(host.failures[0]?.error).toBe(refused);
+      expect(host.successes).toEqual([{ title: "Privacy rule saved for 1 of 2 scopes" }]);
+      expect(api.invalidate).toHaveBeenCalled();
+    });
+  });
+
   describe("when the caller cannot write a rule at the organization scope", () => {
     /** @scenario A member who cannot write the organization rule sees the picker read-only */
     it("disables both levels", () => {

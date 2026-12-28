@@ -80,6 +80,14 @@ Feature: The organization picks its PII redaction level on the Data Privacy page
     And the picker still shows Essential selected
 
   @integration
+  Scenario: A rule refused at one of its scopes says how many it was saved for
+    Given an admin adds one rule for a project and for all personal projects
+    And saving it at one of the two is refused
+    When the admin presses Save
+    Then the page reads the rules again and says the rule was saved for 1 of 2 scopes
+    And the host is told why the other was refused, with the drawer still open
+
+  @integration
   Scenario: A member who cannot write the organization rule sees the picker read-only
     Given release_pii_redaction_model_enabled is on for "acme"
     And the caller cannot write a rule at the organization scope

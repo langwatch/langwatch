@@ -437,19 +437,22 @@ function useDrawerSave({
     }));
     const paid = await paidPii.ask(changes);
     if (paid === "cancelled") return;
-    try {
-      await Promise.all(
-        changes.map((change) =>
-          writes.save({ ...change, ...(paid === "accepted" && { acceptPaidPii: true }) }),
-        ),
-      );
+    const results = await Promise.allSettled(
+      changes.map((change) =>
+        writes.save({ ...change, ...(paid === "accepted" && { acceptPaidPii: true }) }),
+      ),
+    );
+    const refused = results.filter((result) => result.status === "rejected");
+    const saved = results.length - refused.length;
+    if (saved > 0) {
       onSaved();
-      host.succeeded({ title: savedTitle(scopes.length) });
-      onClose();
-    } catch (error) {
-      if (paidPii.tellRefused(error)) return;
-      host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
+      host.succeeded({ title: savedTitle({ saved, picked: results.length }) });
     }
+    const [first] = refused;
+    if (!first) return onClose();
+    const error: unknown = first.reason;
+    if (paidPii.tellRefused(error)) return;
+    host.failed({ error, fallbackTitle: "Couldn't save the privacy rule" });
   };
 }
 
@@ -606,6 +609,7 @@ function PrivacyRuleDrawerMount({
   );
 }
 
-function savedTitle(scopeCount: number): string {
-  return scopeCount > 1 ? `Privacy rule saved for ${scopeCount} scopes` : "Privacy rule saved";
+function savedTitle({ saved, picked }: { saved: number; picked: number }): string {
+  if (saved < picked) return `Privacy rule saved for ${saved} of ${picked} scopes`;
+  return picked > 1 ? `Privacy rule saved for ${picked} scopes` : "Privacy rule saved";
 }

@@ -297,11 +297,17 @@ describe("given the Data Privacy host mounted on LangWatch Cloud", () => {
 describe("given the Data Privacy host asked whether the organization is on a free plan", () => {
   /** @scenario "A free organization without the model is told the way back needs a paid plan" */
   it.each([
-    { plan: "a free plan", data: { type: "FREE", free: true }, answer: "true" },
-    { plan: "a paid plan", data: { type: "LAUNCH", free: false }, answer: "false" },
-    { plan: "a plan that could not be read", data: undefined, answer: "false" },
-  ])("answers $answer for $plan, credits released or not", ({ data, answer }) => {
-    api.activePlan.mockReturnValue({ isLoading: false, isError: !data, data, refetch: noRefetch });
+    { plan: "a free plan", isError: false, data: { type: "FREE", free: true }, answer: "true" },
+    { plan: "a paid plan", isError: false, data: { type: "LAUNCH", free: false }, answer: "false" },
+    { plan: "a plan that could not be read", isError: true, data: undefined, answer: "false" },
+    {
+      plan: "a free plan read before, and not now",
+      isError: true,
+      data: { type: "FREE", free: true },
+      answer: "false",
+    },
+  ])("answers $answer for $plan, credits released or not", ({ isError, data, answer }) => {
+    api.activePlan.mockReturnValue({ isLoading: false, isError, data, refetch: noRefetch });
 
     renderOnCloud({ reader: <FreePlanReader /> });
 

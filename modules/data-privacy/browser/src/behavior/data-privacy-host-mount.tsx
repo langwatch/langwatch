@@ -223,7 +223,7 @@ function PrivacyHostMount({
     licence,
     mayManageLicence,
     billingCurrency,
-    isOnFreePlan: isSaaS && plan.data?.free === true,
+    isOnFreePlan: isSaaS && !plan.isError && plan.data?.free === true,
     readCurrencyAgain: () =>
       Promise.all([
         plan.refetch(),
