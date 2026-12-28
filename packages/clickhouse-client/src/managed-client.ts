@@ -11,6 +11,7 @@ import {
   type ClickHouseCloseableClient,
 } from "./connection.ts";
 import type { AbortSignalLike } from "./query.ts";
+import type { ManagedStatementShare } from "./queryLimit.ts";
 import {
   checkStatementTenantScope,
   describeTenantScopeViolation,
@@ -305,10 +306,11 @@ export class ClickHouseStatementAdmission {
   }
 
   /**
-   * Raises the bound once the server has said what it takes. The queue depth stays, and a bound
-   * too small to split into lanes stays one lane.
+   * Raises the bound once the server has said what it takes. A kind with a lower limit of its own
+   * holds its lane to it. The queue depth stays, and a bound too small to split into lanes stays
+   * one lane.
    */
-  raiseTo(maxConcurrent: number): void {
+  raiseTo(maxConcurrent: number, limits: Omit<ManagedStatementShare, "total"> = {}): void {
     if (maxConcurrent <= this.maxConcurrent) return;
     this.maxConcurrent = maxConcurrent;
     this.total.raiseTo(maxConcurrent);
@@ -317,7 +319,9 @@ export class ClickHouseStatementAdmission {
       reserveShare: this.options.reserveShare ?? DEFAULT_STATEMENT_LANE_RESERVE_SHARE,
     });
     for (const lane of this.lanes) {
-      lane.capMax = Math.max(lane.capMax, caps?.laneCap ?? maxConcurrent);
+      const ownLimit = lane.lane === "all" ? undefined : limits[lane.lane];
+      const cap = Math.min(caps?.laneCap ?? maxConcurrent, ownLimit ?? maxConcurrent);
+      lane.capMax = Math.max(lane.capMax, cap);
       lane.cap?.raiseTo(lane.capMax);
     }
   }

@@ -167,6 +167,14 @@ type Params struct {
 	RequestBody  []byte
 	ResponseBody []byte
 
+	// UnreportedSessions is how many voice sessions the key's blocking budget
+	// has no usage report for, on a mint that warns about them.
+	UnreportedSessions int
+
+	// GuardrailsNotApplied names why the key's guardrails did not run on this
+	// request, when it has guardrails and they did not ("realtime_session").
+	GuardrailsNotApplied string
+
 	// UpstreamStatusCode is the provider's terminal HTTP status when the
 	// request failed upstream (0 on success). Stamped on the customer span so
 	// the trace surfaces the failure instead of being silently dropped.

@@ -4,19 +4,9 @@
  * Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
 import type { PiiReadAround } from "@langwatch/data-privacy-contract";
-import { formatPiiMarker, redactionMarkerRanges } from "@langwatch/redaction";
-import { findStrictOnlyIds, subtractProtectedRanges } from "@langwatch/redaction/pii";
 
-import { overlappingIn } from "../rules/covering-ranges.rules.ts";
-import { readEscapedLineBreaks } from "../rules/escaped-line-breaks.rules.ts";
-import {
-  mergeOverlapping,
-  NAME_AND_PLACE_ENTITIES,
-  type PresidioFinding,
-} from "../rules/pii-analysis.rules.ts";
-import { readEscapedCharacters } from "../rules/pii-escaped-letters.rules.ts";
+import { maskedText } from "../rules/pii-local-check.rules.ts";
 import { batchCharactersOf } from "../rules/pii-redaction-model.rules.ts";
-import { maskRanges } from "../rules/pii-redaction-split.rules.ts";
 import { spendRecordsOf } from "../rules/pii-span-calls.rules.ts";
 import type { PiiReadAroundCountService } from "./pii-read-around-count.service.ts";
 import type { PiiReadAroundService, ReadAroundResult } from "./pii-read-around.service.ts";
@@ -149,29 +139,4 @@ export class PiiReadAroundRedactionService {
       ),
     );
   }
-}
-
-/** The text with its findings and the identifiers only the analyzer knew masked, markers kept. */
-function maskedText({
-  item: { text, isNameExempt },
-  findings,
-}: {
-  item: ReadAroundItem;
-  findings: readonly PresidioFinding[];
-}): string {
-  const read = readEscapedCharacters(readEscapedLineBreaks(text));
-  const ids = findStrictOnlyIds(read.text).map(({ entity, ...range }) => ({
-    entity_type: entity,
-    ...read.sourceOf(range),
-    score: 1,
-  }));
-  const kept = isNameExempt
-    ? findings.filter(({ entity_type }) => !NAME_AND_PLACE_ENTITIES.has(entity_type))
-    : findings;
-  const markersAt = overlappingIn(redactionMarkerRanges(text));
-  const apart = [...kept, ...ids].flatMap((finding) =>
-    subtractProtectedRanges(finding, markersAt(finding)).map((range) => ({ ...finding, ...range })),
-  );
-  const ranges = mergeOverlapping(apart);
-  return maskRanges({ text, ranges, marker: formatPiiMarker });
 }

@@ -37,6 +37,8 @@ import {
   type LangyTurnOutcomeCount,
   type LangyTurnOutcomeCounts,
 } from "@langwatch/langy-contract";
+import type { LogApi } from "@langwatch/log-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi } from "@langwatch/monitor-contract";
 import type {
@@ -87,6 +89,7 @@ import {
 } from "./staff-access-platform-peers.ts";
 import { privacyPeer, privacyPeerState } from "./staff-access-privacy-peers.ts";
 import { providerPeers, providerPeerState } from "./staff-access-provider-peers.ts";
+import { storedErrorPeer, storedErrorPeerState } from "./staff-access-stored-error-peers.ts";
 import { installAccountSuspensions, suspensionPeerState } from "./staff-access-suspension-peers.ts";
 import { topicPeer, topicPeerState } from "./staff-access-topic-peers.ts";
 
@@ -213,6 +216,7 @@ export function staffAccessWorld({
     clickHouseErrorAsks: [] as Parameters<OpsApi["findClickHouseQueryErrors"]>[0][],
     platform: platformPeerState(),
     experiments: experimentPeerState(),
+    storedErrors: storedErrorPeerState(),
     topics: topicPeerState(),
     /** What models.shutdown_projects read, and which projects are quiet. */
     modelRuns: modelRunState(),
@@ -603,7 +607,10 @@ export function staffAccessWorld({
               ]
             : [],
         ...platformPeers.traceStarts(state.platform),
+        ...platformPeers.storedSpans(state.platform),
       }),
+      logs: createApiFixture<LogApi>(platformPeers.storedLogs(state.platform)),
+      metrics: createApiFixture<MetricApi>(platformPeers.storedMetrics(state.platform)),
       entitlements: createApiFixture<EntitlementApi>({
         getActivePlan: async ({ organizationId }) => peoplePlan({ organizationId }) as never,
         getUsageLimits: async () => ({
@@ -630,16 +637,25 @@ export function staffAccessWorld({
         ...platformPeers.evaluatorUsage(state.platform),
         ...platformPeers.typeRuns(state.platform),
         ...platformPeers.versionCoverage(state.platform),
+        ...storedErrorPeer({ state: state.storedErrors, kind: "evaluation" }),
       }),
       automations: createApiFixture<AutomationApi>(platformPeers.automations(state.platform)),
       digest: digestStandIn({ calls: state.digestTests, audit: state.audit }),
       dataPrivacy: createApiFixture<DataPrivacyApi>({
         ...platformPeers.piiOutcomes(state.platform),
+        ...platformPeers.contentDrops(state.platform),
         ...privacyPeer({ state: state.privacy, audit: state.audit }),
       }),
       instantEvals: activityPeers.instantEvals(state.activityAsks),
-      scenarios: activityPeers.scenarios(state.activityAsks, [ACME.id]),
-      experiments: experimentPeer(state.experiments),
+      scenarios: activityPeers.scenarios({
+        asks: state.activityAsks,
+        ranIn: [ACME.id],
+        storedErrors: storedErrorPeer({ state: state.storedErrors, kind: "scenario" }),
+      }),
+      experiments: experimentPeer(
+        state.experiments,
+        storedErrorPeer({ state: state.storedErrors, kind: "experiment" }),
+      ),
       topics: topicPeer(state.topics),
       billing: billingPeer,
       evaluators: copy.evaluators,

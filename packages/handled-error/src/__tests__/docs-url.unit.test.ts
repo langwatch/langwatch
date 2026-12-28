@@ -42,7 +42,7 @@ describe("resolveDocsBaseUrl", () => {
 
     it("returns production docs on a non-local hostname", () => {
       expect(resolveDocsBaseUrl({ mode: "development", hostname: "app.langwatch.ai" })).toBe(
-        "https://docs.langwatch.ai",
+        "https://langwatch.ai/docs",
       );
     });
   });
@@ -51,19 +51,19 @@ describe("resolveDocsBaseUrl", () => {
     /** @scenario A packaged self-hosted install links to real documentation */
     it("returns production docs when a self-hosted server is on localhost", () => {
       expect(resolveDocsBaseUrl({ mode: "production", hostname: "localhost" })).toBe(
-        "https://docs.langwatch.ai",
+        "https://langwatch.ai/docs",
       );
     });
 
     it("returns production docs on app.langwatch.ai", () => {
       expect(resolveDocsBaseUrl({ mode: "production", hostname: "app.langwatch.ai" })).toBe(
-        "https://docs.langwatch.ai",
+        "https://langwatch.ai/docs",
       );
     });
 
     it("returns production docs on a customer's self-hosted DNS", () => {
       expect(resolveDocsBaseUrl({ mode: "production", hostname: "langwatch.acme.internal" })).toBe(
-        "https://docs.langwatch.ai",
+        "https://langwatch.ai/docs",
       );
     });
   });
@@ -75,12 +75,12 @@ describe("resolveDocsBaseUrl", () => {
    */
   it("returns production docs for a test runtime on a local host", () => {
     expect(resolveDocsBaseUrl({ mode: "test", hostname: "localhost" })).toBe(
-      "https://docs.langwatch.ai",
+      "https://langwatch.ai/docs",
     );
   });
 
   it("returns production docs when no hostname is known", () => {
-    expect(resolveDocsBaseUrl({ mode: "development" })).toBe("https://docs.langwatch.ai");
+    expect(resolveDocsBaseUrl({ mode: "development" })).toBe("https://langwatch.ai/docs");
   });
 });
 
@@ -88,7 +88,7 @@ describe("the configured runtime", () => {
   describe("when no application has configured one", () => {
     it("resolves as production", () => {
       expect(currentDocsRuntime()).toEqual({ mode: "production" });
-      expect(docsBaseUrl()).toBe("https://docs.langwatch.ai");
+      expect(docsBaseUrl()).toBe("https://langwatch.ai/docs");
     });
   });
 
@@ -104,14 +104,14 @@ describe("the configured runtime", () => {
 describe("canonicalDocsBaseUrl", () => {
   it("stays the production docs site whatever runtime is configured", () => {
     configureDocsRuntime({ mode: "development", hostname: "localhost" });
-    expect(canonicalDocsBaseUrl()).toBe("https://docs.langwatch.ai");
+    expect(canonicalDocsBaseUrl()).toBe("https://langwatch.ai/docs");
   });
 });
 
 describe("docsUrl", () => {
   it("joins the configured base with a leading-slash path", () => {
     expect(docsUrl("/ai-governance/anomaly-rules")).toBe(
-      "https://docs.langwatch.ai/ai-governance/anomaly-rules",
+      "https://langwatch.ai/docs/ai-governance/anomaly-rules",
     );
   });
 });

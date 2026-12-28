@@ -29,6 +29,10 @@ import { STAFF_ACCESS_ONLINE_EVALUATION_FUNCTIONS } from "./staff-access-functio
 import { STAFF_ACCESS_PEOPLE_FUNCTIONS } from "./staff-access-functions-people.ts";
 import { STAFF_ACCESS_PLATFORM_FUNCTIONS } from "./staff-access-functions-platform.ts";
 import { STAFF_ACCESS_PROVIDER_FUNCTIONS } from "./staff-access-functions-providers.ts";
+import {
+  STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_LIMITS,
+} from "./staff-access-functions-stored-errors.ts";
 import { STAFF_ACCESS_TELEMETRY_FUNCTIONS } from "./staff-access-functions-telemetry.ts";
 import {
   STAFF_ACCESS_ERASURE_FUNCTIONS,
@@ -52,7 +56,10 @@ export {
   STAFF_ACCESS_ERASURE_FUNCTIONS,
   STAFF_ACCESS_PROVIDER_FUNCTIONS,
   STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
+  STAFF_ACCESS_STORED_ERROR_LIMITS,
 };
+export { STORED_CONTENT_NOT_COUNTED } from "./staff-access-functions-platform.ts";
 export { STAFF_ACCESS_EXPERIMENT_LIMITS } from "./staff-access-functions-experiments.ts";
 export { STAFF_ACCESS_TRACE_LIMITS } from "./staff-access-functions-traces.ts";
 export {
@@ -511,6 +518,7 @@ export const STAFF_ACCESS_FUNCTIONS = {
   ...STAFF_ACCESS_DIGEST_FUNCTIONS,
   ...STAFF_ACCESS_PRIVACY_FUNCTIONS,
   ...STAFF_ACCESS_ONLINE_EVALUATION_MOVE_FUNCTIONS,
+  ...STAFF_ACCESS_STORED_ERROR_FUNCTIONS,
 } as const satisfies Record<string, StaffAccessFunctionEntry>;
 
 export type StaffAccessFunctionName = keyof typeof STAFF_ACCESS_FUNCTIONS;

@@ -140,6 +140,7 @@ export class InstantEvalJudgeDecisionLegService {
       backend,
       answers,
       isTextTruncated: judgement.isTextTruncated,
+      ...(judgement.textFitting ? { textFitting: judgement.textFitting } : {}),
       limiterWaitMs: judgement.limiterWaitMs ?? 0,
     };
   }
@@ -147,7 +148,7 @@ export class InstantEvalJudgeDecisionLegService {
   /**
    * The decision model's judgement, or undefined when this install holds no channel for it. Each
    * send waits on the limiter with the leg's clock paused, until a stop or a guardrail's limit.
-   * A Decisions send given up on once it went out is reported unread, so it keeps its hold.
+   * A send whose usage was lost once it went out is reported unread, so it keeps its hold.
    */
   private async call({
     backend,
@@ -168,7 +169,9 @@ export class InstantEvalJudgeDecisionLegService {
     const signal = deadline.signalWith(this.input.signal);
     const limiter = deadline.pausing({ limiter: this.input.limiter, signal: this.input.signal });
     if (kind === "jev") {
-      return classifier?.classify({ projectId, text, questions, limiter }, signal);
+      const onUsageUnread = () =>
+        this.input.paid({ backend, inputTokens: 0, outputTokens: 0, isUsageUnread: true });
+      return classifier?.classify({ projectId, text, questions, limiter, onUsageUnread }, signal);
     }
     if (!hostedDecisions || !model) return undefined;
     await limiter.acquire(

@@ -25,6 +25,8 @@
     "**/CHANGELOG.md",
     "charts/*/Chart.yaml",
     "docs/api-reference/openapiLangWatch.json",
+    "sdks/typescript/cli-commands*.json",
+    "mcp/typescript/tools*.json",
     "skills/_compiled/**",
     "services/langyagent/internal/assets/skills/**",
     "plugins/langwatch/scripts/session-context.mjs",

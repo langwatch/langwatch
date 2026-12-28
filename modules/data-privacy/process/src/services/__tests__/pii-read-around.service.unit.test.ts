@@ -7,24 +7,26 @@ import { MemoryPiiDailySpendRepository } from "../../repositories/memory/memory.
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import type { PresidioFinding } from "../../rules/pii-analysis.rules.ts";
 import { PII_DAILY_LIMIT_NANO_USD, utcDayOf } from "../../rules/pii-daily-spend.rules.ts";
+import { NAME_SLICE } from "../../rules/pii-local-check.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { matcherOf, PATTERN_SEARCH_BUDGET_MS } from "../../rules/pii-read-around.rules.ts";
 import { piiRedactionCostNanoUsd } from "../../rules/pii-redaction-spend.rules.ts";
 import { PiiDailySpendService } from "../pii-daily-spend.service.ts";
 import { PiiReadAroundService, type StretchReader } from "../pii-read-around.service.ts";
 import { PiiWindowAnswersService } from "../pii-window-answers.service.ts";
+import { turnsDuring } from "./turns-during.fixture.ts";
 
 const NOW = Date.parse("2026-12-22T23:30:00Z");
 const ORGANIZATION = { organizationId: "org-1", projectId: "project-1" };
 const PATTERNS = [{ named: "sign_off" }] as const;
-const FILLER = "the policy covers damage to the roof and the walls of the house. ".repeat(5);
-const LETTER = `The file of Oldenkamp is open. ${FILLER}\nKind regards,\nMira Oldenkamp`;
+const FILLER = "the train leaves from the last platform and stops at each small town. ".repeat(5);
+const LETTER = `The booking of Tillemans is open. ${FILLER}\nKind regards,\nOrla Tillemans`;
 const CALL_MS = 100;
 const COST = piiRedactionCostNanoUsd({ durationMs: CALL_MS });
 
 /** A model that knows one person. */
 function findingsIn(text: string): PresidioFinding[] {
-  const start = text.indexOf("Mira Oldenkamp");
+  const start = text.indexOf("Orla Tillemans");
   return start === -1 ? [] : [{ entity_type: "PERSON", start, end: start + 14, score: 0.9 }];
 }
 
@@ -82,11 +84,11 @@ describe("PiiReadAroundService", () => {
 
     expect(source).toBe("model");
     expect([sentCharacters, billedCharacters]).toEqual([28, 28]);
-    expect(reader.read.mock.calls[0]?.[0].texts).toEqual(["Kind regards,\nMira Oldenkamp"]);
+    expect(reader.read.mock.calls[0]?.[0].texts).toEqual(["Kind regards,\nOrla Tillemans"]);
     expect(new Set(maskedWords(LETTER, findings[0]))).toEqual(
-      new Set(["Oldenkamp", "Mira Oldenkamp", "Mira"]),
+      new Set(["Tillemans", "Orla Tillemans", "Orla"]),
     );
-    expect(findings[0]?.[0]?.start).toBe(LETTER.indexOf("Oldenkamp"));
+    expect(findings[0]?.[0]?.start).toBe(LETTER.indexOf("Tillemans"));
   });
 
   /** @scenario "A name found in one stretch is masked in its text however JSON escaped it" */
@@ -99,20 +101,20 @@ describe("PiiReadAroundService", () => {
         kind: "read",
         callDurationsMs: [CALL_MS],
         findings: texts.map((sent) => {
-          const start = sent.indexOf("Zoë Oldenkamp");
+          const start = sent.indexOf("Zoë Tillemans");
           return start === -1
             ? []
             : [{ entity_type: "PERSON", start, end: start + 13, score: 0.9 }];
         }),
       }),
     });
-    const text = `The file of ${far} is open. ${FILLER}\nKind regards,\n${near} Oldenkamp`;
+    const text = `The booking of ${far} is open. ${FILLER}\nKind regards,\n${near} Tillemans`;
     const { source, findings } = await find([text]);
 
     expect(source).toBe("model");
-    expect(reader.read.mock.calls[0]?.[0].texts).toEqual(["Kind regards,\nZoë Oldenkamp"]);
+    expect(reader.read.mock.calls[0]?.[0].texts).toEqual(["Kind regards,\nZoë Tillemans"]);
     expect(maskedWords(text, findings[0])).toEqual(
-      expect.arrayContaining([far, `${near} Oldenkamp`]),
+      expect.arrayContaining([far, `${near} Tillemans`]),
     );
     expect(findings[0]?.[0]?.start).toBe(text.indexOf(far));
   });
@@ -120,12 +122,12 @@ describe("PiiReadAroundService", () => {
   /** @scenario "The same stretch in two texts is asked once" */
   it("asks one stretch for two texts", async () => {
     const { find, reader } = setup();
-    const second = `${FILLER}\nKind regards,\nMira Oldenkamp`;
+    const second = `${FILLER}\nKind regards,\nOrla Tillemans`;
     const { findings, sentCharacters, billedCharacters } = await find([LETTER, second]);
 
     expect(reader.read.mock.calls[0]?.[0].texts).toHaveLength(1);
     expect([sentCharacters, billedCharacters]).toEqual([28, 56]);
-    expect(maskedWords(second, findings[1])).toContain("Mira Oldenkamp");
+    expect(maskedWords(second, findings[1])).toContain("Orla Tillemans");
   });
 
   it("asks nothing for texts without a match", async () => {
@@ -145,23 +147,23 @@ describe("PiiReadAroundService", () => {
   /** @scenario "A name found in one text of a batch is masked in the others" */
   it("masks a name in a text of the batch without a pattern", async () => {
     const { find } = setup();
-    const other = `${FILLER} Oldenkamp called, then Mira did.`;
+    const other = `${FILLER} Tillemans called, then Orla did.`;
     const { findings } = await find([LETTER, other]);
 
-    expect(maskedWords(other, findings[1])).toEqual(["Oldenkamp", "Mira"]);
+    expect(maskedWords(other, findings[1])).toEqual(["Tillemans", "Orla"]);
   });
 
   /** @scenario "A model, provider or tool name names nobody in the other texts" */
   it("does not pass on a name found only in a tool's name", async () => {
     const { find } = setup();
-    const tool = "Kind regards,\nMira Oldenkamp";
-    const other = "Oldenkamp called.";
+    const tool = "Kind regards,\nOrla Tillemans";
+    const other = "Tillemans called.";
     const isNameExempt = [true, false];
     const asked = { ...ORGANIZATION, isNameExempt };
 
     expect((await find([tool, other], asked)).findings[1]).toEqual([]);
     const { findings } = await find([tool, other], { ...asked, isNameExempt: [false, false] });
-    expect(maskedWords(other, findings[1])).toEqual(["Oldenkamp"]);
+    expect(maskedWords(other, findings[1])).toEqual(["Tillemans"]);
   });
 
   /** @scenario "Names do not pass from one batch to the next" */
@@ -169,16 +171,16 @@ describe("PiiReadAroundService", () => {
     const { find } = setup();
     await find();
 
-    expect((await find(["Oldenkamp called."])).findings).toEqual([[]]);
+    expect((await find(["Tillemans called."])).findings).toEqual([[]]);
   });
 
   /** @scenario "Names masked without the model stay in their own text" */
   it("does not search other texts for likely names", async () => {
     const { find, isFree } = setup();
     await isFree(PII_DAILY_LIMIT_NANO_USD);
-    const { findings } = await find([LETTER, "Oldenkamp called."]);
+    const { findings } = await find([LETTER, "Tillemans called."]);
 
-    expect(maskedWords(LETTER, findings[0])).toContain("Oldenkamp");
+    expect(maskedWords(LETTER, findings[0])).toContain("Tillemans");
     expect(findings[1]).toEqual([]);
   });
 
@@ -202,7 +204,7 @@ describe("PiiReadAroundService", () => {
 
     expect(reader.read.mock.calls[1]?.[0].texts).toEqual(["Kind regards,\nTeam Roof"]);
     expect(sentCharacters).toBe(23);
-    expect(maskedWords(LETTER, findings[0])).toContain("Mira Oldenkamp");
+    expect(maskedWords(LETTER, findings[0])).toContain("Orla Tillemans");
   });
 
   /** @scenario "Kept answers still mask when the model may not be asked" */
@@ -217,8 +219,8 @@ describe("PiiReadAroundService", () => {
     expect(unanswered).toEqual([other]);
     expect(reader.read).toHaveBeenCalledOnce();
     expect(billedCharacters).toBe(28);
-    expect(maskedWords(LETTER, findings[0])).toContain("Mira Oldenkamp");
-    expect(maskedWords(other, findings[1])).toEqual(["Lotte", "Zorgvliet"]);
+    expect(maskedWords(LETTER, findings[0])).toContain("Orla Tillemans");
+    expect(maskedWords(other, findings[1])).toEqual(["Lotte Zorgvliet"]);
   });
 
   /** @scenario "Over the day's limit likely names are masked and the model is not asked" */
@@ -230,7 +232,34 @@ describe("PiiReadAroundService", () => {
     expect(source).toBe("over_limit");
     expect(billedCharacters).toBe(0);
     expect(reader.read).not.toHaveBeenCalled();
-    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Tillemans", "Orla Tillemans"]);
+  });
+
+  /** @scenario "Likely names leave ordinary words alone" */
+  it.each([
+    ["Kind regards,\nCarolina", "Carolina"],
+    ["Kind regards,\nMia", "Mia"],
+  ])("masks the first name in %j over the limit, though it is a word too", async (end, name) => {
+    const { find, isFree } = setup();
+    await isFree(PII_DAILY_LIMIT_NANO_USD);
+    const text = `${FILLER}\n${end}`;
+    const { findings } = await find([text]);
+
+    expect(maskedWords(text, findings[0])).toEqual([name]);
+  });
+
+  /** @scenario "A batch of many texts leaves the event loop its turns" */
+  it("gives other work its turns while many stretches are masked locally", async () => {
+    const { find, isFree } = setup();
+    await isFree(PII_DAILY_LIMIT_NANO_USD);
+    const letter = `${FILLER}\nKind regards,\nMia\n`;
+    const turnsFor = (texts: readonly string[]) => turnsDuring(() => find(texts));
+    await find([letter]);
+
+    expect(await turnsFor([letter])).toBeLessThan(2);
+    const many = Math.ceil(NAME_SLICE / letter.length);
+    expect(await turnsFor([letter.repeat(many)])).toBeGreaterThan(0);
+    expect(await turnsFor(Array.from({ length: many * 3 }, () => letter))).toBeGreaterThan(2);
   });
 
   /** @scenario "The model is not asked while the day's spend cannot be read" */
@@ -241,7 +270,7 @@ describe("PiiReadAroundService", () => {
 
     expect(source).toBe("unavailable");
     expect(reader.read).not.toHaveBeenCalled();
-    expect(maskedWords(LETTER, findings[0])).toContain("Mira");
+    expect(maskedWords(LETTER, findings[0])).toContain("Orla Tillemans");
     expect(log.warn).toHaveBeenCalledOnce();
   });
 
@@ -267,7 +296,7 @@ describe("PiiReadAroundService", () => {
     const { source, findings } = await find();
 
     expect(source).toBe("failed");
-    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Tillemans", "Orla Tillemans"]);
     expect(await isFree(amount)).toBe(isLeft);
   });
 
@@ -296,7 +325,7 @@ describe("PiiReadAroundService", () => {
     const { findings } = await find();
 
     expect(reader.read).not.toHaveBeenCalled();
-    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Tillemans", "Orla Tillemans"]);
   });
 
   /** @scenario "An organization the model may not be asked for has likely names masked" */
@@ -306,7 +335,7 @@ describe("PiiReadAroundService", () => {
     const { source, findings } = await find([LETTER], refused);
 
     expect(source).toBe("refused");
-    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Tillemans", "Orla Tillemans"]);
     expect(reader.read).not.toHaveBeenCalled();
     expect(await isFree(PII_DAILY_LIMIT_NANO_USD)).toBe(true);
   });
@@ -319,7 +348,7 @@ describe("PiiReadAroundService", () => {
     const { findings, billedCharacters } = await find();
     await find();
 
-    expect(maskedWords(LETTER, findings[0])).toEqual(["Oldenkamp", "Mira", "Oldenkamp"]);
+    expect(maskedWords(LETTER, findings[0])).toEqual(["Tillemans", "Orla Tillemans"]);
     expect(billedCharacters).toBe(0);
     expect(reader.read).toHaveBeenCalledTimes(2);
   });

@@ -279,7 +279,7 @@ const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
 const OUTBOUND_REFUSAL_REMEDY =
-  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and a cloud provider's own domains are never allowed.";
 
 /** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
 const INVALID_BASE_URL_REMEDY =
@@ -1492,6 +1492,19 @@ const presentations = {
       let which = `These guardrails run: ${names.join(", ")}. Each runs`;
       if (names.length === 0) which = "A guardrail runs";
       if (names.length === 1) which = `The guardrail ${names[0]} runs`;
+      if (error.meta?.unpublishes === true) {
+        return `${which} an evaluator on this workflow, which runs only while the workflow is published. In the gateway, choose another evaluator for it, or remove it, then unpublish again.`;
+      }
+      if (str(error, "workflowId", "") !== "") {
+        const labels = strList(error, "labels").map((label) => `"${label}"`);
+        const moves =
+          labels.length === 0 ? "" : `, then move ${labels.join(", ")} to that evaluator version`;
+        return `${which} an evaluator that follows this workflow and could not run it at this version. In the evaluator, choose to stay on the version it runs now${moves}, or remove the guardrail in the gateway, then publish again.`;
+      }
+      const label = str(error, "label", "");
+      if (label !== "") {
+        return `${which} this evaluator at the label "${label}" and could not run it after this change. In the gateway, choose another label for it, or remove it, then save again.`;
+      }
       return `${which} the latest version of this evaluator and could not run it after this change. In the gateway, choose a label on the current version for it, or remove it, then save again.`;
     },
   },
@@ -5429,6 +5442,21 @@ const presentations = {
     title: "We cannot charge for this on your plan yet",
     describe: () =>
       "Your PII settings were not changed and still apply. We will contact you to set it up, or write to support@langwatch.ai.",
+  },
+  pii_names_payment_required: {
+    // `meta.reason` says whether credits help: they do not where the model is not offered.
+    title: "Hiding names needs a paid plan",
+    titleFor: (error) =>
+      error.meta.reason === "no_credits" ? "Hiding names needs credits or a paid plan" : undefined,
+    describe: (error) =>
+      error.meta.reason === "no_credits"
+        ? "Ask an organization admin to add credits or upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed."
+        : "Ask an organization admin to upgrade in Settings, then Plan & billing, and save again. The PII rule was not changed.",
+  },
+  pii_names_price_not_accepted: {
+    title: "An organization admin must accept the price first",
+    describe: () =>
+      "Ask an organization admin to accept the price of the LangWatch PII Redaction Model in Settings, then Data privacy, and save again. The PII rule was not changed.",
   },
   pii_price_not_accepted: {
     title: "PII Redaction 1 isn't switched on yet",

@@ -72,7 +72,16 @@ statement named its table twice is inferred from this reproduction, not read fro
    old derivation (85 tables x 2 + 3) gave 173. Sizing by pools (85 x 20) would have asked for 1,703.
 6. **A 614 is a retryable `lwql_source_unavailable` (503), not an unknown error.** No executor retry: a
    614 has already waited 10 s, and another attempt would double the latency of a statement the caller
-   can retry as cheaply.
+   can retry as cheaply. One 614 is different: PostgreSQL's "too many connections for role", which it
+   sends at once when the login is at its `CONNECTION LIMIT`. The executor sends that statement again, at
+   most 8 times and within 6 s, and then reports `lwql_busy`.
+7. **The login's `CONNECTION LIMIT` protects PostgreSQL, not the pools.** On a private server every
+   statement also reads the project keys from PostgreSQL, except with a local key map (ADR-200).
+   Measured at the same time: 1 connection for a
+   traces query, 2 to 3 for one PostgreSQL dataset, 5 for two joined, 7 for three. A statement holds a
+   connection while it asks for the next, so a small pool makes it wait for itself: with 2 for the
+   project keys, each join of two datasets failed after 10 s, also alone. The pools stay at 20 and a
+   managed server's login gets a low limit: 30 for a placement, 15 for one organization.
 
 ## Consequences
 

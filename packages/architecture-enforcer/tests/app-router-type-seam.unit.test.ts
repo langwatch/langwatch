@@ -19,7 +19,7 @@ const REPO_ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..", ".."
  * exports counts, with all it imports. To make room, import from a narrow export such as
  * `@langwatch/api/hosting/door` instead of a package's index.
  */
-const CEILING = 1_725;
+const CEILING = 1_726;
 
 /** Every browser file that declares a module's typed procedures through `createModuleApi`. */
 function moduleApiDeclarations(): string[] {

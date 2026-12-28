@@ -268,7 +268,7 @@ export function decisionFailureOf({
   isBudgetExceeded?: boolean;
   /**
    * LangWatch's own gateway key, not a customer's: a refusal of it is ours to fix, so it never
-   * reads as a customer key problem. A budget cap is a limit, any other refusal is unavailability.
+   * reads as a customer key problem. A budget cap is LangWatch's own limit, never a busy model.
    */
   isOperatorGatewayKey?: boolean;
 }): DecisionFailure {
@@ -276,7 +276,7 @@ export function decisionFailureOf({
     const isBudgetCap = status === 402 && isBudgetExceeded;
     return {
       kind: "final",
-      reason: isBudgetCap ? "classifier_rate_limited" : "classifier_provider_unavailable",
+      reason: isBudgetCap ? "classifier_hosted_limit_reached" : "classifier_provider_unavailable",
     };
   }
   if (status === 401 || status === 403) return { kind: "final", reason: "classifier_key_invalid" };
@@ -289,6 +289,30 @@ export function decisionFailureOf({
   if (status === 429) return { kind: "retry", reason: "classifier_rate_limited" };
   if (status >= 500) return { kind: "retry", reason: "classifier_provider_unavailable" };
   return { kind: "final", reason: "classifier_failed" };
+}
+
+/**
+ * Gemini answers a key it does not know with a 400, not a 401. Only the machine reason
+ * (`API_KEY_INVALID`) is read, never the message, so no key text can reach a result or a log.
+ */
+export function isProviderKeyInvalidBody(body: unknown): boolean {
+  if (!isRecord(body) || !isRecord(body.error)) return false;
+  const { details } = body.error;
+  return (
+    Array.isArray(details) &&
+    details.some((detail) => isRecord(detail) && detail.reason === "API_KEY_INVALID")
+  );
+}
+
+/** What an operator reads when the gateway refuses LangWatch's own key, by who has to fix what. */
+export function operatorKeyRefusalLogOf({
+  isBudgetExceeded,
+}: {
+  isBudgetExceeded: boolean;
+}): string {
+  return isBudgetExceeded
+    ? "Instant Evals gateway key reached LangWatch's own budget; every hosted model call fails until it is raised"
+    : "Instant Evals gateway key was refused by the gateway; every gateway leg skips until it is fixed";
 }
 
 /** Only the gateway's own error code is read off its refusal, never the message or the rest. */

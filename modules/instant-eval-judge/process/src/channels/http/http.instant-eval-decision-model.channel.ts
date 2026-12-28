@@ -12,16 +12,22 @@ import {
   type InstantEvalDecisionWire,
   type InstantEvalJudgement,
   type InstantEvalSkipReason,
+  type InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 import { type Dispatcher, fetch as undiciFetch } from "undici";
 
-import { prepareInstantEvalText } from "../../rules/instant-eval-classifier-text.rules.ts";
+import {
+  instantEvalTextFittingFieldOf,
+  prepareInstantEvalText,
+} from "../../rules/instant-eval-classifier-text.rules.ts";
 import {
   decisionFailureOf,
   decisionRequestBodyOf,
   isGatewayBudgetRefusal,
   isKeyRefusal,
+  isProviderKeyInvalidBody,
+  operatorKeyRefusalLogOf,
   parseDecisionResponse,
   readDecisionUsage,
 } from "../../rules/instant-eval-decision-wire.rules.ts";
@@ -78,6 +84,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     const budgetTokens = instantEvalTextBudget({ questions, limits });
     if (budgetTokens === 0) return instantEvalSkipped("classifier_input_too_large");
     const prepared = prepareInstantEvalText({ text, budgetTokens, limits });
+    this.logFitting({ model: decisionModel.model, fitting: prepared.fitting });
     const body = JSON.stringify(
       decisionRequestBodyOf({
         wire: decisionModel.wire,
@@ -113,6 +120,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
           body,
           answer: sent.body,
           isTextTruncated: prepared.isTruncated,
+          fitting: prepared.fitting,
         });
       }
       if (sent.kind === "failed" && sent.failure.kind === "final") {
@@ -140,6 +148,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     body,
     answer,
     isTextTruncated,
+    fitting,
   }: {
     request: Pick<
       InstantEvalDecisionModelRequest,
@@ -148,6 +157,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
     body: string;
     answer: unknown;
     isTextTruncated: boolean;
+    fitting: InstantEvalTextFitting | undefined;
   }): InstantEvalDecisionModelAnswer {
     const response = parseDecisionResponse({ wire: decisionModel.wire, body: answer });
     const billed = isBilledToLangWatch
@@ -162,6 +172,7 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       ...billed,
       ...ownKeyUsageOf({ isBilledToLangWatch, response }),
       isTextTruncated,
+      ...instantEvalTextFittingFieldOf([fitting]),
     };
   }
 
@@ -217,18 +228,24 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
         isGatewayMetered &&
         response.status === 402 &&
         isGatewayBudgetRefusal(await response.json().catch(() => undefined));
+      const isKeyInvalidBody =
+        isOwnModel &&
+        !isGatewayMetered &&
+        response.status === 400 &&
+        isProviderKeyInvalidBody(await response.json().catch(() => undefined));
       await response.body?.cancel().catch(() => undefined);
       if (isOperatorGatewayKey && isKeyRefusal(response.status)) {
         this.settings.logger.error(
           { status: response.status },
-          "Instant Evals gateway key was refused by the gateway; its legs skip",
+          operatorKeyRefusalLogOf({ isBudgetExceeded }),
         );
       }
       return {
         kind: "failed",
         status: response.status,
+        // A dead key a provider answers with a 400 (Gemini) is read as the 401 it means.
         failure: decisionFailureOf({
-          status: response.status,
+          status: isKeyInvalidBody ? 401 : response.status,
           isOwnModel,
           isGatewayMetered,
           isBudgetExceeded,
@@ -241,6 +258,20 @@ export class HttpInstantEvalDecisionModelChannel implements InstantEvalDecisionM
       if (!isOwnModel) this.logUnreadUsage(model);
       return { kind: "unreachable", retryAfter: null };
     }
+  }
+
+  private logFitting({
+    model,
+    fitting,
+  }: {
+    model: string;
+    fitting: InstantEvalTextFitting | undefined;
+  }): void {
+    if (!fitting) return;
+    this.settings.logger.warn(
+      { model, ...fitting },
+      "Instant Evals shortened the text to fit the judge",
+    );
   }
 
   /**

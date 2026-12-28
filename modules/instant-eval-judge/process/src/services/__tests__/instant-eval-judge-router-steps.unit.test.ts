@@ -202,7 +202,12 @@ describe("a route of three steps", () => {
 
       expect(judgement.verdicts).toEqual([{ questionId: "q", probability: 0.05 }]);
       expect(judgement.costNanoUsd).toBe(COST.first + COST.second);
-      expect(judgement.routing).toMatchObject({ answeredBy: { "two-b": 1 }, escalated: 1 });
+      // A second decision model settled it: escalated once, but no LLM answered.
+      expect(judgement.routing).toMatchObject({
+        answeredBy: { "two-b": 1 },
+        escalated: 1,
+        isLlmAnswered: false,
+      });
       expect(asked()).toEqual(["model-one", "model-two"]);
     });
   });
@@ -635,6 +640,11 @@ describe("a guardrail on a route of three steps", () => {
 
     await expect(judgement).resolves.toMatchObject({ verdicts: [{ probability: 1 }] });
     expect(llmJudge.requests).toHaveLength(1);
+    // Each leg's time and the limits it hit go in the routing, for the door's log line.
+    expect((await judgement).routing).toMatchObject({
+      legMs: { "one-a": 5_000, "two-b": 1_000, "three-c": 0 },
+      timedOut: ["one-a", "two-b"],
+    });
   });
 
   /** @scenario "A guardrail takes every step of its route within its 12 seconds" */

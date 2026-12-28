@@ -201,6 +201,8 @@ export interface InstantEvalClassification {
   readonly countsTowardBreaker?: boolean;
   /** Told what a routed LLM send cost when its usage came only after the call gave it up. */
   readonly onLateSpend?: (spend: InstantEvalLateSpend) => void;
+  /** Told when the hosted classifier answered and its usage was lost, also when the call throws. */
+  readonly onUsageUnread?: () => void;
 }
 
 /** What a send given up on, at its time limit or on the caller's stop, turned out to cost us. */
@@ -488,6 +490,8 @@ export const INSTANT_EVAL_SKIP_REASONS = [
   "classifier_key_invalid",
   // An own decision model's provider is down or answered unreadably; retry later (ADR-182).
   "classifier_provider_unavailable",
+  // LangWatch's own spending limit on its hosted models is reached: an outage on LangWatch's side.
+  "classifier_hosted_limit_reached",
   // A guardrail check ran out of its time before any backend answered (ADR-190 decision 18).
   "classifier_timed_out",
   // A query's or run page's cost ceiling had no room for this send's worst case: nothing sent.
@@ -516,6 +520,12 @@ export interface InstantEvalVerdict {
   readonly isInconclusive?: true;
 }
 
+/** The text a judge was given was cut to fit: its size before and after, in estimated tokens. */
+export interface InstantEvalTextFitting {
+  readonly originalTokens: number;
+  readonly fittedTokens: number;
+}
+
 /** Everything one classification answered, whether or not it answered. */
 export interface InstantEvalJudgement {
   /** One per question asked, in the order asked. Empty when skipped. */
@@ -534,6 +544,12 @@ export interface InstantEvalJudgement {
   readonly outputTokens?: number;
   readonly isTextTruncated: boolean;
   /**
+   * What shortening the text cost, in estimated tokens, from the legs whose verdicts are returned
+   * only; `isTextTruncated` counts every leg. So a cut leg escalated to one that read the text
+   * whole leaves `isTextTruncated` set with no `textFitting`: the returned verdict saw it all.
+   */
+  readonly textFitting?: InstantEvalTextFitting;
+  /**
    * Time this classification waited for rate-limit capacity. A run whose wall
    * clock is limiter wait and one whose wall clock is provider latency need
    * opposite fixes, and elapsed time alone cannot tell them apart.
@@ -545,6 +561,8 @@ export interface InstantEvalJudgement {
   readonly routing?: InstantEvalJudgeRouting;
   /** The call sent a route and the classifier alone answered: not kept as a routed answer. */
   readonly isRouteDropped?: true;
+  /** Nothing was sent, for a reason that passes: a caller that can wait asks again. */
+  readonly isUnsent?: true;
 }
 
 /** What the classifier charges, and what the customer is charged. */

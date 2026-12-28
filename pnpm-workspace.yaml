@@ -45,6 +45,7 @@ catalog:
   '@mdx-js/react': ^3.1.0
   '@mdx-js/rollup': ^3.1.0
   '@modelcontextprotocol/sdk': 1.32.0
+  '@monaco-editor/loader': ^1.7.0
   '@monaco-editor/react': ^4.7.0
   '@noble/hashes': ^2.4.0
   '@opentelemetry/api': ~1.10.0
@@ -147,7 +148,7 @@ catalog:
   nanoid: ^6.0.0
   next-themes: ^0.4.6
   node-pty: ^1.0.0
-  nodemailer: ^10.6.8
+  nodemailer: ^10.6.9
   nprogress: ^0.2.0
   numeral: ^2.0.6
   openapi-types: ^12.1.3
@@ -239,15 +240,6 @@ minimumReleaseAge: 10080
 
 minimumReleaseAgeExclude:
   - '@langwatch/scenario'
-  # @opentelemetry/core 2.12.2 (GHSA-773w-m6cf-ww8g), sanitize-html 2.19.0 (GHSA-c66r-83j7-mw2j and 5 more)
-  # and launder 1.7.3 (GHSA-w6cg-jj4j-v96r), all published 2026-12-16.
-  # temporary security exception, remove after 2026-12-24, once they clear the 7-day gate.
-  - '@opentelemetry/core@2.12.2'
-  - sanitize-html@2.19.0
-  - launder@1.7.3
-  # ws 8.23.4 (GHSA-25qv-j4h4-x525, GHSA-8862-65x6-997w), published 2026-12-18.
-  # temporary security exception, remove after 2026-12-25, once it clears the 7-day gate.
-  - ws@8.23.4
   # hono 4.13.28 (GHSA-mw99-gmf7-9h45, GHSA-fp85-3h2p-83r3, GHSA-c3fr-c59r-vjqg), published 2026-12-22.
   # temporary security exception, remove after 2026-12-29, once it clears the 7-day gate.
   - hono@4.13.28
@@ -326,7 +318,7 @@ overrides:
   brace-expansion@>=4.0.0 <5.0.12: '>=5.0.12 <6'
   braces: ^3.0.3
   cross-spawn: ^7.1.1
-  deepmerge-ts@<8.0.0: 8.0.0
+  deepmerge-ts@<8.0.3: 8.0.3
   dompurify@<3.5.0: '>=3.5.0 <4'
   effect@<3.22.1: '>=3.22.1 <4'
   esbuild@<0.28.1: '>=0.28.1'
@@ -371,7 +363,7 @@ overrides:
   nx>minimatch: 10.2.5
   mysql2@<3.26.5: '>=3.26.5 <4'
   next@>=13.0.0 <15.5.15: '>=15.5.15'
-  nodemailer@<10.6.8: '>=10.6.8 <11'
+  nodemailer@<10.6.9: '>=10.6.9 <11'
   picomatch: '>=4.0.4'
   # CVE-2026-119025 covers >=7.2.0 <11.0.0 with no 10.x fix. nx and storybook only call the
   # default export, which 11 keeps.
@@ -396,7 +388,7 @@ overrides:
   shell-quote@<1.11.0: '>=1.11.0 <2'
   smol-toml@<1.9.0: '>=1.9.0 <2'
   source-map-js@>=1.0.0 <1.2.2: '>=1.2.2 <2'
-  systeminformation@<5.33.36: '>=5.33.36 <6'
+  systeminformation@<5.33.37: '>=5.33.37 <6'
   tar-fs@>=2.0.0 <2.1.6: '>=2.1.6 <3'
   tar-fs@>=3.0.0 <3.1.4: '>=3.1.4 <4'
   terser@>=5.0.0 <5.51.3: '>=5.51.3 <6'
