@@ -237,6 +237,12 @@ Feature: Langy fills in the online evaluation editor
     When Langy reads the editor
     Then the answer has each trace's verdict
 
+  @integration
+  Scenario: Langy reads the test it just started
+    Given Langy is told that the test it quoted started
+    When it reads the editor at once
+    Then the answer is about that test, never that none was run
+
   # ─── Where it is offered ────────────────────────────────────────────────
 
   @unit

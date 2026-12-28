@@ -122,7 +122,11 @@ async function startTest({
   if (quote.status !== "ready" || quote.key !== quoteKey || listed.status !== "ready") {
     return { status: "draft_changed", revision: revisionOf(editor) };
   }
+  const before = read();
   onRun();
+  // Langy may read the test at once, so it is told it started once the page shows it.
+  const isReady = (now: OpenEditor) => now !== before;
+  await settledEditor({ read, until: afterWritingOf(until), isReady });
   return { status: "started", traces: listed.traces.length };
 }
 

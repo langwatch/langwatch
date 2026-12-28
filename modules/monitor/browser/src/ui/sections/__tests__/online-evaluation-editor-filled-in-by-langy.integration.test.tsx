@@ -557,6 +557,20 @@ describe("given a judge that can be tested", () => {
     expect(wrote("test")).toHaveLength(1);
   });
 
+  /** @scenario "Langy reads the test it just started" */
+  it("reads the test in the same moment it is told it started", async () => {
+    await openJudged();
+    const quote = await call<MonitorTestQuote>("monitor.quoteTest");
+    const quoteKey = quote.status === "ready" ? quote.key : "";
+    const start = page.handlers["monitor.startTest"] as Handler;
+    const getState = page.handlers["monitor.getState"] as Handler;
+
+    const started = Promise.resolve(start.run(start.payloadSchema.parse({ quoteKey })));
+    const state = started.then(() => getState.run(getState.payloadSchema.parse({})));
+
+    expect(await answerOf(state)).toMatchObject({ test: { status: "done" } });
+  });
+
   it("reads no verdict of a trace that is listed no more", async () => {
     await openJudged();
     const quote = await call<MonitorTestQuote>("monitor.quoteTest");
