@@ -74,6 +74,7 @@ function countBadgeOf({ section, count }: GallerySectionEntry): ReactNode {
       width="16px"
       height="10px"
       borderRadius="sm"
+      background="fg.subtle/30"
       data-testid={`template-count-loading-${section}`}
     />
   );
