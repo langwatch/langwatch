@@ -24,10 +24,12 @@ const KEY_ROW_SQL = "SELECT KeyHash FROM lwql_project_keys LIMIT 2";
 /** Projects read to find one with a key; a blank key (an aggregate) has no row to see. */
 const KEY_CANDIDATES = 50;
 
+type KeyedProject = Awaited<ReturnType<ProjectApi["findLwqlKeysByOrganization"]>>[number];
+
 export type PrivateProbeDeps = Readonly<{
   router: LangWatchQLRouter;
   keyMapModeOf(input: { organizationId: string }): LwqlKeyMapModeResult;
-  projects: Pick<ProjectApi, "findLwqlKeysByOrganization">;
+  projects: Pick<ProjectApi, "findLwqlKeysByOrganization" | "findOrganizationIds">;
 }>;
 
 /**
@@ -62,7 +64,37 @@ export class LangWatchQLPrivateAccessModelProbeService {
     if (answer !== "provisioned") return answer;
     const mode = this.deps.keyMapModeOf({ organizationId });
     if (mode.kind !== "mode" || mode.mode !== "postgres") return answer;
-    return this.#asGap(() => this.#keyRowAnswer({ executor, organizationId }));
+    return this.#asGap(async () => {
+      const [project] = await this.#findKeyedProjects({ projectIds, organizationId });
+      return project === undefined ? "provisioned" : this.#keyRowAnswer({ executor, project });
+    });
+  }
+
+  /** The projects with a key: a placement owns none itself, the run's own organisation does. */
+  async #findKeyedProjects({
+    projectIds,
+    organizationId,
+  }: {
+    projectIds: readonly string[];
+    organizationId: string;
+  }): Promise<KeyedProject[]> {
+    const own = await this.#findKeyedProjectsOf({ organizationId });
+    if (own.length > 0) return own;
+    const [owner] = await this.deps.projects.findOrganizationIds({ projectIds });
+    if (owner === undefined || owner.organizationId === organizationId) return own;
+    return this.#findKeyedProjectsOf({ organizationId: owner.organizationId });
+  }
+
+  async #findKeyedProjectsOf({
+    organizationId,
+  }: {
+    organizationId: string;
+  }): Promise<KeyedProject[]> {
+    const candidates = await this.deps.projects.findLwqlKeysByOrganization({
+      organizationId,
+      limit: KEY_CANDIDATES,
+    });
+    return candidates.filter((candidate) => candidate.lwqlKey !== "");
   }
 
   /**
@@ -72,17 +104,11 @@ export class LangWatchQLPrivateAccessModelProbeService {
    */
   async #keyRowAnswer({
     executor,
-    organizationId,
+    project,
   }: {
     executor: LangWatchQLExecutorRepository;
-    organizationId: string;
+    project: KeyedProject;
   }): Promise<LangWatchQLAccessModelAnswer> {
-    const candidates = await this.deps.projects.findLwqlKeysByOrganization({
-      organizationId,
-      limit: KEY_CANDIDATES,
-    });
-    const project = candidates.find((candidate) => candidate.lwqlKey !== "");
-    if (project === undefined) return "provisioned";
     const { rows } = await executor.execute({
       sql: KEY_ROW_SQL,
       tenantCapability: capability.tenantCapability({ secret: project.lwqlKey }),

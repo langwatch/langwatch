@@ -17,6 +17,7 @@ import type {
   GatewayBudgetCheckResult,
   GatewayBudgetDebitRow,
   GatewayBudgetDetail,
+  GatewayBudgetUnreportedSessions,
   GatewayBudgetListWithHealth,
   GatewayBudgetPageWithHealth,
   GatewayBudgetResolutionTarget,
@@ -445,7 +446,8 @@ export type GatewayRealtimeReservation = {
 export type GatewayRealtimeMetering = "client" | "gateway";
 
 export type GatewayRealtimeReservationResult =
-  | { ok: true }
+  /** `unreported` counts the sessions the key's blocking budgets cannot see, from the 20th on. */
+  | { ok: true; unreported?: { count: number } }
   | { ok: false; reason: "session_limit"; open: number; limit: number }
   | { ok: false; reason: "unavailable" };
 
@@ -803,6 +805,10 @@ export interface GatewayApi extends GatewayInternalProtocol {
   }): Promise<GatewayBudgetDetail | null>;
   /** The budget's detail; throws the handled 404 when this organization holds none by that id. */
   getBudgetDetail(input: { id: string; organizationId: string }): Promise<GatewayBudgetDetail>;
+  /** The voice sessions in the budget's scope with no usage report; null when there are none. */
+  findBudgetUnreportedSessions(input: {
+    budget: GatewayBudgetResource;
+  }): Promise<GatewayBudgetUnreportedSessions | null>;
   createBudget(input: CreateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   updateBudget(input: UpdateGatewayBudgetInput): Promise<GatewayBudgetResource>;
   archiveBudget(input: ArchiveGatewayBudgetInput): Promise<GatewayBudgetResource>;
@@ -905,10 +911,15 @@ export interface GatewayApi extends GatewayInternalProtocol {
     evaluatorIds: readonly string[];
   }): Promise<GatewayAttachedGuardrail[]>;
   /**
-   * The guardrails on this evaluator's latest version that check calls today and could not once
-   * the evaluator is as given. Evaluator asks before it saves one.
+   * The guardrails on this evaluator that check calls today and could not once it is as given:
+   * those on its latest version, or those on the named label. Evaluator asks before it writes.
+   * `nothingRuns` says no run of it can answer any more, so each one that checks calls stops.
    */
-  findGuardrailsStoppedBy(input: { evaluator: Evaluator }): Promise<GatewayStoppedGuardrail[]>;
+  findGuardrailsStoppedBy(input: {
+    evaluator: Evaluator;
+    label?: string;
+    nothingRuns?: boolean;
+  }): Promise<GatewayStoppedGuardrail[]>;
 
   // ── Virtual keys: visibility, projection, and the writes ─────────────────
 

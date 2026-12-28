@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable data-privacy operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:94`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/data-privacy.api.ts:101`; nothing else in this package is public.
 
 #### `getResolvedForProject`
 
@@ -222,6 +222,38 @@ True when this project's resolved policy drops any span content at all — the i
 dropsAnyContent(input: { projectId: string }): Promise<boolean>;
 ```
 
+#### `findOrganizationsDroppingContent`
+
+Which of the named organizations hold a rule that drops content, at any scope (ADR-202).
+
+```typescript
+findOrganizationsDroppingContent(input: { organizationIds: readonly string[]; }): Promise<string[]>;
+```
+
+#### `findProjectContentDrops`
+
+What each named project of one organization drops, with the rules behind it (ADR-202): a project that drops nothing is absent. Counts custom patterns and never answers one.
+
+```typescript
+findProjectContentDrops(input: { organizationId: string; projectIds: readonly string[]; }): Promise<ProjectContentDrop[]>;
+```
+
+#### `getDroppedFieldFilter`
+
+The field names under which stored logs and metrics can hold the named categories.
+
+```typescript
+getDroppedFieldFilter(input: { categories: readonly ContentCategory[]; }): Promise<DroppedFieldFilter>;
+```
+
+#### `judgeStoredFields`
+
+Whether each group holds a field the drop at ingest removes, in the order asked.
+
+```typescript
+judgeStoredFields(input: { categories: readonly ContentCategory[]; groups: readonly StoredFieldGroup[]; }): Promise<StoredFieldVerdict[]>;
+```
+
 #### `countPiiRedactionOutcomes`
 
 Every organization's tallied PII redaction model outcomes per UTC day over the range.
@@ -236,6 +268,22 @@ Every organization's tallied PII redaction model usage per UTC day, use and outc
 
 ```typescript
 findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
+```
+
+#### `dropLogContent`
+
+Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in place, before redaction. Throws when the policy cannot be read: store nothing then.
+
+```typescript
+dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+```
+
+#### `dropMetricContent`
+
+As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`.
+
+```typescript
+dropMetricContent(input: { resourceMetrics: readonly unknown[]; projectId: string; }): Promise<void>;
 ```
 
 #### `redactLog`
@@ -477,10 +525,10 @@ Declared at `src/eventing/pii-redaction-spend.pipeline.ts:63`. Events: `piiRedac
 
 | Kind   | Leaf                           | Environment variable                 | Declared at                                 |
 | ------ | ------------------------------ | ------------------------------------ | ------------------------------------------- |
-| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:194`           |
-| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:196`           |
-| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:197`           |
-| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:198`           |
+| secret | `googleApplicationCredentials` | `GOOGLE_APPLICATION_CREDENTIALS`     | `src/app/data-privacy.app.ts:196`           |
+| secret | `requestIdKey`                 | `API_KEY_PEPPER`                     | `src/app/data-privacy.app.ts:198`           |
+| secret | `requestIdKeyFallback`         | `CREDENTIALS_SECRET`                 | `src/app/data-privacy.app.ts:199`           |
+| secret | `requestIdKeyLastFallback`     | `NEXTAUTH_SECRET`                    | `src/app/data-privacy.app.ts:200`           |
 | config | `googleDlpDisabled`            | `LANGWATCH_DISABLE_GOOGLE_DLP`       | `../contract/src/data-privacy.config.ts:17` |
 | config | `enforcement`                  | `LANGWATCH_DATA_PRIVACY_ENFORCEMENT` | `../contract/src/data-privacy.config.ts:22` |
 | config | `nodeEnvironment`              | `NODE_ENV`                           | `../contract/src/data-privacy.config.ts:24` |

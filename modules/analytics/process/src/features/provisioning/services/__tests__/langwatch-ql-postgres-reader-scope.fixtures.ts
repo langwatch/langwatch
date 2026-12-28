@@ -69,6 +69,9 @@ export const q = (name: string): string => `"${name.replaceAll('"', '""')}"`;
 const orgRole = (organizationId: string): string =>
   `lwql_org_${createHash("md5").update(organizationId).digest("hex")}`;
 
+const placementRole = (placementId: string): string =>
+  `lwql_placement_${createHash("md5").update(placementId).digest("hex")}`;
+
 export const canon = (rows: Row[]): string[] => rows.map((row) => JSON.stringify(row)).toSorted();
 export const tenantsOf = (rows: Row[]): string[] => rows.map((row) => row.TenantId).toSorted();
 export const ownedBy =
@@ -196,6 +199,42 @@ export interface ScopeHarness {
 export const READER_A = "reader_a";
 export const READER_B = "reader_b";
 export const READER_NONE = "reader_none";
+
+/** Stores the organizations with the placement's label, or with none. */
+export function setPlacement({
+  harness,
+  organizationIds,
+  placementId,
+}: {
+  harness: Pick<ScopeHarness, "applyAll">;
+  organizationIds: readonly string[];
+  placementId: string | null;
+}): Promise<void> {
+  const label = placementId === null ? "NULL" : `'${placementId}'`;
+  const ids = organizationIds.map((id) => `'${id}'`).join(", ");
+  return harness.applyAll([
+    `UPDATE ${q(SCHEMA)}."Organization" SET "privateClickHouseLabel" = ${label} WHERE id IN (${ids})`,
+  ]);
+}
+
+/** A login as infrastructure makes one for a placement: the group and the placement's one role. */
+export function createPlacementLogin({
+  harness,
+  login,
+  placementId,
+}: {
+  harness: Pick<ScopeHarness, "applyAll">;
+  login: string;
+  placementId: string;
+}): Promise<void> {
+  const role = q(placementRole(placementId));
+  return harness.applyAll([
+    `CREATE ROLE ${role} NOLOGIN`,
+    `CREATE ROLE ${login} LOGIN PASSWORD '${LOGIN_PASSWORD}'`,
+    `GRANT ${GROUP} TO ${login} WITH INHERIT TRUE, SET FALSE`,
+    `GRANT ${role} TO ${login} WITH INHERIT FALSE, SET FALSE`,
+  ]);
+}
 
 /** `provision: false` leaves the views as the base harness made them, for suites that converge. */
 export async function startScopeHarness({
