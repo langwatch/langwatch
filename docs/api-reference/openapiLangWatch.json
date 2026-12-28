@@ -115309,7 +115309,7 @@
             }
           }
         },
-        "description": "Read whether Instant Evals may run for the project, and the state of the organization's own switch. On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them on in Settings > Model providers, after reading where the judged text goes. Switching them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is not_offered where the plan or a self-hosted install's license decides instead.",
+        "description": "Read whether Instant Evals may run for the project, and the state of the organization's own switch. On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin switches them on in Settings > Model providers, after reading where the judged text goes. Switching them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is not_offered where the plan or a self-hosted install's licence decides instead.",
         "summary": "Read the project's Instant Evals access",
         "tags": [
           "Instant Evals"

@@ -56,7 +56,7 @@ def sync_detailed(
     On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
     switches them on in Settings > Model providers, after reading where the judged text goes. Switching
     them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's license decides instead.
+    not_offered where the plan or a self-hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -85,7 +85,7 @@ def sync(
     On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
     switches them on in Settings > Model providers, after reading where the judged text goes. Switching
     them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's license decides instead.
+    not_offered where the plan or a self-hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -110,7 +110,7 @@ async def asyncio_detailed(
     On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
     switches them on in Settings > Model providers, after reading where the judged text goes. Switching
     them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's license decides instead.
+    not_offered where the plan or a self-hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
@@ -137,7 +137,7 @@ async def asyncio(
     On LangWatch Cloud a self-serve organization turns Instant Evals on itself: an organization admin
     switches them on in Settings > Model providers, after reading where the judged text goes. Switching
     them on costs nothing; each run is priced and confirmed on its own. organizationSwitch is
-    not_offered where the plan or a self-hosted install's license decides instead.
+    not_offered where the plan or a self-hosted install's licence decides instead.
 
     Raises:
         errors.UnexpectedStatus: If the server returns an undocumented status code and Client.raise_on_unexpected_status is True.
