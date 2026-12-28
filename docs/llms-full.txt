@@ -19064,7 +19064,7 @@ LangWatch already has top-level CLI commands for trace ingestion (`langwatch ing
 
 - **Discoverability**: `langwatch governance --help` lists every governance resource as a sub-command, so an agent (or a human) can enumerate the surface without prior knowledge.
 - **No collision**: top-level resource names like `members`, `invites`, `sessions` would overlap with non-governance concepts in a flat layout. Namespacing keeps them unambiguous.
-- **One mental model**: every governance verb sits under one prefix; once you know `langwatch governance anomaly-rules list`, you know the shape of every command in the namespace.
+- **One mental model**: every governance verb sits under one prefix; once you know `langwatch governance ingestion-templates admin-list`, you know the shape of every command in the namespace.
 
 ## Availability
 
@@ -19078,18 +19078,15 @@ langwatch governance --help
 
 ```bash
 langwatch governance --help
-# Manage governance resources (ingestion templates, ingestion keys)
-# from the CLI. Mirrors the public REST surface at /api/v1/governance/*, every
-# mutating call lands an audit row with metadata.surface='cli'.
+# Manage governance resources (ingestion templates). Every change is recorded
+# in the organization's audit log.
 #
 # Commands:
-#   status               Show the org's governance setup-state OR-of-flags.
+#   status               Show how far your organization's governance setup has progressed.
 #   ingestion-templates  CRUD on IngestionTemplate rows.
-#   ingestion-keys       Manage ingestion keys (project-scoped ingest-only ApiKeys).
 
 langwatch governance ingestion-templates --help
 # Verbs:
-#   list                Read enabled templates visible to the caller's org.
 #   admin-list          Read includes ottl_rules and disabled rows (admin shape).
 #   get <id>            Get one template by id.
 #   create              Create a new org-authored template.
@@ -19098,47 +19095,45 @@ langwatch governance ingestion-templates --help
 #   clone-from-platform Clone a platform template into the caller's org.
 ```
 
-The actual help-text strings + command tree land in `sdks/typescript/src/cli/commands/governance/` and `sdks/typescript/src/cli/index.ts` (Lane-B at `ed51b0ea1`).
+The actual help-text strings + command tree land in `sdks/typescript/src/cli/commands/governance/` and `sdks/typescript/src/cli/program.ts` (Lane-B at `ed51b0ea1`).
 
 ## Authentication
 
-The CLI uses the same `apiKey` resolution as `langwatch projects list`, once you've signed in via `langwatch login` your session lives at `~/.langwatch/sessions/<endpoint>.json`, and every governance command authenticates with that session's apiKey automatically.
+Governance commands use the device login: sign in once with `langwatch login --device` and the CLI keeps the credentials in `~/.langwatch/config.json` (or the file `LANGWATCH_CLI_CONFIG` names). Every governance command authenticates with them. Without a device login, a governance command exits with "Not logged in. Run `langwatch login --device` first." Plain `langwatch login` without a terminal, as in CI or a coding agent, is a project login and does not sign you in here.
 
 ```bash
-langwatch login
-# Browser opens, you sign in, session persisted at ~/.langwatch/sessions/<endpoint>.json
+langwatch login --device
+# Browser opens, you approve the device, credentials persisted at ~/.langwatch/config.json
 
-langwatch governance virtual-keys list
-# Authenticates with the session apiKey; per-record filter applied at the
-# service layer based on the apiKey's RBAC scopes.
+langwatch governance ingestion-templates admin-list
+# Authenticates with the device login; the service layer checks its RBAC scopes.
 ```
 
-If your apiKey is scoped narrowly (e.g. `governance:read` only), `list` succeeds but `create`, `update`, `delete` exits non-zero with a `FORBIDDEN` error message naming the missing scope.
+Every `ingestion-templates` verb needs `aiTools:manage`. Without it, `admin-list`, `get` and every write exit non-zero with a `FORBIDDEN` error message naming the missing permission.
 
 ## Output formats
 
 ```bash
-langwatch governance ingestion-templates list
+langwatch governance ingestion-templates admin-list
 # Default: human-readable table
 
-langwatch governance ingestion-templates list --json
-# One JSON object per record on stdout, suitable for piping through jq:
-langwatch governance ingestion-templates list --json | jq '.[] | select(.source_type=="claude_code")'
+langwatch governance ingestion-templates admin-list --json
+# One JSON array of records on stdout, suitable for piping through jq:
+langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.source_type=="claude_code")'
 ```
 
 Use `--json` in scripts and CI; the human table is for interactive exploration.
 
 ## Resource × verb matrix (v1 preview)
 
-The first preview ships with the two governance resources wired through Hono REST + service-layer + repository (Ask B-1 through B-7). Additional resources fold into the same `langwatch governance <resource> <verb>` namespace as the umbrella spec's coverage extends.
+The first preview ships with the governance resources below wired through Hono REST + service-layer + repository (Ask B-1 through B-7). Additional resources fold into the same `langwatch governance <resource> <verb>` namespace as the umbrella spec's coverage extends.
 
 | Resource              | Verbs (shipped in preview)                                                                                 | RBAC                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | `status`              | `status` (top-level, no verb tree, prints setup-state OR-of-flags)                                         | `aiTools:view`                                    |
-| `ingestion-templates` | `list` `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:view` (reads), `aiTools:manage` (writes) |
-| `ingestion-keys`      | `list` `mint` `rotate` `revoke` (project-scoped ingest-only ApiKeys, `ik-lw-` token returned once at mint) | `organization:view`                               |
+| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:manage` (reads and writes)               |
 
-Resources expected to fold into the same namespace as their REST surfaces ship: `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
+Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/program.ts`.
 
 ## Audit emission
 
@@ -19148,33 +19143,29 @@ The Hono backend's `resolveSurfaceFromRequest` helper reads the header, validate
 
 The header-validating Hono helper + the 7 mutation call-sites switching from hardcoded `'hono'` to `resolveSurfaceFromRequest(req)` ship in Lane-B's CLI scaffold at `ed51b0ea1`. The `X-LangWatch-Surface: cli` constant lives at `sdks/typescript/src/cli/utils/governance/surface.ts`.
 
-```bash
-langwatch governance audit-log query --filter 'surface=cli' --since '24h ago'
-```
+To find the changes made from the CLI, query the audit rows whose `metadata->>'surface'` is `'cli'`, as in [Audit emission](/ai-governance/api#audit-emission).
 
 ## Setup-from-scratch via agent (v1 preview)
 
-The end state is that an agent can fully configure governance for a fresh org by chaining CLI commands. The v1 preview ships the IngestionTemplate authoring + ingestion-key mint slice; budgets, anomaly-rules, audit-log fold in as their CLI surfaces ship.
+The end state is that an agent can fully configure governance for a fresh org by chaining CLI commands. The v1 preview ships the IngestionTemplate authoring slice; ingestion keys, budgets, anomaly rules and the audit log fold in as their CLI surfaces ship.
 
 ```bash
 # 1. List existing platform templates (admin shape, includes ottl_rules)
 langwatch governance ingestion-templates admin-list --json
 
 # 2. Clone the claude_code template into the org for customisation
-#    (POST /api/v1/governance/ingestion-templates/clone, auto-derives org from the apiKey's project)
-langwatch governance ingestion-templates clone-from-platform \
-    --source-template-id <platform-claude-code-id> \
-    --json
+#    (POST /api/v1/governance/ingestion-templates/clone, the organization comes from the device login)
+langwatch governance ingestion-templates clone-from-platform <platform-claude-code-id> --json
 
 # 3. Refine the cloned template's OTTL rules (admin only)
 langwatch governance ingestion-templates update-ottl-rules <new-template-id> \
-    --rules-file ./acme-claude-code.ottl --json
+    --ottl-rules "$(cat ./acme-claude-code.ottl)" --json
 
 # 4. Verify the org-authored row is now live
-langwatch governance ingestion-templates list --json | jq '.[] | select(.organization_id != null)'
+langwatch governance ingestion-templates admin-list --json | jq '.[] | select(.organization_id != null)'
 ```
 
-The same script runs against SaaS or self-hosted deployments, the CLI's `~/.langwatch/sessions/<endpoint>.json` per-endpoint session resolution handles both transparently.
+The same script runs against SaaS or self-hosted deployments: the device login records the address it signed in to, and every governance command calls that address.
 
 ## Cross-references
 
@@ -19785,7 +19776,7 @@ The current branch (PR #3524) implements Tier 1 end-to-end:
 
 - ✅ **CLI** (`langwatch login --device`, `langwatch claude/codex/
 cursor/gemini`, `langwatch instrument <tool>`, `langwatch whoami`,
-  `langwatch me`, `langwatch logout`).
+  `langwatch logout`).
 - ✅ **Personal Workspace** (Team + Project with `isPersonal` flag).
 - ✅ **Personal Virtual Keys** (issued on the first gateway call, not at
   device approval).
@@ -34155,7 +34146,7 @@ The CLI reads the same analytics your pages read:
 
 ```bash
 langwatch analytics query -m total-cost --group-by metadata.model   # spend per model
-langwatch trace search --period 7d                                   # recent traces
+langwatch trace search --since 7d                                    # recent traces
 langwatch trace export -f jsonl                                      # bulk export for your own analysis
 ```
 
@@ -44419,6 +44410,10 @@ description: Create, check, price and change an online evaluation from the LangW
 
 An online evaluation has a query that chooses what to judge, a level that says what one judged item is, and a saved evaluator. The CLI and the MCP server set all three, so a coding agent can do it without the screen.
 
+<Note>
+  **Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `--only-when`, `monitor create --disabled`, `monitor list --results` and `evaluator update --decision-asks` need `langwatch` 3.6.0 or later. `platform_get_monitor_results`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later; the hosted MCP server has both already.
+</Note>
+
 | Step | CLI | MCP tool |
 |------|-----|----------|
 | Turn on a ready-made one | `langwatch monitor templates`, `langwatch monitor apply-template` | `platform_list_monitor_templates`, `platform_apply_monitor_template` |
@@ -50175,7 +50170,7 @@ You'll see two questions:
 1. **Where do you want to log in?**: LangWatch Cloud (`app.langwatch.ai`) or a self-hosted instance (custom URL).
 2. **How do you want to use it?**: three options:
    - **AI tools, agentic flows**: `claude`, `codex`, `copilot`, `code`, `cursor`, `gemini`, `opencode`. Mints an OAuth-style device session in `~/.langwatch/config.json` (user-scoped) so `langwatch claude` etc. wrap any tool through your gateway.
-   - **Project, SDK API key**: for `langwatch sync`, `langwatch eval`, and SDK auto-instrumentation. Writes the API key of the project you pick into `$CWD/.env` (project-scoped).
+   - **Project, SDK API key**: for `langwatch prompt sync`, `langwatch experiment run`, and SDK auto-instrumentation. Writes the API key of the project you pick into `$CWD/.env` (project-scoped).
    - **Both**: runs both flows in sequence.
 
 The browser shows an "Approve" or "Send API key" button (depending on the chosen mode); after you click, the credential is delivered back to the CLI over the same RFC 8628 device-code poll. **You never copy-paste a key.**
@@ -50201,7 +50196,7 @@ Data commands keep targeting your personal workspace by default. Pass `--project
 
 | Scope       | Path                                     | What lives there                                                                                                                                                                                                 |
 | ----------- | ---------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Project     | `$CWD/.env`                              | `LANGWATCH_API_KEY`, used by SDK consumers + `langwatch sync`, `eval`, `prompt`                                                                                                                                  |
+| Project     | `$CWD/.env`                              | `LANGWATCH_API_KEY`, used by SDK consumers + `langwatch prompt sync`, `experiment run`, `prompt`                                                                                                                                 |
 | User-global | `~/.langwatch/config.json` (mode `0600`) | Device session (`access_token` + `refresh_token`), control-plane URL, gateway URL, default org, used by `langwatch claude/codex/copilot/code/cursor/gemini/opencode`, `langwatch instrument`, `langwatch whoami` |
 
 The two stores serve different audiences and never leak into each other. Logging out of one (`langwatch logout` clears `~/.langwatch/config.json`) doesn't touch the other, the project API key in `.env` stays put.
@@ -50257,7 +50252,7 @@ When you're driving the CLI from automation and already have a credential, skip 
 
 The interactive `langwatch login` always shows these flags in a banner above the prompts, so a fake-TTY agent (`Claude Code`, certain Gemini CLI sandboxes) can detect the prompt and re-invoke with the right flag instead of getting stuck.
 
-When stdin is not a TTY (genuine CI or an agent's piped stdin), `langwatch login` with no flags defaults to **project login** (the same as `--project`): it mints a project key into `$CWD/.env`, which is what the SDK, `langwatch eval`, and `langwatch prompt` expect. AI-tools login stays explicit behind `--device`.
+When stdin is not a TTY (genuine CI or an agent's piped stdin), `langwatch login` with no flags defaults to **project login** (the same as `--project`): it mints a project key into `$CWD/.env`, which is what the SDK, `langwatch experiment run`, and `langwatch prompt` expect. AI-tools login stays explicit behind `--device`.
 
 ### Letting an agent do it
 
@@ -50720,6 +50715,10 @@ Run `langwatch <resource> --help` on any of these for subcommand-level options, 
 
 ### Online evaluations
 
+<Note>
+  `monitor list --results`, `monitor results`, `batches` and `topics` need `langwatch` 3.6.0 or later.
+</Note>
+
 ```bash
 langwatch monitor check-query --level conversation --query-file conversations.sql --evaluator-id <id>
 langwatch monitor create "Request solved" --level conversation --query-file conversations.sql --evaluator-id <id>
@@ -51065,7 +51064,7 @@ The checks live on the install, behind `GET /api/checkup` and `POST /api/checkup
 Experiments batch-run an agent or prompt against a dataset and produce an evaluation report:
 
 ```bash
-langwatch evaluation --help
+langwatch experiment --help
 ```
 
 Typically you script this in CI: check out the branch, run the experiment, fail the build if the pass rate drops below your threshold. The CLI emits machine-readable results so this plumbing is straightforward.
@@ -51336,7 +51335,7 @@ langwatch daemon stop            # stop and remove the socket
 Opt out:
 
 ```bash
-LANGWATCH_NO_DAEMON=1 langwatch trace list   # per-invocation
+LANGWATCH_NO_DAEMON=1 langwatch trace search # per-invocation
 langwatch config set daemon off              # persistent, user-global (~/.langwatch/config.json)
 ```
 
@@ -55172,6 +55171,8 @@ The MCP server provides tools organized into categories. Your AI assistant autom
 | `platform_update_prompt` | Update a prompt or create a new version |
 
 ### Evaluations (requires API key)
+
+`platform_get_monitor_results`, and `results` on `platform_list_monitors`, need a local `@langwatch/mcp-server` 3.6.0 or later. The hosted server has both already.
 
 | Tool | Description |
 |------|-------------|
@@ -66663,7 +66664,7 @@ export const supportAgent = connectAgent(
 );
 ```
 
-The entry point is Node only, and `zod` declares the run parameters, so a project installs `langwatch zod`. `connectAgent` returns the handler, so `supportAgent({ messages })` calls it directly and a unit test needs no connection. The returned function also exposes `.disconnect()`, which closes the connection and drops the agent from the presence list.
+The entry point is Node only, and `zod` declares the run parameters, so a project installs `langwatch` and `zod`. `connectAgent` returns the handler, so `supportAgent({ messages })` calls it directly and a unit test needs no connection. The returned function also exposes `.disconnect()`, which closes the connection and drops the agent from the presence list.
 
 The process connects only with an API key. The SDK reads `LANGWATCH_API_KEY` from the environment, logs one line when it is absent, and lets the process run.
 
@@ -91842,6 +91843,8 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.
@@ -93054,7 +93057,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
@@ -95768,6 +95771,8 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 
 # Set Up Online Evaluations and Guardrails
 
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` are in `langwatch` 3.6.0 or later, and in any CLI built from current source; `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Test for the command, not the version: run `langwatch monitor --help` (and `langwatch monitor create --help` for `--only-when` and `--disabled`, `langwatch evaluator update --help` for `--decision-asks`) and use what it lists. If a command or option you need is refused as unknown and the MCP tools are connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
+
 Online evaluations apply reusable evaluators to production traffic:
 
 - An online evaluation measures live traces or threads asynchronously.
@@ -96733,7 +96738,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
@@ -97981,6 +97986,8 @@ IMPORTANT: You will need a LangWatch API key. Check whether LANGWATCH_API_KEY is
 Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `langwatch scenario-docs ...`) and platform operations (prompts, scenarios, evaluators, datasets, monitors, traces, analytics). Install it once with `npm install -g langwatch`, then run the `langwatch` binary directly; an unpinned `npx langwatch` re-resolves the package from the registry on every run.
 
 # Triage Failing Experiments and Evaluations
+
+**Versions:** this workflow needs `--target`, `--index` and `--exclude-index` on `langwatch experiment results`, and the `datasetRow` field its JSON answer carries. They are in `langwatch` 3.6.0 or later, and in any CLI built from current source. Before the first read, run `langwatch experiment results --help`. If it does not list `--exclude-index`, say so, name the version `langwatch --version` reports, tell the user to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out, and stop. Do not read results without these flags: holdout rows must stay unread.
 
 From "the run failed" to the specific rows, evaluators, and inputs responsible, then to a root cause. Work the steps in order.
 
@@ -99359,7 +99366,7 @@ If anything fails or confuses you while following this skill (broken commands, d
 
 LangWatchQL analytics is switched per project. If any command answers with error code `lwql_not_enabled`, the feature is off for this project — tell the user, do not retry.
 
-The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a `langwatch project ...` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
+The `langwatch dashboard` commands use the project of your API key. Only `langwatch dashboard widget schema` also reads `LANGWATCH_PROJECT_ID` and accepts `--project <slug-or-id>`; pass `--project` there only when you need a *different* project than the one in scope. Do not invent a singular `project` command to look the project up (there isn't one; `langwatch projects list` is the read command, plural).
 
 ## Step 1: Discover the schema before writing any SQL
 
@@ -100862,7 +100869,7 @@ A run plan's configuration is the scope (all scenarios, the scenarios of one or 
 
 Running a test suite, and running a single scenario, are shorter forms of running a plan: the plan is named after the test suite or the scenario and the target. Running is the only write; there is no separate save.
 
-The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `langwatch simulation` command; results live under `langwatch simulation-run`.
+The UI calls the two surfaces **Agent Testing > Scenarios** (the test suites and their scenarios) and **Agent Testing > Results** (the run plans, their runs, and the results of a run). There is no `simulation` command; results live under `langwatch simulation-run`.
 
 ### The flow
 
