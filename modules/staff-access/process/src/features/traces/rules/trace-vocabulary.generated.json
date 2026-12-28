@@ -204,6 +204,7 @@
     "CannotRemoveSelfAsLastAdminError",
     "CannotRemoveSelfError",
     "CheckupNotSelfHostedError",
+    "CheckupProjectNotSetUpError",
     "ChunkTooLargeError",
     "CliDeviceFlowRefusedError",
     "CliKeySelectionInvalidError",

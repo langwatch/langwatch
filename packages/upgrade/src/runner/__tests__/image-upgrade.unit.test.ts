@@ -4,12 +4,12 @@
  * @see specs/upgrade/stepping.feature
  */
 import { type ClickHouseClient, ClickHouseError } from "@clickhouse/client";
+import { BUSY_WAIT_MS } from "@langwatch/clickhouse-migrations";
 import type * as ClickHouseMigrations from "@langwatch/clickhouse-migrations";
 import { describe, expect, it, vi } from "vitest";
 
 import {
   administeredTargetsOf,
-  BUSY_READ_WAIT_MS,
   clickHouseRunOptions,
   clickhouseTargets,
   imageReconcilers,
@@ -85,7 +85,7 @@ describe("the upgrade's ClickHouse reader", () => {
 
     /** @scenario "The upgrade's ClickHouse reads wait out a server with every query slot taken" */
     it.each([
-      { target: "shared", busyWaitMs: undefined, waitedMs: BUSY_READ_WAIT_MS },
+      { target: "shared", busyWaitMs: undefined, waitedMs: BUSY_WAIT_MS },
       { target: "private", busyWaitMs: PRIVATE_TARGET_WAIT_SECONDS * 1000, waitedMs: 5_000 },
     ])(
       "fails a $target read with code 202 after $waitedMs ms",
@@ -410,7 +410,9 @@ describe("clickHouseRunOptions()", () => {
       },
     });
     const steps = reconcilers.filter(({ name }) => name.startsWith("clickhouse-app-user:"));
-    for (const step of steps) await step.run({ signal: new AbortController().signal });
+    const { signal } = new AbortController();
+    const busy = { busyWaitMs: PRIVATE_TARGET_WAIT_SECONDS * 1000, signal };
+    for (const step of steps) await step.run({ signal });
 
     expect(reconcilers.map(({ name }) => name)).toEqual([
       "clickhouse-ttl:private:org_1",
@@ -419,8 +421,8 @@ describe("clickHouseRunOptions()", () => {
     ]);
     expect(steps.map(({ target }) => target)).toEqual(["private:org_1", "private:org_3"]);
     expect(provisionManagedAppUser.mock.calls).toEqual([
-      [{ adminUrl: admin, appUrl: route }],
-      [{ adminUrl: admin, appUrl: route.replace("app", "app_three") }],
+      [{ adminUrl: admin, appUrl: route, busy }],
+      [{ adminUrl: admin, appUrl: route.replace("app", "app_three"), busy }],
     ]);
   });
 
@@ -447,6 +449,26 @@ describe("clickHouseRunOptions()", () => {
       ["http://shared:8123/langwatch", false],
       ["https://managed:8443/langwatch", true],
       ["http://own:8123/langwatch", false],
+    ]);
+  });
+
+  /** @scenario "The upgrade's ClickHouse statements wait out a server with every query slot taken" */
+  it("waits a minute for a busy shared server and five seconds for a private one", async () => {
+    reconcileTTL.mockClear();
+    const reconcilers = imageReconcilers({
+      inputs: {
+        environment: {
+          CLICKHOUSE_URL: "http://shared:8123/langwatch",
+          CLICKHOUSE_URL__beta__org_2: "http://own:8123/langwatch",
+        },
+      },
+    });
+    const { signal } = new AbortController();
+    for (const reconciler of reconcilers) await reconciler.run({ signal });
+
+    expect(reconcileTTL.mock.calls.map(([{ busy }]) => busy)).toEqual([
+      { busyWaitMs: 60_000, signal },
+      { busyWaitMs: 5_000, signal },
     ]);
   });
 

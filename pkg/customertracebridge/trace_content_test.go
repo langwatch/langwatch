@@ -38,6 +38,18 @@ func hasAttr(span sdktrace.ReadOnlySpan, key attribute.Key) bool {
 	return false
 }
 
+// @scenario "A mint warns of the sessions a blocking budget has no usage for"
+func TestEndSpan_StampsTheUnreportedSessionsOfAKey(t *testing.T) {
+	warned := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{
+		UnreportedSessions: 20,
+	})...)
+	count, _ := warned.Value(AttrUnreportedSessions)
+	assert.Equal(t, int64(20), count.AsInt64())
+
+	quiet := attribute.NewSet(endSpanAttributes(context.Background(), aitrace.Params{})...)
+	assert.False(t, quiet.HasValue(AttrUnreportedSessions))
+}
+
 // @scenario "A structural key's span carries no message bodies"
 func TestEndSpan_StructuralTraceContentDropsMessageBodies(t *testing.T) {
 	t.Run("when the call answered", func(t *testing.T) {

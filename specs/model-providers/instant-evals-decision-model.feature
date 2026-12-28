@@ -335,6 +335,17 @@ Feature: Instant Evals decision model column in Default models
     And the provider's error text is not read
 
   @unit
+  Scenario: A dead Gemini key answered with a 400 names the key as the reason
+    When the provider answers 400 with the machine reason "API_KEY_INVALID"
+    Then the text is skipped as "classifier_key_invalid" after one attempt
+    And the provider's error text is not read
+
+  @unit
+  Scenario: Any other 400 stays a failed read
+    When the provider answers 400 with any other reason
+    Then the text is skipped as "classifier_failed" after one attempt
+
+  @unit
   Scenario: A model or deployment the account does not hold is skipped as not configured
     When the provider answers 404
     Then the text is skipped as "classifier_not_configured" after one attempt
@@ -523,6 +534,13 @@ Feature: Instant Evals decision model column in Default models
     When I open Settings, Model providers
     Then the Default models table is shown, so I can see and change what runs Instant Evals
     But where LangWatch Instant (preview) is not offered, the empty table stays hidden
+
+  @integration
+  Scenario: A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is not offered, but the judge preview flag is on for my organization
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change the Judge default
 
   @unit
   Scenario: A decision model is described in a line a picker can show whole

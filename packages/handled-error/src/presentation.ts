@@ -279,7 +279,7 @@ const isPersonalProjectPrivate = (error: HandledErrorShape): boolean =>
  * resolve, resolved privately or is an internal domain is logged, never told to the caller.
  */
 const OUTBOUND_REFUSAL_REMEDY =
-  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and cloud provider internal domains are never allowed.";
+  "This instance's outbound policy refuses that address. Use the public address the service answers on, or a DNS name of your own that points at it. On a self-hosted instance, an administrator can allow an internal host by adding it to ALLOWED_PROXY_HOSTS; cloud metadata endpoints and a cloud provider's own domains are never allowed.";
 
 /** What fixes a base URL that does not parse or is not http or https: it is about what was typed. */
 const INVALID_BASE_URL_REMEDY =

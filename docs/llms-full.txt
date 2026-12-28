@@ -7100,7 +7100,7 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/sessions/$SESSION_ID/clos
   -H "xi-api-key: $LANGWATCH_VIRTUAL_KEY"
 ```
 
-The response body and the charge for a session that never reports are described on [Realtime voice](/ai-gateway/api/realtime#the-usage-response).
+The [response body](/ai-gateway/api/realtime#the-usage-response) and [what happens to a session that never reports](/ai-gateway/api/realtime#sessions-that-never-report) are on Realtime voice.
 
 ## Relayed sockets
 
@@ -7380,8 +7380,9 @@ When only the status and the message are available, the gateway writes the same 
 | `Retry-After`, `x-should-retry` | The provider sent them | The provider's own values, forwarded. |
 | `X-LangWatch-Gateway-Request-Id` | A successful response, and any response a keep-alive byte committed | The request id, and the `gateway_request_id` on spend events. |
 | `X-LangWatch-Budget-Warning` | A budget is at or over its warning threshold | `<scope>:<percent>`, or `<scope>/<model provider id>:<percent>` for a provider-filtered budget. Comma separated. |
+| `X-LangWatch-Usage-Warning` | A voice session was created on a key with a blocking budget and 20 or more [voice sessions with no usage report](/ai-gateway/budgets#voice-sessions-with-no-usage-report) | `realtime_unreported_sessions:<count>` |
 
-`X-LangWatch-Budget-Warning` is set on successful responses. A budget in warning never becomes an error envelope.
+Both warning headers are set on successful responses. A budget in warning never becomes an error envelope.
 
 <Note>
   A non-streaming call that runs long writes a keep-alive byte, which commits status `200` before
@@ -8608,7 +8609,7 @@ A session is admitted at the mint. Its spend is recorded as usage arrives: one r
 
 ### End users
 
-Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report, the closing record and an estimated settlement are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header: the session's end user is fixed when it is created.
+Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header.
 
 A session request has no `user` body field, so the header is the only source. On a key with an active per-end-user budget, a session request without the header answers `400 end_user_required`. When a report takes that end user's allowance to its limit, the usage response answers `budget.exceeded: true` with scope `attributed_user`.
 
@@ -8663,13 +8664,13 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/client_secrets" \
        "expires_after":{"anchor":"created_at","seconds":600}}'
 ```
 
-This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The voice, the tools, the turn detection and the audio formats reach OpenAI unchanged. The request body is capped at 256 KiB.
+This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The request body is capped at 256 KiB.
 
 The answer is OpenAI's own body plus `langwatch.session_id`, and the same id is on `X-LangWatch-Session-Id`.
 
-If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it.
+If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names none, the cost of that usage is not known.
 
-Open the socket with the returned secret. Which form you use depends on where the code runs, because a browser `WebSocket` takes only a URL and a subprotocol list and cannot set request headers.
+Open the socket with the returned secret. A browser `WebSocket` cannot set request headers, so there it goes in a subprotocol.
 
 From a server, with the `ws` package or any Node websocket client that accepts headers:
 
@@ -8733,7 +8734,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
+Audio tokens are taken out of the text totals before pricing. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -8766,15 +8767,13 @@ The body is optional. A close records no usage: what the reports already recorde
 A session past its open window with no close is settled by LangWatch:
 
 - **It sent reports.** It is closed and the reported usage stands.
-- **It sent none.** It is charged an estimate and closed. The assumed duration is the credential's lifetime, or the default below when the lifetime is not known, held between 60 seconds and 60 minutes.
+- **It sent none.** It is closed with its cost not known. No spend, tokens or budget debit are recorded. Its trace shows **Cost: Not known** instead of an amount.
 
-| Session | Estimate | Default duration |
-|---|---|---|
-| OpenAI Realtime | 10 input audio tokens per second, plus 20 output audio tokens per second for half the duration | 600 s |
-| ElevenLabs speech socket | 15 characters per second | 300 s |
-| ElevenLabs transcription socket or batch | Audio for the whole duration | 300 s |
+A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-An ElevenLabs Conversational AI session is not estimated. It settles from the vendor's own report, or as cost unknown.
+You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
+
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 
@@ -9667,7 +9666,7 @@ for event in langwatch.spend_events.iterate(from_ms=from_ms, to_ms=to_ms, virtua
   />
 </Frame>
 
-The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **settled**. A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
+The list labels a `success` event **confirmed**, an `error` event **failed** and a `settled` event **cost not known**, with its tokens as "Not reported" and its cost as "Not known". A realtime session mint stays **admitted** until its outcome arrives, with zero tokens and zero cost, because the call it opened has not started yet.
 
 The **Request** column shows the start of the `X-LangWatch-Gateway-Request-Id` value. A served request shows the model the gateway resolved and the provider credential that answered; a refused request keeps the model name as the client sent it. The **Tokens** column shows input, output, cache read (`cr`), cache write (`cw`) and reasoning (`rsn`) counts. It omits every counter whose value is zero.
 
@@ -9818,11 +9817,44 @@ A voice call is one admission that bills for as long as it runs. It is checked w
 | ------- | ---------- | ------------ | --------------- |
 | Metered by the gateway | `/v1/live/sessions`, `/v1/realtime/calls` | The gateway ends the call. It checks on every usage report and every 30 seconds. | About one minute of the call. |
 | Metered by the client | `/v1/realtime/client_secrets`, `/v1/single-use-token/{token_type}` | The usage answer carries `budget.exceeded: true`. The client closes the socket. The gateway cannot. | The rest of the call, at most the vendor's session length. |
-| Never reported | Either client-metered route | LangWatch charges an estimate when the open window passes. | The estimate. See [Sessions that never report](/ai-gateway/api/realtime#sessions-that-never-report). |
+| Never reported | Either client-metered route | No debit: the cost is not known, so the budget cannot stop it. | Every such session. See [Voice sessions with no usage report](#voice-sessions-with-no-usage-report). |
 
-The next session create on a key past its limit answers HTTP 402 in all three cases.
+The next session create on a key past its budget's limit answers HTTP 402. Unreported sessions do not count towards that limit.
+
+A session your client connects directly to the vendor can never be fully held to a budget, because the budget only sees what the client reports. When a budget has to hold, use the routes the gateway meters or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 Two settings keep a client-metered session small: a short credential lifetime on the mint (`expires_after.seconds` for OpenAI; an ElevenLabs token lasts 15 minutes and opens one socket) and **max open sessions** on the key, which caps how many calls it holds at once. See [Realtime voice](/ai-gateway/api/realtime#limiting-how-many-calls-a-key-runs-at-once).
+
+### Voice sessions with no usage report
+
+A blocking budget cannot stop a voice session whose usage is never reported. When a client connects directly to the vendor, the budget sees only the usage the client [reports](/ai-gateway/api/realtime#reporting-openai-usage). A session with no report has no known cost, is not part of the budget's spend, and does not bring the budget closer to its limit.
+
+LangWatch counts these sessions for you. The budget's page shows how many there are in the current period, with **Cost: Not known**. Open and closed sessions both count. Sessions from before the budget was created do not, and a budget with no rolling period, or one longer than 31 days, counts the last 31 days.
+
+From the 20th such session on, a mint on a key with a blocking budget carries a warning. The session is still created, however many there are:
+
+```json
+{
+  "value": "ek_...",
+  "langwatch": {
+    "session_id": "req_01K6Y3M8QF7W2VZ4N9DXTB5C0A",
+    "warnings": [
+      {
+        "code": "realtime_usage_unreported",
+        "message": "31 voice sessions of this key have no usage report in the period of its blocking budget. ...",
+        "count": 31
+      }
+    ]
+  }
+}
+```
+
+The same count is on the `X-LangWatch-Usage-Warning` response header, as `realtime_unreported_sessions:31`, and on the mint's span as `langwatch.realtime.unreported_sessions`. With a budget per end user, the count covers that end user's sessions. A budget that filters on a provider counts that provider's sessions.
+
+To bring the count down and let the budget see the spend:
+
+- Report the usage of each session on `POST /v1/realtime/sessions/{session_id}/usage`, after each response rather than at the end of the call. A session that already closed still takes its report. Closing a session without usage, or reporting a usage of zero, leaves it in the count.
+- Or connect through a route the gateway measures itself, which needs no report: [`/v1/live/sessions`](/ai-gateway/api/realtime#openai-live), [`/v1/realtime/calls`](/ai-gateway/api/realtime#webrtc-calls-with-gateway-side-metering) or the [WebSocket relay](/ai-gateway/api/realtime#websocket-relay).
 
 ## Windows and cycles
 
@@ -10461,7 +10493,7 @@ Your backend sends `X-LangWatch-End-User-Id: <your user id>` on every request, v
 | Speak a reply as it is generated | [`POST /v1/audio/speech`](/ai-gateway/api/audio#speech) or [`POST /v1/text-to-speech/{voice_id}/stream`](/ai-gateway/api/elevenlabs#streaming) | Through the gateway, streamed | The gateway |
 | Transcribe a recording | [`POST /v1/audio/transcriptions`](/ai-gateway/api/audio#transcription) | Through the gateway | The gateway |
 
-Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the gateway then charges an estimate for the session instead of what it used.
+Prefer the routes the gateway meters. A client that reports its own usage can stop reporting, and the budget then does not see what the session used. The budget [counts such sessions](/ai-gateway/budgets#voice-sessions-with-no-usage-report), but it cannot stop them.
 
 ## A call, end to end
 
@@ -16462,7 +16494,7 @@ With the setting on, the gateway answers requests to `/v1` as follows:
 | From any other origin                 | No CORS headers, so the browser blocks the call                                                       |
 | WebSocket connection                  | Unchanged. Browsers do not apply CORS to WebSockets                                                   |
 
-Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
+Your page can read these response headers: `X-LangWatch-Session-Id`, `X-LangWatch-Gateway-Request-Id`, `X-LangWatch-Budget-Warning`, `X-LangWatch-Usage-Warning`, `X-LangWatch-Guardrails-Not-Applied`, `Location` and `Retry-After`. Health, metrics and internal routes never send CORS headers.
 
 The gateway never sends `Access-Control-Allow-Credentials`. It authenticates by the key in the request, not by cookies, so an allowed origin cannot call the gateway without a key.
 
@@ -81388,9 +81420,11 @@ Organization members can read the page. Running the checks behind the buttons ne
 
 Checks that open outbound connections or spend money run only when you press the button for their section.
 
+The storage write and the collector and processor canaries use a small hidden project of their own. A fresh install does not create it yet, and no command creates it, so those rows read **Not checked** with "Not set up yet" and stay that way. This is a known gap in LangWatch, not a fault in your install. Your traces, storage and canary-free checks are unaffected.
+
 The scenario canary needs a run plan: enter its id or slug next to **Run canaries**. The Langy canary sends its turn as the administrator who runs the checkup.
 
-The collector and processor canaries send real traces into the organization's first project, so they appear in its trace list and analytics.
+The collector and processor canaries send their traces into that hidden project, so they never appear in a customer project's trace list or analytics.
 
 ## What This Install Sends
 
@@ -82738,7 +82772,7 @@ Single sign-on, CLI sign-in, the second sign-in step, password reset and adding 
 | Variable                  | Description                                                                                                                                                                                                                      | Default |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
 | `BLOCK_LOCAL_HTTP_CALLS`  | `true` blocks user-configured outbound HTTP calls to private IPs, localhost and hostnames that resolve to private IPs, and refuses a hostname that does not resolve. Cloud metadata addresses are always blocked. Every refusal reads the same to the person who entered the URL; the reason is in the server log. The NLP service refuses to start with this unset when `ENVIRONMENT` names a deployed environment (anything but `local`, `development` or `test`) | `false` |
-| `ALLOWED_PROXY_HOSTS`     | Comma-separated hostnames still allowed when `BLOCK_LOCAL_HTTP_CALLS=true`. Hostnames ending in `.local` or `.localhost` are refused whatever `BLOCK_LOCAL_HTTP_CALLS` says, so list each one you need here. Cloud metadata and cloud internal domains (`.amazonaws.com`, `.internal`) can never be listed. To use an endpoint on a cloud internal domain, such as a model provider base URL on an AWS load balancer name, point a DNS name of your own (a CNAME) at it and use that name. A name that resolves to a metadata address is still refused | -       |
+| `ALLOWED_PROXY_HOSTS`     | Comma-separated hostnames still allowed when `BLOCK_LOCAL_HTTP_CALLS=true`. The app and the scenario runner refuse hostnames ending in `.internal`, `.local` or `.localhost` whatever `BLOCK_LOCAL_HTTP_CALLS` says, so list each one you need here. For them, a cloud provider's own domains (`.amazonaws.com`, `.compute.internal`, `.ec2.internal`, `.google.internal`) can never be listed. The AI gateway and the NLP service have no rule for these endings, except that the gateway refuses `.compute.internal`: they judge the address the name resolves to. Every service refuses cloud metadata, listed or not. To use an endpoint on one of those, such as a model provider base URL on an AWS load balancer name, point a DNS name of your own (a CNAME) at it and use that name. A name that resolves to a metadata address is still refused | -       |
 | `TRUSTED_PROXY_ADDRESSES` | Comma-separated addresses or IPv4/IPv6 CIDR ranges of the proxies in front of the app. A forwarding header is read only from a socket peer inside this set, and the caller is the rightmost `X-Forwarded-For` hop outside it. Unset, no header is read and the socket peer is the caller. An entry that is not an address or range stops the app from starting. The Helm chart defaults to the private and loopback ranges | -       |
 | `TRUST_CLOUDFLARE_CLIENT_IP` | `true` reads the caller from `CF-Connecting-IP`, only from a peer inside `TRUSTED_PROXY_ADDRESSES` (set it to Cloudflare's published ranges). The header must hold a single valid IP; otherwise the caller comes from `X-Forwarded-For`. The app refuses to start with this on and no trusted proxy addresses | `false` |
 | `INTERNAL_ROUTES_PRIVATE_NETWORK_ONLY` | `true` answers `/api/internal/*` (the AI gateway's and the Langy agent's calls to the app) only from a socket address in `127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10`, `::1` or `fc00::/7`. It answers 403 with reason `internal_route_via_proxy` to a call carrying a proxy header (`CF-Ray`, `CF-Connecting-IP`, `True-Client-IP`, `X-Forwarded-For`, `Forwarded`, `X-Real-IP`), `internal_route_public_peer` to a call from any other address, and `internal_route_unknown_peer` when the socket address is unknown. The Helm chart's ingress already blocks `/api/internal`; if you publish the app another way, block `/api/internal` and every path beneath it at your own edge too. Set `false` when your gateway or Langy agent reaches the app through a proxy or load balancer, or runs outside your install. `false` turns off every one of these checks for all callers; the shared secrets still apply. It does not lift the chart ingress block: a caller that goes through the chart's ingress also needs `/api/internal` removed from `ingress.blockedPaths` | `true` |
@@ -83008,8 +83042,8 @@ The app and the workers never migrate on startup: `pnpm task upgrade` does, befo
 | Variable | Description | Default |
 | --- | --- | --- |
 | `SKIP_LWQL_PROVISION` | `1` or `true` makes `pnpm task upgrade` skip LangWatchQL provisioning | `false` |
-| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
-| `LWQL_PRIVATE_POSTGRES_URL__<label>__<organizationId>` | The PostgreSQL login that an organisation's managed ClickHouse reads LangWatch's datasets with: `postgresql://user:password@host:port/database`, with no parameters and special characters percent-encoded. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. It is used where `CLICKHOUSE_SERVER_KIND` is `managed` and `LWQL_PRIVATE_KEY_MAP` is `postgres`. The login must be a direct member of `lwql_scoped_reader` and of the role `lwql_org_<md5 of the organisation id>`, or it reads no row; give it a `CONNECTION LIMIT` of 15 too. The [upgrade runbook](https://github.com/langwatch/langwatch/blob/main/dev/docs/runbooks/upgrade-on-deploy.md) has the SQL, under "Organization roles for scoped logins". The upgrade tries the login on every replica before it writes anything, and refuses one that does not work or lacks its role by this variable's name. It sends the login only to a ClickHouse it reaches over `https://`. ClickHouse encrypts the connection when PostgreSQL requires TLS and does not verify the certificate, so use a private network path. After a password change, run the upgrade with the new value: until then the organisation's LangWatchQL queries are refused | unset: the upgrade keeps the login the server holds, and refuses where it holds none |
+| `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>` | How an organisation's own ClickHouse gets its LangWatchQL key map. `pushed`: LangWatch adds the key rows that server lacks, and refuses a run while a project it names has no row. It never removes a row: an archived project's row stays, and PostgreSQL authorisation on every request decides what a caller reads. `postgres`: the server reads them through its PostgreSQL link, on every query. `local`, for a managed server only: the server keeps its own copy, so a query over ClickHouse data opens no PostgreSQL connection. `pnpm task upgrade` fills the copy and removes the rows of archived projects, and the first query of a new project adds its row. Set `local` only after a full rollout of a release that knows it. With any other value, LangWatch refuses the organisation's runs. Set `pushed` only after a full rollout. See [Dashboards on your own ClickHouse](/hybrid-setup/dashboards) | `postgres` |
+| `LWQL_PRIVATE_POSTGRES_URL__<label>__<organizationId>` | The PostgreSQL login that an organisation's managed ClickHouse reads LangWatch's datasets with: `postgresql://user:password@host:port/database`, with no parameters and special characters percent-encoded. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. It is used where `CLICKHOUSE_SERVER_KIND` is `managed` and `LWQL_PRIVATE_KEY_MAP` is `postgres` or `local`. The login must be a direct member of `lwql_scoped_reader` and of the role `lwql_org_<md5 of the organisation id>`, or it reads no row; give it a `CONNECTION LIMIT` of 15 too. The [upgrade runbook](https://github.com/langwatch/langwatch/blob/main/dev/docs/runbooks/upgrade-on-deploy.md) has the SQL, under "Organization roles for scoped logins". The upgrade tries the login on every replica before it writes anything, and refuses one that does not work or lacks its role by this variable's name. It sends the login only to a ClickHouse it reaches over `https://`. ClickHouse encrypts the connection when PostgreSQL requires TLS and does not verify the certificate, so use a private network path. After a password change, run the upgrade with the new value: until then the organisation's LangWatchQL queries are refused, or with `local` only those over PostgreSQL datasets and the first of a new project | unset: the upgrade keeps the login the server holds, and refuses where it holds none |
 | `CLICKHOUSE_SERVER_KIND__<label>__<organizationId>` | Who runs an organisation's own ClickHouse, the one `CLICKHOUSE_URL__<label>__<organizationId>` names. `managed`: a managed service on ClickHouse 26.3.11 or newer (26.4.3 or newer on the 26.4 line) that takes no server configuration, so the upgrade leaves Keeper paths, the cluster name and the storage policy to the service, ignores `CLICKHOUSE_CLUSTER` and `CLICKHOUSE_COLD_STORAGE_ENABLED` for that server, and writes the LangWatchQL reader and its row policies through SQL. The LangWatchQL capability setting there is `SQL_api_key_hash`. Each process also reads how many statements that server runs at once and sends at most 70% of it divided by `CLICKHOUSE_CLIENT_REPLICAS`, so set that to the number of app and worker processes: unset, each process counts only itself and the server can refuse statements. The app reader (`CLICKHOUSE_READER_URL`) is not supported there: leave it unset while an organisation is on a managed server, or its reads are refused. `self-run`: a server you configure. Any other value, or two variables naming one organisation, stops the upgrade, and the app refuses that organisation's reads and writes until it is corrected | `self-run` |
 | `CLICKHOUSE_ADMIN_URL__<label>__<organizationId>` | The administrator's URL of an organisation's managed ClickHouse: the host, port and database of `CLICKHOUSE_URL__<label>__<organizationId>` with the administrator's user and password. Set it for `pnpm task upgrade` and the other tasks only, never for the app or the workers. The tasks then sign in as the administrator, and the upgrade creates the user and password that `CLICKHOUSE_URL__<label>__<organizationId>` names. That user can read and write rows in that database and cannot change the schema, users or rights. The upgrade stops with this variable's name when it is not set and the route's user cannot create tables. To change the password, name the new one in the route. The upgrade adds it beside the old one, so the running app keeps its reads and writes until its restart. The upgrade never removes a password: while more than one is valid, each upgrade logs a warning with the user's name. To stop an old or leaked password, restart the app and the workers on the new one, then run `ALTER USER <user> IDENTIFIED BY '<password>'` as the administrator, with the password in the route, decoded: the route has `%40` where the password has `@`, and `%2F` for `/`. That password is then the only one. It is also refused when the server is not `managed`, when one of the two URLs is not `https`, when they name another server or database, when they name the same user, or when another organisation's route signs in to that server as the same user with another database or password | unset: tasks sign in with `CLICKHOUSE_URL__<label>__<organizationId>` |
 | `CLICKHOUSE_STAGED_URL__<label>__<organizationId>` | A ClickHouse server that is prepared for an organisation and does not serve it yet. Set it on the app, the workers and the tasks before you move the organisation. Where the server is managed, also set `CLICKHOUSE_SERVER_KIND` for the same label on all of them, and on the tasks only `CLICKHOUSE_ADMIN_URL` for that label and `CLICKHOUSE_COPY_TARGET_ADDRESS`, the `host:port` of the managed server's native protocol as the shared server reaches it. A move back reads that server through `CLICKHOUSE_COPY_SOURCE_ADDRESS`. A move makes LangWatchQL ready on the new server before it copies, so give the task the app's own LangWatchQL settings and secrets, and set `LWQL_PRIVATE_KEY_MAP__<label>__<organizationId>=pushed` where the server is managed. Then `pnpm task clickhouse-move-organization --org <organizationId> --label <label>` says how long writes would wait and changes no server. Add `--dry-run=false` to move the organisation while the platform runs, `--to shared --dry-run=false` to move it back, or `--undo` to end a move that stopped before the switch. The move and an upgrade never run at the same time: the move stops when an upgrade runs. Rename the variable to `CLICKHOUSE_URL__<label>__<organizationId>` at a later deploy, once the organisation stays there | unset |
@@ -85484,7 +85518,11 @@ workers:
     - { name: ADMIN_EMAILS, value: "you@yourcompany.com" }
 ```
 
-Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. The same page switches a feature off. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
+Shipped features are on by default on a self-hosted install, including LangWatchQL (`release_lwql_workbench`) and Instant Evals (`release_instant_evals`). Experimental features stay off until an operator turns them on in **Ops > Feature flags** (`/ops/feature-flags`), for all projects or for chosen ones. The same page switches a feature off.
+
+To turn a feature on from your values file instead, set `app.featureFlagForceEnable` to a comma-separated string of keys, not a YAML list (a list breaks the install): `featureFlagForceEnable: "release_online_evaluations_editor,release_dashboards"`. The chart sets it on the app and the workers. On other setups set `FEATURE_FLAG_FORCE_ENABLE` to the same comma-separated value on both the app and the workers.
+
+Instant Evals needs no release flag of its own. A license that names Instant Evals releases them, unless an organization admin switched them off in **Settings, Connect**. Without a license, a project is released when the Instant Evals column in **Settings, Default models** holds a decision model whose provider is enabled and has a key; this path needs `release_instant_evals_own_decision_model`, which is on by default. Dashboard widgets need both `release_dashboards` and `release_lwql_workbench`. The Query API (`POST /api/v1/query`) works without either.
 
 ### License
 
@@ -90718,6 +90756,12 @@ langevals:
 Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
+
+### Online evaluations with unmapped inputs
+
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. Older versions ran it without a mapping, on empty values, and stored a score without meaning.
+
+After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
 
 ### Internal authentication for the NLP service
 
