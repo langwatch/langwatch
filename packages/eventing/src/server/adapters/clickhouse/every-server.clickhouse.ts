@@ -22,11 +22,14 @@ export async function rowsOfEveryServer<Row extends { tenantId: string }>({
   client: EventingClickHouseReplayClient;
   request: Omit<EventingClickHouseReplayStatement, "organizationId">;
 }): Promise<Row[]> {
-  const servers = privateServersOf({ routes: client.privateRoutes?.() ?? new Map() });
-  if (servers.length === 0) return (await client.query<Row>(request)).rows;
   const read = await readBetweenMoves({
     client,
-    read: () => rowsOf<Row>({ client, request, servers }),
+    read: async () => {
+      // Asked again by each try: a switch can bring the first route to a server.
+      const servers = privateServersOf({ routes: client.privateRoutes?.() ?? new Map() });
+      if (servers.length === 0) return (await client.query<Row>(request)).rows;
+      return rowsOf<Row>({ client, request, servers });
+    },
   });
   if (read === undefined) {
     throw new Error("Organizations moved between servers for as long as this read waited.");

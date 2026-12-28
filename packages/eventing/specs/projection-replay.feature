@@ -179,6 +179,12 @@ Feature: Projection replay
     Then the shared server is asked once and the private server once
 
   @unit
+  Scenario: A replay asks the server that a switch brought while it read
+    Given a replay that lists its tenants
+    When a tenant switches to a server that had no route before
+    Then the replay asks again, that server too, and lists the tenant
+
+  @unit
   Scenario: A process with no private route sends each replay listing once
     Given a process with no private route
     When a replay lists its tenants, discovers its aggregates and counts their events

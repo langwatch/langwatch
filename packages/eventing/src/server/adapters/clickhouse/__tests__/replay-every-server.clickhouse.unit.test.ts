@@ -16,11 +16,13 @@ const LISTING = { eventTypes: ["lw.test.thing_happened"], sinceMs: 0 };
 /** A source whose servers answer `answer`, by the organization or placement each read names. */
 function replaySource({
   privateRoutes = {},
+  moveMark = () => "",
   servingServerOf = (tenantId) =>
     tenantId === "shared_tenant" ? { kind: "shared" } : { kind: "private", url: MANAGED_URL },
   answer,
 }: {
   privateRoutes?: Record<string, string>;
+  moveMark?: () => string;
   servingServerOf?: (tenantId: string) => ClickHouseServingServer;
   answer: (organizationId: string | undefined) => unknown[];
 }) {
@@ -28,7 +30,7 @@ function replaySource({
   const clickhouse = clickHouseQueryClientDouble({
     query,
     privateRoutes: () => new Map(Object.entries(privateRoutes)),
-    moveMark: () => "",
+    moveMark,
     servingServersOfTenants: async ({ tenantIds }) =>
       new Map([...tenantIds].map((tenantId) => [tenantId, servingServerOf(tenantId)])),
   });
@@ -114,6 +116,29 @@ describe("given a process with private routes", () => {
 
       expect(await source.discoverTenants(LISTING)).toEqual(["placed_tenant"]);
     });
+  });
+});
+
+describe("given a staged route that a switch turns on while a replay reads", () => {
+  /** @scenario "A replay asks the server that a switch brought while it read" */
+  it.each([
+    { before: "no private route", privateRoutes: {} },
+    { before: "another private route", privateRoutes: { organization_own: "http://own.test/own" } },
+  ])("lists the tenant on that server, from $before", async ({ privateRoutes: before }) => {
+    const privateRoutes: Record<string, string> = { ...before };
+    const { source, query } = replaySource({
+      privateRoutes,
+      moveMark: () => Object.keys(privateRoutes).join(),
+      servingServerOf: () =>
+        PLACEMENT in privateRoutes ? { kind: "private", url: MANAGED_URL } : { kind: "shared" },
+      answer: () => {
+        privateRoutes[PLACEMENT] = MANAGED_URL;
+        return [{ tenantId: "moved_tenant" }];
+      },
+    });
+
+    expect(await source.discoverTenants(LISTING)).toEqual(["moved_tenant"]);
+    expect(query.mock.calls.at(-1)?.[0].organizationId).toBe(PLACEMENT);
   });
 });
 
