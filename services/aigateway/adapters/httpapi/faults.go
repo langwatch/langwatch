@@ -73,6 +73,7 @@ func faultForCode(code herr.Code) Fault {
 		domain.ErrCreditsExhausted, domain.ErrRateLimited,
 		domain.ErrGuardrailBlocked, domain.ErrPolicyViolation, domain.ErrModelNotAllowed,
 		domain.ErrOperationUnsupported, domain.ErrPermissionDenied, domain.ErrProjectRequired,
+		domain.ErrLangwatchModelsNotEnabled,
 		domain.ErrProviderNotBound, domain.ErrModelNotRecognized,
 		domain.ErrPayloadTooLarge, domain.ErrBadRequest, domain.ErrMissingModel, domain.ErrNotFound,
 		domain.ErrKeyRevoked, domain.ErrKeyDisabled, domain.ErrKeyExpired,

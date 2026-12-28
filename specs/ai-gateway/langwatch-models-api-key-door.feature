@@ -74,11 +74,25 @@ Feature: A LangWatch API key calls LangWatch's own models through the gateway
     When the first project's key makes a System One call
     Then the priced fact names the first project and its organization only
 
+  # A new user whose key already sends traces was told the key was invalid. A key that verifies
+  # learns only that it is valid, which the collector already answers, so naming the cause leaks
+  # nothing more; a key that does not verify still reads as invalid.
   @unit
-  Scenario: With the release flag off a LangWatch key reaches no model
+  Scenario: With the release flag off a valid LangWatch key is told models are not enabled
     Given the release flag "release_langwatch_models_api" is off for the organization
     When the gateway resolves the key
-    Then the call is refused with code "invalid_api_key"
+    Then the call is refused with status 403 and code "langwatch_models_not_enabled"
+    And the message says LangWatch models are not enabled for this organisation and how to get them
+    And the error keeps the OpenAI-compatible shape with type, code and message
+    And no managed model key is made
+
+  @unit
+  Scenario: An unknown key is still invalid while the release flag is off
+    Given the release flag "release_langwatch_models_api" is off for the organization
+    And a key that does not verify
+    When the gateway resolves the key
+    Then the call is refused with status 401 and code "invalid_api_key"
+    And no organisation's flag is read
 
   @unit
   Scenario: A LangWatch models key reaches only the LangWatch model routes

@@ -297,6 +297,17 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     When a run is requested
     Then the response is 403 with code instant_eval_not_enabled
 
+  # A new self-serve organization hits this before any admin has switched Instant Evals on, and the
+  # REST door is all an API-first user sees, so the refusal names who switches them on.
+  @unit
+  Scenario: A project Instant Evals are not switched on for is told who switches them on
+    Given a project whose organization has not had Instant Evals switched on
+    When a run is requested
+    Then the response is 403 with code instant_eval_not_enabled and meta.reason not_switched_on
+    And the message says an organisation admin switches them on from the Traces search bar on LangWatch Cloud
+    And it says what applies on an enterprise plan and on a self-hosted install
+    And it names no other organization or project
+
   # A self-hosted install where Instant Evals are released but Connect does not
   # provide hosted judging. A self-hosted install never judges with a key of its own.
   @integration

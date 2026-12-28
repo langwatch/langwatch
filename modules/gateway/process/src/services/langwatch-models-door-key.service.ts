@@ -26,10 +26,17 @@ export type LangwatchModelsManagedKeys = Readonly<{
 
 export const LANGWATCH_MODELS_RELEASE_FLAG = "release_langwatch_models_api";
 
+/** Why a presented LangWatch API key is refused, as the wire names it. */
+export type LangwatchModelsKeyRefusalCode =
+  | "permission_denied"
+  | "invalid_api_key"
+  | "project_required"
+  | "langwatch_models_not_enabled";
+
 /** The managed model key a presented key runs under, or the wire code it is refused with. */
 type LangwatchModelsKeyResolution =
   | Readonly<{ ok: true; key: GatewayVirtualKeyRecord }>
-  | Readonly<{ ok: false; code: "permission_denied" | "invalid_api_key" | "project_required" }>;
+  | Readonly<{ ok: false; code: LangwatchModelsKeyRefusalCode }>;
 
 type LangwatchModelsKeyCollaborators = Readonly<{
   apiKeys: Pick<ApiKeyApi, "findResolvedToken" | "findVerifiedToken">;
@@ -46,9 +53,9 @@ export class LangwatchModelsKeyService {
   private constructor(readonly collaborators: LangwatchModelsKeyCollaborators) {}
 
   /**
-   * Flag off or an unknown key reads as an invalid key, so nothing about the key leaks; a legacy
-   * project key, one without models:call or one reaching no single project is refused by name;
-   * otherwise the project's own key.
+   * An unknown key reads as invalid. A verified key whose organisation lacks LangWatch models, a
+   * legacy key, one without models:call or one reaching no single project is refused by name (the
+   * key's validity is all that leaks, which the collector already answers); else the project's key.
    */
   async resolve({ token }: { token: string }): Promise<LangwatchModelsKeyResolution> {
     const { apiKeys, authz, managedKeys } = this.collaborators;
@@ -56,7 +63,7 @@ export class LangwatchModelsKeyService {
     if (!credential) return this.unresolved({ token });
     const { project } = credential;
     if (!(await this.isReleased(project.organizationId))) {
-      return { ok: false, code: "invalid_api_key" };
+      return { ok: false, code: "langwatch_models_not_enabled" };
     }
     if (credential.type !== "apiKey") return { ok: false, code: "permission_denied" };
     const allowed = await authz.hasApiKeyPermission({
@@ -88,8 +95,9 @@ export class LangwatchModelsKeyService {
   /** A key that verifies but resolves to no single project (team, organization or several). */
   private async unresolved({ token }: { token: string }): Promise<LangwatchModelsKeyResolution> {
     const verified = await this.collaborators.apiKeys.findVerifiedToken({ token });
-    if (!verified || !(await this.isReleased(verified.organizationId))) {
-      return { ok: false, code: "invalid_api_key" };
+    if (!verified) return { ok: false, code: "invalid_api_key" };
+    if (!(await this.isReleased(verified.organizationId))) {
+      return { ok: false, code: "langwatch_models_not_enabled" };
     }
     return { ok: false, code: "project_required" };
   }

@@ -7311,7 +7311,8 @@ Ignore fields you do not recognize. New ones are added over time and none of the
 
 | `code` | HTTP | Cause | What the caller does |
 | --- | --- | --- | --- |
-| `invalid_api_key` | 401 | The presented credential matches no virtual key or LangWatch API key, or a LangWatch API key's organization has LangWatch models off. | Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`. |
+| `invalid_api_key` | 401 | The presented credential matches no virtual key or LangWatch API key. | Check the key in `Authorization`, `X-Api-Key`, `X-Goog-Api-Key` or `Xi-Api-Key`. |
+| `langwatch_models_not_enabled` | 403 | A valid LangWatch API key's organisation does not have LangWatch models on. | Contact LangWatch support to turn LangWatch models on for the organisation. |
 | `permission_denied` | 403 | A LangWatch API key does not hold `models:call`, or it is a legacy project key. | Use a key that holds `models:call`. See [RBAC](/ai-gateway/rbac). |
 | `project_required` | 400 | A LangWatch API key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. | Use a key bound to one project. |
 | `virtual_key_revoked` | 403 | The key was revoked. Revocation is one way. | Mint a new key. |
@@ -8452,7 +8453,8 @@ The header is absent when the list is complete, and when the key sets a literal 
 
 | Code                   | Status | Cause                                                                                                                                                                                                |
 | ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key, or LangWatch models are off for the organization of a LangWatch API key.                                                       |
+| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key.                                                                                                                                |
+| `langwatch_models_not_enabled` | 403 | The LangWatch API key is valid, but LangWatch models are not on for its organisation. Contact LangWatch support to turn them on. |
 | `virtual_key_revoked`  | 403    | The key was revoked.                                                                                                                                                                                 |
 | `virtual_key_disabled` | 403    | The key was disabled.                                                                                                                                                                                |
 | `virtual_key_expired`  | 403    | The key's expiration date has passed.                                                                                                                                                                |
@@ -8477,7 +8479,8 @@ tag: "Preview"
 <Note>
   LangWatch models are in preview. They are off unless LangWatch turned them on
   for your organization, and the request and response shapes may still change.
-  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+  While they are off, a valid LangWatch API key is refused with
+  `403 langwatch_models_not_enabled`; contact LangWatch support to turn them on.
 </Note>
 
 ## Endpoints
@@ -8568,7 +8571,8 @@ A refusal is not charged, and neither is a call the model failed on, timed out o
 
 | `code`                       | HTTP | Cause                                                                                                                                                                                    |
 | ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
+| `invalid_api_key`            | 401  | The key is unknown or revoked.                                                                                                                                                           |
+| `langwatch_models_not_enabled` | 403 | The LangWatch API key is valid, but LangWatch models are not on for its organisation. Contact LangWatch support to turn them on. |
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
 | `project_required`           | 400  | The key is not bound to exactly one project: a team or organization key, even one whose team holds a single project, or a key bound to several projects. Use a key bound to one project. |
 | `model_not_allowed`          | 400  | The call was made with a virtual key.                                                                                                                                                    |
@@ -9175,7 +9179,8 @@ tag: "Preview"
 <Note>
   LangWatch models are in preview. They are off unless LangWatch turned them on
   for your organization, and the request and response shapes may still change.
-  While they are off, a LangWatch API key is refused with `401 invalid_api_key`.
+  While they are off, a valid LangWatch API key is refused with
+  `403 langwatch_models_not_enabled`; contact LangWatch support to turn them on.
 </Note>
 
 ## Endpoint
@@ -9298,7 +9303,8 @@ A charged refusal:
 
 | `code`                       | HTTP | Cause                                                                                                                                                                                    |
 | ---------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`            | 401  | The key is unknown or revoked, or LangWatch models are off for the organization.                                                                                                         |
+| `invalid_api_key`            | 401  | The key is unknown or revoked.                                                                                                                                                           |
+| `langwatch_models_not_enabled` | 403 | The LangWatch API key is valid, but LangWatch models are not on for its organisation. Contact LangWatch support to turn them on. |
 | `permission_denied`          | 403  | The key does not hold `models:call`, or it is a legacy project key.                                                                                                                      |
 | `hosted_models_disabled`     | 403  | LangWatch switched its Instant, Evals and Judge models off for your organization.                                                                                                        |
 | `hosted_model_restricted`    | 403  | LangWatch keeps your organization on `langwatch/instant-preview`, which cannot answer this call.                                                                                         |
@@ -13111,7 +13117,8 @@ tag: "Preview"
 <Note>
   LangWatch models are in preview. They are off unless LangWatch turned them on
   for your organization, and the prices and shapes may still change. While they
-  are off, a LangWatch API key is refused with `401 invalid_api_key`.
+  are off, a valid LangWatch API key is refused with
+  `403 langwatch_models_not_enabled`; contact LangWatch support to turn them on.
 </Note>
 
 ## What they are
@@ -13274,7 +13281,8 @@ Errors come back in the gateway's [error shape](/ai-gateway/api/errors), with a 
 
 | Code                | Status | What to do                                                                                                    |
 | ------------------- | ------ | ------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`   | 401    | Check the key, and that LangWatch models are on for your organization.                                        |
+| `invalid_api_key`   | 401    | Check the key.                                                                                                |
+| `langwatch_models_not_enabled` | 403 | The key is valid, but LangWatch models are not on for your organisation. Contact LangWatch support to turn them on. |
 | `permission_denied` | 403    | Give the key the `models:call` permission. A legacy project key cannot call them.                            |
 | `project_required`  | 400    | Use a key bound to exactly one project.                                                                       |
 | `model_not_allowed` | 400    | With a LangWatch API key, send a `langwatch/...` model id. A virtual key calls them only with LangWatch models switched on and a trace project it reaches. |

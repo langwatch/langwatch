@@ -91,6 +91,10 @@ const CASES = [
   ["Invalid model: mistral-no-such-model", "evaluator_model_retired"],
   ['No provider on this key serves the model "no-such-model".', "evaluator_model_disabled"],
   [
+    "LangWatch Judge (preview) judges scenarios and is not offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, or a model of your own. LangWatch models are not added under Model Providers.",
+    "evaluator_langwatch_model_not_offered",
+  ],
+  [
     "Invalid prompt: your prompt was flagged as potentially violating our usage policy.",
     "evaluator_content_filtered",
   ],
@@ -104,7 +108,7 @@ describe("evaluatorFailureOf", () => {
     const stored = evaluatorErrorTextOf(raw);
     expect(stored).toBe(evaluatorFailureHintOf(cause));
     expect(stored).not.toMatch(/sk-|Error code|litellm|\{|https?:/);
-    expect(stored).not.toMatch(/—/);
+    expect(stored).not.toMatch(/\u2014/);
   });
 
   /** @scenario "A stored plain message reads back as the same cause, and storing it again changes nothing" */

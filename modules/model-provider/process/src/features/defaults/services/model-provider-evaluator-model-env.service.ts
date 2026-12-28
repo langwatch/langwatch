@@ -1,6 +1,9 @@
 import {
   computeClampedMaxTokens,
   EvaluatorConfigError,
+  findLangWatchHostedModel,
+  isLangWatchDecisionModelId,
+  isLangWatchJudgeModelId,
   type ModelProviderApi,
   type ModelProviderEvaluatorModelEnv,
   servesIdsOutsideCatalogue,
@@ -15,6 +18,31 @@ import { pickMaxTokensCeiling } from "../../../rules/max-tokens-ceiling.rules.ts
 
 /** A refusal an evaluation files as "model not enabled" by this, never by its sentence. */
 const MODEL_NOT_ENABLED = { reason: "model_not_enabled" } as const;
+
+/** LangWatch's own models: hosted by LangWatch, never a row the project adds or turns on. */
+const LANGWATCH_PROVIDER = "langwatch";
+
+/**
+ * Why an evaluator cannot run a `langwatch/*` model: Model Providers cannot add LangWatch, so
+ * "Provider langwatch is not configured" sends the user nowhere. A hosted decision model reaches
+ * here only when LangWatch's hosted models are off for the organisation.
+ */
+function langwatchModelRefusal(model: string): EvaluatorConfigError {
+  if (isLangWatchDecisionModelId(model)) {
+    return new EvaluatorConfigError(
+      "LangWatch's hosted models are switched off for this organisation, so its evaluators " +
+        "cannot use them. Contact LangWatch support to turn them on, or use a model of your own.",
+      { meta: { reason: "langwatch_models_off" } },
+    );
+  }
+  const label = findLangWatchHostedModel(model)?.label ?? "This LangWatch model";
+  const name = isLangWatchJudgeModelId(model) ? `${label} judges scenarios and` : label;
+  return new EvaluatorConfigError(
+    `${name} is not offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, ` +
+      "or a model of your own. LangWatch models are not added under Model Providers.",
+    { meta: { reason: "langwatch_model_not_offered" } },
+  );
+}
 
 const GENERATION_PARAMS = [
   "temperature",
@@ -114,6 +142,7 @@ export class ModelProviderEvaluatorModelEnvService {
     const provider = model.split("/")[0]!;
     const modelProvider = modelProviders[provider];
 
+    if (!modelProvider && provider === LANGWATCH_PROVIDER) throw langwatchModelRefusal(model);
     if (!modelProvider) {
       throw new EvaluatorConfigError(`Provider ${provider} is not configured`, {
         meta: MODEL_NOT_ENABLED,

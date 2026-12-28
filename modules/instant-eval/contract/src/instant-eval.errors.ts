@@ -89,15 +89,38 @@ export class InstantEvalQuestionsTooLongError extends HandledError {
   }
 }
 
-/** The project may not run Instant Evals at all. */
+/**
+ * What a refusal says when the organization has not had Instant Evals switched on: who switches
+ * them on, on each kind of deployment, since the API cannot tell a caller which one it is.
+ */
+const NOT_SWITCHED_ON_MESSAGE =
+  "Instant Evals are off for this organisation. On LangWatch Cloud, an organisation admin switches them on from the search bar on the Traces page. On an enterprise plan, ask us to switch them on. On a self-hosted install, they come with a licence that includes them, or from whoever runs it.";
+
+/** Why the project may not run Instant Evals, when the refusal knows. */
+type InstantEvalNotEnabledReason = "not_switched_on";
+
+/**
+ * The project may not run Instant Evals at all. `not_switched_on`: the plan, flag, licence or the
+ * organization's own switch has not released them, so the message names who switches them on.
+ * Without a reason the deployment could not serve a released project.
+ * @see modules/instant-eval/specs/instant-eval-api.feature
+ */
 export class InstantEvalNotEnabledError extends HandledError {
   declare readonly code: "instant_eval_not_enabled";
 
-  constructor() {
-    super("instant_eval_not_enabled", "Instant Evals are not available for this project yet.", {
-      httpStatus: 403,
-      fault: "customer",
-    });
+  constructor({ reason }: { readonly reason?: InstantEvalNotEnabledReason } = {}) {
+    super(
+      "instant_eval_not_enabled",
+      reason === "not_switched_on"
+        ? NOT_SWITCHED_ON_MESSAGE
+        : "Instant Evals are not available for this project yet.",
+      {
+        httpStatus: 403,
+        fault: "customer",
+        ...(reason === undefined ? {} : { meta: { reason } }),
+        ...remediation("instant_eval_not_enabled"),
+      },
+    );
     this.name = "InstantEvalNotEnabledError";
   }
 }

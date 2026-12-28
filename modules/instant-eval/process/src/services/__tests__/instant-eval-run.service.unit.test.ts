@@ -280,6 +280,32 @@ describe("creating a run", () => {
     expect(statements.accepted).toEqual([]);
   });
 
+  /** @scenario "A project Instant Evals are not switched on for is told who switches them on" */
+  it("tells a project Instant Evals are not switched on for who switches them on", async () => {
+    const { service, statements } = harness({
+      peers: { isEnabled: async () => false, isReleased: async () => false },
+    });
+
+    const refused = await service
+      .createRun({ projectId: "project-1", actor: ACTOR, input: { sql: "SELECT 1" } })
+      .catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(InstantEvalNotEnabledError);
+    expect(refused).toMatchObject({
+      code: "instant_eval_not_enabled",
+      httpStatus: 403,
+      meta: { reason: "not_switched_on" },
+    });
+    const { message } = refused as InstantEvalNotEnabledError;
+    expect(message).toContain("an organisation admin switches them on from the search bar");
+    expect(message).toContain("Traces page");
+    expect(message).toContain("self-hosted install");
+    expect(message).not.toContain("project-1");
+    expect(message).not.toMatch(/\u2014/);
+    expect((refused as InstantEvalNotEnabledError).tips.length).toBeGreaterThan(0);
+    expect(statements.accepted).toEqual([]);
+  });
+
   it("refuses a project with no query identity provisioned", async () => {
     const { service } = harness({
       peers: {

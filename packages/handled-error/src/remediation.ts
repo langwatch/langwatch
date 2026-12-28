@@ -1656,7 +1656,8 @@ const registry = {
   },
   instant_eval_not_enabled: {
     tips: [
-      "Instant Evals are off for this organization; a self-serve organization on the hosted service is switched on by an organization admin from the search bar, and any other organization or install asks LangWatch to",
+      "Instant Evals are off for this organisation; on LangWatch Cloud a self-serve organisation is switched on by an organisation admin from the search bar on the Traces page, and the switch applies to every project in it",
+      "On an enterprise plan, ask LangWatch to switch them on; a self-hosted install gets them from a licence that includes them, or from whoever runs it",
     ],
     docsPath: "/features/instant-evals/limits-and-cost",
   },

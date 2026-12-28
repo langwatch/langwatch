@@ -176,7 +176,8 @@ The header is absent when the list is complete, and when the key sets a literal 
 
 | Code                   | Status | Cause                                                                                                                                                                                                |
 | ---------------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key, or LangWatch models are off for the organization of a LangWatch API key.                                                       |
+| `invalid_api_key`      | 401    | The presented credential matches no virtual key or LangWatch API key.                                                                                                                                |
+| `langwatch_models_not_enabled` | 403 | The LangWatch API key is valid, but LangWatch models are not on for its organisation. Contact LangWatch support to turn them on. |
 | `virtual_key_revoked`  | 403    | The key was revoked.                                                                                                                                                                                 |
 | `virtual_key_disabled` | 403    | The key was disabled.                                                                                                                                                                                |
 | `virtual_key_expired`  | 403    | The key's expiration date has passed.                                                                                                                                                                |

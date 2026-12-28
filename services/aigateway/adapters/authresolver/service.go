@@ -589,6 +589,8 @@ func classifyRefreshError(err error) refreshErrorClass {
 		// A LangWatch key whose models:call was taken away stops at once.
 		errors.Is(err, domain.ErrPermissionDenied) ||
 		errors.Is(err, domain.ErrProjectRequired) ||
+		// LangWatch models turned off for the organization stop at once too.
+		errors.Is(err, domain.ErrLangwatchModelsNotEnabled) ||
 		isLicenseRefusal(err) {
 		return classAuthRejection
 	}

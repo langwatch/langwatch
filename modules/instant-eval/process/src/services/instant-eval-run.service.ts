@@ -362,7 +362,7 @@ export class InstantEvalRunService {
     if (await this.peers.isReleased({ projectId })) {
       throw new InstantEvalClassifierNotConfiguredError();
     }
-    throw new InstantEvalNotEnabledError();
+    throw new InstantEvalNotEnabledError({ reason: "not_switched_on" });
   }
 
   /** The row limit this run may have, or the refusal naming what lifts it. */

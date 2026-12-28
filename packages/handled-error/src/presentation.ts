@@ -7076,6 +7076,13 @@ const presentations = {
     title: "That API key isn't valid",
     describe: () => "Check the key, or generate a new one in settings.",
   },
+  langwatch_models_not_enabled: {
+    // The gateway's 403 for a valid LangWatch API key whose organisation does not have
+    // LangWatch models: the key is fine, so nothing here tells the caller to change it.
+    title: "LangWatch models aren't enabled for this organisation",
+    describe: () =>
+      "Your API key is valid. Contact LangWatch support to have LangWatch models turned on.",
+  },
   virtual_key_revoked: {
     title: "This API key has been revoked",
     describe: () => "Generate a new one in settings.",

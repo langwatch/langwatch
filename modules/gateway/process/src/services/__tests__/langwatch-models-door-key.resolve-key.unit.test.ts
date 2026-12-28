@@ -250,14 +250,14 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
       expect(ensure).not.toHaveBeenCalled();
     });
 
-    // supports: "With the release flag off a LangWatch key reaches no model"
-    it("reads as an invalid key while the release flag is off", async () => {
+    // supports: "With the release flag off a valid LangWatch key is told models are not enabled"
+    it("is told LangWatch models are not enabled while the release flag is off", async () => {
       const { resolve } = harness({ credential: null, verified: teamBoundKey, flagOn: false });
 
       const answered = await resolve();
 
-      expect(answered.status).toBe(401);
-      expect(answered.body).toMatchObject({ error: { code: "invalid_api_key" } });
+      expect(answered.status).toBe(403);
+      expect(answered.body).toMatchObject({ error: { code: "langwatch_models_not_enabled" } });
     });
   });
 
@@ -386,18 +386,38 @@ describe("the internal door's resolve-key for a LangWatch API key", () => {
   });
 
   describe("when the release flag is off for the organization", () => {
-    /** @scenario "With the release flag off a LangWatch key reaches no model" */
-    it("refuses with invalid_api_key and makes no managed model key", async () => {
+    /** @scenario "With the release flag off a valid LangWatch key is told models are not enabled" */
+    it("refuses with 403 langwatch_models_not_enabled, not as an invalid key, and makes no managed model key", async () => {
       const { ensure, isEnabled, resolve } = harness({ flagOn: false });
 
       const answered = await resolve();
 
-      expect(answered.status).toBe(401);
-      expect(answered.body).toMatchObject({ error: { type: "invalid_api_key" } });
+      expect(answered.status).toBe(403);
+      expect(answered.body).toMatchObject({
+        error: { type: "langwatch_models_not_enabled", code: "langwatch_models_not_enabled" },
+      });
+      const { message } = (answered.body as { error: { message: string } }).error;
+      expect(message).toContain("LangWatch models are not enabled for this organisation");
+      expect(message).not.toContain("org-1");
+      expect(message).not.toContain("project-1");
+      expect(message).not.toContain(TOKEN);
+      expect(message).not.toMatch(/\u2014/);
       expect(isEnabled).toHaveBeenCalledWith(
         RELEASE_FLAG,
         expect.objectContaining({ organizationId: "org-1" }),
       );
+      expect(ensure).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "An unknown key is still invalid while the release flag is off" */
+    it("still refuses an unknown key as invalid_api_key, without reading any organisation's flag", async () => {
+      const { ensure, isEnabled, resolve } = harness({ credential: null, flagOn: false });
+
+      const answered = await resolve();
+
+      expect(answered.status).toBe(401);
+      expect(answered.body).toMatchObject({ error: { code: "invalid_api_key" } });
+      expect(isEnabled).not.toHaveBeenCalled();
       expect(ensure).not.toHaveBeenCalled();
     });
   });

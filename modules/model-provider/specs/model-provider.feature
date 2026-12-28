@@ -236,3 +236,20 @@ Feature: Model Provider service
     When a sortable column header is activated once, twice and a third time
     Then the rows order ascending, then descending, then return to the default order
     And a row with no rate stays last in both directions
+
+  # A new user tries langwatch/judge-preview in an evaluator, since the docs call it the judge, and
+  # was told "Provider langwatch is not configured" with a hint to Model Providers, where LangWatch
+  # cannot be added. A LangWatch model is hosted by LangWatch, so the refusal says why it cannot run.
+  @unit
+  Scenario: An evaluator on a LangWatch model it cannot run is told why, not to add a provider
+    Given a project with no model provider rows
+    When an evaluator is prepared on "langwatch/judge-preview"
+    Then it is refused as a config error filed under langwatch_model_not_offered
+    And the message says LangWatch Judge (preview) judges scenarios and is not offered for evaluators
+    And it points to LangWatch Evals (preview) or a model of the project's own
+    And it never says the provider is not configured or to enable it in Model Providers
+    When an evaluator is prepared on a LangWatch hosted decision model that reached the provider lookup
+    Then the message says LangWatch's hosted models are switched off for this organisation
+    And it is filed under langwatch_models_off
+    When an evaluator is prepared on "openai/gpt-5-mini" with no OpenAI row
+    Then it is still refused with "Provider openai is not configured"

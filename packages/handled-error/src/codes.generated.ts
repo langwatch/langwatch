@@ -310,6 +310,15 @@ export const goErrorCodes = {
    */
   jsonpath_no_match: { service: "nlpgo", httpStatus: 422 },
   /**
+   * ErrLangwatchModelsNotEnabled — means a LangWatch key that verifies belongs
+   * to an organization without LangWatch models. Distinct from
+   * ErrInvalidAPIKey: the key is fine, and saying so leaks nothing the
+   * collector does not already answer.
+   *
+   * @source services/aigateway/domain/errors.go
+   */
+  langwatch_models_not_enabled: { service: "aigateway", httpStatus: 403 },
+  /**
    * ErrProviderKeyRejected — marks a key the provider refused on a status
    * other than 401 or 403.
    *

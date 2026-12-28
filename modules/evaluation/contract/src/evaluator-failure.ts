@@ -32,6 +32,7 @@ export const evaluatorFailureCauseSchema = z.enum([
   "evaluator_credential_invalid",
   "evaluator_model_disabled",
   "evaluator_hosted_models_off",
+  "evaluator_langwatch_model_not_offered",
   "evaluator_model_retired",
   "evaluator_out_of_credit",
   "evaluator_free_evals_used_up",
@@ -160,6 +161,14 @@ const CAUSE_RULES: readonly CauseRule[] = [
     pattern:
       "instant_eval_hosted_(?:disabled|classifier_only)|hosted models are switched off for|is kept on langwatch instant",
     hint: "LangWatch's hosted models are switched off or limited for your organization. Use a model of your own for this evaluator, or contact LangWatch.",
+  },
+  {
+    // A LangWatch model evaluators do not run, such as the scenario judge. Before the provider
+    // rule, whose hint sends the user to Model Providers, where LangWatch cannot be added.
+    cause: "evaluator_langwatch_model_not_offered",
+    kind: "evaluator_error",
+    pattern: "is not offered for evaluators",
+    hint: "This LangWatch model is not offered for evaluators. Pick LangWatch Evals (preview) for this evaluator, or a model of your own.",
   },
   {
     // LangWatch's own judge: a free organization's Instant Evals allowance is spent (ADR-174).
