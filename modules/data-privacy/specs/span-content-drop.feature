@@ -84,6 +84,54 @@ Feature: Dropping span content a project asked never to store
     When the captured conversation carries tool turns, function turns and assistant tool_calls
     Then all of them are removed and the other turns are kept
 
+  # Tool calls are removed by where they sit, never by what a value looks like (issue 11415).
+  @unit
+  Scenario: A dropped tools category removes the tool parts of every covered format
+    Given a policy dropping tool calls
+    When a span carries tool arguments and results in a covered format, beside ordinary text
+    Then the arguments and the results are gone from the span and its events
+    And the ordinary text beside them stays
+
+  @unit
+  Scenario: A step marked as a tool loses its input and output
+    Given a policy dropping tool calls
+    When a step is marked as a tool by LangWatch, OpenInference, Traceloop, OpenTelemetry or the Vercel AI SDK
+    Then its input, its output and the content of its message events are removed
+    And its name, its type and its timing stay
+
+  @unit
+  Scenario: A model request or answer object loses its tool parts only on a model step
+    Given a policy dropping tool calls
+    When a model step's input or output holds a request or answer object with tool calls
+    Then the tool calls and tool results inside its messages are removed and its text stays
+    And the same object on a step that is not a model step is kept whole
+
+  @unit
+  Scenario: A project's own value shaped like a tool call is kept whole
+    Given a policy dropping tool calls
+    When a step that is neither a tool nor a model step carries its own object shaped like a tool call
+    Then the object is stored exactly as it arrived
+
+  @unit
+  Scenario: Entries without a role are read as tool items only in a model conversation
+    Given a policy dropping tool calls
+    When a list without roles holds function call items
+    Then they are removed under a model message attribute or on a model step
+    And they are kept under a plain input on any other step
+
+  @unit
+  Scenario: Captured tool calls leave every format as it arrived
+    Given a policy capturing tool calls
+    When a span carries tool arguments and results in any covered format
+    Then nothing is removed
+
+  @integration
+  Scenario: The privacy rule drawer says which tool call formats Dropped covers
+    Given the privacy rule drawer
+    When tool calls are set to Dropped
+    Then a line names the covered formats, says others can keep tool values, and links to the docs
+    And the line is not shown for any other choice
+
   @unit
   Scenario: A value that is not a conversation is left untouched
     Given a chat-array key whose value is not valid JSON

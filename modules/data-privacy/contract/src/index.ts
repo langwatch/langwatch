@@ -3,6 +3,7 @@ export * from "./data-privacy.attribute-pattern.ts";
 export * from "./data-privacy.chat-array.ts";
 export * from "./data-privacy.content-catalog.ts";
 export * from "./data-privacy.content-drop.ts";
+export * from "./data-privacy.tool-calls.ts";
 export * from "./data-privacy.errors.ts";
 export * from "./data-privacy.markers.ts";
 export * from "./data-privacy.pii-evaluation.ts";

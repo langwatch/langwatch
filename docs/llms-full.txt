@@ -75346,6 +75346,19 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 
 **Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
 
+### What dropping Tool calls removes
+
+LangWatch removes tool content by where it sits, never by what a value looks like. With **Tool calls** set to **Dropped**:
+
+| Where | What is removed |
+|-------|-----------------|
+| A step marked as a tool (LangWatch, OpenInference, Traceloop, OpenTelemetry, Vercel AI SDK, Strands, Google ADK, Claude Code) | Its input, its output and the content of its message events |
+| Model messages from OpenAI (chat and Responses), Anthropic (hosted tools included), Bedrock, Gemini, LangChain, the Vercel AI SDK, Pydantic AI and OpenTelemetry | Tool calls, tool results and tool messages. The text beside them stays |
+| A model step's own request or answer object | The same tool parts inside its messages |
+| `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `ai.toolCall.*`, `ai.response.toolCalls` and Google ADK's tool attributes | The whole attribute |
+
+Other formats can still keep tool values. A conversation under a step that is neither a tool nor a model step, such as a LangGraph state or an MCP request body, is kept as sent, and so is any value under an attribute no convention names, even when it looks like a tool call. Use a **Dropped** custom attribute for those.
+
 Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker. A Spring AI prompt log holds the system message beside the prompt, so it is removed whole when Input or System instructions is dropped.
 
 A raw body that has to be cut but cannot be parsed is removed whole. An ordinary application log line keeps its message and its plain `input` and `output` fields, so use a **Dropped** custom attribute for text your own logs carry.

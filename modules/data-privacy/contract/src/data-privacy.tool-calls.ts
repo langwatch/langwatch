@@ -1,0 +1,274 @@
+/**
+ * Where a tool's arguments and results sit inside a conversation, by convention: the one table
+ * the ingestion drop reads when tool calls are Dropped.
+ * Spec: modules/data-privacy/specs/span-content-drop.feature
+ */
+
+type UnknownRecord = Record<string, unknown>;
+
+/** The tool parts of each convention, by where they sit in a message or a model request. */
+export const TOOL_CALL_LOCATIONS = {
+  /** A message with one of these roles is a tool's result, so it goes whole. */
+  toolRoles: new Set(["tool", "function"]),
+  /** LangChain names a message's role in its `type`. */
+  langChainRoles: new Map([
+    ["human", "user"],
+    ["ai", "assistant"],
+    ["system", "system"],
+    ["tool", "tool"],
+    ["function", "function"],
+  ]),
+  /** Fields of a message that hold its tool calls: OpenAI, LangChain and the legacy one. */
+  messageFields: ["tool_calls", "function_call"],
+  /** Fields of a message that hold its parts or blocks. */
+  partLists: ["content", "parts"],
+  /** Part types that are a tool call or its result: OpenTelemetry, Anthropic, Vercel, OpenAI. */
+  partTypes: new Set([
+    "tool_call",
+    "tool_call_response",
+    "tool_use",
+    "tool_result",
+    "server_tool_use",
+    "mcp_tool_use",
+    "mcp_tool_result",
+    "function_call",
+    "function_call_output",
+    "dynamic-tool",
+  ]),
+  /** Vercel's `tool-call`, `tool-result`, `tool-error`, UI `tool-<name>`; hosted tool results. */
+  partTypePrefix: "tool-",
+  partTypeSuffix: "_tool_result",
+  /** Keys of an untyped part that hold a call or a result: Bedrock, Gemini. */
+  partKeys: ["toolUse", "toolResult", "functionCall", "functionResponse"],
+  /** OpenAI Responses items, which carry no role, that are tool calls or results. */
+  itemTypes: new Set([
+    "function_call",
+    "function_call_output",
+    "custom_tool_call",
+    "custom_tool_call_output",
+    "mcp_call",
+    "computer_call",
+    "computer_call_output",
+    "web_search_call",
+    "file_search_call",
+    "code_interpreter_call",
+  ]),
+  /** Where a model request holds its conversation: OpenAI, Anthropic, Bedrock, Gemini. */
+  requestLists: ["messages", "contents", "input"],
+  /** Where a model answer holds its message: OpenAI choices, Gemini candidates, Bedrock output. */
+  answerMessages: [
+    { list: "choices", field: "message" },
+    { list: "candidates", field: "content" },
+  ],
+  /** The LangWatch wrapper type that declares its value a conversation. */
+  declaredConversation: "chat_messages",
+} as const;
+
+const L = TOOL_CALL_LOCATIONS;
+
+/** What is left of a value after its tool parts are removed, and how many went. */
+type Stripped = { next: unknown; removed: number };
+
+/** Whether a conversation's position is declared (a LangWatch wrapper) or a model's own payload. */
+export type ToolCallReading = "declared" | "payload";
+
+function isRecord(value: unknown): value is UnknownRecord {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** A message's role: its `role`, or the role LangChain spells as its `type`; "" for none. */
+function roleOf(entry: UnknownRecord): string {
+  if (typeof entry.role === "string") return entry.role;
+
+  return (typeof entry.type === "string" && L.langChainRoles.get(entry.type)) || "";
+}
+
+function isToolPartType(type: string): boolean {
+  return (
+    L.partTypes.has(type) || type.startsWith(L.partTypePrefix) || type.endsWith(L.partTypeSuffix)
+  );
+}
+
+/** One part of a message: gone when it is a tool's, or without its tool keys. */
+function stripPart(part: unknown): Stripped {
+  if (!isRecord(part)) return { next: part, removed: 0 };
+  if (typeof part.type === "string") {
+    return isToolPartType(part.type) ? { next: undefined, removed: 1 } : { next: part, removed: 0 };
+  }
+  const kept = Object.entries(part).filter(([key]) => !L.partKeys.includes(key as never));
+  const removed = Object.keys(part).length - kept.length;
+  if (removed === 0) return { next: part, removed };
+
+  return { next: kept.length === 0 ? undefined : Object.fromEntries(kept), removed };
+}
+
+function stripEach(items: readonly unknown[], strip: (item: unknown) => Stripped): Stripped {
+  const results = items.map(strip);
+
+  return {
+    next: results.map((result) => result.next).filter((next) => next !== undefined),
+    removed: results.reduce((total, result) => total + result.removed, 0),
+  };
+}
+
+/**
+ * A message without its tool calls and tool parts; `undefined` when its role says it is a tool's
+ * result. Its text and every other field stay.
+ */
+function stripToolPartsOfMessage(message: UnknownRecord): Stripped {
+  const role = roleOf(message);
+  if (L.toolRoles.has(role)) return { next: undefined, removed: 1 };
+  let removed = 0;
+  const next: UnknownRecord = {};
+  for (const [field, value] of Object.entries(message)) {
+    if (L.messageFields.includes(field as never) && value != null) {
+      removed++;
+      continue;
+    }
+    const isPartList = L.partLists.includes(field as never) && Array.isArray(value);
+    const parts = isPartList ? stripEach(value, stripPart) : { next: value, removed: 0 };
+    removed += parts.removed;
+    next[field] = parts.next;
+  }
+
+  return removed === 0 ? { next: message, removed } : { next, removed };
+}
+
+/** One entry of a conversation: a message, a wrapped `{message}`, a Responses item or a value. */
+function stripEntry(entry: unknown): Stripped {
+  if (!isRecord(entry)) return { next: entry, removed: 0 };
+  if (roleOf(entry) !== "") return stripToolPartsOfMessage(entry);
+  if (typeof entry.type === "string" && L.itemTypes.has(entry.type)) {
+    return { next: undefined, removed: 1 };
+  }
+  if (!isRecord(entry.message) || roleOf(entry.message) === "") {
+    return { next: entry, removed: 0 };
+  }
+  const inner = stripToolPartsOfMessage(entry.message);
+  if (inner.removed === 0) return { next: entry, removed: 0 };
+
+  return {
+    next: inner.next === undefined ? undefined : { ...entry, message: inner.next },
+    removed: inner.removed,
+  };
+}
+
+function stripConversation(list: readonly unknown[]): Stripped {
+  return stripEach(list, stripEntry);
+}
+
+/** A field of an object, replaced by what stripping it left. */
+function stripField(
+  owner: UnknownRecord,
+  field: string,
+  strip: (value: unknown) => Stripped,
+): Stripped {
+  if (!(field in owner)) return { next: owner, removed: 0 };
+  const result = strip(owner[field]);
+
+  return result.removed === 0
+    ? { next: owner, removed: 0 }
+    : { next: { ...owner, [field]: result.next }, removed: result.removed };
+}
+
+/** Applies each step to the object in turn, adding up what each removed. */
+function stripInTurn(
+  owner: UnknownRecord,
+  steps: readonly ((value: UnknownRecord) => Stripped)[],
+): Stripped {
+  let next = owner;
+  let removed = 0;
+  for (const step of steps) {
+    const result = step(next);
+    removed += result.removed;
+    if (!isRecord(result.next)) return { next: result.next, removed };
+    next = result.next;
+  }
+
+  return { next, removed };
+}
+
+const asList = (strip: (list: readonly unknown[]) => Stripped) => (value: unknown) =>
+  Array.isArray(value) ? strip(value) : { next: value, removed: 0 };
+
+const asMessage = (value: unknown): Stripped =>
+  isRecord(value) ? stripEntry(value) : { next: value, removed: 0 };
+
+/** A Responses answer's item list, or a Bedrock answer's `{ message }`. */
+function stripOutput(output: unknown): Stripped {
+  if (Array.isArray(output)) return stripConversation(output);
+
+  return isRecord(output) ? stripField(output, "message", asMessage) : { next: output, removed: 0 };
+}
+
+/** A model's request or answer object, at the places its convention keeps the conversation. */
+function stripModelObject(payload: UnknownRecord): Stripped {
+  if (roleOf(payload) !== "") return stripToolPartsOfMessage(payload);
+  const answers = L.answerMessages.map(
+    ({ list, field }) =>
+      (owner: UnknownRecord) =>
+        stripField(
+          owner,
+          list,
+          asList((items) =>
+            stripEach(items, (item) =>
+              isRecord(item) ? stripField(item, field, asMessage) : { next: item, removed: 0 },
+            ),
+          ),
+        ),
+  );
+
+  return stripInTurn(payload, [
+    ...L.requestLists.map(
+      (list) => (owner: UnknownRecord) => stripField(owner, list, asList(stripConversation)),
+    ),
+    ...answers,
+    (owner) => stripField(owner, "output", stripOutput),
+  ]);
+}
+
+/** A model's payload: a conversation, a request or answer object, or a LangWatch wrapper of one. */
+function stripPayload(value: unknown, depth = 0): Stripped {
+  if (Array.isArray(value)) return stripConversation(value);
+  if (!isRecord(value)) return { next: value, removed: 0 };
+  const isWrapper = typeof value.type === "string" && "value" in value && depth === 0;
+
+  return isWrapper
+    ? stripField(value, "value", (inner) => stripPayload(inner, depth + 1))
+    : stripModelObject(value);
+}
+
+/** Only a LangWatch wrapper that declares its value a conversation. */
+function stripDeclared(value: unknown): Stripped {
+  const declared =
+    isRecord(value) && value.type === L.declaredConversation && Array.isArray(value.value);
+
+  return declared
+    ? stripField(value, "value", asList(stripConversation))
+    : { next: value, removed: 0 };
+}
+
+/**
+ * Removes the tool calls and results of a JSON conversation at its convention's places: every
+ * entry of a declared conversation, or of a model's request or answer for `payload`. Text stays;
+ * a value that is not JSON, or holds no tool part there, is `unchanged`.
+ */
+export function stripToolCallsFromConversationJson({
+  json,
+  reading,
+}: {
+  json: string;
+  reading: ToolCallReading;
+}): { kind: "stripped"; json: string; removed: number } | { kind: "unchanged" } {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return { kind: "unchanged" };
+  }
+  const { next, removed } = reading === "payload" ? stripPayload(parsed) : stripDeclared(parsed);
+
+  return removed === 0
+    ? { kind: "unchanged" }
+    : { kind: "stripped", json: JSON.stringify(next), removed };
+}
