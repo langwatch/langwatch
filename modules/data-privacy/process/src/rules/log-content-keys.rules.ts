@@ -10,7 +10,7 @@ import {
 import type { ContentCategory } from "@langwatch/data-privacy-contract";
 import { SPRING_AI_CONTENT_LOGGERS } from "@langwatch/span-normalisation";
 
-import { GEN_AI_EVENT_GATES, genAiEventTextFields } from "./gen-ai-message-events.rules.ts";
+import { GEN_AI_EVENT_FIELD_GATES, GEN_AI_EVENT_GATES } from "./gen-ai-message-events.rules.ts";
 
 type DroppedCategories = ReadonlySet<ContentCategory>;
 
@@ -64,6 +64,13 @@ function isAnyDropped(gates: readonly ContentCategory[], dropped: DroppedCategor
   return gates.some((gate) => dropped.has(gate));
 }
 
+/** A GenAI message event's text fields that the dropped categories remove. */
+function droppedFieldsOf(eventName: string, dropped: DroppedCategories): string[] {
+  return Object.entries(GEN_AI_EVENT_FIELD_GATES.get(eventName) ?? {})
+    .filter(([, gates]) => isAnyDropped(gates, dropped))
+    .map(([field]) => field);
+}
+
 function agentLogDrop(eventName: string, dropped: DroppedCategories): LogContentDrop {
   const holdsSystemPrompt = SYSTEM_PROMPT_EVENT.test(eventName) && dropped.has("system");
   const contentKeys = logContentKeys(eventName).filter(
@@ -105,12 +112,12 @@ function eventContentDrop({
 }): LogContentDrop {
   const genAiGates = GEN_AI_EVENT_GATES.get(eventName);
   if (genAiGates) {
-    const dropsText = isAnyDropped(genAiGates, dropped);
+    const dropsBody = isAnyDropped(genAiGates, dropped);
     return {
       ...NOTHING,
       holdsAiContent: true,
-      keys: new Set(dropsText ? genAiEventTextFields(eventName) : []),
-      dropsBody: dropsText,
+      keys: new Set(droppedFieldsOf(eventName, dropped)),
+      dropsBody,
       dropsBodyToolCalls: dropped.has("tools"),
     };
   }
@@ -146,9 +153,13 @@ export function logContentPlaces(dropped: DroppedCategories): {
     fields:
       dropped.size > 0
         ? [
-            ...logContentKeys("").map(({ key }) => key),
-            ...extras,
-            ...bodyEvents.flatMap(genAiEventTextFields),
+            ...new Set([
+              ...logContentKeys("").map(({ key }) => key),
+              ...extras,
+              ...[...GEN_AI_EVENT_FIELD_GATES.keys()].flatMap((event) =>
+                droppedFieldsOf(event, dropped),
+              ),
+            ]),
           ]
         : [],
     bodyEvents,

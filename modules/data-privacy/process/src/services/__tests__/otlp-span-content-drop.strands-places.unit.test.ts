@@ -1,6 +1,6 @@
 /**
  * Spec: modules/data-privacy/specs/message-event-text-drop.feature. One case per place strands-py's
- * tracer (python/v1.71.0) adds a message event, with every attribute it writes there, by name.
+ * tracer adds a message event (python/v1.71.0 unless named), with every attribute it writes there.
  */
 import {
   PLATFORM_DEFAULT_DATA_PRIVACY,
@@ -16,9 +16,11 @@ import { OtlpSpanContentDropService } from "../otlp-span-content-drop.service.ts
 const EVERY_CATEGORY = ["input", "output", "system", "tools"] as const;
 
 type Place = Readonly<{
-  /** The tracer method and the span's `gen_ai.operation.name`. */
+  /** The tracer method and the span's `gen_ai.operation.name`, which older releases leave out. */
   method: string;
-  operation: string;
+  operation: string | null;
+  /** The span's other attributes, where a release sets them. */
+  span?: Readonly<Record<string, string>>;
   event: string;
   /** Attributes holding text or a tool value, with the categories that must remove each. */
   text: Readonly<Record<string, readonly ContentCategory[]>>;
@@ -84,6 +86,25 @@ const PLACES: readonly Place[] = [
     kept: {},
   },
   {
+    method: "end_event_loop_cycle_span (v1.0.0 to v1.20.0, no operation name)",
+    operation: null,
+    event: "gen_ai.choice",
+    text: { message: ["output"], "tool.result": ["output", "tools"] },
+    kept: {},
+  },
+  {
+    method: "end_tool_call_span (v1.0.0)",
+    operation: "execute_tool",
+    span: {
+      "gen_ai.system": "strands-agents",
+      "gen_ai.tool.name": "lookup",
+      "gen_ai.tool.call.id": "tooluse_1",
+    },
+    event: "gen_ai.choice",
+    text: { message: ["output", "tools"] },
+    kept: { id: "tooluse_1" },
+  },
+  {
     method: "end_agent_span",
     operation: "invoke_agent",
     event: "gen_ai.choice",
@@ -139,11 +160,14 @@ function spanAt(place: Place): OtlpSpan {
   return {
     traceId: "trace-1",
     spanId: "span-1",
-    name: place.operation,
+    name: place.operation ?? "Cycle 1",
     kind: 1,
     startTimeUnixNano: { low: 0, high: 0 },
     endTimeUnixNano: { low: 1_000_000, high: 0 },
-    attributes: [{ key: "gen_ai.operation.name", value: { stringValue: place.operation } }],
+    attributes: Object.entries({
+      ...(place.operation ? { "gen_ai.operation.name": place.operation } : {}),
+      ...place.span,
+    }).map(([key, stringValue]) => ({ key, value: { stringValue } })),
     events: [
       {
         name: place.event,

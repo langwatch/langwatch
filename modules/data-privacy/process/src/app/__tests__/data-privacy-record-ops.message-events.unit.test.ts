@@ -88,6 +88,26 @@ describe("given a project that drops every content category", () => {
 });
 
 describe("given a project that drops one content category", () => {
+  /** @scenario "A GenAI message log record loses the text in its content or message attribute" */
+  it("removes a tool result in tool.result and keeps the answer when only tool calls are dropped", async () => {
+    const [record] = await afterDrop({
+      config: dropping(["tools"]),
+      scopeName: "strands.telemetry.tracer",
+      records: [
+        {
+          eventName: "gen_ai.choice",
+          attributes: attributesOf({ message: ANSWER, "tool.result": RESULT }),
+        },
+      ],
+    });
+
+    expect(record?.attributes.map(({ key }) => key)).toEqual([
+      "message",
+      "langwatch.privacy.dropped",
+    ]);
+    expect(JSON.stringify(record)).not.toContain(RESULT);
+  });
+
   /** @scenario "Every Spring AI content logger loses its body under its category" */
   it.each(EVERY_CATEGORY)(
     "with %s dropped, only that category's lines lose their body",
