@@ -7,12 +7,14 @@ import { MemoryPiiDailySpendRepository } from "../../repositories/memory/memory.
 import { MemoryPiiPieceAnswerRepository } from "../../repositories/memory/memory.pii-piece-answer.repository.ts";
 import type { PresidioFinding } from "../../rules/pii-analysis.rules.ts";
 import { PII_DAILY_LIMIT_NANO_USD, utcDayOf } from "../../rules/pii-daily-spend.rules.ts";
+import { NAME_SLICE } from "../../rules/pii-local-check.rules.ts";
 import { piiPieceAnswerKey } from "../../rules/pii-piece-answers.rules.ts";
 import { matcherOf, PATTERN_SEARCH_BUDGET_MS } from "../../rules/pii-read-around.rules.ts";
 import { piiRedactionCostNanoUsd } from "../../rules/pii-redaction-spend.rules.ts";
 import { PiiDailySpendService } from "../pii-daily-spend.service.ts";
 import { PiiReadAroundService, type StretchReader } from "../pii-read-around.service.ts";
 import { PiiWindowAnswersService } from "../pii-window-answers.service.ts";
+import { turnsDuring } from "./turns-during.fixture.ts";
 
 const NOW = Date.parse("2026-12-22T23:30:00Z");
 const ORGANIZATION = { organizationId: "org-1", projectId: "project-1" };
@@ -244,6 +246,20 @@ describe("PiiReadAroundService", () => {
     const { findings } = await find([text]);
 
     expect(maskedWords(text, findings[0])).toEqual([name]);
+  });
+
+  /** @scenario "A batch of many texts leaves the event loop its turns" */
+  it("gives other work its turns while many stretches are masked locally", async () => {
+    const { find, isFree } = setup();
+    await isFree(PII_DAILY_LIMIT_NANO_USD);
+    const letter = `${FILLER}\nKind regards,\nMia\n`;
+    const turnsFor = (texts: readonly string[]) => turnsDuring(() => find(texts));
+    await find([letter]);
+
+    expect(await turnsFor([letter])).toBeLessThan(2);
+    const many = Math.ceil(NAME_SLICE / letter.length);
+    expect(await turnsFor([letter.repeat(many)])).toBeGreaterThan(0);
+    expect(await turnsFor(Array.from({ length: many * 3 }, () => letter))).toBeGreaterThan(2);
   });
 
   /** @scenario "The model is not asked while the day's spend cannot be read" */

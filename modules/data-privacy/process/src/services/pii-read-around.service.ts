@@ -3,10 +3,12 @@
  * rule's patterns within the day's limit; what it may not or could not read is masked by the local
  * likely-name rule. Spec: modules/data-privacy/specs/pii-read-around-patterns.feature
  */
+import { setImmediate as nextTurn } from "node:timers/promises";
+
 import { type PresidioFinding } from "../rules/pii-analysis.rules.ts";
 import { withNamesAcrossTexts } from "../rules/pii-batch-names.rules.ts";
 import { likelyNamesIn } from "../rules/pii-likely-names.rules.ts";
-import { namesInTurns } from "../rules/pii-local-check.rules.ts";
+import { NAME_SLICE, namesInTurns } from "../rules/pii-local-check.rules.ts";
 import type { TextRange } from "../rules/pii-name-rule.rules.ts";
 import { withNamesAcrossPieces } from "../rules/pii-names-across-pieces.rules.ts";
 import {
@@ -142,11 +144,12 @@ export class PiiReadAroundService {
       stretches,
       onLateAnswer,
     });
+    const rest = restsBetweenTexts();
     const found: { text: string; findings: PresidioFinding[] }[] = [];
     for (const [index, text] of texts.entries()) {
       const stretchesOf = around[index] ?? NO_STRETCHES;
       const within = unreadIn({ around: stretchesOf, answers });
-      const known = await this.#namesWithin({ text, within });
+      const known = await this.#namesWithin({ text, within, rest });
       const findings = findingsOf({ text, around: stretchesOf, within, known, answers });
       found.push({ text, findings });
     }
@@ -213,13 +216,18 @@ export class PiiReadAroundService {
   async #namesWithin({
     text,
     within,
+    rest,
   }: {
     text: string;
     within: readonly TextRange[];
+    rest: Rest;
   }): Promise<TextRange[]> {
-    if (within.length > 0) await this.#firstUse.forLocalCheck({ segmenter: SEGMENTER });
+    if (within.length === 0) return [];
+    await this.#firstUse.forLocalCheck({ segmenter: SEGMENTER });
+    await rest(text.length);
     const names: TextRange[] = [];
     for (const part of within) {
+      await rest(part.end - part.start);
       const slice = text.slice(part.start, part.end);
       for (const found of await namesInTurns({ text: slice, segmenter: SEGMENTER })) {
         if (found.entity_type !== NAME_ENTITY) continue;
@@ -269,6 +277,19 @@ function costOf(callDurationsMs: readonly number[]): number {
 
 function charactersOf(texts: readonly string[]): number {
   return texts.reduce((total, text) => total + text.length, 0);
+}
+
+type Rest = (characters: number) => Promise<void>;
+
+/** Gives other work a turn each time `NAME_SLICE` characters are about to be read. */
+function restsBetweenTexts(): Rest {
+  let read = 0;
+  return async (characters) => {
+    read += characters;
+    if (read < NAME_SLICE) return;
+    read = 0;
+    await nextTurn();
+  };
 }
 
 /** The stretches of a text no answer covers, and the rest that was not searched. */

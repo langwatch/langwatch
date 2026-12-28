@@ -2,23 +2,9 @@
 import { describe, expect, it } from "vitest";
 
 import { PiiFirstUseService } from "../pii-first-use.service.ts";
+import { turnsDuring } from "./turns-during.fixture.ts";
 
 const segmenter = new Intl.Segmenter("zh", { granularity: "word" });
-
-/** Runs `work` and counts the turns the event loop took meanwhile. */
-async function turnsDuring(work: () => Promise<unknown>): Promise<number> {
-  let turns = 0;
-  let isDone = false;
-  const count = () => {
-    if (isDone) return;
-    turns += 1;
-    setImmediate(count);
-  };
-  setImmediate(count);
-  await work();
-  isDone = true;
-  return turns;
-}
 
 describe("PiiFirstUseService", () => {
   describe("given a process that has checked no text yet", () => {
