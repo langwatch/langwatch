@@ -155,18 +155,19 @@ func TestLiveSocketSpanRecordsGuardrailsNotApplied(t *testing.T) {
 		"key with guardrails":    {domain.GuardrailsConfig{Pre: []domain.GuardrailEntry{{ID: "gr_1", Evaluator: "acme/block"}}}, "realtime_session"},
 		"key without guardrails": {domain.GuardrailsConfig{}, ""},
 	} {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			spans := &spanRecorder{}
-			g := newSocketGateway(t, &brokerWorld{config: domain.BundleConfig{Guardrails: tc.guardrails}}, nil,
-				app.WithGuardrails(&blockingGuardrails{}), app.WithTraces(spans))
-			client, _, err := g.dial(interactionsRoute, bearer(socketVirtualKey))
-			require.NoError(t, err)
-			create := `{"event_type":"interaction.create","model":"gemini-live-duplex-1"}`
-			require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(create)))
-			require.NotEmpty(t, g.vendor.frame())
+		for opening, socket := range liveSocketOpenings() {
+			t.Run(name+"/"+opening, func(t *testing.T) {
+				t.Parallel()
+				spans := &spanRecorder{}
+				g := newSocketGateway(t, &brokerWorld{config: domain.BundleConfig{Guardrails: tc.guardrails}}, nil,
+					app.WithGuardrails(&blockingGuardrails{}), app.WithTraces(spans))
+				client, _, err := g.dial(socket.route, socket.header, socket.subprotocols...)
+				require.NoError(t, err)
+				require.NoError(t, client.Write(context.Background(), websocket.MessageText, []byte(socket.first)))
+				require.NotEmpty(t, g.vendor.frame())
 
-			assert.Equal(t, tc.want, spans.only(t).GuardrailsNotApplied)
-		})
+				assert.Equal(t, tc.want, spans.only(t).GuardrailsNotApplied)
+			})
+		}
 	}
 }

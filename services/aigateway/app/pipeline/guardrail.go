@@ -112,7 +112,7 @@ func Guardrail(pre GuardrailPreFunc, post GuardrailPostFunc, chunk GuardrailChun
 	}
 }
 
-// stampGuardrailsNotApplied records the skip for the response header.
+// stampGuardrailsNotApplied records the skip for the response header and the span.
 func stampGuardrailsNotApplied(call *Call, reason string) {
 	call.Meta.Update(func(m *Meta) { m.GuardrailsNotApplied = reason })
 }
