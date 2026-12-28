@@ -1,0 +1,127 @@
+/** @see modules/evaluation/specs/judge-prompt-conditions.feature */
+import { describe, expect, it } from "vitest";
+
+import { judgeVariablesCheckOf } from "../evaluation-missing-variables.rules.ts";
+import { settledRunOf } from "../evaluation-settled-run.rules.ts";
+import { findMissingGuardrailVariables } from "../guardrail-call.rules.ts";
+import { hasPromptValue, settledJudgePromptOf } from "../judge-prompt-conditions.rules.ts";
+
+const JUDGE = "langevals/llm_boolean";
+const PROMPT =
+  "Grade {{output}}{% if expected_output %} against {{expected_output}}{% else %} alone{% endif %}.";
+
+describe("whether a run has a value of a name", () => {
+  /** @scenario "The side a run takes follows whether its variable has a value" */
+  it.each([
+    [{ x: "text" }, true],
+    [{ x: 0 }, true],
+    [{ x: false }, true],
+    [{ x: ["", "one"] }, true],
+    [{ x: { id: 1 } }, true],
+    [{}, false],
+    [{ x: undefined }, false],
+    [{ x: null }, false],
+    [{ x: "  \n" }, false],
+    [{ x: [] }, false],
+    [{ x: ["", null] }, false],
+    [{ x: {} }, false],
+  ])("reads %j as %s", (data, expected) => {
+    expect(hasPromptValue({ name: "x", data })).toBe(expected);
+  });
+
+  /** @scenario "The side a run takes follows whether its variable has a value" */
+  it("reads contexts sent as JSON text as the list they are", () => {
+    expect(hasPromptValue({ name: "contexts", data: { contexts: "[]" } })).toBe(false);
+    expect(hasPromptValue({ name: "contexts", data: { contexts: '["one"]' } })).toBe(true);
+    expect(hasPromptValue({ name: "toString", data: {} })).toBe(false);
+  });
+
+  /** @scenario "A file counts as a value only for the field it is sent with" */
+  it("does not count a file of the trace for a field that is not its text", () => {
+    const prompt = "{% if input %}has it{% else %}has none{% endif %}";
+    const files = [{ kind: "image", source: { type: "cut" } }];
+    const traceMedia = { input: { text: "Look at this", files } };
+    const settled = (input: string, media: object) =>
+      settledJudgePromptOf({ prompt, data: { input }, traceMedia: media } as never);
+
+    expect(settled("", traceMedia)).toBe("has none");
+    expect(settled("", { ...traceMedia, capturedAs: { input: "Look at this" } })).toBe("has it");
+  });
+
+  /** @scenario "A file counts as a value only for the field it is sent with" */
+  it("counts an output that is only a file", () => {
+    const prompt = "{% if output %}has it{% endif %}";
+    const traceMedia = {
+      output: { text: "", files: [{ kind: "image", source: { type: "cut" } }] },
+    };
+    expect(settledJudgePromptOf({ prompt, data: { output: "" }, traceMedia } as never)).toBe(
+      "has it",
+    );
+    expect(settledJudgePromptOf({ prompt, data: { output: "" } })).toBe("");
+  });
+});
+
+describe("the content of a settled run", () => {
+  /** @scenario "Content that only the side left out names is not sent" */
+  it("leaves out the field only the other side names", () => {
+    const prompt =
+      "{% if expected_output %}Grade {{expected_output}}{% else %}{{output}}{% endif %}";
+    const data = { input: "why", output: "SECRET", expected_output: "41" };
+
+    expect(
+      settledRunOf({ evaluatorType: JUDGE, settings: { prompt }, data: { data } }),
+    ).toMatchObject({
+      settings: { prompt: "Grade {{expected_output}}" },
+      data: { data: { input: "why", expected_output: "41" } },
+    });
+  });
+
+  /** @scenario "Content that only the side left out names is not sent" */
+  it("keeps a run whose prompt holds no condition as it is", () => {
+    const run = {
+      evaluatorType: JUDGE,
+      settings: { prompt: "Is {{output}} polite?" },
+      data: { data: { input: "why", output: "42" } },
+    };
+
+    expect(settledRunOf(run)).toBe(run);
+  });
+});
+
+describe("the variables a prompt with a condition needs", () => {
+  const engine = { kind: "llm_judge", resultType: "pass_fail" } as const;
+  const checkOf = (prompt: string, selectedVariables: string[]) =>
+    judgeVariablesCheckOf({ engine, settings: { prompt }, selectedVariables });
+  const missingOf = (prompt: string, sent: Record<string, unknown>) =>
+    findMissingGuardrailVariables({
+      checkType: JUDGE,
+      sent,
+      requiredFields: [],
+      settings: { prompt },
+    });
+  const EITHER = "{% if expected_output %}{{expected_output}}{% else %}{{output}}{% endif %}";
+
+  /** @scenario "A variable a condition can do without is not missing" */
+  it("does not report the name a condition can do without", () => {
+    expect(checkOf(PROMPT, ["output"])).toEqual({ kind: "readable" });
+    expect(missingOf(PROMPT, { output: "42" })).toEqual([]);
+    expect(missingOf(EITHER, { expected_output: "41" })).toEqual([]);
+  });
+
+  /** @scenario "A variable the side taken reads is still required" */
+  it("reports what the side taken reads", () => {
+    expect(checkOf(EITHER, ["input"])).toMatchObject({
+      kind: "missing",
+      error: { details: expect.stringContaining("{{output}}") },
+    });
+    expect(missingOf(EITHER, { input: "why" })).toEqual(["output"]);
+    expect(missingOf(EITHER, { input: "why", expected_output: " " })).toEqual(["output"]);
+  });
+
+  /** @scenario "A variable a condition can do without is not missing" */
+  it("reads a thread's empty conversation as one that has begun", () => {
+    const prompt = "{% if conversation %}{{conversation}}{% else %}{{summary}}{% endif %}{{input}}";
+    expect(missingOf(prompt, { input: "hi", conversation: "" })).toEqual([]);
+    expect(missingOf(prompt, { input: "hi" })).toEqual(["summary"]);
+  });
+});

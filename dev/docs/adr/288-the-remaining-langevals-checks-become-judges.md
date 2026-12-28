@@ -19,13 +19,15 @@
 2. **The settings go into the question.** The categories that are on, the severity threshold in words, the topics, the company and its competitors, the reference text and the saved prompt. A setting's text that looks like a variable is not read as one. Settings under which the old check could fail nothing (every category off, no competitor listed, a severity above the scale) ask a question that is always answered false, and off topic with no allowed topic still fails every message.
 3. **Each question keeps the pass and fail of the old check.** Off topic answers one of the topics or `other`, and `other` fails. Sentiment answers `positive`, `negative` or `neutral` and neither passes nor fails, as before.
 4. **A check that never judged is not switched on.** An Azure check in a project with no Azure Safety keys, and moderation where no OpenAI key was set up for it, keep the skipped result when they are called. The upgrade leaves the evaluator with the reason `never_judged` and switches off its online evaluations.
-5. **A guardrail of such a check still lets the text through**, as it did. Any other skip or error of a retired id answers `passed: false` (decision 7 of ADR-286).
+5. **A guardrail of such a check still lets the text through**, as it did, with the new online evaluation editor on or off. Any other skip or error of a retired id answers `passed: false` (decision 7 of ADR-286).
 6. **A tenant step of its own.** `monitor:move-dropped-evaluators` runs the same move as `monitor:move-retired-evaluators`, so an organization that finished the earlier step gets the later rows too.
 
 ## Consequences
 
 - The checks that called Azure or OpenAI for free now cost what one question costs, and the text goes to the judge's model.
 - The score is 1 on a pass and 0 on a fail. Content safety gave a severity, moderation a probability and similarity a distance, so a chart or an automation on those scores needs a look. Sentiment gives a label and no score.
+- A question names a text that may be missing inside `{% if name %}`, so a check of the input or the output still runs with one of the two.
+- The AI Gateway runs a judge only on a decision model. A gateway guardrail on an Azure check, moderation or similarity is refused after the upgrade where the project has no decision model, and its failure mode decides. The upgrade guide says to set one first.
 - A chart grouped by the label shows the judge's answer from the upgrade on.
 - An online evaluation of a check that never judged is off after the upgrade. It can be switched on again once its keys are there, or replaced by a judge.
 

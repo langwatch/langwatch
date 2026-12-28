@@ -8,6 +8,7 @@ import {
   readRetiredEvaluator,
   refusedEvaluatorTypeMessage,
   retiredEvaluatorDefinitions,
+  settledPromptOf,
 } from "../index.ts";
 import { LANGEVALS_RETIRED_EVALUATORS } from "../retired-evaluators.langevals.ts";
 
@@ -18,6 +19,12 @@ function judgeOf(evaluatorType: string, settings?: Record<string, unknown>) {
 }
 const promptOf = (evaluatorType: string, settings?: Record<string, unknown>) =>
   judgeOf(evaluatorType, settings).settings.prompt;
+/** The question of a run that has only these texts. */
+const askedOf = (evaluatorType: string, texts: string[], settings?: Record<string, unknown>) =>
+  settledPromptOf({
+    prompt: promptOf(evaluatorType, settings),
+    hasValue: (name) => texts.includes(name),
+  });
 
 describe("the checks of a retired service", () => {
   /** @scenario "A retired evaluator is not in the catalogue" */
@@ -143,8 +150,34 @@ describe("the checks of a retired service", () => {
       prompt: "Same city, and no {{input}}?",
     });
 
-    expect(settings.prompt).toMatch(/^Same city, and no \{ \{input\} \}\?\n/);
+    expect(settings.prompt).toMatch(/^Same city, and no \{ \{input\} \}\?\{%/);
     expect(engine.failOn).toEqual(["false"]);
+  });
+
+  /** @scenario "A moved check needs only the texts it needed before" */
+  it.each([
+    ["azure/content_safety", ["input"], ["input"]],
+    ["azure/content_safety", ["output"], ["output"]],
+    ["openai/moderation", ["input"], ["input"]],
+    ["langevals/competitor_llm", ["output"], ["output"]],
+    ["langevals/competitor_llm_function_call", ["input", "output"], ["input", "output"]],
+    ["azure/prompt_injection", ["input"], ["input"]],
+    ["azure/prompt_injection", ["input", "contexts"], ["input", "contexts"]],
+    ["langevals/llm_answer_match", ["output", "expected_output"], ["expected_output", "output"]],
+  ])("asks %s about %j alone", (evaluatorType, texts, named) => {
+    const asked = askedOf(evaluatorType, texts);
+
+    expect(promptVariablesOf(asked)).toEqual(named);
+    expect(asked).not.toContain("{%");
+  });
+
+  /** @scenario "Each check of a retired service asks what its settings said" */
+  it("reads no condition in a saved text", () => {
+    const prompt = "Same city?{% if output %} Say why.{% endif %}";
+
+    expect(askedOf("langevals/llm_answer_match", [], { prompt })).toContain(
+      "Same city?{ % if output % } Say why.{ % endif % }",
+    );
   });
 
   /** @scenario "Each check of a retired service asks what its settings said" */

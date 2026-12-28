@@ -3,16 +3,22 @@
  * judge the upgrade writes for a saved one, and the same path from there on.
  * @see modules/evaluator/specs/retired-evaluators.feature
  */
+import { AZURE_SAFETY_NOT_CONFIGURED_MESSAGE } from "@langwatch/evaluation-contract";
 import {
   promptVariablesOf,
   readRetiredEvaluator,
+  retiredEvaluatorDefinitions,
   type RetiredEvaluatorJudge,
   RIGHT_LANGUAGE_PROMPT,
   type SingleEvaluationResult,
 } from "@langwatch/evaluator-contract";
 import { defaultJudgeModelOf, type ModelProviderApi } from "@langwatch/model-provider-contract";
 
+import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrail.rules.ts";
 import { failOnApplied } from "../../../rules/evaluation-llm-judge.rules.ts";
+import { settledRunOf } from "../../../rules/evaluation-settled-run.rules.ts";
+import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
+import type { RunEvaluationParams } from "./evaluation-execution.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
 
 /** The feature whose model is the project's normal evaluator model. */
@@ -22,9 +28,11 @@ type EvaluationRetiredEvaluatorDeps = Readonly<{
   decisionModels: Pick<ModelProviderApi, "resolveDecisionModel" | "listDecisionModelsForProject">;
   /** The project's normal evaluator model, asked where no decision model can answer. */
   projectModels: Pick<EvaluationModelCascadeService, "findModelToCall">;
+  /** Which keys a check that called Azure Content Safety or OpenAI's moderation API has. */
+  modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   /**
    * The hosted product, where LangWatch Instant answers when the project has no model of its own
-   * for Instant Evals.
+   * for Instant Evals, and where moderation never had a key.
    */
   isSaas: boolean;
 }>;
@@ -52,6 +60,69 @@ export class EvaluationRetiredEvaluatorService {
   }
 
   private constructor(private readonly deps: EvaluationRetiredEvaluatorDeps) {}
+
+  /** The run's result: a retired id's from the judge it means, any other from its own evaluator. */
+  async answer({
+    run,
+    runEvaluator,
+  }: {
+    run: RunEvaluationParams;
+    runEvaluator: (run: RunEvaluationParams) => Promise<SingleEvaluationResult>;
+  }): Promise<SingleEvaluationResult> {
+    const [skipped] = await this.findSkips(run);
+    if (skipped) return skipped;
+    const [judge] = await this.judgesOf(run);
+    if (!judge) return runEvaluator(settledRunOf(run));
+    const { evaluatorType, settings, engine } = judge;
+    const reading = this.readingOf({ judge, data: run.data.data });
+    if (reading.kind === "unasked") return reading.result;
+    // Its question names all it reads, so the agent's own instructions are not sent beside it.
+    const context = { systemInstructions: "", variables: undefined };
+    const monitor = run.monitor && { ...run.monitor, engine };
+    const data = { ...run.data, data: reading.data };
+    const asked = settledRunOf({ ...run, ...context, evaluatorType, settings, monitor, data });
+    return this.resultOf({ judge, result: await runEvaluator(asked) });
+  }
+
+  /**
+   * The skipped result of a check whose service was never set up: it judged nothing there, so its
+   * judge does not start to (ADR-288). None for any other run.
+   */
+  async findSkips({
+    projectId,
+    evaluatorType,
+  }: {
+    projectId: string;
+    evaluatorType: string;
+  }): Promise<SingleEvaluationResult[]> {
+    const read = readRetiredEvaluator({ evaluatorType, settings: undefined });
+    if (read.kind === "current" || !read.neededService) return [];
+    if (await this.#isSetUp({ projectId, evaluatorType })) return [];
+    const details =
+      read.neededService === "azure_safety"
+        ? AZURE_SAFETY_NOT_CONFIGURED_MESSAGE
+        : OPENAI_MODERATION_NOT_SET_UP;
+    return [{ status: "skipped", details }];
+  }
+
+  /** Whether every variable the evaluator sent its service is set. */
+  async #isSetUp({
+    projectId,
+    evaluatorType,
+  }: {
+    projectId: string;
+    evaluatorType: string;
+  }): Promise<boolean> {
+    if (this.deps.isSaas && evaluatorType === "openai/moderation") return false;
+    const [evaluator] = retiredEvaluatorDefinitions(evaluatorType);
+    if (!evaluator) return true;
+    const { env } = await this.deps.modelEnvResolver.resolveForEvaluator({
+      projectId,
+      evaluatorType,
+      evaluator,
+    });
+    return evaluator.envVars.every((name) => Boolean(env[name]));
+  }
 
   /** The judge a run is answered by; none for an evaluator that still answers itself. */
   async judgesOf({

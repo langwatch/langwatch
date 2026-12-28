@@ -478,5 +478,21 @@ describe("a run that names a retired evaluator", () => {
       expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
       expect(calls).toHaveLength(1);
     });
+
+    /** @scenario "A moved check needs only the texts it needed before" */
+    it.each([
+      { evaluatorType: "azure/content_safety", env: AZURE },
+      { evaluatorType: "azure/prompt_injection", env: AZURE },
+      { evaluatorType: "langevals/competitor_llm" },
+    ])("asks $evaluatorType about the input alone", async ({ evaluatorType, ...install }) => {
+      const { run, calls } = setup({ judge: answering(0.1), ...install });
+
+      const result = await run({ evaluatorType, data: { input: TEXTS.input } });
+
+      expect(result).toMatchObject({ status: "processed", passed: true });
+      const asked = JSON.stringify(calls);
+      expect(asked).toContain("Read the person's message");
+      expect(asked).not.toMatch(/\{%|agent's reply|documents the agent was given/);
+    });
   });
 });

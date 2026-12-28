@@ -8,7 +8,7 @@ import {
   EvaluatorExecutionError,
   type EvaluationProcessingEvent,
 } from "@langwatch/evaluation-contract";
-import { EvaluatorVersionNotFoundError } from "@langwatch/evaluator-contract";
+import { EvaluatorVersionNotFoundError, readRetiredEvaluator } from "@langwatch/evaluator-contract";
 import { nowInstant } from "@langwatch/time";
 import { describe, expect, it } from "vitest";
 
@@ -269,6 +269,28 @@ describe("Feature: An online evaluation runs the evaluator version its monitor r
 
         expect(call).toMatchObject({ evaluatorType: "code/evaluator_v", evaluatorVersion: 3 });
         expect(reportedOf(events).evaluatorVersion).toBe(3);
+      });
+    });
+  });
+
+  describe("given a monitor on an answer match the upgrade has not moved", () => {
+    const evaluatorType = "langevals/llm_answer_match";
+    const settings = { prompt: "Is it the same city?" };
+
+    describe("when an evaluation runs for a trace", () => {
+      /** @scenario "An answer match the upgrade has not moved asks its question once" */
+      it("hands the run the prompt as it was saved", async () => {
+        const { call } = await runWith({
+          checkType: evaluatorType,
+          config: { evaluatorType, settings },
+        });
+
+        expect(call).toMatchObject({ evaluatorType, settings });
+        const read = readRetiredEvaluator({ evaluatorType, settings: call.settings });
+        if (read.kind !== "retired") throw new Error("answer match is not in the table");
+        const { prompt } = read.judgeOn({ model: "acme/decisions", kind: "decision" }).settings;
+        expect(prompt.match(/Is it the same city\?/g)).toHaveLength(1);
+        expect(prompt.match(/Gold answer: /g)).toHaveLength(1);
       });
     });
   });

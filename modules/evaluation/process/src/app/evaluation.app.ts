@@ -778,17 +778,18 @@ export class EvaluationModule implements EvaluationApiContract {
       storedObjects: dependencies.storedObjects,
       links: channels.mediaLinks,
     });
+    const modelEnvResolver = EvaluatorModelEnvService.create({
+      modelProviders: dependencies.modelProviders,
+      azureSafety,
+      environment,
+    });
     const execution = EvaluationExecutionService.create({
       media,
       traces: dependencies.traces,
       runs: repositories.runs,
       authz: dependencies.authz,
       spanDigest: EvaluationSpanDigestService.create(dependencies.traces),
-      modelEnvResolver: EvaluatorModelEnvService.create({
-        modelProviders: dependencies.modelProviders,
-        azureSafety,
-        environment,
-      }),
+      modelEnvResolver,
       langevalsClient: LangevalsEvaluatorService.create({
         langevals,
         staging,
@@ -879,6 +880,7 @@ export class EvaluationModule implements EvaluationApiContract {
       retiredJudges: EvaluationRetiredEvaluatorService.create({
         decisionModels: dependencies.modelProviders,
         projectModels: models,
+        modelEnvResolver,
         isSaas: config.isSaas,
       }),
       queryMatch: EvaluationQueryMatchService.create({

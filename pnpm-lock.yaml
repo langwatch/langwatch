@@ -9274,6 +9274,9 @@ importers:
       '@langwatch/module':
         specifier: workspace:*
         version: link:../../../packages/module
+      '@langwatch/prompt-contract':
+        specifier: workspace:*
+        version: link:../../prompt/contract
       '@langwatch/trace-contract':
         specifier: workspace:*
         version: link:../../trace/contract

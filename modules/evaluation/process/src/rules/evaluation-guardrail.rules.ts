@@ -45,18 +45,24 @@ const NEVER_SET_UP: ReadonlySet<string> = new Set([
 ]);
 
 /**
- * Whether a guardrail whose evaluator skipped passes: a retired id's was not judged (ADR-286),
- * but one whose service was never set up never blocked anything, and still does not (ADR-288).
+ * Whether a guardrail whose evaluator skipped passes. PII detection skips only when it is not paid
+ * for, and a retired id whose service was never set up never blocked anything (ADR-288): both let
+ * the text through. Any other skip of a retired id, or of a call that fails closed, does not.
  */
 export function guardrailPassesWhenSkipped({
   evaluatorType,
   details,
+  failsClosed,
 }: {
   evaluatorType: string;
   /** Why it skipped. */
   details: string | null | undefined;
+  /** Whether the call passes only content its evaluator judged (ADR-282). */
+  failsClosed: boolean;
 }): boolean {
-  return !isRetiredEvaluatorType(evaluatorType) || NEVER_SET_UP.has(details ?? "");
+  if (evaluatorType === PII_DETECTION_EVALUATOR) return true;
+  if (isRetiredEvaluatorType(evaluatorType)) return NEVER_SET_UP.has(details ?? "");
+  return !failsClosed;
 }
 
 /** Whether an exact check was stopped at its time limit: the same texts take as long again. */

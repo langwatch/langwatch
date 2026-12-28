@@ -248,6 +248,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a request
       Then the evaluator does not run
       And a fail-closed guardrail blocks and a fail-open one allows
+      And the reason says to set a decision model and choose it in the evaluator
 
     @unit
     Scenario: A label moved to a version with other required variables stops the guardrail

@@ -32,6 +32,10 @@ import {
 
 export const ONLINE_EVALUATIONS_EDITOR_FLAG = "release_online_evaluations_editor" as const;
 
+const ENGINE_REFUSED = "guardrail evaluator does not run on the gateway";
+const LLM_JUDGE_REFUSED =
+  "guardrail evaluator is an LLM judge, which does not run on the gateway: set a decision model in Settings > Model Providers and choose it in the evaluator";
+
 /** What a check runs for one evaluator: its type, settings, version and verdict engine. */
 export type GuardrailEvaluatorRun = {
   evaluatorId: string;
@@ -262,8 +266,10 @@ export class GatewayGuardrailEvaluatorService {
   }: Pick<StoppableGuardrail, "direction" | "variables"> & {
     evaluator: Evaluator;
   }): Promise<GuardrailEvaluatorReading> {
-    if (readGatewayGuardrailRefusal({ ...guardrailEngineOf(evaluator), direction }).refusal) {
-      return { kind: "refused", reason: "guardrail evaluator does not run on the gateway" };
+    const { refusal } = readGatewayGuardrailRefusal({ ...guardrailEngineOf(evaluator), direction });
+    if (refusal) {
+      const reason = refusal === "llm_judge" ? LLM_JUDGE_REFUSED : ENGINE_REFUSED;
+      return { kind: "refused", reason };
     }
     const problems = gatewayGuardrailVariableProblems({
       variables: variables ?? {},

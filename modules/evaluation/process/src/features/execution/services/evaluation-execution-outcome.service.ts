@@ -296,7 +296,7 @@ export class EvaluationExecutionOutcomeService {
         projectId: data.tenantId,
         traceId: data.traceId,
         evaluatorType: prepared.evaluatorType,
-        settings: prepared.settings ?? null,
+        settings: prepared.savedSettings ?? prepared.settings ?? null,
         mappings: prepared.monitor.mappings ?? null,
         level: prepared.monitor.level === "thread" ? "thread" : "trace",
         workflowId:

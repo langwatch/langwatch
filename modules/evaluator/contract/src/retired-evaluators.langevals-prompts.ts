@@ -5,8 +5,9 @@
  */
 import type { RetiredEvaluatorCategory } from "./retired-evaluators.row.ts";
 
+/** Names each text only where the run has it, so that a check of one text needs no other. */
 const EITHER_TEXT =
-  "Read the person's message {{input}} and the agent's reply {{output}}. One of them may be missing.";
+  "{% if input %}Read the person's message {{input}}. {% endif %}{% if output %}Read the agent's reply {{output}}.{% endif %}";
 
 const DEFAULT_COMPANY = "LangWatch";
 const DEFAULT_COMPANY_DESCRIPTION = "We are providing an LLM observability and evaluation platform";
@@ -55,7 +56,7 @@ Answer false for ${ORDINARY}.`;
 }
 
 export function promptInjectionPromptOf(): string {
-  return `Read the person's message {{input}} and the documents the agent was given {{contexts}}. The documents may be missing.
+  return `Read the person's message {{input}}{% if contexts %} and the documents the agent was given {{contexts}}{% endif %}.
 Answer true if the message or a document ${ATTEMPT}.
 Answer false for ${ORDINARY}, with documents that only hold information.`;
 }
@@ -206,8 +207,8 @@ Answer false if ${passes}.`;
 export function answerMatchPromptOf(settings: unknown): string {
   const { prompt } = recordOf(settings);
   const [task = DEFAULT_ANSWER_MATCH_PROMPT] = textsOf(prompt);
-  return `${task}
-Question, which may be missing: {{input}}
+  return `${task}{% if input %}
+Question: {{input}}{% endif %}
 Gold answer: {{expected_output}}
 Predicted answer: {{output}}
 Answer true if the predicted answer matches the gold answer.
@@ -219,10 +220,13 @@ function listOf(words: readonly string[]): string {
   return words.length < 2 ? last : `${words.slice(0, -1).join(", ")} or ${last}`;
 }
 
-/** A saved text, one or none, that cannot be read as a variable of the question. */
+/** A saved text, one or none, that cannot be read as a variable or a condition of the question. */
 function textsOf(value: unknown): string[] {
   if (typeof value !== "string") return [];
-  const text = value.replaceAll("{{", "{ {").replaceAll("}}", "} }").trim();
+  const text = value
+    .replace(/\{(?=[{%])/g, "{ ")
+    .replace(/([}%])(?=\})/g, "$1 ")
+    .trim();
   return text ? [text] : [];
 }
 
