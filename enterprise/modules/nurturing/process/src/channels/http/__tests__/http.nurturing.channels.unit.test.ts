@@ -108,6 +108,20 @@ describe("the live nurturing channels", () => {
     });
   });
 
+  describe("given Customer.io gives no answer", () => {
+    /** @scenario "A Customer.io call that gets no answer is counted under its path" */
+    it("counts the call under its path with the status no_answer", async () => {
+      // Port 9 (discard) refuses the connection on loopback, so fetch throws before any answer.
+      const { customerIo } = await liveChannels({ customerIoBaseUrl: "http://127.0.0.1:9/v1" });
+
+      await customerIo?.trackEvent({ userId: "u1", event: "signed_up" });
+
+      expect(
+        metrics.valueOf(FAILURES, { sink: "customer_io", path: "/track", status: "no_answer" }),
+      ).toBe(1);
+    });
+  });
+
   describe("given Customer.io takes the call", () => {
     /** @scenario "A call Customer.io takes counts nothing" */
     it("counts nothing", async () => {

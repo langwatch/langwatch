@@ -37,3 +37,9 @@ Feature: A refused Customer.io or PostHog call reaches our own alerts
     Given the live channels are built
     Then every Customer.io path and PostHog's batch path report 401 and 403 at zero
     And an alert on the counter's increase sees the first refusal
+
+  @unit
+  Scenario: A Customer.io call that gets no answer is counted under its path
+    Given Customer.io cannot be reached
+    When nurturing sends a call to Customer.io
+    Then one failure is counted under the call's path and the status no_answer
