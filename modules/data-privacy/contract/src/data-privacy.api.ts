@@ -265,6 +265,16 @@ export interface DataPrivacyApi {
    */
   findPiiRedactionUsage(input: PiiRedactionOutcomeQuery): Promise<PiiRedactionUsageCount[]>;
 
+  /**
+   * Strips the content the project's policy never stores from decoded OTLP `resourceLogs`, in
+   * place, before redaction. Throws when the policy cannot be read: store nothing then.
+   */
+  dropLogContent(input: { resourceLogs: readonly unknown[]; projectId: string }): Promise<void>;
+  /** As `dropLogContent`, for the attributes of decoded OTLP `resourceMetrics`. */
+  dropMetricContent(input: {
+    resourceMetrics: readonly unknown[];
+    projectId: string;
+  }): Promise<void>;
   redactLog(
     input: DataPrivacyLogRecord,
     piiRedactionLevel: DataPrivacyPiiRedactionLevel,

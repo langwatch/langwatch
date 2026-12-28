@@ -8979,11 +8979,13 @@ A close from OpenAI reaches the client with OpenAI's code and reason, and a clos
 | `1012` | `service_restart` | The gateway instance is being replaced by a deploy. | Open a new socket at once. Another instance answers. |
 | `1011` | `provider_connection_lost` | The vendor socket dropped without a close frame. | Open a new socket. |
 
-Before a budget close the client receives one text frame:
+Before a budget close the client receives one text frame, after any response that was already on its way:
 
 ```json
 {"type":"error","error":{"type":"budget_exceeded","code":"budget_exceeded","message":"The budget on this key is exhausted, so the gateway is closing this session."}}
 ```
+
+The client has two seconds to take these frames and answer the close. After that the gateway drops the connection, and frames the client has not taken yet are lost.
 
 On a deploy the instance stops taking upgrades and answers `503 voice_broker_unavailable` with `Retry-After`. Open sockets keep running for `LW_GATEWAY_VOICE_DRAIN_SECONDS`, then close with `1012`. A voice session does not carry over to another instance, so the client starts a new one and resends its session configuration.
 
@@ -75263,7 +75265,13 @@ Content has four categories: **Input**, **Output**, **System instructions** and 
 | **Restricted** | Stores the content and shows it only to the audience you pick. Everyone else sees a placeholder that names who can see it |
 | **Dropped** | Removes the content at ingestion. It is never stored and cannot be recovered |
 
-**Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span and its events, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
+**Dropped** applies on every ingestion path: OTLP, the REST collector, the LangWatch AI Gateway, ingestion keys and coding agent logs. It removes the input, output, system and tool call attributes from the span, its events and its links, and strips the matching roles from chat message arrays. A dropped span keeps its tokens, cost, model, latency, ids, names and status, and carries the marker `langwatch.privacy.dropped` so the trace view can explain the gap.
+
+Log records from coding agents, GenAI message events and Spring AI prompt logs lose the same content before they are stored: prompts, answers, system prompts, tool runs and the raw request and response bodies. The record keeps its counts, cost and model, and carries the same marker.
+
+A raw body that has to be cut but cannot be parsed is removed whole. An ordinary application log line keeps its message and its plain `input` and `output` fields, so use a **Dropped** custom attribute for text your own logs carry.
+
+Metrics lose matching attributes and keep their values. When two series of one request differ only by a dropped attribute, the points of the later one are numbered with `langwatch.privacy.point`. The number follows the order in the request, so series that arrive in separate requests or in another order can mix.
 
 **Restricted** is enforced when the content is read, in the Trace Explorer, the trace API, analytics, evaluations, annotations, and scenario judging and grading. For what the scenario judge and evaluators can read, see [Can the judge and evaluators read restricted content](/agent-testing/linking-your-traces#can-the-judge-and-evaluators-read-restricted-content). A public share link shows captured content only.
 
@@ -75288,7 +75296,7 @@ With [overseer access](/platform/rbac#overseer-access) on, an overseer reads ano
 
 ## Custom attributes
 
-Add a row per span attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
+Add a row per attribute key pattern, with `*` as a wildcard, for example `gen_ai.prompt.*`. Each row is **Restricted** or **Dropped**. A pattern matches the attribute key. It does not match a path inside a JSON value. **Dropped** also applies to log record and metric attributes. A rule holds up to 50 rows of up to 256 characters, and a pattern made only of wildcards is refused.
 
 ## PII redaction
 
@@ -90692,6 +90700,12 @@ langevals:
 Or set `langevals.security.blockLocalHTTPCalls: false`. `helm upgrade` prints a note while evaluators refuse private addresses. If you upgrade with `--reuse-values`, the old default stays in your release: set the value yourself.
 
 Whatever the setting, evaluators, workflow HTTP calls and gateway model calls now refuse link-local addresses (`169.254.0.0/16`, `fe80::/10`) and `0.0.0.0` or `::`, and reach loopback only through `127.0.0.1`, `localhost`, a `.localhost` name or a host in the allowlist. A public name that points at `127.0.0.1` is refused.
+
+### Online evaluations with unmapped inputs
+
+An online evaluation that runs a workflow or code evaluator must map at least one of the evaluator's inputs to a trace field. An evaluation whose query supplies the inputs needs no mapping. Older versions ran it without a mapping, on empty values, and stored a score without meaning.
+
+After the upgrade such an evaluation stores the error "This evaluator's inputs are not mapped" on each trace. When most runs of an hour fail, and there are enough of them, the evaluation pauses itself. Open it, map each input and save: an evaluation that paused itself starts again when you save it, and one you turned off yourself stays off until you turn it on.
 
 ### Internal authentication for the NLP service
 
