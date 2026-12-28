@@ -1,6 +1,7 @@
 import type {
   EnabledGuardrailMonitor,
   MonitorBatchSchedule,
+  MonitorPlace,
   Monitor,
   MonitorCreateInput,
   MonitorEnabledGuardrailInput,
@@ -37,6 +38,8 @@ export interface MonitorRepository {
   findEnabledOnMessage(projectId: string): Promise<MonitorSummary[]>;
   /** Enabled per-message batch monitors with a query and a readable schedule, across projects. */
   findBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]>;
+  /** Enabled per-message monitors that run on arriving traces, across projects, by id. */
+  findOnMessagePlaces(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]>;
   findEnabledGuardrails(input: MonitorEnabledGuardrailInput): Promise<EnabledGuardrailMonitor[]>;
   findById(input: { id: string; projectId: string }): Promise<MonitorWithEvaluator | undefined>;
   findBySlug(input: { projectId: string; slug: string }): Promise<MonitorWithEvaluator[]>;
@@ -114,7 +117,6 @@ export interface MonitorRepository {
       preconditionsAfterQuery?: true;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
     },
   ): Promise<Monitor>;
   createReplica(input: Monitor): Promise<Monitor>;
@@ -135,7 +137,6 @@ export interface MonitorRepository {
       keepsCheckType?: true;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       /** The row as the caller read it; one a write changed since refuses. */
       read?: MonitorRead;
     },
@@ -155,7 +156,6 @@ export interface MonitorRepository {
       executionMode: MonitorExecutionMode;
       /** When this write switches paid PII detection on. */
       piiEnabledAt?: Instant;
-      piiPriceConfirmedAt?: Instant;
       /** The published row as the caller read it; one gone or changed since refuses. */
       read?: MonitorRead;
     },

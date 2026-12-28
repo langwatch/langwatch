@@ -6,8 +6,8 @@
 import type { MonitorQueryRewrite } from "@langwatch/monitor-contract";
 import { useEffect, useRef, useState } from "react";
 
-import { monitorApi } from "./monitor-api.ts";
-import type { WhatToEvaluate } from "./use-what-to-evaluate.ts";
+import { monitorApi } from "../monitor-api.ts";
+import type { WhatToEvaluate } from "../use-what-to-evaluate.ts";
 
 export type LangyRequest = Readonly<{
   text: string;

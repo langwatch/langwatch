@@ -14,6 +14,10 @@ import {
 } from "@langwatch/dataset-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import {
@@ -158,6 +162,7 @@ import { ExperimentDspyRetentionService } from "../services/experiment-dspy-rete
 import { ExperimentFindOrCreateService } from "../services/experiment-find-or-create.service.ts";
 import { ExperimentListingService } from "../services/experiment-listing.service.ts";
 import { ExperimentResultFeedbackService } from "../services/experiment-result-feedback.service.ts";
+import { ExperimentStoredErrorRedactionService } from "../services/experiment-stored-error-redaction.service.ts";
 import { ExperimentTargetEntityNamesService } from "../services/experiment-target-entity-names.service.ts";
 import { ExperimentTraceErasureService } from "../services/experiment-trace-erasure.service.ts";
 import {
@@ -208,6 +213,8 @@ export interface ExperimentAppDependencies {
   batchLog?: Pick<ExperimentBatchLogService, "assertWithinLimit" | "log">;
   /** How big experiments' runs are; absent where a suite builds none. */
   runSizes?: Pick<ExperimentRunSizeService, "findKinds" | "readRunTotals" | "findRunSizes">;
+  /** Stored result errors that still hold a key; absent where a suite builds none. */
+  storedErrors?: Pick<ExperimentStoredErrorRedactionService, "listLeftovers">;
   /** The SDK's dataset evaluation; absent where a suite builds none. */
   datasetEvaluation?: Pick<ExperimentDatasetEvaluationService, "evaluate">;
   /** People's thumbs and comments on stored outputs; absent where a suite builds none. */
@@ -335,6 +342,10 @@ export class ExperimentModule implements ExperimentApi {
         experiments: repositories.experiments,
         sizes: repositories.runSizes,
       }),
+      storedErrors: ExperimentStoredErrorRedactionService.create({
+        storedErrors: repositories.storedErrors,
+        traces: dependencies.traces,
+      }),
       datasetEvaluation: ExperimentDatasetEvaluationService.create({
         experiments,
         evaluation: dependencies.evaluation,
@@ -369,6 +380,7 @@ export class ExperimentModule implements ExperimentApi {
     this.#workbenchVersions = ExperimentWorkbenchVersionService.create({
       experiments: dependencies.experiments,
       workbenchTargetNames: (input) => dependencies.workbenchTargetNames(input),
+      datasets: dependencies.dataset,
     });
     this.#workflowLinks = ExperimentWorkflowLinkService.create({
       experiments: dependencies.experiments,
@@ -429,6 +441,12 @@ export class ExperimentModule implements ExperimentApi {
     deadlineAtMs: number;
   }): Promise<ExperimentRunSizes[]> {
     return this.#runSizes().findRunSizes(input);
+  }
+
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage> {
+    const storedErrors = this.#dependencies.storedErrors;
+    if (!storedErrors) throw new Error("this experiment process composes no stored errors");
+    return storedErrors.listLeftovers(input);
   }
 
   /** experiment_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
@@ -1095,6 +1113,7 @@ export class ExperimentModule implements ExperimentApi {
     projectId: string;
     slug: string;
     includeResults?: boolean;
+    includeDatasetRows?: boolean;
   }): Promise<SavedWorkbenchRead> {
     return this.#workbenchVersions.projectSavedBySlug(input);
   }

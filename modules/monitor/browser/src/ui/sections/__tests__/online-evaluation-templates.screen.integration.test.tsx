@@ -287,7 +287,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         evaluators: {
-          listVersions: invalidate,
+          listVersions: { ...invalidate, fetch: async () => undefined },
           getCreationAllowance: {
             invalidate: async (input: unknown) => {
               store.allowanceReads.push(input);
@@ -297,6 +297,7 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
       }),
       monitors: {
         getAllForProject: { useQuery: () => answered(store.monitors) },
+        getPiiCheckTerms: { useQuery: () => ({ data: undefined, isError: false }) },
         rewriteQuery: { useMutation: () => ({ isPending: false, isError: false }) },
         describeQuery: {
           useQuery: (input: { query: string }, options: { enabled: boolean }) =>
@@ -359,11 +360,13 @@ vi.mock("../../../behavior/monitor-api.ts", () => {
           },
         },
         create: mutation("evaluators.create", () => ({ id: "evaluator_1" })),
+        checkUpdate: mutation("evaluators.checkUpdate", () => undefined),
         update: mutation("evaluators.update", () => ({ id: "evaluator_1", version: 2 })),
         assignLabel: mutation("evaluators.assignLabel", () => ({})),
         getCreationAllowance: { useQuery: () => answered(store.allowance) },
         listVersions: { useQuery: () => answered(undefined) },
       },
+      evaluationReviews: { getCorrections: { useQuery: () => answered(undefined) } },
       evaluations: {
         listOnlineEvaluationSummaries: { useQuery: () => answered(undefined) },
         estimateOnlineEvaluationCost: { useQuery: () => answered(undefined) },

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/tidwall/gjson"
 	"go.uber.org/zap"
 
 	"github.com/langwatch/langwatch/pkg/herr"
@@ -62,9 +63,39 @@ type RelayCall struct {
 	Opening []byte
 	// FirstFrame rewrites the first client text frame. Nil leaves it alone.
 	FirstFrame func(frame []byte) []byte
+	// Rewrite changes one type of client event on its way out. Nil leaves
+	// every client frame as it came.
+	Rewrite *EventRewrite
 	// Count reads what one client text frame adds to the session's meter, on
 	// sockets whose vendor reports no usage. Nil counts nothing.
 	Count func(frame []byte) int64
+	// Interaction is set on a Google Live Interactions socket, which names
+	// its events and ends its sessions its own way.
+	Interaction *InteractionCall
+}
+
+// EventRewrite changes the client events of one type, for a vendor that knows
+// something in them by another name.
+type EventRewrite struct {
+	EventType string
+	Apply     func(frame []byte) []byte
+}
+
+// wants reports whether a client frame has to be read whole. A head that does
+// not show the type yet is.
+func (e *EventRewrite) wants(head []byte) bool {
+	if e == nil {
+		return false
+	}
+	eventType := PeekEventType(head[:min(len(head), eventHeadBytes)])
+	return eventType == "" || eventType == e.EventType
+}
+
+func (e *EventRewrite) apply(frame []byte) []byte {
+	if !e.wants(frame) || PeekEventType(frame) != e.EventType {
+		return frame
+	}
+	return e.Apply(frame)
 }
 
 // Available refuses with ErrVoiceBrokerUnavailable when a relayed socket
@@ -125,21 +156,33 @@ func (m *Manager) Relay(w http.ResponseWriter, req *http.Request, call RelayCall
 		ticket.Opened()
 	}
 	held.attached = true
+	if call.Interaction != nil {
+		held.interaction = newInteractionMeter(*call.Interaction, time.Now())
+	}
 	newRelay(held, call, [2]*websocket.Conn{client, vendor}).serve()
 	return nil
 }
 
 // dialRelay opens the vendor socket through the endpoint policy client.
 func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Conn, error) {
-	target := m.relayEndpoint(call.Ticket.Session.Credential, call.Path)
+	cred := call.Ticket.Session.Credential
+	if m.checkCredential != nil {
+		if err := m.checkCredential(ctx, cred); err != nil {
+			return nil, err
+		}
+	}
+	target := m.relayEndpoint(cred, call.Path)
 	if call.RawQuery != "" {
 		target += "?" + call.RawQuery
 	}
 	ctx, cancel := context.WithTimeout(ctx, m.timing.CallTimeout)
 	defer cancel()
+	recorder := &refusalRecorder{next: m.vendor.client.Transport}
+	client := *m.vendor.client
+	client.Transport = recorder
 	//nolint:bodyclose // coder/websocket closes the handshake response body itself.
 	vendor, resp, err := websocket.Dial(ctx, target, &websocket.DialOptions{
-		HTTPClient:   m.vendor.client,
+		HTTPClient:   &client,
 		HTTPHeader:   call.Header,
 		Subprotocols: call.Subprotocols,
 	})
@@ -150,6 +193,9 @@ func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Con
 		}
 		m.logger.Warn("voice_relay_dial_failed",
 			zap.String("session_id", call.Ticket.Session.SessionID), zap.Error(err))
+		if refusal := azureRefusal(call.Ticket, resp, recorder.body); refusal != nil {
+			return nil, refusal
+		}
 		return nil, herr.New(ctx, domain.ErrProviderError, meta)
 	}
 	vendor.SetReadLimit(relayReadLimit)
@@ -162,6 +208,58 @@ func (m *Manager) dialRelay(ctx context.Context, call RelayCall) (*websocket.Con
 		}
 	}
 	return vendor, nil
+}
+
+// relayRefusalBytes is how much of a refused handshake's answer is kept.
+const relayRefusalBytes = 64 << 10
+
+// refusalRecorder keeps the body of a refused handshake, of which
+// coder/websocket passes on the first kilobyte only.
+type refusalRecorder struct {
+	next http.RoundTripper
+	body []byte
+}
+
+func (rec *refusalRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
+	next := rec.next
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	resp, err := next.RoundTrip(req)
+	if err != nil || resp.StatusCode == http.StatusSwitchingProtocols || resp.Body == nil {
+		return resp, err
+	}
+	rec.body, _ = io.ReadAll(io.LimitReader(resp.Body, relayRefusalBytes))
+	_ = resp.Body.Close()
+	resp.Body = io.NopCloser(bytes.NewReader(rec.body))
+	return resp, nil
+}
+
+// azureRefusal is Azure's own answer to a socket it would not open, for the
+// refusals a caller can act on: an unknown deployment or a limit that is hit.
+// A refused provider key is not one of them, and answers as a provider error.
+func azureRefusal(ticket *domain.VoiceRelayTicket, resp *http.Response, body []byte) error {
+	if resp == nil || ticket.Session.Credential.ProviderID != domain.ProviderAzure {
+		return nil
+	}
+	switch resp.StatusCode {
+	case http.StatusBadRequest, http.StatusNotFound, http.StatusTooManyRequests:
+	default:
+		return nil
+	}
+	refusal := &domain.UpstreamError{
+		StatusCode: resp.StatusCode,
+		Message:    "Azure OpenAI refused the realtime session",
+		Provider:   string(domain.ProviderAzure),
+		Model:      ticket.Model,
+	}
+	if gjson.ValidBytes(body) {
+		refusal.Body = body
+	}
+	if after := resp.Header.Get("Retry-After"); after != "" {
+		refusal.Headers = map[string]string{"Retry-After": after}
+	}
+	return refusal
 }
 
 type relaySide int
@@ -202,6 +300,13 @@ type relay struct {
 	// sessionOver is set once the vendor said the session ended, after
 	// which its socket dropping is the normal end of the call.
 	sessionOver bool
+	// clientLeft is set when the client ended the call itself.
+	clientLeft bool
+	// detached is set when the client said it will come back to the interaction.
+	detached atomic.Bool
+	// interactionOver is the vendor pump's own note that Google ended the
+	// interaction. Nothing sent after that is metered, so the relay ends too.
+	interactionOver bool
 }
 
 // newRelay takes the two sockets as client, then vendor.
@@ -316,6 +421,7 @@ func (r *relay) close(reason string, end pumpEnd) {
 		_ = r.conns[sideClient].Close(code, text)
 	case ReasonClientClosed:
 		r.clientGone.Store(true)
+		r.clientLeft = true
 		code, text := closeOf(end.err, websocket.StatusNormalClosure, "")
 		r.endVendor(code, text)
 	default:
@@ -337,12 +443,36 @@ func (r *relay) dismiss(reason string) {
 	switch reason {
 	case ReasonBudgetExceeded:
 		ctx, cancel := context.WithTimeout(r.ctx, r.s.manager.timing.CallTimeout)
-		_ = client.Write(ctx, websocket.MessageText, []byte(relayBudgetFrame))
+		_ = client.Write(ctx, websocket.MessageText, []byte(r.budgetFrame()))
 		cancel()
 	case ReasonDrain:
 		code, reason = websocket.StatusCode(domain.RelayCloseRestart), "service_restart"
 	}
 	_ = client.Close(code, reason)
+}
+
+func (r *relay) budgetFrame() string {
+	if r.s.interaction != nil {
+		return interactionBudgetFrame
+	}
+	return relayBudgetFrame
+}
+
+// closeRequest is the frame that asks the vendor to end a session priced by
+// time. It is empty when there is nothing to ask: any other kind of session,
+// or an interaction that is over or goes on at the client's next socket.
+func (r *relay) closeRequest() string {
+	meter := r.s.interaction
+	switch {
+	case r.s.Kind != domain.RealtimeKindLive:
+		return ""
+	case meter == nil:
+		return `{"type":"session.close"}`
+	case r.sessionOver, r.clientLeft && (meter.reconnecting || r.detached.Load()):
+		return ""
+	default:
+		return interactionCompleteFrame
+	}
 }
 
 // endVendor ends the vendor's side. A Live session is asked to close first,
@@ -352,9 +482,9 @@ func (r *relay) endVendor(code websocket.StatusCode, text string) {
 		return
 	}
 	vendor, timing := r.conns[sideVendor], r.s.manager.timing
-	if r.s.Kind == domain.RealtimeKindLive {
+	if request := r.closeRequest(); request != "" {
 		ctx, cancel := context.WithTimeout(r.ctx, timing.CallTimeout)
-		err := vendor.Write(ctx, websocket.MessageText, []byte(`{"type":"session.close"}`))
+		err := vendor.Write(ctx, websocket.MessageText, []byte(request))
 		cancel()
 		if err == nil && r.awaitVendor(timing.CloseWait) {
 			return
@@ -427,7 +557,11 @@ func (r *relay) pump(from relaySide) {
 			return
 		}
 		side, err := r.forward(relayMessage{from: from, kind: kind, first: first}, reader, &buf)
-		if err != nil {
+		if err != nil && from == sideVendor && side == sideClient {
+			r.loseClient(reader)
+			err = nil
+		}
+		if err != nil || (from == sideVendor && r.interactionOver) {
 			r.ended <- pumpEnd{pump: from, side: side, err: err}
 			return
 		}
@@ -436,6 +570,14 @@ func (r *relay) pump(from relaySide) {
 			buf = bytes.Buffer{}
 		}
 	}
+}
+
+// loseClient notes a client that takes no more frames. The client's own pump
+// ends the call, and the vendor is read on for what it still states.
+func (r *relay) loseClient(rest io.Reader) {
+	r.clientGone.Store(true)
+	_ = r.conns[sideClient].CloseNow()
+	_, _ = io.Copy(io.Discard, rest)
 }
 
 // relayMessage is one message on its way through: where it came from, its
@@ -447,6 +589,12 @@ type relayMessage struct {
 }
 
 func (m relayMessage) text() bool { return m.kind == websocket.MessageText }
+
+// carriesEvents reports whether a message can hold JSON events. Google's
+// clients take them in binary messages as well as text ones.
+func (r *relay) carriesEvents(message relayMessage) bool {
+	return message.text() || r.s.interaction != nil
+}
 
 // forward relays one message with its type and bytes unchanged, and answers
 // the side that failed. Only a message the relay reads is held whole.
@@ -465,17 +613,28 @@ func (r *relay) forward(message relayMessage, reader io.Reader, buf *bytes.Buffe
 		}
 	}
 	frame := buf.Bytes()
+	switch {
+	case from == sideClient:
+		r.noteDetach(frame)
+	case r.carriesEvents(message):
+		r.observe(frame)
+	}
 	if err := r.write(from.other(), message.kind, r.outgoing(message, frame)); err != nil {
 		return from.other(), err
-	}
-	if from == sideVendor && message.text() {
-		r.observe(frame)
 	}
 	return from, nil
 }
 
-// outgoing is the frame as it leaves: a client text frame counted and, when
-// it is the first, rewritten; every other frame as it came in.
+// noteDetach notes a client that leaves an interaction to resume it later.
+func (r *relay) noteDetach(frame []byte) {
+	if r.s.interaction != nil && len(frame) <= eventHeadBytes &&
+		gjson.GetBytes(frame, "event_type").String() == interactionDisconnect {
+		r.detached.Store(true)
+	}
+}
+
+// outgoing is the frame as it leaves: a client text frame counted and
+// rewritten where the route asks for it; every other frame as it came in.
 func (r *relay) outgoing(message relayMessage, frame []byte) []byte {
 	if message.from != sideClient || !message.text() {
 		return frame
@@ -485,11 +644,11 @@ func (r *relay) outgoing(message relayMessage, frame []byte) []byte {
 
 // reads reports whether the relay has to see the whole of a text message.
 func (r *relay) reads(message relayMessage, head []byte) bool {
-	if !message.text() {
+	if !r.carriesEvents(message) {
 		return false
 	}
 	if message.from == sideClient {
-		return r.call.Count != nil || (message.first && r.call.FirstFrame != nil)
+		return r.call.Count != nil || (message.first && r.call.FirstFrame != nil) || r.call.Rewrite.wants(head)
 	}
 	return r.observes() && !r.s.skips(head[:min(len(head), eventHeadBytes)])
 }
@@ -499,28 +658,29 @@ func (r *relay) observes() bool {
 	return r.s.Kind == domain.RealtimeKindLive || r.s.Kind == domain.RealtimeKindRealtime
 }
 
-// clientFrame counts a client text frame and applies the first-frame rewrite.
+// clientFrame counts a client text frame and applies the route's rewrites.
 // Every other client frame goes out as it came in.
 func (r *relay) clientFrame(frame []byte, first bool) []byte {
 	if r.call.Count != nil {
 		r.units.Add(r.call.Count(frame))
 	}
 	if first && r.call.FirstFrame != nil {
-		return r.call.FirstFrame(frame)
+		frame = r.call.FirstFrame(frame)
 	}
-	return frame
+	return r.call.Rewrite.apply(frame)
 }
 
-// observe peeks at a vendor event already sent on to the client. Only ids
-// and usage counts are read, and nothing of the frame is kept.
+// observe peeks at a vendor event before it goes to the client, so usage
+// counts even when the client takes no more. Nothing of the frame is kept.
 func (r *relay) observe(frame []byte) {
 	if !r.observes() || r.s.skips(frame[:min(len(frame), eventHeadBytes)]) {
 		return
 	}
 	event := r.s.observeFrame(frame)
-	if event.Usage == nil && !event.HasSeconds && !event.Closed {
+	if event.empty() {
 		return
 	}
+	r.interactionOver = r.interactionOver || (event.Closed && r.s.interaction != nil)
 	select {
 	case r.events <- event:
 	case <-r.ctx.Done():

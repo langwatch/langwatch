@@ -18,7 +18,11 @@ import {
   type EvaluatorJudgeResultType,
   type EvaluatorTemplateJudge,
   judgeAnswersOf,
+  type JudgeExample,
+  judgeExamplesBytesOf,
+  judgeExamplesOf,
   judgeFailOnCheckOf,
+  keptJudgeExamplesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   QUERY_EVALUATOR_TYPE,
@@ -28,7 +32,7 @@ import {
 import { isDecisionModelId } from "@langwatch/model-provider-contract";
 
 import { DEFAULT_LLM_JUDGE_MODEL } from "../index.ts";
-import { isReservedInPython } from "./online-evaluation-code-names.ts";
+import { isReservedInPython, requiredCodeParametersOf } from "./online-evaluation-code-names.ts";
 import {
   DEFAULT_QUERY_JUDGE,
   queryJudgeIssuesOf,
@@ -36,6 +40,17 @@ import {
   queryWriteOf,
   type QueryJudge,
 } from "./online-evaluation-deterministic.ts";
+import {
+  DEFAULT_EXACT_CHECKS,
+  EXACT_CHECK_LABELS,
+  type ExactChecks,
+  type ExactCheckKind,
+  exactCheckIssuesOf,
+  exactCheckReadingOf,
+  exactCheckWriteOf,
+  isExactCheck,
+  type OwnCodeOrigin,
+} from "./online-evaluation-exact-checks.ts";
 import {
   DEFAULT_PII_JUDGE,
   piiJudgeIssuesOf,
@@ -54,6 +69,8 @@ export const WRITABLE_ENGINES = [
   "llm_judge",
   "decision",
   "code",
+  "exact_match",
+  "text_rules",
   "query",
   "pii",
   "topics",
@@ -73,6 +90,8 @@ export function sentenceReadingOf(judge: JudgeDraft): SentenceReading {
   }
   if (judge.engine === "topics") return { kind: "reads", words: "topic clustering reads" };
   if (judge.engine === "pii") return { kind: "reads", words: "PII detection reads" };
+  if (judge.engine === "exact_match") return { kind: "reads", words: "the exact match reads" };
+  if (judge.engine === "text_rules") return { kind: "reads", words: "the text rules read" };
   if (judge.engine === "specialised") {
     return judge.saved ? savedSentenceOf(judge) : { kind: "reads", words: "the evaluator reads" };
   }
@@ -88,44 +107,70 @@ function savedSentenceOf(judge: JudgeDraft): SentenceReading {
 }
 
 /**
- * Every engine the picker shows, in the order the mocks draw them. Deterministic reads its result
- * in the one-minute micro-batch (ADR-247), Topic clustering groups a whole window (ADR-262), so
- * each is offered only where that runs. Specialised model picks one of the project's evaluators.
+ * Every tile the picker shows, in the order the mocks draw them. Exact checks holds the checks in
+ * {@link EXACT_CHECK_CHOICES}. Topic clustering groups a whole window (ADR-262), so it is offered
+ * only at batch level. Specialised model picks one of the project's evaluators.
  */
 export const ENGINE_CHOICES = [
   { kind: "llm_judge", label: "LLM judge", needs: null },
   { kind: "decision", label: "Decision model", needs: null },
   { kind: "code", label: "Code", needs: null },
-  { kind: "query", label: "Deterministic", needs: "microbatch" },
+  { kind: "exact_checks", label: "Exact checks", needs: null },
   { kind: "pii", label: "PII detection", needs: null },
   { kind: "topics", label: "Topic clustering", needs: "batch" },
   { kind: "specialised", label: "Specialised model", needs: null },
 ] as const;
 
+/** A tile of the picker: an engine of its own, or Exact checks, which holds three. */
+export type EngineTile = (typeof ENGINE_CHOICES)[number]["kind"];
+
+/** The checks inside Exact checks. Query result runs in the one-minute micro-batch (ADR-247). */
+export const EXACT_CHECK_CHOICES = [
+  { engine: "exact_match", label: EXACT_CHECK_LABELS.exact_match },
+  { engine: "text_rules", label: EXACT_CHECK_LABELS.text_rules },
+  { engine: "query", label: "Query result" },
+] as const satisfies readonly Readonly<{ engine: ExactCheckKind | "query"; label: string }>[];
+
+/** Why Query result is off where the project does not run the micro-batch. */
+export const QUERY_RESULT_NEEDS_MICROBATCH =
+  "Query result needs checks that run every minute, which this project does not have.";
+
+/** The tile an engine is picked from. */
+export function engineTileOf(engine: JudgeEngineKind): EngineTile {
+  return isExactCheck(engine) || engine === "query" ? "exact_checks" : engine;
+}
+
+/** Whether the engine runs without any model call, so it has no spend to cap. */
+export function callsNoModel({ engine }: JudgeDraft): boolean {
+  return engine === "query" || isExactCheck(engine);
+}
+
+/** Whether there are model calls to count; the member's own code is priced as making none. */
+export function hasModelCalls(judge: JudgeDraft): boolean {
+  return judge.engine !== "code" && !callsNoModel(judge);
+}
+
 /** Whether an engine can be picked where the editor stands. */
 export function isEngineOffered({
   needs,
-  isMicrobatchEnabled,
   isBatch,
 }: {
   needs: (typeof ENGINE_CHOICES)[number]["needs"];
-  isMicrobatchEnabled: boolean;
   isBatch: boolean;
 }): boolean {
-  if (needs === "microbatch") return isMicrobatchEnabled;
-  if (needs === "batch") return isBatch;
-  return true;
+  return needs === "batch" ? isBatch : true;
 }
 
 /** Why Topic clustering is off away from batch level. */
 export const TOPICS_NEED_BATCH = "Topic clustering runs only at batch level.";
 
 /** What each engine is good for, as its tile says on hover. */
-const ENGINE_PURPOSE: Readonly<Record<(typeof ENGINE_CHOICES)[number]["kind"], string>> = {
+const ENGINE_PURPOSE: Readonly<Record<EngineTile, string>> = {
   llm_judge: "A model reads each trace and answers a question you write in plain words.",
   decision: "Fast, low-cost answers to simple questions, on every trace.",
   code: "Your own Python code, for exact rules such as checking a format.",
-  query: "Checks facts the trace already holds, such as cost, latency or errors.",
+  exact_checks:
+    "Checks with one right answer: the same text, rules on the text, or a query result.",
   pii: "Finds personal data such as names, emails and card numbers.",
   topics: "Groups the traces of each batch by what they are about.",
   specialised: "Ready-made evaluators, such as RAG checks and content safety.",
@@ -134,16 +179,11 @@ const ENGINE_PURPOSE: Readonly<Record<(typeof ENGINE_CHOICES)[number]["kind"], s
 /** What an engine's tile says on hover or focus: what it is good for, or why it is off here. */
 export function engineHintOf({
   kind,
-  isMicrobatchEnabled,
   isBatch = true,
 }: {
-  kind: (typeof ENGINE_CHOICES)[number]["kind"];
-  isMicrobatchEnabled: boolean;
+  kind: EngineTile;
   isBatch?: boolean;
 }): string {
-  if (kind === "query" && !isMicrobatchEnabled) {
-    return "Deterministic needs checks that run every minute, which this project does not have.";
-  }
   if (kind === "topics" && !isBatch) return TOPICS_NEED_BATCH;
   return ENGINE_PURPOSE[kind];
 }
@@ -174,7 +214,13 @@ export type JudgeDraft = Readonly<{
   scoreMax: number;
   questions: readonly DecisionQuestion[];
   reasons: readonly string[];
+  /** The corrected results an LLM judge or a decision model learns from (ADR-283). */
+  examples: readonly JudgeExample[];
   code: string;
+  /** Set once the code is an edited check, until the member goes back to the check. */
+  ownCode?: OwnCodeOrigin;
+  /** What Exact match overlooks and the rules Text rules holds. */
+  exact: ExactChecks;
   /** The deterministic engine's column and how it reads. */
   query: QueryJudge;
   /** The kinds of personal data PII detection looks for, and the confidence it needs. */
@@ -270,7 +316,9 @@ export const DEFAULT_JUDGE: JudgeDraft = {
   scoreMax: 5,
   questions: [],
   reasons: [],
+  examples: [],
   code: DEFAULT_CODE,
+  exact: DEFAULT_EXACT_CHECKS,
   query: DEFAULT_QUERY_JUDGE,
   pii: DEFAULT_PII_JUDGE,
   saved: null,
@@ -523,6 +571,7 @@ export type JudgeIssue = Readonly<{
     | "reasons"
     | "code"
     | "column"
+    | "exact"
     | "pii"
     | "saved";
   message: string;
@@ -536,8 +585,29 @@ function codeIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIss
       { field: "code", message: `Rename the query variable ${reserved}; Python code reserves it.` },
     ];
   }
-  if (variables.length > 0) return [];
-  return [{ field: "code", message: "Select at least one variable in the query for the code." }];
+  if (variables.length === 0) {
+    return [{ field: "code", message: "Select at least one variable in the query for the code." }];
+  }
+  return judge.ownCode ? ownCodeMissingOf({ code: judge.code, variables }) : [];
+}
+
+/** What code edited from an exact check has to be given and the query does not select. */
+function ownCodeMissingOf({
+  code,
+  variables,
+}: {
+  code: string;
+  variables: readonly string[];
+}): JudgeIssue[] {
+  const missing = requiredCodeParametersOf(code).filter((name) => !variables.includes(name));
+  if (missing.length === 0) return [];
+  const them = missing.length > 1 ? "them" : "it";
+  return [
+    {
+      field: "code",
+      message: `The code takes ${missing.join(" and ")}, which the query does not select. Add ${them} in What to evaluate, or take ${them} out of the code.`,
+    },
+  ];
 }
 
 function promptIssuesOf(judge: JudgeDraft, variables: readonly string[]): JudgeIssue[] {
@@ -622,6 +692,11 @@ export function judgeIssuesOf(input: JudgeIssuesInput): JudgeIssue[] {
       : [{ field: "engine", message: `${TOPICS_NEED_BATCH} Pick Batch in What to evaluate.` }];
   }
   if (judge.engine === "code") return codeIssuesOf(judge, variables);
+  if (isExactCheck(judge.engine)) {
+    return exactCheckIssuesOf({ check: judge.engine, checks: judge.exact, variables }).map(
+      (message) => ({ field: "exact" as const, message }),
+    );
+  }
   if (judge.engine === "query") {
     return queryJudgeIssuesOf({
       judge: judge.query,
@@ -716,7 +791,7 @@ function codeReadingOf(config: Record<string, unknown>): JudgeReading {
   };
 }
 
-/** A topic clustering, query or PII evaluator read into the form; undefined for any other type. */
+/** A topic clustering, exact or PII evaluator read into the form; undefined for any other type. */
 function parseSpecialisedReading({
   legacyType,
   config,
@@ -736,7 +811,13 @@ function parseSpecialisedReading({
     const pii = piiJudgeOfSettings(config.settings);
     return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: "pii", pii }, base };
   }
-  return undefined;
+  const exact = exactCheckReadingOf({ evaluatorType: legacyType, settings: config.settings });
+  if (exact.kind === "unreadable") {
+    return READ_ONLY("The evaluator holds settings this editor cannot show.");
+  }
+  if (exact.kind === "another") return undefined;
+  const { check, checks } = exact;
+  return { kind: "editable", judge: { ...DEFAULT_JUDGE, engine: check, exact: checks }, base };
 }
 
 /** A saved evaluator read into the form, or a reason it is shown read-only. */
@@ -793,6 +874,7 @@ export function judgeOfEvaluator(evaluator: {
       scoreMax,
       questions: asks.questions ?? [],
       reasons: (asks.reasons?.options ?? []).map((option) => option.name),
+      examples: judgeExamplesOf(engine),
     },
     base: { type: "evaluator", config },
   };
@@ -937,6 +1019,18 @@ function codeWriteOf({
 
 type DecisionAsksWrite = { questions?: DecisionQuestion[]; reasons?: DecisionReasons };
 
+/** The examples whose answer a draft can give; the others are not used, and a save drops them. */
+export function answerableExamplesOf({
+  judge: { resultType, categories, scoreMin: min, scoreMax: max },
+  examples,
+}: {
+  judge: JudgeDraft;
+  examples: readonly JudgeExample[];
+}): JudgeExample[] {
+  const settings = { categories, min, max };
+  return keptJudgeExamplesOf({ examples, resultType, settings }).examples ?? [];
+}
+
 /** The engine an LLM judge or a decision model judge is handed, as the evaluator stores it. */
 function judgeEngineOf({
   kind,
@@ -949,7 +1043,13 @@ function judgeEngineOf({
   failOn: string[] | null;
   decisionAsks: DecisionAsksWrite | null;
 }): EvaluatorEngine {
-  const base = { resultType: judge.resultType, ...(failOn ? { failOn } : {}) };
+  const { resultType } = judge;
+  const examples = answerableExamplesOf({ judge, examples: judge.examples });
+  const base = {
+    resultType,
+    ...(failOn ? { failOn } : {}),
+    ...(examples.length > 0 ? { examples } : {}),
+  };
   if (kind === "llm_judge") return { kind, ...base };
   return { kind, ...base, ...decisionAsks };
 }
@@ -1003,6 +1103,9 @@ export function judgeWriteOf({
   if (judge.engine === "topics") return topicsWriteOf(baseConfig);
   if (judge.engine === "query") return queryEvaluatorWriteOf({ judge, baseConfig });
   if (judge.engine === "pii") return piiEvaluatorWriteOf({ judge, baseConfig });
+  if (isExactCheck(judge.engine)) {
+    return exactEvaluatorWriteOf({ check: judge.engine, checks: judge.exact, baseConfig });
+  }
   const kind = judge.engine === "decision" ? "decision" : "llm_judge";
   const settings = judgeSettingsWriteOf({ judge, kind, baseConfig });
   const evaluatorType = LEGACY_TYPE_BY_RESULT[judge.resultType];
@@ -1064,6 +1167,25 @@ function queryEvaluatorWriteOf({
   };
 }
 
+function exactEvaluatorWriteOf(
+  input: Readonly<{
+    check: ExactCheckKind;
+    checks: ExactChecks;
+    baseConfig: Record<string, unknown>;
+  }>,
+): JudgeWrite {
+  const { evaluatorType, settings, engine } = exactCheckWriteOf(input);
+  return {
+    type: "evaluator",
+    config: { ...input.baseConfig, evaluatorType, settings },
+    failOn: null,
+    decisionAsks: null,
+    evaluatorType,
+    settings,
+    engine,
+  };
+}
+
 /** A saved evaluator as a test runs it; nothing of it is ever written back. */
 function savedWriteOf(saved: SavedEvaluator | null): JudgeWrite {
   const config = recordOf(saved?.config);
@@ -1099,8 +1221,8 @@ function topicsWriteOf(baseConfig: Record<string, unknown>): JudgeWrite {
 /** Whether two drafts would save the same evaluator, so an unchanged judge writes no version. */
 export function isSameJudge(a: JudgeWrite, b: JudgeWrite): boolean {
   return (
-    JSON.stringify([a.type, a.config, a.failOn, a.decisionAsks]) ===
-    JSON.stringify([b.type, b.config, b.failOn, b.decisionAsks])
+    JSON.stringify([a.type, a.config, a.failOn, a.decisionAsks, judgeExamplesOf(a.engine)]) ===
+    JSON.stringify([b.type, b.config, b.failOn, b.decisionAsks, judgeExamplesOf(b.engine)])
   );
 }
 
@@ -1117,16 +1239,19 @@ export type EstimatedEngine = Readonly<
 >;
 
 /**
- * What the cost strip prices: the picked engine with its model, its prompt and the questions a save
- * keeps. A saved evaluator this editor cannot read has no price here.
+ * What the cost strip prices: the picked engine with its model, its prompt, the questions a save
+ * keeps and the size of its examples. A saved evaluator this editor cannot read has no price here.
  */
 export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undefined {
   const judge = judgeRunOf(draft);
   if (!judge.engine || judge.engine === "specialised") return undefined;
   if (judge.engine === "topics") return { kind: "specialised" };
+  if (isExactCheck(judge.engine)) return { kind: "code" };
   if (judge.engine === "code" || judge.engine === "query" || judge.engine === "pii") {
     return { kind: judge.engine };
   }
+  const examples = judgeExamplesBytesOf(answerableExamplesOf({ judge, examples: judge.examples }));
+  const examplesBytes = examples > 0 ? { examplesBytes: examples } : {};
   return judge.engine === "decision"
     ? {
         kind: "decision",
@@ -1136,11 +1261,13 @@ export function deriveEstimateEngine(draft: JudgeDraft): EstimatedEngine | undef
           engine: { resultType: judge.resultType, ...writtenAsksOf(judge) },
           settings: { min: judge.scoreMin, max: judge.scoreMax, categories: judge.categories },
         }),
+        ...examplesBytes,
       }
     : {
         kind: "llm_judge",
         ...(judge.llmModel ? { model: judge.llmModel } : {}),
         prompt: judgePromptText(judge),
+        ...examplesBytes,
       };
 }
 

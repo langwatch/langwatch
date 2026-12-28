@@ -16,30 +16,39 @@ const projection = {
 };
 
 describe("LangyUiActionExperimentBackendService.project", () => {
-  it("reads the saved board through experiment's projection, with the version it was read at", async () => {
-    const asked: unknown[] = [];
-    const backend = LangyUiActionExperimentBackendService.create({
-      experiments: createApiFixture<ExperimentApi>({
-        projectSavedWorkbench: async (input) => {
-          asked.push(input);
-          return projection;
+  it.each([true, false])(
+    "reads the saved board at its version, dataset rows allowed: %s",
+    async (canReadDatasets) => {
+      const asked: unknown[] = [];
+      const backend = LangyUiActionExperimentBackendService.create({
+        experiments: createApiFixture<ExperimentApi>({
+          projectSavedWorkbench: async (input) => {
+            asked.push(input);
+            return projection;
+          },
+        }),
+        projects: createApiFixture<Pick<ProjectApi, "findIdentity">>(),
+      });
+
+      const read = await backend.project({
+        projectId: "project_1",
+        target: "my-experiment",
+        payload: { includeResults: false },
+        canReadDatasets,
+      });
+
+      expect(asked).toStrictEqual([
+        {
+          projectId: "project_1",
+          slug: "my-experiment",
+          includeResults: false,
+          includeDatasetRows: canReadDatasets,
         },
-      }),
-      projects: createApiFixture<Pick<ProjectApi, "findIdentity">>(),
-    });
-
-    const read = await backend.project({
-      projectId: "project_1",
-      target: "my-experiment",
-      payload: { includeResults: false },
-    });
-
-    expect(asked).toStrictEqual([
-      { projectId: "project_1", slug: "my-experiment", includeResults: false },
-    ]);
-    expect(read.version).toBe(7);
-    expect(read.projection).toMatchObject({ name: "My experiment", datasets: [] });
-  });
+      ]);
+      expect(read.version).toBe(7);
+      expect(read.projection).toMatchObject({ name: "My experiment", datasets: [] });
+    },
+  );
 
   it("answers an experiment with nothing saved as an empty board rather than refusing", async () => {
     const backend = LangyUiActionExperimentBackendService.create({
@@ -49,7 +58,12 @@ describe("LangyUiActionExperimentBackendService.project", () => {
       projects: createApiFixture<Pick<ProjectApi, "findIdentity">>(),
     });
 
-    const read = await backend.project({ projectId: "project_1", target: "fresh", payload: {} });
+    const read = await backend.project({
+      projectId: "project_1",
+      target: "fresh",
+      payload: {},
+      canReadDatasets: false,
+    });
 
     expect(read).toStrictEqual({ version: 0, projection: { source: "saved", state: null } });
   });

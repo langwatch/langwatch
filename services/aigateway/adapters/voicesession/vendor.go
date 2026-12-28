@@ -23,8 +23,8 @@ var errCallGone = errors.New("the vendor no longer has this call")
 // EndpointFunc resolves a vendor path against a credential's own host.
 type EndpointFunc func(cred domain.Credential, urlPath string) string
 
-// OpenAIVendor reaches the OpenAI side of a brokered call: the server-side
-// socket and the hangup route. It authenticates with the provider key.
+// OpenAIVendor reaches the vendor's side of a brokered call, on OpenAI or an
+// Azure OpenAI resource: the server-side socket and the hangup route. It authenticates with the provider key.
 type OpenAIVendor struct {
 	client   *http.Client
 	endpoint EndpointFunc
@@ -54,7 +54,7 @@ func (v *OpenAIVendor) hangupURL(call domain.BrokeredVoiceSession) string {
 // when the vendor refuses the call id as unknown.
 func (v *OpenAIVendor) Attach(ctx context.Context, call domain.BrokeredVoiceSession) (*websocket.Conn, error) {
 	header := http.Header{}
-	header.Set("Authorization", "Bearer "+call.Credential.APIKey)
+	header.Set(domain.RealtimeAuth(call.Credential))
 	//nolint:bodyclose // coder/websocket closes the handshake response body itself.
 	conn, resp, err := websocket.Dial(ctx, v.attachURL(call), &websocket.DialOptions{
 		HTTPClient: v.client,
@@ -77,7 +77,7 @@ func (v *OpenAIVendor) Hangup(ctx context.Context, call domain.BrokeredVoiceSess
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Authorization", "Bearer "+call.Credential.APIKey)
+	req.Header.Set(domain.RealtimeAuth(call.Credential))
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return err

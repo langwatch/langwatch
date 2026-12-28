@@ -119,7 +119,7 @@ func TestAgentsTemplate_ReportsSandboxCredentialFailureAsInternalError(t *testin
 //
 // @scenario "The prompt runs a confirmed delete again on the next message"
 func TestAgentsTemplate_RunsAConfirmedDeleteAgainOnTheNextMessage(t *testing.T) {
-	rule := promptLine(t, "- **Deleting or disabling needs the user's click.**")
+	rule := promptLine(t, "- **Deleting, disabling or spending more needs the user's click.**")
 	for _, phrase := range []string{
 		"refuses until they click Yes",
 		"On their next message, unless it says no, run it once more",

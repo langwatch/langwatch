@@ -66,6 +66,9 @@ type Timing struct {
 	CloseWait time.Duration
 	// HangupSettle is how long the socket is read after a hangup.
 	HangupSettle time.Duration
+	// InteractionSilence is how long Google may state no usage of a session,
+	// which it does about every 15 seconds, before our own clock is billed.
+	InteractionSilence time.Duration
 	// CallTimeout bounds one dial, one hangup and one usage report.
 	CallTimeout time.Duration
 	// FinalAttempts and FinalBackoff bound the retries of a closing report.
@@ -88,6 +91,7 @@ func (t Timing) withDefaults() Timing {
 	set(&t.ReattachWindow, 2*time.Minute)
 	set(&t.CloseWait, 10*time.Second)
 	set(&t.HangupSettle, 2*time.Second)
+	set(&t.InteractionSilence, 45*time.Second)
 	set(&t.CallTimeout, 15*time.Second)
 	set(&t.FinalBackoff, 2*time.Second)
 	if len(t.Backoff) == 0 {
@@ -112,6 +116,9 @@ type Options struct {
 	// RelayEndpoint resolves a relayed socket's path against the credential's
 	// own host. Without it the relay routes refuse.
 	RelayEndpoint EndpointFunc
+	// CheckCredential refuses a relayed socket whose credential may not be
+	// dialed, before the provider key is sent. Nil checks nothing.
+	CheckCredential func(ctx context.Context, cred domain.Credential) error
 	// MaxSessions caps the calls supervised at once. Zero means 2000.
 	MaxSessions int
 	// DrainBudget is how long calls may keep running after shutdown begins.
@@ -130,9 +137,10 @@ type Manager struct {
 	logger   *zap.Logger
 	timing   Timing
 
-	maxSessions   int
-	drainBudget   time.Duration
-	relayEndpoint EndpointFunc
+	maxSessions     int
+	drainBudget     time.Duration
+	relayEndpoint   EndpointFunc
+	checkCredential func(ctx context.Context, cred domain.Credential) error
 
 	mu         sync.Mutex
 	admitted   int
@@ -148,19 +156,20 @@ type Manager struct {
 // NewManager builds a Manager. It starts nothing until a call is handed over.
 func NewManager(opts Options) *Manager {
 	m := &Manager{
-		registry:      opts.Registry,
-		vendor:        opts.Vendor,
-		budget:        opts.Budget,
-		keys:          opts.Keys,
-		metrics:       opts.Metrics,
-		logger:        opts.Logger,
-		timing:        opts.Timing.withDefaults(),
-		maxSessions:   opts.MaxSessions,
-		drainBudget:   opts.DrainBudget,
-		relayEndpoint: opts.RelayEndpoint,
-		sessions:      make(map[*session]struct{}),
-		counts:        make(map[domain.RealtimeSessionKind]int),
-		watches:       make(map[string]*keyWatch),
+		registry:        opts.Registry,
+		vendor:          opts.Vendor,
+		budget:          opts.Budget,
+		keys:            opts.Keys,
+		metrics:         opts.Metrics,
+		logger:          opts.Logger,
+		timing:          opts.Timing.withDefaults(),
+		maxSessions:     opts.MaxSessions,
+		drainBudget:     opts.DrainBudget,
+		relayEndpoint:   opts.RelayEndpoint,
+		checkCredential: opts.CheckCredential,
+		sessions:        make(map[*session]struct{}),
+		counts:          make(map[domain.RealtimeSessionKind]int),
+		watches:         make(map[string]*keyWatch),
 	}
 	if m.maxSessions <= 0 {
 		m.maxSessions = 2000

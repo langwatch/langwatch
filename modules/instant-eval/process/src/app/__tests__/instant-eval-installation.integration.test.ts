@@ -35,6 +35,7 @@ import {
 import {
   INSTANT_EVAL_PRICING,
   INSTANT_EVAL_REQUEST_TYPE,
+  INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG,
   INSTANT_EVALS_HOSTED_DISABLED_FLAG,
   type InstantEvalClassification,
   type InstantEvalJudgeApi,
@@ -286,6 +287,7 @@ function installation({
         "feature-flag": createApiFixture<FeatureFlagApi>({
           isEnabled: async (flagKey) => {
             if (flagKey === INSTANT_EVALS_HOSTED_DISABLED_FLAG) return isHostedOff;
+            if (flagKey === INSTANT_EVALS_HOSTED_CLASSIFIER_ONLY_FLAG) return false;
             if (flagKey === INSTANT_EVALS_SEARCH_ROUTER_FLAG) return isSearchRouted;
             return isReleased;
           },

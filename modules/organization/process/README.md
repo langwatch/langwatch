@@ -12,7 +12,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 ## Module API (`OrganizationApi`)
 
-Peers call these through the token, declared at `../contract/src/organization.api.ts:339`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/organization.api.ts:341`; nothing else in this package is public.
 
 #### `createAndAssign`
 
@@ -370,7 +370,7 @@ recordPiiRedactionModelAcceptance(input: { organizationId: string; userId: strin
 
 #### `getPiiPriceAcceptances`
 
-When admins accepted the PII price, epoch ms: for the whole organization, for checks only.
+When the PII price was accepted, epoch ms: for the whole organization, for checks only.
 
 ```typescript
 getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAcceptances>;
@@ -378,10 +378,26 @@ getPiiPriceAcceptances(input: { organizationId: string }): Promise<PiiPriceAccep
 
 #### `recordPiiChecksPriceAcceptance`
 
-An admin's acceptance of the PII price for checks only; the first record is kept.
+An admin's acceptance of the PII price for checks only; the first admin's is kept. Over a charge staff set it adds the admin and keeps the date.
 
 ```typescript
 recordPiiChecksPriceAcceptance(input: { organizationId: string; userId: string }): Promise<void>;
+```
+
+#### `recordPiiChecksStaffCharge`
+
+Charges PII checks from now on LangWatch's word, naming no user; an earlier date is kept.
+
+```typescript
+recordPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
+```
+
+#### `withdrawPiiChecksStaffCharge`
+
+Takes a charge staff set away, with its date, unless an admin accepted either price.
+
+```typescript
+withdrawPiiChecksStaffCharge(input: { organizationId: string }): Promise<void>;
 ```
 
 #### `writeGuidedOnboardingState`

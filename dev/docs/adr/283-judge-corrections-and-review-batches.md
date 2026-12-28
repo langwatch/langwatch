@@ -36,13 +36,16 @@ page already reads each result. None of them connects a person's disagreement to
    holding it, as one new version by the system, whoever changed it. A change made on the result
    or in a batch is followed before it is answered too, so the page lists what the judge holds. A
    change among the trace's annotations is followed by the worker, and its event has the Review tab
-   read again.
+   read again. In Review an example changes at once. In an evaluator's editor it waits for Save,
+   which sends the ones added and removed, so one added elsewhere in the meantime stays, and writes
+   one version.
 3. **The judge reads examples before the result.** The LLM judge gets each as a user turn and the
    answer it should have given; the decision model gets them as text after its instructions.
    Together they take at most a quarter of what the judge can read; the oldest are left out first.
 4. **The text is read as the person who corrects.** Adding an example reads the stored inputs with
    that person's access. Text they may not read, tool calls included, or only a preview of,
-   makes no example.
+   makes no example. The editor lists the corrections of its evaluator found in the project's 200
+   newest, at most 30.
 5. **A review batch is one row.** `EvaluationReviewBatch` holds up to 40 sampled results of the
    version it runs over the last 30 days (ids and the answer given, never trace text) and who
    reviewed each. An item a batch window judged twice is sampled at its latest result.
@@ -58,9 +61,37 @@ page already reads each result. None of them connects a person's disagreement to
 6. **Permissions.** Correcting and agreeing need `annotations:create` and `evaluations:view`.
    Adding or removing an example and starting or finishing a batch need `evaluations:update`.
    Changing or deleting a correction needs only the annotation permissions, and its example follows.
+7. **The judge is checked once a UTC day.** An hourly clock on `evaluation_batch` sends one run per
+   enabled online evaluation of arriving traces, spread over the day's first six hours. It counts
+   the traces with a thumbs down in the last 30 days that the running version judged, the 500
+   newest at most, and how many of those it failed. It calls no model. A thumbs check that cannot
+   be read is tried again the next hour.
+8. **A stronger model judges again only where a member switched it on**, with about what a day
+   costs in view. Each day up to 20 of yesterday's results of the running version are judged with the
+   project's default Judge model, else its Default model, where that costs more to read than the
+   judge's own. Only the model changes. The answers live in `EvaluationAuditResult`, never in
+   `evaluation_runs`, and record no event, so nothing a customer reads changes. The calls name the
+   online evaluation, so they count toward its daily cap, which is asked before each one,
+   as is the switch. Deleting
+   a trace forever deletes its answers. One is kept only when trace confirms, before and after the
+   save, that its trace is not deleted: a failed lookup keeps none. Checks and answers are kept for
+   90 days. Left out are
+   scores, conversations and batches, whose second answer cannot be compared with the first.
 
 ## Consequences
 
+- The daily checks run early in the UTC day, so on an evaluation with a small daily cap judging
+  again takes room that live traces would have used later that day.
+- The cost in view is an estimate from the average length of the last week's results. Longer
+  traces cost more, and only the daily cap or a budget holds a day to a number.
+- A new default Judge model changes what judging again costs without asking the member again. The
+  daily cap still holds.
+- A release before this one does not know the table of answers. A trace deleted forever while it
+  runs, after a rollback, leaves its answers there until the erasure is repeated with every trace,
+  or for 90 days at most.
+- A worker that stops between an answer and its save pays for that one call again.
+- The calls write no cost row: they show in the gateway's spend, and not in the organization's
+  monthly cost.
 - An example is a copy of trace text. Erasing the trace does not erase it from the judge or from
   the versions that carried it; removing the example takes it off the latest version only.
   Everyone who can read the evaluator can read its examples, which the form says.
@@ -72,4 +103,5 @@ page already reads each result. None of them connects a person's disagreement to
 - A release before this one reads the `evaluation` anchor as a comment on the whole trace, and
   drops `examples` when it saves the judge. Its migration is additive.
 - Every example makes each judge call longer, and so cost more, by at most a quarter of its input
-  limit.
+  limit. The cost estimate adds the size of all of them, so it is never too low.
+- A save's audit entry leaves the examples out: they quote traces.

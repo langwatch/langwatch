@@ -1464,7 +1464,7 @@ function registerModelProviderTools(server: McpServer): void {
 
   server.tool(
     "platform_list_models",
-    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project; an API key must be bound to one project. Calling a model goes through the LangWatch gateway with an API key, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
+    "List the models LangWatch hosts (langwatch/...) for this project: each model's id, what it does, which gateway routes answer it, and its price. Needs models:call in the project. Calling a model goes through the LangWatch gateway with an API key bound to one project, never with a sign-in. Set LANGWATCH_GATEWAY_URL on a self-hosted install.",
     {},
     withToolLogging("platform_list_models", async () => {
       requireApiKey();
@@ -2281,19 +2281,27 @@ function registerTriggerTools(server: McpServer): void {
 function registerMonitorTools(server: McpServer): void {
   server.tool(
     "platform_list_monitors",
-    "List all online evaluation monitors for the project.",
-    {},
-    withToolLogging("platform_list_monitors", async () => {
+    "List all online evaluation monitors for the project. With results true, each line adds the result, runs and cost of the last 7 days.",
+    {
+      results: z
+        .boolean()
+        .optional()
+        .describe("Add each one's result, runs and cost over the last 7 days"),
+    },
+    withToolLogging("platform_list_monitors", async (params) => {
       requireApiKey();
-      const { listMonitors } = await import("./langwatch-api-monitors.ts");
+      const { getMonitorResultsSummary, listMonitors } =
+        await import("./langwatch-api-monitors.ts");
+      const { monitorWeekLabel } = await import("./tools/get-monitor-results.ts");
       const { monitorLevelLabel } = await import("./tools/format-monitor.ts");
       const monitors = await listMonitors();
       if (monitors.length === 0) {
         return { content: [{ type: "text", text: "No monitors found." }] };
       }
+      const summaries = params.results ? await getMonitorResultsSummary() : null;
       const lines = monitors.map(
         (m) =>
-          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, level: ${monitorLevelLabel(m.level)}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)`,
+          `• ${m.name} (id: ${m.id}, type: ${m.checkType}, level: ${monitorLevelLabel(m.level)}, ${m.enabled ? "enabled" : "disabled"}, mode: ${m.executionMode}, sample: ${Math.round(m.sample * 100)}%)${summaries ? monitorWeekLabel({ monitorId: m.id, summaries }) : ""}`,
       );
       return {
         content: [
@@ -2477,6 +2485,47 @@ function registerMonitorTools(server: McpServer): void {
       requireApiKey();
       const { handleUpdateMonitor } = await import("./tools/update-monitor.ts");
       return handleUpdateMonitor(params);
+    }),
+  );
+
+  server.tool(
+    "platform_get_monitor_results",
+    "Read what an online evaluation answered. View overview: pass rate or score, runs, cost, versions, and the most frequent errors and skips. View latest: the newest results, each with its trace; failed true keeps only those that failed or errored. View batches: the periods a batch-level one read. View topics: the topics a topic clustering one found.",
+    {
+      id: z.string().describe("The monitor ID, from platform_list_monitors"),
+      view: z
+        .enum(["overview", "latest", "batches", "topics"])
+        .optional()
+        .describe("What to read (default: overview)"),
+      days: z
+        .number()
+        .int()
+        .min(1)
+        .max(400)
+        .optional()
+        .describe("The last days to read (default: 7). Not for batches"),
+      failed: z
+        .boolean()
+        .optional()
+        .describe("Only for latest: keep only results that failed or ended with an error"),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .optional()
+        .describe("Only for latest and batches: how many to list"),
+      outcomeMonitorId: z
+        .string()
+        .optional()
+        .describe(
+          "Only for topics: the monitor whose pass counts as resolved (default: the one that judged most of the same items). Refused when it judged none of them",
+        ),
+    },
+    withToolLogging("platform_get_monitor_results", async (params) => {
+      requireApiKey();
+      const { handleGetMonitorResults } = await import("./tools/get-monitor-results.ts");
+      return handleGetMonitorResults(params);
     }),
   );
 

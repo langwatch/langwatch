@@ -4,7 +4,9 @@ import {
   checkEvaluatorLabel,
   evaluatorEngineSchema,
   evaluatorModelsOf,
+  evaluatorPaidSettingsOf,
   evaluatorSchema,
+  type EvaluatorPaidSettings,
 } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import { z } from "zod";
@@ -165,8 +167,6 @@ const monitorSchemaDefinition = z
     evaluatorSince: z.date().nullish(),
     /** When paid PII detection was last switched on; unset, the upgrade's move switches it off. */
     piiEnabledAt: z.date().nullish(),
-    /** When a member said yes to the PII price for this check in the app; unset, never. */
-    piiPriceConfirmedAt: z.date().nullish(),
     /**
      * Whether a query match still answers to the preconditions (ADR-274): set by the move and by a
      * write that names them. Unset, a match decides alone (ADR-239). Never written by a caller.
@@ -221,8 +221,6 @@ const enabledGuardrailMonitorSchemaDefinition = z
     evaluatorVersion: z.number().int().positive().nullish(),
     /** The judge engine whose failing answers decide `passed`; null when it marks none. */
     verdictEngine: evaluatorEngineSchema.nullish(),
-    /** When a member said yes to the PII price for this guardrail in the app; unset, never. */
-    piiPriceConfirmedAt: z.date().nullish(),
   })
   .strict();
 export interface EnabledGuardrailMonitorSchema extends Named<
@@ -274,8 +272,6 @@ const monitorCreateInputSchemaDefinition = z
     systemCreated: z.boolean().optional(),
     /** Where its first batch window starts; set only by a module caller (ADR-266). */
     batchStartsAt: z.date().optional(),
-    /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
-    confirmsPiiPrice: z.literal(true).optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();
@@ -305,8 +301,6 @@ const monitorUpdateInputSchemaDefinition = z
     evaluatorLabel: monitorEvaluatorLabelSchema.nullable().optional(),
     /** The user writing the change, recorded as creator or last updater. */
     actorId: z.string().min(1).nullable().optional(),
-    /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
-    confirmsPiiPrice: z.literal(true).optional(),
     ...monitorQueryWriteSchema.shape,
   })
   .strict();
@@ -348,16 +342,9 @@ const monitorToggleInputSchemaDefinition = z
   .object({
     id: z.string().min(1),
     projectId: z.string().min(1),
-    /** Left out, a yes to the price is kept and an evaluation paused meanwhile stays paused. */
-    enabled: z.boolean().optional(),
-    /** A member said yes to the PII price for this check in the app; kept only on PII detection. */
-    confirmsPiiPrice: z.literal(true).optional(),
+    enabled: z.boolean(),
   })
-  .strict()
-  .refine(({ enabled, confirmsPiiPrice }) => enabled !== undefined || confirmsPiiPrice, {
-    message: "Say whether to switch it on, or confirm the price",
-    path: ["enabled"],
-  });
+  .strict();
 export interface MonitorToggleInputSchema extends Named<
   typeof monitorToggleInputSchemaDefinition
 > {}
@@ -476,18 +463,49 @@ export interface MonitorPatchInputSchema extends Named<typeof monitorPatchInputS
 export const monitorPatchInputSchema: MonitorPatchInputSchema = monitorPatchInputSchemaDefinition;
 export type MonitorPatchInput = z.infer<typeof monitorPatchInputSchema>;
 
-/** Enabling a monitor alone, or with the changes one patch sends beside it. */
-export type MonitorPreviewEnableInput = Pick<MonitorPatchInput, "id" | "projectId"> & {
-  changes?: MonitorPatchInput["changes"] | undefined;
-};
+/** Who is asked before the write: only what they were quoted themselves is shown to them. */
+export type MonitorSpendingAsker = Readonly<{ askerId: string | null }>;
 
-/** What a write would switch on, for whoever asks before it runs. */
+/** One way a change lets a monitor that is on cost more. */
+export type MonitorSpendingChange = Readonly<
+  | { kind: "daily_cap"; fromUsd: number; toUsd: number | null }
+  | { kind: "sample"; of: "traces" | "conversations"; from: number; to: number }
+  | { kind: "evaluator" }
+  /** Another model, or a higher text limit, of the same evaluator. */
+  | { kind: "judge"; from: EvaluatorPaidSettings; to: EvaluatorPaidSettings }
+  | { kind: "query" }
+  /** Conditions choose what is judged; none left judges everything the query reads. */
+  | { kind: "conditions"; isEmptied: boolean }
+  | { kind: "schedule"; to: "more_runs" | "more_days" }
+  | { kind: "end_rule" }
+  /** A field added to what the judge reads, or swapped for another. */
+  | { kind: "trace_fields" }
+  | { kind: "run_mode"; to: MonitorExecutionMode }
+>;
+
+/** What a write would switch on, or let cost more, for whoever asks before it runs. */
 export type MonitorSpendingPreview = Readonly<{
   name: string;
-  /** False when the write switches nothing on. */
+  /** Whether the write switches it on. */
   starts: boolean;
+  /** What the write raises or replaces on one that is already on; empty when it switches it on. */
+  changes: readonly MonitorSpendingChange[];
   /** The daily cap the runs are really held to, in USD; null when none stops them (ADR-275). */
   dailyCapUsd: number | null;
+  /** What it costs a day, when an estimate of exactly this content is still cached (ADR-243). */
+  estimated: Readonly<{ costPerDayUsd: number; isAtLeast: boolean }> | null;
+  /**
+   * All it would run on, its evaluator as it runs included, when the write starts or raises
+   * anything: a click is kept under it, so none covers one changed since. No card shows it.
+   */
+  runsOn: unknown;
+}>;
+
+/** A monitor that is on, by the evaluator label it runs; no label is the newest version. */
+export type MonitorRunningEvaluator = Readonly<{
+  id: string;
+  name: string;
+  evaluatorLabel: string | null;
 }>;
 
 const settingsRecordSchema = z.record(z.string(), z.unknown());
@@ -498,18 +516,13 @@ export type MonitorModelSettings = {
   parameters?: unknown;
 };
 
-/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
-export function monitorModelsOf({
-  evaluator,
-  parameters,
-  recoveryDisabled,
-}: MonitorModelSettings & {
+type MonitorSettingsRead = MonitorModelSettings & {
   /** The operator's rollback switch for settings an evaluator saved at its config's top level. */
   recoveryDisabled?: boolean;
-}): {
-  models: string[];
-  isOwn: boolean;
-} {
+};
+
+/** The settings a monitor runs, and whether they are its own rather than its evaluator's. */
+function runSettingsOf({ evaluator, parameters, recoveryDisabled }: MonitorSettingsRead) {
   const type = evaluator?.type ?? "evaluator";
   const { settings, source } = resolveEvaluatorEffectiveSettings({
     config: settingsRecordSchema.safeParse(evaluator?.config).data,
@@ -517,8 +530,27 @@ export function monitorModelsOf({
     evaluatorRecordType: type,
     recoveryDisabled,
   });
-  const models = evaluatorModelsOf({ type, config: settings });
-  return { models, isOwn: source === "monitor-parameters" };
+  return { type, config: settings, isOwn: source === "monitor-parameters" };
+}
+
+/** The models a monitor calls, and whether they are its own rather than its saved evaluator's. */
+export function monitorModelsOf(monitor: MonitorSettingsRead): {
+  models: string[];
+  isOwn: boolean;
+} {
+  const { isOwn, ...settings } = runSettingsOf(monitor);
+  return { models: evaluatorModelsOf(settings), isOwn };
+}
+
+/** What each run of a monitor pays for, read as its run reads it. */
+export function monitorPaidSettingsOf({
+  checkType,
+  ...monitor
+}: MonitorSettingsRead & { checkType: string }): EvaluatorPaidSettings {
+  const { type, config: settings } = runSettingsOf(monitor);
+  const saved = settingsRecordSchema.safeParse(monitor.evaluator?.config).data;
+  const evaluatorType = saved?.evaluatorType ?? checkType;
+  return evaluatorPaidSettingsOf({ type, config: { evaluatorType, settings } });
 }
 
 /** The model a monitor is saved on, read as its run reads it. Empty when it names none. */
