@@ -10,6 +10,7 @@ import type {
   InstantEvalQuestion,
   InstantEvalScenarioJudgeTool,
   InstantEvalSkipReason,
+  InstantEvalTextFitting,
 } from "@langwatch/instant-eval-judge-contract";
 import { Secret } from "@langwatch/secrets";
 
@@ -71,6 +72,8 @@ export type InstantEvalLlmJudgeAnswer =
       inputTokens: number;
       outputTokens: number;
       statedPercent?: number;
+      /** Present when the text was cut to the leg's budget. */
+      textFitting?: InstantEvalTextFitting;
     }> &
       InstantEvalLlmJudgeValue)
   | Readonly<{
@@ -113,6 +116,8 @@ export type InstantEvalLlmToolCallAnswer =
       input: unknown;
       inputTokens: number;
       outputTokens: number;
+      /** Present when the text was cut to the leg's budget. */
+      textFitting?: InstantEvalTextFitting;
     }>
   | Readonly<{
       outcome: "skipped";
