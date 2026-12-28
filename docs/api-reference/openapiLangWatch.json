@@ -71896,6 +71896,11 @@
                             "minLength": 1,
                             "maxLength": 8192
                           },
+                          "base_url": {
+                            "description": "The OpenAI address to call, for example https://eu.api.openai.com/v1. Left out, https://api.openai.com.",
+                            "type": "string",
+                            "format": "uri"
+                          },
                           "models": {
                             "description": "Models this credential serves. They become the key's allowed models when its config names none.",
                             "minItems": 1,
@@ -73716,6 +73721,11 @@
                                 "type": "string",
                                 "minLength": 1,
                                 "maxLength": 8192
+                              },
+                              "base_url": {
+                                "description": "The OpenAI address to call, for example https://eu.api.openai.com/v1. Left out, https://api.openai.com.",
+                                "type": "string",
+                                "format": "uri"
                               },
                               "models": {
                                 "description": "Models this credential serves. They become the key's allowed models when its config names none.",
