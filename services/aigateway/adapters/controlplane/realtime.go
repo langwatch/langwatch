@@ -120,8 +120,9 @@ type reportUsageAnswer struct {
 	} `json:"budget"`
 }
 
-// Reserve books a session, or answers why it may not open.
-func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) error {
+// Reserve books a session, or answers why it may not open. A booking answers
+// how many unreported sessions to warn the caller of, zero for no warning.
+func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) (int, error) {
 	payload, err := json.Marshal(reserveRequest{
 		SessionID:       r.SessionID,
 		ProjectID:       r.ProjectID,
@@ -141,17 +142,23 @@ func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) erro
 		CredentialExpiresAt: epochMillis(r.CredentialExpiresAt),
 	})
 	if err != nil {
-		return realtimeRegistryUnavailable(ctx, 0, err)
+		return 0, realtimeRegistryUnavailable(ctx, 0, err)
 	}
 	status, body, err := c.realtimeCall(ctx, realtimeRequest{
 		method: http.MethodPost, path: realtimeSessionsPath, payload: payload,
 	})
 	if err != nil {
-		return realtimeRegistryUnavailable(ctx, 0, err)
+		return 0, realtimeRegistryUnavailable(ctx, 0, err)
 	}
 	switch {
 	case status >= 200 && status < 300:
-		return nil
+		var booked struct {
+			Unreported struct {
+				Count int `json:"count"`
+			} `json:"unreported_sessions"`
+		}
+		_ = json.Unmarshal(body, &booked)
+		return booked.Unreported.Count, nil
 	case status == http.StatusTooManyRequests:
 		var refusal struct {
 			Error struct {
@@ -160,14 +167,14 @@ func (c *Client) Reserve(ctx context.Context, r domain.RealtimeReservation) erro
 			} `json:"error"`
 		}
 		_ = json.Unmarshal(body, &refusal)
-		return herr.New(ctx, domain.ErrRealtimeSessionLimit, herr.M{
+		return 0, herr.New(ctx, domain.ErrRealtimeSessionLimit, herr.M{
 			"message": "this virtual key already holds the most realtime voice sessions it may keep open at once. A session frees its slot when the call ends",
 			"fault":   "customer",
 			"open":    refusal.Error.Open,
 			"limit":   refusal.Error.Limit,
 		})
 	default:
-		return realtimeRegistryUnavailable(ctx, status, nil)
+		return 0, realtimeRegistryUnavailable(ctx, status, nil)
 	}
 }
 

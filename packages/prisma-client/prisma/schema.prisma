@@ -8016,8 +8016,7 @@ model GatewayRealtimeSession {
 }
 
 // One usage report of a realtime voice session: a model response, a
-// transcription item, the closing report or the estimate for a session that
-// never reported. Each row is one spend record, `<sessionId>.<reportKey>`,
+// transcription item or the closing report. Each row is one spend record, `<sessionId>.<reportKey>`,
 // and the unique key is what makes a redelivered report count once.
 model GatewayRealtimeSessionReport {
   id        String @id @default(nanoid())

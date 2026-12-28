@@ -18,7 +18,7 @@ A session is admitted at the mint. Its spend is recorded as usage arrives: one r
 
 ### End users
 
-Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report, the closing record and an estimated settlement are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header: the session's end user is fixed when it is created.
+Send `X-LangWatch-End-User-Id` on the request that creates the session (the mint, or the session create of a gateway-metered call). `X-Litellm-End-User-Id` is accepted as an alias. The gateway stores the id on the session, so every usage report and the closing record are attributed to that end user and count against a [per-end-user budget](/ai-gateway/budgets). A usage report does not take the header.
 
 A session request has no `user` body field, so the header is the only source. On a key with an active per-end-user budget, a session request without the header answers `400 end_user_required`. When a report takes that end user's allowance to its limit, the usage response answers `budget.exceeded: true` with scope `attributed_user`.
 
@@ -73,13 +73,13 @@ curl -X POST "https://gateway.langwatch.ai/v1/realtime/client_secrets" \
        "expires_after":{"anchor":"created_at","seconds":600}}'
 ```
 
-This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The voice, the tools, the turn detection and the audio formats reach OpenAI unchanged. The request body is capped at 256 KiB.
+This is OpenAI's own path and its own body. The gateway reads `session.model` as the model and forwards your declaration as you wrote it, with two edits: the resolved model is written back into `session.model`, and `expires_after.seconds` is held between 10 and 7200. A body that names no expiry is forwarded untouched, so OpenAI's own default applies. The request body is capped at 256 KiB.
 
 The answer is OpenAI's own body plus `langwatch.session_id`, and the same id is on `X-LangWatch-Session-Id`.
 
-If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it.
+If the session declares input transcription at `session.audio.input.transcription.model`, the gateway records that model at the mint. Transcription usage you report later is priced under it. If the mint names none, the cost of that usage is not known.
 
-Open the socket with the returned secret. Which form you use depends on where the code runs, because a browser `WebSocket` takes only a URL and a subprotocol list and cannot set request headers.
+Open the socket with the returned secret. A browser `WebSocket` cannot set request headers, so there it goes in a subprotocol.
 
 From a server, with the `ws` package or any Node websocket client that accepts headers:
 
@@ -143,7 +143,7 @@ Add `"final": true` at the top level of any body to close the session after it i
 
 Only ids and usage counts are read. Transcripts and prompts on a forwarded event are not looked at. The body is capped at 1 MiB.
 
-Audio tokens are taken out of the text totals before pricing, because audio tokens cost several times what text tokens cost. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
+Audio tokens are taken out of the text totals before pricing. When the usage carries `cached_tokens_details`, cached text tokens are priced at the cache-read rate and cached audio tokens at the model's cached audio rate.
 
 ### The usage response
 
@@ -176,15 +176,13 @@ The body is optional. A close records no usage: what the reports already recorde
 A session past its open window with no close is settled by LangWatch:
 
 - **It sent reports.** It is closed and the reported usage stands.
-- **It sent none.** It is charged an estimate and closed. The assumed duration is the credential's lifetime, or the default below when the lifetime is not known, held between 60 seconds and 60 minutes.
+- **It sent none.** It is closed with its cost not known. No spend, tokens or budget debit are recorded. Its trace shows **Cost: Not known** instead of an amount.
 
-| Session | Estimate | Default duration |
-|---|---|---|
-| OpenAI Realtime | 10 input audio tokens per second, plus 20 output audio tokens per second for half the duration | 600 s |
-| ElevenLabs speech socket | 15 characters per second | 300 s |
-| ElevenLabs transcription socket or batch | Audio for the whole duration | 300 s |
+A session you close with no usage, or with a total of zero, ends the same way. Create a session when the call starts, not in advance.
 
-An ElevenLabs Conversational AI session is not estimated. It settles from the vendor's own report, or as cost unknown.
+You can still report its usage after it closed. The report is priced like any other and counts against the budget period in which it arrives. End with the total, or with `"final": true` on the last report: that post answers `closed`.
+
+A blocking budget cannot stop a session whose usage is never reported. From the 20th in a budget period on, the mint [carries a warning](/ai-gateway/budgets#voice-sessions-with-no-usage-report).
 
 ## OpenAI Live
 

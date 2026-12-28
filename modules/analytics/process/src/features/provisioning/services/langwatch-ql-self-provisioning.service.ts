@@ -43,7 +43,7 @@ import {
 } from "./langwatch-ql-engine-table-binding.service.ts";
 import {
   LangWatchQLKeyMapStatementsService,
-  type LwqlPushedKeyMapTable,
+  type LwqlPrivateKeyMap,
 } from "./langwatch-ql-key-map-statements.service.ts";
 import type { LwqlPostgresGap } from "./langwatch-ql-postgres-gaps.service.ts";
 import {
@@ -111,8 +111,6 @@ export interface LwqlAppOwnedDrift {
   readonly postgres: readonly LwqlPostgresGap[] | "unknown";
   readonly isKeyMapMissing: boolean;
 }
-
-export type { LwqlPushedKeyMapTable };
 
 /** The endpoint must be reachable from the ClickHouse server; the chart's cluster DNS is. */
 function postgresEndpoints({
@@ -230,6 +228,7 @@ export class LangWatchQLSelfProvisioningService {
     traceRemovalsGranted = true,
     filledTables = NO_FILLED_TABLES,
     pushedKeyMap,
+    localKeyMap,
     readerTerms,
   }: {
     names: LangWatchQLNames;
@@ -262,14 +261,9 @@ export class LangWatchQLSelfProvisioningService {
     traceRemovalsGranted?: boolean;
     /** The filled copies marked on this server, which the joins read in their tables' place. */
     filledTables?: ReadonlySet<string>;
-    /**
-     * The organisation's key map is pushed (ADR-200): a local table, and no PostgreSQL-engine
-     * table, collection or view over one, so nothing on the server reads LangWatch's PostgreSQL.
-     */
-    pushedKeyMap?: LwqlPushedKeyMapTable;
     /** What a managed server asks of its reader. */
     readerTerms?: LwqlReaderTerms;
-  }): string[] {
+  } & LwqlPrivateKeyMap): string[] {
     assertOwnDatabase({ names, sourceDatabase });
     const engineTable = engineTableBinding.bind({
       names,
@@ -315,6 +309,7 @@ export class LangWatchQLSelfProvisioningService {
       schema,
       externalCollection: postgresKeyMap ? externalCollection : undefined,
       pushedKeyMap,
+      localKeyMap,
     });
     const engineTables = isPushed
       ? []

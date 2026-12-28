@@ -270,6 +270,9 @@ Feature: LangWatchQL never answers across a tenant or an instance
   # organisation-bound hash) pushed to a local lwql_project_keys by the analytics worker, insert
   # only. Unset or "postgres" keeps the PostgreSQL-engine key map ("postgres mode"). Every run on a
   # pushed server carries one cross-joined key-map check; a gap is a named refusal, never empty.
+  # On a managed server "local" keeps a copy of the PostgreSQL key rows in lwql_project_keys_local,
+  # which the upgrade fills and a run completes, so a run over ClickHouse alone opens no connection
+  # to PostgreSQL.
 
   # --- Mode ---
   @unit
@@ -282,6 +285,7 @@ Feature: LangWatchQL never answers across a tenant or an instance
       | pushed   | lwql_project_keys is a local MergeTree table   | the reconcile writes rows    | the query answers                       |
       | postgres | lwql_project_keys is a PostgreSQL-engine table | no reconcile writes anything | the query answers                       |
       | (unset)  | lwql_project_keys is a PostgreSQL-engine table | no reconcile writes anything | the query answers                       |
+      | local    | lwql_project_keys_local copies the PostgreSQL rows | no reconcile writes anything | the query answers on a managed server |
       | Pushed   | no statement runs on the server                | no reconcile writes anything | the query is refused lwql_unavailable   |
       | push     | no statement runs on the server                | no reconcile writes anything | the query is refused lwql_unavailable   |
       | (blank)  | no statement runs on the server                | no reconcile writes anything | the query is refused lwql_unavailable   |
@@ -441,9 +445,9 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Then the capability is their organisation-bound hashes, and a shared-server or postgres-mode run is unchanged
 
   @unit
-  Scenario: The key-map check is added in one place, and only for a pushed placement
-    When withTenantCapability builds a run for a pushed, a postgres-mode and a shared placement
-    Then only the pushed run carries the cross-join check, lwql_guard_count is bound to the number of hashes in the capability and the project ids as an array parameter, and no other code builds it
+  Scenario: The key-map check is added in one place, and only where the server holds key rows
+    When withTenantCapability builds a run for a pushed, a local, a postgres-mode and a shared placement
+    Then only the pushed and the local run carry the cross-join check, lwql_guard_count is bound to the number of hashes in the capability and the project ids as an array parameter, and no other code builds it
 
   @unit
   Scenario: A caller's parameter named like the key-map check's is refused on a pushed placement
@@ -536,6 +540,68 @@ Feature: LangWatchQL never answers across a tenant or an instance
     Given the route's server does not answer
     When a run executes
     Then it is refused lwql_unavailable and nothing is written anywhere
+
+  # --- Local copy of the key rows (managed servers) ---
+  @unit
+  Scenario: A local key map is for a managed server only
+    Given "local" for an organisation whose server is self-run
+    When the upgrade and a query run
+    Then no statement runs on its server, the query is refused lwql_unavailable, and a warning names the variable
+
+  @unit
+  Scenario: A run on a local key map carries the plain hashes and the key-map check
+    When a run is placed on a server with a local key map
+    Then it carries the hashes of a postgres-mode run and the check over lwql_project_keys_local, read with FINAL
+    And it may read the PostgreSQL-resident datasets
+
+  @integration
+  Scenario: Organisations on one placement each read only their own rows through a local key map
+    Given a placement of two organisations with a local key map, and a third organisation elsewhere
+    When a project of each runs a query over ClickHouse rows and over a PostgreSQL dataset
+    Then it reads its own rows alone, whatever project the statement names
+    And the hash of the third organisation, an unknown hash or no hash reads no row
+
+  @integration
+  Scenario: The first run of a new project copies its key row
+    Given a project made after the upgrade filled the local key map
+    When its first query runs
+    Then it is answered with the project's rows, and the key map holds one row for it
+
+  @integration
+  Scenario: A changed key replaces the old key row
+    Given a local key map with a project's row, and then a new LangWatchQL key for that project
+    When a run with the new key executes
+    Then it is answered, and the old key's hash reads nothing
+
+  @integration
+  Scenario: Processes that copy one project at the same time leave one row
+    When several processes copy the same new project at once
+    Then the key map holds exactly one row for it and every one of their runs is answered
+
+  @unit
+  Scenario: Runs that wait for one project share one copy
+    Given a copy of a new project's key row is running
+    When more runs over that project and one over another new project arrive
+    Then the first project is not asked for again, and the other is copied next
+
+  @unit
+  Scenario: A project that PostgreSQL does not know is asked for once in a while, not on every run
+    Given a project that has no key row in PostgreSQL
+    When many runs name it within a few seconds
+    Then PostgreSQL is asked once, every run is refused lwql_unavailable, and a later run asks again
+
+  @unit
+  Scenario: A run waits for a replica that has not received the copied row yet
+    Given a copy that finished, and a replica that lacks the row for a moment
+    When the run is sent again
+    Then it is answered once the replica has the row, and refused as retryable if that takes too long
+
+  @integration
+  Scenario: A copy that cannot read PostgreSQL refuses the run, never answers it empty
+    Given a new project and a PostgreSQL that refuses the server's login
+    When its first query runs
+    Then it is refused lwql_unavailable as retryable
+    And a project that already has a row still reads its ClickHouse rows
 
   # --- PostgreSQL-resident datasets ---
   @unit

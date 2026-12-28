@@ -248,7 +248,8 @@ function postgresSource({
 
 /**
  * `information_schema.applicable_roles` holds a direct membership as grantee and role, which is
- * what the scoped views ask. A login sees its own there, so another login's answer has no row.
+ * what the scoped views ask. A login sees its own there, so another login's answer has no row. A
+ * login whose name is not known is the holder that is no role of its own: a role between is one.
  */
 async function readLoginOnEveryReplica({
   client,
@@ -283,9 +284,14 @@ async function readLoginOnEveryReplica({
     schema: "information_schema",
   });
   const replica = cluster === undefined ? "1" : "_shard_num";
+  const isDirect =
+    member === undefined
+      ? "arrayExists(holder -> NOT has(roles, holder), holders)"
+      : "has(holders, {member:String})";
   const [held] = await client.rows(
-    `SELECT uniqExact(${replica}) AS n ${from(roles.source)} WHERE role_name = {role:String}` +
-      (member === undefined ? "" : " AND grantee = {member:String}"),
+    `SELECT count() AS n FROM (SELECT ${replica} AS replica, groupUniqArray(role_name) AS roles, ` +
+      `groupUniqArrayIf(grantee, role_name = {role:String}) AS holders ` +
+      `${from(roles.source)} GROUP BY replica) WHERE ${isDirect}`,
     { ...roles.params, ...scope, role, ...(member === undefined ? {} : { member }) },
   );
   const members = Number(held?.n);

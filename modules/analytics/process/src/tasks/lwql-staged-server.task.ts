@@ -103,7 +103,7 @@ export class LwqlStagedServer {
   /**
    * Writes the project keys the server lacks and returns how many. The periodic push reaches a
    * server only once it serves, minutes after a switch. A server that reads its keys from
-   * PostgreSQL needs none.
+   * PostgreSQL, or copies them from there, needs none.
    */
   async fillProjectKeys(): Promise<number> {
     const { organizationId, findProjects } = this.input;

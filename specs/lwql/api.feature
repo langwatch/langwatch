@@ -1712,8 +1712,8 @@ Feature: LangWatchQL analytics SQL API — read-only native ClickHouse SQL over 
     And no subquery scan above the barrier carries that filter
 
   # The scoped-reader group's grant reads the live copy's stored definition
-  # (pg_get_viewdef): it must be a security barrier and carry the org-role and
-  # placement-role lookup, the pg_auth_members join and the rolname = current_user tie.
+  # (pg_get_viewdef): it must be a security barrier and carry the org-role lookup,
+  # the pg_auth_members join and the rolname = current_user tie.
   @integration
   Scenario: The scoped-reader group is granted only a live view that is provably row-scoped
     Given a live copy in lwql_scoped that is unscoped, or carries the org-role lookup without the membership join or the current-user tie
