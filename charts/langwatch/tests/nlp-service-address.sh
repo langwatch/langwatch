@@ -35,7 +35,9 @@ assert_address() {
   shift 2
   local out="${TMPDIR:-/tmp}/nlp-address-$label.yaml"
   local err="${TMPDIR:-/tmp}/nlp-address-$label.err"
-  if ! helm template acme . --set autogen.enabled=true "$@" >"$out" 2>"$err"; then
+  # langevals is on so that its own Deployment is checked too, whatever the chart's default.
+  if ! helm template acme . --set autogen.enabled=true --set langevals.enabled=true "$@" \
+    >"$out" 2>"$err"; then
     fail "$label" "render failed:
 $(cat "$err")"
     return
