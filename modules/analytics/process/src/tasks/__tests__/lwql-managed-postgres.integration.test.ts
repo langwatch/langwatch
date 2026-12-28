@@ -12,6 +12,7 @@ import {
   LWQL_PROJECT_KEYS_VIEW,
   LWQL_SCOPED_READER_GROUP,
   LWQL_SCOPED_SCHEMA,
+  lwqlPrivateLoginRole,
 } from "../../features/provisioning/rules/lwql-scoped-view.rules.ts";
 import {
   LOGIN_PASSWORD,
@@ -199,6 +200,20 @@ describe("given a placement of two organizations on a managed server and a third
       expect(await run({ sql: ALL_TENANTS, hash: hashes[PROJECT_A] ?? "" })).toEqual([
         { TenantId: PROJECT_A },
       ]);
+    });
+  });
+
+  describe("when the login the server holds has the role through another role only", () => {
+    /** @scenario "A held PostgreSQL login that is no direct member of its server's role is refused" */
+    it("refuses it in an upgrade without a login, and takes it back as a direct member", async () => {
+      const role = `"${lwqlPrivateLoginRole({ organizationId: PLACEMENT })}"`;
+      const upgrade = () => placement.converge({ keyMapMode: "postgres", login: null });
+      await scope.applyAll([`CREATE ROLE between_roles`, `GRANT ${role} TO between_roles`]);
+      await scope.applyAll([`REVOKE ${role} FROM ${LOGIN}`, `GRANT between_roles TO ${LOGIN}`]);
+
+      await expect(upgrade()).rejects.toMatchObject({ gap: "roleless" });
+      await scope.applyAll([`GRANT ${role} TO ${LOGIN} WITH INHERIT FALSE, SET FALSE`]);
+      await expect(upgrade()).resolves.toBeUndefined();
     });
   });
 

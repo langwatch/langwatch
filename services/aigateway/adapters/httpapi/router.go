@@ -2120,6 +2120,9 @@ func setMetaHeaders(w http.ResponseWriter, meta app.DispatchMeta) {
 	if meta.RealtimeSessionID != "" {
 		h.Set("X-LangWatch-Session-Id", meta.RealtimeSessionID)
 	}
+	if meta.UnreportedSessions > 0 {
+		h.Set("X-LangWatch-Usage-Warning", fmt.Sprintf("realtime_unreported_sessions:%d", meta.UnreportedSessions))
+	}
 }
 
 // Pre-allocated SSE framing bytes — three w.Write calls instead of one

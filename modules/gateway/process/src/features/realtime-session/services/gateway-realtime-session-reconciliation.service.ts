@@ -33,12 +33,12 @@ export interface RealtimeSessionReconciliationRepository {
     now: Instant;
     limit: number;
   }) => Promise<GatewayRealtimeSession[]>;
-  /** Closes one at what was recorded, or at an estimate when nothing was. */
+  /** Closes one at what was recorded, or with its cost unknown when nothing was. */
   settleSession: (input: {
     session: GatewayRealtimeSession;
     orphaned: boolean;
     now: Instant;
-  }) => Promise<"estimated" | "closed">;
+  }) => Promise<"unreported" | "closed">;
   listOpenElevenLabsSessions: (input: {
     mintedBefore: Instant;
     limit: number;
@@ -138,7 +138,7 @@ export class GatewayRealtimeSessionReconciliationService {
     confirmed: number;
     expired: number;
     settled: number;
-    estimated: number;
+    unreported: number;
   }> {
     const expired = await this.repository.expireStaleSessions({ now });
     const settlement = await this.settleMeteredSessions(now);
@@ -170,7 +170,7 @@ export class GatewayRealtimeSessionReconciliationService {
    */
   private async settleMeteredSessions(
     now: Instant,
-  ): Promise<{ settled: number; estimated: number }> {
+  ): Promise<{ settled: number; unreported: number }> {
     const limit = this.config.maxSettlementsPerTick;
     const orphaned = await this.repository.listOrphanedGatewaySessions({ now, limit });
     const overdue = await this.repository.listSessionsAwaitingSettlement({ now, limit });
@@ -183,12 +183,12 @@ export class GatewayRealtimeSessionReconciliationService {
     ];
 
     let settled = 0;
-    let estimated = 0;
+    let unreported = 0;
     for (const { session, orphaned: lost } of batch) {
       try {
         const outcome = await this.repository.settleSession({ session, orphaned: lost, now });
         settled += 1;
-        if (outcome === "estimated") estimated += 1;
+        if (outcome === "unreported") unreported += 1;
       } catch (error) {
         this.logger.warn(
           { error, sessionId: session.id },
@@ -197,7 +197,7 @@ export class GatewayRealtimeSessionReconciliationService {
       }
     }
 
-    return { settled, estimated };
+    return { settled, unreported };
   }
 
   private async reconcile(session: GatewayRealtimeSessionRecord): Promise<boolean> {

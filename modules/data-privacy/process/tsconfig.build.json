@@ -100,6 +100,12 @@
       "path": "../../../packages/config/tsconfig.build.json"
     },
     {
+      "path": "../../coding-agent/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../../packages/span-normalisation/tsconfig.build.json"
+    },
+    {
       "path": "../../../packages/aws-client/tsconfig.build.json"
     },
     {

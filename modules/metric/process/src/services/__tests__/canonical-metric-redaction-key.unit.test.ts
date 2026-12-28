@@ -21,6 +21,7 @@ async function recordKeysOf(
 ): Promise<(string | undefined)[]> {
   const keys: (string | undefined)[] = [];
   const redaction: MetricRedaction = {
+    dropMetricContent: async () => undefined,
     redactMetricAttributes: async (metric) => {
       keys.push(metric.recordKey);
     },

@@ -83,6 +83,8 @@ const SERVER_OWNED_TABLES: ReadonlyMap<string, string> = new Map([
   ["lwql_api_key_tenant_map", "LangWatchQL provisioning writes it on each server"],
   // A table of its own on a server with a pushed key map, a view elsewhere.
   ["lwql_project_keys", "LangWatchQL provisioning writes it on each server"],
+  // A managed server's own copy of the key rows PostgreSQL shows it.
+  ["lwql_project_keys_local", "LangWatchQL copies it from PostgreSQL on each server"],
 ]);
 
 /** The copy makes helper tables with such a name, and ClickHouse the ones inside a view. */

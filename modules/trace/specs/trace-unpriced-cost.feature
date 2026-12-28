@@ -52,3 +52,31 @@ Feature: Unpriced cost recorded when a trace is folded
     Given a trace analytics state with two unpriced spans
     When it is written as a row and read back
     Then the state still counts two unpriced spans and lists their model
+
+  # A voice session that closed with no usage report has no cost to price. Its
+  # span says so, and the trace must not read as a call that cost nothing.
+
+  @unit
+  Scenario: A voice session with no usage reported marks its trace
+    Given a span of a voice session that closed with no usage reported
+    When the span is folded into its trace
+    Then the trace's attributes say the usage was not reported
+
+  @integration
+  Scenario: The trace drawer says when the cost of a voice session is not known
+    Given a trace whose voice session closed with no usage reported
+    When the trace drawer opens
+    Then the header shows the cost as "Not known"
+
+  @integration
+  Scenario: The trace drawer keeps the known cost beside the unknown one
+    Given a trace with a priced span and a voice session with no usage reported
+    When the trace drawer opens
+    Then the header shows the known cost
+    And it says the cost of the voice session is not known
+
+  @integration
+  Scenario: Usage reported late replaces the unknown cost in the trace drawer
+    Given a voice session whose usage was reported after it closed
+    When the trace drawer opens
+    Then the header shows the reported cost and nothing as not known

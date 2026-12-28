@@ -71,6 +71,7 @@ function deployment() {
     dependencies: {
       traces,
       dataPrivacy: createApiFixture<DataPrivacyApi>({
+        dropMetricContent: async () => undefined,
         redactMetricAttributes: async () => undefined,
       }),
       // Read only by the pipeline's handlers, which this door never runs.
