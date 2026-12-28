@@ -70,13 +70,15 @@ export interface MonitorRepository {
   }): Promise<boolean>;
   /**
    * Records that a monitor still at `revision` (its `updatedAt`) reached its daily cap and runs
-   * again at `until`, keeping its `updatedAt`; false when it is gone or was changed since.
+   * again at `until`, keeping its `updatedAt`; false when it is gone, was changed since, or runs
+   * again no sooner already, unless that is the end it `replaces`.
    */
   markCapped(input: {
     id: string;
     projectId: string;
     revision: Instant;
     until: Instant;
+    replaces?: Instant;
   }): Promise<boolean>;
   /**
    * The upgrade move's write on a monitor still at `revision` (its `updatedAt`), which it keeps:

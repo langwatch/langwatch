@@ -414,6 +414,12 @@ describe("an online evaluation under a blocking budget that is spent", () => {
     const ended = [
       expect.objectContaining({ monitorId: MONITOR, cappedUntil: cappedUntil.getTime() }),
     ];
+    const takenOver = [
+      expect.objectContaining({
+        resumesAt: today.endsAt,
+        replacesUntil: cappedUntil.getTime(),
+      }),
+    ];
 
     /** @scenario "A budget that ends sooner takes over a longer stop" */
     it("moves to the daily cap's date when only the cap is still spent", async () => {
@@ -423,8 +429,8 @@ describe("an online evaluation under a blocking budget that is spent", () => {
       const events = await run.evaluate();
 
       expect(events).toEqual(skippedAs("daily_cap_reached", expect.any(String)));
-      expect(run.resumed).toEqual(ended);
-      expect(run.stops).toEqual([expect.objectContaining({ resumesAt: today.endsAt })]);
+      expect(run.resumed).toEqual([]);
+      expect(run.stops).toEqual(takenOver);
     });
 
     /** @scenario "A budget that ends sooner takes over a longer stop" */
@@ -439,9 +445,9 @@ describe("an online evaluation under a blocking budget that is spent", () => {
       expect(run.stops).toEqual([]);
     });
 
-    /** @scenario "A stop whose end was not recorded is not replaced by a shorter one" */
-    it("records the shorter stop only once the end of the longer one is recorded", async () => {
-      const run = harness({ answer: dailyCapSpent(), failedResumes: 1 });
+    /** @scenario "A shorter stop that was not recorded leaves the longer one" */
+    it("records the shorter stop on the next run when it could not be recorded", async () => {
+      const run = harness({ answer: dailyCapSpent(), failedRecords: 1 });
       run.deps.monitors.getById.mockResolvedValue(marked());
 
       const events = await run.evaluate();
@@ -451,8 +457,8 @@ describe("an online evaluation under a blocking budget that is spent", () => {
 
       await run.evaluate();
 
-      expect(run.resumed).toEqual(ended);
-      expect(run.stops).toEqual([expect.objectContaining({ resumesAt: today.endsAt })]);
+      expect(run.resumed).toEqual([]);
+      expect(run.stops).toEqual(takenOver);
     });
 
     /** @scenario "A budget that could not be read ends no longer stop" */

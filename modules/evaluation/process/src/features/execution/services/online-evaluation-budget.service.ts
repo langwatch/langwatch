@@ -88,16 +88,17 @@ export class OnlineEvaluationBudgetService {
     }
     const models = [...new Set([...otherModels, model])];
     let answer = await this.askForEach({ projectId, monitor, models });
+    let isSooner = false;
     if (asksEveryBudget && !isHistorical && endsBeforeMark({ answer, monitor })) {
       // The reading may be older than the mark, so only one taken now ends or shortens it.
       answer = await this.askForEach({ projectId, monitor, models, isFresh: true });
-      // A mark whose end was not recorded is still there, so a shorter stop waits for a later run.
-      if (endsBeforeMark({ answer, monitor }) && (await this.endStop({ projectId, monitor }))) {
-        monitor = { ...monitor, cappedUntil: null };
-      }
+      isSooner = endsBeforeMark({ answer, monitor });
     }
-    if (answer.decision !== "stop") return MAY_RUN;
-    if (!isHistorical) await this.recordStop({ projectId, monitor, stop: answer.stop });
+    if (answer.decision !== "stop") {
+      if (isSooner) await this.endStop({ projectId, monitor });
+      return MAY_RUN;
+    }
+    if (!isHistorical) await this.recordStop({ projectId, monitor, stop: answer.stop, isSooner });
     return { kind: "stopped", stop: answer.stop };
   }
 
@@ -154,17 +155,20 @@ export class OnlineEvaluationBudgetService {
 
   /**
    * One fact per evaluation, UTC day, limit, revision and minute while the evaluation is not
-   * marked: a budget can stop it twice a day, and a late resume can clear a newer mark. The
-   * event's own key absorbs another process's. Never throws: the run stays skipped either way.
+   * marked, and one that takes over a mark that ends later. The event's own key absorbs another
+   * process's. Never throws: the run stays skipped either way.
    */
   private async recordStop({
     projectId,
     monitor,
     stop,
+    isSooner,
   }: {
     projectId: string;
     monitor: BudgetedMonitor;
     stop: OnlineEvaluationBudgetStop;
+    /** Whether a reading taken now ends before the mark, which it then replaces. */
+    isSooner: boolean;
   }): Promise<void> {
     const now = nowEpochMs();
     const { day } = spendDayOf(now);
@@ -172,9 +176,12 @@ export class OnlineEvaluationBudgetService {
     const monitorRevision = monitor.updatedAt.getTime();
     const budgetId = budget.kind === "budget" ? budget.id : "";
     const resumesAt = markEndOf(stop);
-    if ((monitor.cappedUntil?.getTime() ?? 0) >= resumesAt) return;
+    const markedUntil = monitor.cappedUntil?.getTime() ?? 0;
+    if (markedUntil >= resumesAt && !isSooner) return;
+    const replaced = isSooner ? { replacesUntil: markedUntil } : {};
     const minute = Math.floor(now / 60_000);
-    const key = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute].join(":");
+    const stopped = [projectId, monitor.id, day, budgetId, limitUsd, monitorRevision, minute];
+    const key = [...stopped, replaced.replacesUntil ?? ""].join(":");
     if (this.#recorded.has(key)) return;
     this.remember(key);
     this.logger.info(
@@ -191,6 +198,7 @@ export class OnlineEvaluationBudgetService {
         monitorRevision,
         spentUsd: stop.spentUsd,
         resumesAt,
+        ...replaced,
         ...(budget.kind === "budget" ? { budget: { id: budget.id, name: budget.name } } : {}),
       });
     } catch (error) {
@@ -202,14 +210,14 @@ export class OnlineEvaluationBudgetService {
     }
   }
 
-  /** Raising a budget changes no monitor, so its mark is ended here. False when not recorded. */
+  /** Raising a budget changes no monitor, so its mark is ended here. */
   private async endStop({
     projectId,
     monitor,
   }: {
     projectId: string;
     monitor: BudgetedMonitor;
-  }): Promise<boolean> {
+  }): Promise<void> {
     const cappedUntil = monitor.cappedUntil?.getTime() ?? 0;
     const monitorRevision = monitor.updatedAt.getTime();
     try {
@@ -220,13 +228,11 @@ export class OnlineEvaluationBudgetService {
         monitorRevision,
         cappedUntil,
       });
-      return true;
     } catch (error) {
       this.logger.warn(
         { projectId, monitorId: monitor.id, error },
         "The end of the online evaluation's stop was not recorded; a later run records it",
       );
-      return false;
     }
   }
 

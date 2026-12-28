@@ -40,12 +40,15 @@ export class MonitorDailyCapService {
     if (!monitor) return;
     if (!fact.budget && monitor.dailyCapUsd !== fact.capUsd) return;
     if (monitor.updatedAt.getTime() !== fact.monitorRevision) return;
-    if ((monitor.cappedUntil?.getTime() ?? 0) >= fact.resumesAt) return;
+    const markedUntil = monitor.cappedUntil?.getTime() ?? 0;
+    const isReplaced = markedUntil === fact.replacesUntil;
+    if (markedUntil >= fact.resumesAt && !isReplaced) return;
 
     const marked = await this.repository.markCapped({
       ...key,
       revision: fromDate(monitor.updatedAt),
       until: Temporal.Instant.fromEpochMilliseconds(fact.resumesAt),
+      ...(isReplaced ? { replaces: Temporal.Instant.fromEpochMilliseconds(markedUntil) } : {}),
     });
     if (!marked) throw new MonitorCappedMarkRaceError(fact.monitorId);
     logger.info(

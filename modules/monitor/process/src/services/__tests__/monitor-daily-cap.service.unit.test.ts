@@ -94,6 +94,24 @@ describe("monitor's daily cap mark", () => {
     });
   });
 
+  describe("when evaluation reports a stop that takes over a later one", () => {
+    /** @scenario "A stop that takes over a later one moves the mark to its earlier end" */
+    it.each([
+      { carried: "the end it takes over", cappedUntil: NEW_YEAR, expected: MIDNIGHT },
+      {
+        carried: "another later end",
+        cappedUntil: new Date("2027-02-01T00:00:00.000Z"),
+        expected: new Date("2027-02-01T00:00:00.000Z"),
+      },
+    ])("answers for a monitor that carries $carried", async ({ cappedUntil, expected }) => {
+      const { service, read } = harness([{ ...stored, cappedUntil }]);
+
+      await service.markCapped({ ...fact, replacesUntil: NEW_YEAR.getTime() });
+
+      expect((await read())?.cappedUntil).toEqual(expected);
+    });
+  });
+
   describe("when evaluation reports the monitor runs again", () => {
     /** @scenario "A resumed fact clears the capped mark" */
     it("clears the mark and leaves the revision as it was", async () => {

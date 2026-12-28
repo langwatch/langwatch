@@ -679,6 +679,32 @@ function contractCases(backend: Backend): void {
       });
     });
 
+    /** @scenario "Only the end a stop names as taken over moves to an earlier one" */
+    it("moves to an earlier capped-until only from the one it replaces", async () => {
+      const written = await backend.repository().create(creation());
+      const key = { id: written.id, projectId: backend.projectId() };
+      const revision = fromDate(written.updatedAt);
+      const later = Temporal.Instant.from("2027-01-01T00:00:00Z");
+      const until = Temporal.Instant.from("2026-12-14T00:00:00Z");
+      await backend.repository().markCapped({ ...key, revision, until: later });
+
+      const another = await backend.repository().markCapped({
+        ...key,
+        revision,
+        until,
+        replaces: Temporal.Instant.from("2027-02-01T00:00:00Z"),
+      });
+      const named = await backend
+        .repository()
+        .markCapped({ ...key, revision, until, replaces: later });
+
+      expect([another, named]).toEqual([false, true]);
+      await expect(backend.repository().findById(key)).resolves.toMatchObject({
+        cappedUntil: new Date("2026-12-14T00:00:00.000Z"),
+        updatedAt: written.updatedAt,
+      });
+    });
+
     /** @scenario "A resumed fact about another mark or revision clears nothing" */
     it("clears only the mark and the revision it is told", async () => {
       const written = await backend.repository().create(creation());

@@ -54,15 +54,12 @@ export function budgetHarness({
   answer = { decision: "allow" },
   flag = true,
   failedRecords = 0,
-  failedResumes = 0,
   logger,
 }: {
   answer?: OnlineEvaluationBudgetCheck | Error;
   flag?: boolean;
   /** How many stops fail to be recorded before one succeeds. */
   failedRecords?: number;
-  /** How many ends of a stop fail to be recorded before one succeeds. */
-  failedResumes?: number;
   logger?: Logger;
 } = {}) {
   /** `fresh` answers a check that reads the ledger now, when it differs from `answer`. */
@@ -83,7 +80,6 @@ export function budgetHarness({
   const stops: RecordOnlineEvaluationCappedCommandData[] = [];
   const resumed: RecordOnlineEvaluationResumedCommandData[] = [];
   let failuresLeft = failedRecords;
-  let resumeFailuresLeft = failedResumes;
   const lifecycle = EvaluationLifecycleService.create();
   lifecycle.connect(
     createApiFixture<EventingCommands<EvaluationLifecyclePipeline>>({
@@ -102,10 +98,6 @@ export function budgetHarness({
         EventingCommandSender<RecordOnlineEvaluationResumedCommandData>
       >({
         send: async (resume) => {
-          if (resumeFailuresLeft > 0) {
-            resumeFailuresLeft -= 1;
-            throw new Error("the lifecycle pipeline is down");
-          }
           resumed.push(resume);
         },
       }),

@@ -150,16 +150,16 @@ Feature: Online evaluations spend within the gateway's budgets
   Scenario: A budget that ends sooner takes over a longer stop
     Given an evaluation marked stopped until next month by a budget that was then raised
     When a trace is stopped by the evaluation's own daily cap, and a reading taken now says so too
-    Then one online_evaluation_resumed fact is recorded for the mark it carried
-    And a stop until 00:00 UTC is recorded
-    But when the reading taken now still names next month, neither is recorded
+    Then one stop until 00:00 UTC is recorded, which names the mark it takes over
+    And no online_evaluation_resumed fact is recorded, since the two could arrive in either order
+    But when the reading taken now still names next month, no stop is recorded
 
   @unit
-  Scenario: A stop whose end was not recorded is not replaced by a shorter one
+  Scenario: A shorter stop that was not recorded leaves the longer one
     Given an evaluation marked stopped until next month by a budget that was then raised
-    When its own daily cap stops a trace and the end of the longer stop fails to be recorded
-    Then no stop until 00:00 UTC is recorded, and the evaluation still reads as marked
-    But the next stopped trace records both
+    When its own daily cap stops a trace and that stop fails to be recorded
+    Then the trace is skipped, and the evaluation still reads as marked
+    But the next stopped trace records the stop until 00:00 UTC
 
   @unit
   Scenario: A budget that could not be read ends no longer stop
