@@ -109,6 +109,8 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
     }
   };
 
+  const waysLeft: string[] = [];
+
   /** What a driver leaves that died while the writes of `a` waited to go to the placement. */
   const dieHolding = async () => {
     await addOrganizations("a");
@@ -119,6 +121,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
       rosterTable: '"unused"',
     });
     const way = `langwatch_move_${fenceLabelOf({ label: PLACEMENT, organizationId: PLACEMENT })}_1`;
+    waysLeft.push(way);
     await shared.command({ query: `CREATE DATABASE ${way}` });
     const number = await ledger.prepare({
       from: await ledger.read(),
@@ -264,6 +267,9 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
 
   afterEach(async () => {
     vi.restoreAllMocks();
+    for (const way of waysLeft.splice(0)) {
+      await shared.command({ query: `DROP DATABASE IF EXISTS ${way} SYNC` });
+    }
     await postgres.clear();
   });
 
@@ -722,7 +728,7 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
 
   /** @scenario "A new run opens the group before it asks the placement" */
   it("opens the group in a new run too, which then moves nobody", async () => {
-    const way = await dieHolding();
+    await dieHolding();
 
     await expect(move({ from: inputWithoutPlacement() })).rejects.toMatchObject({
       code: "placement_move_incomplete",
@@ -731,7 +737,6 @@ describe.skipIf(!DB_URL || !CH_URL)("given organizations on the shared server", 
 
     expect(await recordOf()).toMatchObject({ phase: "open", writeDatabase: null, heldUntil: null });
     expect(await postgres.labels()).toEqual({ [org("a")]: null });
-    await shared.command({ query: `DROP DATABASE IF EXISTS ${way} SYNC` });
   }, 60_000);
 
   /** @scenario "Late rows are brought over by the switch of each organization itself" */

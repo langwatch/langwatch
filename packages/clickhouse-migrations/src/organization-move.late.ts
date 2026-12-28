@@ -80,7 +80,10 @@ export async function bringLateRows({
 export interface MissingFound {
   /** Rows of the old server that the new one lacks, and that no delete there explains. */
   readonly missing: readonly MissingRows[];
-  /** Rows the new server lacks because the app deleted them there since the switch. */
+  /**
+   * Rows the new server lacked until its deletes since the switch were left out, by table. A row
+   * stored there between the two counts is among them.
+   */
   readonly deleted: readonly MissingRows[];
   /** Tables that lack rows where a delete since the switch may be why. */
   readonly unsure: readonly string[];
