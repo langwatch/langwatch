@@ -168,7 +168,7 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
         `UPDATE "Organization" SET "privateClickHouseLabel" = 'placement_free1' WHERE "id" = 'org_a'`,
       );
       await switching.query("COMMIT");
-    });
+    }).finally(() => Promise.allSettled([holding]));
 
     expect(wasHeldBefore).toBe(false);
     expect(await holding).toContain("Held, but a placement serves them already: 1");
@@ -182,14 +182,15 @@ describe.skipIf(!DB_URL)("given organizations and a private file of their ids", 
     const isRemoved = flags.includes("--remove");
     if (isRemoved) await fill({ lines: ["org_a"], args: ["--list=approved", "--dry-run=false"] });
     const args = ["--list=approved", "--dry-run=false", ...flags];
-    let both: Promise<string[]> = Promise.resolve([]);
+    let both: Promise<string>[] = [];
     await withRowLocked(async ({ client: first, pid }) => {
-      both = Promise.all([fill({ lines: ["org_a"], args }), fill({ lines: ["org_a"], args })]);
+      both = [fill({ lines: ["org_a"], args }), fill({ lines: ["org_a"], args })];
       await expect.poll(() => waitingBehind(pid)).toBe(2);
       await first.query("COMMIT");
-    });
+    }).finally(() => Promise.allSettled(both));
 
-    const lines = (await both).map((text) => text.split("\n").find((l) => l.startsWith(printed)));
+    const printouts = await Promise.all(both);
+    const lines = printouts.map((text) => text.split("\n").find((l) => l.startsWith(printed)));
     expect(new Set(lines)).toEqual(new Set([`${printed}: 0 of 0`, `${printed}: 1 of 1`]));
   });
 

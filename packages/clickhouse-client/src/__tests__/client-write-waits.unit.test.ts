@@ -459,6 +459,39 @@ describe("given a write that has used all the time it may wait", () => {
     expect((await late).outcome).toBeInstanceOf(OverloadedError);
     expect(server.stored).toEqual([["running"]]);
   });
+
+  /** @scenario "A write with no time left is refused where it would have to wait" */
+  it("is refused where an insert of the same moment takes the last slot of both kinds", async () => {
+    const admission = new ClickHouseStatementAdmission({
+      instance: "test-both-lanes",
+      maxConcurrent: 4,
+      reserveShare: 0.25,
+      telemetry: new SilentTelemetry(),
+      overloadErrorFactory: new OverloadFactory(),
+    });
+    let endReads = () => {};
+    const readsMayEnd = new Promise<void>((resolve) => (endReads = resolve));
+    const reads = [1, 2, 3].map(() =>
+      admission.run({ operation: "query", task: () => readsMayEnd }),
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(admission.laneStats()).toEqual([
+      { lane: "insert", inFlight: 0, queued: 0 },
+      { lane: "read", inFlight: 3, queued: 0 },
+    ]);
+    const sent: string[] = [];
+    const insert = (id: string, waitsUntil?: number) =>
+      admission.run({ operation: "insert", waitsUntil, task: async () => void sent.push(id) });
+
+    const first = insert("first");
+    const late = ending(insert("late", performance.now() - 1));
+    await first;
+
+    expect((await late).outcome).toBeInstanceOf(OverloadedError);
+    expect(sent).toEqual(["first"]);
+    endReads();
+    await Promise.all(reads);
+  });
 });
 
 describe("given a worker and a server that has no room for a statement", () => {

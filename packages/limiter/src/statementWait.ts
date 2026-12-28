@@ -41,6 +41,11 @@ export class StatementWait {
     this.timer.unref?.();
   }
 
+  /** Whether a limiter it entered was full, so that the statement had to queue. */
+  hadToQueue(): boolean {
+    return this.timer !== undefined;
+  }
+
   hasTimedOut(): boolean {
     return this.fired;
   }
