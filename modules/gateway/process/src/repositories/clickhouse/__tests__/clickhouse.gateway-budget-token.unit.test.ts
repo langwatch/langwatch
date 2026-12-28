@@ -1,5 +1,6 @@
 /**
- * A server that refuses a debit's insert token still gets the debit.
+ * A server that refuses a debit's insert token still gets the debit, and a debit of several
+ * budgets fails only once none of its inserts is under way.
  * Spec: specs/ai-gateway/budgets.feature
  */
 import { nowInstant } from "@langwatch/time";
@@ -33,10 +34,16 @@ function serverRefusingTokens({ code }: { code: string }) {
   return { resolve, tried, stored };
 }
 
-function debitOf({ gatewayRequestId }: { gatewayRequestId: string }) {
+function debitOf({
+  gatewayRequestId,
+  budgetId = "budget-1",
+}: {
+  gatewayRequestId: string;
+  budgetId?: string;
+}) {
   return {
     tenantId: "project-a",
-    budgetId: "budget-1",
+    budgetId,
     scope: "PROJECT" as const,
     scopeId: "project-a",
     window: "MONTH" as const,
@@ -82,5 +89,35 @@ describe("given a ClickHouse server that takes no insert token for a view", () =
       ).rejects.toThrow("ClickHouse refused the insert with 252");
       expect(server.stored).toEqual([]);
     });
+  });
+});
+
+describe("given a request that charges two budgets", () => {
+  /** @scenario "A debit that fails has no insert under way" */
+  it("fails with the first failure, and only once the other budget's insert ended", async () => {
+    let endSlowInsert = () => {};
+    const slowInsert = new Promise<void>((resolve) => (endSlowInsert = resolve));
+    const budget = GatewayBudgetClickHouseRepository.create(async () => ({
+      query: async () => ({ json: async () => [] }),
+      insert: async ({ values }: Insert) => {
+        if (values[0]?.BudgetId === "budget-1") throw refusalOf("252");
+        await slowInsert;
+      },
+    }));
+    let hasEnded = false;
+
+    const failure = budget
+      .insertDebitsForBudgets([
+        debitOf({ gatewayRequestId: "request-1" }),
+        debitOf({ gatewayRequestId: "request-1", budgetId: "budget-2" }),
+      ])
+      .catch((error: unknown) => error)
+      .finally(() => (hasEnded = true));
+    await new Promise((resolve) => setImmediate(resolve));
+    const hadEndedBefore = hasEnded;
+    endSlowInsert();
+
+    expect(await failure).toEqual(refusalOf("252"));
+    expect(hadEndedBefore).toBe(false);
   });
 });

@@ -246,6 +246,18 @@ Feature: AI Gateway — Budgets
     When both store it
     Then the total of each budget counts the request once
 
+  @integration
+  Scenario: A repeated debit in one flush with another request takes nothing from that one
+    Given two senders of one request's debit and a sender of another request's debit to the same budget
+    When the server stores the repeated debit and the other request's debit in one flush
+    Then the total of the budget counts each request once
+
+  @unit
+  Scenario: A debit that fails has no insert under way
+    Given a request that charges two budgets, each with an insert of its own
+    When the insert of the first budget fails while the other one is under way
+    Then the debit fails with that failure once the other insert ended
+
   @unit
   Scenario: A debit is stored on a server that takes no insert token for a view
     Given a ClickHouse server that refuses an async insert whose token counts for a view
@@ -958,4 +970,3 @@ Feature: AI Gateway — Budgets
     Given a budget with a recent debit whose status the page does not know
     When a manager opens the budget's detail page
     Then the debit is listed with its status shown as the wire sent it, not lower-cased
-

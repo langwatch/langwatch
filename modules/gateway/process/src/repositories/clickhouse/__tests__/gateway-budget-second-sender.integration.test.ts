@@ -36,14 +36,22 @@ let over: GatewayClickHouseResolver;
 
 type Insert = Parameters<GatewayClickHouseClient["insert"]>[0];
 
-/** The client of `senders` senders: no insert leaves before all of them have looked. */
+/**
+ * The client of `senders` senders: no insert leaves before all of them have looked. With
+ * `storedAlone`, the first insert of that request is stored before any other one leaves.
+ */
 function whereAllLookFirst({
   senders,
   asyncInsert,
+  storedAlone,
 }: {
   senders: number;
   asyncInsert: 0 | 1;
+  storedAlone?: string;
 }): GatewayClickHouseResolver {
+  const alone = new EventEmitter();
+  const aloneStored = storedAlone === undefined ? Promise.resolve() : once(alone, "stored");
+  let isAloneSent = storedAlone === undefined;
   const looked = new EventEmitter();
   const allLooked = once(looked, "all");
   let looks = 0;
@@ -58,16 +66,34 @@ function whereAllLookFirst({
       },
       insert: async (input: Insert) => {
         await allLooked;
-        return client.insert({
+        const isAlone = !isAloneSent && input.values[0]?.GatewayRequestId === storedAlone;
+        if (isAlone) isAloneSent = true;
+        else await aloneStored;
+        await client.insert({
           ...input,
-          clickhouse_settings: { ...input.clickhouse_settings, async_insert: asyncInsert },
+          clickhouse_settings: {
+            ...input.clickhouse_settings,
+            async_insert: asyncInsert,
+            // Long enough for inserts of the same moment to be stored in one flush.
+            async_insert_use_adaptive_busy_timeout: 0,
+            async_insert_busy_timeout_ms: 300,
+          },
         });
+        if (isAlone) alone.emit("stored");
       },
     };
   };
 }
 
-function debitOf({ tenantId, budgetId }: { tenantId: string; budgetId: string }) {
+function debitOf({
+  tenantId,
+  budgetId,
+  gatewayRequestId = "grq-1",
+}: {
+  tenantId: string;
+  budgetId: string;
+  gatewayRequestId?: string;
+}) {
   return {
     tenantId,
     budgetId,
@@ -75,7 +101,7 @@ function debitOf({ tenantId, budgetId }: { tenantId: string; budgetId: string })
     scopeId: "vk-1",
     window: "MONTH" as const,
     virtualKeyId: "vk-1",
-    gatewayRequestId: "grq-1",
+    gatewayRequestId,
     amountNanoUsd: 5_000_000,
     tokensInput: 10,
     tokensOutput: 10,
@@ -105,6 +131,18 @@ async function storedOf(tenantId: string) {
   };
 }
 
+/** In how many flushes a tenant's rows were stored, by the first block of each part. */
+async function flushesOf(tenantId: string): Promise<number> {
+  const result = await admin.query({
+    query: `SELECT toUInt32(uniqExact(_block_number)) AS flushes FROM ${database}.${LEDGER}
+      WHERE TenantId = {tenantId:String}`,
+    query_params: { tenantId },
+    format: "JSONEachRow",
+  });
+  const [row] = await result.json<{ flushes: number }>();
+  return row!.flushes;
+}
+
 /**
  * The migrated tables and view again in a database of their own. A server of one replica keeps
  * insert tokens only on a table that says how many; replicated tables keep them by themselves.
@@ -116,6 +154,8 @@ async function copySchema(source: string): Promise<void> {
     await admin.command({
       query: `ALTER TABLE ${database}.${table} MODIFY SETTING non_replicated_deduplication_window = 100`,
     });
+    // A part keeps the number of its flush only until it is merged.
+    await admin.command({ query: `SYSTEM STOP MERGES ${database}.${table}` });
   }
   const result = await admin.query({
     query: `SELECT as_select FROM system.tables
@@ -192,6 +232,30 @@ describe.skipIf(!chUrl)("given a debit that two senders store", () => {
         { BudgetId: PROJECT_BUDGET_ID, rows: 1 },
       ];
       expect(await storedOf(tenantId)).toEqual({ ledger: once, totals: once });
+    });
+  });
+
+  describe.each([
+    { when: "all three are in one flush", storedAlone: undefined, flushes: 1 },
+    { when: "the first is stored before", storedAlone: "grq-a", flushes: 2 },
+  ])("when another request of the budget is stored beside it and $when", (given) => {
+    /** @scenario "A repeated debit in one flush with another request takes nothing from that one" */
+    it("counts both requests once", async () => {
+      const tenantId = `proj-beside-${given.flushes}`;
+      const budget = GatewayBudgetClickHouseRepository.create(
+        whereAllLookFirst({ senders: 3, asyncInsert: 1, storedAlone: given.storedAlone }),
+      );
+      const [repeated, other] = ["grq-a", "grq-b"].map((gatewayRequestId) =>
+        debitOf({ tenantId, budgetId: KEY_BUDGET_ID, gatewayRequestId }),
+      );
+
+      await Promise.all(
+        [repeated!, repeated!, other!].map((debit) => budget.insertDebitsForBudgets([debit])),
+      );
+
+      const both = [{ BudgetId: KEY_BUDGET_ID, rows: 2 }];
+      expect(await flushesOf(tenantId)).toBe(given.flushes);
+      expect(await storedOf(tenantId)).toEqual({ ledger: both, totals: both });
     });
   });
 });

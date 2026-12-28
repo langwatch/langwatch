@@ -642,9 +642,12 @@ export class GatewayBudgetClickHouseRepository implements GatewayBudgetSpendRepo
     }
     const fresh = rows.filter((r) => !existing.has(r.budgetId));
     const freshBudgetIds = [...new Set(fresh.map((row) => row.budgetId))];
-    await Promise.all(
+    // A job that ran again beside an insert still under way could send that one twice.
+    const ended = await Promise.allSettled(
       freshBudgetIds.map((id) => this.insertRows(fresh.filter((row) => row.budgetId === id))),
     );
+    const failed = ended.find((insert) => insert.status === "rejected");
+    if (failed !== undefined) throw failed.reason;
   }
 
   /**
