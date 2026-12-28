@@ -44,6 +44,7 @@ function ledgerOver({
   ) => ClickHouseServingServer | Promise<ClickHouseServingServer>;
 }) {
   const clickhouse = createApiFixture<ClickHouseQueryClient>({
+    moveMark: () => "",
     privateRoutes: () => routes,
     query: vi.fn().mockImplementation(async ({ organizationId }: QueryRequest) => ({
       rows: rowsOn((organizationId && routes.get(organizationId)) || "shared"),
