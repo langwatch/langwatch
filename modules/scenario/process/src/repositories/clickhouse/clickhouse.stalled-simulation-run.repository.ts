@@ -70,11 +70,8 @@ export class ClickHouseStalledSimulationRunRepository implements StalledSimulati
     const failures = results.filter((result) => result.status === "rejected");
     const [firstFailure] = failures;
     if (firstFailure && failures.length === results.length) throw firstFailure.reason;
-    for (const { reason } of failures) {
-      logger.warn(
-        { errorName: reason instanceof Error ? reason.name : typeof reason },
-        "The stalled-run sweep could not read one ClickHouse server",
-      );
+    for (const { reason: error } of failures) {
+      logger.warn({ error }, "The stalled-run sweep could not read one ClickHouse server");
     }
 
     const read = results.flatMap((result) => (result.status === "fulfilled" ? [result.value] : []));

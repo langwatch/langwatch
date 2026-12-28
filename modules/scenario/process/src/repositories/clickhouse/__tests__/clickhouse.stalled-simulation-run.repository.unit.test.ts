@@ -4,10 +4,18 @@ import {
   type ClickHouseServingServer,
   type QueryRequest,
 } from "@langwatch/clickhouse-client";
+import type * as Observability from "@langwatch/observability";
 import { clickHouseQueryClientDouble } from "@langwatch/test-harness/client-doubles/clickhouse";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 
 import { ClickHouseStalledSimulationRunRepository } from "../clickhouse.stalled-simulation-run.repository.ts";
+
+const warn = vi.hoisted(() => vi.fn());
+
+vi.mock("@langwatch/observability", async (importActual) => ({
+  ...(await importActual<typeof Observability>()),
+  createLogger: () => ({ warn }),
+}));
 
 const SWEEP = { now: 1_800_000_000_000, thresholdMs: 1_000 };
 const MANAGED_URL = "http://managed.test/free1";
@@ -121,6 +129,14 @@ describe("ClickHouseStalledSimulationRunRepository", () => {
         runs: [onShared],
         everyServerRead: false,
       });
+      expect(warn).toHaveBeenLastCalledWith(
+        {
+          error: expect.objectContaining({
+            message: expect.stringContaining("Check the query and deploy ordering"),
+          }),
+        },
+        "The stalled-run sweep could not read one ClickHouse server",
+      );
     });
 
     /** @scenario "A server with too many stalled runs does not hide the others'" */
