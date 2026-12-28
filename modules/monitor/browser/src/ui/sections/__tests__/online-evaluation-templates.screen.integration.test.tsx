@@ -633,7 +633,6 @@ describe("given a project", () => {
         renderWithMonitorHost(
           <NewOnlineEvaluationScreen />,
           new FakeMonitorHost({
-            editorEnabled: true,
             query: { template: "right-language" },
             grants: new Set(["evaluations:view", "evaluations:manage", "analytics:view"]),
           }),
