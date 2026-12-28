@@ -76,8 +76,8 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "ragas/rubrics_based_scoring",
-        settings: null,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "openai/gpt-5-mini" },
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
           expansions: [],
@@ -98,8 +98,8 @@ describe("a skip from the trace versus a skip from the evaluator", () => {
       const result = await service.executeForTrace({
         projectId: "proj-1",
         traceId: "trace-1",
-        evaluatorType: "ragas/rubrics_based_scoring",
-        settings: null,
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: "openai/gpt-5-mini" },
         mappings: {
           mapping: { input: { source: "input" }, output: { source: "output" } },
           expansions: [],
