@@ -19,6 +19,7 @@ import {
   type ProjectApi,
   type ProjectLegacyKey,
   type ProjectLegacyKeyStatus,
+  type ProjectPersonalPrivacy,
 } from "@langwatch/project-contract";
 
 /** A scope a probe is asked at, when the declaration resolved a different one. */
@@ -71,6 +72,13 @@ export interface ProjectBrowserApi {
     organizationId: string;
     by: Readonly<{ id: string }>;
   }): Promise<AggregateMemberCandidate[]>;
+  /** ADR-272: what the screens may say about personal projects, and whether this one is closed. */
+  personalPrivacy(input: {
+    organizationId: string;
+    projectId?: string | undefined;
+    projectSlug?: string | undefined;
+    by: Readonly<{ id: string }>;
+  }): Promise<ProjectPersonalPrivacy>;
 }
 
 export const ProjectBrowserApi = moduleApi<ProjectBrowserApi>()("project");
@@ -228,6 +236,18 @@ export const projectTrpcTransport: TrpcRouterDeclaration<ProjectBrowserApi, type
     .withPermission("organization:manage")
     .handle(({ app, input, actor }) =>
       app.aggregateMemberCandidates({ organizationId: input.organizationId, by: actor }),
+    )
+
+    /** Asked of the organisation: a project closed to the reader could not be asked of itself. */
+    .procedure("personalPrivacy")
+    .withPermission("organization:view")
+    .handle(({ app, input, actor }) =>
+      app.personalPrivacy({
+        organizationId: input.organizationId,
+        projectId: input.projectId,
+        projectSlug: input.projectSlug,
+        by: actor,
+      }),
     )
     .build();
 

@@ -9,6 +9,8 @@ const GENERIC_LINK_REFUSAL = "We could not connect this sign-in method. Try agai
 
 const LINK_REFUSAL_COPY: ReadonlyMap<string, string> = new Map([
   ["PROVIDER_NOT_FOUND", "This sign-in method is not available here."],
+  // A menu loaded before Claude's release flag went off (ADR-268 decision 11).
+  ["CLAUDE_SIGN_IN_UNAVAILABLE", "Claude isn't available here. Connect another sign-in method."],
 ]);
 
 /** Better Auth's error body: only the code is read. */

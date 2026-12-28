@@ -25,14 +25,11 @@ Feature: Malformed unicode in a span never permanently fails ClickHouse ingest
   # dead-lettered. In production this dead-lettered 13 groups for one project on
   # a single bad character.
   #
-  # The fix sets `input_format_json_throw_on_bad_escape_sequence: 0` on the span
-  # insert — exactly what ClickHouse's own error message recommends. ClickHouse
-  # then keeps the bad escape sequence as text instead of throwing, so the span
-  # is stored. This is handled once, at the insert boundary, per batch and O(1),
-  # rather than walking and rewriting every string of every span (attribute
-  # keys/values, names, statuses, event names — an unbounded per-span payload) on
-  # the hot ingest path just to pre-empt the parser. Valid strings are never
-  # touched; only the rare malformed one is stored verbatim.
+  # The routed client replaces such a half with U+FFFD in every insert's rows
+  # (specs/clickhouse/single-client-access.feature). The span insert also sets
+  # `input_format_json_throw_on_bad_escape_sequence: 0`, ClickHouse's own advice,
+  # which was the only guard before. Alone it is not enough: when an escaped quote
+  # follows the half, ClickHouse ends the string there and refuses the row.
   # =========================================================================
 
   Background:

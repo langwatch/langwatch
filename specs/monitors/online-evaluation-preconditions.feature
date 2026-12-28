@@ -3,7 +3,7 @@ Feature: Online Evaluation Preconditions Renewal
   I want powerful preconditions using the same filters available across LangWatch
   So that evaluations only run on relevant traces
 
-  # 22 of 26 scenarios bound. Remaining 4 @unimplemented scenarios:
+  # 30 of 34 scenarios bound. Remaining 4 @unimplemented scenarios:
   # - "Nested key filter": metadata.value/contains backend logic has no unit test yet
   # - "Sentiment filter": no sentiment.input_sentiment matcher in PRECONDITION_FIELD_MATCHERS
   # - "Migration adds origin precondition": no migration test exists
@@ -71,6 +71,15 @@ Feature: Online Evaluation Preconditions Renewal
     When a trace the preview shows as not matching arrives
     Then the online evaluation does not run on it
     And a field added to the editor without a case in the agreement test fails that test
+
+  @unit
+  Scenario: A regex on a list field tests its JSON form, as stored monitors ran
+    Given a trace whose spans used the model "gpt-6-luna"
+    When a precondition says spans.model matches_regex "luna$"
+    Then the precondition fails, because the list is tested as the text ["gpt-6-luna"]
+    When a precondition says spans.model matches_regex "luna"
+    Then the precondition passes
+    And the preview and the run on the worker give the same answer
 
   @unit
   Scenario: Try it out reads a sample trace's own events for an event precondition
@@ -211,6 +220,78 @@ Feature: Online Evaluation Preconditions Renewal
     Given a precondition: metadata.user_id not_contains "admin"
     When a trace arrives with no user_id set
     Then the precondition passes
+
+  # ────────────────────────────────────────────
+  # Preconditions no run can apply
+  # ────────────────────────────────────────────
+  # A run never drops an element it cannot read: it holds the run with a named reason.
+  # The one exception is a stored "not_contains" on a field no run reads: that field has no
+  # value, which never contains the text, so the element holds for every trace, as it did
+  # before writes were checked. Writes refuse such an element for every rule.
+
+  @unit
+  Scenario: Each precondition element no run can apply is named by its position
+    Given a precondition list holding an unknown field, an unknown rule, a value over 500 characters,
+      a pattern that does not compile, a pattern that could take too long to match,
+      a metadata.value whose key is missing or only the "metadata." prefix,
+      an event metric or detail key with no event type, and an element that is not an object
+    When the list is checked
+    Then each bad element is named by its position and the key that is wrong
+    And a valid element, an empty list and the legacy {} have no problem
+
+  @unit
+  Scenario: A precondition list with one invalid element is refused on write, naming the element
+    Given a create or update of an online evaluation over REST or tRPC
+    And its preconditions hold one valid element and one with the rule "starts_with"
+    When the door validates the input
+    Then it is refused as a validation error (422 over REST) naming "preconditions.1.rule"
+    And nothing is written
+
+  @unit
+  Scenario: Try it out refuses a precondition the run would hold, naming the element
+    Given a precondition on "metadata.value" with no metadata key
+    When I try the preconditions out on sample traces
+    Then it is refused as a validation error on preconditions naming precondition 0
+    And no sample trace is shown as passing
+
+  @unit
+  Scenario: A stored precondition list with an invalid element holds the run with a named reason
+    Given an online evaluation stored before preconditions were checked on write
+    And its preconditions hold one valid element and one on the unknown field "spans.media"
+    When a trace arrives
+    Then the evaluation is reported as skipped with a reason naming precondition 1 and its field
+    And no evaluator is called
+
+  @unit
+  Scenario Outline: A stored not_contains on a field no run reads still judges the trace
+    Given an online evaluation stored before preconditions were checked on write
+    And its only precondition is <field> not_contains "<value>" <key>
+    When a trace arrives
+    Then the evaluation judges the trace, as it did before the check
+    And a field with no value counts as not containing the text
+
+    Examples:
+      | field             | value  | key          |
+      | evaluations.label | x      | with no key  |
+      | traces.name       | health | with no key  |
+      | metadata.value    | free   | with no key  |
+      | spans.media       | image  | with no key  |
+
+  @unit
+  Scenario: A stored contains, is or matches_regex on a field no run reads still holds the run
+    Given an online evaluation stored before preconditions were checked on write
+    And its only precondition is evaluations.label, traces.name or metadata.value with no key,
+      under the rule "contains", "is" or "matches_regex"
+    When a trace arrives
+    Then the evaluation is reported as skipped with a reason naming precondition 0
+    And no evaluator is called
+
+  @unit
+  Scenario: A new not_contains on a field no run reads is still refused on write
+    Given a create or update of an online evaluation, or a try-out on sample traces
+    And its precondition is evaluations.label, traces.name or metadata.value with no key, under "not_contains"
+    When the input is validated
+    Then it is refused naming precondition 0
 
   # ────────────────────────────────────────────
   # Default Origin Precondition

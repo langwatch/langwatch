@@ -712,6 +712,35 @@ describe("InstantEvalJudgeRouterService", () => {
       expect(error).toMatchObject({ inputTokens: 0, costNanoUsd: 900_000 });
     });
 
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
+    it("carries both legs' output tokens on a pair, at the same cost", async () => {
+      const { classify } = harness({
+        pricing: OUTPUT_PRICED,
+        decisions: () => reporting(0.05, 300),
+        jev: () => reporting(0.9, 50),
+      });
+      const judgement = await classify(PAIRED);
+      expect(judgement.inputTokens).toBe(2000);
+      expect(judgement.outputTokens).toBe(350);
+      expect(judgement.costNanoUsd).toBe(100_000 + 900_000 + 50_000 + 100_000);
+    });
+
+    /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
+    it("carries the paid legs' output tokens on a caller's stop during the escalation", async () => {
+      const stop = new AbortController();
+      const { classify } = harness({
+        pricing: OUTPUT_PRICED,
+        decisions: () => {
+          setTimeout(() => stop.abort(new DOMException("stopped", "AbortError")), 5);
+          return reporting(0.4, 300);
+        },
+        llm: (signal) => hangUntilAborted(signal),
+      });
+      const error = await classify(SHORT, [Q], stop.signal).catch((thrown: unknown) => thrown);
+      expect(error).toBeInstanceOf(InstantEvalJudgeStoppedError);
+      expect(error).toMatchObject({ inputTokens: 1000, outputTokens: 300, costNanoUsd: 1_000_000 });
+    });
+
     /** @scenario "A decision-model leg is billed for its output tokens too" */
     it("bills a leg whose provider reported output tokens alone", async () => {
       const { classify } = harness({
@@ -850,6 +879,32 @@ describe("InstantEvalJudgeRouterService", () => {
       // The category's short llm_judge slot pairs with the classifier, paid but not answering it.
       expect(judgement.inputTokens).toBe(3000);
       expect(judgement.routing?.answeredBy).toEqual({ "decision-a": 3 });
+    });
+
+    /** @scenario "A routed judgement carries the output tokens of every paid leg" */
+    it("sums every paid leg's output tokens across the merged kinds", async () => {
+      const answer = answerAsked({});
+      const { classify, hostedDecisions } = harness({
+        table,
+        decisions: () => ({
+          ...answer(hostedDecisions.requests.at(-1)?.questions),
+          outputTokens: 10,
+        }),
+        jev: (_signal, asked) => ({ ...answer(asked), outputTokens: 10 }),
+      });
+      const judgement = await classify({ job: "llm_judge", tokens: 500 }, [TOPIC, Q, POLITE]);
+      const silent = harness({
+        table,
+        decisions: () => answer(silent.hostedDecisions.requests.at(-1)?.questions),
+        jev: (_signal, asked) => answer(asked),
+      });
+      const before = await silent.classify({ job: "llm_judge", tokens: 500 }, [TOPIC, Q, POLITE]);
+      // Three paid sends of 1000 input tokens each, as above, each reporting 10 output tokens.
+      expect(judgement.inputTokens).toBe(3000);
+      expect(judgement.outputTokens).toBe(30);
+      // The same call with no output tokens reported costs the same: these backends price none.
+      expect(judgement.costNanoUsd).toBe(before.costNanoUsd);
+      expect(judgement.costNanoUsd).toBeGreaterThan(0);
     });
 
     /** @scenario "Questions of several kinds in one call are routed per kind and merged in order" */
@@ -1087,6 +1142,7 @@ describe("InstantEvalJudgeRouterService", () => {
     });
 
     /** @scenario "A caller's stop keeps the legs already paid billed" */
+    /** @scenario "A stopped routed call bills its paid legs' output tokens too" */
     it("bills a shared send once when the caller stops during another kind's escalation", async () => {
       const stop = new AbortController();
       const CLEAR = rating("clear", "how clear is the reply, 1 to 5");
@@ -1119,6 +1175,7 @@ describe("InstantEvalJudgeRouterService", () => {
       // The shared send's 1000 tokens once, plus the one LLM score that came back.
       expect(error).toMatchObject({
         inputTokens: 1000 + 900,
+        outputTokens: 80,
         costNanoUsd: 100_000 + 1_800_000 + 640_000,
       });
     });

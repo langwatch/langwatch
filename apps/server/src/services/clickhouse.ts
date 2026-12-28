@@ -86,18 +86,50 @@ function writeClickhouseConfig(path: string, ctx: RuntimeContext): void {
   mkdirSync(userFiles, { recursive: true });
   mkdirSync(logsDir, { recursive: true });
   mkdirSync(path.replace(/\/[^/]+$/, ""), { recursive: true });
+  writeFileSync(
+    path,
+    clickhouseConfigXml({
+      dataDir,
+      logsDir,
+      httpPort: ctx.ports.clickhouseHttp,
+      nativePort: ctx.ports.clickhouseNative,
+      logLevel: clickhouseLogLevel(ctx.logLevel ?? DEFAULT_LOG_LEVEL),
+    }),
+  );
+}
 
-  const xml = `<?xml version="1.0"?>
+/**
+ * The server's config. The default user provisions LWQL at boot: access management, writable
+ * access storage, named collections and `custom_` settings (12-clickhouse-access.feature).
+ */
+export function clickhouseConfigXml({
+  dataDir,
+  logsDir,
+  httpPort,
+  nativePort,
+  logLevel,
+}: {
+  dataDir: string;
+  logsDir: string;
+  httpPort: number;
+  nativePort: number;
+  logLevel: string;
+}): string {
+  const tmpDir = join(dataDir, "tmp");
+  const userFiles = join(dataDir, "user_files");
+  return `<?xml version="1.0"?>
 <clickhouse>
   <listen_host>127.0.0.1</listen_host>
-  <http_port>${ctx.ports.clickhouseHttp}</http_port>
-  <tcp_port>${ctx.ports.clickhouseNative}</tcp_port>
+  <http_port>${httpPort}</http_port>
+  <tcp_port>${nativePort}</tcp_port>
   <interserver_http_port>0</interserver_http_port>
   <path>${dataDir}/</path>
   <tmp_path>${tmpDir}/</tmp_path>
   <user_files_path>${userFiles}/</user_files_path>
+  <access_control_path>${dataDir}/access/</access_control_path>
+  <custom_settings_prefixes>custom_</custom_settings_prefixes>
   <logger>
-    <level>${clickhouseLogLevel(ctx.logLevel ?? DEFAULT_LOG_LEVEL)}</level>
+    <level>${logLevel}</level>
     <log>${logsDir}/clickhouse-server.log</log>
     <errorlog>${logsDir}/clickhouse-server.err.log</errorlog>
     <size>50M</size>
@@ -110,6 +142,8 @@ function writeClickhouseConfig(path: string, ctx: RuntimeContext): void {
       <profile>default</profile>
       <quota>default</quota>
       <access_management>1</access_management>
+      <named_collection_control>1</named_collection_control>
+      <show_named_collections>1</show_named_collections>
     </default>
   </users>
   <profiles>
@@ -120,7 +154,6 @@ function writeClickhouseConfig(path: string, ctx: RuntimeContext): void {
   <quotas><default/></quotas>
 </clickhouse>
 `;
-  writeFileSync(path, xml);
 }
 
 // Diagnose ClickHouse failures. Surface port + pkill command for zombies.

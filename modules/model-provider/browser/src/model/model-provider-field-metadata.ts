@@ -117,6 +117,16 @@ export const MODEL_PROVIDER_FIELD_METADATA: Record<
       description: "Your Groq API key from console.groq.com",
     },
   },
+  mistral: {
+    MISTRAL_API_KEY: {
+      label: "API Key",
+      description: "Your Mistral API key from console.mistral.ai",
+    },
+    MISTRAL_BASE_URL: {
+      label: "Base URL",
+      description: "Optional: defaults to Mistral's EU endpoint, https://api.eu.mistral.ai",
+    },
+  },
   xai: {
     XAI_API_KEY: {
       label: "API Key",

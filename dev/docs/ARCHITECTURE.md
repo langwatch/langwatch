@@ -999,7 +999,7 @@ Online policy execution (guardrails) is a synchronous capability with an end-to-
 cancellation, distinct from monitors and run history. The evaluation runtime it calls is a dependency
 leaf, depending on none of gateway, monitor or run orchestration. Reporting follows the decision, and
 removing a cycle may not make a synchronous precondition eventual (Alex, 2026-10-01).
-A request guardrail answers within 800 ms and a response guardrail within 5 s, or 15 s when it runs PII
+A request or response guardrail answers within 12 s, or 15 s when it runs PII
 detection (ADR-213), through
 `EvaluationApi.checkGuardrail`, the gateway's only evaluation dependency; a fail-closed deadline answers the retryable 503 (Alex, 2026-10-01).
 
@@ -2212,6 +2212,8 @@ its table dropped a release after its code (Alex, 2026-09-26).
 Periodic work is a scheduled process manager (`.schedule({ everyMs }).onWake`) on its owner's pipeline;
 there are no cron routes. A route under `/api/cron` is refused by
 `packages/architecture-enforcer/tests/no-cron-routes.unit.test.ts` (Alex, 2026-09-29).
+A schedule that does a project's or an organisation's own work asks, in the intent, whether anybody there
+stands: `ProjectApi.mayRunScheduledWork`, or `AuthzApi.getStanding` where it holds the organisation (ADR-209).
 The system-migration re-drive and an operator's "run a pass now" are one scheduled process manager
 on ops' `ops_system_migrations` (Alex, 2026-09-28): the hourly wake asks for a pass only when the
 stored state holds a tenant a pass could still move, and the kick is a command whose event asks

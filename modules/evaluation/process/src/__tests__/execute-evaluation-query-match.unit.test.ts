@@ -2,7 +2,9 @@
  * @vitest-environment node
  * A trace-level monitor's stored match plan deciding which settled traces it judges. ADR-239.
  */
-import type { MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { APPLICATION_ORIGINS, TRACE_ORIGIN_ATTRIBUTE } from "@langwatch/evaluator-contract";
+import { QUERY_ONLY_PRECONDITION, type MonitorMatchPlan } from "@langwatch/monitor-contract";
+import { deriveTraceOrigin } from "@langwatch/trace-contract";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { QUERY_MATCH_SKIP } from "../rules/evaluation-query-match.rules.ts";
@@ -25,6 +27,17 @@ import {
   skippedBecause,
 } from "./support/evaluation-query-match.fixtures.ts";
 
+/** A plan only the micro-batch can match, with one variable for the evaluator. */
+const TEXT_SEARCH_PLAN = planOf(
+  [
+    call("greater", call("positionCaseInsensitive", column("CapturedInput"), literal("hello")), {
+      kind: "literal",
+      value: 0,
+    }),
+  ],
+  [{ text: "CapturedInput", alias: "question", appFunction: null }],
+);
+
 afterEach(() => {
   vi.restoreAllMocks();
 });
@@ -32,12 +45,12 @@ afterEach(() => {
 describe("a trace-level monitor with a stored match plan", () => {
   describe("when the settled trace meets the plan", () => {
     /** @scenario "A trace that meets every condition of the plan is judged" */
-    /** @scenario "The plan decides instead of the preconditions" */
-    it("judges it, though its old preconditions would refuse the trace", async () => {
+    /** @scenario "An editor-saved query is judged by its plan alone" */
+    it("judges it when the preconditions are the empty list the editor saves", async () => {
       const harness = matchHarness();
 
       const { deps } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, MODEL_LUNA]) }),
+        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB, MODEL_LUNA]), preconditions: [] }),
         harness,
       });
 
@@ -48,6 +61,179 @@ describe("a trace-level monitor with a stored match plan", () => {
         }),
       );
       expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "A query-only precondition holds back only the old path" */
+    it.each([
+      [true, true],
+      [false, true],
+      [true, false],
+      [false, false],
+    ])(
+      "judges a match on its plan, and nothing on the old path (editor flag %s, preconditions after query %s)",
+      async (flag, preconditionsAfterQuery) => {
+        const harness = matchHarness({ flag });
+
+        const { deps, events } = await prepare({
+          monitor: queryMonitor({
+            plan: planOf([CHANNEL_WEB, MODEL_LUNA]),
+            preconditions: [QUERY_ONLY_PRECONDITION],
+            preconditionsAfterQuery,
+          }),
+          harness,
+        });
+
+        expect({
+          judged: deps.evaluations.executeForTrace.mock.calls.length,
+          skipped: flag ? [] : events,
+        }).toEqual({ judged: flag ? 1 : 0, skipped: flag ? [] : [PRECONDITIONS_UNMET] });
+      },
+    );
+
+    /** @scenario "The stored preconditions still decide after the plan matches" */
+    it.each([1, 2])(
+      "drops a matched trace its preconditions refuse, as the old path did (attempt %i)",
+      async (attempt) => {
+        const matched = matchHarness();
+        const byQuery = await prepare({
+          monitor: queryMonitor({
+            plan: planOf([CHANNEL_WEB]),
+            preconditions: REFUSING_PRECONDITIONS,
+          }),
+          harness: matched,
+          attempt,
+        });
+        const byPreconditions = await prepare({
+          monitor: queryMonitor({
+            plan: planOf([CHANNEL_WEB]),
+            query: null,
+            preconditions: REFUSING_PRECONDITIONS,
+          }),
+          harness: matchHarness(),
+          attempt,
+        });
+
+        expect(matched.traces.matchesFilterQuery).toHaveBeenCalledTimes(1);
+        expect(byQuery.deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+        const withoutIds = (events: typeof byQuery.events) =>
+          events.map(({ id: _id, createdAt: _createdAt, ...event }) => event);
+        expect(withoutIds(byQuery.events)).toEqual(withoutIds(byPreconditions.events));
+      },
+    );
+
+    /** @scenario "An older query row keeps a match deciding alone" */
+    it("judges a matched trace on a query row the move never marked, leftover preconditions aside", async () => {
+      const { deps } = await prepare({
+        monitor: queryMonitor({
+          plan: planOf([CHANNEL_WEB]),
+          preconditions: REFUSING_PRECONDITIONS,
+          preconditionsAfterQuery: false,
+        }),
+        harness: matchHarness(),
+      });
+
+      expect(deps.evaluations.executeForTrace).toHaveBeenCalledTimes(1);
+    });
+
+    /** @scenario "The stored preconditions still decide after the plan matches" */
+    it("checks the preconditions on a micro-batch match that carries variables", async () => {
+      const textSearch = call(
+        "greater",
+        call("positionCaseInsensitive", column("CapturedInput"), literal("refund")),
+        { kind: "literal", value: 0 },
+      );
+      const plan = planOf(
+        [textSearch],
+        [{ text: "CapturedInput", alias: "question", appFunction: null }],
+      );
+      const judged = async (preconditions: unknown) => {
+        const { deps } = await prepare({
+          monitor: queryMonitor({ plan, preconditions }),
+          harness: matchHarness({ withMicrobatch: true }),
+          overrides: { microbatch: { variables: { question: "hello?" } } },
+        });
+        return deps.evaluations.executeForTrace.mock.calls.length;
+      };
+
+      expect(plan.mode).toBe("microbatch");
+      expect(await judged(REFUSING_PRECONDITIONS)).toBe(0);
+      expect(await judged([])).toBe(1);
+    });
+
+    /** @scenario "A precondition no run can apply is reported after a match too" */
+    it.each([
+      ["on arrival", undefined],
+      ["as a micro-batch match with variables", { variables: { question: "hello?" } }],
+    ])("reports a skip naming a pattern that does not compile, %s", async (_when, microbatch) => {
+      const { deps, events } = await prepare({
+        monitor: queryMonitor({
+          plan: microbatch ? TEXT_SEARCH_PLAN : planOf([CHANNEL_WEB]),
+          preconditions: [{ field: "input", rule: "matches_regex", value: "([unclosed" }],
+        }),
+        harness: matchHarness({ withMicrobatch: microbatch !== undefined }),
+        attempt: 1,
+        ...(microbatch ? { overrides: { microbatch } } : {}),
+      });
+
+      expect(events).toEqual(skippedBecause(expect.stringContaining("Precondition 0")));
+      expect(deps.evaluations.executeForTrace).not.toHaveBeenCalled();
+    });
+
+    /** @scenario "The stored preconditions still decide after the plan matches" */
+    it("reads a queued run's input from the trace when its preconditions read it", async () => {
+      const judged = async (value: string) => {
+        const harness = matchHarness({
+          withMicrobatch: true,
+          summary: { ...SUMMARY, computedInput: "hello there" },
+        });
+        const { deps } = await prepare({
+          monitor: queryMonitor({
+            plan: TEXT_SEARCH_PLAN,
+            preconditions: [{ field: "input", rule: "contains", value }],
+          }),
+          harness,
+          overrides: { microbatch: { variables: { question: "hello there" } } },
+        });
+        return deps.evaluations.executeForTrace.mock.calls.length;
+      };
+
+      expect(await judged("hello")).toBe(1);
+      expect(await judged("goodbye")).toBe(0);
+    });
+  });
+
+  describe("when it keeps the live application's traffic", () => {
+    /** @scenario "Ten of twenty traces are judged at trace level" */
+    it("judges the ten application traces and none of the ten simulations", async () => {
+      const plan = planOf([
+        call("in", call("arrayElement", column("Attributes"), literal(TRACE_ORIGIN_ATTRIBUTE)), {
+          kind: "literal",
+          value: [...APPLICATION_ORIGINS],
+        }),
+      ]);
+      const originOf = (index: number): Record<string, string> => {
+        if (index >= 10) return { [TRACE_ORIGIN_ATTRIBUTE]: "simulation" };
+        return index < 3 ? {} : { [TRACE_ORIGIN_ATTRIBUTE]: "application" };
+      };
+
+      const judged: number[] = [];
+      for (let index = 0; index < 20; index++) {
+        const attributes = originOf(index);
+        const harness = matchHarness({
+          summary: { ...SUMMARY, attributes },
+          // The trace filter's own reader of an origin, on the filter the plan stored.
+          matches: ({ query }) => query === `origin:"${deriveTraceOrigin(attributes)}"`,
+        });
+        const { deps } = await prepare({
+          monitor: queryMonitor({ plan }),
+          harness,
+          attempt: 1,
+          traceId: `trace-${index}`,
+        });
+        if (deps.evaluations.executeForTrace.mock.calls.length > 0) judged.push(index);
+      }
+
+      expect(judged).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
     });
   });
 
@@ -84,7 +270,10 @@ describe("a trace-level monitor with a stored match plan", () => {
       const harness = matchHarness({ flag: false });
 
       const { deps, events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+        monitor: queryMonitor({
+          plan: planOf([CHANNEL_WEB]),
+          preconditions: REFUSING_PRECONDITIONS,
+        }),
         harness,
       });
 
@@ -98,7 +287,10 @@ describe("a trace-level monitor with a stored match plan", () => {
       const harness = matchHarness({ flag: new Error("flag store down") });
 
       const { events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]) }),
+        monitor: queryMonitor({
+          plan: planOf([CHANNEL_WEB]),
+          preconditions: REFUSING_PRECONDITIONS,
+        }),
         harness,
       });
 
@@ -107,11 +299,16 @@ describe("a trace-level monitor with a stored match plan", () => {
     });
 
     /** @scenario "A monitor without a query runs on its preconditions" */
-    it("runs a monitor with no query on its preconditions", async () => {
+    it.each(["trace", "thread"] as const)("decides at %s level with no query", async (level) => {
       const harness = matchHarness();
 
       const { events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]), query: null }),
+        monitor: queryMonitor({
+          plan: planOf([CHANNEL_WEB]),
+          query: null,
+          level,
+          preconditions: REFUSING_PRECONDITIONS,
+        }),
         harness,
       });
 
@@ -124,7 +321,11 @@ describe("a trace-level monitor with a stored match plan", () => {
       const harness = matchHarness();
 
       const { events } = await prepare({
-        monitor: queryMonitor({ plan: planOf([CHANNEL_WEB]), level: "thread" }),
+        monitor: queryMonitor({
+          plan: planOf([CHANNEL_WEB]),
+          level: "thread",
+          preconditions: REFUSING_PRECONDITIONS,
+        }),
         harness,
       });
 
@@ -319,7 +520,7 @@ describe("a trace-level monitor with a stored match plan", () => {
         query: "FROM traces WHERE ...",
         matchPlan: planOf([CHANNEL_WEB]),
         mappings: own,
-        preconditions: REFUSING_PRECONDITIONS,
+        preconditions: [],
       });
 
       const { deps } = await prepare({ monitor, harness });

@@ -97,11 +97,15 @@ const main = async () => {
         }),
 
         // Claude target
-        evaluation.withTarget("claude-3", { model: "anthropic/claude-3-sonnet" }, async () => {
-          const response = await simulateClaude(item.question);
-          evaluation.log("response_quality", { score: 0.85 });
-          return response;
-        }),
+        evaluation.withTarget(
+          "claude-sonnet",
+          { model: "anthropic/claude-sonnet-5-5" },
+          async () => {
+            const response = await simulateClaude(item.question);
+            evaluation.log("response_quality", { score: 0.85 });
+            return response;
+          },
+        ),
       ]);
 
       // Log summary

@@ -31,10 +31,24 @@ export const storedObjectTrpcTransport: TrpcRouterDeclaration<
   .procedure("createUpload")
   .refusedOnAggregate()
   .withPermission("project:update")
-  .handle(async ({ app, input }) => app.createUpload(input))
+  .handle(async ({ app, input, actor }) => {
+    await app.authorizeContentWrite({
+      projectId: input.projectId,
+      requester: { apiKeyId: null, ownerUserId: actor.id },
+    });
+
+    return app.createUpload(input);
+  })
 
   .procedure("confirmUpload")
   .refusedOnAggregate()
   .withPermission("project:update")
-  .handle(async ({ app, input }) => app.confirmUpload(input))
+  .handle(async ({ app, input, actor }) => {
+    await app.authorizeContentWrite({
+      projectId: input.projectId,
+      requester: { apiKeyId: null, ownerUserId: actor.id },
+    });
+
+    return app.confirmUpload(input);
+  })
   .build();

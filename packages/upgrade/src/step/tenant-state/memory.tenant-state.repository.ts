@@ -90,6 +90,7 @@ export class MemoryTenantStepStateRepository implements SystemMigrationStateRepo
     statuses,
     heldReason,
     exceptHeldReason,
+    heldOnly = false,
     limit,
     offset = 0,
   }: TenantStepStateQuery): Promise<TenantStepStateRow[]> {
@@ -99,7 +100,8 @@ export class MemoryTenantStepStateRepository implements SystemMigrationStateRepo
           (migrationName === undefined || record.migrationName === migrationName) &&
           statuses.includes(record.status) &&
           (heldReason === undefined || record.heldReason === heldReason) &&
-          (exceptHeldReason === undefined || record.heldReason !== exceptHeldReason),
+          (exceptHeldReason === undefined || record.heldReason !== exceptHeldReason) &&
+          (!heldOnly || record.status !== "migrated" || record.heldReason !== undefined),
       )
       .toSorted((left, right) => Temporal.Instant.compare(right.updatedAt, left.updatedAt))
       .slice(offset, offset + limit);

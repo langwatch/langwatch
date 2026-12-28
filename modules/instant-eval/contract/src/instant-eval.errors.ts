@@ -146,6 +146,28 @@ export class InstantEvalDecisionModelKeyInvalidError extends HandledError {
   }
 }
 
+/**
+ * Every row of a run's page was answered that the project's own decision model or deployment
+ * does not exist. Failed rather than recorded as skips, which a caller would read as nothing
+ * matching. Names no provider and no model.
+ */
+export class InstantEvalDecisionModelNotFoundError extends HandledError {
+  declare readonly code: "instant_eval_decision_model_not_found";
+
+  constructor() {
+    super(
+      "instant_eval_decision_model_not_found",
+      "The model set for this project's Instant Evals was not found. Check it in Settings > Model Providers.",
+      {
+        httpStatus: 422,
+        fault: "customer",
+        ...remediation("instant_eval_decision_model_not_found"),
+      },
+    );
+    this.name = "InstantEvalDecisionModelNotFoundError";
+  }
+}
+
 /** The memory judge answers from a hash, not the text, so a production process refuses it. */
 export class InstantEvalMemoryJudgeInProductionError extends HandledError {
   declare readonly code: "instant_eval_memory_judge_in_production";

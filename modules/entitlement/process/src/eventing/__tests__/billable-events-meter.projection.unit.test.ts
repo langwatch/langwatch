@@ -3,8 +3,8 @@
  * @see ../../../../specs/usage-counting.feature
  */
 import {
-  EVALUATION_DAILY_CAP_SKIP_REASON,
   EVALUATION_REPORTED_EVENT_TYPE,
+  EVALUATION_SPEND_SKIP_REASONS,
 } from "@langwatch/evaluation-contract";
 import { createTenantId, type Event, EventUtils } from "@langwatch/eventing";
 import { CANONICAL_LOG_RECORD_RECEIVED_EVENT_TYPE } from "@langwatch/log-contract";
@@ -191,6 +191,15 @@ describe("BillableEventsMeterProjection on evaluation results", () => {
     expect(projection.map(reported("online"))).not.toBeNull();
   });
 
+  /** @scenario "An audit result is not billed" */
+  it("records nothing for an audit result", () => {
+    const projection = BillableEventsMeterProjection.create(
+      MemoryBillableEventsMeterAppendStore.create(),
+    ).build();
+
+    expect(projection.map(reported("audit"))).toBeNull();
+  });
+
   const online = ({ systemCreated }: { systemCreated?: boolean }) =>
     eventOf({
       type: EVALUATION_REPORTED_EVENT_TYPE,
@@ -223,8 +232,8 @@ describe("BillableEventsMeterProjection on evaluation results", () => {
     expect(projection.map(online({ systemCreated: false }))).not.toBeNull();
   });
 
-  /** @scenario "A trace skipped by the daily cap is not a billable event" */
-  it("records nothing for a daily cap skip and bills a judged result of the same monitor", () => {
+  /** @scenario "A trace skipped by a spend limit is not a billable event" */
+  it("records nothing for a daily cap, budget or PII maximum skip and bills a judged result of the same monitor", () => {
     const projection = BillableEventsMeterProjection.create(
       MemoryBillableEventsMeterAppendStore.create(),
     ).build();
@@ -236,9 +245,14 @@ describe("BillableEventsMeterProjection on evaluation results", () => {
         at: "2026-11-12T14:00:00Z",
       });
 
-    expect(
-      projection.map(result({ status: "skipped", reason: EVALUATION_DAILY_CAP_SKIP_REASON })),
-    ).toBeNull();
+    expect(EVALUATION_SPEND_SKIP_REASONS).toEqual([
+      "daily_cap_reached",
+      "budget_exceeded",
+      "pii_monthly_maximum_reached",
+    ]);
+    for (const reason of EVALUATION_SPEND_SKIP_REASONS) {
+      expect(projection.map(result({ status: "skipped", reason }))).toBeNull();
+    }
     expect(projection.map(result({ status: "processed", passed: true }))).not.toBeNull();
     expect(projection.map(result({ status: "skipped", reason: "no_content" }))).not.toBeNull();
   });

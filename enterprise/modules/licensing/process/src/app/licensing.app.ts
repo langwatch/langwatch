@@ -30,6 +30,7 @@ import {
   type ConnectDeploymentView,
   type DomainClaimLicenseAuthority,
   type ConnectService,
+  type ConnectServiceAccess,
   type ConnectServiceState,
   type ConnectStatus,
   type ConnectUpstream,
@@ -748,6 +749,13 @@ export class LicensingModule implements LicensingApiContract {
     return this.#install.getServiceState(input);
   }
 
+  getConnectServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess> {
+    return this.#install.getServiceAccess(input);
+  }
+
   classifyThroughConnect(input: {
     organizationId: string;
     text: string;
@@ -1010,6 +1018,7 @@ function licenseRegistryParts({
     }),
     activation: ActivationCodeService.create({
       repository: infrastructure.activationCodes,
+      organizations: infrastructure.organizations,
       licenses: registry,
       credentials: {
         resolve: (input) => credentials.resolve(input),

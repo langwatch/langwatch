@@ -6,7 +6,6 @@
 
 import { timeRangeRequiredViolationsOf } from "@langwatch/analytics-contract";
 import type { ChartQueryError } from "@langwatch/analytics-contract/chart-frame-protocol";
-import { DEFAULT_LWQL_RESOURCE_LIMITS } from "@langwatch/analytics-contract/langwatch-ql-limits";
 
 /** Who reads the card, which decides whether the limit is theirs to fix. */
 export type WidgetLimitAudience =
@@ -31,17 +30,16 @@ export interface WidgetLimitWords {
 }
 
 const NOTHING_BROKEN = "Nothing is broken.";
-const TIME_LIMIT_SECONDS = DEFAULT_LWQL_RESOURCE_LIMITS.maxExecutionTimeSeconds;
 
 /** What happened, per limit; the editor preview prints it too. */
 const REASON: Readonly<Record<string, string>> = {
-  query_timeout: `This widget took longer than the ${TIME_LIMIT_SECONDS} s LangWatch allows.`,
+  query_timeout: "This widget took longer than LangWatch allows.",
   query_memory_exceeded: "This widget needed more memory than LangWatch allows.",
   query_scan_limit_exceeded: "This widget had to read more data than LangWatch allows.",
 };
 
 const SHORT_MESSAGE: Readonly<Record<string, string>> = {
-  query_timeout: `Took longer than ${TIME_LIMIT_SECONDS} s.`,
+  query_timeout: "Took too long.",
   query_memory_exceeded: "Hit the memory limit.",
   query_scan_limit_exceeded: "Read too much data.",
 };
@@ -62,8 +60,17 @@ const EDITOR_STEP: Readonly<Record<string, string>> = {
   query_scan_limit_exceeded: "Pick a shorter time range or add a filter.",
 };
 
-const limitMessage = ({ code, step }: { code: string; step: string }) =>
-  `${NOTHING_BROKEN} ${REASON[code] as string} ${step}`;
+/** The step for an editor when the server sends no hint; none when a time range cannot help. */
+const editorStepFor = ({
+  code,
+  ignoresTimeRange,
+}: {
+  code: string;
+  ignoresTimeRange: boolean | undefined;
+}) => (ignoresTimeRange ? undefined : EDITOR_STEP[code]);
+
+const limitMessage = ({ code, step }: { code: string; step: string | undefined }) =>
+  [NOTHING_BROKEN, REASON[code], step].filter(Boolean).join(" ");
 
 /** Whether the card's reader can change the query, so the server's hint is theirs to act on. */
 function canEditQuery(audience: WidgetLimitAudience | undefined): boolean {
@@ -84,6 +91,18 @@ export function widgetServerHint({
 }): string | undefined {
   if (typeof meta.hint === "string") return meta.hint;
   return timeRangeRequiredViolationsOf(meta).find(({ hint }) => hint !== undefined)?.hint;
+}
+
+/**
+ * Whether the server says no time range shortens the read it stopped. Never worked out from the
+ * reads: only the server knows which database stopped a statement that reads two.
+ */
+export function refusalIgnoresTimeRange({
+  meta,
+}: {
+  meta: Readonly<Record<string, unknown>>;
+}): boolean {
+  return meta.ignoresTimeRange === true;
 }
 
 /** A card that failed on anything but a limit: the hint to an editor, else the message. */
@@ -110,21 +129,27 @@ export function widgetLimitWords({
   code,
   audience,
   hint,
+  ignoresTimeRange,
 }: {
   code: string;
   audience: WidgetLimitAudience | undefined;
   /** The server's hint for this refusal; an editor reads it in place of the generic step. */
   hint?: string | undefined;
+  /** True when no time range helps, so nobody is told to pick a shorter one. */
+  ignoresTimeRange?: boolean | undefined;
 }): WidgetLimitWords | null {
   if (!isWidgetLimitFailure(code)) return null;
-  if (!audience || audience.kind === "built_in") {
-    return { message: limitMessage({ code, step: READER_STEP[code] as string }) };
-  }
+  const readerMessage = limitMessage({
+    code,
+    step: ignoresTimeRange ? undefined : READER_STEP[code],
+  });
+  if (!audience || audience.kind === "built_in") return { message: readerMessage };
   const shortMessage = SHORT_MESSAGE[code] as string;
+  const editorStep = hint ?? editorStepFor({ code, ignoresTimeRange });
   return canEditQuery(audience)
-    ? { message: limitMessage({ code, step: hint ?? (EDITOR_STEP[code] as string) }), shortMessage }
+    ? { message: limitMessage({ code, step: editorStep }), shortMessage }
     : {
-        message: limitMessage({ code, step: READER_STEP[code] as string }),
+        message: readerMessage,
         note: "Ask someone who can edit this dashboard to change the query.",
         shortMessage,
         shortNote: "Ask someone to edit it.",
@@ -138,9 +163,11 @@ export function widgetLimitWords({
 export function editorLimitError(error: ChartQueryError): ChartQueryError {
   const reason = isWidgetLimitFailure(error.code) ? REASON[error.code] : undefined;
   if (!reason) return error.hint ? { ...error, message: error.hint } : error;
+  const { code, hint, ignoresTimeRange } = error;
+  const step = hint ?? editorStepFor({ code, ignoresTimeRange });
   return {
     ...error,
     title: "Couldn't load",
-    message: `${reason} ${error.hint ?? EDITOR_STEP[error.code] ?? error.message}`,
+    message: [reason, step].filter(Boolean).join(" "),
   };
 }

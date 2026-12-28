@@ -89,6 +89,7 @@ export function BoardScopeControl({
       <HStack
         as="span"
         flexShrink={0}
+        maxWidth="full"
         gap={1.5}
         borderRadius="lg"
         paddingX={2}
@@ -98,12 +99,15 @@ export function BoardScopeControl({
         textStyle="caption"
         fontWeight="medium"
         cursor="help"
+        _icon={{ flexShrink: 0 }}
         title={scopeLockedTip({ scope, lock, names })}
         data-scope={scope}
         data-scope-locked={lock}
       >
         <Icon size={12} aria-hidden />
-        {lock === "guest" ? guestBadgeLabel(names) : SCOPE_LABEL[scope]}
+        <Text as="span" minWidth={0} overflowWrap="anywhere">
+          {lock === "guest" ? guestBadgeLabel(names) : SCOPE_LABEL[scope]}
+        </Text>
       </HStack>
     );
   }

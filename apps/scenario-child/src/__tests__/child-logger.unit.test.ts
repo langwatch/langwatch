@@ -32,7 +32,7 @@ vi.mock("@langwatch/observability", () => {
 
 import { encodeScenarioLogContext, SCENARIO_LOG_CONTEXT_ENV } from "@langwatch/scenario-contract";
 
-import { createChildProcessLogger, decodeScenarioLogContext } from "../config.ts";
+import { createChildProcessLogger, decodeScenarioLogContext } from "../child-logger.ts";
 
 describe("child-logger", () => {
   beforeEach(() => {

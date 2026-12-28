@@ -18,13 +18,14 @@ export class MemoryShareCacheRepository implements ShareCacheRepository {
 
   private constructor() {}
 
-  isNewViewing({ shareId, viewerKey }: { shareId: string; viewerKey: string }): Promise<boolean> {
-    const key = `${shareId}:${viewerKey}`;
-    const now = nowInstant().epochMilliseconds;
-    const held = this.#viewings.get(key);
-    if (held !== undefined && held > now) return Promise.resolve(false);
-    this.#viewings.set(key, now + VIEW_WINDOW_MS);
-    return Promise.resolve(true);
+  hasViewing({ shareId, viewerKey }: { shareId: string; viewerKey: string }): Promise<boolean> {
+    const until = this.#viewings.get(`${shareId}:${viewerKey}`);
+    return Promise.resolve(until !== undefined && until > nowInstant().epochMilliseconds);
+  }
+
+  recordViewing({ shareId, viewerKey }: { shareId: string; viewerKey: string }): Promise<void> {
+    this.#viewings.set(`${shareId}:${viewerKey}`, nowInstant().epochMilliseconds + VIEW_WINDOW_MS);
+    return Promise.resolve();
   }
 
   findPayload(key: string): Promise<unknown> {

@@ -14,7 +14,7 @@ import type {
   AutoTopUpAgreementRecord,
   AutoTopUpAttemptRecord,
 } from "../credit-auto-top-up.repository.ts";
-import type { CreditPurchaseRecord } from "../credit-purchase.repository.ts";
+import type { CreditPurchaseDispute, CreditPurchaseRecord } from "../credit-purchase.repository.ts";
 import type { BillingSubscriptionRecord } from "../subscription.repository.ts";
 
 /** An organization as every billing row in the memory tier sees it. */
@@ -31,6 +31,7 @@ export type MemoryBillingOrganization = {
   sentPlanLimitAlert?: Instant | null;
   /** When an admin accepted the PII Redaction Model's price; absent reads as never. */
   piiRedactionModelAcceptedAt?: Instant | null;
+  piiChecksPriceAcceptedAt?: Instant | null;
 };
 
 /** A membership as organization's shared OrganizationUser table shows it to billing. */
@@ -107,7 +108,9 @@ export class MemoryBillingStore {
   /** When each account's statement for a month went out, keyed `accountId|month`. */
   readonly connectedStatements = new Map<string, string>();
   /** Prepaid credits purchases (ADR-250), in the order they were recorded. */
-  readonly creditPurchases: CreditPurchaseRecord[] = [];
+  readonly creditPurchases: Omit<CreditPurchaseRecord, "disputes">[] = [];
+  /** Each dispute on a purchase (ADR-250 decision 18), by purchase id. */
+  readonly creditPurchaseDisputes: (CreditPurchaseDispute & { creditPurchaseId: string })[] = [];
   readonly autoTopUpAgreements: AutoTopUpAgreementRecord[] = [];
   readonly autoTopUpAttempts: AutoTopUpAttemptRecord[] = [];
   readonly subscriptions: BillingSubscriptionRecord[] = [];

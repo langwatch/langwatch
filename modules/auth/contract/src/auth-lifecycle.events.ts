@@ -3,6 +3,8 @@ import { z } from "zod";
 
 /** A person's sign-in milestones, ids only, which peers react to from their own side (§9). */
 export const SESSION_STARTED_EVENT_TYPE = "lw.auth.session_started" as const;
+/** A member's live session was renewed on use, at most once a day per session (`updateAge`). */
+export const SESSION_RENEWED_EVENT_TYPE = "lw.auth.session_renewed" as const;
 export const SSO_AUTO_ADDED_EVENT_TYPE = "lw.auth.sso_auto_added" as const;
 /** A new person, from a Better Auth or passkey sign-up; nurturing derives signed_up. */
 export const SIGNED_UP_EVENT_TYPE = "lw.auth.signed_up" as const;
@@ -33,6 +35,19 @@ export interface SessionStartedEventDataSchema extends Named<
 export const sessionStartedEventDataSchema: SessionStartedEventDataSchema =
   sessionStartedEventDataSchemaDefinition;
 export type SessionStartedEventData = z.infer<typeof sessionStartedEventDataSchema>;
+
+/** A member of some organization used a session Better Auth renewed; the tenant is the person. */
+const sessionRenewedEventDataSchemaDefinition = z.object({
+  tenantId: z.string().min(1),
+  userId: z.string().min(1),
+  occurredAt: z.number().int().nonnegative(),
+});
+export interface SessionRenewedEventDataSchema extends Named<
+  typeof sessionRenewedEventDataSchemaDefinition
+> {}
+export const sessionRenewedEventDataSchema: SessionRenewedEventDataSchema =
+  sessionRenewedEventDataSchemaDefinition;
+export type SessionRenewedEventData = z.infer<typeof sessionRenewedEventDataSchema>;
 
 /** A new person joined an organization through its email domain; the tenant is the organization. */
 const ssoAutoAddedEventDataSchemaDefinition = z.object({

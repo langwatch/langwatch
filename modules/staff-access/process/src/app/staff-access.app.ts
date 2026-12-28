@@ -26,7 +26,9 @@ import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import { LangyApi } from "@langwatch/langy-contract";
+import { LogApi } from "@langwatch/log-contract";
 import { ReactEmailMailRenderer } from "@langwatch/mail";
+import { MetricApi } from "@langwatch/metric-contract";
 import { ModelProviderApi } from "@langwatch/model-provider-contract";
 import { MonitorApi } from "@langwatch/monitor-contract";
 import { NotificationService } from "@langwatch/notification-contract";
@@ -75,10 +77,11 @@ import { type Instant, nowInstant, Temporal } from "@langwatch/time";
 import { TopicApi } from "@langwatch/topic-contract";
 import { TraceApi } from "@langwatch/trace-contract";
 import { UserApi } from "@langwatch/user-contract";
+import { WorkflowApi } from "@langwatch/workflow-contract";
 
 import type { StaffAccessChannels } from "../channels/staff-access.channels.ts";
+import { StaffAccessLogFunctionReadsService } from "../features/logs/services/staff-access-log-function-reads.service.ts";
 import { StaffAccessTraceFunctionReadsService } from "../features/traces/services/staff-access-trace-function-reads.service.ts";
-import { StaffAccessTraceSlotsService } from "../features/traces/services/staff-access-trace-slots.service.ts";
 import type { StaffAccessRepositories } from "../repositories/staff-access.repositories.ts";
 import { StaffAccessActivityFunctionReadsService } from "../services/staff-access-activity-function-reads.service.ts";
 import { StaffAccessAvailabilityService } from "../services/staff-access-availability.service.ts";
@@ -87,6 +90,7 @@ import { StaffAccessBillingFunctionReadsService } from "../services/staff-access
 import { StaffAccessCopyService } from "../services/staff-access-copy.service.ts";
 import { StaffAccessDigestFunctionService } from "../services/staff-access-digest-function.service.ts";
 import { StaffAccessDoorService } from "../services/staff-access-door.service.ts";
+import { StaffAccessErasureFunctionService } from "../services/staff-access-erasure-function.service.ts";
 import { StaffAccessExperimentFunctionReadsService } from "../services/staff-access-experiment-function-reads.service.ts";
 import { StaffAccessExperimentReplayFunctionService } from "../services/staff-access-experiment-replay-function.service.ts";
 import { StaffAccessFeatureFlagRuleService } from "../services/staff-access-feature-flag-rule.service.ts";
@@ -95,14 +99,19 @@ import { StaffAccessFunctionService } from "../services/staff-access-function.se
 import { StaffAccessGateService } from "../services/staff-access-gate.service.ts";
 import { StaffAccessLangyFunctionReadsService } from "../services/staff-access-langy-function-reads.service.ts";
 import { StaffAccessLeaseService } from "../services/staff-access-lease.service.ts";
+import { StaffAccessModelShutdownProjectsService } from "../services/staff-access-model-shutdown-projects.service.ts";
+import { StaffAccessModelShutdownReadsService } from "../services/staff-access-model-shutdown-reads.service.ts";
 import { StaffAccessNoticeService } from "../services/staff-access-notice.service.ts";
 import { StaffAccessObservabilityFunctionReadsService } from "../services/staff-access-observability-function-reads.service.ts";
+import { StaffAccessOnlineEvaluationConfigReadsService } from "../services/staff-access-online-evaluation-config-reads.service.ts";
+import { StaffAccessOnlineEvaluationMoveReadsService } from "../services/staff-access-online-evaluation-move-reads.service.ts";
 import { StaffAccessOpsReadService } from "../services/staff-access-ops-read.service.ts";
 import { StaffAccessPeopleFunctionReadsService } from "../services/staff-access-people-function-reads.service.ts";
 import { StaffAccessPlatformFunctionReadsService } from "../services/staff-access-platform-function-reads.service.ts";
 import { StaffAccessPlusDomainService } from "../services/staff-access-plus-domain.service.ts";
 import { StaffAccessPrivacyFunctionService } from "../services/staff-access-privacy-function.service.ts";
 import { StaffAccessProviderFunctionReadsService } from "../services/staff-access-provider-function-reads.service.ts";
+import { StaffAccessReadSlotsService } from "../services/staff-access-read-slots.service.ts";
 import { StaffAccessRefusalTrailService } from "../services/staff-access-refusal-trail.service.ts";
 import {
   StaffAccessRequestFactsService,
@@ -111,6 +120,7 @@ import {
 import { StaffAccessRequestService } from "../services/staff-access-request.service.ts";
 import { StaffAccessRequesterService } from "../services/staff-access-requester.service.ts";
 import { StaffAccessSessionService } from "../services/staff-access-session.service.ts";
+import { StaffAccessStoredErrorFunctionService } from "../services/staff-access-stored-error-function.service.ts";
 import { StaffAccessSuspendService } from "../services/staff-access-suspend.service.ts";
 import { StaffAccessTelemetryFunctionReadsService } from "../services/staff-access-telemetry-function-reads.service.ts";
 import { StaffAccessTopicFunctionReadsService } from "../services/staff-access-topic-function-reads.service.ts";
@@ -154,6 +164,9 @@ export class StaffAccessModule implements StaffAccessApiContract {
     modelProviders: ModelProviderApi,
     /** Trace counts and presence for the ops functions, and usage. */
     traces: TraceApi,
+    /** Stored log records and metric points that hold a field a project drops, as counts. */
+    logs: LogApi,
+    metrics: MetricApi,
     /** The plan and its limits beside what the organization used. */
     entitlements: EntitlementApi,
     /** Online evaluator runs and failures by error code. */
@@ -162,7 +175,10 @@ export class StaffAccessModule implements StaffAccessApiContract {
     automations: AutomationApi,
     /** Test weekly digests mailed to one member of the approved organization. */
     digest: DigestApi,
-    /** Who created an online evaluator, and whether it paused itself or was turned off. */
+    /**
+     * Who created an online evaluator, whether it paused itself or was turned off, and a dry
+     * run of the move to engines and queries.
+     */
     monitors: MonitorApi,
     /** Each project's retention days and its pending retention rewrites. */
     dataRetention: DataRetentionApi,
@@ -186,6 +202,8 @@ export class StaffAccessModule implements StaffAccessApiContract {
     /** The organization copy's allowlist, each read and written through its owner. */
     evaluators: EvaluatorApi,
     prompts: PromptApi,
+    /** Only how many workflows run a model its provider shuts down. */
+    workflows: WorkflowApi,
     datasets: DatasetApi,
     /** The one suspension operation an approved `account:suspend` session runs (ADR-209). */
     accountSuspensions: AccountSuspensionApi,
@@ -332,10 +350,22 @@ export class StaffAccessModule implements StaffAccessApiContract {
           auth: dependencies.auth,
           dataRetention: dependencies.dataRetention,
           traces: dependencies.traces,
+          logs: dependencies.logs,
+          metrics: dependencies.metrics,
           evaluations: dependencies.evaluations,
+          evaluators: dependencies.evaluators,
           automations: dependencies.automations,
           dataPrivacy: dependencies.dataPrivacy,
           gateway: dependencies.gateway,
+          modelShutdowns: StaffAccessModelShutdownReadsService.create({
+            evaluators: dependencies.evaluators,
+            monitors: dependencies.monitors,
+            prompts: dependencies.prompts,
+            workflows: dependencies.workflows,
+            modelProviders: dependencies.modelProviders,
+            projects: dependencies.projects,
+          }),
+          modelShutdownProjects: StaffAccessModelShutdownProjectsService.create(dependencies),
           billing: dependencies.billing,
           lease,
         }),
@@ -348,10 +378,29 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           ops: dependencies.ops,
         }),
+        erasures: StaffAccessErasureFunctionService.create({
+          organizations: dependencies.organizations,
+          projects: dependencies.projects,
+          traces: dependencies.traces,
+        }),
         observability: StaffAccessObservabilityFunctionReadsService.create({ channels }),
         platformTraces: StaffAccessTraceFunctionReadsService.create({
           tempo: channels.tempo,
-          slots: StaffAccessTraceSlotsService.create({ events: repositories.events, now }),
+          slots: StaffAccessReadSlotsService.create({
+            store: "traces",
+            events: repositories.events,
+            now,
+          }),
+          projects: dependencies.projects,
+          organizations: dependencies.organizations,
+        }),
+        logs: StaffAccessLogFunctionReadsService.create({
+          logs: channels.logs,
+          slots: StaffAccessReadSlotsService.create({
+            store: "logs",
+            events: repositories.events,
+            now,
+          }),
           projects: dependencies.projects,
           organizations: dependencies.organizations,
         }),
@@ -365,10 +414,24 @@ export class StaffAccessModule implements StaffAccessApiContract {
           projects: dependencies.projects,
           topics: dependencies.topics,
         }),
+        onlineEvaluationMove: StaffAccessOnlineEvaluationMoveReadsService.create({
+          monitors: dependencies.monitors,
+        }),
+        onlineEvaluations: StaffAccessOnlineEvaluationConfigReadsService.create({
+          projects: dependencies.projects,
+          monitors: dependencies.monitors,
+          featureFlags: dependencies.featureFlags,
+          modelProviders: dependencies.modelProviders,
+        }),
         digest: StaffAccessDigestFunctionService.create({ digest: dependencies.digest }),
         privacy: StaffAccessPrivacyFunctionService.create({
           projects: dependencies.projects,
           dataPrivacy: dependencies.dataPrivacy,
+        }),
+        storedErrors: StaffAccessStoredErrorFunctionService.create({
+          evaluations: dependencies.evaluations,
+          experiments: dependencies.experiments,
+          scenarios: dependencies.scenarios,
         }),
       }),
       refusals,

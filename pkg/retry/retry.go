@@ -49,11 +49,14 @@ type Attempt[R any] func(ctx context.Context, slotID string) (R, error)
 // Classifier maps an error to a Reason. Return ReasonNonRetryable to stop.
 type Classifier func(err error) Reason
 
-// BreakerChecker reports whether a slot is allowed (circuit closed/half-open).
+// BreakerChecker admits a slot (circuit closed or half-open) and records the
+// outcome. Admit returns a non-zero probe ticket when it took the half-open
+// probe; Release frees that probe only for the matching ticket.
 type BreakerChecker interface {
-	Allow(id string) bool
+	Admit(id string) (probe uint64, ok bool)
 	RecordSuccess(id string)
-	RecordFailure(id string)
+	RecordFailure(id string, probe uint64)
+	Release(id string, probe uint64)
 }
 
 // Event describes one attempt in the chain.
@@ -132,18 +135,19 @@ var breakerFailureReasons = map[Reason]bool{
 // alive and resets it (which also releases a half-open probe). Aborted
 // attempts (caller canceled) say nothing about slot health and record
 // nothing, since crediting a success would erase legitimate failure counts.
-func recordBreaker(breaker BreakerChecker, slotID string, reason Reason) {
+func recordBreaker(breaker BreakerChecker, slot admission, reason Reason) {
+	slotID := slot.id
 	if breaker == nil || slotID == "" {
 		return
 	}
 	switch {
 	case breakerFailureReasons[reason]:
-		breaker.RecordFailure(slotID)
+		breaker.RecordFailure(slotID, slot.probe)
 	case reason == ReasonContextDone, reason == ReasonNotDialed:
-		// Nothing to record. The caller abandoned the request, or the outcome
-		// was decided before the upstream was contacted; either way the slot
-		// neither answered nor failed to. Crediting a success here would erase
-		// legitimate failure counts and force an open breaker closed.
+		// The slot neither answered nor failed to: record nothing, since a
+		// success would force an open breaker closed. Only free a half-open
+		// probe this attempt held, or the slot stays reserved forever.
+		breaker.Release(slotID, slot.probe)
 	default:
 		breaker.RecordSuccess(slotID)
 	}
@@ -189,29 +193,26 @@ func Walk[R any](ctx context.Context, opts Options, chain []string, try Attempt[
 			el.events = append(el.events, Event{Slot: i, SlotID: slotID, Reason: ReasonContextDone, Err: err})
 			return zero, el, err
 		}
-		if slotID != "" && opts.Breaker != nil && !opts.Breaker.Allow(slotID) {
-			el.events = append(el.events, Event{Slot: i, SlotID: slotID, Reason: ReasonCircuitOpen})
-			continue
-		}
+		// The budget is checked before admission, so an exhausted walk never
+		// takes a half-open probe it would not use.
 		if opts.MaxAttempts > 0 && attempts >= opts.MaxAttempts {
 			el.events = append(el.events, Event{Slot: i, SlotID: slotID, Reason: ReasonChainExhausted})
 			break
 		}
+		var probe uint64
+		if slotID != "" && opts.Breaker != nil {
+			var admitted bool
+			if probe, admitted = opts.Breaker.Admit(slotID); !admitted {
+				el.events = append(el.events, Event{Slot: i, SlotID: slotID, Reason: ReasonCircuitOpen})
+				continue
+			}
+		}
 		attempts++
 
-		attemptCtx := ctx
-		var cancel context.CancelFunc
-		if opts.PerAttemptTimeout > 0 {
-			attemptCtx, cancel = context.WithTimeout(ctx, opts.PerAttemptTimeout)
-		}
-
 		start := time.Now()
-		result, err := try(attemptCtx, slotID)
+		slot := admission{id: slotID, probe: probe}
+		result, err := runAttempt(ctx, attemptRun[R]{opts: opts, try: try, slot: slot})
 		duration := time.Since(start)
-
-		if cancel != nil {
-			cancel()
-		}
 
 		if err == nil {
 			reason := ReasonSuccess
@@ -233,7 +234,7 @@ func Walk[R any](ctx context.Context, opts Options, chain []string, try Attempt[
 		}
 		el.events = append(el.events, Event{Slot: i, SlotID: slotID, Reason: reason, Duration: duration, Err: err})
 
-		recordBreaker(opts.Breaker, slotID, reason)
+		recordBreaker(opts.Breaker, slot, reason)
 		if !opts.Triggers[reason] {
 			return zero, el, err
 		}
@@ -243,4 +244,37 @@ func Walk[R any](ctx context.Context, opts Options, chain []string, try Attempt[
 		return zero, el, fmt.Errorf("retry chain exhausted: %w", ErrNoAttempts)
 	}
 	return zero, el, fmt.Errorf("retry chain exhausted: %w", lastErr)
+}
+
+// runAttempt runs one attempt under its own timeout. An attempt that panics
+// hands its half-open probe back before the panic carries on, so the slot is
+// not left reserved with no request behind it.
+func runAttempt[R any](ctx context.Context, run attemptRun[R]) (R, error) {
+	if run.opts.PerAttemptTimeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, run.opts.PerAttemptTimeout)
+		defer cancel()
+	}
+	if run.slot.probe != 0 {
+		defer func() {
+			if p := recover(); p != nil {
+				run.opts.Breaker.Release(run.slot.id, run.slot.probe)
+				panic(p)
+			}
+		}()
+	}
+	return run.try(ctx, run.slot.id)
+}
+
+// admission is the slot an attempt was admitted to, with the half-open probe
+// ticket it took (0 when it took none).
+type admission struct {
+	id    string
+	probe uint64
+}
+
+type attemptRun[R any] struct {
+	opts Options
+	try  Attempt[R]
+	slot admission
 }

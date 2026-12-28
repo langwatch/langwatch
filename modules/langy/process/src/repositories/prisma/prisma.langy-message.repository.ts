@@ -26,10 +26,17 @@ export class PrismaLangyMessageRepository extends LangyMessageRepository {
       orderBy: [{ CreatedAt: "asc" }, { MessageId: "asc" }],
     });
     return rows.map(
-      (row: { MessageId: string; Role: string; Parts: unknown; CreatedAt: number }) => ({
+      (row: {
+        MessageId: string;
+        Role: string;
+        Parts: unknown;
+        UserId: string | null;
+        CreatedAt: number;
+      }) => ({
         id: row.MessageId,
         role: row.Role as MessageRole,
         parts: langyMessagePartSchema.array().parse(row.Parts),
+        userId: row.UserId,
         createdAt: Temporal.Instant.fromEpochMilliseconds(toEpochMs(row.CreatedAt)),
       }),
     );

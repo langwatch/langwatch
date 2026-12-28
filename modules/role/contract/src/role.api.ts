@@ -17,6 +17,11 @@ export interface RoleCaller {
   readonly id: string | null;
   /** The key a REST write arrived on: its own permissions, not its owner's, bound the write. */
   readonly apiKeyId?: string;
+  /**
+   * The signed-in person writing the role themselves, with nobody acting as them (ADR-272); left
+   * out, a role that can look inside personal projects is refused.
+   */
+  readonly givenInPersonBy?: string;
 }
 
 /** A signed-in person, for the reads that answer about the caller themselves. */
@@ -39,7 +44,10 @@ export interface RoleApi {
   /** A built-in id, or a custom role inside an organization the credential already resolved. */
   getRoleInOrganization(input: { roleId: string; organizationId: string }): Promise<Role>;
   createRole(input: { role: RoleCreate }, by: RoleCaller): Promise<Role>;
-  updateRole(input: { roleId: string; changes: RoleUpdate }, by: RoleUserCaller): Promise<Role>;
+  updateRole(
+    input: { roleId: string; changes: RoleUpdate },
+    by: RoleUserCaller & Pick<RoleCaller, "givenInPersonBy">,
+  ): Promise<Role>;
   updateRoleInOrganization(
     input: { roleId: string; organizationId: string; changes: RoleUpdate },
     by: RoleCaller,

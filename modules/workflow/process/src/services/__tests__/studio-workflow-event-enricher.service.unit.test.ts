@@ -1,5 +1,7 @@
 import { AgentNotFoundError, agentOverviewSchema, type AgentApi } from "@langwatch/agent-contract";
-import type { MintRunKeyInput } from "@langwatch/api-key-contract";
+import type { ApiKeyApi, MintRunKeyInput } from "@langwatch/api-key-contract";
+import { AuthzGrantNotConfirmedError } from "@langwatch/authz-contract";
+import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import {
   LlmModelNotSetError,
   WorkflowModelProviderUnavailableError,
@@ -432,5 +434,91 @@ describe("StudioWorkflowEventEnricherService", () => {
 
     const parameters = result.payload.workflow.nodes[0]?.data.parameters ?? [];
     expect(parameters.find(({ identifier }) => identifier === "auth_token")?.value).toBe("");
+  });
+});
+
+describe("StudioWorkflowEventEnricherService run key whose grants have not landed", () => {
+  /** Mint attempts answer each failure in turn, then the token. */
+  const clockedEnricher = (failures: readonly Error[]) => {
+    const clock = { nowMs: 0, waits: [] as number[], mints: 0 };
+    const runKeys = createApiFixture<ApiKeyApi>({
+      mintRunKey: async () => {
+        const failure = failures[clock.mints];
+        clock.mints += 1;
+        if (failure) throw failure;
+
+        return "minted-run-key";
+      },
+    });
+    const enricher = StudioWorkflowEventEnricherService.create({
+      projectEnvironment: new FakeProjectEnvironment(),
+      llmParameters: new FakeLlmParameters(),
+      agents: fakeAgents(),
+      runKeys,
+      dispatchKeyFloorMs: DISPATCH_FLOOR_MS,
+      now: () => clock.nowMs,
+      sleep: async (ms) => {
+        clock.waits.push(ms);
+        clock.nowMs += ms;
+      },
+    });
+
+    return { enricher, clock };
+  };
+
+  const pending = (retryAfterMs?: number) =>
+    new AuthzGrantNotConfirmedError({
+      retryable: true,
+      ...(retryAfterMs === undefined ? {} : { retryAfterMs }),
+    });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("mints again after the wait the error asks for, until the grants land", async () => {
+    const { enricher, clock } = clockedEnricher([pending(), pending(2_500)]);
+
+    const result = await enricher.enrich({ event: event(), projectId });
+    if (!("workflow" in result.payload)) throw new Error("expected workflow payload");
+
+    expect(result.payload.workflow.api_key).toBe("minted-run-key");
+    expect(clock.mints).toBe(3);
+    expect(clock.waits).toEqual([1_000, 2_500]);
+  });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("starts no mint once 45 seconds have passed and fails with the last refusal", async () => {
+    const { enricher, clock } = clockedEnricher(Array.from({ length: 100 }, () => pending()));
+
+    await expect(enricher.enrich({ event: event(), projectId })).rejects.toMatchObject({
+      code: "authz_grant_not_confirmed",
+      retryable: true,
+    });
+    expect(clock.nowMs).toBe(45_000);
+    // Attempts at 0 s, 1 s, ... 44 s; none at 45 s.
+    expect(clock.mints).toBe(45);
+  });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("answers a studio send at once, since the studio resends it itself", async () => {
+    const { enricher, clock } = clockedEnricher([pending(), pending()]);
+
+    await expect(
+      enricher.enrich({ event: event(), projectId, waitForPendingGrant: false }),
+    ).rejects.toMatchObject({ code: "authz_grant_not_confirmed", retryable: true });
+    expect(clock.mints).toBe(1);
+    expect(clock.waits).toEqual([]);
+  });
+
+  /** @scenario "A run waits out a run key whose grants have not landed yet" */
+  it("fails at once on any other mint failure", async () => {
+    const { enricher, clock } = clockedEnricher([
+      new AuthzGrantNotConfirmedError({ retryable: false }),
+    ]);
+
+    await expect(enricher.enrich({ event: event(), projectId })).rejects.toMatchObject({
+      code: "authz_grant_not_confirmed",
+      retryable: false,
+    });
+    expect(clock.mints).toBe(1);
+    expect(clock.waits).toEqual([]);
   });
 });

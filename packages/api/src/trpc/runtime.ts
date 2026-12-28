@@ -89,9 +89,11 @@ import type { AuthzDeclaration, EnforcedScopeFields } from "../access/declared-m
 import {
   assertInputPermission,
   type ExactInputPermission,
+  holdsAtPath,
   type InputPermission,
+  parsesPath,
 } from "../access/input-permission.ts";
-import { promoteStoreFailure } from "../errors.ts";
+import { isHandledRefusal, promoteStoreFailure } from "../errors.ts";
 import type { ApiHandlerArguments } from "../handler-arguments.ts";
 import { declaredPath } from "../output-issue-path.ts";
 import { withoutUndeclaredKeys } from "../output-salvage.ts";
@@ -108,6 +110,7 @@ import {
 } from "./audit.ts";
 import { refuseOutdatedClient } from "./client-outdated.ts";
 import { doorInputSchema } from "./infinite-input.ts";
+import { streamWhileAllowed } from "./open-stream-access.ts";
 import { trpcThrottle, type TrpcThrottle } from "./throttle.ts";
 
 const logger = createLogger("langwatch:trpc");
@@ -361,6 +364,13 @@ export type TrpcFurtherTarget<Field extends string = string> = Readonly<{
   field: Field;
 }>;
 
+/** A permission asked beside the procedure's own, at its scope, when the input holds `field`. */
+export type TrpcPermissionWhenPresent = Readonly<{
+  permission: AuthzPermission;
+  /** A dotted path into the parsed input; an empty list there holds nothing. */
+  field: string;
+}>;
+
 /** An input field a further target may name: never a scope field, which name the first target. */
 type FurtherField<
   Contract extends BuiltTrpcContract,
@@ -437,6 +447,8 @@ export type TrpcProcedureRequest<TContext extends object> = Readonly<{
   access: TrpcAccess;
   /** Present exactly when the procedure asks at several targets: each after the first, in order. */
   furtherPermissions?: readonly TrpcFurtherPermission[];
+  /** Present exactly when the procedure asks one more permission for an input field it holds. */
+  permissionsWhenPresent?: readonly TrpcPermissionWhenPresent[];
   /** Present exactly when the procedure asks the tenant to hold an entitlement. */
   entitlement?: EntitlementGate;
   /** Present exactly when the procedure mints a credential. */
@@ -755,11 +767,28 @@ export interface TrpcComposableImplementation<
     permission: AuthzPermission,
     target: TrpcFurtherTarget<Field>,
   ): TrpcComposableImplementation<Api, Contract, Implemented, Name, Contexts, Caller, Proofs, true>;
+  /**
+   * One more permission, asked before the handler at the first's own scope, only when the parsed
+   * input holds `field`, as REST's `withPermissionWhenPresent`.
+   */
+  withPermissionWhenPresent(
+    asked: TrpcPermissionWhenPresent,
+  ): TrpcComposableImplementation<
+    Api,
+    Contract,
+    Implemented,
+    Name,
+    Contexts,
+    Caller,
+    Proofs,
+    Composed
+  >;
 }
 
 type Implementation = Readonly<{
   access: TrpcAccess;
   furtherPermissions?: readonly TrpcFurtherPermission[];
+  permissionsWhenPresent?: readonly TrpcPermissionWhenPresent[];
   entitlement?: EntitlementGate;
   mintsCredential?: true;
   spends?: true;
@@ -902,9 +931,16 @@ function routerBuilder<Api, Contract extends BuiltTrpcContract, Implemented exte
     marks: ProcedureMarks = {},
   ) => {
     const { entitlement } = marks;
-    const implement = (access: TrpcAccess, further: readonly TrpcFurtherPermission[] = []) => {
+    const implement = (
+      access: TrpcAccess,
+      further: readonly TrpcFurtherPermission[] = [],
+      whenPresent: readonly TrpcPermissionWhenPresent[] = [],
+    ) => {
       assertRefusable({ contract, name, access, onRefused: marks.onRefused });
-      const composed = further.length > 0 ? { furtherPermissions: further } : {};
+      const composed = {
+        ...(further.length > 0 ? { furtherPermissions: further } : {}),
+        ...(whenPresent.length > 0 ? { permissionsWhenPresent: whenPresent } : {}),
+      };
 
       return {
         handle: (handle: (args: never, ...values: never[]) => unknown) =>
@@ -919,13 +955,30 @@ function routerBuilder<Api, Contract extends BuiltTrpcContract, Implemented exte
     const composable = (
       access: AccessDeclaration,
       further: readonly TrpcFurtherPermission[],
-    ): ReturnType<typeof implement> & Readonly<{ withPermission: unknown }> => ({
-      ...implement(access, further),
+      whenPresent: readonly TrpcPermissionWhenPresent[] = [],
+    ): ReturnType<typeof implement> &
+      Readonly<{ withPermission: unknown; withPermissionWhenPresent: unknown }> => ({
+      ...implement(access, further, whenPresent),
       withPermission: (permission: PermissionArgument, target?: TrpcFurtherTarget) =>
-        composable(access, [
-          ...further,
-          furtherPermissionOf({ contract, name, first: access, further, permission, target }),
-        ]),
+        composable(
+          access,
+          [
+            ...further,
+            furtherPermissionOf({ contract, name, first: access, further, permission, target }),
+          ],
+          whenPresent,
+        ),
+      withPermissionWhenPresent: (asked: TrpcPermissionWhenPresent) => {
+        assertPermissionWhenPresent({
+          contract,
+          name,
+          first: access,
+          declared: whenPresent,
+          asked,
+        });
+
+        return composable(access, further, [...whenPresent, asked]);
+      },
     });
 
     return {
@@ -1227,6 +1280,41 @@ function furtherPermissionOf({
   return { permission, via: target.via, field: target.field };
 }
 
+/** Refuses, where it is written, a field permission the door could not ask, or asks already. */
+function assertPermissionWhenPresent({
+  contract,
+  name,
+  first,
+  declared,
+  asked: { permission, field },
+}: {
+  contract: TrpcContract;
+  name: string;
+  first: AccessDeclaration;
+  declared: readonly TrpcPermissionWhenPresent[];
+  asked: TrpcPermissionWhenPresent;
+}): void {
+  const address = `tRPC ${contract.namespace}.${name}`;
+  if (first.kind !== "permission") {
+    throw new Error(
+      `${address}: withPermissionWhenPresent follows a withPermission that names one`,
+    );
+  }
+
+  assertNotPlatformPermission({ address, permissions: [permission] });
+
+  const input = contract.members[name]?.input;
+  if (!input || !parsesPath({ schema: input, path: field })) {
+    throw new Error(
+      `${address} asks a permission when "${field}" is present, a field its input does not carry`,
+    );
+  }
+
+  if (declared.some((each) => each.field === field)) {
+    throw new Error(`${address} asks a permission when "${field}" is present twice`);
+  }
+}
+
 /** One platform-tier permission at the platform (E4); anything else is refused where written. */
 function platformDeclarationOf({
   contract,
@@ -1448,8 +1536,13 @@ export type TrpcRuntimeAuditEntry = Readonly<{
 export type TrpcRuntimeMembers<TContext> = Readonly<{
   /** Who is calling, and the scope their credential resolved. */
   identity: Readonly<{ caller(ctx: TContext): Caller }>;
-  /** Resolves the authorization decisions for one request. */
-  authorization: Readonly<{ forRequest(ctx: TContext): Authorize }>;
+  /**
+   * Resolves the authorization decisions for one request. `recheck`: an open stream asks again, so
+   * no answer kept from its opening may be given, and none of the questions counts as a look.
+   */
+  authorization: Readonly<{
+    forRequest(ctx: TContext, options?: Readonly<{ recheck?: boolean }>): Authorize;
+  }>;
   /** The two refusals whose concrete error class is the process's to choose. */
   denials: AccessDenial;
   /** What the process reads a tenant's entitlements from, for a procedure that asks. */
@@ -1550,6 +1643,7 @@ export function createTrpcRuntime<
           members,
           declaration: request.access,
           further: request.furtherPermissions ?? [],
+          whenPresent: request.permissionsWhenPresent ?? [],
           procedure: request.procedure,
           kind: request.member.kind,
           app: request.app,
@@ -1712,7 +1806,11 @@ type HandlerArguments = Readonly<{
  * process for anything.
  */
 type ResolvedAccess = Omit<HandlerArguments, "input" | "signal"> &
-  Readonly<{ contexts: readonly unknown[] }>;
+  Readonly<{
+    contexts: readonly unknown[];
+    /** On a subscription: the declared decision asked afresh, rejecting once it is refused. */
+    askAgain?: () => Promise<void>;
+  }>;
 
 /**
  * The resolver's own options. `handlerArguments` is written onto the context by
@@ -1734,6 +1832,7 @@ function access<TContext extends object>({
   members,
   declaration,
   further,
+  whenPresent,
   procedure,
   kind,
   entitlement,
@@ -1750,6 +1849,7 @@ function access<TContext extends object>({
   members: TrpcRuntimeMembers<TContext>;
   declaration: TrpcAccess;
   further: readonly TrpcFurtherPermission[];
+  whenPresent: readonly TrpcPermissionWhenPresent[];
   procedure: string;
   kind: TrpcContractMember["kind"];
   entitlement?: EntitlementGate;
@@ -1776,6 +1876,7 @@ function access<TContext extends object>({
       members,
       declaration,
       further,
+      whenPresent,
       procedure,
       kind,
       app,
@@ -1801,6 +1902,7 @@ function check<TContext extends object>({
   members,
   declaration,
   further,
+  whenPresent,
   procedure,
   kind,
   entitlement,
@@ -1817,6 +1919,7 @@ function check<TContext extends object>({
   members: TrpcRuntimeMembers<TContext>;
   declaration: TrpcAccess;
   further: readonly TrpcFurtherPermission[];
+  whenPresent: readonly TrpcPermissionWhenPresent[];
   procedure: string;
   kind: TrpcContractMember["kind"];
   entitlement?: EntitlementGate;
@@ -1864,7 +1967,14 @@ function check<TContext extends object>({
 
       throw failure;
     };
-    const decision = await authorized({ members, declaration, further, ctx, input }).catch(heard);
+    const decision = await authorized({
+      members,
+      declaration,
+      further,
+      whenPresent,
+      ctx,
+      input,
+    }).catch(heard);
 
     if (!decision.actor) {
       throw new TRPCError({ code: "UNAUTHORIZED", message: "Authentication is required" });
@@ -1910,6 +2020,21 @@ function check<TContext extends object>({
       ...admitted,
       ...(await targetProofs({ decision, first: admitted.authorization, authorize, procedure })),
       contexts: await resolveContexts({ contexts, ctx }),
+      ...(kind === "subscription"
+        ? {
+            askAgain: async () => {
+              await authorized({
+                members,
+                declaration,
+                further,
+                whenPresent,
+                ctx,
+                input,
+                recheck: true,
+              });
+            },
+          }
+        : {}),
     };
 
     return next({ ctx: { handlerArguments } });
@@ -2080,7 +2205,24 @@ async function resolveContexts<TContext extends object>({
 function isRefusal(failure: unknown): boolean {
   if (failure instanceof TRPCError) return failure.code === "UNAUTHORIZED";
 
-  return failure instanceof HandledError && (failure.httpStatus ?? 500) < 500;
+  return isHandledRefusal(failure);
+}
+
+/** The permissions of the fields the input holds, each asked at the first's own scope. */
+function heldFieldPermissions({
+  declaration,
+  whenPresent,
+  input,
+}: {
+  declaration: AccessDeclaration;
+  whenPresent: readonly TrpcPermissionWhenPresent[];
+  input: unknown;
+}): AccessDeclaration[] {
+  const via = declaration.kind === "permission" ? declaration.via : undefined;
+
+  return whenPresent
+    .filter(({ field }) => holdsAtPath({ input, path: field }))
+    .map(({ permission }) => ({ kind: "permission", permission, ...(via ? { via } : {}) }));
 }
 
 /**
@@ -2091,20 +2233,24 @@ async function authorized<TContext extends object>({
   members,
   declaration,
   further,
+  whenPresent,
   ctx,
   input,
+  recheck = false,
 }: {
   members: TrpcRuntimeMembers<TContext>;
   declaration: AccessDeclaration;
   further: readonly TrpcFurtherPermission[];
+  whenPresent: readonly TrpcPermissionWhenPresent[];
   ctx: TContext;
   input: unknown;
+  recheck?: boolean;
 }): Promise<TargetedDecision> {
   const { denials } = members;
 
   try {
     const caller = members.identity.caller(ctx);
-    const authorize = members.authorization.forRequest(ctx);
+    const authorize = members.authorization.forRequest(ctx, { recheck });
     const decision = await decide({ declaration, caller, input, authorize, denials });
     const targets: FurtherTarget[] = [];
 
@@ -2121,6 +2267,10 @@ async function authorized<TContext extends object>({
       });
       if (!scope) throw new Error(`a further target at "${field}" was admitted with no scope`);
       targets.push({ permission, field, scope });
+    }
+
+    for (const asked of heldFieldPermissions({ declaration, whenPresent, input })) {
+      await decide({ declaration: asked, caller, input, authorize, denials });
     }
 
     return { ...decision, targets };
@@ -2168,7 +2318,7 @@ function validateDeclaredOutput({
 
 /**
  * The handler, with its answer checked against the declaration. A stream is checked one value at
- * a time, because a single wrong yield is what a client crashes on.
+ * a time, because a single wrong yield is what a client crashes on, and ends with its access.
  */
 function guardOutput({
   procedure,
@@ -2198,7 +2348,12 @@ function guardOutput({
   if (kind === "subscription") {
     return (opts: ResolverOptions) => ({
       async *[Symbol.asyncIterator]() {
-        const stream = (await invoke(opts)) as AsyncIterable<unknown>;
+        const askAgain = resolvedAccessOf(opts.ctx)?.askAgain;
+        const open = async (signal = opts.signal) =>
+          (await invoke({ ...opts, signal })) as AsyncIterable<unknown>;
+        const stream = askAgain
+          ? streamWhileAllowed({ open, askAgain, isRefusal, signal: opts.signal, procedure })
+          : await open();
 
         for await (const value of stream) {
           yield validateDeclaredOutput({ procedure, schema: output, value });
@@ -2254,7 +2409,7 @@ function invocation(
 
   if (!resolved) throw new Error("tRPC procedure reached its handler with no access decision");
 
-  const { contexts, ...access } = resolved;
+  const { contexts, askAgain: _askAgain, ...access } = resolved;
 
   return { args: { ...access, input, signal: request.signal }, contexts };
 }

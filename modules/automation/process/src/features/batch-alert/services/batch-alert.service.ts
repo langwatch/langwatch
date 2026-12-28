@@ -1,6 +1,8 @@
 import {
   BatchAlertFlagUnreadableError,
   BatchAlertNotDeliveredError,
+  batchAlertMetricLabel,
+  batchAlertShownValues,
   isBatchAlertRule,
   parseValueAlertRule,
   type BatchAlertRule,
@@ -15,9 +17,7 @@ import type { TriggerRepository } from "../../../repositories/trigger.repository
 import type { ValueAlertIncidentRepository } from "../../../repositories/value-alert-incident.repository.ts";
 import {
   batchAlertGroupKey,
-  batchAlertMetricLabel,
   batchAlertPeriodLabel,
-  batchAlertShownValues,
   decideBatchAlert,
   isEarlierBatchWindow,
 } from "../../../rules/batch-alert.rules.ts";
@@ -87,7 +87,7 @@ export class BatchAlertService {
         {
           projectId: window.projectId,
           triggerId: summary.id,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "a batch alert could not be checked; the settled window is delivered again",
       );

@@ -3,7 +3,6 @@
  * This is the package's only public entry point.
  */
 export * from "./authz.ts";
-export * from "./authz.admission.ts";
 export * from "./authz.grant-management.ts";
 export * from "./authz.commands.ts";
 export * from "./authz-platform-operators.commands.ts";
@@ -20,6 +19,7 @@ export * from "./authz-grants-rest.schemas.ts";
 export * from "./bitset.ts";
 export * from "./engine.ts";
 export { BRAIDS_MANAGE_PERMISSION, seatCapsBinding } from "./matchers.ts";
+export * from "./personal-project.ts";
 export * from "./roles.ts";
 export * from "./scope.ts";
 export * from "./staff-roles.ts";

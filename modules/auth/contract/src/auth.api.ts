@@ -6,6 +6,7 @@ import type {
 import { moduleApi, type Named } from "@langwatch/module";
 import type { FirstTouch } from "@langwatch/onboarding-contract";
 import type { InviteLanding } from "@langwatch/organization-contract";
+import type { Instant } from "@langwatch/time";
 import type {
   UpdateUserEmailInput,
   UserCaller,
@@ -129,6 +130,17 @@ export type BlockedSignUp = Readonly<{
 }>;
 
 /**
+ * Whose browser sessions end, and what stays: the one session `exceptSessionId` names, or those
+ * created after `createdUntil`, for a sign-in that does not know its own. Never both.
+ */
+export type BrowserSessionsEnding = Readonly<
+  { userId: string } & (
+    | { exceptSessionId?: string; createdUntil?: never }
+    | { exceptSessionId?: never; createdUntil: Instant }
+  )
+>;
+
+/**
  * Everything the auth module does for a caller: the signed-in browser session,
  * and the signed-out front door that stands before they have one — one
  * interface because it is one module, meeting at the same person.
@@ -177,6 +189,10 @@ export interface AuthApi {
   findDialableIdentityProviderOrigins(): string[];
   /** The social providers this deployment mounted, by the id the sign-in rail dials. */
   findMountedSocialMethodIds(): string[];
+  /** The mounted ones offered now: out of any release flag, read per call (ADR-268 v4). */
+  findOfferedSocialMethodIds(): Promise<string[]>;
+  /** The mounted ones a release flag still holds back, read per call (ADR-268 v4). */
+  findHeldBackSocialMethodIds(): Promise<string[]>;
   /**
    * The impersonation this session carries: a lapsed, half-written or self-naming claim, one whose
    * actor is not the session's user, or a session that is gone, reads as none.
@@ -290,7 +306,7 @@ export interface AuthApi {
     userId: string;
     identifierId: string;
   }): Promise<{ ended: number }>;
-  revokeAllBrowserSessions(input: { userId: string }): Promise<void>;
+  revokeAllBrowserSessions(input: BrowserSessionsEnding): Promise<void>;
   revokeBrowserSession(input: { sessionId: string }): Promise<void>;
   revokeOtherBrowserSessions(input: { userId: string; keepSessionId: string }): Promise<void>;
 

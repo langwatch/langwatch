@@ -76,10 +76,13 @@ describe("agentTurnLiveness redelivery", () => {
           liveness: vi.fn(async () => ({ stale: true })),
           appendStatus: vi.fn(async () => undefined),
           markError: vi.fn(async () => undefined),
+          markEnd: vi.fn(async () => undefined),
         },
         failTurn: { failTurn },
         handoffStore: { read: vi.fn(async () => ({ kind: "miss" as const })) },
-        worker: { dispatch: vi.fn(async () => undefined) },
+        turnHolder: { turnState: vi.fn(async () => "unknown" as const) },
+        turnDispatch: { dispatchTurn: vi.fn(async () => undefined) },
+        recordHandoff: { recordTurnHandoff: vi.fn(async () => undefined) },
         clock: () => OCCURRED_AT,
       });
 
@@ -93,7 +96,7 @@ describe("agentTurnLiveness redelivery", () => {
   describe("given the conversation has already moved to a later turn", () => {
     it("does nothing at all, so an old delivery cannot fail the current turn", async () => {
       const failTurn = vi.fn(async () => undefined);
-      const dispatch = vi.fn(async () => undefined);
+      const dispatchTurn = vi.fn(async () => undefined);
       const subscriber = createAgentTurnLivenessSubscriber({
         conversations: {
           getById: vi.fn(async () => ({
@@ -107,10 +110,13 @@ describe("agentTurnLiveness redelivery", () => {
           liveness: vi.fn(async () => ({ stale: true })),
           appendStatus: vi.fn(async () => undefined),
           markError: vi.fn(async () => undefined),
+          markEnd: vi.fn(async () => undefined),
         },
         failTurn: { failTurn },
         handoffStore: { read: vi.fn(async () => ({ kind: "miss" as const })) },
-        worker: { dispatch },
+        turnHolder: { turnState: vi.fn(async () => "unknown" as const) },
+        turnDispatch: { dispatchTurn },
+        recordHandoff: { recordTurnHandoff: vi.fn(async () => undefined) },
         clock: () => OCCURRED_AT,
       });
 
@@ -118,7 +124,7 @@ describe("agentTurnLiveness redelivery", () => {
       await subscriber.handle!(makeEvent(), context);
 
       expect(failTurn).not.toHaveBeenCalled();
-      expect(dispatch).not.toHaveBeenCalled();
+      expect(dispatchTurn).not.toHaveBeenCalled();
     });
   });
 });

@@ -79,11 +79,35 @@ export function isQueryConstant(node: SqlAstNode): boolean {
   return args.every((argument) => nodesOf(argument).some(isQueryConstant));
 }
 
+/** One side of a comparison that bounds a column, and the constant it is bounded by. */
+export interface LangWatchQLBoundPair {
+  readonly column: SqlAstNode;
+  readonly bound: SqlAstNode;
+}
+
 /** The column side and the constant bound of a `column >= bound` conjunct, either way round. */
-export function lowerBoundPairsOf(
-  conjunct: SqlAstNode,
-): { column: SqlAstNode; bound: SqlAstNode }[] {
-  const side = typeof conjunct.name === "string" ? LOWER_BOUND_COLUMN[conjunct.name] : undefined;
+export function lowerBoundPairsOf(conjunct: SqlAstNode): LangWatchQLBoundPair[] {
+  return boundPairsOf({ conjunct, lowerSide: 0 });
+}
+
+/** The same of a `column < bound` conjunct. */
+export function upperBoundPairsOf(conjunct: SqlAstNode): LangWatchQLBoundPair[] {
+  return boundPairsOf({ conjunct, lowerSide: 1 });
+}
+
+/**
+ * The pair a comparison holds: `lowerSide` 0 reads its lower bound's column, 1 the other
+ * argument, whose bound is an upper one.
+ */
+function boundPairsOf({
+  conjunct,
+  lowerSide,
+}: {
+  conjunct: SqlAstNode;
+  lowerSide: 0 | 1;
+}): LangWatchQLBoundPair[] {
+  const lower = typeof conjunct.name === "string" ? LOWER_BOUND_COLUMN[conjunct.name] : undefined;
+  const side = lower === undefined ? undefined : Math.abs(lower - lowerSide);
   if (conjunct.type !== "Function" || side === undefined || !Array.isArray(conjunct.arguments)) {
     return [];
   }

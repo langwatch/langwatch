@@ -3,10 +3,12 @@ import {
   expandLatestAlias,
   isCodexModel,
   ModelExecutionUnavailableError,
+  type ModelCostRate,
   ModelProviderDisabledError,
   type ModelProviderApi,
   ModelProviderUnavailableError,
   type PrivateEndpointsHeaders,
+  type SpendOnlineEvaluation,
 } from "@langwatch/model-provider-contract";
 import type { EmbeddingModel, LanguageModel } from "ai";
 
@@ -23,6 +25,7 @@ import {
   type LegacyModelProviderExecution,
   prepareLitellmParams,
 } from "../rules/legacy-model-provider.rules.ts";
+import { ChatCacheUsageService } from "./chat-cache-usage.service.ts";
 import type { ModelCostProject } from "./model-provider-project-scope.service.ts";
 import type { ModelProviderUsageMeteringService } from "./model-provider-usage-metering.service.ts";
 
@@ -50,6 +53,12 @@ type ModelProviderExecutionHandleInput = {
   privateEndpointsHeaders?: PrivateEndpointsHeaders;
   /** Claude on Anthropic or Bedrock takes the Messages route, which carries cache breakpoints. */
   preferMessagesDialect?: boolean;
+  /** The online evaluation the call is made for, which its spend row names (ADR-275). */
+  onlineEvaluation?: SpendOnlineEvaluation | undefined;
+  /** A JSON answer carries its schema to the provider. */
+  sendsJsonSchema?: boolean;
+  /** The project's cost rules the caller read, to price a call on the customer's own account. */
+  projectRates?: readonly ModelCostRate[];
 };
 
 /**
@@ -59,7 +68,11 @@ type ModelProviderExecutionHandleInput = {
  */
 type ModelProviderResolutionGateway = Pick<
   ModelProviderApi,
-  "resolveModelForFeature" | "findAlternateModel" | "getExecutionProviders" | "prepareExecution"
+  | "resolveModelForFeature"
+  | "findAlternateModel"
+  | "getExecutionProviders"
+  | "prepareExecution"
+  | "isManagedProvider"
 >;
 
 export type ModelProviderExecutionHandleOptions = {
@@ -199,7 +212,12 @@ export class ModelProviderExecutionHandleService {
   static async prepareEmbeddingModel(
     input: ModelProviderExecutionHandleInput &
       ModelProviderExecutionHandleOptions & { featureKey: string },
-  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
+  ): Promise<{
+    handle: EmbeddingModel;
+    model: string;
+    modelProviderId: string;
+    projectRates: readonly ModelCostRate[];
+  }> {
     const { projectId } = input;
     const resolved = await ModelProviderExecutionHandleService.resolveProvider(input);
     const handle = embeddingHandleForParameters({
@@ -220,14 +238,43 @@ export class ModelProviderExecutionHandleService {
     const modelProviderId = rowNamesModel({ row: resolved.modelProvider, model: resolved.model })
       ? resolved.modelProvider.id
       : "";
-    return { handle, model: resolved.model, modelProviderId };
+    return {
+      handle,
+      model: resolved.model,
+      modelProviderId,
+      projectRates: ModelProviderExecutionHandleService.ownAccountRates({ input, resolved }),
+    };
+  }
+
+  /**
+   * The caller's project rules when the call runs on the customer's own provider account; none
+   * on a provider LangWatch supplies, whose calls keep the catalogue price (10986).
+   */
+  private static ownAccountRates({
+    input,
+    resolved,
+  }: {
+    input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions;
+    resolved: { providerKey: string; organizationId: string };
+  }): readonly ModelCostRate[] {
+    if (!input.projectRates?.length) return [];
+    const isManaged = input.modelProviders.isManagedProvider({
+      organizationId: resolved.organizationId,
+      provider: resolved.providerKey,
+    });
+    return isManaged ? [] : input.projectRates;
   }
 
   /** The model the cascade resolved and its enabled provider row; refuses a missing one. */
   private static async resolveProvider(
     input: ModelProviderExecutionHandleInput &
       ModelProviderExecutionHandleOptions & { featureKey: string },
-  ): Promise<{ model: string; providerKey: string; modelProvider: LegacyModelProviderExecution }> {
+  ): Promise<{
+    model: string;
+    providerKey: string;
+    modelProvider: LegacyModelProviderExecution;
+    organizationId: string;
+  }> {
     const { projectId, model, featureKey } = input;
     const project = await input.projects.findWithTeam(projectId);
     if (!project) {
@@ -249,19 +296,29 @@ export class ModelProviderExecutionHandleService {
     if (!modelProvider.enabled) {
       throw new ModelProviderUnavailableError({ providerKey, reason: "disabled" });
     }
-    return { model: model_, providerKey, modelProvider };
+    return {
+      model: model_,
+      providerKey,
+      modelProvider,
+      organizationId: project.team.organizationId,
+    };
   }
 
   /** The handle and the model id the cascade resolved, provider prefixed, for pricing the call. */
   static async prepareVercelAIModel(
     input: ModelProviderExecutionHandleInput & ModelProviderExecutionHandleOptions,
-  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
+  ): Promise<{
+    handle: LanguageModel;
+    model: string;
+    dialect: ExecutionDialect;
+    projectRates: readonly ModelCostRate[];
+  }> {
     const { projectId, featureKey = "prompt.create_default" } = input;
-    const {
-      model: model_,
-      providerKey,
-      modelProvider,
-    } = await ModelProviderExecutionHandleService.resolveProvider({ ...input, featureKey });
+    const resolved = await ModelProviderExecutionHandleService.resolveProvider({
+      ...input,
+      featureKey,
+    });
+    const { model: model_, providerKey, modelProvider } = resolved;
 
     // Codex never goes through the nlpgo chat-completions proxy: the codex
     // backend is Responses-only and its OAuth session lives at the AI
@@ -278,7 +335,8 @@ export class ModelProviderExecutionHandleService {
         model: model_,
         featureKey,
       });
-      return { handle, model: model_, dialect: "chat" };
+      // A codex call writes no ledger row: its run keeps the caller's rules as before.
+      return { handle, model: model_, dialect: "chat", projectRates: input.projectRates ?? [] };
     }
 
     const litellmParams = await prepareLitellmParams(input.modelProviders, null, {
@@ -291,9 +349,10 @@ export class ModelProviderExecutionHandleService {
       input.preferMessagesDialect && speaksAnthropicMessages(model_)
         ? "anthropic_messages"
         : "chat";
-    const handle = handleForParameters({
+    const sent = handleForParameters({
       providerKey,
       dialect,
+      sendsJsonSchema: input.sendsJsonSchema,
       model: model_,
       parameters: litellmParams,
       executionProxyBaseUrl: input.executionProxyBaseUrl,
@@ -302,30 +361,47 @@ export class ModelProviderExecutionHandleService {
         input.privateEndpointsHeaders ??
         (await input.privateEndpoints?.headersForProject({ projectId })),
     });
+    const handle = dialect === "chat" ? ChatCacheUsageService.create().withCacheWrites(sent) : sent;
+    const projectRates = ModelProviderExecutionHandleService.ownAccountRates({ input, resolved });
     const metered = input.metering
       ? input.metering.metered(handle, {
           projectId,
           model: model_,
-          modelProviderId: modelProvider.id,
+          // An empty id leaves the spend ledger to name the row execution picked.
+          modelProviderId: rowNamesModel({ row: modelProvider, model: model_ })
+            ? modelProvider.id
+            : "",
           featureKey,
+          onlineEvaluation: input.onlineEvaluation,
+          ...(projectRates.length > 0 ? { projectRates } : {}),
         })
       : handle;
-    return { handle: metered, model: model_, dialect };
+    return { handle: metered, model: model_, dialect, projectRates };
   }
 
   resolve(input: ModelProviderExecutionHandleInput): Promise<LanguageModel> {
     return ModelProviderExecutionHandleService.getVercelAIModel({ ...this.options, ...input });
   }
 
-  resolveEmbedding(
-    input: ModelProviderExecutionHandleInput & { featureKey: string },
-  ): Promise<{ handle: EmbeddingModel; model: string; modelProviderId: string }> {
+  resolveEmbedding(input: ModelProviderExecutionHandleInput & { featureKey: string }): Promise<{
+    handle: EmbeddingModel;
+    model: string;
+    modelProviderId: string;
+    projectRates: readonly ModelCostRate[];
+  }> {
     return ModelProviderExecutionHandleService.prepareEmbeddingModel({ ...this.options, ...input });
   }
 
-  resolveWithModel(
-    input: ModelProviderExecutionHandleInput,
-  ): Promise<{ handle: LanguageModel; model: string; dialect: ExecutionDialect }> {
-    return ModelProviderExecutionHandleService.prepareVercelAIModel({ ...this.options, ...input });
+  resolveWithModel(input: ModelProviderExecutionHandleInput): Promise<{
+    handle: LanguageModel;
+    model: string;
+    dialect: ExecutionDialect;
+    projectRates: readonly ModelCostRate[];
+  }> {
+    return ModelProviderExecutionHandleService.prepareVercelAIModel({
+      ...this.options,
+      sendsJsonSchema: true,
+      ...input,
+    });
   }
 }

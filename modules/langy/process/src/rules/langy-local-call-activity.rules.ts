@@ -13,6 +13,9 @@ function machineLabel({
   return hostname?.trim() || "your machine";
 }
 
+/** What the panel says while a command waits on the developer's approval. */
+export const AWAITING_APPROVAL_LINE = "Langy is waiting for you to approve a command";
+
 /**
  * What the panel says while one call runs on the developer's machine. Never the
  * command itself: the card already shows it, and a raw uv line reads as noise.
@@ -22,10 +25,11 @@ export function callActivityLine({
   personName,
   hostname,
 }: {
-  call: LocalToolCall;
+  call: LocalToolCall & { state?: string };
   personName: string | null;
   hostname: string | null;
 }): string {
+  if (call.state === "awaiting_permission") return AWAITING_APPROVAL_LINE;
   const machine = machineLabel({ personName, hostname });
   if (call.tool === "local_bash") return `Running on ${machine}`;
   if (

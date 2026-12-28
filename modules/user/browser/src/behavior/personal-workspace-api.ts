@@ -98,6 +98,15 @@ export type PersonalApiKeyListEntry = {
   lastUsedAt: string | null;
 };
 
+/** One look inside the reader's own personal project (ADR-272). */
+export type PersonalProjectLook = {
+  lookedAt: string;
+  /** The person, or whom our staff acted as; null where the record names nobody. */
+  name: string | null;
+  withKey: boolean;
+  byStaff: boolean;
+};
+
 type BorrowedProcedures = {
   license: {
     getSsoGateStatus: {
@@ -156,6 +165,12 @@ type BorrowedProcedures = {
     };
   };
   organization: {
+    getPersonalProjectLooks: {
+      query: {
+        input: { organizationId: string; projectId: string };
+        output: { looks: PersonalProjectLook[] };
+      };
+    };
     getScopeGraph: {
       query: {
         input: Record<string, never>;

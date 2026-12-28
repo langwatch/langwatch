@@ -13,15 +13,8 @@ dependencies = [
 
 [tool.uv]
 package = false
-# uv 0.9.25+ supports the exclude-newer-package emergency exceptions (dev/docs/best_practices/dependency-age-gates.md).
 required-version = ">=0.9.25"
 exclude-newer = "7 days"
-# Temporary security exception: litellm 1.112.2 (GHSA-mr5r-2ffj-28wp,
-# published 2026-12-04T22:26Z) is inside the 7-day window above. It is admitted
-# up to a fixed date so the rest of the tree keeps the cooldown. Remove it after
-# 2026-12-11 (dev/docs/best_practices/dependency-age-gates.md).
-# temporary security exception, remove after 2026-12-22
-exclude-newer-package = { litellm = "2026-12-05T00:00:00Z", urllib3 = false }
 
 # Transitive-dependency security pins, so a re-resolution can't pull a
 # vulnerable version back in.
@@ -32,8 +25,13 @@ constraint-dependencies = [
   "mako>=1.4.2", # security: Mako advisory covering <=1.4.1 (#2748)
   "certifi>=2026.10.19", # security: certifi advisory covering <2026.10.19 (#2918)
   "multidict>=6.9.1", # security: multidict advisory covering 6.7.0-6.9.0 (#2747)
-  "litellm>=1.112.2", # security: litellm advisories GHSA-7hp6-4w63-5g45, fixed in 1.100.4, and GHSA-mr5r-2ffj-28wp, fixed in 1.112.2
+  "litellm>=1.112.9", # security: litellm advisories GHSA-7hp6-4w63-5g45, fixed in 1.100.4, GHSA-mr5r-2ffj-28wp, fixed in 1.112.2, then GHSA-6g5v-v6mm-qqfv (CVSS 9.9) and 26 more, fixed by 1.112.9
   "pyasn1>=0.6.5", # security: pyasn1 decoder advisories covering <=0.6.4 (#3358-#3361)
-  "filelock>=4.2.1", # security: filelock advisories covering 3.20.4-4.2.0 (#3195)
+  "filelock>=4.4.2", # security: filelock advisories covering 3.20.4-4.2.0 (#3195), then GHSA-57mj-2m8m-5rrq, GHSA-fc9f-wpf7-548x and GHSA-wr33-425q-xc9r covering <=4.4.1
   "opentelemetry-api>=1.45.2", # security: quadratic-time traceparent parsing covering <=1.45.1 (#3464)
+  "pyyaml>=6.0.5", # security: CVE-2026-142207 covering <=6.0.4
+  "fastapi>=0.163.2,<1", # security: GHSA-f56c-v883-vx8r covering <0.163.2
+  "starlette>=1.11.2,<2", # security: CVE-2026-155725, CVE-2026-155940, CVE-2026-156195 and CVE-2026-152758, fixed by 1.11.2
+  "pydantic>=2.14.2,<3", # security: CVE-2026-133424, CVE-2026-133426, CVE-2026-133428 and CVE-2026-133429, fixed in 2.14.0 and 2.14.2
+  "sqlalchemy>=2.0.59,<3", # security: GHSA-r8f3-r58r-x62g covering <2.0.59
 ]

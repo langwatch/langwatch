@@ -1,12 +1,19 @@
 /**
- * The line under an insight's title as the page prints it, and the plain text Copy writes.
+ * The line under an insight's title as the page prints it, a feed card's one warning, and the
+ * plain text Copy writes.
  * @see modules/insight/specs/insight-inbox.feature
+ * @see modules/insight/specs/insight-feed-card-actions.feature
  */
 
 import { describe, expect, it } from "vitest";
 
 import { insightEntry } from "../../testing.tsx";
-import { insightPlainText, insightValidity, replayCaption } from "../insight-presentation.ts";
+import {
+  insightHeaderWarning,
+  insightPlainText,
+  insightValidity,
+  replayCaption,
+} from "../insight-presentation.ts";
 
 const DAY_MS = 86_400_000;
 /** Midday, so a day in any time zone the suite runs in is the same calendar day. */
@@ -148,6 +155,84 @@ describe("given an insight filed with no board and no window", () => {
       expect(insightPlainText(entry)).toBe(
         "Checkout errors doubled\n\nCheckout errors doubled overnight.",
       );
+    });
+  });
+});
+
+describe("given a feed card's header, which keeps one warning instead of the validity line", () => {
+  describe("when an Inbox insight has 2 days left", () => {
+    it("warns how many days are left and names no date", () => {
+      const entry = insightEntry({ filedAt: NOW, validDays: 2 });
+
+      expect(insightHeaderWarning({ entry, folder: "inbox", now: NOW })).toEqual({
+        text: "2 days left",
+        tone: "warn",
+      });
+    });
+  });
+
+  describe("when an Inbox insight has a week left", () => {
+    it("says nothing", () => {
+      const entry = insightEntry({ filedAt: NOW, validDays: 7 });
+
+      expect(insightHeaderWarning({ entry, folder: "inbox", now: NOW })).toBeNull();
+    });
+  });
+
+  describe("when the reader kept an insight that is past its days", () => {
+    it("says nothing, since keeping it is what holds it in the Inbox", () => {
+      const entry = insightEntry({ filedAt: NOW - 10 * DAY_MS, validDays: 7, keptAt: NOW });
+
+      expect(insightHeaderWarning({ entry, folder: "inbox", now: NOW })).toBeNull();
+    });
+  });
+
+  describe("when the insight is stale", () => {
+    it("names the day it expired", () => {
+      const entry = insightEntry({ filedAt: NOW - 10 * DAY_MS, validDays: 7 });
+
+      expect(insightHeaderWarning({ entry, folder: "stale", now: NOW })).toEqual({
+        text: "Expired Oct 6",
+        tone: "warn",
+      });
+    });
+  });
+
+  describe("when the insight is postponed", () => {
+    it("names the day it comes back to the Inbox", () => {
+      const entry = insightEntry({ filedAt: NOW, postponedUntil: NOW + 3 * DAY_MS });
+
+      expect(insightHeaderWarning({ entry, folder: "postponed", now: NOW })).toEqual({
+        text: "Back in your Inbox Oct 12",
+        tone: "muted",
+      });
+    });
+  });
+
+  describe("when the insight is back from its postponement", () => {
+    /** @scenario "A returned card's header says neither that it expired nor how many days are left" */
+    it("says nothing, past its days or near their end, since it no longer drops to Stale", () => {
+      const pastItsDays = insightEntry({
+        filedAt: NOW - 10 * DAY_MS,
+        validDays: 7,
+        postponedUntil: NOW - DAY_MS,
+      });
+      const nearTheEnd = insightEntry({
+        filedAt: NOW - 5 * DAY_MS,
+        validDays: 7,
+        postponedUntil: NOW - DAY_MS,
+      });
+
+      expect(insightHeaderWarning({ entry: pastItsDays, folder: "inbox", now: NOW })).toBeNull();
+      expect(insightHeaderWarning({ entry: nearTheEnd, folder: "inbox", now: NOW })).toBeNull();
+    });
+  });
+
+  describe("when the insight is archived", () => {
+    it("says nothing", () => {
+      const entry = insightEntry({ filedAt: NOW, validDays: 1, archivedAt: NOW });
+
+      expect(insightHeaderWarning({ entry, folder: "archived", now: NOW })).toBeNull();
     });
   });
 });

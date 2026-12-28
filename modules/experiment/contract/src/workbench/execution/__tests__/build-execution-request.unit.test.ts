@@ -145,6 +145,19 @@ describe("comparisonDependencies", () => {
         ).toEqual(["baseline", "candidate"]);
       });
     });
+
+    describe("when one of its variants is named", () => {
+      /** @scenario "Running one candidate keeps the comparison's other columns" */
+      it("names the other variant", () => {
+        expect(
+          comparisonDependencies({
+            targets: [...baseState().targets, comparisonColumn()],
+            evaluators: [],
+            targetId: "candidate",
+          }),
+        ).toEqual(["baseline"]);
+      });
+    });
   });
 });
 

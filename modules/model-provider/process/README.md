@@ -14,7 +14,7 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 Callable model-provider operations shared by process peers after composition.
 
-Peers call these through the token, declared at `../contract/src/model-provider.api.ts:245`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/model-provider.api.ts:261`; nothing else in this package is public.
 
 #### `estimateCost`
 
@@ -96,6 +96,14 @@ The `X_LITELLM_*` (or `X_LITELLM_EMBEDDINGS_*`) block an evaluator calls `model`
 prepareEvaluatorModelEnv(input: ModelProviderEvaluatorModelEnvInput): Promise<ModelProviderEvaluatorModelEnv>;
 ```
 
+#### `assertEvaluatorModelEnabled`
+
+Throws the `EvaluatorConfigError` `prepareEvaluatorModelEnv` throws for a judge `model` whose provider is unconfigured, disabled or does not serve it.
+
+```typescript
+assertEvaluatorModelEnabled(input: { projectId: string; model: string }): Promise<void>;
+```
+
 #### `generateStructured`
 
 Resolves a feature's configured model and returns schema-validated structured data.
@@ -152,6 +160,14 @@ The write a key makes, which names no person to authorize it against: the permis
 upsertUnattributed(input: ModelProviderWriteRequest & { requestedBy: ModelProviderRequester }): Promise<ModelProviderSave>;
 ```
 
+#### `createUnattributed`
+
+Adds a row a key asks for, never writing over one the organization already holds.
+
+```typescript
+createUnattributed(input: ModelProviderCreateRequest): Promise<ModelProviderSave>;
+```
+
 #### `delete`
 
 ```typescript
@@ -171,7 +187,7 @@ validateApiKey(input: ModelProviderCredentialProbeRequest, by: ModelProviderCall
 Probes the stored (or environment-fed) credential against a base URL.
 
 ```typescript
-validateStoredKey(input: ModelProviderStoredCredentialProbeRequest): Promise<ModelProviderCredentialVerdict>;
+validateStoredKey(input: ModelProviderStoredCredentialProbeRequest, by: ModelProviderCaller): Promise<ModelProviderCredentialVerdict>;
 ```
 
 #### `startCodexDeviceSignIn`
@@ -259,7 +275,7 @@ resolveDecisionModel(input: { projectId: string; model?: string; }): Promise<Dec
 The decision models this project may be offered, hosted first; see `resolveDecisionModel`.
 
 ```typescript
-listDecisionModelsForProject(input: { projectId: string }): Promise<readonly BuiltInModel[]>;
+listDecisionModelsForProject(input: { projectId: string; }): Promise<readonly DecisionModelChoice[]>;
 ```
 
 #### `listDecisionModelsForScopes`
@@ -398,6 +414,14 @@ countInOrganization(input: { organizationId: string; modelProviderIds: readonly 
 countUsage(input: { organizationIds: readonly string[] }): Promise<ModelProviderUsageCount>;
 ```
 
+#### `countDefaultsByModel`
+
+Default model configs that name one of the models, across every organization.
+
+```typescript
+countDefaultsByModel(input: { models: readonly string[] }): Promise<ModelDefaultModelCount[]>;
+```
+
 #### `findOpsFactsForOrganization`
 
 Every row of the organization, at any of its scopes, as staff investigation reads it.
@@ -531,19 +555,19 @@ Permission `project:view`. Declared at `src/transport/model-defaults.rest.ts:57`
 Answers at `/api/model-defaults`, `/api/v1/model-defaults`; also, undocumented, `/api/model-defaults/2026-08-07`, `/api/v1/model-defaults/2026-08-07`, `/api/model-defaults/latest`, `/api/v1/model-defaults/latest`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/src/model-provider-rest.schemas.ts:211
+type Response = z.infer<typeof apiResponseModelDefaultsSchema>; // ../contract/src/model-provider-rest.schemas.ts:230
 ```
 
 #### `POST /` · `postApiModelDefaults`
 
-Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST, LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys; missing keys inherit from a higher scope.
+Create a default-model config attached to one or more scopes. JSON keys may be roles (DEFAULT, FAST, LANGY, EMBEDDINGS, INSTANT_EVALS) or registered feature keys. On a scope that already has a config, the new one replaces it but keeps each key the old one set and this one leaves out (with several scopes, only a key every scope sets to the same model); any other missing key inherits from a higher scope. A kept key whose model that role or feature no longer allows is dropped.
 
 Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:97`.
 
 Answers at `/api/model-defaults`, `/api/v1/model-defaults`; also, undocumented, `/api/model-defaults/2026-08-07`, `/api/v1/model-defaults/2026-08-07`, `/api/model-defaults/latest`, `/api/v1/model-defaults/latest`.
 
 ```typescript
-// Body: createModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:153
+// Body: createModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:172
 interface Body {
   config: Record<string, string>;
   scopes: {
@@ -551,7 +575,7 @@ interface Body {
     scopeId: string;
   }[];
 }
-// Response: apiResponseConfigCreatedSchema, ../contract/src/model-provider-rest.schemas.ts:220
+// Response: apiResponseConfigCreatedSchema, ../contract/src/model-provider-rest.schemas.ts:239
 interface Response {
   id: string;
 }
@@ -566,11 +590,11 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:1
 Answers at `/api/model-defaults/:id`, `/api/v1/model-defaults/:id`; also, undocumented, `/api/model-defaults/2026-08-07/:id`, `/api/v1/model-defaults/2026-08-07/:id`, `/api/model-defaults/latest/:id`, `/api/v1/model-defaults/latest/:id`.
 
 ```typescript
-// Params: modelDefaultsRestParamsSchema, ../contract/src/model-provider-rest.schemas.ts:133
+// Params: modelDefaultsRestParamsSchema, ../contract/src/model-provider-rest.schemas.ts:157
 interface Params {
   id: string;
 }
-// Body: updateModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:168
+// Body: updateModelDefaultConfigInputSchema, ../contract/src/model-provider-rest.schemas.ts:187
 interface Body {
   config?: Record<string, string>;
   scopes?: {
@@ -591,7 +615,7 @@ Permission `project:manage`. Declared at `src/transport/model-defaults.rest.ts:1
 Answers at `/api/model-defaults/:id`, `/api/v1/model-defaults/:id`; also, undocumented, `/api/model-defaults/2026-08-07/:id`, `/api/v1/model-defaults/2026-08-07/:id`, `/api/model-defaults/latest/:id`, `/api/v1/model-defaults/latest/:id`.
 
 ```typescript
-type Params = z.infer<typeof modelDefaultsRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:133
+type Params = z.infer<typeof modelDefaultsRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:157
 // Response: inline, src/transport/model-defaults.rest.ts:166
 type Response = unknown;
 ```
@@ -600,7 +624,7 @@ type Response = unknown;
 
 |             |                                                        |
 | ----------- | ------------------------------------------------------ |
-| Declared at | `src/transport/model-provider.rest.ts:43`              |
+| Declared at | `src/transport/model-provider.rest.ts:44`              |
 | Base URL    | `/api/model-providers`, twin `/api/v1/model-providers` |
 | Addressing  | dated                                                  |
 | Credential  | project                                                |
@@ -610,7 +634,7 @@ type Response = unknown;
 
 List all model providers for a project with masked API keys
 
-Permission `project:view`. Declared at `src/transport/model-provider.rest.ts:48`.
+Permission `project:view`. Declared at `src/transport/model-provider.rest.ts:49`.
 
 Answers at `/api/model-providers`, `/api/v1/model-providers`; also, undocumented, `/api/model-providers/2026-08-07`, `/api/v1/model-providers/2026-08-07`, `/api/model-providers/latest`, `/api/v1/model-providers/latest`.
 
@@ -622,7 +646,7 @@ type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/
 
 Create or update a model provider
 
-Permission `project:update`. Declared at `src/transport/model-provider.rest.ts:63`.
+Permission `project:update`. Declared at `src/transport/model-provider.rest.ts:64`.
 
 Answers at `/api/model-providers/:provider`, `/api/v1/model-providers/:provider`; also, undocumented, `/api/model-providers/2026-08-07/:provider`, `/api/v1/model-providers/2026-08-07/:provider`, `/api/model-providers/latest/:provider`, `/api/v1/model-providers/latest/:provider`.
 
@@ -639,26 +663,40 @@ type Response = z.infer<typeof apiResponseModelProvidersSchema>; // ../contract/
 
 List the organization's own model providers with masked API keys. Requires organization:view at the organization.
 
-Permission `organization:view`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:107`.
+Permission `organization:view`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:108`.
 
 Answers at `/api/model-providers/organization`, `/api/v1/model-providers/organization`; also, undocumented, `/api/model-providers/2026-08-07/organization`, `/api/v1/model-providers/2026-08-07/organization`, `/api/model-providers/latest/organization`, `/api/v1/model-providers/latest/organization`.
 
 ```typescript
-type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:121
+type Response = z.infer<typeof apiResponseOrganizationModelProvidersSchema>; // ../contract/src/model-provider-rest.schemas.ts:145
 ```
 
 #### `PUT /organization/:provider` · `putApiModelProvidersOrganizationByProvider`
 
 Create or update an organization-level model provider. Secret fields left out, or sent masked, keep their stored value. Requires organization:manage at the organization.
 
-Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:128`.
+Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:129`.
 
 Answers at `/api/model-providers/organization/:provider`, `/api/v1/model-providers/organization/:provider`; also, undocumented, `/api/model-providers/2026-08-07/organization/:provider`, `/api/v1/model-providers/2026-08-07/organization/:provider`, `/api/model-providers/latest/organization/:provider`, `/api/v1/model-providers/latest/organization/:provider`.
 
 ```typescript
 type Params = z.infer<typeof modelProviderRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:22
 type Body = z.infer<typeof updateOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:95
-type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:108
+type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:132
+```
+
+#### `POST /organization/:provider` · `postApiModelProvidersOrganizationByProvider`
+
+Add a model provider to the organization, next to any it already holds of the same provider. Never changes an existing one. `scopes` lists everywhere it applies, any mix of the organization, its teams and its projects; left out, it applies to the whole organization. Requires organization:manage at the organization, and write access at every scope named.
+
+Permission `organization:manage`. Credential `api_key`. Declared at `src/transport/model-provider.rest.ts:169`.
+
+Answers at `/api/model-providers/organization/:provider`, `/api/v1/model-providers/organization/:provider`; also, undocumented, `/api/model-providers/2026-08-07/organization/:provider`, `/api/v1/model-providers/2026-08-07/organization/:provider`, `/api/model-providers/latest/organization/:provider`, `/api/v1/model-providers/latest/organization/:provider`.
+
+```typescript
+type Params = z.infer<typeof modelProviderRestParamsSchema>; // ../contract/src/model-provider-rest.schemas.ts:22
+type Body = z.infer<typeof createOrganizationModelProviderInputSchema>; // ../contract/src/model-provider-rest.schemas.ts:119
+type Response = z.infer<typeof apiResponseOrganizationModelProviderSchema>; // ../contract/src/model-provider-rest.schemas.ts:132
 ```
 
 ### `playgroundRest`
@@ -677,11 +715,11 @@ Permission `playground:view`. Declared at `src/transport/playground.rest.ts:18`.
 Answers at `/api/playground`, `/api/v1/playground`.
 
 ```typescript
-// Body: playgroundRestBodySchema, ../contract/src/model-provider-rest.schemas.ts:238
+// Body: playgroundRestBodySchema, ../contract/src/model-provider-rest.schemas.ts:257
 interface Body {
   messages: unknown[];
 }
-type Headers = z.infer<typeof playgroundRestHeadersSchema>; // ../contract/src/model-provider-rest.schemas.ts:250
+type Headers = z.infer<typeof playgroundRestHeadersSchema>; // ../contract/src/model-provider-rest.schemas.ts:269
 // Response: inline, src/transport/playground.rest.ts:29
 type Response = unknown;
 ```
@@ -710,7 +748,7 @@ interface Input {
 
 // llmModelCost.createOrUpdate
 type Input = z.infer<typeof modelCostWriteTrpcInputSchema>; // ../contract/src/model-cost.trpc-schemas.ts:128
-type Output = z.infer<typeof modelCostSchema>; // ../contract/src/model-provider.ts:729
+type Output = z.infer<typeof modelCostSchema>; // ../contract/src/model-provider.ts:731
 
 // llmModelCost.delete
 // Input: modelCostDeleteTrpcInputSchema, ../contract/src/model-cost.trpc-schemas.ts:37
@@ -795,10 +833,11 @@ type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract
 
 // modelProvider.listDecisionModelsForProject
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-// Output: inline, ../contract/src/model-provider.trpc.ts:69
+// Output: inline, ../contract/src/model-provider.trpc.ts:70
 type Output = {
   value: string;
   label: string;
+  onlyIfPicked?: true;
 }[];
 
 // modelProvider.listDecisionModelsForScopes
@@ -810,7 +849,7 @@ interface Input {
     scopeId: string;
   }[];
 }
-// Output: inline, ../contract/src/model-provider.trpc.ts:77
+// Output: inline, ../contract/src/model-provider.trpc.ts:85
 type Output = {
   value: string;
   label: string;
@@ -821,7 +860,7 @@ type Output = {
 interface Input {
   organizationId: string;
 }
-// Output: z.array(modelProviderListEntrySchema) (inline, ../contract/src/model-provider.trpc.ts:82)
+// Output: z.array(modelProviderListEntrySchema) (inline, ../contract/src/model-provider.trpc.ts:90)
 
 // modelProvider.update
 type Input = z.infer<typeof modelProviderUpdateTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:141
@@ -849,7 +888,7 @@ interface Input {
     scopeId: string;
   }[];
 }
-type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:383
+type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:385
 
 // modelProvider.testConnection
 // Input: modelProviderTestConnectionTrpcInputSchema, ../contract/src/model-provider.trpc-schemas.ts:186
@@ -859,7 +898,7 @@ interface Input {
   actorId?: string;
   modelProviderId: string;
 }
-type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:383
+type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:385
 
 // modelProvider.codexSignInStart
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
@@ -912,7 +951,7 @@ interface Output {
 
 // modelProvider.codexStatus
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-// Output: modelProviderCodexStatusSchema, ../contract/src/model-provider.ts:412
+// Output: modelProviderCodexStatusSchema, ../contract/src/model-provider.ts:414
 type Output =
   | {
       connected: false;
@@ -941,7 +980,7 @@ interface Input {
   provider: string;
   customBaseUrl?: string;
 }
-type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:383
+type Output = z.infer<typeof modelProviderCredentialVerdictSchema>; // ../contract/src/model-provider.ts:385
 
 // modelProvider.getResolvedDefault
 // Input: modelDefaultResolvedTrpcInputSchema, ../contract/src/model-provider.trpc-schemas.ts:259
@@ -949,7 +988,7 @@ interface Input {
   projectId: string;
   featureKey: string;
 }
-// Output: inline, ../contract/src/model-provider.trpc.ts:134
+// Output: inline, ../contract/src/model-provider.trpc.ts:142
 type Output = {
   model: string;
   source: "feature_override" | "role_default" | "inferred";
@@ -959,7 +998,7 @@ type Output = {
 
 // modelProvider.getDefaultModelsForProject
 type Input = z.infer<typeof modelProviderProjectTrpcInputSchema>; // ../contract/src/model-provider.trpc-schemas.ts:68
-type Output = z.infer<typeof modelDefaultSnapshotSchema>; // ../contract/src/model-provider.ts:578
+type Output = z.infer<typeof modelDefaultSnapshotSchema>; // ../contract/src/model-provider.ts:580
 
 // modelProvider.setRoleAssignmentForScope
 // Input: modelDefaultRoleAssignmentTrpcInputSchema, ../contract/src/model-provider.trpc-schemas.ts:271
@@ -1016,7 +1055,7 @@ interface Input {
   }[];
   excludeConfigId?: string;
 }
-type Output = z.infer<typeof modelDefaultInheritedValuesSchema>; // ../contract/src/model-provider.ts:707
+type Output = z.infer<typeof modelDefaultInheritedValuesSchema>; // ../contract/src/model-provider.ts:709
 ```
 
 ### `privateModelEndpoint`
@@ -1169,15 +1208,15 @@ Run by the tasks process, before serve.
 
 | Task                                   | Class                                  | Declared at                                                 |
 | -------------------------------------- | -------------------------------------- | ----------------------------------------------------------- |
-| `model-registry-sync`                  | `ModelRegistrySyncTask`                | `src/tasks/model-registry-sync.task.ts:536`                 |
+| `model-registry-sync`                  | `ModelRegistrySyncTask`                | `src/tasks/model-registry-sync.task.ts:579`                 |
 | `model-provider-migrate-custom-models` | `ModelProviderCustomModelsMigrateTask` | `src/tasks/model-provider-custom-models-migrate.task.ts:62` |
 
 ## Configuration
 
 | Kind   | Leaf                                         | Environment variable                           | Declared at                                   |
 | ------ | -------------------------------------------- | ---------------------------------------------- | --------------------------------------------- |
-| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:334`           |
-| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:335`           |
+| secret | `...ModelProviderModule.platformCredentials` | ≈ `...ModelProviderModule.platformCredentials` | `src/app/model-provider.app.ts:337`           |
+| secret | `...ModelProviderModule.operationalSecrets`  | ≈ `...ModelProviderModule.operationalSecrets`  | `src/app/model-provider.app.ts:338`           |
 | config | `blockLocalHttpCalls`                        | `BLOCK_LOCAL_HTTP_CALLS`                       | `../contract/src/model-provider.config.ts:32` |
 | config | `allowedProxyHosts`                          | `ALLOWED_PROXY_HOSTS`                          | `../contract/src/model-provider.config.ts:33` |
 | config | `defaultModel`                               | `LANGWATCH_DEFAULT_MODEL`                      | `../contract/src/model-provider.config.ts:34` |

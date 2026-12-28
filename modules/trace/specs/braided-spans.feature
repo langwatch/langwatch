@@ -476,6 +476,14 @@ Feature: Braided spans in the reader's traces
       And a read whose rows name their project rather than an owner is audited for every project not the reader's
       And a new span read cannot be called until it names how its result's owners are read
 
+    @unit
+    Scenario: The timeline hides events under each project's own tools restriction
+      Given a live braid from "specialists" into "orchestrator"
+      And sam cannot see tool calls in one of the two projects
+      When sam opens the timeline of a trace holding spans of both
+      Then that project's events are hidden from him and the other's are shown, even on a shared span id
+      And one braided spans viewed entry names the owners of the events he is shown
+
     @integration
     Scenario: The reader's braid activity counts are audited, or refused
       Given a live braid from "specialists" into "orchestrator" with matching spans this week

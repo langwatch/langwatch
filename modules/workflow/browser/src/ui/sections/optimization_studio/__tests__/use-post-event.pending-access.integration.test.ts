@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A run whose access is still being set up is resent every 5 s, twelve times, then errors.
+ * A run whose access is still being set up is resent every 5 s for about a minute, then errors.
  * @see modules/workflow/specs/studio-connection-status.feature
  */
 import type * as Errors from "@langwatch/browser-host/errors";
@@ -75,7 +75,7 @@ describe("usePostEvent when the run's access is still being set up", () => {
   });
 
   /** @scenario "The studio stops resending after a minute and shows the error" */
-  it("stops after twelve resends and falls through to the error toast", async () => {
+  it("stops once a resend would answer past a minute and falls through to the error toast", async () => {
     refuseEverySend();
     const { result } = renderHook(() => usePostEvent());
 
@@ -86,6 +86,29 @@ describe("usePostEvent when the run's access is still being set up", () => {
 
     expect(fetchSSE).toHaveBeenCalledTimes(13);
     expect(showErrorToast).toHaveBeenCalledTimes(1);
+  });
+
+  /** @scenario "The studio stops resending after a minute and shows the error" */
+  it("counts the server's own wait, so a held answer is never resent into minutes", async () => {
+    // The server holds each answer for 45 s before refusing it as pending.
+    fetchSSE.mockImplementation(async (options) => {
+      await new Promise((resolve) => setTimeout(resolve, 45_000));
+      options.onError?.(pendingAccess());
+    });
+    const { result } = renderHook(() => usePostEvent());
+
+    act(() => result.current.postEvent(run));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(45_000);
+    });
+
+    expect(fetchSSE).toHaveBeenCalledTimes(1);
+    expect(showErrorToast).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+    expect(fetchSSE).toHaveBeenCalledTimes(1);
   });
 
   it("never resends the heartbeat", async () => {

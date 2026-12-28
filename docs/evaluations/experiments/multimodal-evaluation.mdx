@@ -60,7 +60,7 @@ Image detection is strict by design, a field is treated as an image only when th
 
 1. On the prompt or agent column, click **Add evaluator**, then **New Evaluator**
 2. Pick the **LLM as Judge** category and one of the Boolean, Score or Category evaluators
-3. Choose a **vision-capable model** (e.g. `gpt-6-luna`, `claude-sonnet-4-5-20250929`)
+3. Choose a **vision-capable model** (e.g. `gpt-6-luna`, `claude-sonnet-5-5`)
 4. Write a prompt that references the image fields, and map dataset columns to the evaluator's `input`, `output` and `contexts` variables
 
 The evaluator automatically detects image values and sends them as multipart content to the vision model. No special configuration needed.
@@ -264,8 +264,8 @@ Image evaluation requires a **vision-capable model**. Any model supported by [li
 | Provider | Models |
 |----------|--------|
 | OpenAI | `gpt-4o`, `gpt-4o-mini`, `gpt-5.2` |
-| Anthropic | `claude-sonnet-4-5-20250929`, `claude-opus-4-6` |
-| Google | `gemini-2.0-flash`, `gemini-2.5-pro` |
+| Anthropic | `claude-sonnet-5-5`, `claude-opus-4-6` |
+| Google | `gemini-3.8-flash`, `gemini-2.5-pro` |
 
 <Note>
 The evaluator sends every detected image as image content to the model you select, whether or not that model reads images. Pick a vision-capable model, or the provider can reject the request.

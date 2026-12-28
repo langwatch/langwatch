@@ -18,6 +18,7 @@ export const DIGEST_ACTIVITY_COALESCE_MAX_BATCH = 256;
 export const DIGEST_EVALUATIONS_PER_PROJECT = {
   groupKeyFn: (event: Event): string => `digest-evaluations:${event.tenantId}`,
   coalesceMaxBatch: DIGEST_ACTIVITY_COALESCE_MAX_BATCH,
+  limitedSlots: "first" as const,
 };
 
 const outcomeSchema = z.enum(["passed", "failed", "other"]);

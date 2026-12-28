@@ -11,6 +11,15 @@ export {
   REQUEST_CAUSE_FIELD,
   TRACER_NAMES,
 } from "./constants.ts";
+export {
+  type ErrorFacts,
+  errorFacts,
+  holdsForeignText,
+  markForeignText,
+  markOwnSentence,
+  wordsOfPath,
+} from "./ai-sdk-error.ts";
+export { withholdWhere } from "./withheld-error.ts";
 export type { JobContextMetadata, JobDataWithContext, RequestContext } from "./context/core.ts";
 export {
   configureLogger,
@@ -22,6 +31,7 @@ export {
   type LoggerFactory,
   type LoggerFormat,
   type Logger,
+  NODE_LOG_SERIALIZERS,
   type ResolvedLoggerConfiguration,
 } from "./logger.ts";
 export {

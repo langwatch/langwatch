@@ -37,6 +37,29 @@ function toEvaluationResult(responseData: EvaluateResponse): EvaluationResult {
   };
 }
 
+/**
+ * Guardrails whose failed request is recorded as not passed: their text was never checked.
+ * The evaluate API applies the same rule: evaluation-guardrail.rules.ts (ADR-213, v4).
+ */
+const FAIL_CLOSED_GUARDRAILS: ReadonlySet<string> = new Set(["presidio/pii_detection"]);
+
+/** What Node's fetch gives as the cause of a call that ran out of time. */
+const TIMEOUT_CAUSES: ReadonlySet<unknown> = new Set([
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_HEADERS_TIMEOUT",
+  "UND_ERR_BODY_TIMEOUT",
+  "ETIMEDOUT",
+]);
+
+/** Whether the call ran out of time, here or at LangWatch: the text was never judged. */
+function isTimeout(error: unknown): boolean {
+  if (error instanceof EvaluationsApiError) return [504, 524].includes(error.statusCode);
+  if (!(error instanceof Error)) return false;
+  if (error.name === "TimeoutError") return true;
+  const { cause } = error;
+  return cause instanceof Error && "code" in cause && TIMEOUT_CAUSES.has(cause.code);
+}
+
 function throwEvaluationFailure({
   error,
   slug,
@@ -55,9 +78,8 @@ function throwEvaluationFailure({
     details: error instanceof Error ? error.message : String(error),
   };
 
-  // For guardrails, default to passed=true on error to avoid blocking
   if (asGuardrail) {
-    errorResult.passed = true;
+    errorResult.passed = !FAIL_CLOSED_GUARDRAILS.has(slug) && !isTimeout(error);
   }
 
   langwatchSpan.setOutput({
@@ -102,7 +124,7 @@ export class EvaluationsFacade {
    * @param options - Evaluation options including data, name, settings, and asGuardrail flag
    */
   evaluate = async (slug: string, options: EvaluateOptions): Promise<EvaluationResult> => {
-    const { data, name, settings, asGuardrail } = options;
+    const { data, name, settings, asGuardrail, threadId } = options;
     const spanName = name ?? slug;
     const spanType = asGuardrail ? "guardrail" : "evaluation";
 
@@ -143,6 +165,7 @@ export class EvaluationsFacade {
         data,
         settings,
         as_guardrail: asGuardrail,
+        ...(threadId !== undefined && { thread_id: threadId }),
       };
 
       // Call the evaluation API

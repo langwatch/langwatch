@@ -167,6 +167,25 @@ describe("LangevalsEvaluatorService provider usage", () => {
     ]);
   });
 
+  /** @scenario "A judge call's spend row names the online evaluation it was made for" */
+  it("names the online evaluation on the judge model's usage", async () => {
+    const ledger = MemoryProviderSpendChannel.create();
+    const usage = [{ ...EMBEDDINGS_USAGE, model: "openai/gpt-5.6-luna", output_tokens: 40 }];
+
+    await evaluatorOver(ledger, [{ status: "processed", score: 1, usage }]).evaluate({
+      evaluatorType: "langevals/llm_boolean",
+      data: { input: "x" },
+      settings: {},
+      env: {},
+      projectId: "project-1",
+      onlineEvaluation: { id: "monitor-1", name: "Tone of voice" },
+    });
+
+    expect(ledger.recorded).toEqual([
+      expect.objectContaining({ onlineEvaluation: { id: "monitor-1", name: "Tone of voice" } }),
+    ]);
+  });
+
   /** @scenario A ledger that cannot take the usage never fails the evaluation */
   it("keeps the verdict when the ledger refuses the usage", async () => {
     const service = evaluatorOver(

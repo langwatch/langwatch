@@ -72,6 +72,7 @@ vi.mock("../../../../behavior/personal-workspace-api.ts", () => {
           isLoading: false,
         }),
       },
+      getHeldBackSignInMethods: { useQuery: () => ({ data: { heldBack: [] }, isLoading: false }) },
       hasPassword: { useQuery: () => ({ data: { hasPassword: true }, isLoading: false }) },
       secureAccountNudge: { useQuery: () => ({ data: void 0, dataUpdatedAt: 0 }) },
       updateName: mutation(),

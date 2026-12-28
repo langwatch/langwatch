@@ -52,6 +52,10 @@
    A pod network outside the private set (EKS IPv6 or GKE dual-stack global IPv6, a privately
    used public IPv4 range) keeps the gate on and lists its ranges in
    `INTERNAL_ROUTES_EXTRA_NETWORKS` (chart `app.internalRoutesExtraNetworks`).
+   An operator who wants the control plane narrower than the whole private set lists the ranges
+   its gateway and Langy agent run in, in `INTERNAL_ROUTES_NETWORKS` (chart
+   `app.internalRoutesNetworks`, revision 3). That list replaces the built-in private set;
+   loopback stays and the extra networks still add to it. Unset, nothing changes.
 4. **Every refusal is a log line an alert can page on.** The gate logs at warn on
    `langwatch:internal-network`; the gateway door logs its own refusals at warn on
    `langwatch:gateway-internal`. Both carry the code, path, client address, user agent, `cf-ray`
@@ -133,3 +137,5 @@ Spec: [internal-routes-private-network.feature](../../../specs/security/internal
   with query and nonce, and the expand and contract rollout. Specs:
   [gateway-internal-sealing.feature](../../../modules/gateway/specs/gateway-internal-sealing.feature),
   [control-plane-sealing.feature](../../../specs/ai-gateway/control-plane-sealing.feature).
+- **Revision 3 (2026-12-19)**: `INTERNAL_ROUTES_NETWORKS` lets an operator limit internal routes
+  to ranges of its own choosing instead of the whole private set.

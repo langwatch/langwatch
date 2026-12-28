@@ -82,6 +82,7 @@ export class LangyTurnStartService {
       ...(input.unattended ? { unattended: true } : {}),
       ...(input.ciFollowUp ? { ciFollowUpRepository: input.ciFollowUp.repositoryFullName } : {}),
       ...(input.visibility ? { visibility: input.visibility } : {}),
+      ...(input.startedByApiKeyId ? { startedByApiKeyId: input.startedByApiKeyId } : {}),
     });
     const turnModel = this.requireTurnModel(input.modelOverride, resolvedModel);
     const admission = await this.claimAdmission({
@@ -373,10 +374,12 @@ export class LangyTurnStartService {
               holdKey: LANGY_TURN_SHARED.heldKeyName({
                 userId: request.userId,
                 idempotencyKey: input.idempotencyKey,
+                ...(input.startedByApiKeyId ? { startedByApiKeyId: input.startedByApiKeyId } : {}),
               }),
             }
           : {}),
         ...(input.ciFollowUp ? { ciFollowUp: ciFollowUpRecordOf(input.ciFollowUp) } : {}),
+        ...(input.startedByApiKeyId ? { startedByApiKeyId: input.startedByApiKeyId } : {}),
         ...runtime,
         credentials,
         turnModel,

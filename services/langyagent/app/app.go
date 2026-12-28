@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -69,17 +70,58 @@ type App struct {
 	finalizer  TurnFinalizer
 	frameRelay FrameRelay
 	stopped    *stoppedTurns
+	// undelivered remembers finished turns whose final never landed.
+	undelivered *stoppedTurns
+	// delivering names finished turns whose final is still being delivered,
+	// whether or not their worker process is still alive.
+	delivering   *stoppedTurns
+	deliveryBeat time.Duration
+	beatJoin     time.Duration
+	maxTurn      time.Duration
+	turnIdle     time.Duration
 }
 
-// finalizeTimeout bounds the durable final POST (across its internal retries).
-const finalizeTimeout = 15 * time.Second
+// deliveryBeatInterval spaces the heartbeats a finished turn sends while its
+// final is being delivered: well inside the control plane's 30s grace.
+const deliveryBeatInterval = 10 * time.Second
+
+// finalDeliveryBound bounds a finished turn's delivery and the relay it beats
+// over: the finalizer's own ten-minute window plus margin.
+const finalDeliveryBound = 12 * time.Minute
+
+// deliveryBeatJoin is how long a stopped heartbeat loop may take to return
+// before its relay is cut, so a receiver that stopped reading cannot hold it.
+const deliveryBeatJoin = 5 * time.Second
+
+// undeliveredTurnTTL is how long a final that never landed is remembered: the
+// control plane's liveness check asks within a minute of the give-up.
+const undeliveredTurnTTL = 30 * time.Minute
+
+// TurnState is what TurnState answers about one turn.
+type TurnState string
+
+// The three answers: a worker holds the turn, it finished but its final never
+// landed, or nothing here knows it.
+const (
+	TurnHeld        TurnState = "held"
+	TurnUndelivered TurnState = "undelivered"
+	TurnUnknown     TurnState = "unknown"
+)
 
 // Option configures an App.
 type Option func(*App)
 
 // New constructs an App with the given options.
 func New(opts ...Option) *App {
-	a := &App{stopped: newStoppedTurns()}
+	a := &App{
+		stopped:      newStoppedTurns(),
+		undelivered:  newTurnSet(undeliveredTurnTTL),
+		delivering:   newTurnSet(finalDeliveryBound),
+		deliveryBeat: deliveryBeatInterval,
+		beatJoin:     deliveryBeatJoin,
+		maxTurn:      DefaultMaxTurn,
+		turnIdle:     DefaultTurnIdle,
+	}
 	for _, o := range opts {
 		o(a)
 	}
@@ -101,6 +143,19 @@ func WithFinalizer(f TurnFinalizer) Option { return func(a *App) { a.finalizer =
 // absent (tests, or a deployment with no internal secret) the turn runs with no
 // live edge (no signed frames pushed) and relies on the durable final alone.
 func WithFrameRelay(r FrameRelay) Option { return func(a *App) { a.frameRelay = r } }
+
+// WithTurnLimits sets how long one turn may run end to end, and how long it may
+// produce nothing but heartbeats with no tool call open (turnwatchdog.go).
+func WithTurnLimits(maxTurn, idle time.Duration) Option {
+	return func(a *App) {
+		a.maxTurn = maxTurn
+		a.turnIdle = idle
+	}
+}
+
+// turnBackstopSlack is how long past the turn limit the drive's own context
+// lives, so the watchdog's terminal frame and durable final still go out.
+const turnBackstopSlack = 2 * time.Minute
 
 // Pool returns the configured worker pool (used by serve.go for lifecycle and
 // by the health/status handler).
@@ -282,7 +337,11 @@ func (a *App) StartTurn(ctx context.Context, req ChatRequest) (func(context.Cont
 		// Fall through to drive the turn below.
 	}
 	worker.Touch()
-	return func(runCtx context.Context) { a.driveTurn(runCtx, req, worker) }, nil
+	return func(runCtx context.Context) {
+		runCtx, cancel := context.WithTimeout(runCtx, a.maxTurn+turnBackstopSlack)
+		defer cancel()
+		a.driveTurn(runCtx, req, worker)
+	}, nil
 }
 
 // driveTurn is the detached streaming half: open the relay push, post the prompt,
@@ -290,7 +349,8 @@ func (a *App) StartTurn(ctx context.Context, req ChatRequest) (func(context.Cont
 // final. It owns the worker's Release and returns no value — every outcome is a
 // pushed frame and/or the durable final, never a value to a caller.
 func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
-	defer worker.Release()
+	release := releaseOnce(worker)
+	defer release()
 	ctx, endTurn := a.startTurn(ctx, req.ConversationID, req.TurnID, req.Intent)
 	defer endTurn()
 	turnSpan := trace.SpanFromContext(ctx)
@@ -322,8 +382,13 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	// the turn still runs + finalizes, it just has no live edge. The sink owns the
 	// stream from here (including any replacement it reopens after a push failure),
 	// so the deferred Close goes through it.
-	sink := newFrameSink(a.openRelay(ctx, req), func() FrameStream {
-		return a.openRelay(ctx, req)
+	// Every relay stream, the first and any reopen, outlives the drive's
+	// deadline by the delivery bound, so a finished turn still beats while its
+	// final is delivered, and deliverFinal can cut whichever one is live.
+	relayCtx, cutRelay := relayLifetime(ctx)
+	defer cutRelay()
+	sink := newFrameSink(a.openRelay(relayCtx, req), func() FrameStream {
+		return a.openRelay(relayCtx, req)
 	})
 	defer sink.Close()
 	// A true status for the cold window: between the prompt POST and the first
@@ -356,7 +421,12 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 	// error frame the client renders as the install card / access hint — instead
 	// of the model floundering through an opaque auth failure in prose.
 	githubGate := newGithubGate(req.Credentials.GithubToken != "", cancelStream)
-	sink.onFrame = githubGate.Observe
+	watchdog := newTurnWatchdog(a.maxTurn, a.turnIdle, cancelStream)
+	defer watchdog.Stop()
+	sink.onFrame = func(f frames.Frame) {
+		githubGate.Observe(f)
+		watchdog.Observe(f)
+	}
 
 	// Kick the consumer first so we don't lose the first delta. Panic-guarded: a
 	// crash is recovered + a sentinel pushed so the flow below never hangs on errCh.
@@ -407,11 +477,18 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 		a.turnObserved(ctx, start, "github-gate", req.Intent)
 		return
 	}
+	if message, code, tripped := watchdog.Tripped(); tripped {
+		clog.Get(ctx).Warn("turn watchdog stopped the turn", zap.String("code", code))
+		a.pool.KillWedgedTurn(req.ConversationID, worker)
+		failTurn(message, code)
+		a.turnObserved(ctx, start, code, req.Intent)
+		return
+	}
 	switch {
 	case errors.Is(streamErr, domain.ErrTurnHandedOff):
-		// ADR-048: the resume-token frame was already pushed; skip our terminal
-		// frame, but post the durable final exactly as the in-band path did.
-		a.finalizeCompletedTurn(ctx, req, sink)
+		// ADR-048: the resume-token frame was already pushed and the control
+		// plane revives this same turn from it, so neither a terminal frame nor
+		// a durable final goes out: either would end the turn.
 		a.turnObserved(ctx, start, "handoff", req.Intent)
 	case herr.IsCode(streamErr, domain.ErrAgentError):
 		// The agent itself reported the turn failed (an error terminal —
@@ -465,11 +542,12 @@ func (a *App) driveTurn(ctx context.Context, req ChatRequest, worker Worker) {
 		a.turnObserved(ctx, start, "stream-error", req.Intent)
 	default:
 		emitFinal(ctx, sink)
-		// Durable final: post the completed answer to langy-internal independently
-		// of the relay's terminal frame — the path that survives the relay dropping.
-		// The turnId-idempotent ingest collapses the duplicate.
-		a.finalizeCompletedTurn(ctx, req, sink)
 		a.turnObserved(ctx, start, "ok", req.Intent)
+		// Durable final: post the completed answer to langy-internal independently
+		// of the relay's terminal frame — the path that survives the relay dropping
+		// or the control plane restarting. The turnId-idempotent ingest collapses
+		// the duplicate.
+		a.deliverFinal(ctx, req, sink, cutRelay, worker, release)
 	}
 }
 
@@ -519,30 +597,95 @@ func emitError(ctx context.Context, sink *frameSink, message, code string) {
 	_ = sink.Emit(f)
 }
 
-// finalizeCompletedTurn posts the accumulated final for a successful turn. It is
-// detached from the request ctx and fire-and-forget with a panic guard: a dropped
-// final is recoverable via the ingest's idempotency and the liveness subscriber
-// backstop, so it must never block or fail the turn.
-func (a *App) finalizeCompletedTurn(ctx context.Context, req ChatRequest, sink *frameSink) {
+// deliverFinal posts the accumulated final for a successful turn. The claim
+// ends first, so the next turn is not refused, while a pin keeps the worker
+// and its session key in service until the final lands or the finalizer gives
+// up. Heartbeats keep the turn live meanwhile; a final that never lands is
+// remembered for TurnState.
+func (a *App) deliverFinal(ctx context.Context, req ChatRequest, sink *frameSink, cutRelay context.CancelFunc, worker Worker, release func()) {
 	if a.finalizer == nil || req.TurnID == "" {
 		return
 	}
+	a.delivering.record(req.TurnID)
+	defer a.delivering.forget(req.TurnID)
+	// The relay already carried the final, so the control plane may send the
+	// next turn: the claim ends now and the pin keeps the worker in service.
+	defer worker.PinForDelivery()()
+	release()
 	text, toolCalls := sink.result()
-	detached := context.WithoutCancel(ctx)
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalDeliveryBound)
+	defer cancel()
+	stopBeats := make(chan struct{})
+	beatsDone := make(chan struct{})
 	go func() {
+		defer close(beatsDone)
 		defer clog.HandlePanic(detached, false)
-		fctx, cancel := context.WithTimeout(detached, finalizeTimeout)
-		defer cancel()
-		if err := a.finalizer.Finalize(fctx, req.Credentials.LangwatchEndpoint, req.TurnID, TurnResult{
-			ProjectID:      req.ProjectID,
-			ConversationID: req.ConversationID,
-			Status:         "completed",
-			Text:           text,
-			ToolCalls:      toolCalls,
-		}); err != nil {
-			clog.Get(detached).Warn("durable turn finalize failed; liveness subscriber is the backstop", zap.Error(err))
-		}
+		beatUntil(stopBeats, sink, a.deliveryBeat)
 	}()
+	err := a.finalizer.Finalize(detached, req.Credentials.LangwatchEndpoint, req.TurnID, TurnResult{
+		ProjectID:      req.ProjectID,
+		ConversationID: req.ConversationID,
+		Status:         "completed",
+		Text:           text,
+		ToolCalls:      toolCalls,
+	})
+	close(stopBeats)
+	select {
+	case <-beatsDone:
+	case <-time.After(a.beatJoin):
+		cutRelay()
+		<-beatsDone
+	}
+	if err != nil {
+		a.undelivered.record(req.TurnID)
+		clog.Get(detached).Error("finished turn's final result could not be delivered", zap.Error(err))
+	}
+}
+
+// releaseOnce wraps a worker's Release so the deferred call and an early one
+// release the turn's claim once, never a later turn's.
+func releaseOnce(worker Worker) func() {
+	var once sync.Once
+	return func() { once.Do(worker.Release) }
+}
+
+// relayLifetime is the context a reopened relay runs under: the drive's
+// deadline plus the delivery bound, detached from the drive's own cancel.
+func relayLifetime(ctx context.Context) (context.Context, context.CancelFunc) {
+	detached := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(detached, deadline.Add(finalDeliveryBound))
+	}
+	return context.WithCancel(detached)
+}
+
+// beatUntil emits a heartbeat every interval until stop closes.
+func beatUntil(stop <-chan struct{}, sink *frameSink, interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-ticker.C:
+			if f, err := frames.Heartbeat(); err == nil {
+				_ = sink.Emit(f)
+			}
+		}
+	}
+}
+
+// TurnState answers the control plane's liveness question about one turn:
+// whether a worker still holds it (running, or delivering its final), whether
+// it finished but its final could not be delivered, or neither.
+func (a *App) TurnState(conversationID, turnID string) TurnState {
+	if a.delivering.has(turnID) || a.pool.HoldsTurn(conversationID, turnID) {
+		return TurnHeld
+	}
+	if a.undelivered.has(turnID) {
+		return TurnUndelivered
+	}
+	return TurnUnknown
 }
 
 // --- telemetry helpers: nil-safe so the app unit-tests without instruments ---

@@ -18,6 +18,8 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import type { UserApi } from "@langwatch/user-contract";
 import { describe, expect, it } from "vitest";
 
+import { messageRecordedEvent } from "../../../../eventing/__tests__/langyEventFixtures.ts";
+import type { LangyConversationProcessingEvent } from "../../../../eventing/langy-conversation-state.projection.ts";
 import { LangyMemoryStore } from "../../../../repositories/memory/langy-memory.store.ts";
 import { MemoryLangyConversationProjectionRepository } from "../../../../repositories/memory/memory.langy-conversation-projection.repository.ts";
 import { MemoryLangyPullRequestRepository } from "../../../../repositories/memory/memory.langy-pull-request.repository.ts";
@@ -118,11 +120,14 @@ async function harness({
   deactivated = false,
   released = true,
   followUpsInARow = 0,
+  messages = [],
 }: {
   openedInProjectOf?: string | null;
   deactivated?: boolean;
   released?: boolean;
   followUpsInARow?: number;
+  /** The conversation's recorded user messages, oldest first. */
+  messages?: LangyConversationProcessingEvent[];
 } = {}) {
   const store = LangyMemoryStore.create();
   const pullRequests = MemoryLangyPullRequestRepository.create(store);
@@ -158,6 +163,7 @@ async function harness({
   const service = LangyCiFollowUpService.create({
     pullRequests,
     conversations,
+    events: { getEventsOccurredSince: async () => messages },
     projects: createApiFixture<ProjectApi>({
       listIdsByOrganization: async ({ organizationId }) =>
         organizationId === openedInProjectOf ? [PROJECT_ID] : ["project-elsewhere"],
@@ -241,6 +247,33 @@ describe("LangyCiFollowUpService", () => {
       await service.handleChecksCompleted(checks());
 
       expect(turns.started).toHaveLength(1);
+    });
+  });
+
+  describe("given a conversation API keys and the person wrote in", () => {
+    const fromKey = (occurredAt: number, startedByApiKeyId: string) =>
+      messageRecordedEvent({ id: `evt-${occurredAt}`, occurredAt, startedByApiKeyId });
+    const fromApp = (occurredAt: number) =>
+      messageRecordedEvent({ id: `evt-${occurredAt}`, occurredAt });
+
+    /** @scenario "A turn CI starts has the starter of the conversation's latest user message" */
+    it("starts the follow-up under the API key behind the latest message", async () => {
+      const { turns, service } = await harness({
+        messages: [fromApp(1), fromKey(2, "key-1"), fromKey(3, "key-2")],
+      });
+
+      await service.handleChecksCompleted(checks());
+
+      expect(turns.started[0]?.startedByApiKeyId).toBe("key-2");
+    });
+
+    it("names no key once the person wrote last, or when the message names none", async () => {
+      const { turns, service } = await harness({ messages: [fromKey(1, "key-1"), fromApp(2)] });
+
+      await service.handleChecksCompleted(checks());
+
+      expect(turns.started).toHaveLength(1);
+      expect(turns.started[0]).not.toHaveProperty("startedByApiKeyId");
     });
   });
 

@@ -13,12 +13,13 @@ import {
   type LangyCredentials,
   type LangyTurnAdmissionCapability,
   LangyTurnErrors,
+  LangyTurnResultUndeliveredError,
   LangyWorkerStoppedError,
 } from "@langwatch/langy-contract";
 import { createLogger } from "@langwatch/observability";
 import { nowInstant } from "@langwatch/time";
 
-import { langyDispatchIntentOf } from "../rules/langy-worker-runtime.rules.ts";
+import { LANGY_HANDOFF_TTL_SECONDS } from "../repositories/langy-live-turn.repository.ts";
 import type { LangyConversationProcessingEvent } from "./langy-conversation-state.projection.ts";
 
 const livenessLogger = createLogger("langwatch:langy:agent-turn-liveness-subscriber");
@@ -26,6 +27,8 @@ const broadcastLogger = createLogger("langwatch:langy:conversation-update-broadc
 
 export const LANGY_HEARTBEAT_GRACE_MS = 30_000;
 const MAX_STALL_MS = LANGY_HEARTBEAT_GRACE_MS * 3;
+/** How long a checkpoint is revived for: it moves to the conversation before its handoff lapses. */
+const PARKED_REVIVE_WINDOW_MS = LANGY_HANDOFF_TTL_SECONDS * 1000 - LANGY_HEARTBEAT_GRACE_MS * 2;
 const LIVENESS_EVENT_TYPES = [
   LANGY_CONVERSATION_EVENT_TYPES.AGENT_TURN_ACCEPTED,
   LANGY_CONVERSATION_EVENT_TYPES.TOOL_CALL_INITIATED,
@@ -63,23 +66,20 @@ interface LangyLivenessBuffer {
   }): Promise<{ stale: boolean }>;
   appendStatus(params: { conversationId: string; turnId: string; status: string }): Promise<void>;
   markError(params: { conversationId: string; turnId: string; error: string }): Promise<void>;
+  markEnd(params: { conversationId: string; turnId: string }): Promise<unknown>;
 }
-interface LangyWorkerDispatch {
-  dispatch(params: {
-    intent: "create" | "revive" | "continue";
+/** Keeps a checkpoint on the conversation, so the next message resumes it. */
+export interface LangyRecordHandoffCommand {
+  recordTurnHandoff(params: {
+    projectId: string;
     conversationId: string;
     turnId: string;
-    projectId: string;
-    userId: string;
-    runToken: string;
-    prompt: string;
-    system: string;
-    historySeed?: string;
-    credentials: LangyCredentials;
-    modelOverride?: string;
-    resumeToken?: string;
-    imageRefs?: readonly LangyAttachmentRef[];
-  }): Promise<unknown>;
+    token: string;
+  }): Promise<void>;
+}
+/** The outbox's turn dispatch: reads the handoff and mints a fresh key when the worker asks. */
+interface LangyTurnDispatch {
+  dispatchTurn(turn: { projectId: string; conversationId: string; turnId: string }): Promise<void>;
 }
 interface LangyTurnHandoffRecord {
   projectId: string;
@@ -93,6 +93,7 @@ interface LangyTurnHandoffRecord {
   credentials: LangyCredentials;
   runToken: string;
   resumeToken?: string;
+  resumeParkedAt?: number;
   imageRefs?: readonly LangyAttachmentRef[];
 }
 type LangyTurnHandoffRecordLookup =
@@ -101,12 +102,22 @@ type LangyTurnHandoffRecordLookup =
 interface LangyTurnHandoffReader {
   read(params: { conversationId: string; turnId: string }): Promise<LangyTurnHandoffRecordLookup>;
 }
+/** Asks the worker manager whether a worker still holds a turn; never throws. */
+interface LangyLivenessTurnHolder {
+  turnState(params: {
+    projectId: string;
+    conversationId: string;
+    turnId: string;
+  }): Promise<"held" | "undelivered" | "unknown">;
+}
 interface AgentTurnLivenessSubscriberDeps {
   buffer: LangyLivenessBuffer;
   conversations: LangyConversationLivenessReader;
   failTurn: LangyFailTurnCommand;
-  worker: LangyWorkerDispatch;
+  turnDispatch: LangyTurnDispatch;
+  recordHandoff: LangyRecordHandoffCommand;
   handoffStore: LangyTurnHandoffReader;
+  turnHolder: LangyLivenessTurnHolder;
   clock?: () => number;
 }
 interface LangyConversationFreshnessRecord {
@@ -182,18 +193,21 @@ export function createAgentTurnLivenessSubscriber(
       const stalledMs =
         turn.lastActivityAtMs === null ? MAX_STALL_MS + 1 : now - turn.lastActivityAtMs;
       const [handoff] = await findMatchingHandoff({ deps, turn });
-      if (stalledMs > MAX_STALL_MS) {
-        await failStalledTurn({ deps, turn, stalledMs, hasHandoff: handoff !== undefined });
+      if (handoff?.resumeToken) {
+        const parkedAt = handoff.resumeParkedAt ?? now;
+        const token = handoff.resumeToken;
+        if (await settleLapsingCheckpoint({ deps, turn, token, parkedAt, now })) return;
+      } else if (stalledMs > MAX_STALL_MS) {
+        await settleStalledTurn({ deps, turn, stalledMs });
         return;
-      }
-      if (!handoff) {
+      } else if (!handoff) {
         throw new DispatchError({
           message: `langy turn ${turn.turnId} has no handoff but is still active (${stalledMs}ms); re-checking liveness`,
           retryable: true,
           retryAfterMs: LANGY_HEARTBEAT_GRACE_MS,
         });
       }
-      await redriveTurn({ deps, turn, handoff });
+      await redriveTurn({ deps, turn });
       throw new DispatchError({
         message: `langy turn ${turn.turnId} stalled (${stalledMs}ms); re-driven, awaiting liveness`,
         retryable: true,
@@ -260,60 +274,125 @@ async function findMatchingHandoff({
   return same ? [handoff] : [];
 }
 
-/** A turn silent past the stall window is durably failed as a stopped worker. */
-async function failStalledTurn({
+/**
+ * A turn silent past the stall window whose worker still holds it is alive (its frames or its
+ * final may be waiting on this control plane's own restart), so the check re-arms. Otherwise
+ * it fails, naming an answer the worker could not deliver when the manager says so.
+ */
+async function settleStalledTurn({
   deps,
   turn,
   stalledMs,
-  hasHandoff,
 }: {
   deps: AgentTurnLivenessSubscriberDeps;
   turn: LivenessTurn;
   stalledMs: number;
-  hasHandoff: boolean;
+}): Promise<void> {
+  const state = await deps.turnHolder.turnState({
+    projectId: turn.projectId,
+    conversationId: turn.conversationId,
+    turnId: turn.turnId,
+  });
+  if (state === "held") throw stillHeld(turn);
+  await failStalledTurn({ deps, turn, stalledMs, undelivered: state === "undelivered" });
+}
+
+function stillHeld(turn: LivenessTurn): DispatchError {
+  return new DispatchError({
+    message: `langy turn ${turn.turnId} is silent but its worker still holds it; re-checking liveness`,
+    retryable: true,
+    retryAfterMs: LANGY_HEARTBEAT_GRACE_MS,
+  });
+}
+
+/** A turn silent past the stall window is durably failed: undelivered, or a stopped worker. */
+async function failStalledTurn({
+  deps,
+  turn,
+  stalledMs,
+  undelivered,
+}: {
+  deps: AgentTurnLivenessSubscriberDeps;
+  turn: LivenessTurn;
+  stalledMs: number;
+  undelivered: boolean;
 }): Promise<void> {
   const { projectId, conversationId, turnId } = turn;
   livenessLogger.warn(
-    { projectId, conversationId, turnId, stalledMs, reason: "stall_expired", hasHandoff },
+    {
+      projectId,
+      conversationId,
+      turnId,
+      stalledMs,
+      reason: undelivered ? "result_undelivered" : "stall_expired",
+    },
     "failing a stalled langy turn",
   );
-  const error = LangyTurnErrors.serialize(new LangyWorkerStoppedError());
+  const error = LangyTurnErrors.serialize(
+    undelivered ? new LangyTurnResultUndeliveredError() : new LangyWorkerStoppedError(),
+  );
   await deps.buffer.markError({ conversationId, turnId, error }).catch(() => undefined);
   await deps.failTurn.failTurn({ projectId, conversationId, turnId, error });
+}
+
+/**
+ * A checkpoint no worker accepted yet, revived past the stall window (a pod restart can take
+ * longer), then moved to the conversation. An accepted revive drops it and takes the stall path,
+ * so `held` here is a revive accepted before that drop was written: re-arm. True when settled.
+ */
+async function settleLapsingCheckpoint({
+  deps,
+  turn,
+  token,
+  parkedAt,
+  now,
+}: {
+  deps: AgentTurnLivenessSubscriberDeps;
+  turn: LivenessTurn;
+  token: string;
+  parkedAt: number;
+  now: number;
+}): Promise<boolean> {
+  if (now - parkedAt <= PARKED_REVIVE_WINDOW_MS) return false;
+  const { projectId, conversationId, turnId } = turn;
+  const state = await deps.turnHolder.turnState({ projectId, conversationId, turnId });
+  if (state === "held") throw stillHeld(turn);
+  await keepCheckpointForNextMessage({ deps, turn, token });
+  return true;
+}
+
+/** No worker took the checkpoint in time: it waits on the conversation for the next message. */
+async function keepCheckpointForNextMessage({
+  deps,
+  turn,
+  token,
+}: {
+  deps: AgentTurnLivenessSubscriberDeps;
+  turn: LivenessTurn;
+  token: string;
+}): Promise<void> {
+  const { projectId, conversationId, turnId } = turn;
+  livenessLogger.warn(
+    { projectId, conversationId, turnId, reason: "revive_window_expired" },
+    "no worker revived the langy checkpoint; the next message resumes it",
+  );
+  await deps.buffer.markEnd({ conversationId, turnId }).catch(() => undefined);
+  await deps.recordHandoff.recordTurnHandoff({ projectId, conversationId, turnId, token });
 }
 
 /** Says it is reconnecting, then dispatches the parked handoff again. */
 async function redriveTurn({
   deps,
   turn,
-  handoff,
 }: {
   deps: AgentTurnLivenessSubscriberDeps;
   turn: LivenessTurn;
-  handoff: LangyTurnHandoffRecord;
 }): Promise<void> {
   const { projectId, conversationId, turnId } = turn;
   await deps.buffer
     .appendStatus({ conversationId, turnId, status: "Reconnecting to the agent…" })
     .catch(() => undefined);
-  await deps.worker.dispatch({
-    intent: langyDispatchIntentOf({
-      resumable: Boolean(handoff.resumeToken),
-      hasApiKey: Boolean(handoff.credentials.langwatchApiKey),
-    }),
-    conversationId,
-    turnId,
-    projectId,
-    userId: handoff.actorUserId,
-    runToken: handoff.runToken,
-    prompt: handoff.prompt,
-    system: handoff.system,
-    ...(handoff.historySeed ? { historySeed: handoff.historySeed } : {}),
-    credentials: handoff.credentials,
-    ...(handoff.modelOverride ? { modelOverride: handoff.modelOverride } : {}),
-    ...(handoff.resumeToken ? { resumeToken: handoff.resumeToken } : {}),
-    ...(handoff.imageRefs?.length ? { imageRefs: handoff.imageRefs } : {}),
-  });
+  await deps.turnDispatch.dispatchTurn({ projectId, conversationId, turnId });
 }
 
 export function createLangyConversationUpdateBroadcastSubscriber(

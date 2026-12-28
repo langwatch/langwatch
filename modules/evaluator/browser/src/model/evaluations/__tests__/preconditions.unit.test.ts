@@ -715,14 +715,20 @@ describe("evaluatePreconditions()", () => {
     ];
 
     describe("when the trace carries a list of span models", () => {
-      it("anchors against each model rather than the serialized list", () => {
-        // Array fields reach this rule for labels, prompt ids, span types,
-        // span models and topics. Testing only JSON.stringify(value) meant an
-        // anchored pattern was matched against a string starting with `[`.
+      /** @scenario "A regex on a list field tests its JSON form, as stored monitors ran" */
+      it("tests the serialized list, as the run on the worker does", () => {
         const traceData = makeTraceData({
           spanModels: ["claude-sonnet-4", "gpt-5-mini"],
         });
-        expect(evaluatePreconditions({ traceData, preconditions })).toBe(true);
+        expect(evaluatePreconditions({ traceData, preconditions })).toBe(false);
+        expect(
+          evaluatePreconditions({
+            traceData,
+            preconditions: [
+              { field: "spans.model" as const, rule: "matches_regex" as const, value: '"gpt-5' },
+            ],
+          }),
+        ).toBe(true);
       });
     });
   });

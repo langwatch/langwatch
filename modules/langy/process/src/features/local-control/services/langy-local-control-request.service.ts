@@ -62,6 +62,7 @@ export type ControlRequestKeyMinter = (args: {
   userId: string;
   projectId: string;
   organizationId: string;
+  requestingApiKeyId?: string;
 }) => Promise<{ token: string; apiKeyId: string }>;
 
 /** The two project facts this service reads: its slug and which organization
@@ -320,11 +321,14 @@ export class ControlRequestService {
     requestId,
     userId,
     projectId,
+    requestingApiKeyId,
   }: {
     requestId: string;
     userId: string;
     /** When given, the request must be this project's. */
     projectId?: string;
+    /** The key the approval came in on, which the minted key names as its parent. */
+    requestingApiKeyId?: string;
   }): Promise<ApprovedControlRequest> {
     const request = await this.requireOwn({ requestId, userId, projectId });
     const claimed = await this.requests.claimRequest({
@@ -338,7 +342,7 @@ export class ControlRequestService {
 
     let minted: MintedForRequest;
     try {
-      minted = await this.mintFor(request);
+      minted = await this.mintFor({ request, requestingApiKeyId });
     } catch (error) {
       // Nothing was issued, so the claim goes back: kept, it would read as a folder on its way.
       await this.requests.releaseClaim(requestId);
@@ -360,12 +364,19 @@ export class ControlRequestService {
   }
 
   /** The request's project and a session key minted for it. */
-  private async mintFor(request: StoredControlRequest): Promise<MintedForRequest> {
+  private async mintFor({
+    request,
+    requestingApiKeyId,
+  }: {
+    request: StoredControlRequest;
+    requestingApiKeyId: string | undefined;
+  }): Promise<MintedForRequest> {
     const project = await this.projectOf(request.projectId);
     const key = await this.mintSessionKey({
       userId: request.userId,
       projectId: request.projectId,
       organizationId: project.organizationId,
+      ...(requestingApiKeyId ? { requestingApiKeyId } : {}),
     });
     return { project, key };
   }

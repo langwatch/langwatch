@@ -165,7 +165,8 @@
       "id": "insight",
       "root": "modules/insight",
       "classification": "core",
-      "subjects": ["insight"]
+      "subjects": ["insight"],
+      "restNamespaces": ["insights"]
     },
     {
       "id": "instant-eval",

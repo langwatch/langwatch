@@ -24,7 +24,7 @@ Save the row. Every virtual key whose scope can see the row can now dispatch to 
 
 ## Model names
 
-Write `anthropic/<model>`, for example `anthropic/claude-sonnet-4-5` or `anthropic/claude-haiku-4-5`. A bare name that starts with `claude-` resolves to Anthropic when the key reaches an Anthropic row.
+Write `anthropic/<model>`, for example `anthropic/claude-sonnet-5-5` or `anthropic/claude-haiku-4-5`. A bare name that starts with `claude-` resolves to Anthropic when the key reaches an Anthropic row.
 
 ## Send a request
 
@@ -68,6 +68,7 @@ An OpenAI SDK call to `/v1/chat/completions` with an Anthropic model also works:
 | --------------------------- | ------------------------------------------------------------------------------ |
 | `POST /v1/messages`         | Yes, forwarded as is                                                           |
 | `POST /v1/chat/completions` | Yes, translated to Messages                                                    |
+| `POST /v1/responses`        | Yes, translated to Messages                                                    |
 | `POST /v1/embeddings`       | No. Anthropic has no embeddings API; the gateway returns Anthropic's rejection |
 | `GET /v1/models`            | Yes, from the Anthropic catalog                                                |
 

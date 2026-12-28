@@ -15,6 +15,7 @@ const DAY_MS = 24 * HOUR_MS;
 
 const registered = (over: Partial<RegisteredAgentRecord> = {}): RegisteredAgentRecord => ({
   id: "agent-1",
+  projectId: "project-1",
   name: "support-copilot",
   environment: "production",
   ownerUserId: null,

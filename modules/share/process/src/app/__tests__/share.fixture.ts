@@ -9,9 +9,12 @@ import {
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { vi } from "vitest";
 
-/** Every audience check permits, so a scoped link resolves without a directory. */
+/** Every audience check permits, so a scoped link resolves without a directory; no project is
+ *  somebody else's personal one. */
 export function createShareTestAuthz(permitted = true): AuthzApi {
   return Object.assign(createApiFixture<AuthzApi>(), {
+    authorizeContentPermission: vi.fn(async () => void 0),
+    passesOwnerOnlyRule: vi.fn(async () => true),
     getDecision: vi.fn(async () => ({ permitted })),
     isOnEngine: vi.fn(async () => false),
     attachResourceGrant: vi.fn(async () => void 0),

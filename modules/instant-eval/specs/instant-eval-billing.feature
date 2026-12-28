@@ -44,6 +44,14 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And it names no run
 
     @unit
+    Scenario: A run's or a query's spend record keeps the output tokens its judgements reported
+      Given a run or a judged query whose judgements reported output tokens
+      When its spend is recorded
+      Then the record and the judge's priced fact carry the summed output tokens beside the input tokens
+      And its cost and price are the same as they were without them
+      And a page event written before output tokens were kept counts as none
+
+    @unit
     Scenario: A retried finish records the same request rather than a second one
       Given a run whose finish is delivered twice
       When its spend is recorded both times
@@ -86,6 +94,30 @@ Feature: Instant Evals are metered on the gateway spend spine, reported to Strip
       And its cost and price are added to the finished run's row
       So the row's cost and price always equal what the run's spend records bill
       And a late page that carries no routed spend changes nothing, as before the router
+
+    @unit
+    Scenario: What is billed beside a run is added to the run's price
+      Given a run with a page attempt that was charged and then failed, or a send charged after it was given up on
+      When that charge is recorded on a spend row of its own
+      Then the run's cost and price grow by it, whether it lands before or after the run's finish
+      And a run that counted no page still says what it was charged
+      And the same charge recorded twice is added once
+      And the check of a budget before the next page does not count it twice
+
+    @unit
+    Scenario: A charge added after a run ended reaches the page that is open on it
+      Given a page open on a run that ended with nothing charged, whose counters have held still
+      When a charge beside that run is billed
+      Then the page is told to read the run again
+      And it shows the new price, although no other counter moved
+      And the run still settles once a read answers the same counters and price
+
+    @unit
+    Scenario: A charge beside a run is tried again before it is given up as lost
+      Given a charge beside a run or a judged query whose spend row cannot be written
+      When it is tried again
+      Then every attempt carries the same request id, so it is charged once
+      And a third failure is logged at error with what was spent, and adds nothing to the run's price
 
     @unit
     Scenario: A held late page is billed even when its run's finish never lands

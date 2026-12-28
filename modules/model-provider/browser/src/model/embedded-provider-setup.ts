@@ -16,6 +16,7 @@ const PROVIDER_DOCS: Record<string, string> = {
   xai: "https://x.ai/",
   vertex_ai: "https://cloud.google.com/vertex-ai",
   cerebras: "https://cerebras.ai/",
+  mistral: "https://docs.mistral.ai/",
 };
 
 const PROVIDER_LABELS: Record<string, string> = {

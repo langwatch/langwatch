@@ -84,6 +84,7 @@ function servedSurface({ doors }: { doors: RawHttpHost }): NodeHandler {
     trustedProxies: void 0,
     trustCloudflare: false,
     internalRoutesPrivateNetworkOnly: true,
+    internalRoutesNetworks: [],
     internalRoutesExtraNetworks: [],
     connectHost: void 0,
     executionProxyBaseUrl: void 0,

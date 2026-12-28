@@ -143,9 +143,24 @@ export interface LinkUnownedStoredObjectsResult {
   linked: number;
 }
 
+/** Whoever asks: the key a request came in on, a person by `ownerUserId` alone, or an old project
+ *  key, which names nobody. */
+export type StoredObjectRequester = Readonly<{
+  apiKeyId: string | null;
+  ownerUserId: string | null;
+}>;
+
 /** The complete process capability exposed by the stored-object feature. */
 export interface StoredObjectApi {
   storeFromBytes(input: StoreStoredObjectFromBytesInput): Promise<StoreStoredObjectFromBytesResult>;
+  /**
+   * Asked before a file is put in or taken out through a route whose own permission only runs the
+   * project: in a closed personal project the requester must be able to see inside too (ADR-272).
+   */
+  authorizeContentWrite(input: {
+    projectId: string;
+    requester: StoredObjectRequester;
+  }): Promise<void>;
   createUpload(input: CreateStoredObjectUploadInput): Promise<StoredObjectsCreateUploadOutput>;
   confirmUpload(input: ConfirmStoredObjectUploadInput): Promise<StoredObjectReference>;
   /** Internal: called only by the hidden local signed route. */

@@ -7,7 +7,7 @@ import {
 } from "../chat-message-coercion.ts";
 import { withBlockKeys } from "../content-block-keying.ts";
 import { parseContentBlocks } from "../content-parser.ts";
-import { extractSystemText } from "../transcript-text-extraction.ts";
+import { extractReadableText, extractSystemText } from "../transcript-text-extraction.ts";
 
 describe("coerceToChatMessages", () => {
   describe("given an explicit chat_messages typed-value envelope", () => {
@@ -154,6 +154,29 @@ describe("extractSystemText", () => {
       expect(extractSystemText(null)).toBe("");
       expect(extractSystemText(undefined)).toBe("");
       expect(extractSystemText("")).toBe("");
+    });
+  });
+});
+
+describe("extractReadableText", () => {
+  describe("given a stored message list with a backslash that escapes nothing", () => {
+    const sent = String.raw`[{"role":"developer","content":"You are \u0022Ada\u0022"},{"role":"user","content":"first"},{"role":"assistant","content":"ok"},{"role":"user","content":"I am \[EMAIL_ADDRESS]\u003e.\nC:\\new"}]`;
+
+    /** @scenario "A message list with a stray backslash still reads as its messages" */
+    it("reads the last user message", () => {
+      expect(extractReadableText(sent, "user")).toBe("I am [EMAIL_ADDRESS]>.\nC:\\new");
+    });
+
+    it("reads the last assistant message", () => {
+      expect(extractReadableText(sent, "assistant")).toBe("ok");
+    });
+  });
+
+  describe("given text that is not JSON", () => {
+    it("comes back as written", () => {
+      const text = String.raw`{not json \[x]}`;
+
+      expect(extractReadableText(text, "user")).toBe(text);
     });
   });
 });

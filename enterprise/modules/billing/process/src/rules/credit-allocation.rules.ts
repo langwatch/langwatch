@@ -20,10 +20,13 @@ export type CreditAllocationPurchase = Readonly<{
   purchasedAtMs: number;
   expiresAtMs: number;
   amountNanoUsd: number;
-  disputedAtMs: number | null;
-  keptAtMs: number | null;
+  /** Each dispute as [fromMs, untilMs): untilMs null while it stops the credit (decision 18). */
+  disputes: readonly CreditDisputeInterval[];
   refundedAtMs: number | null;
 }>;
+
+/** One dispute's stretch, in epoch milliseconds. */
+export type CreditDisputeInterval = Readonly<{ fromMs: number; untilMs: number | null }>;
 
 /**
  * One billable spend row: a priced, confirmed `pii_redaction` request after the acceptance, or a
@@ -48,15 +51,27 @@ export function creditAllocationPurchaseOf(record: CreditPurchaseRecord): Credit
     purchasedAtMs: record.purchasedAt.epochMilliseconds,
     expiresAtMs: record.expiresAt.epochMilliseconds,
     amountNanoUsd: record.amountUsdCents * NANO_USD_PER_CENT,
-    disputedAtMs: record.disputedAt?.epochMilliseconds ?? null,
-    keptAtMs: record.keptAt?.epochMilliseconds ?? null,
+    disputes: [
+      ...(record.disputedAt
+        ? [
+            {
+              fromMs: record.disputedAt.epochMilliseconds,
+              untilMs: record.keptAt?.epochMilliseconds ?? null,
+            },
+          ]
+        : []),
+      ...record.disputes.map(({ disputedAt, keptAt }) => ({
+        fromMs: disputedAt.epochMilliseconds,
+        untilMs: keptAt?.epochMilliseconds ?? null,
+      })),
+    ],
     refundedAtMs: record.refundedAt?.epochMilliseconds ?? null,
   };
 }
 
 /**
- * Whether a purchase may pay for spend at `atMs`: inside [purchasedAt, expiresAt), not in a
- * dispute [disputedAt, keptAt), and never from a refund on. A won dispute is never back-dated.
+ * Whether a purchase may pay for spend at `atMs`: inside [purchasedAt, expiresAt), inside none of
+ * its disputes [disputedAt, keptAt), and never from a refund on. A won dispute is never back-dated.
  */
 export function isCreditUsableAt({
   purchase,
@@ -67,11 +82,20 @@ export function isCreditUsableAt({
 }): boolean {
   if (atMs < purchase.purchasedAtMs || atMs >= purchase.expiresAtMs) return false;
   if (purchase.refundedAtMs !== null && atMs >= purchase.refundedAtMs) return false;
-  const disputed =
-    purchase.disputedAtMs !== null &&
-    atMs >= purchase.disputedAtMs &&
-    (purchase.keptAtMs === null || atMs < purchase.keptAtMs);
-  return !disputed;
+  return !isDisputedAt({ purchase, atMs });
+}
+
+/** Whether any of the purchase's disputes holds `atMs`. */
+function isDisputedAt({
+  purchase,
+  atMs,
+}: {
+  purchase: CreditAllocationPurchase;
+  atMs: number;
+}): boolean {
+  return purchase.disputes.some(
+    ({ fromMs, untilMs }) => atMs >= fromMs && (untilMs === null || atMs < untilMs),
+  );
 }
 
 /** Plain code-unit order, so the answer never depends on a locale. */
@@ -265,10 +289,7 @@ export function creditPurchaseStatusAt({
   atMs: number;
 }): CreditPurchaseStatus {
   const refunded = purchase.refundedAtMs !== null && atMs >= purchase.refundedAtMs;
-  const disputed =
-    purchase.disputedAtMs !== null &&
-    atMs >= purchase.disputedAtMs &&
-    (purchase.keptAtMs === null || atMs < purchase.keptAtMs);
+  const disputed = isDisputedAt({ purchase, atMs });
   if (refunded) return "refunded";
   if (disputed) return "disputed";
   if (remainingNanoUsd <= 0) return "used";
@@ -277,7 +298,7 @@ export function creditPurchaseStatusAt({
 }
 
 /**
- * Every time allocation can change (a purchase starting, expiring, disputed, kept or refunded) and
+ * Every time allocation can change (a purchase starting, expiring or refunded, each dispute opening or won) and
  * the window's own edges: between two of them the usable purchases stay the same, so one sum
  * pays out exactly as its rows would one by one, and a window's share is whole stretches.
  */
@@ -296,8 +317,7 @@ export function creditAllocationEdgesMs({
   const edges = purchases.flatMap((purchase) => [
     purchase.purchasedAtMs,
     purchase.expiresAtMs,
-    purchase.disputedAtMs,
-    purchase.keptAtMs,
+    ...purchase.disputes.flatMap(({ fromMs, untilMs }) => [fromMs, untilMs]),
     purchase.refundedAtMs,
   ]);
   return [...new Set([...edges, fromMs, toMs, ...splitsMs])]

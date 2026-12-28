@@ -60,6 +60,13 @@ export type MonitorApplyTemplatesInput = z.infer<typeof monitorApplyTemplatesInp
   actorId?: string | null;
 };
 
+/** What turning templates on would start: each one's name, and what they can cost together. */
+export type MonitorTemplatesPreview = Readonly<{
+  names: readonly string[];
+  /** The daily caps added up, in USD; 0 when none of them has one. */
+  dailyCapUsd: number;
+}>;
+
 const monitorAppliedTemplatesSchemaDefinition = z
   .object({
     created: z.array(
@@ -91,10 +98,5 @@ export const monitorTemplateSpanNamesSchema: MonitorTemplateSpanNamesSchema =
   monitorTemplateSpanNamesSchemaDefinition;
 export type MonitorTemplateSpanNames = z.infer<typeof monitorTemplateSpanNamesSchema>;
 
-/** What a ticked template that names a span turns on with: the one name seen, else the editor. */
-export function templateSpanPickOf(
-  names: readonly Readonly<{ name: string }>[],
-): Readonly<{ kind: "fill"; span: string }> | Readonly<{ kind: "open_editor" }> {
-  const [only, ...rest] = names;
-  return only && rest.length === 0 ? { kind: "fill", span: only.name } : { kind: "open_editor" };
-}
+/** The model a judge saved without one runs on; a new judge takes the project's own default. */
+export const DEFAULT_LLM_JUDGE_MODEL = "openai/gpt-6-luna";

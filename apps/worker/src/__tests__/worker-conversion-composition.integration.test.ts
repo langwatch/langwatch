@@ -8,10 +8,11 @@ import { afterEach, describe, expect, it } from "vitest";
 
 import { bootMemoryWorker } from "./worker-memory-boot.fixture.ts";
 
-/** Spend's seven keys, as the byte-frozen job registry lists them. */
+/** Spend's eight keys, as the byte-frozen job registry lists them. */
 const SPEND_KEYS = [
   "gateway_spend_processing:projection:gatewaySpend",
   "gateway_spend_processing:projectionRebuild:gatewaySpend",
+  "gateway_spend_processing:projectionRefold:gatewaySpend",
   "gateway_spend_processing:subscriber:pm:gatewayDebits",
   "gateway_spend_processing:command:admitSpend",
   "gateway_spend_processing:command:confirmSpend",
@@ -38,7 +39,7 @@ afterEach(async () => {
 describe("given the worker's installed list booted over memory stores", () => {
   describe("when the gateway spend and governance pipelines are mounted", () => {
     /** @scenario "The worker mounts every gateway spend and governance routing key" */
-    it("claims exactly the seven spend keys and the five governance keys", async () => {
+    it("claims exactly the eight spend keys and the five governance keys", async () => {
       booted = await bootMemoryWorker();
       const claimed = [...booted.eventing.globalJobRegistry.keys()];
 

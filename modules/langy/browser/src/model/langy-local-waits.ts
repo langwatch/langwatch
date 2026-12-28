@@ -69,6 +69,8 @@ export interface LangyPermissionCardData {
   skipOffered: boolean;
   workspaceName: string | null;
   hostname: string | null;
+  /** The tool call held by this ask, so its activity card can say it is waiting. */
+  toolCallId: string | null;
 }
 
 /** What the panel needs to route one question card's answer. */
@@ -138,10 +140,12 @@ interface WaitSources {
 /** One card as the durable conversation record carries it. */
 export type LangyRecordWait = LangyTurnWait & { toolCallId: string };
 
-function durableWaits(sources: WaitSources): LangyTurnWait[] {
+function durableWaits(sources: WaitSources): LangyRecordWait[] {
   return [
     ...(sources.record ?? []),
-    ...(sources.toolCalls ?? []).flatMap((call) => (call.wait ? [call.wait] : [])),
+    ...(sources.toolCalls ?? []).flatMap((call) =>
+      call.wait ? [{ ...call.wait, toolCallId: call.toolCallId }] : [],
+    ),
   ];
 }
 
@@ -167,6 +171,7 @@ function mergeDurable({
     patterns: next.patterns.length > 0 ? next.patterns : known.patterns,
     reason: next.reason ?? known.reason,
     timeoutSeconds: next.timeoutSeconds ?? known.timeoutSeconds,
+    toolCallId: next.toolCallId ?? known.toolCallId,
   };
 }
 
@@ -193,6 +198,15 @@ export function langyPermissionCards(sources: WaitSources): LangyPermissionCardD
   return [...cards.values()].filter((card) => card.command !== "");
 }
 
+/** The tool calls a pending permission ask is holding right now. */
+export function langyToolCallsAwaitingApproval(sources: WaitSources): ReadonlySet<string> {
+  return new Set(
+    langyPermissionCards(sources).flatMap((card) =>
+      card.status === "pending" && card.toolCallId ? [card.toolCallId] : [],
+    ),
+  );
+}
+
 /**
  * The patterns to name, given what a source carries — a record with just one pattern makes that
  * the whole answer, rather than nothing at all.
@@ -209,7 +223,7 @@ function patternsOf({
 }
 
 /** One permission card as the durable record holds it. */
-function fromDurable(wait: LangyTurnWait): LangyPermissionCardData {
+function fromDurable(wait: LangyRecordWait): LangyPermissionCardData {
   return {
     waitId: wait.waitId,
     status: wait.status,
@@ -223,6 +237,7 @@ function fromDurable(wait: LangyTurnWait): LangyPermissionCardData {
     skipOffered: wait.skipOffered,
     workspaceName: wait.workspaceName,
     hostname: wait.hostname,
+    toolCallId: wait.toolCallId,
   };
 }
 
@@ -266,6 +281,7 @@ function withLive(
     skipOffered: durable?.skipOffered ?? entry.skipOffered ?? false,
     workspaceName: durable?.workspaceName ?? entry.workspaceName ?? null,
     hostname: durable?.hostname ?? entry.hostname ?? null,
+    toolCallId: durable?.toolCallId ?? entry.toolCallId ?? null,
   };
 }
 
@@ -468,19 +484,17 @@ export function routeLangyChoiceAnswer({
 
 /**
  * Whether answering a card in place also has to start the next turn. A card no tool call raised
- * is one the platform asked itself (a confirmation card), and it outlives its turn: answered
- * while no turn runs, nobody is waiting on it, so the answer rides the send path as well.
+ * is one the platform asked itself (a confirmation card): no tool waits on it, running turn or
+ * not, so the answer also goes as the next message, queued until the running turn ends.
  */
 export function langyAnswerStartsNextTurn({
-  turnRunning,
   blockId,
   waitId,
 }: {
-  turnRunning: boolean;
   blockId: string;
   waitId: string;
 }): boolean {
-  return !turnRunning && toolCallIdOfQuestionBlock(blockId) === waitId;
+  return toolCallIdOfQuestionBlock(blockId) === waitId;
 }
 
 /**

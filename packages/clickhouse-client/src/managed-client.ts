@@ -11,6 +11,7 @@ import {
   type ClickHouseCloseableClient,
 } from "./connection.ts";
 import type { AbortSignalLike } from "./query.ts";
+import type { ManagedStatementShare } from "./queryLimit.ts";
 import {
   checkStatementTenantScope,
   describeTenantScopeViolation,
@@ -25,6 +26,12 @@ import {
 declare const performance: { now(): number };
 
 export const DEFAULT_CLICKHOUSE_REQUEST_TIMEOUT_MS = 30_000;
+/**
+ * A count's time limit, under the request timeout: a slow count then fails as ClickHouse's own
+ * time limit error, and only a server that does not answer is refused as unavailable. Sent with
+ * `retryOnTimeout: false`, as another try would run just as long.
+ */
+export const COUNT_SETTINGS = { max_execution_time: 25 } as const;
 export const DEFAULT_CLICKHOUSE_IDLE_SOCKET_TTL_MS = 1_500;
 export const DEFAULT_STATEMENT_QUEUE_DEPTH_PER_SLOT = 8;
 export const DEFAULT_MIN_STATEMENT_QUEUE_DEPTH = 64;
@@ -250,8 +257,10 @@ export class ClickHouseStatementAdmission {
   private readonly total: ConcurrencyLimiter;
   private readonly lanes: readonly StatementLane[];
   private readonly timeoutMs: number;
+  private maxConcurrent: number;
 
   constructor(private readonly options: ClickHouseStatementAdmissionOptions) {
+    this.maxConcurrent = options.maxConcurrent;
     this.maxQueued = Math.max(
       options.minimumStatementQueueDepth ?? DEFAULT_MIN_STATEMENT_QUEUE_DEPTH,
       options.maxConcurrent *
@@ -294,6 +303,27 @@ export class ClickHouseStatementAdmission {
       },
       "ClickHouse statement concurrency bounded",
     );
+  }
+
+  /**
+   * Raises the bound once the server has said what it takes. A kind with a lower limit of its own
+   * holds its lane to it. The queue depth stays, and a bound too small to split into lanes stays
+   * one lane.
+   */
+  raiseTo(maxConcurrent: number, limits: Omit<ManagedStatementShare, "total"> = {}): void {
+    if (maxConcurrent <= this.maxConcurrent) return;
+    this.maxConcurrent = maxConcurrent;
+    this.total.raiseTo(maxConcurrent);
+    const caps = statementLaneCaps({
+      maxConcurrent,
+      reserveShare: this.options.reserveShare ?? DEFAULT_STATEMENT_LANE_RESERVE_SHARE,
+    });
+    for (const lane of this.lanes) {
+      const ownLimit = lane.lane === "all" ? undefined : limits[lane.lane];
+      const cap = Math.min(caps?.laneCap ?? maxConcurrent, ownLimit ?? maxConcurrent);
+      lane.capMax = Math.max(lane.capMax, cap);
+      lane.cap?.raiseTo(lane.capMax);
+    }
   }
 
   stats(): LimiterStats {
@@ -368,7 +398,7 @@ export class ClickHouseStatementAdmission {
   admitsNow(operation: ClickHouseStatementOperation): boolean {
     const lane = this.laneFor(operation);
     const total = this.total.stats();
-    if (total.queued > 0 || total.inFlight >= this.options.maxConcurrent) return false;
+    if (total.queued > 0 || total.inFlight >= this.maxConcurrent) return false;
     if (lane.cap === null) return true;
     const capped = lane.cap.stats();
     return capped.queued === 0 && capped.inFlight < lane.capMax;
@@ -394,7 +424,7 @@ export class ClickHouseStatementAdmission {
     onDriver: () => Promise<T>;
   }): Promise<T> {
     const runInTotal = () => {
-      wait.armIf(this.total.stats().inFlight >= this.options.maxConcurrent);
+      wait.armIf(this.total.stats().inFlight >= this.maxConcurrent);
       return this.total.run({ task: onDriver, signal: wait.signal });
     };
     if (lane.cap === null) return runInTotal();

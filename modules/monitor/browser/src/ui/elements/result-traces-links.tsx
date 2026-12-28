@@ -43,7 +43,7 @@ export function ResultTracesLinks({
   );
 }
 
-/** "View traces" under one group of failure reasons, narrowed to that verdict. */
+/** "View traces" on one failure reason, narrowed to its verdict. */
 export function ReasonTracesLink({ href }: { href: string }) {
   return (
     <MonitorLink href={href} data-testid="results-failure-reasons-traces-link">

@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  * @see specs/langy/langy-inline-model-setup.feature
  */
-import { getProviderModelOptions } from "@langwatch/model-provider-contract";
+import { getPickableProviderModelOptions } from "@langwatch/model-provider-contract";
 import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -83,12 +83,38 @@ vi.mock("../../../behavior/model-provider-api.ts", () => {
 import { FakeModelProviderHost, renderWithModelProviderHost } from "../../../testing.tsx";
 import { EditModelProviderForm } from "../model-provider-form.tsx";
 
-function renderEmbedded(providerKey: string, onSaved = vi.fn()) {
+const customModel = (modelId: string, mode: "chat" | "embedding") => ({
+  modelId,
+  displayName: modelId,
+  mode,
+});
+
+/** An OpenAI row on a proxy that serves a retired, a current and an embeddings model. */
+const openAiProxy = {
+  id: "mp-proxy",
+  name: "OpenAI proxy",
+  provider: "openai",
+  enabled: true,
+  customKeys: { OPENAI_BASE_URL: "https://proxy.example.com/v1" },
+  models: null,
+  embeddingsModels: null,
+  customModels: [
+    customModel("gpt-5", "chat"),
+    customModel("gpt-6-luna", "chat"),
+    customModel("proxy-embeddings", "embedding"),
+  ],
+  customEmbeddingsModels: null,
+  deploymentMapping: null,
+  extraHeaders: [],
+  scopes: [{ scopeType: "ORGANIZATION", scopeId: "org-1" }],
+};
+
+function renderEmbedded(providerKey: string, onSaved = vi.fn(), modelProviderId = "new") {
   renderWithModelProviderHost(
     <EditModelProviderForm
       projectId="proj-1"
       organizationId="org-1"
-      modelProviderId="new"
+      modelProviderId={modelProviderId}
       providerKey={providerKey}
       embedded
       onSaved={onSaved}
@@ -127,7 +153,7 @@ describe("the shared provider form embedded in Langy's model setup", () => {
     /** @scenario "The inline setup asks only for credentials and a default chat model" */
     it("saves at the organization and makes the picked model the default", async () => {
       const { onSaved } = renderEmbedded("openai");
-      const [model] = getProviderModelOptions("openai", "chat");
+      const [model] = getPickableProviderModelOptions("openai", "chat");
       if (!model) throw new Error("OpenAI has no chat models in the registry");
       const user = userEvent.setup();
 
@@ -149,6 +175,21 @@ describe("the shared provider form embedded in Langy's model setup", () => {
           model: `openai/${model.value}`,
         }),
       );
+    });
+  });
+
+  describe("when the provider has custom models", () => {
+    /** @scenario "A custom model an admin added is offered whatever its shutdown date" */
+    it("offers each custom chat model once, a retired one too, and no embeddings model", () => {
+      listing.rows = [openAiProxy];
+      renderEmbedded("openai", vi.fn(), openAiProxy.id);
+
+      const select = screen.getByLabelText("Default Chat Model");
+      const values = Array.from(select.querySelectorAll("option"), (option) => option.value);
+      const offered = (model: string) => values.filter((value) => value === `openai/${model}`);
+      expect(offered("gpt-5")).toHaveLength(1);
+      expect(offered("gpt-6-luna")).toHaveLength(1);
+      expect(offered("proxy-embeddings")).toHaveLength(0);
     });
   });
 

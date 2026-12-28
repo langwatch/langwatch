@@ -116,13 +116,38 @@ describe("Redis credentials in logged errors", () => {
   });
 
   describe("when another command fails", () => {
-    it("keeps its arguments", () => {
-      const error = Object.assign(new Error("WRONGTYPE"), {
-        command: { name: "get", args: ["some-key"] },
-      });
+    /** @scenario "A failed Redis command is logged without what it wrote" */
+    it("keeps its key and drops what it wrote", () => {
+      const error = Object.assign(
+        new Error("ERR unknown command 'publish', with args beginning with: 'updates' 'zq7marka' "),
+        { command: { name: "publish", args: ["updates", "zq7marka"] } },
+      );
       const [line] = captureLines((logger) => logger.error({ error }, "redis error"));
 
-      expect(JSON.parse(line ?? "{}").error.command.args).toEqual(["some-key"]);
+      expect(JSON.parse(line ?? "{}").error.command).toEqual({
+        name: "publish",
+        args: ["updates", "[redacted]"],
+      });
+      expect(line).not.toContain("zq7marka");
+    });
+
+    /** @scenario "A failed Redis command is logged without what it wrote" */
+    it.each([
+      ["evalsha", ["a1b2", "1", "queue:p1", "zq7marka"], [2, "queue:p1"]],
+      ["eval", ["return(zq7marka)", 2, "queue:p1", "queue:p2", "zq7marka"], [2, "queue:p1"]],
+      ["evalsha", ["a1b2", "0", "zq7marka"], []],
+      ["set", ["k".repeat(200), "zq7marka"], [0, "k".repeat(200)]],
+      ["set", [`${"k".repeat(193)}zq7marka`, "1"], []],
+      ["set", ["said zq7marka", "1"], []],
+    ])("shows the key of %s %j and nothing else", (name, args, [keyAt, key]) => {
+      const error = Object.assign(new Error("ERR it failed"), { command: { name, args } });
+      const [line] = captureLines((logger) => logger.error({ error }, "redis error"));
+
+      expect(JSON.parse(line ?? "{}").error.command).toEqual({
+        name,
+        args: args.map((_arg, at) => (at === keyAt ? key : "[redacted]")),
+      });
+      expect(line).not.toContain("zq7marka");
     });
   });
 });

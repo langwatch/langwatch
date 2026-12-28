@@ -10,7 +10,7 @@ export const mastra = new Mastra({
     assistant: new Agent({
       name: "assistant",
       instructions: "You are a helpful assistant.",
-      model: "openai/gpt-4o",
+      model: "openai/gpt-6-luna",
     }),
   },
   // Storage is required for tracing in Mastra

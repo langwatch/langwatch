@@ -634,6 +634,10 @@ export const uiRouteTable: readonly UiRouteDescriptor[] = [
             page: "pages/gateway/models",
           },
           {
+            path: "/gateway/models/playground",
+            page: "pages/gateway/models/playground",
+          },
+          {
             path: "/gateway/models/usage",
             page: "pages/gateway/models/usage",
           },

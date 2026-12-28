@@ -6,6 +6,7 @@ import type {
   LicensingApi,
 } from "@langwatch/enterprise-licensing-contract";
 import type { GatewayApi } from "@langwatch/gateway-contract";
+import type { InstantEvalApi } from "@langwatch/instant-eval-contract";
 import type {
   ModelProviderApi,
   ModelProviderCredentialVerdict,
@@ -35,20 +36,25 @@ import {
 } from "../../../rules/checkup-facts.rules.ts";
 import { type UsageReportPeers } from "../../../services/usage-report-collection.service.ts";
 import { type UsageReportInstall } from "../../../services/usage-report.service.ts";
-import { findCheckupProjectId } from "./checkup-canary-project.service.ts";
+import {
+  CHECKUP_PROJECT_NOT_SET_UP_DETAIL,
+  CheckupProjectNotSetUpError,
+  findCheckupProjectId,
+} from "./checkup-canary-project.service.ts";
 
 export const GATEWAY_PROBE_TIMEOUT_MS = 5_000;
 const CANARY_TIMEOUT_MS = 150_000;
 /** The gateway's signed route naming where it ships spend, budget and auth traffic. */
 const CONTROL_PLANE_PATH = "/internal/control-plane";
-const CHECKUP_PROJECT_MISSING =
-  "the checkup project is not set up yet: run the upgrade so step ops:checkup-canary-project creates it";
+const CHECKUP_PROJECT_MISSING = CHECKUP_PROJECT_NOT_SET_UP_DETAIL;
 
 /** Every peer the checkup and the report ask, by the one operation each needs. */
 export type OpsCheckupPeers = UsageReportPeers &
   Readonly<{
     organizationDirectory: Pick<OrganizationApi, "listAllIds" | "checkSignUpScreeningGatewayKeys">;
-    licensing: UsageReportInstall & Pick<LicensingApi, "getLicenseStatus" | "getConnectStatus">;
+    licensing: UsageReportInstall &
+      Pick<LicensingApi, "getLicenseStatus" | "getConnectStatus" | "getConnectServiceAccess">;
+    instantEvals: Pick<InstantEvalApi, "getSelfHostedJudgeAccess">;
     providerTests: Pick<ModelProviderApi, "listForOrganization" | "testConnection">;
     projectDirectory: Pick<
       ProjectApi,
@@ -85,7 +91,7 @@ export function storageFacts({
     },
     probe: async () => {
       const projectId = await findCheckupProjectId({ projects: peers.projectDirectory });
-      if (!projectId) throw new Error(CHECKUP_PROJECT_MISSING);
+      if (!projectId) throw new CheckupProjectNotSetUpError();
       await peers.storage.probeStorage({ projectId });
     },
   };

@@ -19,12 +19,13 @@ import { DEFAULT_LWQL_HYDRATION_LIMITS } from "../../features/hydration/rules/la
 
 const GUIDE_DIR = "../../../../../../docs/features/langwatchql/";
 
-/** The files that write the LangWatchQL error messages the guide quotes. */
+/** The files that write the error messages the guide quotes; the REST door masks a timeout's. */
 const MESSAGE_SOURCES = [
   "../langwatch-ql-query-walk.rules.ts",
   "../../services/langwatch-ql-validation.service.ts",
   "../../../../contract/src/features/lwql/langwatch-ql.errors.ts",
   "../../../../contract/src/analytics-query.errors.ts",
+  "../../../../../../packages/api/src/rest/response.ts",
 ];
 
 function read(path: string): string {

@@ -66,7 +66,33 @@ const routes = defineRestRouter(TracesApi)
   .build()
   .router();
 
-type Minted = Readonly<{ actor: Actor; projectId: string }>;
+/** The same read behind a body cap, which replaces a request sent without a length. */
+const cappedRoutes = defineRestRouter(TracesApi)
+  .withNamespace("ownerless-proof")
+  .withVersion(VERSION)
+  .post("/search", "search")
+  .keepsRecords()
+  .withBodyLimit({ maxBytes: 64 })
+  .withPermission("traces:view")
+  .withOutput(z.object({ read: z.boolean() }))
+  .withoutAudit("test route")
+  .handle(({ app }) => app.search())
+  .build()
+  .router();
+
+/** A request whose streamed body carries no content-length. */
+function requestWithoutLength(): RequestInit {
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("{}"));
+      controller.close();
+    },
+  });
+
+  return { body, duplex: "half" } as RequestInit;
+}
+
+type Minted = Readonly<{ actor: Actor; projectId: string; apiKeyId?: string | undefined }>;
 
 /** A staff access gate that records nothing and admits every request. */
 const ADMIT_ALL: RestStaffAccessGate = {
@@ -83,12 +109,17 @@ async function search({
   credential,
   scope,
   actor = null,
+  router = routes,
+  init = { body: "{}" },
 }: {
   credential: RestResolvedProjectCredential;
   scope: string;
   actor?: Actor | null;
+  router?: typeof routes;
+  init?: RequestInit;
 }) {
   const minted: Minted[] = [];
+  const keys: (string | undefined)[] = [];
   const ran: string[] = [];
   const door: RestIdentity = {
     authenticate: ({ request }) => {
@@ -101,6 +132,7 @@ async function search({
       ...authorizationPort.forRequest(),
       authorization: async (input: Minted) => {
         minted.push({ actor: input.actor, projectId: input.projectId });
+        keys.push(input.apiKeyId);
         return sealAuthorization({
           actor: input.actor,
           principal: { type: "internal", codePath: OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH },
@@ -126,14 +158,14 @@ async function search({
     identity: door,
     staffAccess: ADMIT_ALL,
   })
-    .mount(routes, { app: () => app, onError: createErrorHandler() })
+    .mount(router, { app: () => app, onError: createErrorHandler() })
     .request(`/api/ownerless-proof/${VERSION}/search`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-auth-token": "key" },
-      body: "{}",
+      ...init,
     });
 
-  return { response, minted, ran };
+  return { response, minted, keys, ran };
 }
 
 const OWN_PROOF = { actor: internalActor(OWNERLESS_PROJECT_KEY_PROOF_CODE_PATH) };
@@ -197,6 +229,33 @@ describe("a trace read with a key that stands for nobody", () => {
       });
 
       expect(minted).toEqual([{ actor: person, projectId: "project-1" }]);
+    });
+
+    it("names the key the request came in on, and none for a legacy project key", async () => {
+      const person: Actor = { type: "user", id: "user-1" };
+
+      const owned = await search({
+        credential: apiKey("user-1"),
+        scope: "project-1",
+        actor: person,
+      });
+      const legacy = await search({ credential: LEGACY, scope: "project-1" });
+
+      expect(owned.keys).toEqual(["key-1"]);
+      expect(legacy.keys).toEqual([undefined]);
+    });
+
+    it("still names the key when a capped route gets a body without a length", async () => {
+      const { response, keys } = await search({
+        credential: apiKey("user-1"),
+        scope: "project-1",
+        actor: { type: "user", id: "user-1" },
+        router: cappedRoutes,
+        init: requestWithoutLength(),
+      });
+
+      expect(response.status).toBe(200);
+      expect(keys).toEqual(["key-1"]);
     });
   });
 });

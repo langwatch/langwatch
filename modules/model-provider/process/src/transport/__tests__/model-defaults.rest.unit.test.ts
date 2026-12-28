@@ -196,6 +196,7 @@ describe("given a project-restricted API key minted by an organization administr
           };
         },
         hasApiKeyPermission: async () => false,
+        passesOwnerOnlyRule: async () => true,
       }),
     );
     const writeAuthorization = ModelProviderWriteAuthorizationService.create(authorization);

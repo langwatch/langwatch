@@ -294,6 +294,23 @@ export class LangwatchCommandService {
   }
 
   /**
+   * The words of every `langwatch` invocation in a compound command, in order: what follows
+   * the program and its root flags, up to the next separator. For a command whose second word
+   * is no verb, such as `langwatch query "<sql>"`, which {@link parseLangwatchCommand} skips.
+   */
+  static findLangwatchInvocations(command: string): string[][] {
+    if (typeof command !== "string") return [];
+
+    const tokens = tokenize(command);
+    return tokens.flatMap((_token, i) => {
+      if (!isLangwatchInvocation(tokens, i)) return [];
+      const words = tokens.slice(skipGlobalFlags(tokens, i + 1));
+      const end = words.findIndex((word) => COMMAND_SEPARATORS.has(word));
+      return [end === -1 ? words : words.slice(0, end)];
+    });
+  }
+
+  /**
    * Shell syntax letting a command's stdout carry text the CLI never printed
    * (chaining, redirection, substitution). Not a parser — a false positive
    * only costs an untrusted platform link.
@@ -320,5 +337,7 @@ export const parseLangwatchCommand = (command: string): LangwatchCommand | null 
   LangwatchCommandService.parseLangwatchCommand(command);
 export const parseAllLangwatchCommands = (command: string): LangwatchCommand[] =>
   LangwatchCommandService.parseAllLangwatchCommands(command);
+export const findLangwatchInvocations = (command: string): string[][] =>
+  LangwatchCommandService.findLangwatchInvocations(command);
 export const isSoleLangwatchInvocation = (command: string): boolean =>
   LangwatchCommandService.isSoleLangwatchInvocation(command);

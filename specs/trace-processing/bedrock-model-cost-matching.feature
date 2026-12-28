@@ -40,3 +40,50 @@ Feature: Bedrock model id cost matching
     Given a custom cost whose regex matches "bedrock/eu.anthropic.claude-sonnet-4-6" exactly
     When the cost for model "bedrock/eu.anthropic.claude-sonnet-4-6" is matched
     Then the custom cost entry is returned, not the registry entry
+
+  # An ARN (arn:<partition>:bedrock:<region>:<account>:<type>/<id>) names a
+  # model only when its type is foundation-model or inference-profile: the id
+  # after the slash is a Bedrock model id like any other. An application
+  # inference profile or a provisioned or custom model ARN names no model, so
+  # it gets no price rather than a guess. One rule reads ARNs for the price
+  # lookup, the model picker and the model's catalogue entry.
+
+  @unit
+  Scenario Outline: A Bedrock ARN that names a model costs the same as its plain id
+    Given the pricing registry has an entry for "<entry>"
+    When the cost for model "<arn>" is matched
+    Then the "<entry>" registry entry is returned
+
+    Examples:
+      | arn                                                                                                      | entry                       |
+      | arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-6-v1:0               | anthropic/claude-opus-5-6   |
+      | bedrock/arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-opus-5-6-v1:0       | anthropic/claude-opus-5-6   |
+      | arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0                    | anthropic/claude-sonnet-4-5 |
+      | arn:aws-us-gov:bedrock:us-gov-west-1::foundation-model/anthropic.claude-sonnet-4-5-20250929-v1:0         | anthropic/claude-sonnet-4-5 |
+      | arn:aws-cn:bedrock:cn-north-1:123456789012:inference-profile/apac.anthropic.claude-sonnet-4-5-20250929-v1:0 | anthropic/claude-sonnet-4-5 |
+
+  @unit
+  Scenario: A Bedrock ARN that names no model has no price
+    Given the pricing registry
+    When the cost for an application inference profile or provisioned model ARN is matched
+    Then no registry entry is returned
+    And a span with usage on that model is counted as having no price
+
+  @unit
+  Scenario: A custom cost rule written on the full ARN still wins
+    Given a custom cost whose regex matches an inference profile ARN exactly
+    When the cost for that ARN is matched
+    Then the custom cost entry is returned, not the registry entry
+
+  @unit
+  Scenario: A Bedrock ARN that names a model reads that model's catalogue entry
+    Given a served model id that is a Bedrock inference profile ARN
+    When its catalogue entry is looked up
+    Then it is the entry of the model the ARN names
+
+  @unit
+  Scenario: A project's own cost rule on the last part of an ARN still matches
+    Given a project cost rule whose regex matches only the id after an ARN's last "/"
+    When a span names that application inference profile ARN
+    Then the project's rule prices it
+    And the pricing registry is still never matched on that part

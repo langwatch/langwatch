@@ -655,6 +655,8 @@ describe("the limits of a trace read", () => {
       publicBaseUrl: undefined,
       prometheusQueryEndpoint: undefined,
       tempoQueryEndpoint: undefined,
+      logReaderEndpoint: undefined,
+      logReaderTokenFile: undefined,
     };
     expect(HttpStaffAccessChannels.create({ config }).tempo.configured).toBe(false);
     expect(MemoryStaffAccessChannels.create().tempo.configured).toBe(false);

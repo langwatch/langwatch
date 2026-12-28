@@ -189,16 +189,17 @@ describe("the launcher at the end of a session", () => {
   });
 });
 
-describe("the launcher before a Bash call", () => {
+describe("the launcher after a Bash call", () => {
   describe("given a call that declares the session's context", () => {
     it("runs the CLI with the hook's stdin and waits for it", async () => {
       writeCliConfig({ node: process.execPath, entry: fakeRecordedEntry() });
       const payload = {
         session_id: "session-1",
-        hook_event_name: "PreToolUse",
+        hook_event_name: "PostToolUse",
         agent_id: "agent-a",
         tool_name: "Bash",
         tool_input: { command: "cd /repo/wt && langwatch ingest context" },
+        tool_response: { stdout: "Declaring wt. [langwatch-ref 0123456789abcdef]" },
       };
 
       const run = await runLauncher({ hook: "tool-context", payload });
@@ -218,7 +219,7 @@ describe("the launcher before a Bash call", () => {
         hook: "tool-context",
         payload: {
           session_id: "session-1",
-          hook_event_name: "PreToolUse",
+          hook_event_name: "PostToolUse",
           tool_name: "Bash",
           tool_input: { command: "git status" },
         },

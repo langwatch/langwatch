@@ -405,6 +405,7 @@ describe("ttlReconciler", () => {
         "instant_eval_judgments",
         "instant_eval_runs",
         "eval_results",
+        "eval_results_by_question",
       ]);
     });
 

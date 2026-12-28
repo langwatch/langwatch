@@ -4,7 +4,7 @@
  * Spec: modules/monitor/specs/online-evaluation-results-screens.feature.
  */
 
-import { buildFragment, escapeValue } from "@langwatch/trace-contract";
+import { buildFragment, EVALUATOR_RUN_AT_FIELD, escapeValue } from "@langwatch/trace-contract";
 
 /** A verdict the explorer can narrow the judged traces to. */
 export type DrilldownVerdict = "fail" | "error" | "skipped";
@@ -21,8 +21,8 @@ export type ResultTracesHrefOf = (args: {
 }) => string;
 
 /**
- * `/<project>/traces#all-traces?q=(evaluator:<id> AND evaluatorVerdict:fail)&from&to`. The
- * explorer bounds traces and results by the same window, so `leadMs` widens both.
+ * `/<project>/traces#all-traces?q=(evaluator:<id> AND evaluatorVerdict:fail)&from&to`. `leadMs`
+ * widens the trace time only: the group's run-time bounds keep the results in `[start, end)`.
  */
 export function resultTracesHrefOf({
   projectSlug,
@@ -44,9 +44,13 @@ export function resultTracesHrefOf({
   leadMs?: number;
 }): string {
   const evaluator = `evaluator:${escapeValue(monitorId)}`;
-  const narrowing = [verdict ? `evaluatorVerdict:${verdict}` : null, condition ?? null].filter(
-    (part): part is string => part !== null,
-  );
+  const runBounds =
+    leadMs > 0 ? [`${EVALUATOR_RUN_AT_FIELD}:>=${start}`, `${EVALUATOR_RUN_AT_FIELD}:<${end}`] : [];
+  const narrowing = [
+    verdict ? `evaluatorVerdict:${verdict}` : null,
+    condition ?? null,
+    ...runBounds,
+  ].filter((part): part is string => part !== null);
   const query = narrowing.length ? `(${[evaluator, ...narrowing].join(" AND ")})` : evaluator;
   const fragment = buildFragment("all-traces", {
     query,

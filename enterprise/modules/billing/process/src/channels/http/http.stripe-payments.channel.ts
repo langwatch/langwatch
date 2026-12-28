@@ -107,7 +107,7 @@ export class HttpStripePaymentsChannel extends StripePaymentsChannel {
     });
     return {
       refunded: (charge?.amount_refunded ?? 0) > 0,
-      disputeStatuses: disputes.data.map(({ status }) => status),
+      disputes: disputes.data.map(({ id, status }) => ({ id, status })),
     };
   }
 }

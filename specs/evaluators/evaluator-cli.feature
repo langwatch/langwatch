@@ -78,6 +78,46 @@ Feature: Evaluator CLI Commands
     Then the command fails with a validation error asking for exactly one of --type or --code
     And no evaluator is created
 
+  @unit
+  Scenario: Create an LLM judge with its settings and the answers that fail
+    When I run "langwatch evaluator create 'Rude' --type langevals/llm_category --fail-on rude,dismissive" and settings listing the categories polite, rude and dismissive
+    Then the evaluator is created with those settings
+    And the answers "rude" and "dismissive" count as a fail
+
+  @unit
+  Scenario: Create a judge whose failing category is called none
+    When I run "langwatch evaluator create" with --fail-on none
+    Then the answer "none" counts as a fail
+
+  @unit
+  Scenario: Create an evaluator that needs no model
+    When I run "langwatch evaluator create 'Too long' --type langwatch/query --settings '{"resultType":"matched"}'"
+    Then the evaluator is created with that type and those settings
+
+  @unit
+  Scenario: Create an evaluator with settings that are not a JSON object
+    When I run "langwatch evaluator create" with --settings that is not a JSON object
+    Then the command fails with a validation error naming --settings
+    And no evaluator is created
+
+  @unit
+  Scenario: Create a code evaluator with settings is refused
+    When I run "langwatch evaluator create" with --code and --settings
+    Then the command fails with a validation error
+    And no evaluator is created
+
+  @unit
+  Scenario: Change the answers that fail an evaluator
+    When I run "langwatch evaluator update my-evaluator --fail-on rude"
+    Then only that answer counts as a fail
+    And "--fail-on none" clears them
+
+  @unit
+  Scenario: An empty list of failing answers is refused
+    When I run "langwatch evaluator create" or "langwatch evaluator update" with --fail-on and no answer in it
+    Then the command fails with validation_error naming the flag
+    And no request is sent
+
   Scenario: Update an evaluator name
     Given my project has an evaluator with slug "my-evaluator"
     When I run "langwatch evaluator update my-evaluator --name 'Renamed Evaluator'"

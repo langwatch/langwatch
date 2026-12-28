@@ -2,8 +2,13 @@ import type { Named } from "@langwatch/module";
 import { z } from "zod";
 
 import { modelCatalogEntrySchema, getAllModels } from "./catalog/model-catalog.ts";
+import { providerModelIdOf } from "./catalog/provider-catalogue-vendors.ts";
 import { customModelEntrySchema, type CustomModelEntry } from "./custom-model.ts";
-import { pickParameterConstraints, parameterConstraintsSchema } from "./model-provider-registry.ts";
+import {
+  pickParameterConstraints,
+  parameterConstraintsSchema,
+  type ModelProviderEditorValue,
+} from "./model-provider-registry.ts";
 import {
   modelProviderScopeSchema,
   type Model,
@@ -146,6 +151,24 @@ function toLegacyCustomModel(model: Model, mode: CustomModelEntry["mode"]): Cust
   });
 }
 
+/** A provider row as the model selection reads it, its custom models under their editor names. */
+export function toSelectableProvider(
+  row: Pick<
+    ModelProviderSummary,
+    "provider" | "enabled" | "customModels" | "customEmbeddingsModels"
+  > & { servedModels: string[] | null },
+): ModelProviderEditorValue {
+  return {
+    provider: row.provider,
+    enabled: row.enabled,
+    customModels: row.customModels.map((model) => toLegacyCustomModel(model, "chat")),
+    customEmbeddingsModels: row.customEmbeddingsModels.map((model) =>
+      toLegacyCustomModel(model, "embedding"),
+    ),
+    servedModels: row.servedModels,
+  };
+}
+
 /** Lossless compatibility mapper for existing Model Provider transports. */
 export function toLegacyModelProvider(provider: ModelProviderSummary): LegacyModelProvider {
   const scopes = provider.scopes.map(({ scopeType, scopeId }) => ({
@@ -225,8 +248,9 @@ export function toLegacyModelProviderListResponse(
   });
 }
 
+/** Each catalogue model's metadata, by its catalogue id and by the id a call names it by. */
 export function getModelMetadataForFrontend(): Record<string, ModelMetadataForFrontend> {
-  return Object.fromEntries(
+  const byCatalogueId = Object.fromEntries(
     Object.entries(getAllModels()).map(([id, model]) => [
       id,
       modelMetadataForFrontendSchema.parse({
@@ -245,6 +269,10 @@ export function getModelMetadataForFrontend(): Record<string, ModelMetadataForFr
       }),
     ]),
   );
+  const byCalledId = Object.entries(byCatalogueId).map(
+    ([id, metadata]) => [providerModelIdOf(id), metadata] as const,
+  );
+  return { ...Object.fromEntries(byCalledId.toReversed()), ...byCatalogueId };
 }
 
 /**

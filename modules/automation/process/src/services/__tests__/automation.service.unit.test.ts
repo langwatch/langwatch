@@ -6,6 +6,7 @@ import {
   type TriggerFirePage,
   type TriggerFireStats,
   type TriggerSummary,
+  type UpdateTriggerCommand,
 } from "@langwatch/automation-contract";
 import { InMemoryProcessStore } from "@langwatch/eventing";
 import { frozenAt } from "@langwatch/test-harness";
@@ -17,6 +18,7 @@ import {
   createAutomationTestRuntime,
   createTestSlackConnections,
   fixedQueryFlag,
+  NOTHING_HELD,
 } from "../../__tests__/testing.ts";
 import { AutomationGraphService } from "../../features/graph-alert/services/trigger-graph.service.ts";
 import { ReportScheduleService } from "../../features/report/services/report-schedule.service.ts";
@@ -26,6 +28,8 @@ import { EmailSuppressionNameRepository } from "../../repositories/email-suppres
 import { EmailSuppressionRepository } from "../../repositories/email-suppression.repository.ts";
 import { GraphTriggerSentRepository } from "../../repositories/graph-trigger-sent.repository.ts";
 import { MemoryAutomationPersistCapRepository } from "../../repositories/memory/memory.automation-persist-cap.repository.ts";
+import { MemoryAutomationStore } from "../../repositories/memory/memory.automation.store.ts";
+import { MemoryTriggerRepository } from "../../repositories/memory/memory.trigger.repository.ts";
 import { TriggerFireHistoryRepository } from "../../repositories/trigger-fire-history.repository.ts";
 import { TriggerRepository } from "../../repositories/trigger.repository.ts";
 import type {
@@ -34,6 +38,7 @@ import type {
   TriggerJsonTextOutcome,
 } from "../../repositories/trigger.repository.ts";
 import { UnsubscribeTokenVerifier } from "../../services/unsubscribe-token.service.ts";
+import { triggerRow } from "../../transport/__tests__/automation-rest-redaction.fixture.ts";
 import { AutomationTemplateService } from "../automation-template.service.ts";
 import { AutomationService } from "../automation.service.ts";
 
@@ -205,8 +210,8 @@ class Triggers extends TriggerRepository {
     if (!row) return Promise.reject(new TriggerNotFoundError());
     return Promise.resolve(row);
   }
-  findById() {
-    return Promise.resolve(null);
+  findById(input: { triggerId: string; projectId: string }): Promise<Trigger | null> {
+    return Promise.resolve(this.rowsById.get(`${input.projectId}:${input.triggerId}`) ?? null);
   }
   findAllByProjectId(): Promise<Trigger[]> {
     return Promise.resolve([]);
@@ -220,7 +225,7 @@ class Triggers extends TriggerRepository {
   create() {
     return Promise.reject(new Error("unused"));
   }
-  update() {
+  update(_command: UpdateTriggerCommand): Promise<Trigger> {
     return Promise.reject(new Error("unused"));
   }
   openSecret(): string {
@@ -270,13 +275,14 @@ class Fires extends TriggerFireHistoryRepository {
 }
 
 const makeService = (
-  triggers = new Triggers(),
+  triggers: TriggerRepository = new Triggers(),
   history = new Fires(),
   webhookDeliveries = new EmptyWebhookDeliveries(),
   reportSchedules = ReportScheduleService.create({
     clock: frozenAt("2026-01-01T00:00:00Z"),
     triggers,
     instances: InMemoryProcessStore.createForTesting(),
+    holds: NOTHING_HELD,
   }),
   suppressions = new Suppressions(),
 ): AutomationService =>
@@ -347,6 +353,7 @@ const makeService = (
       templates,
       persistCaps,
       slackConnections: createTestSlackConnections(),
+      holds: NOTHING_HELD,
     });
   })();
 
@@ -369,6 +376,41 @@ describe("AutomationService trigger and fire-history lifecycle", () => {
       { triggerId: "t", projectId: "other" },
     ]);
   });
+
+  /** @scenario "A new query clears the reason its old one was paused for" */
+  it.each([
+    ["another query", { query: "SELECT TraceId FROM traces WHERE TotalCost > 1" }, true],
+    ["a filter in its place", { query: null, filterQuery: 'status:"error"' }, true],
+    ["the same query", { query: "SELECT TraceId FROM traces" }, false],
+    ["another name", { name: "Renamed" }, false],
+  ])(
+    "keeps a refused query's pause record unless the save states %s",
+    async (_what, save, clears) => {
+      const pausedAt = new Date("2026-12-24T09:00:00Z");
+      const stored = triggerRow({
+        id: "t",
+        action: "SEND_EMAIL",
+        query: "SELECT TraceId FROM traces",
+        active: false,
+        pausedReason: "query_refused:output",
+        pausedAt,
+      });
+      const store = MemoryAutomationStore.create();
+      store.triggers.set("t", stored);
+
+      const saved = await makeService(MemoryTriggerRepository.create(store)).update({
+        id: "t",
+        projectId: stored.projectId,
+        ...save,
+      });
+
+      expect(saved).toMatchObject({
+        active: false,
+        pausedReason: clears ? null : "query_refused:output",
+        pausedAt: clears ? null : pausedAt,
+      });
+    },
+  );
 
   /** @scenario "Reports are not dispatched as trace or graph triggers" */
   it("keeps reports out of trace and graph dispatch projections", async () => {
@@ -523,6 +565,7 @@ describe("AutomationService email suppression", () => {
         clock: frozenAt("2026-01-01T00:00:00Z"),
         triggers: new Triggers(),
         instances: InMemoryProcessStore.createForTesting(),
+        holds: NOTHING_HELD,
       }),
       repo,
     );

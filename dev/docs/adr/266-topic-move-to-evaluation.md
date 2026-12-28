@@ -115,10 +115,15 @@ daily clustering and langevals can be removed later (row 9.3).
    cleanup failed it as taking longer than an hour (a crash after the claim). It catches up owed
    time within its normal limit and stretches the oldest window it keeps back to the start, so a
    late first run, a worker that was down, a crash or a schedule a member changed before the first
-   run leaves no gap. An owed window a crash left failed is claimed again in place, only when its
-   recorded error is the stale reason; a window that failed for any other reason stays failed.
+   run leaves no gap. An owed window recorded as `crashed` is claimed again in place, as is one an
+   earlier release stored as failed with the stale reason; any other failed window stays failed.
+   That window is owed by its recorded start and end, never rebuilt from the schedule, so a slot
+   a member moved before the retry still reclaims it under its own key; owed time before a later
+   earliest window likewise ends at that window's start, whatever the slots.
    After the owed time, the clock goes on from the last window, and no window starts before the
-   first window start, rolling windows included. Waiting to save the backfill window
+   first window start, rolling windows included. When a member moves the hour, the next window
+   starts where the last one ended, so no trace is read twice; a window that names its days
+   (`windowDays`) keeps its whole length. Waiting to save the backfill window
    until the first live window ran was weighed and not taken: it needs a new read of evaluation's
    windows from topic and holds the history on that run; one stored value closes the gap with
    neither. Windows and the backfill are half-open on trace time, so a trace on the boundary is
@@ -131,16 +136,21 @@ daily clustering and langevals can be removed later (row 9.3).
    The history is best effort over the assignments that exist when a page is read: the daily
    clustering keeps writing until the release that removes it, and a trace labelled after the
    scan gets its result from the evaluation's own daily run instead.
-   The backfill runs only with `release_topic_move_backfill` on (off by default). Until then the
-   step creates the evaluation, seeds it and marks it as the default, then holds the project
-   (`person`). The flag is turned on only after this release serves everywhere (rule 9).
+   The backfill runs in the same pass that creates and seeds the evaluation, behind the same
+   `release_online_evaluations_editor` flag: there is no second switch. A project an earlier pass
+   left created and seeded but without history (cut short, or held by a release that still had a
+   separate backfill flag) gets it on its next pass from the saved window; a finished move is
+   never backfilled again.
 8. **Backfill results are history.** Nothing reacts to them: no dependent evaluation, no
    automation or label change, no billing meter row, no digest, no nurturing signal or evaluation
    day. The trace outcome projection still folds them, since it only stores.
-9. **Guards ship one release before the writes.** The release that adds the guards in rule 8 is
-   the one that may roll back to the release before it, which has no guards. No backfill result is
-   written until the guards are serving: the backfill flag stays off through this release's
-   rollout and is turned on after the next deploy, as with a new engine kind.
+9. **Guards ship one release before the writes on LangWatch Cloud.** The release that adds the
+   guards in rule 8 may roll back to the release before it, which has no guards. On LangWatch
+   Cloud the guards were serving before the first backfill result was written, so the editor flag
+   alone gates the writes. A self-hosted install gets the guards and the writes in one release,
+   but `release_online_evaluations_editor` is off by default there: nothing moves until an
+   operator turns it on, after the release serves. The backfill calls no model, so it costs
+   nothing on any install; it only reports topics the daily clustering already assigned.
 
 10. **The readers switch by projection, not by rewrite.** Every topic reader (the topics page, the
     trace filters, facet and list column, analytics group-by, exports, health, LWQL's `topics`
@@ -194,9 +204,11 @@ whose first window has not run when it rolls back starts at the latest closed wi
 this release is upgraded to again, the clock sees the earliest recorded window starting after
 `batchStartsAt` and catches up that gap from it, within its normal limit (rule 7). The previous
 release does not know `origin: backfill` is
-history, so it must never meet one: backfill results are written only once
-`release_topic_move_backfill` is on, which happens after a release with the guards is serving
-everywhere. A rollback from then on lands on a release that has the guards.
+history, so it must never meet one: on LangWatch Cloud backfill results were first written after
+a release with the guards served everywhere, so a rollback lands on a release that has the
+guards. A self-hosted operator who turns the editor flag on and then rolls back past the guards
+release may see report jobs still queued at the rollback handled as ordinary results; results
+already handled stay history.
 
 After the second release ran, the previous release (the first) sees the same read model: every
 topic the evaluation added is a `Topic` row, every labelled trace a `TopicId` it can name, and the

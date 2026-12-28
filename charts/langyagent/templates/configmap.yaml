@@ -45,6 +45,8 @@ data:
   LANGY_WORKER_IDLE_MS: {{ include "langyagent.string" .Values.manager.workerIdleMs | quote }}
   LANGY_WORKER_MAX_AGE_MS: {{ include "langyagent.string" .Values.manager.workerMaxAgeMs | quote }}
   LANGY_READINESS_TIMEOUT_MS: {{ include "langyagent.string" .Values.manager.readinessTimeoutMs | quote }}
+  LANGY_MAX_TURN_MS: {{ include "langyagent.string" .Values.manager.maxTurnMs | quote }}
+  LANGY_TURN_IDLE_MS: {{ include "langyagent.string" .Values.manager.turnIdleMs | quote }}
   # Egress enforcement (ADR-076). The FQDN floor is the operator-owned
   # always-allowed set; the toggles gate the enforcement rungs. Per-project
   # customer allow-lists do NOT live here — they ride the per-request

@@ -5,7 +5,7 @@
 
 import type { LanguageModelV3 } from "@ai-sdk/provider";
 import type { AgentHooks } from "@langwatch/agent-contract";
-import type { Logger } from "@langwatch/observability";
+import { type ErrorFacts, errorFacts, type Logger } from "@langwatch/observability";
 import * as ScenarioRunner from "@langwatch/scenario";
 import {
   type CallLimitTimer,
@@ -15,6 +15,7 @@ import {
   RED_TEAM_BREAK_SCORE,
   type RedTeamConfig,
   type RedTeamRunReport,
+  type RunParameterValues,
   type ScenarioRunHooks,
   DEFAULT_CALLER_VOICE,
 } from "@langwatch/scenario-contract";
@@ -60,8 +61,10 @@ import {
   EARLY_EXIT_REASONING_PREFIX,
 } from "../rules/red-team-run.rules.ts";
 import { buildRemoteTraceRunConfig } from "../rules/remote-trace-run.rules.ts";
+import type { RunNote } from "../rules/run-note.rules.ts";
 import { selectRoleModelParams } from "../rules/scenario-role-model.rules.ts";
 import { AgentTestScriptService } from "./agent-test-script.service.ts";
+import { ChangeBlindSpanCollector } from "./change-blind-span-collector.service.ts";
 import { JudgeTraceRelayService } from "./judge-trace-relay.service.ts";
 import { RunStateRolesService } from "./run-state-roles.service.ts";
 import {
@@ -161,13 +164,13 @@ function buildRunCast({
   jobData,
   adapter,
   nlpInternalSecret,
-  readState,
+  readNote,
 }: {
   jobData: ChildProcessJobData;
   adapter: ScenarioRunner.AgentAdapter;
   nlpInternalSecret: string | undefined;
-  /** The run's state, which the simulated user and the judge then see on every turn. */
-  readState?: () => Record<string, unknown> | null;
+  /** The run's note, which the simulated user and the judge then see on every turn. */
+  readNote?: () => RunNote;
 }): {
   agents: ScenarioRunner.AgentAdapter[];
   script?: ScenarioRunner.ScriptStep[];
@@ -202,9 +205,16 @@ function buildRunCast({
     nlpInternalSecret,
     privateEndpointsHeaders,
   });
-  const baseJudge = ScenarioRunner.judgeAgent({ criteria: scenario.criteria, model: judgeModel });
+  const baseJudge = ScenarioRunner.judgeAgent({
+    criteria: scenario.criteria,
+    model: judgeModel,
+    spanCollector: ChangeBlindSpanCollector.create(),
+  });
   if (isRedTeamRun(scenario)) {
-    return buildRedTeamCast({ adapter, scenario, simulatorModel, judge: baseJudge });
+    const judge = readNote
+      ? RunStateRolesService.create({ readNote }).wrapJudge(baseJudge)
+      : baseJudge;
+    return buildRedTeamCast({ adapter, scenario, simulatorModel, judge });
   }
   // An inbound phone agent that greets on connect opens the run with its own
   // turn (so the greeting is captured first), then hands over to the
@@ -215,8 +225,8 @@ function buildRunCast({
     userSimulator: ScenarioRunner.userSimulatorAgent({ model: simulatorModel, ...voiceSimConfig }),
     judge: baseJudge,
   };
-  const { userSimulator, judge } = readState
-    ? RunStateRolesService.create({ readState }).wrap(roles)
+  const { userSimulator, judge } = readNote
+    ? RunStateRolesService.create({ readNote }).wrap(roles)
     : roles;
   return {
     agents: [adapter, userSimulator, judge],
@@ -371,8 +381,8 @@ function buildMaxTurnsRunConfig({
 
 /**
  * What a scenario run calls hooks on, with the hooks it has, or null when it calls none: a
- * connected agent's own (ADR-180), or a connector agent's blocks (ADR-194). An agent test calls
- * none.
+ * connected agent's own (ADR-180), or a connector agent's blocks (ADR-194), always, so its call
+ * blocks' changes are recorded (ADR-237). An agent test calls none.
  */
 function hookTargetOf({
   jobData,
@@ -385,8 +395,7 @@ function hookTargetOf({
   if (jobData.script) return null;
   if (adapterData.type === "connector") {
     if (!(adapter instanceof HttpSerializedConnectorAgentChannel)) return null;
-    const { declared } = adapter.connector;
-    return declared.setup || declared.teardown ? { caller: adapter.connector, declared } : null;
+    return { caller: adapter.connector, declared: adapter.connector.declared };
   }
   if (adapterData.type !== "connected") return null;
   const declared = adapterData.hooks;
@@ -395,21 +404,54 @@ function hookTargetOf({
   return { caller: adapter, declared };
 }
 
+/** The run's hooks, whom to call and which they declared; null for a run that calls none. */
+type HookTarget = ReturnType<typeof hookTargetOf>;
+
 /**
- * What the simulated user and the judge read each turn: a connector's run state always, since its
- * call block can return state with no setup or teardown declared; else the hook target's, if any.
+ * Setup, the turns, then teardown, each hook in its own span. The scenario SDK starts tracing only
+ * when its run starts, after setup, so it is started here first: else setup's span has no trace,
+ * is never exported and records no trace id, while teardown's, after the run, has all three.
  */
-export function runStateReaderOf({
+export async function runAroundHooks<T>({
+  hookTarget,
+  keepData,
+  turnsRollBack,
+  runTurns,
+}: {
+  hookTarget: HookTarget;
+  keepData?: boolean;
+  turnsRollBack?: boolean;
+  runTurns: () => Promise<T>;
+}): Promise<{ value: T; hooks?: ScenarioRunHooks }> {
+  if (!hookTarget) return { value: await runTurns() };
+  ScenarioRunner.setupScenarioTracing();
+  return ScenarioRunHooksService.create({ ...hookTarget, keepData, turnsRollBack }).around(
+    runTurns,
+  );
+}
+
+/**
+ * What the simulated user and the judge read each turn (ADR-237): the parameters, setup's changes
+ * and, after a setup that reported none, the run state. A connector's always, since its call block
+ * can return state with no setup or teardown declared; else the hook target's, if any.
+ */
+export function runNoteReaderOf({
   adapter,
   hookTarget,
+  params,
 }: {
   adapter: ScenarioRunner.AgentAdapter;
   hookTarget: { caller: ScenarioHookCaller } | null;
-}): (() => Record<string, unknown> | null) | undefined {
-  if (adapter instanceof HttpSerializedConnectorAgentChannel) {
-    return () => adapter.connector.runState;
-  }
-  return hookTarget ? () => hookTarget.caller.runState : undefined;
+  params: RunParameterValues;
+}): (() => RunNote) | undefined {
+  const caller =
+    adapter instanceof HttpSerializedConnectorAgentChannel ? adapter.connector : hookTarget?.caller;
+  if (!caller) return undefined;
+  return () => ({
+    params,
+    state: caller.runState,
+    ...(caller.setupChanges ? { setupChanges: caller.setupChanges } : {}),
+  });
 }
 
 /** The scenario run every connected agent call names (ADR-180). */
@@ -515,12 +557,12 @@ async function executeScenarioChildValue({
     privateEndpointsHeaders: jobData.privateEndpointsHeaders,
   });
   const hookTarget = hookTargetOf({ jobData, adapter });
-  const readState = runStateReaderOf({ adapter, hookTarget });
+  const readNote = runNoteReaderOf({ adapter, hookTarget, params: parameters });
   const cast = buildRunCast({
     jobData,
     adapter,
     nlpInternalSecret: runtime.nlpInternalSecret,
-    ...(readState ? { readState } : {}),
+    ...(readNote ? { readNote } : {}),
   });
   if (readsRunTraceThroughWorker(jobData.target.type)) {
     const relay = JudgeTraceRelayService.create({
@@ -537,22 +579,19 @@ async function executeScenarioChildValue({
   // The timer clears on a rejected run too, or it could fire after the failure is reported.
   let ran: { value: Awaited<ReturnType<typeof ScenarioRunner.run>>; hooks?: ScenarioRunHooks };
   try {
-    ran = hookTarget
-      ? await ScenarioRunHooksService.create({ ...hookTarget, keepData: jobData.keepData }).around(
-          runTurns,
-        )
-      : { value: await runTurns() };
+    ran = await runAroundHooks({
+      hookTarget,
+      keepData: jobData.keepData,
+      turnsRollBack: cast.redTeam !== undefined,
+      runTurns,
+    });
   } finally {
     callLimitTimer?.clear();
   }
   const { value: result, hooks } = ran;
 
   // A failed test is still a successful execution — results are reported via SDK.
-  if (result.success) {
-    logger.info("scenario passed");
-  } else {
-    logger.warn({ reasoning: result.reasoning }, "scenario failed");
-  }
+  logOutcomeValue({ logger, result });
 
   // Flush OTEL traces before exiting
   // The scenario SDK doesn't expose the observability handle, so we access
@@ -612,10 +651,7 @@ async function flushScenarioOtelTracesValue(logger: Logger): Promise<void> {
     }
   } catch (error) {
     // Don't fail the scenario if OTEL flush fails
-    logger.warn(
-      { err: error instanceof Error ? error.message : String(error) },
-      "otel flush warning",
-    );
+    logger.warn({ err: failureFactsValue(error) }, "otel flush warning");
   }
 }
 
@@ -654,6 +690,25 @@ function failureLineValue(error: unknown): ScenarioChildExecutionResult {
   return { success: false, error: formatScenarioChildErrorValue(error) };
 }
 
+/** The verdict of a run; the judge's reasoning quotes the conversation, so only its length. */
+function logOutcomeValue({
+  logger,
+  result,
+}: {
+  logger: Logger;
+  result: { success: boolean; reasoning?: string | undefined };
+}): void {
+  if (result.success) logger.info("scenario passed");
+  else logger.warn({ reasoningLength: result.reasoning?.length ?? 0 }, "scenario failed");
+}
+
+/** What the log keeps of a run that threw: its text can quote the target, a hook or a model. */
+function failureFactsValue(error: unknown): ErrorFacts {
+  const reason = error instanceof ScenarioRunHooksError ? error.reason : error;
+  if (reason instanceof Error) return errorFacts(reason);
+  return { type: typeof reason, message: "A run threw a value that is no error" };
+}
+
 export class ScenarioChildExecutionService {
   static create(): ScenarioChildExecutionService {
     return new ScenarioChildExecutionService();
@@ -663,9 +718,13 @@ export class ScenarioChildExecutionService {
 
   static readonly execute = executeScenarioChildValue;
   static readonly flushTraces = flushScenarioOtelTracesValue;
+  static readonly logOutcome = logOutcomeValue;
   static readonly failureLine = failureLineValue;
+  static readonly failureFacts = failureFactsValue;
 }
 
 export const executeScenarioChild = ScenarioChildExecutionService.execute;
 export const flushScenarioOtelTraces = ScenarioChildExecutionService.flushTraces;
+export const logScenarioOutcome = ScenarioChildExecutionService.logOutcome;
 export const scenarioChildFailureLine = ScenarioChildExecutionService.failureLine;
+export const scenarioChildFailureFacts = ScenarioChildExecutionService.failureFacts;

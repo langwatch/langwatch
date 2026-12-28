@@ -75,9 +75,13 @@ describe("the evaluator tRPC declaration", () => {
         ["getById", "query", "evaluations:view"],
         ["getBySlug", "query", "evaluations:view"],
         ["listTemplates", "query", "evaluations:view"],
+        ["proposeTemplate", "mutation", "evaluations:manage"],
+        ["getCreationAllowance", "query", "evaluations:create"],
         ["create", "mutation", "evaluations:create"],
         ["update", "mutation", "evaluations:update"],
+        ["checkUpdate", "mutation", "evaluations:update"],
         ["useWorkflowVersion", "mutation", "evaluations:update"],
+        ["followLatestWorkflowVersion", "mutation", "evaluations:update"],
         ["getRelatedEntities", "query", "evaluations:view"],
         ["listByWorkflow", "query", "workflows:view"],
         ["cascadeArchive", "mutation", "evaluations:manage"],
@@ -94,6 +98,28 @@ describe("the evaluator tRPC declaration", () => {
         ["assignLabel", "mutation", "evaluators:deploy"],
         ["removeLabel", "mutation", "evaluators:deploy"],
       ]);
+    });
+
+    /** @scenario "A save that adds an example needs permission to read annotations" */
+    it("asks for annotations:view on the writes that can add an example, and on their check", () => {
+      const asked: Record<string, unknown> = {};
+      const runtime: TrpcProcedureFactory<object> = {
+        procedure: ({ procedure, permissionsWhenPresent }) => {
+          if (permissionsWhenPresent) asked[procedure] = permissionsWhenPresent;
+          return {};
+        },
+        router: (record) => record,
+      };
+      evaluatorTrpcTransport.router(runtime, () => {
+        throw new Error("the wire table never resolves an application");
+      });
+
+      const whenAdded = [{ permission: "annotations:view", field: "examples.add" }];
+      expect(asked).toEqual({
+        "evaluators.create": whenAdded,
+        "evaluators.update": whenAdded,
+        "evaluators.checkUpdate": whenAdded,
+      });
     });
 
     /** @scenario "A workflow's archive preview names its evaluators at the workflow's grain" */

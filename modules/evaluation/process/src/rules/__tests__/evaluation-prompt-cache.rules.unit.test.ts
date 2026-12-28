@@ -110,7 +110,7 @@ describe("traceSystemInstructionsOf", () => {
 });
 
 describe("judgeStableContextOf", () => {
-  const spans = [spanWith({ id: "a", startedAt: 1, instructions: "Never promise refunds." })];
+  const instructions = "Never promise refunds.";
 
   /** @scenario The trace's own system instructions join the stable context with no query change */
   it("adds the trace's system instructions after the selected stable variables", () => {
@@ -118,7 +118,7 @@ describe("judgeStableContextOf", () => {
       judgeStableContextOf({
         variables: { policy: "Be kind.", input: "hi" },
         stableVariables: ["policy"],
-        spans,
+        instructions,
       }),
     ).toEqual({
       values: { policy: "Be kind.", system_instructions: "Never promise refunds." },
@@ -133,7 +133,7 @@ describe("judgeStableContextOf", () => {
       judgeStableContextOf({
         variables: { system_prompt: "Never promise refunds." },
         stableVariables: ["system_prompt"],
-        spans,
+        instructions,
       }),
     ).toEqual({
       values: { system_prompt: "Never promise refunds." },
@@ -148,7 +148,7 @@ describe("judgeStableContextOf", () => {
       judgeStableContextOf({
         variables: { system_instructions: "" },
         stableVariables: ["system_instructions"],
-        spans,
+        instructions,
       }),
     ).toEqual({
       values: { system_instructions: "Never promise refunds." },
@@ -156,7 +156,11 @@ describe("judgeStableContextOf", () => {
       contextOnly: ["system_instructions"],
     });
     expect(
-      judgeStableContextOf({ variables: {}, stableVariables: ["system_instructions"], spans }),
+      judgeStableContextOf({
+        variables: {},
+        stableVariables: ["system_instructions"],
+        instructions,
+      }),
     ).toEqual({
       values: { system_instructions: "Never promise refunds." },
       names: ["system_instructions"],

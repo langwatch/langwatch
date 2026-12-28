@@ -36,6 +36,12 @@ import {
 } from "@/cli/utils/governance/hook-state";
 import { type HealOutcome, healRevokedIngestKey } from "@/cli/utils/governance/ingest-key-heal";
 import { TOOL_BY_SOURCE_TYPE } from "@/cli/utils/governance/otel-env-block";
+import {
+  DECLARATION_COMMAND,
+  claimPendingDeclaration,
+  declarationRefsIn,
+  takePendingDeclaration,
+} from "@/cli/utils/governance/pending-declarations";
 import { readRushSession } from "@/cli/utils/governance/rush-session";
 import {
   buildSessionContextLogPayload,
@@ -50,13 +56,13 @@ import {
   sessionContextAgentFor,
 } from "@/cli/utils/governance/session-context-agents";
 import { drainSessionContextSpool } from "@/cli/utils/governance/session-context-spool";
-import { runsContextDeclaration, writeSubagentClaim } from "@/cli/utils/governance/subagent-claims";
 import { buildSdkIdentityHeaders } from "@/internal/api/request-headers";
 import { LANGWATCH_SDK_VERSION } from "@/internal/constants";
 import { resolveLogsEndpoint } from "@/internal/endpoint";
 import { langwatchFetch } from "@/internal/http/langwatchFetch";
 
 import { declareSessionAttributes } from "./attribute-declaration";
+import { deliverDeclaration } from "./declaration-delivery";
 import { endProcessWhenDone } from "./end-process";
 import { type GitRunner, readSessionContext, runGitCommand } from "./git-context";
 import { type HookInput, parseHookInput, readStdin } from "./hook-input";
@@ -261,8 +267,16 @@ async function runHook({
     env,
   });
 
-  if (input.hookEventName === "PreToolUse") {
-    claimContextDeclaration({ agent, input, stateDir, sessionId, now });
+  if (BASH_CALL_EVENTS.has(input.hookEventName ?? "")) {
+    await deliverCallDeclarations({
+      agent,
+      input,
+      stateDir,
+      sessionId,
+      now,
+      env,
+      fetchImpl,
+    });
     return;
   }
 
@@ -330,22 +344,63 @@ async function runHook({
   });
 }
 
-/** A Bash call about to run `langwatch ingest context` notes which thread runs it. */
-function claimContextDeclaration({
+/** A Bash call's hooks. PreToolUse, which older plugins still send, has nothing left to do. */
+const BASH_CALL_EVENTS = new Set(["PreToolUse", "PostToolUse", "PostToolUseFailure"]);
+
+/** How late a hook may start after its call; a declaration at the call's start still counts. */
+const CALL_START_TOLERANCE_MS = 5_000;
+
+/** The end of a Bash call, whether it succeeded or a later step in it failed. */
+const BASH_CALL_ENDS = new Set(["PostToolUse", "PostToolUseFailure"]);
+
+/**
+ * A finished Bash call that ran the declaration records the declarations it printed, for the
+ * thread that ran it: Claude Code names a subagent's calls with `agent_id`.
+ */
+async function deliverCallDeclarations({
   agent,
   input,
   stateDir,
   sessionId,
   now,
+  env,
+  fetchImpl,
 }: {
   agent: string;
   input: HookInput;
   stateDir: string;
   sessionId: string;
   now: () => number;
-}): void {
-  if (agent !== "claude_code" || !runsContextDeclaration(input.toolCommand)) return;
-  writeSubagentClaim({ stateDir, sessionId, agentId: input.agentId, now });
+  env: NodeJS.ProcessEnv;
+  fetchImpl: typeof fetch;
+}): Promise<void> {
+  if (!BASH_CALL_ENDS.has(input.hookEventName ?? "") || agent !== "claude_code") return;
+  if (!DECLARATION_COMMAND.test(input.toolCommand ?? "")) return;
+  const subagentId = firstNonEmpty(input.agentId) ?? null;
+  // A ref declared before this call began was printed again by it, not declared by it.
+  const declaredSinceMs =
+    input.toolDurationMs === undefined
+      ? undefined
+      : now() - input.toolDurationMs - CALL_START_TOLERANCE_MS;
+  // Every ref is claimed for this thread before any send, so a hook its deadline cuts off
+  // leaves each declaration for the fallback still naming the thread that ran it.
+  const claimed = declarationRefsIn(input.toolOutput).flatMap((ref) => {
+    const declaration = claimPendingDeclaration({
+      stateDir,
+      sessionId,
+      ref,
+      subagentId,
+      declaredSinceMs,
+    });
+    return declaration ? [{ ref, declaration }] : [];
+  });
+  for (const { ref, declaration } of claimed) {
+    const post = (payload: unknown) =>
+      postSessionContext({ target: declaration.target, env, payload, fetchImpl });
+    const line = await deliverDeclaration({ declaration, subagentId, stateDir, post, now });
+    takePendingDeclaration({ stateDir, sessionId, ref });
+    debug({ message: line, env });
+  }
 }
 
 function isClaudeEndWithTranscript({ agent, input }: { agent: string; input: HookInput }): boolean {

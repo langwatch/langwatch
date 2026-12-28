@@ -5,10 +5,12 @@
  */
 import type {
   GatewayApi,
+  GatewayBudgetWithSeats,
   GatewayKeyDispatchChain,
   GatewayVirtualKeyOpsFacts,
 } from "@langwatch/gateway-contract";
 import type { ModelProviderApi, ModelProviderOpsFacts } from "@langwatch/model-provider-contract";
+import { Temporal } from "@langwatch/time";
 
 export type ProviderPeerState = {
   /** The organization ids each model provider read was asked for. */
@@ -17,10 +19,59 @@ export type ProviderPeerState = {
   chainAsks: string[][];
   /** The key ids each keys-by-id read was asked for. */
   opsFactAsks: string[][];
+  /** Each organization's budgets; none for one left out. */
+  budgets: Map<string, GatewayBudgetWithSeats[]>;
+  /** The budget ledger is down: a limit is known, what is spent on it is not. */
+  spendUnavailable: boolean;
 };
 
+const BUDGET_AT = Temporal.Instant.from("2026-12-01T00:00:00Z");
+
+/** An organization budget of 100 USD that blocks, spent to `spentUsd`. */
+export function budgetOf({
+  organizationId,
+  spentUsd,
+  ...overrides
+}: Partial<Omit<GatewayBudgetWithSeats, "spentUsd">> & {
+  organizationId: string;
+  spentUsd: number;
+}): GatewayBudgetWithSeats {
+  return {
+    id: `budget_${organizationId}`,
+    organizationId,
+    scopeType: "ORGANIZATION",
+    scopeId: organizationId,
+    providerKey: null,
+    name: "Company AI",
+    description: null,
+    window: "MONTH",
+    limitUsd: 100,
+    onBreach: "BLOCK",
+    timezone: null,
+    externalId: null,
+    metadata: null,
+    spentUsd,
+    currentPeriodStartedAt: BUDGET_AT,
+    resetsAt: BUDGET_AT.add({ hours: 31 * 24 }),
+    lastResetAt: null,
+    cycleAnchorAt: null,
+    archivedAt: null,
+    createdAt: BUDGET_AT,
+    updatedAt: BUDGET_AT,
+    createdById: "user_acme_ben",
+    managedByVirtualKeyId: null,
+    ...overrides,
+  };
+}
+
 export function providerPeerState(): ProviderPeerState {
-  return { providerAsks: [], chainAsks: [], opsFactAsks: [] };
+  return {
+    providerAsks: [],
+    chainAsks: [],
+    opsFactAsks: [],
+    budgets: new Map(),
+    spendUnavailable: false,
+  };
 }
 
 const ROWS: Record<string, ModelProviderOpsFacts[]> = {
@@ -150,8 +201,17 @@ export const providerPeers = {
     state: ProviderPeerState,
   ): Pick<
     GatewayApi,
-    "findKeyDispatchChains" | "findVirtualKeysForProject" | "findVirtualKeyOpsFacts"
+    | "findKeyDispatchChains"
+    | "findVirtualKeysForProject"
+    | "findVirtualKeyOpsFacts"
+    | "listBudgetsWithHealth"
   > => ({
+    listBudgetsWithHealth: async (organizationId) => ({
+      budgets: state.budgets.get(organizationId) ?? [],
+      spendAvailable: !state.spendUnavailable,
+      readAt: BUDGET_AT,
+      scopeReach: new Map(),
+    }),
     findVirtualKeyOpsFacts: async ({ ids }) => {
       state.opsFactAsks.push([...ids]);
       return OPS_FACTS.filter((key) => ids.includes(key.id));

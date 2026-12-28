@@ -16,6 +16,10 @@ import { useState } from "react";
 
 import { api, type RouterOutputs } from "../../../../behavior/ops-api.ts";
 import { keepPreviousData } from "../../../../model/keep-previous-data.ts";
+import {
+  UpgradeTenantReportRow,
+  UpgradeTenantReportToggle,
+} from "../elements/upgrade-tenant-report.tsx";
 
 /** How many tenant rows one page asks for. */
 const PAGE_SIZE = 50;
@@ -152,28 +156,54 @@ function TenantRows({
           <Table.ColumnHeader>Step</Table.ColumnHeader>
           <Table.ColumnHeader>State</Table.ColumnHeader>
           <Table.ColumnHeader>Last moved</Table.ColumnHeader>
+          <Table.ColumnHeader>Report</Table.ColumnHeader>
         </Table.Row>
       </Table.Header>
       <Table.Body>
-        {rows.map((row) => {
-          const known = stateOfRow(row);
-          return (
-            <Table.Row
-              key={`${row.migrationName}:${row.tenantId}`}
-              data-testid={`upgrade-tenant-${row.tenantId}`}
-            >
-              <Table.Cell fontFamily="mono">{row.tenantId}</Table.Cell>
-              <Table.Cell>{titleOf(row.migrationName)}</Table.Cell>
-              <Table.Cell>
-                <Badge colorPalette={known?.color ?? "gray"}>{known?.label ?? row.status}</Badge>
-              </Table.Cell>
-              <Table.Cell>
-                <FormattedDate value={row.updatedAt} />
-              </Table.Cell>
-            </Table.Row>
-          );
-        })}
+        {rows.map((row) => (
+          <TenantRowWithReport
+            key={`${row.migrationName}:${row.tenantId}`}
+            row={row}
+            title={titleOf(row.migrationName)}
+            known={stateOfRow(row)}
+          />
+        ))}
       </Table.Body>
     </ListTable>
+  );
+}
+
+/** One organization's row, with its stored report opened beneath it on demand. */
+function TenantRowWithReport({
+  row,
+  title,
+  known,
+}: {
+  row: TenantRow;
+  title: string;
+  known: { label: string; color: string } | undefined;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <>
+      <Table.Row data-testid={`upgrade-tenant-${row.tenantId}`}>
+        <Table.Cell fontFamily="mono">{row.tenantId}</Table.Cell>
+        <Table.Cell>{title}</Table.Cell>
+        <Table.Cell>
+          <Badge colorPalette={known?.color ?? "gray"}>{known?.label ?? row.status}</Badge>
+        </Table.Cell>
+        <Table.Cell>
+          <FormattedDate value={row.updatedAt} />
+        </Table.Cell>
+        <Table.Cell>
+          <UpgradeTenantReportToggle
+            report={row.report}
+            expanded={expanded}
+            onToggle={() => setExpanded((value) => !value)}
+          />
+        </Table.Cell>
+      </Table.Row>
+      {expanded && row.report != null && <UpgradeTenantReportRow report={row.report} colSpan={5} />}
+    </>
   );
 }

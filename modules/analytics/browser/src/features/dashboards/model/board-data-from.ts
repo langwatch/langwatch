@@ -199,12 +199,13 @@ export type DataFromReads = Readonly<{ projects: readonly string[]; narrows: boo
 
 /**
  * How a reader stands to a board's Data from: what its widgets read, or why they read nothing:
- * another member's coding agents, no coding agents of my own yet, no project of mine at all, or
- * what I read failed to load. Waiting while what I read of my own is not known.
+ * another member's coding agents, a combined project, no coding agents of my own yet, no project
+ * of mine at all, or what I read failed to load. Waiting while what I read of my own is not known.
  */
 export type DataFromReading =
   | Readonly<{ kind: "reads"; reads: DataFromReads }>
   | Readonly<{ kind: "unreadable" }>
+  | Readonly<{ kind: "aggregate"; name: string }>
   | Readonly<{ kind: "no-coding-agents" }>
   | Readonly<{ kind: "no-readable-data" }>
   | Readonly<{ kind: "failed" }>
@@ -264,13 +265,20 @@ function codingAgentsReading({
 /** How I stand to a board's Data from, given what I read of my own. */
 export function dataFromReading({
   dataFrom,
+  aggregateName,
   userId,
   ...mine
-}: MyOwnData & { dataFrom: DashboardDataFrom; userId: string | undefined }): DataFromReading {
+}: MyOwnData & {
+  dataFrom: DashboardDataFrom;
+  /** The project's name where it is a combined one, which has no data of its own. */
+  aggregateName?: string | undefined;
+  userId: string | undefined;
+}): DataFromReading {
   switch (dataFrom.kind) {
     case "all":
       return yourProjectsReading({ ...mine, narrows: true });
     case "project":
+      if (aggregateName !== void 0) return { kind: "aggregate", name: aggregateName };
       return { kind: "reads", reads: { projects: [dataFrom.projectId], narrows: true } };
     case "coding-agents":
       return codingAgentsReading({ ...mine, owner: dataFrom.userId, userId });
@@ -294,6 +302,30 @@ export function boardReadSource({
   readsOrganization: boolean;
 }): DashboardDataFrom | undefined {
   return dataFrom ?? (readsOrganization ? { kind: "all" } : void 0);
+}
+
+/** What a copy reads, and whether that was switched to the copier's own coding agents. */
+export type CopiedDataFrom = Readonly<{
+  dataFrom: DashboardDataFrom | undefined;
+  isSwitched: boolean;
+}>;
+
+/**
+ * What a copy of a board reads: its source's Data from, with another member's coding agents
+ * becoming the copier's own. A board never picked has none here; see `shownSource` (board-copy.ts).
+ */
+export function copiedDataFrom({
+  dataFrom,
+  userId,
+}: {
+  dataFrom: DashboardDataFrom | null | undefined;
+  userId: string | undefined;
+}): CopiedDataFrom {
+  // With no reader known it stays as it was, which the server refuses.
+  if (dataFrom?.kind !== "coding-agents" || !userId || dataFrom.userId === userId) {
+    return { dataFrom: dataFrom ?? void 0, isSwitched: false };
+  }
+  return { dataFrom: { kind: "coding-agents", userId }, isSwitched: true };
 }
 
 /** A run that names data past the board's Data from: nothing is read. */
@@ -324,6 +356,81 @@ export const OUTSIDE_DATA_FROM_ERROR: ChartQueryError = {
     "This widget names data outside this board's Data from, so it reads nothing. Edit its " +
     "projects, or pick a wider Data from.",
 };
+
+/**
+ * The projects a widget names past its Data from, each once; all of them where
+ * it cannot narrow.
+ */
+export function outsideDataFromProjects({
+  reads,
+  named,
+}: {
+  reads: DataFromReads;
+  named: readonly string[];
+}): readonly string[] {
+  const distinct = [...new Set(named)];
+  return reads.narrows ? distinct.filter((id) => !reads.projects.includes(id)) : distinct;
+}
+
+/** "Ops", "Ops and Billing", "Ops, Billing and Shop". */
+function spokenList(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts.join("");
+  return `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}`;
+}
+
+/** How many readable projects a card names before it counts the rest: a short card fits them. */
+export const OUTSIDE_DATA_FROM_NAMED_MAX = 3;
+
+/** A widget's outside-Data-from copy; `everyProject` is the uncapped list, set only when capped. */
+export type OutsideDataFromCopy = Pick<ChartQueryError, "title" | "message"> & {
+  everyProject?: string;
+};
+
+/**
+ * What the card of a widget reading past Data from says, naming the projects outside that the
+ * reader can read and only counting the rest: an unreadable project's name or id never shows.
+ * Past {@link OUTSIDE_DATA_FROM_NAMED_MAX} names, the rest are counted as "N more".
+ * @see modules/dashboard/specs/dashboards-v4.feature
+ */
+export function outsideDataFromMessage({
+  outside,
+  readable,
+  narrows,
+}: {
+  outside: readonly string[];
+  readable: readonly { id: string; name: string }[];
+  narrows: boolean;
+}): OutsideDataFromCopy {
+  const { title } = OUTSIDE_DATA_FROM_ERROR;
+  if (!narrows) {
+    return {
+      title,
+      message:
+        "This board's Data from can't be narrowed to projects, so a widget naming projects " +
+        "reads nothing. Remove its projects, or pick another Data from.",
+    };
+  }
+  const names = outside.flatMap((id) => readable.find((project) => project.id === id)?.name ?? []);
+  const unseen = outside.length - names.length;
+  const parts = [
+    ...names,
+    ...(unseen === 1 ? ["a project you can't see"] : []),
+    ...(unseen > 1 ? [`${unseen} projects you can't see`] : []),
+  ];
+  if (parts.length === 0) return { title, message: OUTSIDE_DATA_FROM_ERROR.message };
+  const capped = names.length > OUTSIDE_DATA_FROM_NAMED_MAX;
+  const said = capped
+    ? [
+        ...names.slice(0, OUTSIDE_DATA_FROM_NAMED_MAX),
+        `${outside.length - OUTSIDE_DATA_FROM_NAMED_MAX} more`,
+      ]
+    : parts;
+  const which = outside.length === 1 ? "which isn't" : "which aren't";
+  const message =
+    `This widget names ${spokenList(said)}, ${which} in this board's Data from, so it reads ` +
+    "nothing. Edit its projects, or pick a wider Data from.";
+  return capped ? { title, message, everyProject: spokenList(parts) } : { title, message };
+}
 
 /** The one project the widgets read, which a card's projects line leaves unsaid. */
 export function dataFromSingleProject(reads: DataFromReads): string | null {

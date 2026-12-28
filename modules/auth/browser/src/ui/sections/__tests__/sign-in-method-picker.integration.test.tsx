@@ -5,7 +5,7 @@
  */
 import { renderWithDesignSystem } from "@langwatch/design-system/testing";
 import type { SignInMethod } from "@langwatch/identity-contract";
-import { cleanup, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -239,23 +239,57 @@ describe("given a development deployment offering only google", () => {
   });
 });
 
-describe("given a method set that offers Claude", () => {
-  /** @scenario "The sign-in rail shows Claude in Anthropic's own button" */
-  it("draws Claude's own button with Anthropic's words, and dials claude when pressed", async () => {
+describe("given a method set that offers Google, GitHub and Claude", () => {
+  const RAIL: readonly SignInMethod[] = [
+    { id: "google", kind: "federated", connectionId: null },
+    { id: "github", kind: "federated", connectionId: null },
+    { id: "claude", kind: "federated", connectionId: null },
+  ];
+
+  /** The parts of a rail button that must not drift between providers. */
+  const shapeOf = (button: HTMLElement) => {
+    const [iconSlot, label] = Array.from(button.children) as HTMLElement[];
+    return {
+      button: button.className,
+      iconSlot: iconSlot?.className,
+      markBox: iconSlot?.firstElementChild?.className,
+      label: label?.className,
+    };
+  };
+
+  /** @scenario "Claude's rail button is drawn like Google's and GitHub's" */
+  it("draws Claude's button exactly as it draws Google's and GitHub's", () => {
+    renderWithDesignSystem(
+      <SignInMethodPicker
+        methodSet={RAIL}
+        reasonCode="no_domain_match"
+        onFederatedMethodChosen={vi.fn()}
+        onPasskeyError={vi.fn()}
+      />,
+    );
+
+    const google = screen.getByRole("button", { name: "Continue with Google" });
+    const github = screen.getByRole("button", { name: "Continue with GitHub" });
+    const claude = screen.getByRole("button", { name: "Continue with Claude" });
+
+    expect(shapeOf(claude)).toEqual(shapeOf(google));
+    expect(shapeOf(claude)).toEqual(shapeOf(github));
+    expect(within(claude).getByTestId("provider-mark-claude")).toBeTruthy();
+  });
+
+  /** @scenario "Claude's rail button is drawn like Google's and GitHub's" */
+  it("names Claude beside Claude's mark, and dials claude when pressed", async () => {
     const onFederatedMethodChosen = vi.fn();
     renderWithDesignSystem(
       <SignInMethodPicker
-        methodSet={[
-          { id: "google", kind: "federated", connectionId: null },
-          { id: "claude", kind: "federated", connectionId: null },
-        ]}
+        methodSet={RAIL}
         reasonCode="no_domain_match"
         onFederatedMethodChosen={onFederatedMethodChosen}
         onPasskeyError={vi.fn()}
       />,
     );
 
-    const claude = screen.getByTestId("sign-in-method-claude");
+    const claude = screen.getByRole("button", { name: "Continue with Claude" });
     expect(claude.textContent).toBe("Continue with Claude");
     expect(claude.querySelector("svg path")?.getAttribute("fill")).toBe("#D97757");
 

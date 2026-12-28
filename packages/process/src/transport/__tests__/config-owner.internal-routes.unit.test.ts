@@ -49,3 +49,32 @@ describe("INTERNAL_ROUTES_EXTRA_NETWORKS", () => {
     });
   });
 });
+
+const networks = (environment: Record<string, string>) =>
+  parseProcessConfig({ owners: [apiOwner], environment }).http.internalRoutesNetworks;
+
+describe("INTERNAL_ROUTES_NETWORKS", () => {
+  describe("when it is not set", () => {
+    it("keeps the built-in private set", () => {
+      expect(networks({})).toEqual([]);
+    });
+  });
+
+  describe("when it lists ranges", () => {
+    /** @scenario "INTERNAL_ROUTES_NETWORKS limits internal routes to the operator's own ranges" */
+    it("reads each range", () => {
+      expect(networks({ INTERNAL_ROUTES_NETWORKS: "10.20.0.0/16, 10.21.0.0/16" })).toEqual([
+        "10.20.0.0/16",
+        "10.21.0.0/16",
+      ]);
+    });
+  });
+
+  describe("when an entry is not an address or range", () => {
+    it("refuses to start", () => {
+      expect(() => networks({ INTERNAL_ROUTES_NETWORKS: "pods" })).toThrow(
+        /not an IPv4\/IPv6 address or CIDR range: pods/,
+      );
+    });
+  });
+});

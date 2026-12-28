@@ -27,6 +27,20 @@ export class WorkflowVersionNotFoundError extends Error {
   }
 }
 
+/** A commit asked for a version number this workflow already holds. */
+export class WorkflowVersionTakenError extends HandledError {
+  declare readonly code: "workflow_version_taken";
+
+  constructor(input: { workflowId: string; version: string }) {
+    super(
+      "workflow_version_taken",
+      `Workflow ${input.workflowId} already has a version ${input.version}. Commit with a version number it does not hold yet.`,
+      { httpStatus: 409, fault: "customer", meta: { ...input } },
+    );
+    this.name = "WorkflowVersionTakenError";
+  }
+}
+
 export class WorkflowNotPublishedError extends Error {
   readonly code = "workflow_not_published" as const;
   constructor(readonly workflowId: string) {
@@ -65,7 +79,13 @@ export class WorkflowExecutionFailedError extends HandledError {
   constructor(
     options: {
       reasons?: readonly Error[];
-      meta?: { upstreamStatus?: number; errorType?: string };
+      meta?: {
+        upstreamStatus?: number;
+        errorType?: string;
+        /** Of a run refused for its size, which a code evaluator names to its author. */
+        bytes?: number;
+        limitBytes?: number;
+      };
     } = {},
   ) {
     super("workflow_execution_failed", "The workflow failed to run.", {
@@ -74,6 +94,14 @@ export class WorkflowExecutionFailedError extends HandledError {
       ...options,
     });
     this.name = "WorkflowExecutionFailedError";
+  }
+}
+
+/** This process was started with no execution engine, so nothing it is asked to run can run. */
+export class WorkflowEngineNotConfiguredError extends Error {
+  constructor(reason: string) {
+    super(reason);
+    this.name = "WorkflowEngineNotConfiguredError";
   }
 }
 

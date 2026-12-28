@@ -275,6 +275,12 @@ Feature: The Instant Eval run over REST, one LWQL statement, judged as a job
     And the run stops before the next page
 
   @integration
+  Scenario: A run that reads as stalled can still be cancelled
+    Given a run in progress whose row has not moved for the stall bound
+    When it is cancelled
+    Then the cancellation is requested, because its queued work may still run
+
+  @integration
   Scenario: A finished run cannot be cancelled
     Given a finished run
     When it is cancelled

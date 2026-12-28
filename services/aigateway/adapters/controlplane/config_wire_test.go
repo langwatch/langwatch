@@ -48,6 +48,21 @@ func TestBuildGuardrails(t *testing.T) {
 		assert.Empty(t, got.StreamChunk)
 	})
 
+	t.Run("a response guardrail that reads the request asks for it", func(t *testing.T) {
+		var catalog []guardrailWire
+		require.NoError(t, json.Unmarshal([]byte(`[
+			{"id":"gr-both","evaluator_id":"ev-1","reads_request":true},
+			{"id":"gr-reply","evaluator_id":"ev-2"}
+		]`), &catalog))
+		attached := func(id string) domain.GuardrailsConfig {
+			return buildGuardrails(catalog, []guardrailAttachmentWire{
+				{Direction: "post", GuardrailIDs: []string{id}},
+			})
+		}
+		assert.True(t, attached("gr-both").ResponseReadsRequest)
+		assert.False(t, attached("gr-reply").ResponseReadsRequest)
+	})
+
 	t.Run("evaluator_slug is preferred and evaluator_id is the fallback", func(t *testing.T) {
 		catalog := []guardrailWire{
 			{ID: "gr-slug", EvaluatorSlug: "tox-v3", EvaluatorID: "ev-slug"},
@@ -588,4 +603,26 @@ func TestConfigWire_A2ATargetAllowList(t *testing.T) {
 			assert.Equal(t, tc.wantIDs, targets[0].Policy.AllowedVirtualKeyIDs)
 		})
 	}
+}
+
+// @scenario "A tiered listed price reaches the gateway with its tiers beside the first one"
+func TestConfigWire_HostedModelTiersDecode(t *testing.T) {
+	var wire configWire
+	require.NoError(t, json.Unmarshal([]byte(`{"hosted_models":[{"id":"langwatch/judge-preview","owned_by":"langwatch",`+
+		`"pricing":{"input_per_1m_tokens_usd":0.24,"output_per_1m_tokens_usd":0,"is_average":true,"tiers":[`+
+		`{"below_input_tokens":8000,"input_per_1m_tokens_usd":0.24,"pricing_version":"v1"},`+
+		`{"input_per_1m_tokens_usd":1.57,"charged_from":"2027-01-01"}]}}]}`), &wire))
+
+	cfg := wire.toDomain()
+
+	require.Len(t, cfg.HostedModels, 1)
+	tiers := cfg.HostedModels[0].Pricing.Tiers
+	require.Len(t, tiers, 2)
+	require.NotNil(t, tiers[0].BelowInputTokens)
+	assert.Equal(t, 8000, *tiers[0].BelowInputTokens)
+	assert.InDelta(t, 0.24, tiers[0].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "v1", tiers[0].PricingVersion)
+	assert.Nil(t, tiers[1].BelowInputTokens)
+	assert.InDelta(t, 1.57, tiers[1].InputPer1MTokensUSD, 1e-9)
+	assert.Equal(t, "2027-01-01", tiers[1].ChargedFrom)
 }

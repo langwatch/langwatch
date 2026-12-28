@@ -16,8 +16,12 @@ export interface LangWatchQLExecutionRequest {
   readonly tenantCapability: string;
   /** The projects the capability scopes the run to, named in the query log's comment. */
   readonly projectIds: readonly string[];
-  /** Present only on a pushed placement: the projects its key-map check must find covered. */
-  readonly keyMapGuard?: { readonly projectIds: readonly string[] };
+  /** Present only where the server holds key rows: the projects its check must find covered. */
+  readonly keyMapGuard?: {
+    readonly projectIds: readonly string[];
+    /** The rows are the server's own copy of PostgreSQL's, not pushed ones. */
+    readonly isLocalCopy?: boolean;
+  };
 }
 
 /**
@@ -78,8 +82,10 @@ export interface LangWatchQLRouter {
   close(): Promise<void>;
 }
 
-/** Which ClickHouse an executor dials: the shared one, or one organization's own. */
-export type LangWatchQLTarget = "shared" | "private";
+/** Every ClickHouse an executor can dial: the shared one, or one organization's own. */
+export const LWQL_TARGETS = ["shared", "private"] as const;
+/** Which ClickHouse an executor dials. */
+export type LangWatchQLTarget = (typeof LWQL_TARGETS)[number];
 
 /** Runs a statement on one server; a single-server deployment routes every run to it. */
 export abstract class LangWatchQLExecutorRepository implements LangWatchQLRouter {

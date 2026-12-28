@@ -90,6 +90,12 @@ type Worker struct {
 	// the same /event stream and each terminate on the other's terminal event,
 	// splicing replies. ClaimTurn/Release wrap it.
 	inFlight bool
+	// delivering counts finished turns whose final is still being delivered.
+	// The worker takes new turns meanwhile and is not reaped or evicted; one
+	// retired for age leaves the registry but is killed only once every such
+	// delivery settles (afterDelivery).
+	delivering    int
+	afterDelivery func()
 	// currentTurnID is the turnId currently in flight (empty when idle, or when an
 	// older control plane sent none). It makes ClaimTurn turnId-idempotent: a
 	// re-dispatch of the SAME turn is a benign no-op, not a second run.
@@ -139,7 +145,7 @@ func (w *Worker) retireIfStale(idleCutoff, maxAge time.Duration) bool {
 	defer w.mu.Unlock()
 	idleFor := time.Since(w.lastSeen)
 	due := idleFor > idleCutoff || (w.overAgeLocked(maxAge) && idleFor > overAgeQuietPeriod)
-	return w.retireBetweenTurnsLocked(due)
+	return w.retireBetweenTurnsLocked(due && w.delivering == 0)
 }
 
 // retireIfOverAge retires an over-age worker unless a turn is in flight or
@@ -188,7 +194,44 @@ func (w *Worker) retireBetweenTurnsLocked(due bool) bool {
 func (w *Worker) idleSince() (idle bool, lastSeen time.Time) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	return !w.inFlight, w.lastSeen
+	return !w.inFlight && w.delivering == 0, w.lastSeen
+}
+
+// PinForDelivery keeps the worker out of retirement while a finished turn's
+// final is delivered; the returned func ends the pin and may be called once.
+func (w *Worker) PinForDelivery() func() {
+	w.mu.Lock()
+	w.delivering++
+	w.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			w.mu.Lock()
+			w.delivering--
+			w.lastSeen = time.Now()
+			var after func()
+			if w.delivering == 0 {
+				after, w.afterDelivery = w.afterDelivery, nil
+			}
+			w.mu.Unlock()
+			if after != nil {
+				after()
+			}
+		})
+	}
+}
+
+// deferUntilDelivered holds kill back while a final is being delivered: it
+// keeps kill for the last unpin and reports true, or reports false so the
+// caller kills now.
+func (w *Worker) deferUntilDelivered(kill func()) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.delivering == 0 {
+		return false
+	}
+	w.afterDelivery = kill
+	return true
 }
 
 // ClaimTurn takes turnId-idempotent ownership for one turn — the caller MUST call
@@ -216,6 +259,13 @@ func (w *Worker) ClaimTurn(turnID string) app.ClaimOutcome {
 	w.inFlight = true
 	w.currentTurnID = turnID
 	return app.ClaimGranted
+}
+
+// holds reports whether turnID is the turn in flight. An empty id matches nothing.
+func (w *Worker) holds(turnID string) bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return turnID != "" && w.inFlight && w.currentTurnID == turnID
 }
 
 // HasServedTurn reports whether this worker has completed at least one turn.

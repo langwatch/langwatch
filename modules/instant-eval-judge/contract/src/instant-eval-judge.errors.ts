@@ -46,7 +46,7 @@ export class InstantEvalFreeBudgetExhaustedError extends HandledError {
 }
 
 /**
- * A judge call was paid but its priced fact could not be recorded after retries under its one
+ * A judge call was paid but neither the queue nor the outbox took its priced fact under its one
  * request id, so it fails rather than report a cost the ledger never holds (ADR-174 decision 8).
  */
 export class InstantEvalJudgeSpendNotRecordedError extends HandledError {
@@ -63,31 +63,40 @@ export class InstantEvalJudgeSpendNotRecordedError extends HandledError {
 }
 
 /**
- * The caller's stop, reaching a routed call after some of its legs were paid. Named as an abort
- * so every caller still treats it as a stop; it carries what those legs spent, to be billed.
+ * The caller's stop, reaching a routed call after some of its legs were paid or sent. Named as an
+ * abort so every caller still treats it as a stop; it carries what those legs spent, to be billed.
  */
 export class InstantEvalJudgeStoppedError extends Error {
   readonly inputTokens: number;
+  readonly outputTokens: number;
   readonly costNanoUsd: number;
   /** What the caller was charged for those legs, once the judge recorded them. */
   readonly priceUsd: number | undefined;
+  /** A send was still open when the caller stopped, so what it cost may be charged later. */
+  readonly mayStillBeCharged: true | undefined;
 
   constructor({
     inputTokens,
+    outputTokens = 0,
     costNanoUsd,
     priceUsd,
+    mayStillBeCharged,
     cause,
   }: {
     inputTokens: number;
+    outputTokens?: number;
     costNanoUsd: number;
     priceUsd?: number;
+    mayStillBeCharged?: true | undefined;
     cause: unknown;
   }) {
     super("The judgement was stopped by its caller after some of its calls were paid", { cause });
     this.name = "AbortError";
     this.inputTokens = inputTokens;
+    this.outputTokens = outputTokens;
     this.costNanoUsd = costNanoUsd;
     this.priceUsd = priceUsd;
+    this.mayStillBeCharged = mayStillBeCharged;
   }
 }
 

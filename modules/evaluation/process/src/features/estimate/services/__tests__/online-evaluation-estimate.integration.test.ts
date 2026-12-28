@@ -12,15 +12,20 @@ import type {
   LangWatchQLQueryResult,
 } from "@langwatch/analytics-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
+import type { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
 import { generate } from "@langwatch/ksuid";
 import type { ModelProviderApi } from "@langwatch/model-provider-contract";
 import type { MonitorApi, MonitorMatchPlan } from "@langwatch/monitor-contract";
 import type { ProjectApi } from "@langwatch/project-contract";
 import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { Temporal } from "@langwatch/time";
+import type { TraceApi } from "@langwatch/trace-contract";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { MemoryOnlineEvaluationEstimateCacheRepository } from "../../../../repositories/memory/memory.online-evaluation-estimate-cache.repository.ts";
+import { EvaluationJudgeRouteService } from "../../../../services/evaluation-judge-route.service.ts";
+import { EvaluationJudgeRoutingService } from "../../../../services/evaluation-judge-routing.service.ts";
+import { OnlineEvaluationReaderService } from "../../../../services/online-evaluation-reader.service.ts";
 import { EvaluationEditorFlagService } from "../../../execution/services/evaluation-editor-flag.service.ts";
 import { OnlineEvaluationEstimateService } from "../online-evaluation-estimate.service.ts";
 
@@ -177,19 +182,35 @@ describe.skipIf(!clickHouseUrl)("the online evaluation estimate over ClickHouse"
     const monitors = createApiFixture<MonitorApi>({
       describeQuery: async () => ({ valid: true, matchPlan: plan }),
     });
+    const judgeRouting = EvaluationJudgeRoutingService.create({
+      flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => false }),
+    });
     return OnlineEvaluationEstimateService.create({
       analytics: analyticsOver(inDatabase),
+      readers: OnlineEvaluationReaderService.create({
+        analytics: analyticsOver(inDatabase),
+        traces: createApiFixture<TraceApi>({}),
+      }),
       monitors,
       modelProviders: createApiFixture<ModelProviderApi>({
         estimateCost: ({ promptTokens }) => (promptTokens ?? 0) * 1e-6,
         listCosts: async () => [],
+        isManagedProvider: () => false,
       }),
+      routes: EvaluationJudgeRouteService.create({
+        judges: createApiFixture<InstantEvalJudgeApi>(),
+        judgeRouting,
+      }),
+      judgeRouting,
+      judges: createApiFixture<InstantEvalJudgeApi>(),
+      projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "organization_1" }),
       editorFlag: EvaluationEditorFlagService.create({
         flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => true }),
         projects: createApiFixture<ProjectApi>({
           findOrganizationId: async () => "organization_1",
         }),
       }),
+      preconditions: { pickInTime: async () => ({ ids: [], checked: 0 }) },
       cache: MemoryOnlineEvaluationEstimateCacheRepository.create(),
       now: () => NOW,
     });

@@ -56,6 +56,8 @@ interface LocalCallDispatcherOptions {
   /** Test knob: how long a first call waits for the folder to appear. */
   offlineWaitMs?: number;
   pollIntervalMs?: number;
+  /** Expires the card a call waits on once it is past its budget. */
+  settlePermissionWait?: (waitId: string) => Promise<void>;
 }
 
 export class LocalCallDispatcherService {
@@ -66,6 +68,7 @@ export class LocalCallDispatcherService {
   private readonly offlineWaitMs: number;
   private readonly pollIntervalMs: number;
   private readonly keepalive: LocalCallKeepaliveService;
+  private readonly settlePermissionWait: (waitId: string) => Promise<void>;
   readonly now: () => number;
 
   static create(options: LocalCallDispatcherOptions): LocalCallDispatcherService {
@@ -80,6 +83,7 @@ export class LocalCallDispatcherService {
     this.now = options.now ?? (() => nowInstant().epochMilliseconds);
     this.offlineWaitMs = options.offlineWaitMs ?? CALL_OFFLINE_WAIT_MS;
     this.pollIntervalMs = options.pollIntervalMs ?? POLL_INTERVAL_MS;
+    this.settlePermissionWait = options.settlePermissionWait ?? (async () => undefined);
     this.keepalive = LocalCallKeepaliveService.create({
       calls: this.calls,
       presence: this.presence,
@@ -152,7 +156,7 @@ export class LocalCallDispatcherService {
     const until = this.now() + holdMs;
     const beat = this.keepalive.beater();
     const look = async (): Promise<LocalCallLookup> => {
-      const lookup = await this.getCall(callId);
+      const lookup = await this.lookSettlingPermission(callId);
       if (lookup.kind === "hit" && lookup.call.state !== "done") await beat(lookup.call);
       return lookup;
     };
@@ -171,6 +175,25 @@ export class LocalCallDispatcherService {
     return lookup.kind === "hit"
       ? { outcome: "polled", answer: toPollResponse(lookup.call) }
       : { outcome: "gone" };
+  }
+
+  /**
+   * The call, after the card it waits on had its budget applied: an expired card releases the
+   * call to the command line with "expired", so the worker reads that no answer came rather
+   * than a call whose envelope lapsed.
+   */
+  private async lookSettlingPermission(callId: string): Promise<LocalCallLookup> {
+    const lookup = await this.getCall(callId);
+    if (lookup.kind !== "hit" || lookup.call.state !== "awaiting_permission") return lookup;
+    if (!lookup.call.waitId) return lookup;
+
+    try {
+      await this.settlePermissionWait(lookup.call.waitId);
+    } catch (error) {
+      logger.warn({ callId, error }, "could not apply the permission card's budget; polling on");
+      return lookup;
+    }
+    return this.getCall(callId);
   }
 
   /** The command line started the call. */

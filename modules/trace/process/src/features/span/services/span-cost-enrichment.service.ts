@@ -1,5 +1,5 @@
 import {
-  findMatchingModelCost,
+  findMatchingOwnCostRule,
   type ModelCostRate,
   type ModelCost,
 } from "@langwatch/model-provider-contract";
@@ -84,7 +84,7 @@ export class OtlpSpanCostEnrichmentService {
       return;
     }
 
-    const matched = findMatchingModelCost(modelName, customCosts)[0];
+    const matched = findMatchingOwnCostRule(modelName, customCosts)[0];
     if (!matched) {
       return;
     }

@@ -15,6 +15,8 @@ import {
   type LedgerGrantIdentity,
   type LedgerBraidRow,
   type LedgerRoleDefinition,
+  type LedgerStoredGrant,
+  type LedgerStoredRole,
 } from "../authz-ledger-read.repository.ts";
 import type { AuthzReadRepository } from "../authz-read.repository.ts";
 import { NOT_A_BRAID, sharedProjectReadsOf } from "../eventing/eventing.authz-read.mapper.ts";
@@ -246,6 +248,46 @@ export class MemoryAuthzLedgerReadRepository extends AuthzLedgerReadRepository {
     return this.memory.grants
       .filter((row) => row.organizationId === organizationId && grantIds.includes(row.id))
       .map((row) => row.id);
+  }
+
+  async findStoredGrant({
+    grantId,
+    organizationId,
+  }: {
+    grantId: string;
+    organizationId: string;
+  }): Promise<LedgerStoredGrant | null> {
+    const row = this.memory.grants.find(
+      (grant) => grant.id === grantId && grant.organizationId === organizationId,
+    );
+    if (!row) return null;
+    const { principalType, principalId, roleKey, scopeType } = row;
+    return { principalType, principalId, roleKey, scopeType };
+  }
+
+  async findStoredRoles({
+    roleIds,
+    organizationId,
+  }: {
+    roleIds: readonly string[];
+    organizationId: string;
+  }): Promise<LedgerStoredRole[]> {
+    return this.memory.roleHeads
+      .filter((row) => row.organizationId === organizationId && roleIds.includes(row.id))
+      .map((row) => ({ id: row.id, name: row.name, permissions: [...row.permissions] }));
+  }
+
+  async findApiKeyName({
+    apiKeyId,
+    organizationId,
+  }: {
+    apiKeyId: string;
+    organizationId: string;
+  }): Promise<string | null> {
+    const row = this.memory.apiKeys.find(
+      (key) => key.id === apiKeyId && key.organizationId === organizationId,
+    );
+    return row?.name ?? null;
   }
 
   async findLiveRole({

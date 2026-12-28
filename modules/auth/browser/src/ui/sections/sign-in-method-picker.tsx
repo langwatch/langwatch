@@ -12,7 +12,6 @@ import { readPasskeyOnThisDevice } from "../../model/passkey-on-this-device.ts";
 
 import "../elements/auth-front-door.css";
 import { signInRoutingReasonCopy } from "../../model/routing-reason-copy.ts";
-import { ClaudeMethodButton } from "../elements/claude-method-button.tsx";
 import { HandledErrorAlert } from "../elements/handled-error-alert.tsx";
 import { HumanCheckWidget } from "../elements/human-check-widget.tsx";
 import { MethodButton } from "../elements/method-button.tsx";
@@ -261,14 +260,6 @@ export function FederatedMethodButton({
   isLastUsed?: boolean;
   onChosen: (method: SignInMethod) => void;
 }) {
-  if (method.id === "claude") {
-    return (
-      <ClaudeMethodButton
-        badge={isLastUsed ? <LastUsedBadge /> : null}
-        onClick={() => onChosen(method)}
-      />
-    );
-  }
   return (
     <MethodButton
       icon={<SignInMethodIcon method={method} />}

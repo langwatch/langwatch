@@ -180,6 +180,7 @@ func decodeUsage(raw []byte) *usagePayload {
 		usage.PromptTokens = responses.InputTokens
 		usage.CompletionTokens = responses.OutputTokens
 		usage.PromptTokensDetails.CachedTokens = responses.InputTokensDetails.CachedTokens
+		usage.PromptTokensDetails.CacheWriteTokens = responses.InputTokensDetails.CacheWriteTokens
 		usage.CompletionTokensDetails.ReasoningTokens = responses.OutputTokensDetails.ReasoningTokens
 	}
 	return &usage

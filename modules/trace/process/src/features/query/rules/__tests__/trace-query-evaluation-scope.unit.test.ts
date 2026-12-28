@@ -10,7 +10,10 @@ import type {
 } from "@langwatch/trace-contract";
 import { describe, expect, it } from "vitest";
 
-import { traceQueryEvaluation } from "../../../../services/__tests__/fixtures/trace-query-services.fixtures.ts";
+import {
+  traceQueryEvaluation,
+  traceQueryTranslation,
+} from "../../../../services/__tests__/fixtures/trace-query-services.fixtures.ts";
 
 function makeEval(over: Partial<TraceQueryEvaluationRun>): TraceQueryEvaluationRun {
   return {
@@ -234,5 +237,53 @@ describe("an evaluator paired with its own result", () => {
         ),
       ).toBe(false);
     });
+  });
+});
+
+describe("an evaluator's results bounded by when they ran", () => {
+  const BUCKET_START = 1_000_000;
+  const BUCKET_END = 2_000_000;
+  const inBucket = `evaluator:X AND evaluatorLabel:Billing AND evaluatorRunAt:>=${BUCKET_START} AND evaluatorRunAt:<${BUCKET_END}`;
+  const labelledEarlier = traceWith([
+    makeEval({ evaluatorId: "X", label: "Billing", scheduledAt: BUCKET_START - 1 }),
+    makeEval({ evaluatorId: "X", label: "Other", scheduledAt: BUCKET_START + 1 }),
+  ]);
+  const labelledInBucket = traceWith([
+    makeEval({ evaluatorId: "X", label: "Billing", scheduledAt: BUCKET_START + 1 }),
+  ]);
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("matches only a run inside the bounds that holds the label too", () => {
+    expect(traceQueryEvaluation.traceMatchesQuery(inBucket, labelledInBucket)).toBe(true);
+    expect(traceQueryEvaluation.traceMatchesQuery(inBucket, labelledEarlier)).toBe(false);
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("leaves out a run at the bucket's end, which belongs to the next bucket", () => {
+    const atEnd = traceWith([
+      makeEval({ evaluatorId: "X", label: "Billing", scheduledAt: BUCKET_END }),
+    ]);
+    expect(traceQueryEvaluation.traceMatchesQuery(inBucket, atEnd)).toBe(false);
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("bounds the evaluator's own runs by their run time in the compiled SQL", () => {
+    const compiled = traceQueryTranslation.translateFilter({
+      queryText: inBucket,
+      timeRange: { from: 0, to: BUCKET_END },
+    });
+    const sql = compiled?.sql ?? "";
+    expect(sql).toContain("toUnixTimestamp64Milli(ScheduledAt) >= {evaluatorRunAt");
+    expect(sql).toContain("toUnixTimestamp64Milli(ScheduledAt) < {evaluatorRunAt");
+    expect(sql).toContain("Label = {evaluatorLabel");
+    expect(Object.values(compiled?.params ?? {})).toEqual(
+      expect.arrayContaining([BUCKET_START, BUCKET_END]),
+    );
+  });
+
+  /** @scenario "An evaluator's results can be bounded by when they ran" */
+  it("reads a run with no known run time as outside every bound", () => {
+    const unknown = traceWith([makeEval({ evaluatorId: "X", label: "Billing" })]);
+    expect(traceQueryEvaluation.traceMatchesQuery(inBucket, unknown)).toBe(false);
   });
 });

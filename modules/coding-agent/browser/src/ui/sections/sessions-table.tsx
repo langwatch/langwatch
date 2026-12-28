@@ -280,8 +280,8 @@ const OnePageOfSessions: React.FC<{
               onOpenPullRequest={(pullRequest) =>
                 router.setQueryParams({
                   [PULL_REQUEST_QUERY_KEY]: encodePullRequestRef({
-                    repositoryHost: row.repositoryHost,
-                    repositoryFullName: row.repositoryFullName,
+                    repositoryHost: pullRequest.repositoryHost,
+                    repositoryFullName: pullRequest.repositoryFullName,
                     prNumber: pullRequest.number,
                   }),
                 })

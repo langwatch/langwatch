@@ -49,7 +49,7 @@ Feature: Every shipped install profile can hold the evaluations service it start
   @unit
   Scenario: Running a local-model evaluator does not kill the evaluations service
     Given a profile that boots but leaves under a gigabyte of headroom
-    When someone runs the language-detection or PII-detection evaluator
+    When someone runs the PII-detection evaluator
     Then loading that model alone takes the service past its ceiling
     And the container is killed mid-request
     But every shipped profile now clears what a single worker holds loaded
@@ -80,6 +80,8 @@ Feature: Every shipped install profile can hold the evaluations service it start
   @unit
   Scenario: The sizing documentation quotes the profile it is describing
     Given someone provisioning a cluster reads the sizing page to decide how big to make it
-    When a profile changes what the evaluations service asks for
-    Then the figures on that page still match the profile they name
+    When a profile changes what any component asks for
+    Then every replica count, CPU, memory and storage figure on that page matches the chart rendered with the profile it names
+    And each profile's total, the PII model's addition, the defaults table and the Redis limit in the throughput table match the render
+    And the per-profile totals on the Helm install page and the dev figure on the self-hosting overview match the render too
     And nobody sizes a cluster from a number the chart stopped using

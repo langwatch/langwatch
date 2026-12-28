@@ -17,7 +17,8 @@ export class HttpObservabilityStoreChannel {
     private readonly settings: Readonly<{
       store: StaffObservabilityStore;
       origin: string;
-      headers: Readonly<Record<string, string>>;
+      headersOf: () => Promise<Readonly<Record<string, string>>>;
+      assertStatus: (status: number) => void;
       timeoutMs: number;
       maxBytes: number;
     }>,
@@ -28,49 +29,69 @@ export class HttpObservabilityStoreChannel {
   static create({
     store,
     origin,
-    headers = {},
+    headersOf = async () => ({}),
+    assertStatus = () => undefined,
     timeoutMs = STAFF_ACCESS_OBSERVABILITY_LIMITS.timeoutMs,
     maxBytes = STAFF_ACCESS_OBSERVABILITY_LIMITS.maxBytes,
   }: {
     store: StaffObservabilityStore;
     origin: string;
-    headers?: Readonly<Record<string, string>>;
+    /** The headers of one read, asked again for each. */
+    headersOf?: () => Promise<Readonly<Record<string, string>>>;
+    /** Refuses the statuses this store gives a meaning of its own. */
+    assertStatus?: (status: number) => void;
     timeoutMs?: number;
     maxBytes?: number;
   }): HttpObservabilityStoreChannel {
-    return new HttpObservabilityStoreChannel({ store, origin, headers, timeoutMs, maxBytes });
+    return new HttpObservabilityStoreChannel({
+      store,
+      origin,
+      headersOf,
+      assertStatus,
+      timeoutMs,
+      maxBytes,
+    });
   }
 
   /** The answer's JSON, read through `understand`; an answer it cannot read is `unreadable`. */
   async readJson<Answer>({
     path,
     parameters = {},
+    signal: caller,
     understand,
   }: {
     path: string;
     parameters?: Readonly<Record<string, string | number>>;
+    /** Aborts when the caller goes away. */
+    signal?: AbortSignal | undefined;
     understand: (json: unknown) => Answer;
   }): Promise<Answer> {
     const query = new URLSearchParams(
       Object.entries(parameters).map(([name, value]) => [name, String(value)]),
     ).toString();
+    const headers = await this.settings.headersOf();
     const timeout = AbortSignal.timeout(this.settings.timeoutMs);
+    const failureOf = (): StaffObservabilityStoreFailure => {
+      if (caller?.aborted) return "cancelled";
+      return timeout.aborted ? "timeout" : "unreachable";
+    };
     let response: Response;
     try {
       response = await fetch(`${this.origin}${path}${query ? `?${query}` : ""}`, {
-        headers: { accept: "application/json", ...this.settings.headers },
+        headers: { accept: "application/json", ...headers },
         redirect: "manual",
-        signal: timeout,
+        signal: caller ? AbortSignal.any([timeout, caller]) : timeout,
       });
     } catch {
-      return this.fail(timeout.aborted ? "timeout" : "unreachable");
+      return this.fail(failureOf());
     }
     const outcome = outcomeOfStatus(response.status);
     if (outcome !== "answered") {
       await response.body?.cancel().catch(() => undefined);
+      this.settings.assertStatus(response.status);
       return this.fail(outcome);
     }
-    const text = await this.textOf({ response, timeout });
+    const text = await this.textOf({ response, failureOf });
     try {
       return understand(JSON.parse(text) as unknown);
     } catch {
@@ -80,10 +101,10 @@ export class HttpObservabilityStoreChannel {
 
   private async textOf({
     response,
-    timeout,
+    failureOf,
   }: {
     response: Response;
-    timeout: AbortSignal;
+    failureOf: () => StaffObservabilityStoreFailure;
   }): Promise<string> {
     const chunks: Uint8Array[] = [];
     let bytes = 0;
@@ -94,7 +115,7 @@ export class HttpObservabilityStoreChannel {
         chunks.push(chunk);
       }
     } catch {
-      return this.fail(timeout.aborted ? "timeout" : "unreachable");
+      return this.fail(failureOf());
     }
     if (bytes > this.settings.maxBytes) {
       await response.body?.cancel().catch(() => undefined);

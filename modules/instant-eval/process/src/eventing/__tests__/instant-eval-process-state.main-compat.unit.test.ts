@@ -39,6 +39,7 @@ describe("process state stored by the main release", () => {
       requests: 2,
       costNanoUsd: 0,
       routedInputTokens: 0,
+      outputTokens: 0,
       routedCeilingNanoUsd: null,
       unbilledNanoUsd: 0,
       lastActivityAtMs: 1,
@@ -72,5 +73,26 @@ describe("a page_judged event stored by the main release, folded on replay", () 
       costNanoUsd: 0,
       routedInputTokens: 0,
     });
+  });
+});
+
+describe("a page_judged event stored before output tokens were kept, folded on replay", () => {
+  /** @scenario "A run's or a query's spend record keeps the output tokens its judgements reported" */
+  it("reads its missing output tokens as none, never NaN", () => {
+    const stored = {
+      aggregateId: "instanteval_1",
+      type: "lw.obs.instant_eval.page_judged",
+      data: { runId: "instanteval_1", page: 2, rows: 5, inputTokens: 200, requests: 5 },
+    };
+    // wrong-typed input: replay hands the fold unparsed JSON, and older events had no output field.
+    const event = stored as unknown as InstantEvalProcessingEvent;
+    const payload = instantEvalProcessEventViewSchema.parse(
+      buildInstantEvalProcessEventView(event),
+    );
+    const { ctx } = context();
+
+    const evolution = handleInstantEvalPageJudged({ ...running, outputTokens: 7 }, payload, ctx);
+
+    expect(evolution.state).toMatchObject({ outputTokens: 7 });
   });
 });

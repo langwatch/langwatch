@@ -2,12 +2,10 @@
  * @vitest-environment node
  * @see modules/evaluation/specs/online-evaluation-conversation-level.feature
  */
+import { readsConversationsView } from "@langwatch/monitor-contract";
 import { describe, expect, it } from "vitest";
 
-import {
-  countsLatestPerConversation,
-  readsConversationsView,
-} from "../evaluation-conversation.rules.ts";
+import { countsLatestPerConversation } from "../evaluation-conversation.rules.ts";
 
 describe("countsLatestPerConversation", () => {
   /** @scenario "A thread-level evaluation without a query counts the latest result of each conversation too" */

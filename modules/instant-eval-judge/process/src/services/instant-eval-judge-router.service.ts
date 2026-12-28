@@ -6,6 +6,7 @@
  */
 
 import {
+  GUARDRAIL_JUDGE_LIMITS,
   INSTANT_EVAL_QUESTION_KINDS,
   InstantEvalJudgeStoppedError,
   instantEvalSkipped,
@@ -18,6 +19,7 @@ import {
 } from "@langwatch/instant-eval-judge-contract";
 import { createLogger, type Logger } from "@langwatch/observability";
 
+import { instantEvalJudgeComparedOf } from "../rules/instant-eval-judge-compared.rules.ts";
 import {
   instantEvalJudgeClassifierCostOf,
   instantEvalJudgeClassifierWorstCaseNanoUsd,
@@ -60,11 +62,34 @@ export class InstantEvalJudgeRouterService {
   }
 
   /**
+   * A guardrail check answers within its limit, or is a skip that says a model or the whole check
+   * ran out of time and carries what its sends paid. Any other call keeps its backends' timeouts.
+   */
+  async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
+    if (!input.route.isGuardrail) return this.routed(input);
+    const limit = AbortSignal.timeout(GUARDRAIL_JUDGE_LIMITS.totalMs);
+    const signal = input.signal ? AbortSignal.any([input.signal, limit]) : limit;
+    try {
+      const judgement = await this.routed({ ...input, signal });
+      const isTimedOut = judgement.isTimedOut || (limit.aborted && !input.signal?.aborted);
+      if (!judgement.skippedReason || !isTimedOut) return judgement;
+      return { ...judgement, isTimedOut: true, skippedReason: "classifier_timed_out" };
+    } catch (error) {
+      if (!limit.aborted || input.signal?.aborted) throw error;
+      const skipped = instantEvalSkipped("classifier_timed_out");
+      if (!(error instanceof InstantEvalJudgeStoppedError)) return skipped;
+      const { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged } = error;
+      const late = mayStillBeCharged ? { mayStillBeCharged } : {};
+      return { ...skipped, inputTokens, outputTokens, costNanoUsd, ...late };
+    }
+  }
+
+  /**
    * Routed when the router can take every question (yes or no always, a score or category when
    * the table routes its kind); otherwise the whole call takes today's classifier call, priced as
    * a routed one so a run whose calls all carry a route never bills some tokens at zero.
    */
-  async classify(input: RoutedClassification): Promise<InstantEvalJudgement> {
+  private async routed(input: RoutedClassification): Promise<InstantEvalJudgement> {
     const { questions } = input;
     const groups = instantEvalJudgeKindGroupsOf({ questions, table: this.deps.table });
     if (groups.length === 0) return this.unrouted(input);
@@ -84,7 +109,7 @@ export class InstantEvalJudgeRouterService {
     input: RoutedClassification;
     groups: readonly { kind: InstantEvalQuestionKind; questions: readonly InstantEvalQuestion[] }[];
   }): Promise<InstantEvalJudgeKindPart>[] {
-    const { projectId, text, signal, route, scenario, costCeiling } = input;
+    const { projectId, text, signal, route, scenario, costCeiling, onLateSpend } = input;
     const { table } = this.deps;
     const plans = groups.map(({ kind, questions }) =>
       instantEvalJudgeRoutePlanOf({ route, text, questions, table, kind }),
@@ -98,15 +123,27 @@ export class InstantEvalJudgeRouterService {
         logger: this.logger,
         scenario,
         costCeiling,
+        onLateSpend,
       }),
     );
     const leads = instantEvalJudgeFirstSendLeadsOf({ plans, table });
     const firstSends = runs.map((run, at) => {
       // A gated plan sends nothing first: its gate picks the backend that is asked.
       if (leads[at] !== at || plans[at]!.gate) return undefined;
-      return run.firstLeg(
-        groups.filter((_, other) => leads[other] === at).flatMap((g) => g.questions),
+      const shared = groups.flatMap(({ questions }, other) =>
+        leads[other] === at
+          ? [
+              {
+                questions,
+                compared: instantEvalJudgeComparedOf({ plan: plans[other]!, questions }),
+              },
+            ]
+          : [],
       );
+      return run.firstLeg({
+        questions: shared.flatMap(({ questions }) => questions),
+        compared: new Map(shared.flatMap(({ compared }) => [...compared])),
+      });
     });
     return groups.map(async ({ kind, questions }, at) => {
       const first = firstSends[leads[at]!];
@@ -143,7 +180,7 @@ export class InstantEvalJudgeRouterService {
     return instantEvalMergedJudgementOf({ questions, parts: [...done, ...skips] });
   }
 
-  /** The caller's stop, carrying what every part paid; the bare stop when nothing was paid. */
+  /** The caller's stop, carrying what every part paid; the bare stop when nothing was sent. */
   private stopped({
     settled,
     done,
@@ -159,13 +196,18 @@ export class InstantEvalJudgeRouterService {
         : [],
     );
     let inputTokens = 0;
+    let outputTokens = 0;
     let costNanoUsd = 0;
+    let mayStillBeCharged: true | undefined;
     for (const paid of [...done.map((part) => part.judgement), ...stopped]) {
       inputTokens += paid.inputTokens;
+      outputTokens += paid.outputTokens ?? 0;
       costNanoUsd += paid.costNanoUsd ?? 0;
+      mayStillBeCharged ||= paid.mayStillBeCharged;
     }
-    if (!isInstantEvalSpendBillable({ inputTokens, costNanoUsd })) return cause;
-    return new InstantEvalJudgeStoppedError({ inputTokens, costNanoUsd, cause });
+    const spent = { inputTokens, outputTokens, costNanoUsd, mayStillBeCharged };
+    if (!isInstantEvalSpendBillable(spent) && !mayStillBeCharged) return cause;
+    return new InstantEvalJudgeStoppedError({ ...spent, cause });
   }
 
   /** Today's classifier call, priced as routed; under a ceiling it holds its worst case first. */

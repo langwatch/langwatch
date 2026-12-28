@@ -10,7 +10,6 @@ import {
   piiRedactionSpendPricedEventDataSchema,
 } from "@langwatch/data-privacy-contract/pii-redaction-spend";
 import type { EntitlementApi } from "@langwatch/entitlement-contract";
-import type { PiiDetectionRequest } from "@langwatch/evaluation-contract";
 import { createTenantId, EventSourcing, InMemoryProcessStore } from "@langwatch/eventing";
 import { EventStoreMemory } from "@langwatch/eventing/testing";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -46,25 +45,6 @@ function spanWith({ spanId, input }: { spanId: string; input: string }): OtlpSpa
   };
 }
 
-/** A model that masks "Maria" in every text it is sent, and records each call. */
-function maskingModel(): PresidioChannel & { calls: PiiDetectionRequest[] } {
-  const calls: PiiDetectionRequest[] = [];
-  return {
-    calls,
-    detect: async (input) => {
-      if (input.texts.length === 0) return { kind: "detected", results: [] };
-      calls.push(input);
-      return {
-        kind: "detected",
-        results: input.texts.map((text) => ({
-          status: "processed" as const,
-          raw_response: { anonymized: text.replaceAll("Maria", "<PERSON>") },
-        })),
-      };
-    },
-  };
-}
-
 const permissions = createApiFixture<AuthzApi>({
   checkScopeLineage: async () => ({ kind: "consistent" }),
 });
@@ -82,7 +62,7 @@ function findingModel(): PresidioChannel & { calls: { texts: string[] }[] } {
 }
 
 async function strictOrganizationOnTheModel({ fields }: { fields?: string[] } = {}) {
-  const model = fields ? findingModel() : maskingModel();
+  const model = findingModel();
   const app = await createDataPrivacyTestApp({
     dependencies: {
       featureFlags: createApiFixture<FeatureFlagApi>({
@@ -142,7 +122,8 @@ function fiveShortSpans(): OtlpSpan[] {
 describe("given a Strict organization routed to the PII redaction model", () => {
   describe("when a coalesced batch of five short spans of one trace is redacted", () => {
     /** @scenario "A trace's spans share one PII model call" */
-    it("sends them to the model in one call and redacts every span", async () => {
+    /** @scenario "Short texts with no field rule reach the model as one text" */
+    it("sends them to the model as one text in one call and redacts every span", async () => {
       const { app, model } = await strictOrganizationOnTheModel();
       const spans = fiveShortSpans();
 
@@ -152,13 +133,16 @@ describe("given a Strict organization routed to the PII redaction model", () => 
       });
 
       expect(model.calls).toHaveLength(1);
-      expect(model.calls[0]?.texts).toHaveLength(5);
+      expect(model.calls[0]?.texts).toEqual([
+        [0, 1, 2, 3, 4].map((n) => `{"first_name":"Maria","turn":${n}}`).join("\n---\n"),
+      ]);
       expect(spans.map((span) => span.attributes[0]?.value.stringValue)).toEqual(
         [0, 1, 2, 3, 4].map((n) => `{"first_name":"[PERSON]","turn":${n}}`),
       );
     });
 
     /** @scenario "A trace's spans share one PII model call" */
+    /** @scenario "Packing does not change what a span is billed" */
     it("prices each span alone, as when it was sent by itself", async () => {
       const together = await strictOrganizationOnTheModel();
       const alone = await strictOrganizationOnTheModel();
@@ -197,7 +181,7 @@ describe("given a Strict organization routed to the PII redaction model", () => 
     it("starts a new call before the batch would pass 8,000 characters, never cutting a span", async () => {
       const { app, model } = await strictOrganizationOnTheModel();
       const spans = [0, 1, 2, 3, 4].map((n) =>
-        spanWith({ spanId: `span-${n}`, input: `Maria ${"x".repeat(2_994)}` }),
+        spanWith({ spanId: `span-${n}`, input: `Maria ${"abcde".charAt(n).repeat(2_994)}` }),
       );
 
       await app.redactSpans({

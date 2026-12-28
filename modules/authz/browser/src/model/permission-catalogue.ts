@@ -40,6 +40,8 @@ export const ORDERED_RESOURCES = [
   "auditLog",
   "team",
   "project",
+  // Looking inside other people's personal projects; no other resource brings it (ADR-272).
+  "personalProjects",
   // AI Governance — admins can grant subsets to custom roles
   // (for example "security analyst" gets governance:view + activityMonitor:view).
   "governance",
@@ -66,6 +68,7 @@ const VIEW_ONLY: readonly AuthzResource[] = [
   // are derived from governance folds, never created or deleted through them.
   "complianceExport",
   "activityMonitor",
+  "personalProjects",
 ];
 
 const VIEW_AND_MANAGE: readonly AuthzResource[] = ["secrets", "experiments"];

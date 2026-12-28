@@ -58,22 +58,28 @@ export class PiiRedactionPayerService {
   /**
    * Who pays for the organization's next priced Strict check. A failed flag or payer read
    * throws, and the caller keeps the check off the model: inside the minute a burst may run
-   * after credits ran out, which billing absorbs (ADR-250 decision 9).
+   * after credits ran out, which billing absorbs (ADR-250 decision 9). `paidOnly` always asks.
    */
-  async paymentOf({ organizationId }: { organizationId: string }): Promise<StrictPayment> {
+  async paymentOf({
+    organizationId,
+    paidOnly = false,
+  }: {
+    organizationId: string;
+    paidOnly?: boolean;
+  }): Promise<StrictPayment> {
     const released = await this.#released.get(organizationId, () =>
       this.deps.featureFlags.isEnabled(STRICT_CREDITS_FLAG, {
         kind: "organization",
         organizationId,
       }),
     );
-    if (!released) return { kind: "not_released" };
+    if (!released && !paidOnly) return { kind: "not_released" };
 
     let firstInAMinute = false;
     const { payer, balanceUnread } = await this.#payers.get(organizationId, async () => {
       firstInAMinute = true;
       const read = await this.deps.billing.getCreditPayer({ organizationId });
-      if (read.payer === "none") await this.#tellRanOut({ organizationId });
+      if (read.payer === "none" && released) await this.#tellRanOut({ organizationId });
       return { payer: read.payer, balanceUnread: read.balanceNanoUsd === null };
     });
     return isPayingForStrict(payer)

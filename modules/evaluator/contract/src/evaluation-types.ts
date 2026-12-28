@@ -1,3 +1,4 @@
+import { findPreconditionProblems } from "@langwatch/analytics-contract";
 import type { Named } from "@langwatch/module";
 import { checkPreconditionsSchema } from "@langwatch/trace-contract";
 import { z } from "zod";
@@ -7,12 +8,20 @@ import {
   type EvaluationResult,
   type EvaluationResultError,
   type EvaluationResultSkipped,
-} from "./evaluators.generated.ts";
+} from "./evaluators.catalogue.ts";
+import { isRetiredEvaluatorType } from "./evaluators.ts";
 
-/** Main's `traces.getSampleTraces` check: a generated catalogue evaluator or a custom one. */
+/** Main's `traces.getSampleTraces` check: a catalogue evaluator, a retired one or a custom one. */
 const preconditionMatchInputSchemaDefinition = z.object({
-  evaluatorType: evaluatorsSchema.keyof().or(z.string().startsWith("custom/")),
-  preconditions: checkPreconditionsSchema,
+  evaluatorType: evaluatorsSchema
+    .keyof()
+    .or(z.string().refine((type) => type.startsWith("custom/") || isRetiredEvaluatorType(type))),
+  // The preview refuses what a run would hold, so it never shows a trace the run skips.
+  preconditions: checkPreconditionsSchema.superRefine((preconditions, ctx) => {
+    for (const problem of findPreconditionProblems(preconditions)) {
+      ctx.addIssue({ code: "custom", path: [...problem.path], message: problem.message });
+    }
+  }),
 });
 export interface PreconditionMatchInputSchema extends Named<
   typeof preconditionMatchInputSchemaDefinition

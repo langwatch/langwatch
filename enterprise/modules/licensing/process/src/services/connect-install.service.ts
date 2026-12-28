@@ -10,6 +10,7 @@ import {
   type ConnectCredential,
   type ConnectDeploymentView,
   type ConnectService,
+  type ConnectServiceAccess,
   type ConnectServiceState,
   type ConnectStatus,
   type ConnectSyncView,
@@ -169,6 +170,18 @@ export class ConnectInstallService {
     const isEntitled = this.entitledOf({ organizationId, organization }).includes(service);
     const isSwitchedOff = (organization?.servicesDisabled ?? []).includes(service);
     return { isEntitled, isSwitchedOn: isEntitled && !isSwitchedOff };
+  }
+
+  /** Available, or the one reason not: Connect first, then the license, then the switch. */
+  async getServiceAccess(input: {
+    organizationId: string;
+    service: ConnectService;
+  }): Promise<ConnectServiceAccess> {
+    if (!this.deps.deployment.permitted) return "not_connected";
+    const state = await this.getServiceState(input);
+    if (!state.isEntitled) return "not_in_license";
+    if (!state.isSwitchedOn) return "switched_off";
+    return "available";
   }
 
   /**

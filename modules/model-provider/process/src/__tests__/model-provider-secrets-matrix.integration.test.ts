@@ -93,6 +93,14 @@ const HAND_FIXTURES: Record<string, Fixture> = {
     endpoint: { field: "ANTHROPIC_BASE_URL", next: "https://llm-b.acme.example" },
     header: "x-acme",
   },
+  mistral: {
+    provider: "mistral",
+    keys: { MISTRAL_API_KEY: "mistral-stored", MISTRAL_BASE_URL: "https://llm-a.acme.example/v1" },
+    secret: "MISTRAL_API_KEY",
+    secretOptional: false,
+    endpoint: { field: "MISTRAL_BASE_URL", next: "https://llm-b.acme.example/v1" },
+    header: "x-acme",
+  },
   custom: {
     provider: "custom",
     keys: { CUSTOM_API_KEY: "custom-stored", CUSTOM_BASE_URL: "https://vllm-a.acme.example/v1" },

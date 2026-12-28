@@ -119,7 +119,6 @@ function monitorOf({ id, input }: { id: string; input: MonitorCreateInput }): Mo
 
 type Setup = {
   flag?: "on" | "off" | "unreadable";
-  backfillFlag?: "on" | "off" | "unreadable";
   topics?: TopicClusteringSeedTopicRow[];
   traces?: TraceTopicLabelledTrace[];
   hasConversations?: boolean;
@@ -138,7 +137,6 @@ type StoredMonitor = { id: string; input: MonitorCreateInput; deleted: boolean }
 
 type HarnessState = {
   flag: "on" | "off" | "unreadable";
-  backfillFlag: "on" | "off" | "unreadable";
   refuseMonitor: boolean;
   /** Every report is refused while set, as a queue that is down. */
   failReports: boolean;
@@ -345,8 +343,7 @@ function serviceOf({
       now,
     }),
     flags: createApiFixture<FeatureFlagApi>({
-      resolveEnabledState: async (key) =>
-        key === "release_topic_move_backfill" ? state.backfillFlag : state.flag,
+      resolveEnabledState: async () => state.flag,
     }),
     projects: createApiFixture<ProjectApi>({ findOrganizationId: async () => "org_1" }),
     backfill: TopicMoveBackfillService.create({ traces, evaluations }),
@@ -361,7 +358,6 @@ export function harness(setup: Setup = {}) {
   const pageReads: TraceTopicAssignmentPageInput[] = [];
   const state: HarnessState = {
     flag: setup.flag ?? "on",
-    backfillFlag: setup.backfillFlag ?? "on",
     refuseMonitor: setup.refuseMonitor ?? false,
     failReports: false,
     now: NOW,
@@ -417,5 +413,12 @@ export function abortAfterReports(h: TopicMoveHarness, count: number): AbortSign
     if (length === count) controller.abort();
     return length;
   };
+  return controller.signal;
+}
+
+/** A pass cut short before its first page: the evaluation is created and seeded, no history. */
+export function stoppedBeforeHistory(): AbortSignal {
+  const controller = new AbortController();
+  controller.abort();
   return controller.signal;
 }

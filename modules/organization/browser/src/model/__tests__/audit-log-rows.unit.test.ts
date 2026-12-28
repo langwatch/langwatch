@@ -32,6 +32,10 @@ describe("given a recorded action slug", () => {
     ["governance.agent.restore_failed", "Restore failed"],
     ["governance.agent.quarantined", "Quarantined agent"],
     ["governance.agent.restored", "Restored agent"],
+    ["personal_project.view", "Looked inside a personal project"],
+    ["personal_project.right_given", "Gave the right to look inside personal projects"],
+    ["personal_project.right_taken", "Took away the right to look inside personal projects"],
+    ["overseerAccess.request", "Requested overseer access"],
     ["staffAccess.orgCopy", "LangWatch staff started an organization setup copy"],
     ["staffAccess.orgCopyPlanned", "LangWatch staff planned an organization setup copy"],
     ["staffAccess.orgCopyStopped", "LangWatch staff organization setup copy stopped"],
@@ -350,6 +354,24 @@ describe("given consecutive identical events", () => {
   it("never folds a failed attempt into a successful one", () => {
     const runs = groupAuditRuns([row("a"), row("b", { error: "FORBIDDEN" })]);
     expect(runs).toHaveLength(2);
+    const hidden = groupAuditRuns([row("a"), row("b", { hasFailed: true })]);
+    expect(hidden).toHaveLength(2);
+  });
+
+  /** @scenario A burst of identical events by one actor reads as one row */
+  it("keeps the looks of two keys of one person apart, and folds those of one key", () => {
+    const look = { action: "personal_project.view", projects: [{ id: "p1", name: "Olive" }] };
+    const runs = groupAuditRuns([
+      row("a", { ...look, apiKeyId: "key_1" }),
+      row("b", { ...look, apiKeyId: "key_1" }),
+      row("c", { ...look, apiKeyId: "key_2" }),
+      row("d", { ...look, apiKeyId: null }),
+    ]);
+    expect(runs.map((run) => run.entries.map((entry) => entry.id))).toEqual([
+      ["a", "b"],
+      ["c"],
+      ["d"],
+    ]);
   });
 
   /** @scenario A burst of identical events by one actor reads as one row */

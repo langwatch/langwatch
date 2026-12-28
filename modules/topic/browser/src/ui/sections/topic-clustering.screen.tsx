@@ -70,6 +70,11 @@ const CLUSTERING_FAILURE_GUIDANCE: Partial<
     description:
       "Add the API key for your topic clustering or embeddings model in Settings → Model Providers, then run topic clustering again.",
   },
+  model_provider_endpoint_refused: {
+    title: "Your model provider's endpoint isn't allowed",
+    description:
+      "This instance blocks calls to the endpoint set for your topic clustering or embeddings model. Choose an endpoint it allows in Settings → Model Providers, then run topic clustering again.",
+  },
   model_provider_quota: {
     title: "Your model provider refused the request",
     description:
@@ -232,6 +237,7 @@ const SKIP_REASON_COPY: Record<TopicClusteringSkipReason, string> = {
   recently_clustered: "Skipped, your topics were rebuilt recently so this run was not needed yet",
   not_enough_traces: "Skipped, not enough new traces to group yet",
   not_configured: "Skipped, no topic clustering model is set up",
+  organization_suspended: "Skipped, the organization was suspended at the time",
 };
 
 /** What each run mode did, in the customer's terms rather than the enum's. */

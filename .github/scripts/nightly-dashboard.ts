@@ -51,7 +51,7 @@ export const JOBS: NightlyJob[] = [
     title: "Upgrade lab",
     section: "upgrade-lab.md",
     redWhen:
-      "an invariant of the upgrade from the last release to head does not pass, other than B1, N4 or an inconclusive I5, which a hosted runner cannot pass yet",
+      "an invariant of the upgrade from the last release to head does not pass, other than B1, N4 or an inconclusive I5, which a hosted runner cannot pass yet; or a saved evaluator judges, or is switched, differently after the upgrade without a known gap",
   },
   {
     id: "uncached-checks",

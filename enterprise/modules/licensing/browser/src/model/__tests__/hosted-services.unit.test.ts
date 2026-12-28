@@ -20,6 +20,14 @@ describe("the hosted services Settings, Connect lists", () => {
     ]);
   });
 
+  /** @scenario "Managed models names LangWatch's own models in Settings, Connect" */
+  it("says managed models also reaches LangWatch Instant, Evals and Judge on the contract", () => {
+    const managedModels = HOSTED_SERVICES.find((service) => service.id === "managed_models");
+
+    expect(managedModels?.description).toContain("LangWatch Instant, Evals and Judge");
+    expect(managedModels?.description).toContain("contract");
+  });
+
   it("names every service the license registry can entitle", () => {
     expect(HOSTED_SERVICES.map((service) => service.id).toSorted()).toEqual(
       [...CONNECT_SERVICES].toSorted(),

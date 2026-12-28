@@ -69,6 +69,16 @@ export function searchedNamesOf(found: string): string[] {
     );
 }
 
+/**
+ * As `searchedNamesOf`, each also as written with separate accents ("e" and a mark), which the
+ * model's rule leaves out: a name found in one text can be written either way in another.
+ */
+export function searchedSpellingsOf(found: string): string[] {
+  const composed = found.normalize("NFC");
+  const words = [...searchedNamesOf(found), ...searchedNamesOf(composed)];
+  return [...new Set(words.flatMap((word) => [word, word.normalize("NFD")]))];
+}
+
 /** The runs of `text` between the characters it breaks at. */
 function splitAt({
   text,

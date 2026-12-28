@@ -33,7 +33,8 @@ function lastRunOf(state: LastRunColumns): InsightDailyRun["lastRun"] {
     at: lastRunAt,
     outcome: lastRunOutcome,
     reason: state.lastRunReason,
-    filedCount: state.lastRunFiled ?? 0,
+    // Every outcome writes a count but one that could not be known.
+    filedCount: state.lastRunFiled,
     renewedCount: state.lastRunRenewed ?? 0,
     conversationId: state.lastRunConversationId,
   };
@@ -127,15 +128,18 @@ export const UNDECIDED_DAILY_RUN_SETTING: InsightDailyRunSetting = {
   runInFlight: null,
 };
 
-/** What the person chose for the row; null until they turned it on once. */
+/**
+ * What the person chose for the row; null until they turned it on once. Notes are named only
+ * when they wrote some: the setting reads as it did before notes otherwise.
+ */
 function settingsOf({
   hour,
   timezone,
   maxInsights,
+  instructions,
 }: InsightDailyScheduleState): InsightDailyRunSetting["settings"] {
-  return hour === null || timezone === null || maxInsights === null
-    ? null
-    : { hour, timezone, maxInsights };
+  if (hour === null || timezone === null || maxInsights === null) return null;
+  return { hour, timezone, maxInsights, ...(instructions === null ? {} : { instructions }) };
 }
 
 /**

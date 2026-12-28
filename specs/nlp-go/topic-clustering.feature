@@ -131,7 +131,7 @@ Feature: Topic clustering runs on langevals
   @unit
   Scenario: A key that arrives in the request is used, never refused
     Given langevals has no provider keys of its own
-    And the request carries an API key, an endpoint, or Bedrock or Vertex credentials for its models
+    And the request carries an API key, an endpoint with its key, or Bedrock or Vertex credentials for its models
     When langevals answers
     Then it runs, and each model call carries the credentials from the request
 

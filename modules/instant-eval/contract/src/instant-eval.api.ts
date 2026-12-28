@@ -2,6 +2,7 @@ import type { Actor, RestCredentialPrincipal } from "@langwatch/authorization";
 import type {
   InstantEvalClassifierLimits,
   InstantEvalJudgement,
+  InstantEvalLateSpend,
   InstantEvalQuestion,
   InstantEvalVerdict,
 } from "@langwatch/instant-eval-judge-contract";
@@ -23,6 +24,7 @@ import type {
   InstantEvalSampleWire,
   InstantEvalShorthandInput,
   InstantEvalTraceResultWire,
+  SelfHostedJudgeAccess,
 } from "./instant-eval.schemas.ts";
 
 /**
@@ -117,7 +119,13 @@ export interface InstantEvalMonitorJudgment {
   /** The trace's start, epoch milliseconds: the row's partition and retention anchor. */
   readonly occurredAt: number;
   readonly question: InstantEvalQuestion;
-  readonly inputs: Readonly<{ input?: string; output?: string; contexts?: readonly string[] }>;
+  readonly inputs: Readonly<{
+    input?: string;
+    output?: string;
+    contexts?: readonly string[];
+    /** Other variables the judge's prompt names, such as `{{conversation}}`. */
+    named?: readonly Readonly<{ name: string; text: string }>[];
+  }>;
   readonly judgeModel: InstantEvalJudgeModel;
 }
 
@@ -161,6 +169,9 @@ export interface InstantEvalApi {
    * organization's own switch, a word with their admin, or a word with us.
    */
   getOptInAccess(input: { projectId: string; userId: string }): Promise<InstantEvalOptInAccess>;
+
+  /** A self-hosted organization's judge access for the checkup; no project or member is read. */
+  getSelfHostedJudgeAccess(input: { organizationId: string }): Promise<SelfHostedJudgeAccess>;
 
   /** What is left of the organization's free allowance; null where none bounds it. */
   getFreeAllowance(input: { organizationId: string }): Promise<InstantEvalFreeAllowance>;
@@ -239,10 +250,14 @@ export interface InstantEvalApi {
    */
   classify(input: {
     projectId: string;
+    /** The caller's organization when it names no project; `projectId` is then its rate share. */
+    organizationId?: string;
     text: string;
     questions: readonly InstantEvalQuestion[];
     /** Aborts the judgement when the caller has gone, as a hosted call's request does. */
     signal?: AbortSignal;
+    /** Told what a send cost when its usage came only after the call gave it up. */
+    onLateSpend?: (spend: InstantEvalLateSpend) => void;
   }): Promise<InstantEvalJudgement>;
 
   /**
@@ -258,8 +273,14 @@ export interface InstantEvalApi {
    */
   getJudgeLimits(): InstantEvalClassifierLimits;
 
-  /** What judging these input tokens cost LangWatch and what the customer is charged, in USD. */
-  priceOf(input: { inputTokens: number }): { costUsd: number; priceUsd: number };
+  /**
+   * What a judgement cost LangWatch and what the customer is charged, in USD: its input tokens at
+   * the listed rate, or `costNanoUsd`, the summed cost of its calls, when it was routed.
+   */
+  priceOf(input: { inputTokens: number; costNanoUsd?: number }): {
+    costUsd: number;
+    priceUsd: number;
+  };
 
   /**
    * Main's hosted-call recorder: a Connect licence's judgements, billed to the calling key. It
@@ -273,6 +294,8 @@ export interface InstantEvalApi {
     costUsd: number;
     priceUsd: number;
     occurredAt: Instant;
+    /** The caller's id for this spend, the same on a retry, so it is billed once. */
+    batchId?: string;
   }): Promise<void>;
 
   /**

@@ -48,10 +48,10 @@ Feature: LangWatch Models overview
       Then the id breaks after "langwatch/" and never inside the model's name
 
     @unit
-    Scenario: Judge has no API affordance
-      Given an administrator opens the Models overview
-      Then the Judge card has no Copy id button
-      And it says it is used inside LangWatch and is not available through the API
+    Scenario: Judge can be copied like the other models
+      Given an administrator of an organization with the models API opens the Models overview
+      Then the Judge card has a Copy id button
+      And it no longer says it is not available through the API
 
   Rule: A model id is copied only where the API can be called
 
@@ -99,7 +99,8 @@ Feature: LangWatch Models overview
       When an administrator opens the Models overview
       Then the cards with cloud prices, the free allowance and the month's spend are not shown
       And nothing is read for them
-      And the page says the models API is available on LangWatch cloud, that a self-hosted install is connected in Settings, Connect, and links to the docs
+      And the page says the models API is available on LangWatch cloud, that a self-hosted install reaches it through LangWatch Connect, which an Enterprise licence enables and Settings, Connect reports on, and links to the docs
+      And it does not tell the admin to switch Connect on, because Connect as a whole has no switch in Settings, Connect
 
   Rule: The summary strip never invents a figure
 

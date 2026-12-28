@@ -6,6 +6,7 @@
 
 import {
   INSTANT_EVAL_QUESTION_KINDS,
+  isInstantEvalJudgeDecisionKind,
   type InstantEvalJudgeRouteTable,
   type InstantEvalJudgeRouting,
   type InstantEvalJudgement,
@@ -55,8 +56,7 @@ export function instantEvalJudgeFirstSendLeadsOf({
 }): number[] {
   const isShareable = (plan: InstantEvalJudgeRoutePlan) => {
     if (plan.gate) return false;
-    const kind = table.backends[plan.primary]?.kind;
-    return kind === "jev" || kind === "decisions";
+    return isInstantEvalJudgeDecisionKind(table.backends[plan.primary]?.kind);
   };
   return plans.map((plan, at) =>
     isShareable(plan) ? plans.findIndex((lead) => isSameFirstSend(lead, plan)) : at,
@@ -123,7 +123,12 @@ export function instantEvalMergedJudgementOf({
   return {
     verdicts,
     ...(skippedReason ? { skippedReason } : {}),
+    ...(skippedReason && parts.some((part) => part.judgement.isTimedOut)
+      ? { isTimedOut: true }
+      : {}),
+    ...(parts.some((part) => part.judgement.mayStillBeCharged) ? { mayStillBeCharged: true } : {}),
     inputTokens: parts.reduce((sum, part) => sum + part.judgement.inputTokens, 0),
+    outputTokens: parts.reduce((sum, part) => sum + (part.judgement.outputTokens ?? 0), 0),
     isTextTruncated: parts.some((part) => part.judgement.isTextTruncated),
     limiterWaitMs: Math.max(0, ...parts.map((part) => part.judgement.limiterWaitMs ?? 0)),
     costNanoUsd: parts.reduce((sum, part) => sum + (part.judgement.costNanoUsd ?? 0), 0),

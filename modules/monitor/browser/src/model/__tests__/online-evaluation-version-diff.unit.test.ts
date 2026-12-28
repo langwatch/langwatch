@@ -39,6 +39,21 @@ describe("given two versions of an LLM judge", () => {
     ]);
   });
 
+  /** @scenario "A version that only moves a message to another role shows in the prompt's changes" */
+  it("reads a message moved to another role as a changed prompt, beside a changed model", () => {
+    const versionOf = ({ model, role }: { model: string; role: string }) =>
+      judge({ model, prompt: "Be fair.", messages: [{ role, content: "Is {{output}} polite?" }] });
+    const changes = evaluatorVersionChanges({
+      before: versionOf({ model: "openai/gpt-5-mini", role: "user" }),
+      after: versionOf({ model: "openai/gpt-5", role: "assistant" }),
+    });
+    expect(changes.map((change) => change.key)).toEqual(["model", "prompt"]);
+    expect(changes[1]).toMatchObject({
+      before: "User:\nIs {{output}} polite?",
+      after: "Assistant:\nIs {{output}} polite?",
+    });
+  });
+
   it("finds nothing when a version repeats the one before it", () => {
     const version = judge({ model: "openai/gpt-5", prompt: "Same" });
     expect(evaluatorVersionChanges({ before: version, after: version })).toEqual([]);
@@ -102,19 +117,58 @@ describe("given two versions of a deterministic judge", () => {
   });
 
   /** @scenario "Compare shows what a deterministic version changed" */
-  it("reads a move from an LLM judge as the engine becoming Deterministic", () => {
+  it("reads a move from an LLM judge as the engine becoming Query result", () => {
     const changes = evaluatorVersionChanges({
       before: judge({ model: "openai/gpt-5", prompt: "Same" }),
       after: deterministic({ resultType: "matched", column: "matched", failOnMatch: true }),
     });
     expect(changes.find((change) => change.key === "engine")).toMatchObject({
       before: "LLM judge",
-      after: "Deterministic",
+      after: "Query result",
     });
     expect(changes.find((change) => change.key === "column")).toMatchObject({
       status: "added",
       after: "matched",
     });
+  });
+});
+
+describe("given two versions of an exact check", () => {
+  const check = (evaluatorType: string, settings: Record<string, unknown>) => ({
+    id: "version",
+    type: "evaluator",
+    config: { evaluatorType, settings },
+  });
+
+  /** @scenario "Compare shows what changed in an exact check" */
+  it("shows the switch that changed in an exact match", () => {
+    const match = (case_sensitive: boolean) => check("langevals/exact_match", { case_sensitive });
+    expect(evaluatorVersionChanges({ before: match(false), after: match(true) })).toEqual([
+      {
+        key: "ignoresCase",
+        label: "Ignore upper and lower case",
+        status: "changed",
+        kind: "value",
+        before: "On",
+        after: "Off",
+      },
+    ]);
+  });
+
+  /** @scenario "Compare shows what changed in an exact check" */
+  it("shows the rules before and after", () => {
+    const rules = (value: string) =>
+      check("langevals/basic", { rules: [{ field: "output", rule: "contains", value }] });
+    expect(evaluatorVersionChanges({ before: rules("refund"), after: rules("return") })).toEqual([
+      {
+        key: "rules",
+        label: "Pass when",
+        status: "changed",
+        kind: "text",
+        before: 'Output contains "refund"',
+        after: 'Output contains "return"',
+      },
+    ]);
   });
 });
 
@@ -181,5 +235,34 @@ describe("given two versions of a PII judge that differ only in a kept setting",
     const changes = evaluatorVersionChanges({ before: pii("en", 0.5), after: pii("nl", 0.7) });
 
     expect(changes.map((change) => change.key)).toEqual(["piiConfidence", "piiKept"]);
+  });
+});
+
+describe("given two versions of a judge that learn from other examples", () => {
+  /** @scenario "Compare shows the examples a version added and removed" */
+  it("shows the one added and the one removed, each with its answer and note", () => {
+    const holding = (annotationId: string, output: string, note: string) => {
+      const version = judge({ model: "openai/gpt-5", prompt: "Same" });
+      const example = { annotationId, variables: { output }, expected: { passed: false }, note };
+      return { ...version, engine: { ...version.engine, examples: [example] } };
+    };
+
+    const changes = evaluatorVersionChanges({
+      before: holding("annotation_1", "Sure, whatever.", ""),
+      after: holding("annotation_2", "x".repeat(400), "Says nothing."),
+    });
+
+    expect(changes).toEqual([
+      expect.objectContaining({
+        label: "Example",
+        status: "added",
+        after: `${"x".repeat(300)}...\nShould be Fail. Says nothing.`,
+      }),
+      expect.objectContaining({
+        label: "Example",
+        status: "removed",
+        before: "Sure, whatever.\nShould be Fail",
+      }),
+    ]);
   });
 });

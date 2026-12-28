@@ -5,17 +5,19 @@ import { Info } from "lucide-react";
 import {
   type PiiRedactionModel,
   piiRedactionModelPriceIn,
-  PII_REDACTION_MODEL_PRICE_UNIT,
+  piiRedactionModelPriceUnit,
   STRICT_BILLING_NOTE,
   includedFor,
   strictFallbackNote,
   strictFreeNote,
+  stoppedUntilOf,
+  strictStoppedLabel,
 } from "../../model/pii-redaction-level-offer.ts";
 
 /**
- * "$0.50 per 1M characters excl. VAT, pay as you go" (euros to a euro subscription), or
+ * "$0.50 per 1M characters, pay as you go", or in euros where the organization pays in them, or
  * "Included for your organization" when free ("with your Enterprise licence" self-hosted), with
- * the billing and fallback notes behind an (i).
+ * the billing and fallback notes behind an (i). While the monthly limit stopped it, only that.
  */
 export function PiiRedactionModelPrice({ model }: { model: PiiRedactionModel }) {
   if (!model.free && model.currency === "unknown") {
@@ -37,6 +39,14 @@ export function PiiRedactionModelPrice({ model }: { model: PiiRedactionModel }) 
       </HStack>
     );
   }
+  const until = stoppedUntilOf(model);
+  if (until) {
+    return (
+      <Text fontSize="sm" fontWeight="600" data-testid="pii-redaction-model-price">
+        {strictStoppedLabel(until)}
+      </Text>
+    );
+  }
   const { free, split } = model;
   const licensed = model.free && model.licensed;
   return (
@@ -45,7 +55,7 @@ export function PiiRedactionModelPrice({ model }: { model: PiiRedactionModel }) 
         {model.free ? "Included" : piiRedactionModelPriceIn(model.currency)}
       </Text>
       <Text fontSize="xs" color="fg.muted">
-        {free ? includedFor({ licensed }) : PII_REDACTION_MODEL_PRICE_UNIT}
+        {model.free ? includedFor({ licensed }) : piiRedactionModelPriceUnit(model.currency)}
       </Text>
       <Tooltip
         contentProps={{ maxWidth: "320px" }}

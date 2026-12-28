@@ -58,10 +58,12 @@ import {
 } from "../../../../rules/trace-evaluation-mapping.rules.ts";
 import { mapEventAttrsToEvent } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
 import { type EventSpanRow } from "../../../../rules/trace-event-attribute-mapping.rules.ts";
+import { MAX_SPANS_PER_TRACE } from "../../../../rules/trace-span-read-limits.rules.ts";
 import {
   newestThreadTracesWithinBudget,
   type ThreadTraceRow,
 } from "../../rules/thread-read-budget.rules.ts";
+import { traceIdSelection } from "../../rules/trace-id-selection.rules.ts";
 import { translateLegacyFilters } from "../../rules/trace-legacy-filter-conditions.rules.ts";
 import {
   type PromptStudioSpanRow,
@@ -218,13 +220,6 @@ function aggregateTopicCounts(rows: TopicCountRow[]): TopicCountsResult {
  * IDs in span names) flooding the response.
  */
 const DISTINCT_FIELD_NAMES_LIMIT = 10_000;
-
-/**
- * Upper bound on spans returned per trace by the spans-join read path — high enough not to
- * truncate a real agentic trace while still bounding a pathologically large one's payload. A
- * trace that reaches this many spans is logged as a potential truncation.
- */
-const MAX_SPANS_PER_TRACE = 10_000;
 
 /** Caps the joined span read's own memory instead of drawing on the server's total budget. */
 const JOINED_SPAN_READ_SETTINGS = {
@@ -416,7 +411,9 @@ function buildPageFilterClauses({
 
   // Explicit trace ID filter — when callers provide specific trace IDs
   const traceIdFilter =
-    traceIds && traceIds.length > 0 ? " AND ts.TraceId IN ({traceIds:Array(String)})" : "";
+    traceIds && traceIds.length > 0
+      ? ` AND ${traceIdSelection({ column: "ts.TraceId", traceIds }).sql}`
+      : "";
   return { extraFilters, traceIdFilter };
 }
 
@@ -493,7 +490,9 @@ function buildPageSharedParams({
     startDate: startDate ?? 0,
     endDate: endDate ?? nowInstant().epochMilliseconds,
     ...filterParams,
-    ...(traceIds && traceIds.length > 0 ? { traceIds } : {}),
+    ...(traceIds && traceIds.length > 0
+      ? traceIdSelection({ column: "ts.TraceId", traceIds }).params
+      : {}),
     ...(effectiveQuery
       ? {
           searchQuery: `%${effectiveQuery.replace(/[%_\\]/g, "\\$&").toLowerCase()}%`,
@@ -504,15 +503,6 @@ function buildPageSharedParams({
     // cursor-scoped binding would leave {scrollStart} unbound there.
     // Only present when the SQL references it.
     ...(scrollStart !== undefined ? { scrollStart } : {}),
-  };
-}
-
-/** What a failed list read logs: the project, and the error's message and stack. */
-function listFailureLogFields({ projectId, error }: { projectId: string; error: unknown }) {
-  return {
-    projectId,
-    error: error instanceof Error ? error.message : error,
-    stack: error instanceof Error ? error.stack : undefined,
   };
 }
 
@@ -919,7 +909,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces from ClickHouse",
           );
@@ -987,7 +977,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               prefix,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to resolve trace ID by prefix from ClickHouse",
           );
@@ -1139,7 +1129,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               threadId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces by thread ID from ClickHouse",
           );
@@ -1247,7 +1237,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             {
               projectId,
               threadIds,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch traces by thread IDs from ClickHouse",
           );
@@ -1369,7 +1359,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         this.logger.warn(
           {
             scrollId,
-            error: e instanceof Error ? e.message : e,
+            error: e,
           },
           "Invalid scrollId, starting from beginning",
         );
@@ -1683,7 +1673,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           };
         } catch (error) {
           this.logger.warn(
-            listFailureLogFields({ projectId: input.projectId, error }),
+            { projectId: input.projectId, error },
             "Failed to fetch all traces from ClickHouse",
           );
           throw error;
@@ -1847,7 +1837,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId: input.projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch topic counts from ClickHouse",
           );
@@ -1935,7 +1925,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId: input.projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch customers and labels from ClickHouse",
           );
@@ -1948,6 +1938,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
   async findSpanForPromptStudio({
     projectId,
     spanId,
+    protections,
   }: {
     projectId: string;
     spanId: string;
@@ -1993,14 +1984,14 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           });
 
           const rows = promptStudioSpanRowsSchema.parse(await queryResult.json());
-          return derivePromptStudioSpan({ rows, spanId }) ?? null;
+          return derivePromptStudioSpan({ rows, spanId, protections }) ?? null;
         } catch (error) {
           if (HandledError.isHandled(error)) throw error;
           this.logger.warn(
             {
               projectId,
               spanId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch span for prompt studio from ClickHouse",
           );
@@ -2118,7 +2109,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
           this.logger.warn(
             {
               projectId,
-              error: error instanceof Error ? error.message : error,
+              error,
             },
             "Failed to fetch distinct field names from ClickHouse",
           );
@@ -2216,12 +2207,17 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
             searchFilter,
             traceIdFilter,
           });
+        // Named ids that fit on one page are all on it, so the page itself is the count.
+        const isWholeOnPage =
+          !cursor && traceIds !== undefined && traceIds.length > 0 && traceIds.length <= pageSize;
         const [countResult, idsResult] = await Promise.all([
-          clickHouseClient.query({
-            query: countQuery,
-            query_params: sharedParams,
-            format: "JSONEachRow",
-          }),
+          isWholeOnPage
+            ? null
+            : clickHouseClient.query({
+                query: countQuery,
+                query_params: sharedParams,
+                format: "JSONEachRow",
+              }),
           clickHouseClient.query({
             query: idQuery,
             query_params: {
@@ -2234,11 +2230,11 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
         ]);
 
         const [countRows, idRows] = await Promise.all([
-          countResult.json().then((rows) => totalRowsSchema.parse(rows)),
+          countResult ? countResult.json().then((rows) => totalRowsSchema.parse(rows)) : null,
           idsResult.json().then((rows) => traceIdRowsSchema.parse(rows)),
         ]);
 
-        const totalHits = parseInt(countRows[0]?.total ?? "0", 10);
+        const totalHits = countRows ? parseInt(countRows[0]?.total ?? "0", 10) : idRows.length;
         const pageTraceIds = idRows.map((r) => r.TraceId);
 
         if (pageTraceIds.length === 0) {
@@ -2813,7 +2809,7 @@ export class TraceLegacyReadClickHouseRepository extends TraceLegacyReadReposito
       this.logger.warn(
         {
           projectId,
-          error: error instanceof Error ? error.message : error,
+          error,
         },
         "OccurredAt resolve for batch trace read failed; falling back to unbounded summary read",
       );

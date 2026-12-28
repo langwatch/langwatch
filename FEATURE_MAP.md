@@ -19,6 +19,7 @@ prompt-management/   — Prompts, Prompt Playground
 library/             — Agents, Workflows, Evaluators, Datasets
 dashboards/          — Dashboards and their widgets, Analytics Reports
 triggers/            — Automations / alerts
+insights/            — Each person's own findings, filed by a daily run or saved from Langy
 ai-gateway/          — Virtual Keys, Budgets, Governance, Inventory (ingestion)
 settings/            — Model Providers, Model Defaults, Project Secrets
 support/             — Bug reports, Langy local control
@@ -88,6 +89,7 @@ Legend: ✅ present · — absent · `—` no SDK/CLI/skill/MCP by design
 | Dashboards                   |   ✅   |   ✅   |   —    | ✅  |      —       | ✅  | ✅  |        —         | ✅  |  —   |
 | Analytics Reports            |   ✅   |   ✅   |   —    | ✅  |      —       | ✅  | ✅  |        —         | ✅  |  —   |
 | Triggers                     |   ✅   |   ✅   |   ✅   | ✅  |      ✅      | ✅  | ✅  |        —         | ✅  |  —   |
+| Insights                     |   —    |   —    |   —    |  —  |      —       | ✅  | ✅  |        —         | ✅  |  —   |
 | **AI Gateway**               |        |        |        |     |              |     |     |                  |     |      |
 | Virtual Keys                 |   —    |   —    |   —    | ✅  |      —       | ✅  |  —  |        —         | ✅  |  ✅  |
 | Budgets                      |   —    |   —    |   —    | ✅  |      —       | ✅  |  —  |        —         | ✅  |  ✅  |

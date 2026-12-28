@@ -31,6 +31,7 @@ function countOver(rows: unknown[]) {
       organizationsResolved.push(organizationId);
       return vendor;
     },
+    privateTargetOf: () => undefined,
   });
   const counts = TraceCountClickHouseRepository.create(
     new ClickHouseQueryClient({

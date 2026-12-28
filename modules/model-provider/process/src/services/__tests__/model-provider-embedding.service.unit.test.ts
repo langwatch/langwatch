@@ -21,9 +21,11 @@ const FEATURE = "analytics.topic_clustering_embeddings";
 function harness({
   listCosts = async () => [],
   failOnCall,
+  reportsUsage = true,
 }: {
   listCosts?: () => Promise<never[]>;
   failOnCall?: number;
+  reportsUsage?: boolean;
 } = {}) {
   let inFlight = 0;
   let mostInFlight = 0;
@@ -41,14 +43,19 @@ function harness({
       if (failing) throw new Error("provider unavailable");
       return {
         embeddings: values.map((value) => [value.length, 1]),
-        usage: { tokens: values.length * 3 },
+        usage: { tokens: reportsUsage ? values.length * 3 : Number.NaN },
         warnings: [],
       };
     },
   });
   const service = ModelProviderEmbeddingService.create({
     execution: {
-      resolveEmbedding: async () => ({ handle, model: MODEL, modelProviderId: "provider_1" }),
+      resolveEmbedding: async () => ({
+        handle,
+        model: MODEL,
+        modelProviderId: "provider_1",
+        projectRates: [],
+      }),
     },
     aiCallFailures: AiCallFailureService.create(),
     costRules: { listCosts },
@@ -131,6 +138,21 @@ describe("ModelProviderEmbeddingService", () => {
     expect(failure.costUsd).toBeCloseTo(tokens * (rate?.inputCostPerToken ?? 0), 12);
   });
 
+  /** @scenario "Embeddings a provider reports no usage for are counted from their text" */
+  it("counts about four bytes a token when the provider reports no usage", async () => {
+    const { service, metered } = harness({ reportsUsage: false });
+
+    const answer = await service.embed({
+      projectId: "project_1",
+      featureKey: FEATURE,
+      texts: ["x".repeat(400), "é".repeat(100)],
+    });
+
+    expect(answer.tokens).toBe(150);
+    expect(answer.costUsd).toBeGreaterThan(0);
+    expect(metered.map(({ tokens }) => tokens)).toEqual([150]);
+  });
+
   it("leaves the embeddings unpriced when the project's cost rules cannot be read", async () => {
     const { service } = harness({
       listCosts: async () => {
@@ -145,5 +167,66 @@ describe("ModelProviderEmbeddingService", () => {
     });
 
     expect(answer.costUsd).toBeNull();
+  });
+});
+
+describe("given the project's own cost rule for the embeddings model (10986)", () => {
+  const ownRule = {
+    id: "cost_embed",
+    organizationId: "organization_1",
+    scopeType: "PROJECT" as const,
+    scopeId: "project_1",
+    model: MODEL,
+    regex: "text-embedding-3-small$",
+    inputCostPerToken: 1e-6,
+    outputCostPerToken: 0,
+    cacheReadCostPerToken: null,
+    cacheCreationCostPerToken: null,
+    cacheCreation1hCostPerToken: null,
+    createdAt: new Date(0),
+    updatedAt: new Date(0),
+  };
+
+  /** @scenario A platform call priced by the project's own cost rule carries that price to the ledger */
+  it("reads the rules once, hands them to each metered call and prices the run by them", async () => {
+    const metered: MeteredCall[] = [];
+    let reads = 0;
+    const handle = new MockEmbeddingModelV3({
+      maxEmbeddingsPerCall: 100,
+      doEmbed: async ({ values }) => ({
+        embeddings: values.map(() => [1]),
+        usage: { tokens: values.length * 3 },
+        warnings: [],
+      }),
+    });
+    const service = ModelProviderEmbeddingService.create({
+      execution: {
+        resolveEmbedding: async (input) => ({
+          handle,
+          model: MODEL,
+          modelProviderId: "provider_1",
+          projectRates: input.projectRates ?? [],
+        }),
+      },
+      aiCallFailures: AiCallFailureService.create(),
+      costRules: {
+        listCosts: async () => {
+          reads += 1;
+          return [ownRule];
+        },
+      },
+      metering: { recordEmbeddings: async ({ call }) => void metered.push(call) },
+    });
+
+    const answer = await service.embed({
+      projectId: "project_1",
+      featureKey: FEATURE,
+      texts: textsOf(150),
+    });
+
+    expect(reads).toBe(1);
+    expect(metered).toHaveLength(2);
+    expect(metered.every((call) => call.projectRates?.[0]?.regex === ownRule.regex)).toBe(true);
+    expect(answer.costUsd).toBeCloseTo(150 * 3 * 1e-6, 12);
   });
 });

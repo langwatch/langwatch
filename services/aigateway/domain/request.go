@@ -83,7 +83,8 @@ func (r *Request) ModelBodyPath() string {
 	if r.ElevenLabs != nil {
 		return ElevenLabsModelField
 	}
-	if r.Type == RequestTypeRealtimeSession {
+	if r.Type == RequestTypeRealtimeSession &&
+		(r.RealtimeSession == nil || r.RealtimeSession.Vendor != RealtimeVendorGemini) {
 		return "session.model"
 	}
 	return "model"
@@ -194,11 +195,11 @@ func GeminiSurface() Surface {
 }
 
 // DecisionsSurface is POST /v1/decisions: OpenAI's Decisions API, relayed
-// to the provider as the caller wrote it apart from the resolved model. No
-// other vendor serves this wire, so only an OpenAI credential may receive
-// the body.
+// to the provider as the caller wrote it apart from the resolved model.
+// OpenAI and Azure OpenAI (at /openai/v1/decisions) serve this wire, so
+// only those credentials may receive the body.
 func DecisionsSurface() Surface {
-	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI}}
+	return Surface{Name: "/v1/decisions", Providers: []ProviderID{ProviderOpenAI, ProviderAzure}}
 }
 
 // GeminiDecisionsSurface is POST /v1beta/decisions: Google's Decisions API,
@@ -210,11 +211,19 @@ func GeminiDecisionsSurface() Surface {
 	return Surface{Name: "/v1beta/decisions", Providers: []ProviderID{ProviderGemini}}
 }
 
-// SystemOneSurface is POST /v1/systemone: TypeSafe Jev's System One wire,
-// relayed to the provider as the caller wrote it apart from the resolved
-// model. Only a TypeSafe credential may receive the body.
+// SystemOneSurface is POST /v1/systemone: the System One wire of TypeSafe's
+// Jev and of Microsoft's decision models on Azure, relayed to the provider as
+// the caller wrote it apart from the resolved model. Only those two
+// credentials may receive the body.
 func SystemOneSurface() Surface {
-	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe}}
+	return Surface{Name: "/v1/systemone", Providers: []ProviderID{ProviderTypeSafe, ProviderAzure}}
+}
+
+// LangWatchForwardSurface is a System One or Decisions call for one of
+// LangWatch's own models on a connected install: only the langwatch provider
+// slot may receive it, so it reaches LangWatch with the licence (ADR-271 d7).
+func LangWatchForwardSurface(route string) Surface {
+	return Surface{Name: route, Providers: []ProviderID{ProviderLangWatch}}
 }
 
 // IsSurfaceOnlyProvider reports a provider that answers its own raw-forward

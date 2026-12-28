@@ -155,10 +155,14 @@ export const virtualKeyTrpcTransport: TrpcRouterDeclaration<GatewayApi, typeof v
         scopes: input.scopes,
         traceProjectId: input.traceProjectId,
         guardrailAttachments: input.config?.guardrailAttachments,
+        routingPolicyId: input.routingPolicyId,
+        routingMode: input.routingMode,
+        config: input.config,
       });
       const updated = await app.updateVirtualKey({
         id: input.id,
         organizationId: input.organizationId,
+        seenRevision: input.seenRevision,
         name: input.name,
         description: input.description,
         scopes: input.scopes,

@@ -14,6 +14,10 @@ import { UserApi, userTrpc, type UserCaller } from "@langwatch/user-contract";
 /** Why every account procedure below asks for no permission. */
 const OWN_ACCOUNT = "operates on the session user's own account, so no tenant scope applies";
 
+/** Why the held-back sign-in methods ask for no permission. */
+const DEPLOYMENT_WIDE =
+  "the same answer for every signed-in person on this deployment, no tenant's data";
+
 /** Why the avatar URL asks for no permission. */
 const ANY_SIGNED_IN =
   "a photo shows wherever a person is shown, across organizations; the object's purpose and owner kind gate it";
@@ -94,6 +98,10 @@ export const userTrpcTransport: TrpcRouterDeclaration<UserApi, typeof userTrpc> 
   .procedure("getLinkedAccounts")
   .noPermission({ reason: OWN_ACCOUNT })
   .handle(({ app, actor }) => app.listLinkedAccounts({ userId: actor.id }))
+
+  .procedure("getHeldBackSignInMethods")
+  .noPermission({ reason: DEPLOYMENT_WIDE })
+  .handle(async ({ app }) => ({ heldBack: await app.findHeldBackSignInMethods() }))
 
   // The session travels as middleware context: the offer follows how THIS sign-in happened.
   .procedure("secureAccountNudge")

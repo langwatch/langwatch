@@ -1,8 +1,15 @@
-import { HandledError, remediation, ValidationError } from "@langwatch/handled-error";
+import {
+  HandledError,
+  isZodLikeError,
+  remediation,
+  ValidationError,
+} from "@langwatch/handled-error";
 
-import { CODING_ASSISTANT_SURFACES_ONLY_NEEDLE } from "./catalog/codex-refusal-message.ts";
 import type { ModelRole } from "./catalog/model-feature-registry.ts";
 import { ROUTING_HANDLE_RULE } from "./model-provider.ts";
+
+/** Shared refusal needle so error classifier recognizes codex surface enforcement. */
+export const CODING_ASSISTANT_SURFACES_ONLY_NEEDLE = "serves the coding-assistant surfaces only";
 
 export const MODEL_NOT_CONFIGURED_CAUSE = "MODEL_NOT_CONFIGURED" as const;
 
@@ -905,8 +912,11 @@ export class AiCallFailedError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
-  /** The provider's / SDK's own sentence. */
-  readonly originalErrorMessage: string;
+  readonly #originalErrorMessage: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
+  /** What the call cost when the model answered and the answer was refused; for our own books. */
+  readonly costUsd: number | undefined;
 
   constructor({
     featureKey,
@@ -914,6 +924,8 @@ export class AiCallFailedError extends HandledError {
     featureDisplayName,
     originalErrorMessage,
     retryable = true,
+    model,
+    costUsd,
     reasons,
   }: {
     featureKey: string;
@@ -922,6 +934,8 @@ export class AiCallFailedError extends HandledError {
     originalErrorMessage: string;
     /** False when the provider refused the request itself (a 4xx): a retry gets the same answer. */
     retryable?: boolean;
+    model?: string;
+    costUsd?: number;
     /** The wrapped failure, so a handled cause keeps its code on the chain. */
     reasons?: readonly Error[];
   }) {
@@ -940,7 +954,17 @@ export class AiCallFailedError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
-    this.originalErrorMessage = originalErrorMessage;
+    this.#originalErrorMessage = originalErrorMessage;
+    this.model = model;
+    this.costUsd = costUsd;
+  }
+
+  /**
+   * The provider's / SDK's own sentence. It can quote the request, so it is no field of the
+   * error: a logger writes every field.
+   */
+  get originalErrorMessage(): string {
+    return this.#originalErrorMessage;
   }
 
   /** Never `originalErrorMessage`: a provider's text can echo a key, and the key may be ours. */
@@ -959,6 +983,59 @@ export class AiCallFailedError extends HandledError {
   }
 }
 
+const TIMEOUT_NAMES: ReadonlySet<string> = new Set(["TimeoutError", "AbortError"]);
+
+/**
+ * An answer outside the schema: a Zod error where the model answers through a tool (Anthropic and
+ * Bedrock), the model library's own error where it is asked for JSON (every other provider).
+ */
+function isInvalidAnswer(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  return error instanceof Error && error.name === "AI_NoObjectGeneratedError";
+}
+
+/** The provider's failure, a timeout or an invalid answer; anything else is LangWatch's own. */
+function isModelFailure(error: unknown): boolean {
+  if (isZodLikeError(error)) return true;
+  if (!(error instanceof Error)) return false;
+  // The model library names every error it throws with this prefix.
+  return error.name.startsWith("AI_") || TIMEOUT_NAMES.has(error.name);
+}
+
+/** A provider's own refusal (a 4xx) says it is not retryable; a timeout or outage is. */
+function isRetryableFailure(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return true;
+  // Out of retries, the library wraps the last attempt's error.
+  if ("lastError" in error) return isRetryableFailure(error.lastError);
+  return !("isRetryable" in error) || error.isRetryable !== false;
+}
+
+/**
+ * What a failed `generateStructured` is thrown as: the model's failure as `AiCallFailedError`,
+ * retryable unless the provider refused or the answer missed the schema. A handled error, or one
+ * of LangWatch's own, comes back as it is.
+ */
+export function structuredFailureOf({
+  error,
+  feature,
+  invalidAnswer,
+}: {
+  error: unknown;
+  feature: Readonly<{ featureKey: string; role: ModelRole; featureDisplayName: string }>;
+  /** The sentence for an answer outside the schema. */
+  invalidAnswer: string;
+}): unknown {
+  if (error instanceof HandledError || !isModelFailure(error)) return error;
+  const isInvalid = isInvalidAnswer(error);
+  const reason = error instanceof Error ? error.message : String(error);
+  return new AiCallFailedError({
+    ...feature,
+    originalErrorMessage: (isInvalid ? invalidAnswer : reason).split("\n")[0]!.slice(0, 600),
+    retryable: !isInvalid && isRetryableFailure(error),
+    ...(error instanceof Error ? { reasons: [error] } : {}),
+  });
+}
+
 /**
  * The provider's content filter refused the text it was asked to work on (Azure answers 400
  * `content_filter`). The model settings are fine and a retry gets the same answer.
@@ -971,15 +1048,19 @@ export class AiContentFilteredError extends HandledError {
   readonly featureKey: string;
   readonly role: ModelRole;
   readonly featureDisplayName: string;
+  /** The model that ran, when the caller resolved one: "openai/gpt-6.2-sol". */
+  readonly model: string | undefined;
 
   constructor({
     featureKey,
     role,
     featureDisplayName,
+    model,
   }: {
     featureKey: string;
     role: ModelRole;
     featureDisplayName: string;
+    model?: string;
   }) {
     super("ai_content_filtered", `The provider's content filter refused "${featureKey}".`, {
       httpStatus: 422,
@@ -992,6 +1073,7 @@ export class AiContentFilteredError extends HandledError {
     this.featureKey = featureKey;
     this.role = role;
     this.featureDisplayName = featureDisplayName;
+    this.model = model;
   }
 
   /** Read by the global model-failure interceptor, so a caller with no onError still reports it. */

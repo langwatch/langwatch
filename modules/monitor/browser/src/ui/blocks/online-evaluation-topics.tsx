@@ -52,27 +52,21 @@ export function OnlineEvaluationTopicsCard({
   onPickOutcome: (monitorId: string) => void;
 }) {
   const outcome = topics.outcome;
-  const description = "Share of conversations in this window. Pick a topic to open its traces.";
   if (topics.topics.length === 0) {
     return (
-      <Card title="Topics" description={description} padding="lg" data-testid="results-topics">
-        <ChartEmptyState
-          title="No topics in this window"
-          description="Topics show here once a window has grouped its conversations."
-          height="160px"
-        />
+      <Card title="Topics" padding="lg" data-testid="results-topics">
+        <ChartEmptyState title="No topics in this window" height="160px" />
       </Card>
     );
   }
   return (
     <Card
       title="Topics"
-      description={description}
       padding="none"
       actions={<OutcomePicker topics={topics} onPick={onPickOutcome} />}
       data-testid="results-topics"
     >
-      <ListTable>
+      <ListTable headerCase="sentence">
         <ListTable.Header>
           <ListTable.Row>
             <ListTable.ColumnHeader width="28%">Topic</ListTable.ColumnHeader>
@@ -121,7 +115,7 @@ export function OnlineEvaluationTopicsCard({
                     width="full"
                     height="8px"
                     fillRatio={topic.share}
-                    fillColor="orange.solid"
+                    fillColor="blue.solid"
                   />
                 </Box>
               </ListTable.Cell>

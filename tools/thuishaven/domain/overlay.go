@@ -234,13 +234,16 @@ func (s Stack) OverlayEnv() []string {
 		// macOS host (verified reaching even loopback-bound listeners), and the raw
 		// ports skip the portless HTTPS proxy and its CA entirely. The control plane
 		// prefers these over LANGWATCH_ENDPOINT / LW_GATEWAY_* when building the
-		// worker's credentials envelope (see LangyCredentialService). On the host
-		// tier they are absent, so the worker keeps using the normal portless URLs.
+		// worker's credentials envelope (see LangyCredentialService).
 		if s.LangyTier.RunsInContainer() {
 			env = append(env,
 				fmt.Sprintf("LANGY_WORKER_CALLBACK_URL=http://host.docker.internal:%d", s.APIPort),
 				fmt.Sprintf("LANGY_WORKER_GATEWAY_URL=http://host.docker.internal:%d", gw.Port),
 			)
+		} else {
+			// The API refuses /api/internal/* calls that came through a proxy, and the
+			// portless URL is one, so the host worker calls back on the raw API port.
+			env = append(env, "LANGY_WORKER_CALLBACK_URL="+apiInternal)
 		}
 	}
 	// haven manages one shared ClickHouse container; this stack gets its own

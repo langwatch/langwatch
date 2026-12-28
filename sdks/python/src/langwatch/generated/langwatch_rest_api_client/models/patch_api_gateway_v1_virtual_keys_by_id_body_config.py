@@ -48,6 +48,7 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
         realtime (PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime | Unset):
         metadata (PatchApiGatewayV1VirtualKeysByIdBodyConfigMetadata | Unset):
         trace_content (PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent | Unset):
+        langwatch_models (bool | Unset):
     """
 
     models_allowed: list[str] | None | Unset = UNSET
@@ -59,6 +60,7 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
     realtime: PatchApiGatewayV1VirtualKeysByIdBodyConfigRealtime | Unset = UNSET
     metadata: PatchApiGatewayV1VirtualKeysByIdBodyConfigMetadata | Unset = UNSET
     trace_content: PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent | Unset = UNSET
+    langwatch_models: bool | Unset = UNSET
     additional_properties: dict[str, Any] = _attrs_field(init=False, factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
@@ -111,6 +113,8 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
         if not isinstance(self.trace_content, Unset):
             trace_content = self.trace_content.value
 
+        langwatch_models = self.langwatch_models
+
         field_dict: dict[str, Any] = {}
         field_dict.update(self.additional_properties)
         field_dict.update({})
@@ -132,6 +136,8 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
             field_dict["metadata"] = metadata
         if trace_content is not UNSET:
             field_dict["traceContent"] = trace_content
+        if langwatch_models is not UNSET:
+            field_dict["langwatchModels"] = langwatch_models
 
         return field_dict
 
@@ -247,6 +253,8 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
         else:
             trace_content = PatchApiGatewayV1VirtualKeysByIdBodyConfigTraceContent(_trace_content)
 
+        langwatch_models = d.pop("langwatchModels", UNSET)
+
         patch_api_gateway_v1_virtual_keys_by_id_body_config = cls(
             models_allowed=models_allowed,
             providers_allowed=providers_allowed,
@@ -257,6 +265,7 @@ class PatchApiGatewayV1VirtualKeysByIdBodyConfig:
             realtime=realtime,
             metadata=metadata,
             trace_content=trace_content,
+            langwatch_models=langwatch_models,
         )
 
         patch_api_gateway_v1_virtual_keys_by_id_body_config.additional_properties = d

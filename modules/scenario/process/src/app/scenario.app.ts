@@ -12,8 +12,12 @@ import { AuthzApi } from "@langwatch/authz-contract";
 import { DataRetentionApi } from "@langwatch/data-retention-contract";
 import { EntitlementApi } from "@langwatch/entitlement-contract";
 import { EvaluationApi } from "@langwatch/evaluation-contract";
+import type {
+  StoredErrorLeftoversPage,
+  StoredErrorLeftoversQuery,
+} from "@langwatch/evaluation-contract/stored-error-leftovers";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
-import type { EventingCommands } from "@langwatch/eventing";
+import type { EventingCommands, OwnEventStore } from "@langwatch/eventing";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { GatewayApi } from "@langwatch/gateway-contract";
 import { InstantEvalJudgeApi } from "@langwatch/instant-eval-judge-contract";
@@ -124,6 +128,7 @@ import {
   type SimulationSetData,
   withActor,
   withNote,
+  withPlanModels,
   withResolvedModels,
   type SimulationStreamFrame,
   type ChildProcessJobData,
@@ -198,6 +203,7 @@ import { ScenarioRunLaunchService } from "../services/scenario-run-launch.servic
 import { ScenarioTabRegistryService } from "../services/scenario-tab-registry.service.ts";
 import { ScenarioTraceErasureService } from "../services/scenario-trace-erasure.service.ts";
 import { ScenarioService } from "../services/scenario.service.ts";
+import { SimulationStoredErrorRedactionService } from "../services/simulation-stored-error-redaction.service.ts";
 
 const lifecycleLogger = createLogger("langwatch:scenario:lifecycle");
 
@@ -210,6 +216,8 @@ const SCENARIO_TEST_SUITE_KSUID_RESOURCE = "suite";
 interface ScenarioAppDependencies {
   /** Scenario's part of a GDPR erasure (ADR-217): its own pipeline and subscriber. */
   traceErasure: ScenarioTraceErasureService;
+  /** Stored run errors that still hold a key. */
+  storedErrors: Pick<SimulationStoredErrorRedactionService, "listLeftovers">;
   agentTesting: AgentTestService;
   /** One HTTP agent call from its editor, run by the workflow engine and traced. */
   httpAgentTesting: HttpAgentTestService;
@@ -383,6 +391,10 @@ export class ScenarioModule implements ScenarioApi {
 
     return new ScenarioModule({
       traceErasure: ScenarioTraceErasureService.create({ rows: repositories.simulations }),
+      storedErrors: SimulationStoredErrorRedactionService.create({
+        storedErrors: repositories.storedErrors,
+        traces: peers.traces,
+      }),
       agentTesting: AgentTestService.create({
         agents: peers.agents,
         projects: peers.projects,
@@ -849,7 +861,10 @@ export class ScenarioModule implements ScenarioApi {
   }
 
   /** scenario_trace_erasure: this owner's part of a GDPR erasure (ADR-217). */
-  traceErasurePipeline(): ScenarioTraceErasurePipeline {
+  traceErasurePipeline({
+    eventStore,
+  }: { eventStore?: OwnEventStore | undefined } = {}): ScenarioTraceErasurePipeline {
+    this.#dependencies.traceErasure.bindErasureEvents(eventStore);
     return this.#dependencies.traceErasure.pipeline;
   }
 
@@ -1033,8 +1048,7 @@ export class ScenarioModule implements ScenarioApi {
           : {}),
         ...(input.scenarioVersion !== undefined ? { scenarioVersion: input.scenarioVersion } : {}),
         ...withActor(input.actor),
-        ...(input.simulatorModel ? { simulatorModel: input.simulatorModel } : {}),
-        ...(input.judgeModel ? { judgeModel: input.judgeModel } : {}),
+        ...withPlanModels(input),
         ...(input.traceQuietPeriodMs != null
           ? { traceQuietPeriodMs: input.traceQuietPeriodMs }
           : {}),
@@ -1353,6 +1367,10 @@ export class ScenarioModule implements ScenarioApi {
   findRunCountsByProject(input: SimulationRunCountsInput): Promise<SimulationProjectRunCount[]> {
     if (input.until <= input.since) return Promise.resolve([]);
     return this.#dependencies.simulations.findRunCountsByProject(input);
+  }
+
+  listStoredErrorLeftovers(input: StoredErrorLeftoversQuery): Promise<StoredErrorLeftoversPage> {
+    return this.#dependencies.storedErrors.listLeftovers(input);
   }
 }
 

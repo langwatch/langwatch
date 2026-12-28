@@ -106,10 +106,29 @@ exec node "${cliDistPath}" "$@"
   fs.writeFileSync(wrapperPath, wrapperScript, { mode: 0o755 });
 }
 
+/** Puts a Node script in the temp folder's bin/ as `langwatch`: a test double for the CLI. */
+export function setupScriptCli({
+  workingDirectory,
+  script,
+}: {
+  workingDirectory: string;
+  script: string;
+}): void {
+  const binDir = path.join(workingDirectory, "bin");
+  fs.mkdirSync(binDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(binDir, "langwatch"),
+    `#!/usr/bin/env bash\nexec node "${script}" "$@"\n`,
+    {
+      mode: 0o755,
+    },
+  );
+}
+
 /**
- * Creates the Claude Code agent under test: CLI-only (no MCP), locally-built
- * `langwatch` always on PATH, killed with its process group at test exit.
- * `cleanEnv`/`extraEnv`/`omitEnvKeys` isolate credentials per scenario.
+ * Creates the Claude Code agent under test: CLI-only (no MCP), the locally-built `langwatch`
+ * (or `langwatchScript`, a test double) first on PATH, killed with its process group at test
+ * exit. `cleanEnv`/`extraEnv`/`omitEnvKeys` isolate credentials per scenario.
  */
 export function createClaudeCodeAgent({
   workingDirectory,
@@ -117,14 +136,19 @@ export function createClaudeCodeAgent({
   cleanEnv,
   omitEnvKeys = [],
   extraEnv = {},
+  langwatchScript,
+  timeoutMs = CLAUDE_TURN_TIMEOUT_MS,
 }: {
   workingDirectory: string;
   skillPath?: string;
   cleanEnv?: boolean;
   omitEnvKeys?: string[];
   extraEnv?: Record<string, string>;
+  langwatchScript?: string;
+  timeoutMs?: number;
 }): AgentAdapter {
-  setupLocalCli(workingDirectory);
+  if (langwatchScript === undefined) setupLocalCli(workingDirectory);
+  else setupScriptCli({ workingDirectory, script: langwatchScript });
 
   // The batch of the harness is not the batch of the agent. Several skills
   // tell the agent to write scenario tests and run them, and those runs would
@@ -143,7 +167,7 @@ export function createClaudeCodeAgent({
     model: "opus",
     skipPermissions: true,
     output: "messages",
-    timeout: CLAUDE_TURN_TIMEOUT_MS,
+    timeout: timeoutMs,
     env: {
       ...Object.fromEntries(removedKeys.map((key) => [key, undefined])),
       ...extraEnv,
