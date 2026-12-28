@@ -75,6 +75,7 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     When the step `monitor:move-retired-evaluators` runs
     Then each language detection evaluator is moved, and its online evaluations name the judge
     And no other evaluator and no query is written
+    And an online evaluation that was off stays off, its evaluator moved too
     And on Cloud a project whose editor flag is off is held
     And a second pass writes nothing
 
@@ -155,6 +156,12 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
     And of two passes that prepared the same move, only the first writes a version and moves labels
 
   # --- The tenant step ---
+
+  @unit
+  Scenario: The evaluator module declares the move as an organization tenant step
+    When the worker collects the installed migration steps
+    Then evaluator:move-to-engines is a background tenant step on the organization axis
+    And it runs automatically for every organization, on self-hosted and on Cloud
 
   @unit
   Scenario: Cloud holds a project until its editor flag is on

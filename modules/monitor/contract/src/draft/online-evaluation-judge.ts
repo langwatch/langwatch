@@ -519,23 +519,56 @@ export function isEditableQuestion(question: DecisionQuestion): question is Edit
   return question.kind === "boolean";
 }
 
-const CODE_ENTRY_LINE = /def __call__\([\s\S]*?\)(\s*->\s*[^:\n]+)?:/;
+const CODE_ENTRY = "def __call__(";
+/** The entry as code: first on its line, so one named in a comment is not taken for it. */
+const CODE_ENTRY_START = /^[ \t]*(?:async[ \t]+)?def __call__\(/m;
+
+/** The code's entry line: where it is and the return type it names, with its arrow. */
+type CodeEntryLine = Readonly<{ start: number; end: number; returnType: string }>;
+
+/** The first `def __call__(...)` up to its colon; none when the code has no such line. */
+function findCodeEntryLines(code: string): CodeEntryLine[] {
+  const opens = CODE_ENTRY_START.exec(code);
+  if (!opens) return [];
+  const start = opens.index + opens[0].length - CODE_ENTRY.length;
+  const closes = /\)(\s*->\s*)?/g;
+  closes.lastIndex = start + CODE_ENTRY.length;
+  const typeEnds = /[:\n]/g;
+  let typeEnd = -1;
+  for (let close = closes.exec(code); close !== null; close = closes.exec(code)) {
+    const after = closes.lastIndex;
+    if (close[1] === undefined) {
+      if (code[after] === ":") return [{ start, end: after + 1, returnType: "" }];
+      continue;
+    }
+    if (typeEnd < after) {
+      typeEnds.lastIndex = after;
+      typeEnd = typeEnds.exec(code)?.index ?? code.length;
+    }
+    const isNamed = typeEnd > after || /[^\S\n]/.test(code.charAt(after - 1));
+    if (isNamed && code[typeEnd] === ":") {
+      return [{ start, end: typeEnd + 1, returnType: code.slice(close.index + 1, typeEnd) }];
+    }
+  }
+  return [];
+}
 
 /** The code's entry line rewritten to take the query's variables, the body kept. */
 export function withCodeInputs(code: string, variables: readonly string[]): string {
   if (variables.length === 0) return code;
-  return code.replace(
-    CODE_ENTRY_LINE,
-    (_match, returnType: string | undefined) =>
-      `def __call__(self, ${variables.map((name) => `${name}: str = None`).join(", ")})${returnType ?? ""}:`,
-  );
+  const [line] = findCodeEntryLines(code);
+  if (!line) return code;
+  const parameters = variables.map((name) => `${name}: str = None`).join(", ");
+  const entry = `def __call__(self, ${parameters})${line.returnType}:`;
+  return code.slice(0, line.start) + entry + code.slice(line.end);
 }
 
 const STARTER_VARIABLE = /passed = len\(\((\w+) or ""\)/;
 
 /** Whether the code is a starter nobody edited past its entry line, whatever it reads. */
 export function isStarterCode(code: string): boolean {
-  const body = code.replace(CODE_ENTRY_LINE, "");
+  const [line] = findCodeEntryLines(code);
+  const body = line ? code.slice(0, line.start) + code.slice(line.end) : code;
   const variable = STARTER_VARIABLE.exec(body)?.[1];
   return variable !== undefined && `class Code:\n    ${starterBodyOf(variable)}` === body;
 }

@@ -674,6 +674,15 @@ Feature: Running system migrations across organizations
     When a pass runs
     Then that organization is migrated
 
+  @unit
+  Scenario: An organization that finished one step still gets a step added later
+    Given a cloud installation
+    And organizations that finished one automatically enrolled step
+    And a later release that adds another one
+    When a pass runs
+    Then the later step runs for each of them, with no organization enrolled
+    And the finished step does not run for them again
+
   # A dedicated data plane is not a reason to leave an organization out on
   # this axis: these migrations are rooted in the ORGANIZATION, and an
   # organization-rooted append is placed on that organization's own instance

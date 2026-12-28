@@ -168,6 +168,29 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     When the backfill reads them two at a time
     Then it reads the 4 assigned traces once each, with their conversation ids, over 2 pages
 
+  @unit
+  Scenario: Every project moved by any worker shares one sending rate
+    Given many projects are moved at the same time after an upgrade, on more than one worker
+    When each has a full page of backfill results to send
+    Then the pages go out one after another at a fixed number of results a minute
+    And a project with few results takes only its own share of that rate
+
+  @unit
+  Scenario: A pass stops sending history after five minutes and the next pass goes on
+    Given projects with more history than one pass can send in 5 minutes, all of them together
+    When the pass has sent for 5 minutes
+    Then each project it was sending for keeps its position and waits for the next pass
+    And a project it had not reached yet gets its evaluation, and its history on the next pass
+    And a project whose evaluation an earlier pass created is left for the next pass without more work
+    And the pass goes on to the steps after it
+
+  @unit
+  Scenario: Two rounds of history are an hour apart
+    Given projects with history left, so a new pass starts about a minute after the last one
+    When passes run on any worker within an hour of the pass that last started sending history
+    Then they send none and leave the history waiting
+    And the first pass after that hour sends for 5 minutes again
+
   # --- Idempotent, checkpointed, gated ---
 
   @unit
@@ -372,10 +395,23 @@ Feature: Projects on the daily topic clustering move to a topic clustering onlin
     Then the project is moved
 
   @unit
-  Scenario: The editor flag alone moves the project and writes its history
+  Scenario: Without the NLP service a project keeps the daily clustering
+    Given an install with no NLP service configured, whose daily clustering runs on LangEvals
     When the step runs for the project
+    Then nothing is created and the project is held, waiting on the service
+
+  @unit
+  Scenario: The move waits until every process of the previous release is gone
+    Given an older worker would handle backfill results as new ones
+    Then the step is declared to run only once every serving process ships it
+
+  @unit
+  Scenario: Every project gets its evaluation before any history is sent
+    When the step runs for a project that has no evaluation from the move yet
     Then the evaluation is created, its topics are seeded and it is the default topic evaluation
-    And the backfill results are sent in the same pass and the project is moved
+    And the project waits, with its history left for the next pass
+    When the step runs again
+    Then the backfill results are sent and the project is moved
 
   @unit
   Scenario: A project held before its history gets it on the next pass, once

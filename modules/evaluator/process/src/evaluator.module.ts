@@ -80,7 +80,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
         });
       },
     }),
-    // Cloud holds a project until its editor flag is on; self-hosted moves every project.
+    // Every organization moves by itself; on Cloud a project waits while its editor flag is off.
     defineMigrationStep({
       id: "evaluator:move-to-engines",
       kind: "tenant",
@@ -91,7 +91,7 @@ export const evaluatorProcessModule: PublishedProcessModule<
         "Moves LLM judges, PII detection and language detection evaluators onto LangWatch's own engines, one new version each, and moves the latest version's labels to it.",
       requiresOperatorConfirmation: false,
       runsAutomaticallyOnSelfHosted: true,
-      enrolledAutomatically: false,
+      enrolledAutomatically: true,
       // An evaluator waiting on a licence, model or release settles its organization (ADR-274).
       migratedIsSteady: true,
       migrateTenant: (args) => app.moveOrganizationToEngines(args),

@@ -473,6 +473,28 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       },
     );
 
+    /** @scenario "A guardrail whose judge has no NLP service blocks and says so" */
+    it.each(BOTH_DOORS)("names the missing service and does not pass on %s", async (door) => {
+      const { call, evaluate } = projectWith({
+        flag: ON,
+        verdict: async () => {
+          throw new EvaluatorConfigError("The NLP service is needed for LLM judges.", {
+            meta: { reason: "nlp_service_not_configured", model: MODEL },
+          });
+        },
+      });
+
+      const request = { data, settings: BOOLEAN.settings, as_guardrail: true };
+      const { body } = await call(BOOLEAN.type, request, door);
+
+      expect(body).toMatchObject({
+        status: "error",
+        passed: false,
+        details: expect.stringContaining("The NLP service is needed for LLM judges."),
+      });
+      expect(evaluate).not.toHaveBeenCalled();
+    });
+
     /** @scenario "A judge reads a variable its prompt names" */
     it("judges a guardrail that sends the named variables alone", async () => {
       const { call, judged, evaluate } = projectWith({ flag: ON });

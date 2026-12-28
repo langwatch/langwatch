@@ -270,7 +270,7 @@ describe("pinning and unpinning a workflow evaluator", () => {
   describe("when the evaluator moves to another workflow before a pin change writes", () => {
     /** @scenario "A pin change never writes back a workflow the evaluator left meanwhile" */
     it("refuses both pin changes and leaves the evaluator on its new workflow", async () => {
-      const { app, store, repository, versions, createPinned } = setup();
+      const { app, store, repository, pins, createPinned } = setup();
       store.add("workflow_2");
       store.commit({ workflowId: "workflow_2", inputs: ["question"], publish: true });
       const read = await createPinned();
@@ -284,11 +284,11 @@ describe("pinning and unpinning a workflow evaluator", () => {
 
       staleRead.mockResolvedValueOnce(read);
       await expect(
-        versions.followLatestWorkflowVersion({ id: read.id, projectId }),
+        pins.followLatestWorkflowVersion({ id: read.id, projectId }),
       ).rejects.toMatchObject({ code: "evaluator_workflow_changed" });
       store.commit({ workflowId: "workflow_1", inputs: ["question"], publish: true });
       staleRead.mockResolvedValueOnce(read);
-      await expect(versions.useWorkflowVersion({ id: read.id, projectId })).rejects.toMatchObject({
+      await expect(pins.useWorkflowVersion({ id: read.id, projectId })).rejects.toMatchObject({
         code: "evaluator_workflow_changed",
       });
       staleRead.mockRestore();

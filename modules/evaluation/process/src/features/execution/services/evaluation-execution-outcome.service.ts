@@ -324,6 +324,7 @@ export class EvaluationExecutionOutcomeService {
           id: prepared.monitor.id,
           isGuardrail: !!data.isGuardrail,
           engine: prepared.engine,
+          ...(prepared.monitor.evaluator?.engine ? {} : { isEngineDerived: true }),
           ...(promptCache ? { promptCache } : {}),
           queued: true,
         },

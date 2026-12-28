@@ -18,7 +18,7 @@ Monitors: the checks that run an evaluator over incoming traces, their definitio
 
 | Kind            | Name                                            | Declared at                                                        |
 | --------------- | ----------------------------------------------- | ------------------------------------------------------------------ |
-| Postgres table  | `Monitor`                                       | `process/src/repositories/prisma/prisma.monitor.repository.ts:162` |
+| Postgres table  | `Monitor`                                       | `process/src/repositories/prisma/prisma.monitor.repository.ts:166` |
 | Stores required |                                                 | `process/src/channels/monitor.channels.ts:12`                      |
 | Config          | `publicBaseUrl` (BASE_HOST), `isSaas` (IS_SAAS) | `contract/src/monitor.config.ts:5`                                 |
 

@@ -59,7 +59,6 @@ describe("given an organization on a paid plan whose admins accepted no price", 
     await org.app.evaluatePiiOnModel(CHECK);
 
     await expect(pricesOf(org)).resolves.toEqual([PRICE]);
-    await expect(org.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(true);
     expect(org.acceptances.organizationAcceptedAt).toBeNull();
     expect(org.checksAcceptedBy).toEqual([]);
   });
@@ -216,7 +215,6 @@ describe("given an organization whose checks staff charge", () => {
       terms: { kind: "not_accepted" },
       monthlyMaximumNanoUsd: 100 * USD,
     });
-    await expect(org.app.isPiiCheckLeftOn(PROJECT)).resolves.toBe(false);
 
     vi.setSystemTime(LATER);
     await expect(org.app.setPiiCheckTerms(CHARGE)).resolves.toMatchObject({

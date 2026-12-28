@@ -222,6 +222,12 @@ Feature: A gateway guardrail runs an evaluator at a label
       And with no such guardrail it says nothing
 
     @integration
+    Scenario: The guardrail list says why PII detection cannot run on this server
+      Given a guardrail that detects PII, on a server with no PII model
+      When a member opens the page
+      Then it says the model is not set up, how to set it up, and that such guardrails let everything through until then
+
+    @integration
     Scenario: The drawer asks the price by the version at the label
       Given an evaluator whose latest version is a decision judge and whose "production" detects PII
       When a new guardrail at "production" is saved, or only the label of one is changed to it
@@ -300,7 +306,7 @@ Feature: A gateway guardrail runs an evaluator at a label
       When the gateway checks a request
       Then a fail-closed guardrail blocks and a fail-open one allows, naming the guardrail
       And a guardrail made on a monitor allows, as before
-      And PII detection that is not paid for allows instead (specs/ai-gateway/guardrails.feature)
+      And PII detection that is not paid for or has no model allows instead (specs/ai-gateway/guardrails.feature)
 
     @unit
     Scenario: An evaluator that answers only a label has not judged the call
@@ -404,6 +410,45 @@ Feature: A gateway guardrail runs an evaluator at a label
       When evaluator asks about the evaluator as code that requires input and output
       Then the answer is empty
       And a guardrail on a label the evaluator does not have is named, as it runs the latest version
+
+    @unit
+    Scenario: Only the guardrails on a label that moves are named
+      Given guardrails on "production" and on the latest version of a text check, both reading the
+        input
+      When evaluator asks about "production" at code that requires input and output
+      Then the guardrail on "production" is named and the other is not
+      And the answer is empty for code that requires the input alone
+
+    @unit
+    Scenario: Every guardrail that checks calls is named when nothing can run its evaluator
+      Given one guardrail that runs the evaluator
+      When evaluator asks which guardrails stop once no run of the evaluator can answer
+      Then the guardrail is named, and it is not when it cannot run the evaluator today
+
+    @unit
+    Scenario: A label is moved off a version whose workflow is archived
+      Given a guardrail on "production", which holds a version on an archived workflow
+      When evaluator asks about "production" at another version, as a move or a removal gives it
+      Then the answer is empty, as the guardrail runs nothing at that version today
+
+    @unit
+    Scenario: A label is moved when only the latest version's workflow is archived
+      Given a guardrail on "production", and a latest version on an archived workflow
+      When evaluator asks about a label at a version that can run
+      Then the answer is empty
+      And the guardrail is named when "production" would move to the version on that workflow
+
+    @unit
+    Scenario: A pin or an unpublish of an archived workflow stops nothing
+      Given a guardrail on the latest version of an evaluator whose workflow is archived
+      When evaluator asks about a changed latest version, or one that nothing can run
+      Then the answer is empty
+
+    @unit
+    Scenario: A guardrail that cannot run the version at its label today is not named
+      Given a guardrail on "production", which points at code that reads something it does not map
+      When evaluator asks about "production" at code it cannot run either
+      Then the answer is empty
 
   Rule: The data plane sends the request after the model call only when it is read
 

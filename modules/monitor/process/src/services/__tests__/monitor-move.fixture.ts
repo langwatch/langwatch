@@ -63,7 +63,6 @@ export async function harness(
     piiAccess?: NonNullable<Parameters<typeof evaluatorOverMemory>[0]>["piiAccess"];
     /** Whether the project has its Azure Safety keys. */
     azureSafety?: boolean;
-    piiLeftOn?: NonNullable<Parameters<typeof createMonitorTestApp>[0]>["piiLeftOn"];
   } = {},
 ) {
   const real = evaluatorOverMemory({
@@ -96,7 +95,6 @@ export async function harness(
     evaluatorApi,
     recoverySwitch,
     isSaas: input.isSaas ?? false,
-    ...(input.piiLeftOn ? { piiLeftOn: input.piiLeftOn } : {}),
     analytics: createApiFixture<AnalyticsApi>(realStatementDescriber()),
     projects: createApiFixture<ProjectApi>({
       findOrganizationId: async () => ORGANIZATION,

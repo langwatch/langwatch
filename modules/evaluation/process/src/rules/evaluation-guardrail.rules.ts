@@ -51,8 +51,8 @@ const NEVER_SET_UP: ReadonlySet<string> = new Set([
 
 /**
  * Whether a guardrail whose evaluator skipped passes. PII detection skips only when it is not paid
- * for, and a retired id whose service was never set up never blocked anything (ADR-288): both let
- * the text through. Any other skip of a retired id, or of a call that fails closed, does not.
+ * for or has no model, and a retired id whose service was never set up never blocked (ADR-288):
+ * both let the text through. Another skip of a retired id, or of a call that fails closed, does not.
  */
 export function guardrailPassesWhenSkipped({
   evaluatorType,

@@ -183,7 +183,9 @@ services:
   #   ...
 ```
 
-Remove the corresponding upstream URLs from the app environment to avoid connection errors.
+Remove `LANGWATCH_NLP_SERVICE` or `LANGEVALS_ENDPOINT` from the app and worker environments too. LLM judges need the NLP service: without it they answer with an error. A guardrail that runs one then blocks while the online evaluations editor is on, as it is by default. With the editor off, it can answer `passed: true`.
+
+A judge on a Codex model does not run, with or without the NLP service. Choose another model for it.
 
 ### Connect to external databases
 
