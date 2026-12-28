@@ -51,7 +51,9 @@ function unreachable(): never {
   throw new Error("not reached here");
 }
 
-function buildService({ flag = true }: { flag?: boolean } = {}) {
+function buildService({ flag = true, output }: { flag?: boolean; output?: string } = {}) {
+  const judged = output === undefined ? trace : { ...trace, output: { value: output } };
+  const listed = { items: [{ item: "It is on its way", reason: "Fine", passes: true }] };
   const asked: JudgeStructuredInput[] = [];
   const decided: InstantEvalJudgeCall[] = [];
   const judgeStructured = async (input: JudgeStructuredInput) => {
@@ -63,7 +65,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
       outputTokens: 1,
       reasoningTokens: 0,
     };
-    const answers = [{ result: true }, { score: 1 }, { label: "polite" }];
+    const answers = [{ result: true }, { score: 1 }, { label: "polite" }, listed];
     const [object] = answers.flatMap((answer) => {
       const read = input.schema.safeParse({ reasoning: "Fine", ...answer });
       return read.success ? [read.data] : [];
@@ -74,7 +76,7 @@ function buildService({ flag = true }: { flag?: boolean } = {}) {
   const evaluators = createApiFixture<EvaluatorApi>({ augmentResult: ({ result }) => result });
   const service = EvaluationExecutionService.create({
     isSaas: true,
-    traces: { readTracesWithSpans: async () => [trace], readThreadsTraces: async () => [] },
+    traces: { readTracesWithSpans: async () => [judged], readThreadsTraces: async () => [] },
     runs: { findTraceEvaluations: async () => [] },
     authz: { authorizeInternal: unreachable },
     spanDigest: { format: vi.fn().mockResolvedValue(""), formatThread: vi.fn() },
@@ -193,6 +195,36 @@ describe("Feature: A judge reads the results people corrected", () => {
       await judgeWith(llmJudge([example()], ["true"]));
 
       expect(answersIn(asked[0])).toEqual([{ reasoning: "It mocks the customer", result: true }]);
+    });
+  });
+
+  describe("given an LLM judge that skips content over its limit", () => {
+    /** @scenario Examples take nothing of a limit that skips */
+    it("judges content just under the limit, with its example", async () => {
+      const { judgeWith, asked } = buildService({ output: "word ".repeat(300) });
+      const settings = { prompt: "Judge {{output}}", max_tokens: 380, over_max_tokens: "skip" };
+
+      const result = await judgeWith(llmJudge([example()]), settings);
+
+      expect(result).toMatchObject({ status: "processed" });
+      expect(asked[0]?.messages.map(({ role }) => role)).toEqual(["user", "assistant", "user"]);
+    });
+  });
+
+  describe("given an LLM judge that answers with a list", () => {
+    /** @scenario A list judge is not shown answers it cannot give */
+    it("sends no example, whose answer would be a score", async () => {
+      const { judgeWith, asked } = buildService();
+      const engine: EvaluatorEngine = {
+        kind: "llm_judge",
+        resultType: "score",
+        examples: [example({ expected: { score: 1 } })],
+      };
+
+      const result = await judgeWith(engine, { score_from_list: "share" }, "langevals/llm_score");
+
+      expect(result).toMatchObject({ status: "processed", score: 1 });
+      expect(asked[0]?.messages.map(({ role }) => role)).toEqual(["user"]);
     });
   });
 

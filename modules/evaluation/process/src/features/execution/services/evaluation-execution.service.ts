@@ -60,6 +60,7 @@ import { EvaluationJudgingService } from "./evaluation-judging.service.ts";
 import { EvaluationLangevalsRunService } from "./evaluation-langevals-run.service.ts";
 import type { EvaluationLlmJudgeService } from "./evaluation-llm-judge.service.ts";
 import type { EvaluationModelCascadeService } from "./evaluation-model-cascade.service.ts";
+import { EvaluationModelJudgeService } from "./evaluation-model-judge.service.ts";
 import type {
   EvaluationMonitorJudgmentsService,
   EvaluationMonitorReference,
@@ -68,8 +69,6 @@ import type {
 import { EvaluationNativeRunService } from "./evaluation-native-run.service.ts";
 import { EvaluationPiiModelService } from "./evaluation-pii-model.service.ts";
 import { EvaluationReaderAccessService } from "./evaluation-reader-access.service.ts";
-import { EvaluationRetiredEvaluatorService } from "./evaluation-retired-evaluator.service.ts";
-import { EvaluationRetiredSetupService } from "./evaluation-retired-setup.service.ts";
 import type { EvaluationSpanDigestService } from "./evaluation-span-digest.service.ts";
 import { EvaluationTraceLoadingService } from "./evaluation-trace-loading.service.ts";
 
@@ -110,7 +109,7 @@ export interface EvaluationExecutionDeps {
   /** Absent on a process that composes no metrics registry. */
   telemetry?: Pick<EvaluationExecutionMetricsService, "record">;
   /** Runs a monitor's LLM judge engine in TypeScript where the project has it on (ADR-238). */
-  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "isOn">;
+  llmJudge?: Pick<EvaluationLlmJudgeService, "judgeHere" | "judge" | "assertModelEnabled" | "isOn">;
   /** The organization's plan, read only when the judge refuses at the $1 limit (ADR-174 d. 19). */
   plans?: EvaluationPlanReader;
   editorFlag?: { isOn(projectId: string): Promise<boolean> };
@@ -182,7 +181,7 @@ type ScoredTrace =
 // Service
 // ---------------------------------------------------------------------------
 
-type RunEvaluationParams = {
+export type RunEvaluationParams = {
   projectId: string;
   evaluatorType: string;
   data: DataForEvaluation;
@@ -223,8 +222,7 @@ export class EvaluationExecutionService {
   private readonly piiModel: EvaluationPiiModelService;
   private readonly nativeRun: EvaluationNativeRunService;
   private readonly langevalsRun: EvaluationLangevalsRunService;
-  private readonly retired: EvaluationRetiredEvaluatorService;
-  private readonly retiredSetup: EvaluationRetiredSetupService;
+  private readonly modelJudges: EvaluationModelJudgeService;
   private readonly exactChecks: EvaluationExactCheckService;
   private readonly traceLoading: EvaluationTraceLoadingService;
   private readonly readerAccess: EvaluationReaderAccessService;
@@ -236,8 +234,7 @@ export class EvaluationExecutionService {
     this.piiModel = EvaluationPiiModelService.create(deps);
     this.nativeRun = EvaluationNativeRunService.create(deps);
     this.langevalsRun = EvaluationLangevalsRunService.create(deps);
-    this.retired = EvaluationRetiredEvaluatorService.create(deps);
-    this.retiredSetup = EvaluationRetiredSetupService.create(deps);
+    this.modelJudges = EvaluationModelJudgeService.create(deps);
     const { langevalsRun } = this;
     this.exactChecks = EvaluationExactCheckService.create({ ...deps, langevalsRun });
     this.traceLoading = EvaluationTraceLoadingService.create(deps);
@@ -386,6 +383,9 @@ export class EvaluationExecutionService {
           isThreadLevel,
           projectId,
           renderBudgetTokens: evaluationRenderBudget({ settings: normalizedSettings }),
+          ...(typeof normalizedSettings?.prompt === "string"
+            ? { prompt: normalizedSettings.prompt }
+            : {}),
         }),
     });
     if (read.kind === "hidden") {
@@ -435,30 +435,8 @@ export class EvaluationExecutionService {
     });
   }
 
-  /** A retired evaluator's id runs the judge it means (ADR-286); any other runs as it is. */
-  private async runEvaluation(params: RunEvaluationParams): Promise<SingleEvaluationResult> {
-    const { projectId } = params;
-    const [notSetUp] = await this.retiredSetup.findSkips({
-      projectId,
-      evaluatorType: params.evaluatorType,
-    });
-    if (notSetUp) return notSetUp;
-    const [judge] = await this.retired.judgesOf({
-      projectId,
-      evaluatorType: params.evaluatorType,
-      settings: params.settings,
-    });
-    if (!judge) return this.runEvaluator(params);
-    const { evaluatorType, settings, engine } = judge;
-    const monitor = params.monitor && { ...params.monitor, engine };
-    const reading = this.retired.readingOf({ judge, data: params.data.data });
-    if (reading.kind === "unasked") return reading.result;
-    // Its question names all it reads, so the agent's own instructions are not sent beside it.
-    const context = { systemInstructions: "", variables: undefined };
-    const data = { ...params.data, data: reading.data };
-    const asked = { ...params, ...context, evaluatorType, settings, monitor, data };
-    const result = await this.runEvaluator(asked);
-    return this.retired.resultOf({ judge, result });
+  private runEvaluation(run: RunEvaluationParams): Promise<SingleEvaluationResult> {
+    return this.modelJudges.answer({ run, runEvaluator: (params) => this.runEvaluator(params) });
   }
 
   private async runEvaluator(params: RunEvaluationParams): Promise<SingleEvaluationResult> {

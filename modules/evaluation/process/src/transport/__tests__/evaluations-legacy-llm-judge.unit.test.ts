@@ -226,10 +226,13 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
     it("leaves every other evaluator on langevals", async () => {
       const { call, judged, evaluate } = projectWith({ flag: ON });
 
-      await call("ragas/response_relevancy", { data, settings: {} });
-      await call("ragas/rubrics_based_scoring", { data, settings: {} });
+      const candidates = [
+        { id: "one", output: "It ships tomorrow." },
+        { id: "two", output: "It ships today." },
+      ];
+      await call("langevals/select_best_compare", { data: { ...data, candidates }, settings: {} });
 
-      expect(evaluate).toHaveBeenCalledTimes(2);
+      expect(evaluate).toHaveBeenCalledTimes(1);
       expect(judged).toEqual([]);
     });
 
@@ -266,14 +269,14 @@ describe("Feature: The evaluate API and guardrails run the same LLM judge as onl
       expect(JSON.stringify(judged[0]?.messages)).toContain("breaks Refunds take 5 days");
     });
 
-    /** @scenario "A field the caller did not send stays unfilled in the judge's prompt" */
-    it("leaves the name of an unsent field in the prompt, a conversation included", async () => {
+    /** @scenario "A field the caller did not send is read as empty in the judge's prompt" */
+    it("sends an unsent field empty, a conversation included, and keeps a name that is no field", async () => {
       const { call, judged } = projectWith({ flag: ON });
       const prompt = "Compare {{conversation}} with {{expected_output}} and {{policy}}";
 
       await call(BOOLEAN.type, { data, settings: { model: MODEL, prompt } });
 
-      expect(JSON.stringify(judged[0]?.messages)).toContain(prompt);
+      expect(JSON.stringify(judged[0]?.messages)).toContain("Compare  with  and {{policy}}");
     });
 
     /** @scenario "A caller's variable over the token budget is cut and the output is judged" */

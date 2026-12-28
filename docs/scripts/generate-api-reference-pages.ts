@@ -1197,8 +1197,6 @@ const BUILTIN_EVALUATOR_CATEGORIES: Record<string, string[]> = {
   "Expected Answer": [
     "exact-match-evaluator",
     "llm-factual-match",
-    "bleu-score",
-    "rouge-score",
     "sql-query-equivalence",
   ],
   "LLM as Judge": [

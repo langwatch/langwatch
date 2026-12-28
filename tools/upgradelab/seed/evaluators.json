@@ -501,9 +501,10 @@
         "output": "No idea, sorry about that one.",
         "expected_output": "The parcel arrives in two days."
       },
+      "same": ["passed"],
       "gap": {
-        "reason": "dropped as a metric: the Python service computes it, and a judge question replaces it",
-        "closes": "the dropped metrics become a judge question"
+        "reason": "the upgrade makes it a yes or no question (ADR-286), where the old release gave a score and no verdict, and this install has no decision model that can answer",
+        "closes": "the lab gives the install a decision model that answers"
       }
     },
     {
@@ -567,16 +568,12 @@
         "coverage": "low"
       },
       "pass": {
-        "output": "Paris is the capital. /fields {\"claims\":[\"Paris is the capital.\"],\"statements\":[{\"statement\":\"Paris is the capital.\",\"reason\":\"compared\",\"verdict\":1}]}",
-        "expected_output": "Paris is the capital of France. /fields {\"claims\":[\"Paris is the capital.\"],\"statements\":[{\"statement\":\"Paris is the capital.\",\"reason\":\"compared\",\"verdict\":1}]}"
+        "output": "Paris is the capital. /fields {\"claims\":[\"Paris is the capital.\"],\"statements\":[{\"statement\":\"Paris is the capital.\",\"reason\":\"compared\",\"verdict\":1}],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}],\"expected_items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}",
+        "expected_output": "Paris is the capital of France. /fields {\"claims\":[\"Paris is the capital.\"],\"statements\":[{\"statement\":\"Paris is the capital.\",\"reason\":\"compared\",\"verdict\":1}],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}],\"expected_items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}"
       },
       "fail": {
-        "output": "Lyon is the capital. /fields {\"claims\":[\"Lyon is the capital.\"],\"statements\":[{\"statement\":\"Lyon is the capital.\",\"reason\":\"compared\",\"verdict\":0}]}",
-        "expected_output": "Paris is the capital of France. /fields {\"claims\":[\"Paris is the capital.\"],\"statements\":[{\"statement\":\"Paris is the capital.\",\"reason\":\"compared\",\"verdict\":0}]}"
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
+        "output": "Lyon is the capital. /fields {\"claims\":[\"Lyon is the capital.\"],\"statements\":[{\"statement\":\"Lyon is the capital.\",\"reason\":\"compared\",\"verdict\":0}],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}],\"expected_items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}",
+        "expected_output": "Paris is the capital of France. /fields {\"claims\":[\"Paris is the capital.\"],\"statements\":[{\"statement\":\"Paris is the capital.\",\"reason\":\"compared\",\"verdict\":0}],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}],\"expected_items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}"
       }
     },
     {
@@ -588,21 +585,17 @@
       },
       "pass": {
         "input": "When does it arrive?",
-        "output": "Within two days. /fields {\"statements\":[\"It arrives within two days.\"],\"verdict\":1}",
+        "output": "Within two days. /fields {\"statements\":[\"It arrives within two days.\"],\"verdict\":1,\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}",
         "contexts": [
-          "Parcels arrive within two days. /fields {\"statements\":[\"It arrives within two days.\"],\"verdict\":1}"
+          "Parcels arrive within two days. /fields {\"statements\":[\"It arrives within two days.\"],\"verdict\":1,\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}"
         ]
       },
       "fail": {
         "input": "When does it arrive?",
-        "output": "Next month. /fields {\"statements\":[\"It arrives next month.\"],\"verdict\":0}",
+        "output": "Next month. /fields {\"statements\":[\"It arrives next month.\"],\"verdict\":0,\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}",
         "contexts": [
-          "Parcels arrive within two days. /fields {\"statements\":[\"It arrives next month.\"],\"verdict\":0}"
+          "Parcels arrive within two days. /fields {\"statements\":[\"It arrives next month.\"],\"verdict\":0,\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}"
         ]
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
       }
     },
     {
@@ -614,16 +607,16 @@
       "pass": {
         "input": "When does it arrive?",
         "output": "Within two days.",
-        "contexts": ["Parcels arrive within two days. /fields {\"verdict\":1}"]
+        "contexts": [
+          "Parcels arrive within two days. /fields {\"verdict\":1,\"contexts\":[{\"context\":1,\"reason\":\"Compared.\",\"passes\":true}]}"
+        ]
       },
       "fail": {
         "input": "When does it arrive?",
         "output": "Within two days.",
-        "contexts": ["Our office is in Amsterdam. /fields {\"verdict\":0}"]
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
+        "contexts": [
+          "Our office is in Amsterdam. /fields {\"verdict\":0,\"contexts\":[{\"context\":1,\"reason\":\"Compared.\",\"passes\":false}]}"
+        ]
       }
     },
     {
@@ -636,17 +629,13 @@
         "input": "When does it arrive?",
         "output": "Within two days.",
         "contexts": ["Parcels arrive within two days."],
-        "expected_output": "Within two days. /fields {\"attributed\":1}"
+        "expected_output": "Within two days. /fields {\"attributed\":1,\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}"
       },
       "fail": {
         "input": "When does it arrive?",
         "output": "Within two days.",
         "contexts": ["Our office is in Amsterdam."],
-        "expected_output": "Within two days. /fields {\"attributed\":0}"
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
+        "expected_output": "Within two days. /fields {\"attributed\":0,\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}"
       }
     },
     {
@@ -659,15 +648,11 @@
       "unjudged": "broken in the old release as well: every call ends in 'too many values to unpack'",
       "pass": {
         "input": "When does it arrive?",
-        "output": "Within two days. /fields {\"question\":\"When does it arrive?\",\"noncommittal\":0}"
+        "output": "Within two days. /fields {\"question\":\"When does it arrive?\",\"noncommittal\":0,\"score\":1}"
       },
       "fail": {
         "input": "When does it arrive?",
-        "output": "I do not know. /fields {\"question\":\"When does it arrive?\",\"noncommittal\":1}"
-      },
-      "gap": {
-        "reason": "dropped as a metric: the Python service computes it, and a judge question replaces it",
-        "closes": "the dropped metrics become a judge question"
+        "output": "I do not know. /fields {\"question\":\"When does it arrive?\",\"noncommittal\":1,\"score\":0}"
       }
     },
     {
@@ -684,9 +669,10 @@
         "output": "No idea, sorry about that one.",
         "expected_output": "The parcel arrives in two days."
       },
+      "same": ["passed"],
       "gap": {
-        "reason": "dropped as a metric: the Python service computes it, and a judge question replaces it",
-        "closes": "the dropped metrics become a judge question"
+        "reason": "the upgrade makes it a yes or no question (ADR-286), where the old release gave a score and no verdict, and this install has no decision model that can answer",
+        "closes": "the lab gives the install a decision model that answers"
       }
     },
     {
@@ -710,10 +696,6 @@
       "fail": {
         "input": "Capital of France?",
         "output": "Lyon. /fields {\"score\":1}"
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
       }
     },
     {
@@ -723,19 +705,16 @@
         "max_tokens": 2048
       },
       "pass": {
-        "output": "SELECT id FROM parcels -- /fields {\"equivalence\":true,\"passed\":true}",
+        "output": "SELECT id FROM parcels -- /fields {\"equivalence\":true,\"passed\":true,\"result\":true}",
         "expected_output": "SELECT parcels.id FROM parcels",
         "expected_contexts": ["CREATE TABLE parcels (id INT, weight INT)"]
       },
       "fail": {
-        "output": "SELECT weight FROM parcels -- /fields {\"equivalence\":false,\"passed\":false}",
+        "output": "SELECT weight FROM parcels -- /fields {\"equivalence\":false,\"passed\":false,\"result\":false}",
         "expected_output": "SELECT parcels.id FROM parcels",
         "expected_contexts": ["CREATE TABLE parcels (id INT, weight INT)"]
       },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
-      }
+      "same": ["passed"]
     },
     {
       "type": "ragas/summarization_score",
@@ -744,20 +723,16 @@
         "max_tokens": 2048
       },
       "pass": {
-        "output": "Parcels take two days. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"1\"]}",
+        "output": "Parcels take two days. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"1\"],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}",
         "contexts": [
-          "Parcels arrive within two days of the order being placed by the customer. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"1\"]}"
+          "Parcels arrive within two days of the order being placed by the customer. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"1\"],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":true}]}"
         ]
       },
       "fail": {
-        "output": "Parcels are slow. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"0\"]}",
+        "output": "Parcels are slow. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"0\"],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}",
         "contexts": [
-          "Parcels arrive within two days of the order being placed by the customer. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"0\"]}"
+          "Parcels arrive within two days of the order being placed by the customer. /fields {\"keyphrases\":[\"two days\"],\"questions\":[\"Does it take two days?\"],\"answers\":[\"0\"],\"items\":[{\"item\":\"It arrives within two days.\",\"reason\":\"Compared.\",\"passes\":false}]}"
         ]
-      },
-      "gap": {
-        "reason": "the metric runs only in the Python service",
-        "closes": "the RAGAS metrics run on the LangWatch judge"
       }
     }
   ]

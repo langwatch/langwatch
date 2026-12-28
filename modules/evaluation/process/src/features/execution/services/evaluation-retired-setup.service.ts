@@ -13,7 +13,7 @@ import {
 import { OPENAI_MODERATION_NOT_SET_UP } from "../../../rules/evaluation-guardrail.rules.ts";
 import type { EvaluatorModelEnvService } from "../../evaluators/services/evaluator-model-env.service.ts";
 
-type EvaluationRetiredSetupDeps = Readonly<{
+export type EvaluationRetiredSetupDeps = Readonly<{
   modelEnvResolver: Pick<EvaluatorModelEnvService, "resolveForEvaluator">;
   /** The hosted product, whose moderation checks never had a key. */
   isSaas: boolean;

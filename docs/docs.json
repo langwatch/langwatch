@@ -1268,8 +1268,6 @@
                 "pages": [
                   "api-reference/evaluators/exact-match-evaluator",
                   "api-reference/evaluators/llm-factual-match",
-                  "api-reference/evaluators/bleu-score",
-                  "api-reference/evaluators/rouge-score",
                   "api-reference/evaluators/sql-query-equivalence"
                 ]
               },
@@ -1981,6 +1979,14 @@
     }
   },
   "redirects": [
+    {
+      "source": "/api-reference/evaluators/bleu-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
+    {
+      "source": "/api-reference/evaluators/rouge-score",
+      "destination": "/evaluations/evaluators/built-in-evaluators"
+    },
     {
       "source": "/api-reference/evaluators/azure-content-safety",
       "destination": "/evaluations/evaluators/built-in-evaluators"

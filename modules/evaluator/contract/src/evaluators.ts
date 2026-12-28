@@ -17,6 +17,7 @@ import {
   nativeEvaluatorsSchemaShape,
 } from "./evaluators.native.ts";
 import { LANGEVALS_RETIRED_EVALUATORS } from "./retired-evaluators.langevals.ts";
+import { RETIRED_RAGAS_EVALUATORS } from "./retired-evaluators.ragas.ts";
 import type {
   RetiredEvaluator,
   RetiredEvaluatorCategory,
@@ -245,6 +246,7 @@ const RETIRED_EVALUATORS: Readonly<Record<string, RetiredEvaluator>> = {
     promptOf: languageDetectionPromptOf,
     templateName: "Replies in the right language",
   },
+  ...RETIRED_RAGAS_EVALUATORS,
   ...LANGEVALS_RETIRED_EVALUATORS,
 };
 

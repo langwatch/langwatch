@@ -417,9 +417,6 @@ describe("EvaluatorEngineMoveService", () => {
     it("leaves each with its reason and does not report non-candidates", async () => {
       const { repository, service, create } = setup();
       const cases: [string, string][] = [
-        ["ragas/faithfulness", "ragas_port_pending"],
-        ["ragas/bleu_score", "no_exact_engine"],
-        ["ragas/rouge_score", "no_exact_engine"],
         ["langevals/exact_match", "no_exact_engine"],
         ["langevals/basic", "no_exact_engine"],
         ["langevals/valid_format", "no_exact_engine"],
@@ -432,6 +429,7 @@ describe("EvaluatorEngineMoveService", () => {
         id: "native",
         config: { evaluatorType: "langwatch/api_keys_and_secrets_detection" },
       });
+      await create({ id: "ragas", config: { evaluatorType: "ragas/faithfulness" } });
       await create({ id: "query", config: { evaluatorType: "langwatch/query" } });
       await create({ id: "code", type: "code", config: { code: "x" } });
 

@@ -335,8 +335,6 @@ describe("Feature: The engine an evaluator judges with", () => {
         "langevals/valid_format",
         "langevals/competitor_blocklist",
         "langevals/basic",
-        "ragas/bleu_score",
-        "ragas/rouge_score",
         "ragas/context_f1",
         "ragas/context_precision",
         "ragas/context_recall",

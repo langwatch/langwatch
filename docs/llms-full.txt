@@ -24251,14 +24251,6 @@ openapi: "PUT /api/v1/evaluators/{evaluatorId}/labels/{label}"
 
 ---
 
-# FILE: ./api-reference/evaluators/bleu-score.mdx
-
----
-openapi: post /ragas/bleu_score/evaluate
----
-
----
-
 # FILE: ./api-reference/evaluators/competitor-blocklist.mdx
 
 ---
@@ -24370,8 +24362,6 @@ For when you have the golden answer and want to measure how correct the LLM gets
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Exact Match Evaluator](/api-reference/evaluators/exact-match-evaluator) | Passes when the output matches the expected output character for character. Case, whitespace and punctuation handling are settings.              |
 | [LLM Factual Match](/api-reference/evaluators/llm-factual-match)         | Uses an LLM to check that the facts stated in the output match the expected output.                                                              |
-| [BLEU Score](/api-reference/evaluators/bleu-score)                       | String similarity between the output and the expected output, from 0 to 1.                                                                       |
-| [ROUGE Score](/api-reference/evaluators/rouge-score)                     | Overlap between the output and the expected output, from 0 to 1.                                                                                 |
 
 ## LLM as Judge
 
@@ -24581,14 +24571,6 @@ openapi: post /ragas/response_context_recall/evaluate
 
 ---
 openapi: post /ragas/response_relevancy/evaluate
----
-
----
-
-# FILE: ./api-reference/evaluators/rouge-score.mdx
-
----
-openapi: post /ragas/rouge_score/evaluate
 ---
 
 ---
@@ -39077,6 +39059,24 @@ The evaluators are grouped in the same five categories the platform shows:
 
 [Browse all evaluators →](/evaluations/evaluators/list)
 
+### Checks on RAGAS
+
+The RAGAS checks that ask a model run on the LangWatch judge, with the model you picked: `ragas/faithfulness`, `ragas/factual_correctness`, `ragas/response_context_precision`, `ragas/response_context_recall`, `ragas/response_relevancy`, `ragas/rubrics_based_scoring`, `ragas/sql_query_equivalence` and `ragas/summarization_score`. Their names, settings and score ranges are the same as before, and the details list each claim, context or question with its verdict and the reason.
+
+- **Faithfulness:** scores can be higher than before. RAGAS added the subject of the question to each claim and then marked the claim as unsupported. The judge does not.
+- **Summarization:** the scores are close to the old ones on average. Near a threshold the verdict can change: on `gpt-6-luna` it did in about one case in five.
+- **Rubrics:** the level can differ by one. On `gpt-6-luna` the verdict was the same in 93 of 100 cases.
+- **Response relevancy:** the judge scores from 0 to 1 how well the answer addresses the question. The `embeddings_model` setting is accepted and not used.
+- **SQL query equivalence:** the result also has a `score` of 1 or 0 and the answer in `label`.
+- **Max tokens:** the size of the content is estimated, at four bytes a token. Content near the limit can be skipped where it was not before, and more so in scripts such as Japanese or Arabic.
+- **Missing fields:** a run without a field the check requires is an error. No model is asked and there is no cost. An online evaluation skips a trace where a mapped field is empty.
+
+`ragas/bleu_score` and `ragas/rouge_score` are no longer evaluators. They counted shared words, which does not tell whether an answer is right. Saved ones become a yes or no question at the upgrade: does the output say the same as the expected output? The `score` is 1 or 0. For new checks use `langevals/llm_answer_match`, or an LLM judge with your own question.
+
+A call that still names one of the two runs the same question on a [decision model](/features/instant-evals/overview). The API refuses a call without an expected output, and an online evaluation skips a trace without one.
+
+Both were free and now cost money, because each run asks a model. On LangWatch Instant (preview), 10,000 checks of 500 tokens cost about 0.27 USD ([rates](/features/instant-evals/limits-and-cost#what-a-run-costs)). In a project with no model that can answer, the result is an error that says what to set up. A guardrail that names one of them returns `passed: false` when it cannot be judged.
+
 ### Checking the language of a reply
 
 Create an evaluator from the **Replies in the right language** template. It is a yes or no question on a [decision model](/features/instant-evals/overview) with a prompt you can read and edit. When the person asks for another language, that language is the right one.
@@ -39899,8 +39899,6 @@ For when you have the golden answer and want to measure how correct the LLM gets
 | ------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | [Exact Match Evaluator](/api-reference/evaluators/exact-match-evaluator) | Passes when the output matches the expected output character for character. Case, whitespace and punctuation handling are settings.              |
 | [LLM Factual Match](/api-reference/evaluators/llm-factual-match)         | Uses an LLM to check that the facts stated in the output match the expected output.                                                              |
-| [BLEU Score](/api-reference/evaluators/bleu-score)                       | String similarity between the output and the expected output, from 0 to 1.                                                                       |
-| [ROUGE Score](/api-reference/evaluators/rouge-score)                     | Overlap between the output and the expected output, from 0 to 1.                                                                                 |
 
 ## LLM as Judge
 
@@ -40125,7 +40123,7 @@ LangWatch provides a library of ready-to-use evaluators:
 
 | Category | Examples | Use Case |
 |----------|----------|----------|
-| **Expected Answer** | Exact Match, LLM Factual Match, BLEU, ROUGE | Compare the output with a known answer |
+| **Expected Answer** | Exact Match, LLM Factual Match | Compare the output with a known answer |
 | **LLM as Judge** | LLM-as-a-Judge Boolean, Score and Category, Rubrics Based Scoring | Apply your own criteria with a model |
 | **RAG Quality** | Ragas Faithfulness, Ragas Response Relevancy, Context F1 | Evaluate retrieval-augmented generation |
 | **Quality Aspects** | Valid Format, Summarization Score, SQL Query Equivalence | Check format, summaries and queries |
@@ -43558,7 +43556,7 @@ Address a saved evaluator as `evaluators/<slug>`. Add a label to pin a version: 
 
 ### Variables
 
-Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. Over REST, the variables can be the keys of the body:
+Send every variable the evaluator reads: the inputs a code or workflow evaluator declares, or the names in a judge's prompt, such as `{{order}}`. A name the prompt only reads inside its own `{% if name %}...{% endif %}` can be left out. Over REST, the variables can be the keys of the body:
 
 ```bash
 curl -X POST "https://app.langwatch.ai/api/guardrails/evaluators/refund-policy:production/evaluate" \
@@ -44271,7 +44269,9 @@ An online evaluation has a query that chooses what to judge, a level that says w
 
 <Steps>
 <Step title="Create the evaluator">
-The judge's prompt reads the names your query selects as `{{name}}`.
+The judge's prompt reads the names your query selects as `{{name}}`. To send a section only when a
+name has a value, wrap it in `{% if name %}...{% endif %}`, with `{% else %}` for when it has none.
+Other tags, such as loops and comparisons, are sent as plain text.
 
 ```bash
 langwatch evaluator create "Request solved" \
@@ -85155,8 +85155,7 @@ Python service providing the built-in evaluator library.
 
 - LLM-as-a-Judge evaluators (boolean, category, score)
 - RAG evaluators (faithfulness, context precision, context recall, answer relevancy)
-- Quality evaluators (summarization, SQL query equivalence)
-- Custom evaluators (exact match, BLEU/ROUGE scores, format validation)
+- Custom evaluators (exact match, format validation)
 
 <Note>
   LangEvals calls external LLM providers (OpenAI, Azure OpenAI, Google) to run model-based
@@ -86384,7 +86383,7 @@ Built-in evaluator library (Python):
 - LLM-as-a-Judge (boolean, categorical, scored)
 - Quality (faithfulness, relevancy, correctness, summarization)
 - RAG (context precision, context recall, context relevancy)
-- Format (exact match, BLEU, ROUGE)
+- Format (exact match)
 
 Both NLP and LangEvals make outbound calls to external LLM providers for model-based operations.
 

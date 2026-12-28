@@ -65,11 +65,11 @@ describe("the built-in evaluator catalogue", () => {
     /** @scenario "An evaluator that takes no settings still answers a schema" */
     it("describes an object with no settings", () => {
       const schema = evaluatorSettingsJsonSchema(
-        "ragas/bleu_score",
+        "langwatch/api_keys_and_secrets_detection",
       ) as CatalogueEntry["settings_json_schema"];
 
       expect(schema.type).toBe("object");
-      expect(schema.properties).toBeUndefined();
+      expect(schema.properties ?? {}).toEqual({});
     });
   });
 

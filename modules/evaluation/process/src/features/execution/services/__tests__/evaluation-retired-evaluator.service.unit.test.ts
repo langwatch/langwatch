@@ -6,7 +6,9 @@ import type { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { evaluatorResultFailureOf } from "@langwatch/evaluation-contract";
 import {
   LANGUAGE_DETECTION,
+  readRetiredEvaluator,
   RIGHT_LANGUAGE_PROMPT,
+  SAME_MEANING_PROMPT,
   type EvaluatorApi,
 } from "@langwatch/evaluator-contract";
 import type { FeatureFlagApi } from "@langwatch/feature-flag-contract";
@@ -191,7 +193,10 @@ function setup({
     projects,
     privacy: createApiFixture<DataPrivacyApi>(),
     llmJudge: EvaluationLlmJudgeService.create({
-      models: createApiFixture<ModelProviderApi>({ judgeStructured }),
+      models: createApiFixture<ModelProviderApi>({
+        judgeStructured,
+        assertEvaluatorModelEnabled: async () => {},
+      }),
       flags: createApiFixture<FeatureFlagApi>({ isEnabled: async () => isEditorOn }),
       projects,
       evaluators,
@@ -329,6 +334,33 @@ describe("a run that names a retired evaluator", () => {
       expect(request).not.toContain(INSTRUCTIONS);
       expect(result).toMatchObject({ status: "processed", passed: false });
     });
+
+    const CONVERSATION = [{ input: "Where is my order?", output: "It ships tomorrow." }];
+    const RESOLUTION = { evaluatorType: "langevals/query_resolution", settings: {} };
+    const moved = readRetiredEvaluator(RESOLUTION);
+    if (moved.kind === "current") throw new Error("query resolution is not retired");
+    const RESOLUTION_JUDGE = moved.judgeOn({ model: PROJECT_MODEL, kind: "llm_judge" });
+
+    /** @scenario "A conversation alone is enough for a check that reads one" */
+    it.each([RESOLUTION, RESOLUTION_JUDGE])(
+      "asks the project's normal model about a conversation as $evaluatorType",
+      async (check) => {
+        const { run, sent } = setup({
+          isSaas: false,
+          judge: notSetUp,
+          projectModel: PROJECT_MODEL,
+          isEditorOn: true,
+        });
+
+        const judged = await run({ ...check, data: { conversation: CONVERSATION } });
+        const empty = await run({ ...check, data: { conversation: "[]" } });
+
+        expect(judged).toMatchObject({ status: "processed" });
+        expect(sent).toHaveLength(1);
+        expect(JSON.stringify(sent)).toContain("Where is my order?");
+        expect(empty).toMatchObject({ status: "skipped" });
+      },
+    );
 
     /** @scenario "With no model at all the result says what to set up" */
     it("answers an error that says what to set up when there is no model", async () => {
@@ -477,6 +509,66 @@ describe("a run that names a retired evaluator", () => {
 
       expect(result).toMatchObject({ status: "processed", passed: false, score: 0 });
       expect(calls).toHaveLength(1);
+    });
+  });
+
+  describe("given a word-overlap score", () => {
+    const data = { output: "It ships tomorrow.", expected_output: "It leaves in a day." };
+
+    /** @scenario "The BLEU and ROUGE scores ask whether the two texts say the same" */
+    it.each([
+      { evaluatorType: "ragas/bleu_score", probability: 0.96, passed: true, score: 1 },
+      { evaluatorType: "ragas/rouge_score", probability: 0.03, passed: false, score: 0 },
+    ])("answers $evaluatorType with $score", async ({ evaluatorType, probability, ...verdict }) => {
+      const { run, calls, instructions } = setup({ judge: answering(probability) });
+
+      const result = await run({ evaluatorType, data, settings: { rouge_type: "rougeL" } });
+
+      expect(instructions()).toEqual([
+        SAME_MEANING_PROMPT.replace("{{expected_output}}", "the expected output below"),
+      ]);
+      expect(calls[0]?.text).toContain(data.expected_output);
+      expect(result).toMatchObject({ status: "processed", ...verdict });
+    });
+
+    /** @scenario "BLEU and ROUGE ask the project's normal model whatever the editor flag says" */
+    it.each([
+      { evaluatorType: "ragas/bleu_score", settings: {} },
+      { evaluatorType: "ragas/rouge_score", settings: {} },
+      // As the upgrade saves it.
+      {
+        evaluatorType: "langevals/llm_boolean",
+        settings: { model: PROJECT_MODEL, prompt: SAME_MEANING_PROMPT },
+      },
+    ])("sends the expected output for $evaluatorType with the editor off", async (check) => {
+      const { run, sent, asked } = setup({
+        isSaas: false,
+        judge: notSetUp,
+        projectModel: PROJECT_MODEL,
+      });
+
+      const result = await run({ ...check, data });
+
+      expect(asked).toEqual([]);
+      expect(sent.map(({ model }) => model)).toEqual([PROJECT_MODEL]);
+      expect(JSON.stringify(sent)).toContain(data.expected_output);
+      expect(result).toMatchObject({ status: "processed", passed: true });
+    });
+
+    /** @scenario "With no expected output there is nothing to compare" */
+    it("skips a call with no expected output and asks no model", async () => {
+      const { run, calls } = setup({ judge: answering(0.9) });
+
+      const result = await run({
+        evaluatorType: "ragas/bleu_score",
+        data: { output: data.output },
+      });
+
+      expect(result).toMatchObject({
+        status: "skipped",
+        details: expect.stringContaining("no expected output"),
+      });
+      expect(calls).toEqual([]);
     });
   });
 });

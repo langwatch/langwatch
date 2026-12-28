@@ -7,6 +7,7 @@ import { onlineEvaluationEstimateAsksOf } from "@langwatch/evaluation-contract";
 import {
   evaluatorTypeAliasOfVersion,
   type EvaluatorWithFields,
+  optionalPromptVariablesOf,
   PII_DETECTION_EVALUATOR,
   promptVariablesOf,
   readEvaluatorEngine,
@@ -70,19 +71,25 @@ export function monitorEvaluatorReadsOf(
     case "llm_judge":
     case "decision": {
       const judge = judgeOf(evaluator.config);
-      const named = promptVariablesOf(judge.prompt ?? "");
-      const variables = named.filter(
-        (name) => engine.kind === "decision" || name !== SYSTEM_INSTRUCTIONS_VARIABLE,
-      );
+      const prompt = judge.prompt ?? "";
+      const named = promptVariablesOf(prompt);
+      const optional = optionalPromptVariablesOf(prompt);
+      const required = named.filter((name) => !optional.includes(name));
+      const isFromQuery = (name: string) =>
+        engine.kind === "decision" || name !== SYSTEM_INSTRUCTIONS_VARIABLE;
       const questions =
         engine.kind === "decision"
           ? onlineEvaluationEstimateAsksOf({ engine, settings: judgeSettingsOf(evaluator.config) })
           : {};
       return {
         checkType,
-        ...(named.length > 0
-          ? { variables, needsAll: true }
-          : { variables: JUDGE_CONTENT_VARIABLES, needsAll: false }),
+        // Names a condition can do without are not needed: one of them, or the content, will do.
+        ...(required.length > 0
+          ? { variables: required.filter(isFromQuery), needsAll: true }
+          : {
+              variables: [...new Set([...JUDGE_CONTENT_VARIABLES, ...named.filter(isFromQuery)])],
+              needsAll: false,
+            }),
         engine: { kind: engine.kind, ...judge, ...questions },
       };
     }

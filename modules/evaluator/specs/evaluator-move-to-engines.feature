@@ -118,9 +118,9 @@ Feature: The upgrade moves langevals-run evaluators onto LangWatch engines
   Scenario: Evaluators without an exact LangWatch engine are left with a reason
     Given evaluators of other langevals types
     When the move runs
-    Then "ragas/*" checks are left with "ragas_port_pending"
-    And "langevals/exact_match", "langevals/basic", "langevals/valid_format", "ragas/bleu_score" and "ragas/rouge_score" are left with "no_exact_engine"
+    Then "langevals/exact_match", "langevals/basic" and "langevals/valid_format" are left with "no_exact_engine"
     And any other langevals type is left with "no_move_defined"
+    And RAGAS checks, which run on LangWatch under their own ids, are not reported
     And code, workflow, native and query evaluators are not reported
 
   # --- Labels ---
