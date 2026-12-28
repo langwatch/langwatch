@@ -90,7 +90,7 @@ export class HttpPostHogChannel extends PostHogChannel {
   private reportFlushFailure(error: unknown): void {
     const { status } = (error ?? {}) as { status?: unknown };
     const failure = error instanceof Error ? error : new Error(String(error));
-    logger.warn({ path: POSTHOG_BATCH_PATH, status }, "a PostHog flush was not taken");
+    logger.error({ path: POSTHOG_BATCH_PATH, status }, "a PostHog flush was not taken");
     this.errorReporter?.capture(failure, { path: POSTHOG_BATCH_PATH, status });
   }
 
