@@ -19110,7 +19110,7 @@ langwatch governance ingestion-templates admin-list
 # service layer based on the apiKey's RBAC scopes.
 ```
 
-If your apiKey is scoped narrowly (e.g. `governance:read` only), `list` succeeds but `create`, `update`, `delete` exits non-zero with a `FORBIDDEN` error message naming the missing scope.
+Every `ingestion-templates` verb needs `aiTools:manage`. Without it, `admin-list`, `get` and every write exit non-zero with a `FORBIDDEN` error message naming the missing permission.
 
 ## Output formats
 
@@ -19132,7 +19132,7 @@ The first preview ships with the governance resources below wired through Hono R
 | Resource              | Verbs (shipped in preview)                                                                                 | RBAC                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | `status`              | `status` (top-level, no verb tree, prints setup-state OR-of-flags)                                         | `aiTools:view`                                    |
-| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:view` (reads), `aiTools:manage` (writes) |
+| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:manage` (reads and writes)               |
 
 Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
 
@@ -19144,7 +19144,7 @@ The Hono backend's `resolveSurfaceFromRequest` helper reads the header, validate
 
 The header-validating Hono helper + the 7 mutation call-sites switching from hardcoded `'hono'` to `resolveSurfaceFromRequest(req)` ship in Lane-B's CLI scaffold at `ed51b0ea1`. The `X-LangWatch-Surface: cli` constant lives at `sdks/typescript/src/cli/utils/governance/surface.ts`.
 
-To find the changes made from the CLI, filter the audit log for `surface=cli` through the [Governance REST API](/ai-governance/api).
+To find the changes made from the CLI, query the audit rows whose `metadata->>'surface'` is `'cli'`, as in [Audit emission](/ai-governance/api#audit-emission).
 
 ## Setup-from-scratch via agent (v1 preview)
 
@@ -91844,7 +91844,7 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Set Up Online Evaluations and Guardrails
 
-**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore` and `monitor list --results` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`; with an older CLI, use the MCP tools or the LangWatch screens for these steps.
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`. With an older CLI and the MCP tools connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
 
 Online evaluations apply reusable evaluators to production traffic:
 
@@ -95772,7 +95772,7 @@ Do NOT ask permission before Phase 1 and 2. Deliver value first. Do NOT ask gene
 
 # Set Up Online Evaluations and Guardrails
 
-**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore` and `monitor list --results` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`; with an older CLI, use the MCP tools or the LangWatch screens for these steps.
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`. With an older CLI and the MCP tools connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
 
 Online evaluations apply reusable evaluators to production traffic:
 
@@ -97988,7 +97988,7 @@ Use the `langwatch` CLI for everything: documentation (`langwatch docs ...`, `la
 
 # Triage Failing Experiments and Evaluations
 
-**Versions:** `--exclude-index` of `langwatch experiment results` needs `langwatch` 3.6.0 or later. Check `langwatch --version`; with an older CLI, leave it out and skip the holdout rows in the output yourself.
+**Versions:** this workflow needs `langwatch` 3.6.0 or later: `--target`, `--index` and `--exclude-index` of `langwatch experiment results`, and the `datasetRow` field its JSON answer carries, are not in older versions. Check `langwatch --version` first. If it is older, stop and tell the user to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out. Do not read results without these flags: holdout rows must stay unread.
 
 From "the run failed" to the specific rows, evaluators, and inputs responsible, then to a root cause. Work the steps in order.
 

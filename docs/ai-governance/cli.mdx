@@ -66,7 +66,7 @@ langwatch governance ingestion-templates admin-list
 # service layer based on the apiKey's RBAC scopes.
 ```
 
-If your apiKey is scoped narrowly (e.g. `governance:read` only), `list` succeeds but `create`, `update`, `delete` exits non-zero with a `FORBIDDEN` error message naming the missing scope.
+Every `ingestion-templates` verb needs `aiTools:manage`. Without it, `admin-list`, `get` and every write exit non-zero with a `FORBIDDEN` error message naming the missing permission.
 
 ## Output formats
 
@@ -88,7 +88,7 @@ The first preview ships with the governance resources below wired through Hono R
 | Resource              | Verbs (shipped in preview)                                                                                 | RBAC                                              |
 | --------------------- | ------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
 | `status`              | `status` (top-level, no verb tree, prints setup-state OR-of-flags)                                         | `aiTools:view`                                    |
-| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:view` (reads), `aiTools:manage` (writes) |
+| `ingestion-templates` | `admin-list` `get` `create` `update-ottl-rules` `archive` `clone-from-platform`                      | `aiTools:manage` (reads and writes)               |
 
 Resources expected to fold into the same namespace as their REST surfaces ship: `ingestion-keys`, `anomaly-rules`, `audit-log`, `gateway-budgets`, `ingestion-sources`, `members`, `invites`, `role-bindings`, `ai-tool-entries`, `sessions`, `virtual-keys`. The CLI is built so adding a new resource is a `commands/governance/<resource>.ts` file plus a `governanceCmd.command(...)` wiring in `sdks/typescript/src/cli/index.ts`.
 
@@ -100,7 +100,7 @@ The Hono backend's `resolveSurfaceFromRequest` helper reads the header, validate
 
 The header-validating Hono helper + the 7 mutation call-sites switching from hardcoded `'hono'` to `resolveSurfaceFromRequest(req)` ship in Lane-B's CLI scaffold at `ed51b0ea1`. The `X-LangWatch-Surface: cli` constant lives at `sdks/typescript/src/cli/utils/governance/surface.ts`.
 
-To find the changes made from the CLI, filter the audit log for `surface=cli` through the [Governance REST API](/ai-governance/api).
+To find the changes made from the CLI, query the audit rows whose `metadata->>'surface'` is `'cli'`, as in [Audit emission](/ai-governance/api#audit-emission).
 
 ## Setup-from-scratch via agent (v1 preview)
 

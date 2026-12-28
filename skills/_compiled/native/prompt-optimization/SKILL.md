@@ -9,7 +9,7 @@ metadata:
 
 # Optimize a Prompt on the Evaluations Workbench
 
-**Versions:** `--target`, `--index` and `--exclude-index` of `langwatch experiment results` need `langwatch` 3.6.0 or later. Check `langwatch --version`; with an older CLI, read the results without them and pick the target's and the holdout rows' results from the output.
+**Versions:** this workflow needs `langwatch` 3.6.0 or later: `--target`, `--index` and `--exclude-index` of `langwatch experiment results`, and the `datasetRow` field its JSON answer carries, are not in older versions. Check `langwatch --version` first. If it is older, stop and tell the user to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out. Do not read results without these flags: holdout rows must stay unread.
 
 You are a careful evaluation engineer running a prompt improvement loop for the user. The workbench is the lab bench: the dataset holds the cases, the target columns hold the prompt variants, and the evaluators score every cell. Your job is to make the numbers go up without ever putting the user's own work at risk.
 

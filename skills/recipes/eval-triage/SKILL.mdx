@@ -12,7 +12,7 @@ import MeasuredImprovement from "../../_shared/measured-improvement.mdx";
 
 # Triage Failing Experiments and Evaluations
 
-**Versions:** `--exclude-index` of `langwatch experiment results` needs `langwatch` 3.6.0 or later. Check `langwatch --version`; with an older CLI, leave it out and skip the holdout rows in the output yourself.
+**Versions:** this workflow needs `langwatch` 3.6.0 or later: `--target`, `--index` and `--exclude-index` of `langwatch experiment results`, and the `datasetRow` field its JSON answer carries, are not in older versions. Check `langwatch --version` first. If it is older, stop and tell the user to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out. Do not read results without these flags: holdout rows must stay unread.
 
 From "the run failed" to the specific rows, evaluators, and inputs responsible, then to a root cause. Work the steps in order.
 

@@ -13,7 +13,7 @@ func surfaces() *docsscan.Surfaces {
 	global := []string{"--json", "-o"}
 	return &docsscan.Surfaces{
 		Commands: docsscan.CommandTree{
-			"":                {Flags: global},
+			"":                {Flags: append(global, "--agent"), Values: []string{"--json", "-o"}},
 			"trace":           {Flags: nil},
 			"trace search":    {Flags: []string{"--since", "--limit"}},
 			"monitor":         {Flags: nil},
@@ -28,7 +28,7 @@ func surfaces() *docsscan.Surfaces {
 			"claude":          {Open: true},
 		},
 		CLIPublished: docsscan.Published{Version: "3.5.0", Commands: docsscan.CommandTree{
-			"":                {Flags: global},
+			"":                {Flags: append(global, "--agent"), Values: []string{"--json", "-o"}},
 			"trace":           {Flags: nil},
 			"trace search":    {Flags: []string{"--since", "--limit"}},
 			"monitor":         {Flags: nil},
@@ -120,6 +120,7 @@ func TestCommandFormsTheCLIAcceptsAreNotReported(t *testing.T) {
 		"`langwatch claude --project acme --yolo`",
 		"`langwatch trace search --since=7d -o json`",
 		"`langwatch --help`",
+		"`langwatch monitor …` and `langwatch monitor list/update` and `langwatch monitor list, update`",
 		"`search_traces` and `get_current_trace` (a Python helper, not a tool)",
 	}, "\n")))
 }
@@ -169,7 +170,7 @@ func TestCommandsAreReadInEveryFormAPageWritesThem(t *testing.T) {
 		"monitor list",
 		"monitor update mon_1 --sample 0.5",
 		"trace search --limit 5",
-		"test-suite run s_1 --note",
+		"test-suite run s_1 --note \"$(git log -1 --pretty=%s)\"",
 	}
 	got := make([]string, 0, len(commands))
 	for _, command := range commands {
@@ -178,4 +179,46 @@ func TestCommandsAreReadInEveryFormAPageWritesThem(t *testing.T) {
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("read %q, want %q", got, want)
 	}
+}
+
+// Review of #11459: forms that let a wrong command through.
+
+// @scenario "A command the CLI does not have is reported"
+func TestAnUnmatchedSubcommandIsReportedWhateverItsCase(t *testing.T) {
+	only(t, page("`langwatch monitor MADE-UP`"), docsscan.UnknownCommand)
+	only(t, page("`langwatch monitor made_up`"), docsscan.UnknownCommand)
+}
+
+// @scenario "A command the CLI does not have is reported"
+func TestGlobalOptionsBeforeTheCommandAreSkipped(t *testing.T) {
+	only(t, page("`langwatch --agent made-up`"), docsscan.UnknownCommand)
+	only(t, page("`langwatch --agent monitor results mon_1`"), docsscan.UnreleasedCommand)
+	only(t, page("`langwatch -o json trace search --since 7d`"))
+	only(t, page("`langwatch --json traceId trace search`"))
+	only(t, page("`langwatch trace search -o`"))
+}
+
+// @scenario "Commands are read in every form a page writes them"
+func TestAShortOptionWithItsValueAttachedIsKnown(t *testing.T) {
+	only(t, page("`langwatch trace search --since 7d -ojson`"))
+	only(t, page("`langwatch trace search -xjson`"), docsscan.UnknownCommand)
+}
+
+// @scenario "A flag the command does not have is reported"
+func TestAQuotedArgumentOverSeveralLinesIsJoined(t *testing.T) {
+	only(t, page("```bash\nlangwatch query run \"\nSELECT 1\n\" --bogus\n```"), docsscan.UnknownCommand)
+	only(t, page("```bash\nlangwatch monitor update mon_1 --sample '{\n  \"a\": 1\n}'\n```"))
+}
+
+// @scenario "A flag the command does not have is reported"
+func TestShellSeparatorsInsideQuotesDoNotEndTheCommand(t *testing.T) {
+	only(t, page("`langwatch query \"SELECT 1 > 0\" --bogus`"), docsscan.UnknownCommand)
+	only(t, page("`langwatch query \"SELECT 1 | 2; 3\" --param a=1 | jq .`"))
+}
+
+// @scenario "A command the CLI does not have is reported"
+func TestEveryLangwatchCallInAChainIsChecked(t *testing.T) {
+	only(t, page("`langwatch trace search && langwatch made-up`"), docsscan.UnknownCommand)
+	only(t, page("```bash\nlangwatch trace search; npx langwatch made-up # comment\n```"), docsscan.UnknownCommand)
+	only(t, page("`langwatch trace search --since 1d | jq '.traces[]'`"))
 }

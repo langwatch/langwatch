@@ -12,7 +12,7 @@ import PlanLimits from "../_shared/plan-limits.mdx";
 
 # Set Up Online Evaluations and Guardrails
 
-**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore` and `monitor list --results` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`; with an older CLI, use the MCP tools or the LangWatch screens for these steps.
+**Versions:** `monitor templates`, `monitor apply-template`, `monitor results`, `monitor batches`, `monitor topics`, `evaluator restore`, `monitor list --results`, `--decision-asks`, `--only-when` and `monitor create --disabled` need `langwatch` 3.6.0 or later, and `platform_get_monitor_results` needs `@langwatch/mcp-server` 3.6.0 or later when the server runs locally. Check `langwatch --version`. With an older CLI and the MCP tools connected, use `platform_list_monitor_templates`, `platform_apply_monitor_template`, `platform_restore_evaluator_version`, `decisionAsks` on `platform_create_evaluator` and `platform_update_evaluator`, and `preconditions` and `enabled: false` on `platform_create_monitor` and `platform_update_monitor`. The results, batches and topics have no older command: tell the user to read them on the online evaluation's page in LangWatch, or to upgrade with `npm install -g langwatch@latest` once 3.6.0 is out.
 
 Online evaluations apply reusable evaluators to production traffic:
 

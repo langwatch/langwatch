@@ -8,7 +8,6 @@ import (
 
 var (
 	tokenPattern       = regexp.MustCompile(`"[^"]*"|'[^']*'|\S+`)
-	wordPattern        = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
 	placeholderPattern = regexp.MustCompile(`^(?:<|\[|\{|\$|\.\.\.|…|"|')`)
 	// subcommandSlot is a placeholder where a subcommand's name would go; a
 	// quoted word there is an argument, read by the group's default subcommand.
@@ -62,13 +61,26 @@ func (c commandIndex) child(path, word string) (string, bool) {
 
 // flags is every flag a command answers to: its own and every parent's.
 func (c commandIndex) flags(path string) []string {
-	flags := []string{"-h", "--help"}
-	flags = append(flags, c.tree[""].Flags...)
+	return append([]string{"-h", "--help"}, c.collect(path, func(e CommandEntry) []string { return e.Flags })...)
+}
+
+// values is every flag of a command, its own or a parent's, that takes a value.
+func (c commandIndex) values(path string) []string {
+	return c.collect(path, func(e CommandEntry) []string { return e.Values })
+}
+
+func (c commandIndex) collect(path string, of func(CommandEntry) []string) []string {
+	found := slices.Clone(of(c.tree[""]))
 	words := strings.Fields(path)
 	for at := range words {
-		flags = append(flags, c.tree[strings.Join(words[:at+1], " ")].Flags...)
+		found = append(found, of(c.tree[strings.Join(words[:at+1], " ")])...)
 	}
-	return flags
+	return found
+}
+
+// attachedValue reports a short flag written with its value, `-ojson` for `-o json`.
+func (c commandIndex) attachedValue(path, flag string) bool {
+	return len(flag) > 2 && flag[1] != '-' && slices.Contains(c.values(path), flag[:2])
 }
 
 // resolution is what a documented command means in a tree.
@@ -91,7 +103,7 @@ func resolveCommand(index commandIndex, text string) resolution {
 	if len(tokens) == 0 || placeholderPattern.MatchString(tokens[0]) || strings.ContainsAny(tokens[0], "./") {
 		return resolution{template: true}
 	}
-	path, at := descend(index, tokens)
+	path, at, lead := descend(index, tokens)
 	next := ""
 	if at < len(tokens) {
 		next = tokens[at]
@@ -100,27 +112,45 @@ func resolveCommand(index commandIndex, text string) resolution {
 		return resolution{template: true}
 	}
 	path = withDefault(index, path, next)
-	if wordPattern.MatchString(next) && index.parents[path] && index.tree[path].Args == 0 {
+	if isBareWord(next) && index.parents[path] && index.tree[path].Args == 0 {
 		return resolution{unknown: joinPath(path, next)}
 	}
-	if path == "" && !flagPattern.MatchString(tokens[0]) {
-		return resolution{unknown: tokens[0]}
-	}
-	return resolution{path: path, flags: flagsIn(tokens[at:])}
+	return resolution{path: path, flags: append(lead, flagsIn(tokens[at:])...)}
 }
 
-// descend follows the leading words of a command down the tree.
-func descend(index commandIndex, tokens []string) (string, int) {
-	path := ""
-	at := 0
-	for ; at < len(tokens) && wordPattern.MatchString(tokens[at]); at++ {
-		child, ok := index.child(path, tokens[at])
+// isBareWord is a token that can only be a command's name: no flag, quote or
+// placeholder, and no list of names written as prose (`list/get`, `list,`).
+func isBareWord(token string) bool {
+	return token != "" && !flagPattern.MatchString(token) && !placeholderPattern.MatchString(token) &&
+		!strings.ContainsAny(token, "/,")
+}
+
+// descend follows the command's names down the tree, reading the options
+// written before them (`langwatch --agent trace search`) and their values.
+func descend(index commandIndex, tokens []string) (path string, at int, lead []string) {
+	for ; at < len(tokens); at++ {
+		token := tokens[at]
+		if flagPattern.MatchString(token) {
+			lead = append(lead, strings.SplitN(token, "=", 2)[0])
+			at += skipsValue(index, path, token)
+			continue
+		}
+		child, ok := index.child(path, token)
 		if !ok {
 			break
 		}
 		path = child
 	}
-	return path, at
+	// An option written last, without its value, would step past the end.
+	return path, min(at, len(tokens)), lead
+}
+
+// skipsValue is 1 when an option takes its value from the next token.
+func skipsValue(index commandIndex, path, token string) int {
+	if strings.Contains(token, "=") || !slices.Contains(index.values(path), token) {
+		return 0
+	}
+	return 1
 }
 
 // withDefault steps into the subcommand a group runs when none is named.
@@ -152,7 +182,7 @@ func missingFlags(index commandIndex, path string, flags []string) []string {
 	known := index.flags(path)
 	var missing []string
 	for _, flag := range flags {
-		if !slices.Contains(known, flag) {
+		if !slices.Contains(known, flag) && !index.attachedValue(path, flag) {
 			missing = append(missing, flag)
 		}
 	}

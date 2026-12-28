@@ -36,6 +36,8 @@ const (
 type CommandEntry struct {
 	Aliases []string `json:"aliases,omitempty"`
 	Flags   []string `json:"flags"`
+	// Values are the flags that take a value (`--output json`, `-ojson`).
+	Values  []string `json:"values,omitempty"`
 	Args    int      `json:"args,omitempty"`
 	Default string   `json:"default,omitempty"`
 	// Open is a command that takes flags it does not declare (the coding-tool
@@ -85,8 +87,7 @@ var (
 	headingPattern     = regexp.MustCompile(`^#{2,6} `)
 	fencePattern       = regexp.MustCompile("^\\s*(`{3,}|~{3,})(.*)$")
 	codeSpanPattern    = regexp.MustCompile("`([^`]+)`")
-	commandPattern     = regexp.MustCompile(`^(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:npx\s+(?:-y\s+)?)?langwatch(?:@[\w.^~-]+)?\s+(\S.*)$`)
-	commandEndPattern  = regexp.MustCompile(`\s(?:\||&&|;|#|>|2>|["']?\$\()`)
+	commandPattern     = regexp.MustCompile(`(?s)^(?:-\s+)?(?:run:\s+)?(?:\$\s+)?(?:npx\s+(?:-y\s+)?)?langwatch(?:@[\w.^~-]+)?\s+(\S.*)$`)
 	toolNamePattern    = regexp.MustCompile(`\b[a-z]+(?:_[a-z0-9]+)+\b`)
 )
 
@@ -168,21 +169,32 @@ func (r *pageReader) toggleFence(raw string) bool {
 	return false
 }
 
-// continued joins a fenced line with the lines its trailing backslashes carry.
+// maxContinued bounds how far a line is joined, so a stray apostrophe in a
+// fenced block cannot swallow the rest of the page.
+const maxContinued = 20
+
+// continued joins a fenced line with the lines it carries on to: after a
+// trailing backslash, or while a quoted argument is still open.
 func (r *pageReader) continued(at int) string {
 	code := strings.TrimSpace(r.lines[at])
-	for next := at + 1; strings.HasSuffix(code, "\\") && next < len(r.lines); next++ {
-		code = strings.TrimSpace(strings.TrimSuffix(code, "\\")) + " " + strings.TrimSpace(r.lines[next])
+	for next := at + 1; next < len(r.lines) && next <= at+maxContinued; next++ {
+		if strings.HasSuffix(code, "\\") {
+			code = strings.TrimSpace(strings.TrimSuffix(code, "\\")) + " " + strings.TrimSpace(r.lines[next])
+		} else if openQuote(code) {
+			code += "\n" + r.lines[next]
+		} else {
+			break
+		}
 	}
 	return code
 }
 
+// addCommand records every `langwatch` call of a line: a chain may run several.
 func (r *pageReader) addCommand(at int, code string) {
-	if end := commandEndPattern.FindStringIndex(code); end != nil {
-		code = code[:end[0]]
-	}
-	if match := commandPattern.FindStringSubmatch(code); match != nil {
-		r.commands = append(r.commands, r.mention(at, strings.TrimSpace(match[1])))
+	for _, segment := range shellSegments(code) {
+		if match := commandPattern.FindStringSubmatch(segment); match != nil {
+			r.commands = append(r.commands, r.mention(at, strings.TrimSpace(match[1])))
+		}
 	}
 }
 

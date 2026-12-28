@@ -2,12 +2,14 @@
  * The CLI's command tree as plain data: what `go run ./cmd/docscheck` reads to check the
  * `langwatch …` commands written on docs pages (specs/ci/docs-commands-check.feature).
  */
-import type { Command } from "commander";
+import type { Command, Option } from "commander";
 
 /** One command as a user types it: its other names, its flags and how it takes words. */
 export interface TreeEntry {
   aliases?: string[];
   flags: string[];
+  /** The flags that take a value (`--output json`, `-ojson`). */
+  values?: string[];
   /** Positional arguments it declares. */
   args?: number;
   /** The subcommand that runs when none is named (`query "…"` runs `query run`). */
@@ -28,13 +30,17 @@ const pathOf = (command: Command): string => {
 
 const entryOf = (command: Command): TreeEntry => {
   const internals = command as unknown as CommanderInternals;
-  const flags = command.options
-    .flatMap((option) => [option.long, option.short])
-    .filter((flag): flag is string => !!flag)
-    .toSorted();
+  const names = (options: readonly Option[]) =>
+    options
+      .flatMap((option) => [option.long, option.short])
+      .filter((flag): flag is string => !!flag)
+      .toSorted();
+  const flags = names(command.options);
+  const values = names(command.options.filter((option) => option.required || option.optional));
   return {
     ...(command.aliases().length > 0 && { aliases: command.aliases().toSorted() }),
     flags,
+    ...(values.length > 0 && { values }),
     ...(command.registeredArguments.length > 0 && { args: command.registeredArguments.length }),
     ...(internals._defaultCommandName && { default: internals._defaultCommandName }),
     ...(internals._allowUnknownOption && { open: true as const }),
