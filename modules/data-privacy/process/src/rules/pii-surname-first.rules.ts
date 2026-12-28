@@ -49,7 +49,12 @@ const BEFORE_SURNAME: ReadonlySet<string> = new Set(
   ).split(" "),
 );
 
-const COMMA_BEFORE = /,[ \t ]{0,3}$/u;
+/** What may stand between a surname and a first name: a comma, some spaces, one line break. */
+const COMMA = ",[ \\t\\u00a0]{0,8}(?:\\r?\\n[ \\t\\u00a0]{0,8})?";
+const COMMA_REACH = 20;
+const COMMA_BEFORE = new RegExp(`${COMMA}$`, "u");
+const COMMA_INSIDE = new RegExp(`${COMMA}\\p{L}`, "u");
+const BREAK_FIRST = /^[ \t\u00a0]*[\r\n]/u;
 const WORD = /[^\s]{1,60}/gu;
 const LINE_BREAK = /[\n\r\u2028\u2029]/u;
 /** Signs that open a value: they stand before a surname and are no part of it. */
@@ -143,6 +148,15 @@ function isListOfPeople({ chain, after }: { chain: readonly Word[]; after: strin
   return isPlain && !ALL_CAPITALS.test(chain[0]?.word ?? "") && /\p{L}[ \t]+\p{L}/u.test(after);
 }
 
+/** "Acme Support,\nJan" ends a line; only a particle or capitals make it a surname all the same. */
+function mayGoOver({ chain, after }: { chain: readonly Word[]; after: string }): boolean {
+  if (!BREAK_FIRST.test(after)) return true;
+  const [first] = chain;
+  return (
+    first !== undefined && (OPENING_PARTICLES.has(first.small) || ALL_CAPITALS.test(first.word))
+  );
+}
+
 /** The start of the surname that ends at the comma, or -1 where that is a plain word or no name. */
 function surnameStart({ text, comma, end }: SurnamePlace): number {
   const words = wordsBefore({ text, end: comma });
@@ -150,15 +164,16 @@ function surnameStart({ text, comma, end }: SurnamePlace): number {
   const chain = chainOf(words);
   const [first] = chain;
   if (!first || (chain.length === 1 && !JOINED.test(first.word))) return -1;
-  if (isListOfPeople({ chain, after: text.slice(comma + 1, end) })) return -1;
+  const after = text.slice(comma + 1, end);
+  if (isListOfPeople({ chain, after }) || !mayGoOver({ chain, after })) return -1;
   return mayStart({ chain, before: words.at(-chain.length - 1) }) ? first.start : -1;
 }
 
 /** The comma between surname and first name: right before the finding, inside it, or -1. */
 function commaOf({ text, start, end }: TextRange & { text: string }): number {
-  const before = COMMA_BEFORE.exec(text.slice(Math.max(0, start - 4), start));
+  const before = COMMA_BEFORE.exec(text.slice(Math.max(0, start - COMMA_REACH), start));
   if (before) return start - before[0].length;
-  const inside = text.slice(start, Math.min(end, start + LOOK_BACK)).search(/,[ \t ]{0,3}\p{L}/u);
+  const inside = text.slice(start, Math.min(end, start + LOOK_BACK)).search(COMMA_INSIDE);
   return inside > 0 ? start + inside : -1;
 }
 

@@ -30,6 +30,9 @@ describe("withWholeSurnames", () => {
     /** @scenario "A surname written first is masked whole after the model's name rule" */
     it.each([
       ["VAN DER KWAST, Gerben", "Gerben", "VAN DER KWAST, Gerben"],
+      ["VAN DER KWAST,    Gerben", "Gerben", "VAN DER KWAST,    Gerben"],
+      ["VAN DER KWAST,\r\n  Gerben", "Gerben", "VAN DER KWAST,\r\n  Gerben"],
+      ["de Kwast,\nGerben", "Gerben", "de Kwast,\nGerben"],
       ["van der Kwast, Gerben belde", "Gerben", "van der Kwast, Gerben"],
       ["Report\nVAN 'T HOFF, Ilse", "Ilse", "VAN 'T HOFF, Ilse"],
       ["ROOM 4\nDELLA TORRE, Fiorella", "Fiorella", "DELLA TORRE, Fiorella"],
@@ -62,6 +65,8 @@ describe("withWholeSurnames", () => {
     it.each([
       ["one plain surname", "BAKKER, Wim", "Wim"],
       ["an ordinary word", "Kind regards, Wim", "Wim"],
+      ["the end of a line", "Tuin Kwekerij,\nWim", "Wim"],
+      ["a list over two lines", "Tyra,\nWim", "Wim"],
       ["a heading", "TERMS AND CONDITIONS, Wim", "Wim"],
       ["a role", "Vice President, Wim Bakker", "Wim Bakker"],
       ["a list of people", "Flemming Vik, Tyra Ekdahl", "Tyra Ekdahl"],

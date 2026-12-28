@@ -46,8 +46,12 @@ _BEFORE_SURNAME = frozenset(
 
 _WORD = re.compile(r"[^\s\ufeff]{1,60}")
 _LINE_BREAK = re.compile(r"[\n\r\u2028\u2029]")
-_COMMA_BEFORE = re.compile(r",[ \t\u00a0]{0,3}\Z")
-_COMMA_INSIDE = re.compile(r",[ \t\u00a0]{0,3}(?=[^\W\d_])")
+# What may stand between the comma and a first name: some spaces and one line break.
+_COMMA = r",[ \t\u00a0]{0,8}(?:\r?\n[ \t\u00a0]{0,8})?"
+_COMMA_REACH = 20
+_COMMA_BEFORE = re.compile(_COMMA + r"\Z")
+_COMMA_INSIDE = re.compile(_COMMA + r"(?=[^\W\d_])")
+_BREAK_FIRST = re.compile(r"[ \t\u00a0]*[\r\n]")
 _OPENING_SIGNS = re.compile(r"^.{0,40}[\"“”‘«»„(\[{<>|:;=*_#/\\,.]")
 _SMALL_START = re.compile(r"^(?:[dlDL]['’]|[aA][lnrsd]-|[eE]l-|['’]t-?|[hnt](?=[^\W\d_]))")
 _CAPITAL_PARTICLE = re.compile(r"^v[ao]n")
@@ -202,6 +206,15 @@ def _is_list_of_people(*, chain: list[_Word], after: str) -> bool:
     return is_plain and not is_capitals and bool(_TWO_WORDS.search(_shape_of(after)))
 
 
+def _may_go_over(*, chain: list[_Word], after: str) -> bool:
+    """ "Acme Support,\\nJan" ends a line; only a particle or capitals make it a surname."""
+    first = chain[0]
+    return (
+        not _BREAK_FIRST.match(after)
+        or first.small in _OPENING_PARTICLES
+        or bool(_ALL_CAPITALS.match(first.shape))
+    )
+
 def _surname_start(*, text: str, comma: int, end: int) -> int | None:
     words = _words_before(text=text, end=comma)
     if not words or words[-1].end != comma:
@@ -209,7 +222,10 @@ def _surname_start(*, text: str, comma: int, end: int) -> int | None:
     chain = _chain_of(words)
     if not chain or (len(chain) == 1 and not _JOINED.search(chain[0].shape)):
         return None
-    if _is_list_of_people(chain=chain, after=text[comma + 1 : end]):
+    after = text[comma + 1 : end]
+    if _is_list_of_people(chain=chain, after=after):
+        return None
+    if not _may_go_over(chain=chain, after=after):
         return None
     before = words[-len(chain) - 1] if len(words) > len(chain) else None
     return chain[0].start if _may_start(chain=chain, before=before) else None
@@ -217,7 +233,7 @@ def _surname_start(*, text: str, comma: int, end: int) -> int | None:
 
 def _comma_of(*, text: str, start: int, end: int) -> int | None:
     """The comma between surname and first name: right before the result, or inside it."""
-    begin = max(0, start - 4)
+    begin = max(0, start - _COMMA_REACH)
     before = _COMMA_BEFORE.search(text[begin:start])
     if before:
         return begin + before.start()
