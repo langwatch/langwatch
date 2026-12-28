@@ -106,6 +106,24 @@ Feature: Messages sent while Langy is working wait their turn
     Then the click goes with that turn and leaves the queue
     But it comes back to the queue when that turn fails too
 
+  @regression @integration
+  Scenario: A click sent before another conversation opens is not given back once its turn starts
+    Given I clicked a card answer and its send has no turn yet
+    When I open another conversation before the turn starts
+    And the send then gets its turn
+    And I send a message in the other conversation
+    Then the click is not queued again in the first conversation
+    And the answer is sent once
+
+  @regression @integration
+  Scenario: A click whose send was stopped before its turn started is not sent again
+    Given I clicked a card answer and its send has no turn yet
+    When I press Stop before the turn starts
+    And the send then gets its turn
+    And I send my next message in the same conversation
+    Then that message does not carry the click
+    And the click is not queued again
+
   @unit
   Scenario: A message sent while a stop settles waits for Send now
     Given I pressed Stop with nothing queued

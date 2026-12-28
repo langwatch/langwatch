@@ -34,7 +34,10 @@ import {
   type LangyDraftImage,
   useLangyComposerImages,
 } from "../../../composer/behavior/langy-composer-images.store.ts";
-import { useLangyMessageQueue } from "../../../composer/behavior/langy-message-queue.store.ts";
+import {
+  type LangyQueuedMessage,
+  useLangyMessageQueue,
+} from "../../../composer/behavior/langy-message-queue.store.ts";
 import {
   createLangyChatTransport,
   type LangyTurnRequestContext,
@@ -44,7 +47,7 @@ import {
 import { isFollowingAnotherPersonsTurn } from "../logic/langy-turn-page-control.ts";
 import { isInternalHref } from "../logic/spa-link.ts";
 import { useLangyDevLog } from "../stores/langy-dev-log.ts";
-import { holdUnsent, type LangyUnsentMessage } from "./use-langy-panel-send.ts";
+import { holdClicks, holdUnsent, type LangyUnsentMessage } from "./use-langy-panel-send.ts";
 
 type ApiUtils = ReturnType<typeof api.useUtils>;
 type Router = ReturnType<typeof useRouter>;
@@ -515,20 +518,64 @@ function takeContinueWords({
   return kept;
 }
 
-/** A send that got its ids has settled: the words kept for its failure are no longer needed. */
+/** Each send's clicks on cards, until it settles: kept apart from the next send's. */
+type SentClicks = Map<number, readonly LangyQueuedMessage[]>;
+
+/** A failed send's clicks, taken out of the kept ones. */
+function takeSentClicks({
+  clicks,
+  sent,
+}: {
+  clicks: SentClicks;
+  sent: { sendId?: number };
+}): readonly LangyQueuedMessage[] {
+  if (sent.sendId === undefined) return [];
+  const kept = clicks.get(sent.sendId) ?? [];
+  clicks.delete(sent.sendId);
+  return kept;
+}
+
+/**
+ * A failed send gives its clicks back: to the draft restore when its failure shows on the chat on
+ * screen (which keeps them for a retry), otherwise held at once in their own conversation's queue.
+ */
+function giveSentClicksBack({
+  clicks,
+  shownHere,
+  lastSentRef,
+}: {
+  clicks: readonly LangyQueuedMessage[];
+  shownHere: boolean;
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
+}): void {
+  if (clicks.length === 0) return;
+  if (!shownHere) {
+    holdClicks(clicks);
+    return;
+  }
+  const words = lastSentRef.current?.words ?? null;
+  const kept = lastSentRef.current?.clicks ?? [];
+  lastSentRef.current = { words, clicks: [...kept, ...clicks] };
+}
+
+/** A send that got its ids has settled: what was kept for its failure is no longer needed. */
 function forgetSettledSend({
   firstSendTexts,
   continueWords,
+  sentClicks,
   firstSendId,
   sendId,
 }: {
   firstSendTexts: Map<number, FirstSendWords>;
   continueWords: Map<number, ContinueWords>;
+  sentClicks: SentClicks;
   firstSendId: number | null;
   sendId?: number;
 }): void {
   if (firstSendId !== null) firstSendTexts.delete(firstSendId);
-  if (sendId !== undefined) continueWords.delete(sendId);
+  if (sendId === undefined) return;
+  continueWords.delete(sendId);
+  sentClicks.delete(sendId);
 }
 
 /**
@@ -620,6 +667,25 @@ function forgetSentWordsOnLeave(lastSentRef: RefObject<LangyUnsentMessage | null
 // Module-wide, like a first send's id, so two panels' sends never share one.
 let lastSendId = 0;
 
+/**
+ * A send's clicks are its own from its start, out of `lastSentRef`: a later send or a leave never
+ * hands them back while it is in flight. Its ids drop them; only its own failure gives them back.
+ */
+function keepSentClicks({
+  lastSentRef,
+  sentClicks,
+  sendId,
+}: {
+  lastSentRef: RefObject<LangyUnsentMessage | null>;
+  sentClicks: SentClicks;
+  sendId: number;
+}): void {
+  const sent = lastSentRef.current;
+  if (!sent || sent.clicks.length === 0) return;
+  sentClicks.set(sendId, sent.clicks);
+  lastSentRef.current = sent.words === null ? null : { words: sent.words, clicks: [] };
+}
+
 /** Records a send as it starts: its scope, the kickoff it takes, and the words it carries. */
 function sendStarted({
   sentScopeRef,
@@ -628,6 +694,7 @@ function sendStarted({
   lastSentRef,
   firstSendTexts,
   continueWords,
+  sentClicks,
 }: {
   sentScopeRef: RefObject<LangyScope | null>;
   kickoffNamedRef: RefObject<((conversationId: string) => void) | null>;
@@ -635,6 +702,7 @@ function sendStarted({
   lastSentRef: RefObject<LangyUnsentMessage | null>;
   firstSendTexts: Map<number, FirstSendWords>;
   continueWords: Map<number, ContinueWords>;
+  sentClicks: SentClicks;
 }) {
   const store = useLangyStore.getState();
   sentScopeRef.current = store.activeConversationScope;
@@ -647,6 +715,7 @@ function sendStarted({
   if (firstSendId !== null) firstSendTexts.set(firstSendId, { text, scope: sentScopeRef.current });
   lastSendId += 1;
   const sendId = lastSendId;
+  keepSentClicks({ lastSentRef, sentClicks, sendId });
   const sentTo = turnContextRef.current?.conversationId ?? null;
   if (firstSendId === null && sentTo !== null) {
     const images = useLangyComposerImages.getState().lastSent;
@@ -672,7 +741,7 @@ function withPageActions({
 export interface LangyPanelTurnRefs {
   /** The turn's request inputs, read at SEND time (so `regenerate()` carries them too). */
   turnContextRef: RefObject<LangyTurnRequestContext | null>;
-  /** What the send in flight carries, held so a failure can hand it back. */
+  /** What a send carries, held so its failure can hand it back; its clicks only until it starts. */
   lastSentRef: RefObject<LangyUnsentMessage | null>;
   /** The turn this tab's own send started. */
   dispatchedTurnIdRef: RefObject<string | null>;
@@ -710,6 +779,7 @@ export function useLangyPanelTransport({
   const firstSendTextsRef = useRef(new Map<number, FirstSendWords>());
   // Each send to an open conversation's words until it settles, per send: two may share a chat.
   const continueWordsRef = useRef(new Map<number, ContinueWords>());
+  const sentClicksRef = useRef<SentClicks>(new Map());
   // Instructions already acted on, reset per turn in `onIds`: a stream-tail
   // replay after a reconnect could hand the same instruction twice.
   const navigatedInstructionsRef = useRef<Set<string>>(new Set());
@@ -750,6 +820,7 @@ export function useLangyPanelTransport({
             lastSentRef,
             firstSendTexts: firstSendTextsRef.current,
             continueWords: continueWordsRef.current,
+            sentClicks: sentClicksRef.current,
           }),
         onIds: ({
           conversationId,
@@ -764,6 +835,7 @@ export function useLangyPanelTransport({
           forgetSettledSend({
             firstSendTexts: firstSendTextsRef.current,
             continueWords: continueWordsRef.current,
+            sentClicks: sentClicksRef.current,
             firstSendId,
             sendId,
           });
@@ -791,13 +863,20 @@ export function useLangyPanelTransport({
           uiActionSeenRef.current = new Set();
           return true;
         },
-        onSendFailed: (sent) =>
-          takeSendFailure({
+        onSendFailed: (sent) => {
+          const taken = takeSendFailure({
             sent,
             firstSend: takeFirstSendWords({ texts: firstSendTextsRef.current, sent }),
             continueWords: takeContinueWords({ words: continueWordsRef.current, sent }),
             lastSentRef,
-          }),
+          });
+          giveSentClicksBack({
+            clicks: takeSentClicks({ clicks: sentClicksRef.current, sent }),
+            shownHere: !taken && !sent.aborted,
+            lastSentRef,
+          });
+          return taken;
+        },
         onHandOverFailed: (firstSendId) => {
           firstSendTextsRef.current.delete(firstSendId);
           useLangyMessageQueue.getState().showUnsent({ firstSendId, text: null });

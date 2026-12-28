@@ -85,7 +85,7 @@ export function useLangyDraftRestore({
 }
 
 /** Clicks whose send was refused go back in their conversation's queue, held for Send now. */
-function holdClicks(clicks: readonly LangyQueuedMessage[]): void {
+export function holdClicks(clicks: readonly LangyQueuedMessage[]): void {
   const queue = useLangyMessageQueue.getState();
   for (const click of clicks) {
     queue.enqueue(click);
