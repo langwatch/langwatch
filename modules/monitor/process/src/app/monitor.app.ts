@@ -5,6 +5,7 @@
 import { AnalyticsApi } from "@langwatch/analytics-contract";
 import { type AuthzPermission } from "@langwatch/authorization";
 import { AuthzApi } from "@langwatch/authz-contract";
+import { DataPrivacyApi } from "@langwatch/data-privacy-contract";
 import { EvaluatorApi } from "@langwatch/evaluator-contract";
 import { FeatureFlagApi } from "@langwatch/feature-flag-contract";
 import { generate } from "@langwatch/ksuid";
@@ -18,7 +19,9 @@ import {
   type MonitorAppliedTemplates,
   type MonitorApplyTemplatesInput,
   type MonitorCopyInput,
+  type MonitorPiiCheckTerms,
   type MonitorTemplateSpanNames,
+  type MonitorTemplatesPreview,
   type MonitorCreateInput,
   type MonitorDependent,
   type MonitorDescribeQueryInput,
@@ -28,18 +31,28 @@ import {
   type MonitorLevelInput,
   type MonitorNameAvailabilityInput,
   type MonitorPatchInput,
+  type MonitorRunningEvaluator,
+  type MonitorSpendingAsker,
+  type MonitorSpendingPreview,
   type MonitorQueryDefaults,
   type MonitorQueryDescription,
+  type MonitorQueryRewrite,
   type MonitorReplicationInput,
-  type MonitorRunnableCheckInput,
+  type MonitorRewriteQueryInput,
   type MonitorServerConfig,
   type MonitorToggleInput,
   type MonitorUpdateInput,
   type MonitorWithEvaluator,
+  type MonitorsOfEvaluatorInput,
   type MonitorModelCount,
+  type MonitorModelRun,
+  type MonitorModelRunQuery,
+  type MonitorPromptConditions,
+  type MonitorPromptConditionsQuery,
   type MonitorUsageCount,
   type EnabledGuardrailMonitor,
   type MonitorBatchSchedule,
+  type MonitorPlace,
   type MonitorSummary,
   type MonitorStoredQuerySetting,
   type MonitorMoveInput,
@@ -52,6 +65,7 @@ import type { TenantMigrationOutcome } from "@langwatch/system-migrations";
 import { UserApi } from "@langwatch/user-contract";
 import { WorkflowApi } from "@langwatch/workflow-contract";
 
+import type { MonitorChannels } from "../channels/monitor.channels.ts";
 import {
   buildMonitorAutoPausePipeline,
   type MonitorAutoPausePipeline,
@@ -61,7 +75,6 @@ import {
   type MonitorEvaluatorCleanupPipeline,
 } from "../eventing/monitor-evaluator-cleanup.pipeline.ts";
 import type { MonitorRepositories } from "../repositories/monitor.repositories.ts";
-import { assertMonitorCheckRunnable } from "../rules/monitor-check.rules.ts";
 import { monitorPlatformUrl } from "../rules/monitor-platform-url.rules.ts";
 import { MonitorAutoPauseService } from "../services/monitor-auto-pause.service.ts";
 import { MonitorCatalogService } from "../services/monitor-catalog.service.ts";
@@ -71,10 +84,18 @@ import {
   MonitorLifecycleFactsService,
   type MonitorLifecycleSenders,
 } from "../services/monitor-lifecycle-facts.service.ts";
+import { MonitorMoveHoldService } from "../services/monitor-move-hold.service.ts";
+import { MonitorMovePiiService } from "../services/monitor-move-pii.service.ts";
 import { MonitorMoveService } from "../services/monitor-move.service.ts";
+import { MonitorParametersService } from "../services/monitor-parameters.service.ts";
+import { MonitorQueryRewriteService } from "../services/monitor-query-rewrite.service.ts";
 import { MonitorQueryService } from "../services/monitor-query.service.ts";
 import { MonitorReplicationService } from "../services/monitor-replication.service.ts";
+import { MonitorRetiredMoveService } from "../services/monitor-retired-move.service.ts";
+import { MonitorRunningEvaluatorService } from "../services/monitor-running-evaluator.service.ts";
 import { MonitorSaveService } from "../services/monitor-save.service.ts";
+import { MonitorSpendingEstimateService } from "../services/monitor-spending-estimate.service.ts";
+import { MonitorSpendingService } from "../services/monitor-spending.service.ts";
 import { MonitorTemplateService } from "../services/monitor-template.service.ts";
 import { MonitorService } from "../services/monitor.service.ts";
 
@@ -84,7 +105,8 @@ const MONITOR_KSUID_RESOURCE = "monitor";
 type MonitorSetup = FeatureSetup<
   typeof MonitorModule.dependencies,
   MonitorServerConfig,
-  MonitorRepositories
+  MonitorRepositories,
+  MonitorChannels
 >;
 
 export class MonitorModule implements MonitorApi {
@@ -105,13 +127,16 @@ export class MonitorModule implements MonitorApi {
     notifications: NotificationService,
     /** Judges and describes an online evaluation's LangWatchQL statement (ADR-235). */
     analytics: AnalyticsApi,
-    /** The models the project can call, for the LLM judge a template turns on. */
+    /** The models the project can call: a template's LLM judge, and the one Langy edits on. */
     modelProviders: ModelProviderApi,
+    /** Whether the project's plan or licence includes paid PII detection. */
+    privacy: DataPrivacyApi,
   };
   /** The shared deployment origin, absent where the deployment named no `BASE_HOST`. */
   static readonly config = monitorConfig;
 
   #monitors: MonitorService;
+  #running: MonitorRunningEvaluatorService;
   #usage: MonitorRepositories["monitors"];
   #catalogue: MonitorCatalogService;
   #permissions: AuthzApi;
@@ -119,27 +144,30 @@ export class MonitorModule implements MonitorApi {
   #autoPause: MonitorAutoPauseService;
   #dailyCap: MonitorDailyCapService;
   #queries: MonitorQueryService;
+  #rewrites: MonitorQueryRewriteService;
   #dependencies: MonitorDependencyService;
   #saves: MonitorSaveService;
+  #spending: MonitorSpendingService;
   #templates: MonitorTemplateService;
   #move: MonitorMoveService;
+  #retiredMove: MonitorRetiredMoveService;
+  readonly #privacy: DataPrivacyApi;
   readonly #lifecycleFacts = MonitorLifecycleFactsService.create();
   readonly #publicBaseUrl: string | undefined;
 
-  private constructor(
-    repositories: MonitorRepositories,
-    dependencies: MonitorSetup["dependencies"],
-    config: MonitorServerConfig,
-  ) {
+  private constructor({ repositories, dependencies, config, channels }: MonitorSetup) {
     const { publicBaseUrl } = config;
+    this.#privacy = dependencies.privacy;
     this.#monitors = MonitorService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
       featureFlags: dependencies.featureFlags,
       users: dependencies.users,
+      privacy: dependencies.privacy,
       generateId: () => generate(MONITOR_KSUID_RESOURCE).toString(),
       lifecycleFacts: this.#lifecycleFacts,
     });
+    this.#running = MonitorRunningEvaluatorService.create({ repository: repositories.monitors });
     this.#catalogue = MonitorCatalogService.create({ repository: repositories.monitors });
     this.#queries = MonitorQueryService.create({
       analytics: dependencies.analytics,
@@ -147,19 +175,53 @@ export class MonitorModule implements MonitorApi {
       projects: dependencies.projects,
       evaluators: dependencies.evaluators,
     });
+    this.#rewrites = MonitorQueryRewriteService.create({
+      analytics: dependencies.analytics,
+      models: dependencies.modelProviders,
+      isEnabled: (projectId) => this.#queries.isEnabled(projectId),
+      describe: (input) => this.#queries.describe(input),
+      findEvaluations: (input) => this.#monitors.getAllForProject(input),
+    });
     this.#dependencies = MonitorDependencyService.create({ repository: repositories.monitors });
     this.#saves = MonitorSaveService.create({
       monitors: this.#monitors,
       queries: this.#queries,
       dependencies: this.#dependencies,
     });
+    const switches = MonitorParametersService.create({
+      evaluators: dependencies.evaluators,
+      featureFlags: dependencies.featureFlags,
+    });
+    this.#spending = MonitorSpendingService.create({
+      monitors: this.#monitors,
+      saves: this.#saves,
+      estimates: MonitorSpendingEstimateService.create({
+        evaluators: dependencies.evaluators,
+        estimates: channels.estimates,
+        switches,
+      }),
+      evaluators: dependencies.evaluators,
+      featureFlags: dependencies.featureFlags,
+      projects: dependencies.projects,
+      switches,
+    });
+    const holds = MonitorMoveHoldService.create({
+      flags: dependencies.featureFlags,
+      isSaas: config.isSaas,
+    });
     this.#move = MonitorMoveService.create({
       repository: repositories.monitors,
       evaluators: dependencies.evaluators,
       queries: this.#queries,
       projects: dependencies.projects,
-      flags: dependencies.featureFlags,
-      isSaas: config.isSaas,
+      holds,
+      pii: MonitorMovePiiService.create(dependencies.privacy),
+    });
+    this.#retiredMove = MonitorRetiredMoveService.create({
+      repository: repositories.monitors,
+      evaluators: dependencies.evaluators,
+      projects: dependencies.projects,
+      holds,
     });
     this.#templates = MonitorTemplateService.create({
       evaluators: dependencies.evaluators,
@@ -197,7 +259,7 @@ export class MonitorModule implements MonitorApi {
   }
 
   static create(setup: MonitorSetup): MonitorModule {
-    return new MonitorModule(setup.repositories, setup.dependencies, setup.config);
+    return new MonitorModule(setup);
   }
 
   /** monitor_lifecycle's senders, once the pipeline registers in this process. */
@@ -243,6 +305,10 @@ export class MonitorModule implements MonitorApi {
     return this.#queries.describe(input);
   }
 
+  rewriteQuery(input: MonitorRewriteQueryInput): Promise<MonitorQueryRewrite> {
+    return this.#rewrites.rewrite(input);
+  }
+
   getQueryDefaults(input: {
     projectId: string;
     level: MonitorLevelInput;
@@ -255,15 +321,41 @@ export class MonitorModule implements MonitorApi {
     return this.#templates.applyTemplates(input);
   }
 
+  previewTemplates(input: MonitorApplyTemplatesInput): Promise<MonitorTemplatesPreview> {
+    return this.#templates.previewTemplates(input);
+  }
+
+  async getPiiCheckTerms(input: {
+    projectId: string;
+    viewer: Readonly<{ id: string }>;
+  }): Promise<MonitorPiiCheckTerms> {
+    const { projectId, viewer } = input;
+    const [{ terms, ...maximum }, canViewCost] = await Promise.all([
+      this.#privacy.getPiiCheckTerms({ projectId }),
+      this.#holds(viewer, projectId, "cost:view"),
+    ]);
+    const hidden = canViewCost ? {} : { monthlyMaximumNanoUsd: null, usedNanoUsd: null };
+    return { kind: terms.kind, ...maximum, ...hidden };
+  }
+
+  async acceptPiiChecksPrice(input: { projectId: string; userId: string }): Promise<void> {
+    await this.#privacy.acceptPiiChecksPrice(input);
+  }
+
   findTemplateSpanNames(input: { projectId: string }): Promise<MonitorTemplateSpanNames> {
     return this.#templates.findSpanNames(input);
   }
 
-  findByEvaluator(input: {
-    projectId: string;
-    evaluatorId: string;
-  }): Promise<{ id: string; name: string }[]> {
+  findByEvaluator(input: MonitorsOfEvaluatorInput): Promise<{ id: string; name: string }[]> {
     return this.#monitors.findByEvaluator(input);
+  }
+
+  findRunningByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorRunningEvaluator[]> {
+    return this.#running.findRunning(input);
+  }
+
+  findGuardrailsByEvaluator(input: MonitorsOfEvaluatorInput): Promise<MonitorWithEvaluator[]> {
+    return this.#monitors.findGuardrailsByEvaluator(input);
   }
 
   getById(input: MonitorIdInput): Promise<MonitorWithEvaluator> {
@@ -282,13 +374,15 @@ export class MonitorModule implements MonitorApi {
     return this.#monitors.isNameAvailable(input);
   }
 
-  /** Refuses checks that cannot run (`assertMonitorCheckRunnable`). */
-  async assertCheckRunnable(input: MonitorRunnableCheckInput): Promise<void> {
-    assertMonitorCheckRunnable({ checkType: input.checkType, parameters: input.parameters });
-  }
-
   create(input: MonitorCreateInput): Promise<Monitor> {
     return this.#saves.create(input);
+  }
+
+  previewCreate(
+    input: MonitorCreateInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewCreate(input, by);
   }
 
   update(input: MonitorUpdateInput): Promise<Monitor> {
@@ -297,6 +391,17 @@ export class MonitorModule implements MonitorApi {
 
   patch(input: MonitorPatchInput): Promise<Monitor> {
     return this.#saves.patch(input);
+  }
+
+  previewPatch(
+    input: MonitorPatchInput,
+    by: MonitorSpendingAsker,
+  ): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewPatch(input, by);
+  }
+
+  previewEnable(input: MonitorIdInput, by: MonitorSpendingAsker): Promise<MonitorSpendingPreview> {
+    return this.#spending.previewEnable(input, by);
   }
 
   /**
@@ -370,8 +475,16 @@ export class MonitorModule implements MonitorApi {
     }
   }
 
-  replicate(input: MonitorReplicationInput): Promise<Monitor> {
-    return this.#monitors.replicate(input);
+  /** Refuses a query the target project would not save, before the copy is written. */
+  async replicate(input: MonitorReplicationInput): Promise<Monitor> {
+    const { sourceMonitorId, sourceProjectId, targetProjectId: projectId, evaluatorId } = input;
+    const source = await this.#monitors.getById({
+      id: sourceMonitorId,
+      projectId: sourceProjectId,
+    });
+    const { matchPlan } = await this.#queries.matchPlanForCopy({ projectId, source, evaluatorId });
+    await this.#dependencies.assertSavable({ projectId, matchPlan });
+    return this.#monitors.replicate({ ...input, matchPlan });
   }
 
   getEnabledOnMessageMonitors(projectId: string): Promise<MonitorSummary[]> {
@@ -380,6 +493,10 @@ export class MonitorModule implements MonitorApi {
 
   listBatchSchedules(input: { afterId?: string; limit: number }): Promise<MonitorBatchSchedule[]> {
     return this.#catalogue.listBatchSchedules(input);
+  }
+
+  listOnMessageMonitors(input: { afterId?: string; limit: number }): Promise<MonitorPlace[]> {
+    return this.#catalogue.listOnMessageMonitors(input);
   }
 
   findDependents(input: MonitorIdInput): Promise<MonitorDependent[]> {
@@ -440,8 +557,24 @@ export class MonitorModule implements MonitorApi {
     return this.#move.migrateTenant(input);
   }
 
+  /** The `monitor:move-retired-evaluators` tenant step's pass over one organization. */
+  moveTenantRetiredEvaluators(input: {
+    tenantId: string;
+    signal?: AbortSignal;
+  }): Promise<TenantMigrationOutcome> {
+    return this.#retiredMove.migrateTenant(input);
+  }
+
   countByOwnModel(input: { models: readonly string[] }): Promise<MonitorModelCount[]> {
-    return this.#usage.countByOwnModel(input);
+    return this.#monitors.countByOwnModel(input);
+  }
+
+  findEnabledOnModels(input: MonitorModelRunQuery): Promise<MonitorModelRun[]> {
+    return this.#monitors.findEnabledOnModels(input);
+  }
+
+  findPromptConditions(input: MonitorPromptConditionsQuery): Promise<MonitorPromptConditions[]> {
+    return this.#monitors.findPromptConditions(input);
   }
 
   platformUrl(input: { projectSlug: string; path: string }): string {

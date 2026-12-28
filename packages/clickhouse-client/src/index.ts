@@ -54,6 +54,7 @@ export type {
   ClickHouseCloseableClient,
   ClickHouseConnectionServiceOptions,
   ClickHouseInstance,
+  MovingOrganizations,
 } from "./connection.ts";
 export {
   ClickHouseManagedClientService,
@@ -64,6 +65,7 @@ export {
   ClickHouseVendorClientFactory,
   createVendorClientResiliencePolicy,
   createResilientVendorClient,
+  COUNT_SETTINGS,
   DEFAULT_CLICKHOUSE_SETTINGS,
   READ_BACK_FOLD_INSERT_SETTINGS,
   withClickHouseDefaultQuerySettings,
@@ -97,6 +99,28 @@ export { INSERT_FAILURE_MARK, isInsertFailure, markInsertFailure } from "./inser
 export type { RoutableStatementClient } from "./routingDriver.ts";
 export { PrivateTargetSchemaError, routingDriver } from "./routingDriver.ts";
 export type { PoolSizeSource, PoolSizingDecision, PoolSizingInput } from "./pool.ts";
+export {
+  ClickHouseWritesHeldError,
+  OrganizationMoveUnknownError,
+} from "./organizationMoveErrors.ts";
+export type { RequestedMutation, TrackedMutation } from "./mutationStatement.ts";
+export {
+  ClickHouseMutationFailedError,
+  ClickHouseMutationRunningError,
+} from "./trackedMutations.ts";
+export {
+  isMoveFenceRefusal,
+  isMoveNameOf,
+  MOVE_NAME_PREFIX,
+  moveNameOf,
+} from "./organizationMoveFence.ts";
+export type {
+  OrganizationMovePhase,
+  OrganizationMoveReport,
+  OrganizationMoveState,
+  StagedServer,
+} from "./organizationMoves.ts";
+export { OrganizationMoves } from "./organizationMoves.ts";
 export {
   DEFAULT_CLIENTS_PER_PROCESS,
   DEFAULT_SERVER_MAX_CONCURRENT_QUERIES,
@@ -182,7 +206,15 @@ export {
   TenantGuard,
   TenantScopeError,
 } from "./tenantGuard.ts";
-export type { QueryErrorDescriptor, QueryOutcome, Span, TraceOptions, Tracer } from "./tracing.ts";
+export type {
+  QueryErrorDescriptor,
+  QueryOutcome,
+  Span,
+  StatementPlace,
+  TracedWrite,
+  TraceOptions,
+  Tracer,
+} from "./tracing.ts";
 export { describeQueryError, QueryTracer, SPAN_ATTRIBUTES } from "./tracing.ts";
 export type {
   RetentionDaysProvider,
@@ -206,6 +238,12 @@ export {
 } from "./schema-lock.ts";
 
 export {
+  administeredRouteOf,
+  ADMIN_ROUTE_ENV_PREFIX,
+  AdminRouteUnusableError,
+  type AdministeredRoute,
+} from "./adminUrl.ts";
+export {
   MANAGED_SERVER_CLUSTER,
   MANAGED_SERVER_QUERY_SETTINGS,
   parseServerKinds,
@@ -219,7 +257,9 @@ export {
   MANAGED_SERVER_STARTING_STATEMENTS,
   managedStatementShare,
   QUERY_LIMIT_QUERY,
-  queryLimitOf,
+  type ManagedStatementShare,
+  type StatementLimits,
+  statementLimitsOf,
   SERVER_QUERY_LIMIT_QUERY,
 } from "./queryLimit.ts";
 export { THREAD_CAP_QUERY, threadCapOf } from "./threadCap.ts";

@@ -10,6 +10,7 @@ import {
   ssoDomainStanding,
 } from "@langwatch/identity-contract";
 import { createLogger } from "@langwatch/observability";
+import { nowInstant } from "@langwatch/time";
 import type { UserApi } from "@langwatch/user-contract";
 
 import type { IdentityProofAdoptionService } from "../../../services/identity-proof-adoption.service.ts";
@@ -44,7 +45,7 @@ interface SsoArrivalServiceDeps {
   /** identity's half of that adoption: the ways in it removed, retired from identity's tables. */
   waysIn: Pick<IdentityProofAdoptionService, "retireWaysIn" | "verifyProvedAddress">;
   /** auth's sessions, through identity's bound channel: ended around an adoption that drops. */
-  sessions: Pick<AuthApi, "revokeAllBrowserSessions">;
+  sessions: Pick<AuthApi, "listBrowserSessions" | "revokeAllBrowserSessions">;
   /** Where a landed join is recorded as identity's fact, for the sign-up card (ADR-228). */
   joins: SsoArrivalJoinFacts;
   /** Where a connection that ASKS raises its request. Absent, an arrival on
@@ -302,15 +303,10 @@ export class SsoArrivalService {
       vouchedBy: { provider: account.providerId, providerAccountId: account.accountId },
       vouchingLinkWritten: true,
     };
-    const endEarlierSessions = async () => {
-      // Once the wait is over the sign-in's own session exists, and unnamed it would end too.
-      if (wait.over && !mintedSessionId) throw new Error("the sign-in stopped waiting");
-      const earlier = { userId: user.id, exceptSessionId: mintedSessionId };
-      await this.deps.sessions.revokeAllBrowserSessions(earlier);
-    };
+    const ending = { userId: user.id, mintedSessionId, wait };
     try {
       if ((await this.deps.addresses.countFederatedAdoptionDrops(proof)) > 0) {
-        await endEarlierSessions();
+        await this.endEarlierSessions(ending);
       }
       const adoption = await this.deps.addresses.adoptByFederatedSignIn(proof);
       if (adoption.outcome === "already_confirmed") return true;
@@ -331,7 +327,7 @@ export class SsoArrivalService {
         removedAccountIds: adoption.removedAccountIds,
       });
       // The SSO engine commits this sign-in's own session before the link hook runs, so it stays.
-      await endEarlierSessions();
+      await this.endEarlierSessions(ending);
       if (!retirement.complete) {
         logger.warn(
           { userId: user.id },
@@ -352,6 +348,26 @@ export class SsoArrivalService {
       );
       return false;
     }
+  }
+
+  /**
+   * Ends every session but the sign-in's own. Not knowing it, stops once the sign-in went on, and
+   * spares later sessions. Its own being gone, a newer sign-in took over, so it stops too.
+   */
+  private async endEarlierSessions({
+    userId,
+    mintedSessionId,
+    wait,
+  }: { userId: string } & Pick<ArrivalProof, "mintedSessionId" | "wait">): Promise<void> {
+    if (!mintedSessionId) {
+      if (wait.over) throw new Error("the sign-in stopped waiting");
+      return this.deps.sessions.revokeAllBrowserSessions({ userId, createdUntil: nowInstant() });
+    }
+    const live = await this.deps.sessions.listBrowserSessions({ userId });
+    if (!live.some(({ sessionId }) => sessionId === mintedSessionId)) {
+      throw new Error("the sign-in's own session has ended");
+    }
+    await this.deps.sessions.revokeAllBrowserSessions({ userId, exceptSessionId: mintedSessionId });
   }
 
   /** Proved but not live: the link's adoption is finished, and nobody is admitted. */

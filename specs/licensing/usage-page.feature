@@ -70,6 +70,87 @@ Feature: Usage page
     Then the events card says the count could not be loaded
     And no empty state claims the organization sent nothing
 
+  # LangWatch models
+
+  @integration
+  Scenario: The month's spend on LangWatch models is shown in dollars
+    Given the organization spent 12.5 USD on LangWatch models this month
+    When I open the Usage page
+    Then a "LangWatch models" card reads "Spent this month" "12.50 USD"
+
+  @integration
+  Scenario: A new organization that has spent nothing sees zero spend and the whole free allowance
+    Given the organization spent nothing on LangWatch models and has a 1.00 USD free allowance
+    When I open the Usage page
+    Then the "LangWatch models" card reads "Spent this month" "0.00 USD"
+    And it reads "One-off free allowance" "1.00 of 1.00 USD left"
+
+  @integration
+  Scenario: A used free allowance shows what is left of it
+    Given the organization has used part of a 1.00 USD free allowance
+    When I open the Usage page
+    Then the "One-off free allowance" row reads "0.62 of 1.00 USD left"
+
+  @integration
+  Scenario: An organization with no free allowance shows no allowance row
+    Given the organization is billed for usage and has no free allowance
+    When I open the Usage page
+    Then the "LangWatch models" card shows the spend
+    And no "One-off free allowance" row is shown
+
+  @integration
+  Scenario: A spend that cannot be read is not shown as zero
+    Given the models spend read fails
+    When I open the Usage page
+    Then the card says "Spend this month could not be read just now." with a Retry
+    And no spend figure is shown
+    And the free allowance is still shown
+
+  @integration
+  Scenario: A free allowance that cannot be read is said, not left out silently
+    Given the free allowance read fails
+    When I open the Usage page
+    Then the card says "The free allowance could not be read just now." with a Retry
+    And the spend is still shown
+
+  @integration
+  Scenario: A reader without access to model usage sees no card
+    Given I hold neither the grant to read model usage nor the one to read the free allowance
+    When I open the Usage page
+    Then no "LangWatch models" card is shown
+
+  @integration
+  Scenario: A reader who sees only some projects is told the spend covers those
+    Given the spend read covers only the projects I can access
+    When I open the Usage page
+    Then the "Spent this month" row says it is for the projects I can access
+
+  @integration
+  Scenario: An organization without the Models release sees no spend row and no error
+    Given the models spend read answers "not found" because the Models release is off
+    When I open the Usage page
+    Then no "Spent this month" row and no error is shown
+    And the free allowance is still shown when there is one
+
+  @integration
+  Scenario: A paid organization refused the spend sees no empty card
+    Given the spend read is refused or not found and the organization has no free allowance
+    When I open the Usage page
+    Then no "LangWatch models" card is shown
+
+  @integration
+  Scenario: The free allowance is a one-off and the spend includes what it covered
+    Given the organization has a free allowance
+    When I open the Usage page
+    Then the allowance row is "One-off free allowance" and says it is not renewed each month
+    And the "Spent this month" row says it includes what the free allowance covered, not money owed
+
+  @integration
+  Scenario: The spend is called not owed only for an organization on the free allowance
+    Given the free allowance cannot be read, or the organization has none
+    When I open the Usage page
+    Then the "Spent this month" row does not say it is not money owed
+
   # By project
 
   @integration

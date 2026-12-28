@@ -1,11 +1,14 @@
 import type { PrismaClient } from "@langwatch/prisma-client/generated";
 
-import type { GatewayKeyReachRow } from "../gateway-budget.repository.ts";
+import type {
+  GatewayKeyReachRow,
+  ScopeReachCandidatesInput,
+} from "../gateway-budget.repository.ts";
 
 /** The client slice the reach walk reads. */
 type GatewayBudgetScopeReachDatabase = Pick<PrismaClient, "virtualKey">;
 
-/** Gateway-owned active-key facts used by the budget reach policy. */
+/** Gateway-owned key facts used by the budget reach policy. */
 export class PrismaGatewayBudgetScopeReachRepository {
   private constructor(private readonly database: GatewayBudgetScopeReachDatabase) {}
 
@@ -15,9 +18,12 @@ export class PrismaGatewayBudgetScopeReachRepository {
     return new PrismaGatewayBudgetScopeReachRepository(database);
   }
 
-  async findAll(organizationId: string): Promise<GatewayKeyReachRow[]> {
+  async findAll({
+    organizationId,
+    withInactive = false,
+  }: ScopeReachCandidatesInput): Promise<GatewayKeyReachRow[]> {
     const keys = await this.database.virtualKey.findMany({
-      where: { organizationId, status: "ACTIVE" },
+      where: { organizationId, ...(withInactive ? {} : { status: "ACTIVE" }) },
       include: { scopes: true },
     });
 

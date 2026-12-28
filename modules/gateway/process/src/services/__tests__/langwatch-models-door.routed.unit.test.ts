@@ -13,7 +13,10 @@ import { createApiFixture } from "@langwatch/test-harness/api-fixture";
 import { describe, expect, it, vi } from "vitest";
 
 import { LangwatchModelsDoorService } from "../langwatch-models-door.service.ts";
-import { INSTANT_ROUTING_READ_WAIT_MS } from "../langwatch-models-instant-routing.service.ts";
+import {
+  INSTANT_ROUTING_READ_WAIT_MS,
+  type LangwatchModelsRoutedFlagRead,
+} from "../langwatch-models-instant-routing.service.ts";
 import { modelCreditsNotReleased } from "./langwatch-models-payer.fixture.ts";
 
 const PREDICATE = { type: "predicate", name: "backs_it", instructions: "Does it back it?" };
@@ -42,20 +45,22 @@ const judged: InstantEvalJudgeAnswer = {
 
 function doorOver({
   isFlagOn = true,
+  isEveryCallOn = false,
   flagFailure,
   routed = { outcome: "routed", ceilingNanoUsd: 5_000 },
   answer = judged,
 }: {
   isFlagOn?: boolean;
+  isEveryCallOn?: boolean;
   flagFailure?: Error;
   routed?: Awaited<ReturnType<InstantEvalJudgeApi["routedSearchCall"]>>;
   answer?: InstantEvalJudgeAnswer;
 } = {}) {
   const judge = vi.fn<InstantEvalJudgeApi["judge"]>(async () => answer);
   const routedSearchCall = vi.fn<InstantEvalJudgeApi["routedSearchCall"]>(async () => routed);
-  const isInstantRouted = vi.fn(async (_input: { organizationId: string; projectId: string }) => {
+  const isInstantRouted = vi.fn<LangwatchModelsRoutedFlagRead>(async ({ isEveryCall }) => {
     if (flagFailure) throw flagFailure;
-    return isFlagOn;
+    return isEveryCall ? isEveryCallOn : isFlagOn;
   });
   const door = LangwatchModelsDoorService.create({
     judge: createApiFixture<InstantEvalJudgeApi>({ judge, routedSearchCall }),
@@ -128,6 +133,20 @@ describe("the LangWatch models door with routed Instant", () => {
       expect(judge.mock.calls[0]?.[0].requestKey).toMatch(/^langwatch-models:systemone:project-1:/);
       expect(answered.status).toBe(200);
       expect(answered.headers?.["x-langwatch-route"]).toBe("decision");
+    });
+  });
+
+  describe("when only the every-call flag is on", () => {
+    /** @scenario "With the every-call flag, a choice or score on Instant sends the search route" */
+    it("asks about every call and sends the search route for a choice and a score", async () => {
+      const { judge, call, routedSearchCall } = doorOver({ isFlagOn: false, isEveryCallOn: true });
+
+      await call("decisions", decisions([CHOICE]));
+      await call("systemone", systemOne([SCORE]));
+
+      expect(judge).toHaveBeenCalledTimes(2);
+      for (const [sent] of judge.mock.calls) expect(sent.route).toEqual({ job: "search" });
+      for (const [asked] of routedSearchCall.mock.calls) expect(asked.coverage).toBe("every_call");
     });
   });
 
@@ -207,6 +226,28 @@ describe("the LangWatch models door with routed Instant", () => {
         expect(judge).toHaveBeenCalledTimes(1);
         expect(judge.mock.calls[0]?.[0]).not.toHaveProperty("route");
         expect((await answering).status).toBe(200);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    /** @scenario "A routed Instant read that does not answer in time leaves the call unrouted" */
+    it.each([
+      { late: "routed", stalled: undefined },
+      { late: "every-call", stalled: true },
+    ])("still routes on the other flag when the $late one never answers", async ({ stalled }) => {
+      vi.useFakeTimers();
+      try {
+        const { judge, call, isInstantRouted } = doorOver();
+        isInstantRouted.mockImplementation(({ isEveryCall }) =>
+          isEveryCall === stalled ? new Promise(() => {}) : Promise.resolve(true),
+        );
+
+        const answering = call("decisions", decisions([PREDICATE]));
+        await vi.advanceTimersByTimeAsync(INSTANT_ROUTING_READ_WAIT_MS);
+        await answering;
+
+        expect(judge.mock.calls[0]?.[0]).toMatchObject({ route: { job: "search" } });
       } finally {
         vi.useRealTimers();
       }

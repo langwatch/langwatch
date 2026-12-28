@@ -221,10 +221,35 @@ Feature: Domain auto-join - walking straight in, where the organization asked fo
 
   @unit @regression
   Scenario: An arrival past its time limit does not end the session the sign-in just created
-    Given an arrival that confirms an address and is still retiring the older ways in after 8 seconds
+    Given an arrival that does not know which session its sign-in created
+    And it is still retiring the older ways in after 8 seconds
     When the person is signed in and the arrival goes on
     Then it ends no session and admits nobody
     And the next sign-in confirms the address and admits them
+
+  @unit @regression
+  Scenario: The limit passing while the sessions are being ended spares the sign-in's own
+    Given an arrival that does not know which session its sign-in created
+    And it is ending the account's sessions when 8 seconds have passed
+    When the person is signed in and the ending goes on
+    Then the sessions from before the ending began are ended
+    And the session the sign-in just created stays
+
+  @unit
+  Scenario: A late arrival that knows its own session finishes the sign-in
+    Given a company sign-in whose arrival knows the session it created
+    And the arrival is still retiring the older ways in after 8 seconds
+    When the person is signed in and the arrival goes on
+    Then the earlier sessions are ended and the sign-in's own stays
+    And the address is confirmed and the person is admitted
+
+  @unit @regression
+  Scenario: A late arrival does not end the session of a newer sign-in
+    Given an arrival that is still going on after 8 seconds
+    And the person signs in again, which ends the first sign-in's session
+    When the first arrival goes on
+    Then it finds its own session gone and ends no other
+    And the newer sign-in stays signed in, confirmed and admitted
 
   @unit
   Scenario: An SSO admission retry never restores revoked access

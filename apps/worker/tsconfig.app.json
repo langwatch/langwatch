@@ -279,6 +279,15 @@
       "path": "../../packages/ksuid/tsconfig.build.json"
     },
     {
+      "path": "../../modules/instant-eval-judge/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/gateway/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/feature-flag/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../packages/eventing/tsconfig.build.json"
     },
     {
@@ -291,6 +300,9 @@
       "path": "../../enterprise/modules/licensing/contract/tsconfig.build.json"
     },
     {
+      "path": "../../enterprise/modules/billing/contract/tsconfig.build.json"
+    },
+    {
       "path": "../../modules/data-privacy/contract/tsconfig.build.json"
     },
     {
@@ -301,6 +313,9 @@
     },
     {
       "path": "../../modules/automation/contract/tsconfig.build.json"
+    },
+    {
+      "path": "../../modules/annotation/contract/tsconfig.build.json"
     },
     {
       "path": "../../modules/account-suspension/contract/tsconfig.build.json"

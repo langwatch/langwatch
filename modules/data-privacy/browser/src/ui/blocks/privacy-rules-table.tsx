@@ -4,9 +4,10 @@ import { ListTable } from "@langwatch/design-system/list-table";
 import { Menu } from "@langwatch/design-system/menu";
 import { Button } from "@langwatch/design-system/primitives";
 
-import { PRIVACY_DOCS_HREF } from "../../model/data-privacy-labels.ts";
 import { ruleSummary } from "../../model/data-privacy-rule-config.ts";
 import { RuleScopeLabel } from "../elements/rule-scope-label.tsx";
+
+const PRIVACY_DOCS_HREF = "https://langwatch.ai/docs/platform/data-privacy";
 
 /** The rules at the selected scope, each with edit and delete for a caller who may write. */
 export function PrivacyRulesTable({

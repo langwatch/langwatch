@@ -17,6 +17,10 @@ import {
   codingAgentSessionStoredEventDataSchema,
 } from "@langwatch/coding-agent-contract";
 import {
+  PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE,
+  piiChecksMaximumNoticedEventDataSchema,
+} from "@langwatch/data-privacy-contract/pii-redaction-spend";
+import {
   CHECKOUT_COMPLETED_EVENT_TYPE,
   checkoutCompletedEventDataSchema,
   CREDITS_PURCHASED_EVENT_TYPE,
@@ -56,6 +60,7 @@ import {
   evaluationRanEventDataSchema,
   evaluationReportedEventDataSchema,
   evaluationRunDataSchema,
+  isUnreactedEvaluationOrigin,
 } from "@langwatch/evaluation-contract";
 import {
   defineAggregate,
@@ -115,6 +120,8 @@ import {
   organizationMemberRoleChangedEventDataSchema,
   ORGANIZATION_SIGNED_UP_EVENT_TYPE,
   organizationSignedUpEventDataSchema,
+  SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+  signUpScreeningAcceptedEventDataSchema,
 } from "@langwatch/organization-contract";
 import {
   PROMPT_CREATED_EVENT_TYPE,
@@ -178,6 +185,7 @@ import {
   sessionRenewedSignal,
   sessionStartedSignal,
   signedUpSignal,
+  signUpAcceptedSignal,
   ssoAutoAddedSignal,
   subscriptionStartedSignal,
   traceReceivedSignal,
@@ -185,6 +193,7 @@ import {
   userRegisteredSignal,
   workflowCreatedSignal,
 } from "../rules/nurturing-owner-signals.rules.ts";
+import { piiChecksMaximumSignal } from "../rules/nurturing-pii-checks-maximum.rules.ts";
 import {
   scenarioRunGraceEndedSignal,
   scenarioRunsThresholdSignal,
@@ -283,9 +292,15 @@ export type NurturingPipeline = StaticPipelineDefinition<
  * delivered without a hop; a recorded signal command is sent out by the worker's subscriber.
  */
 export function buildNurturingPipeline(deps: {
-  deliver: (input: { key: string; signal: NurturingSignal }) => Promise<void>;
+  deliver: (input: {
+    key: string;
+    signal: NurturingSignal;
+    deliveryAttempt?: number;
+  }) => Promise<void>;
   /** The organization's member user ids, each told an organization-wide fact. */
   organizationMembers: (organizationId: string) => Promise<string[]>;
+  /** The user ids of the organization's admins who can still sign in. */
+  organizationAdmins: (organizationId: string) => Promise<string[]>;
   /** The organization nurturing's own copy places the project in; null when it knows none. */
   projectOrganization: (projectId: string) => Promise<string | null>;
   guidedTurnFailed: (data: GuidedOnboardingTurnFailedEventData) => Promise<void>;
@@ -346,8 +361,8 @@ export function buildNurturingPipeline(deps: {
     deliver: (signal: NurturingSignal) => Promise<void>;
   }) => Promise<void>;
 }): NurturingPipeline {
-  const deliverSignal = (signal: NurturingSignal) =>
-    deps.deliver({ key: nurturingSignalKey(signal), signal });
+  const deliverSignal = (signal: NurturingSignal, deliveryAttempt?: number) =>
+    deps.deliver({ key: nurturingSignalKey(signal), signal, deliveryAttempt });
   /** Each signal once, in order: a batch can raise the same day's signal many times over. */
   const deliverEach = async (signals: readonly NurturingSignal[]) => {
     const byKey = new Map(signals.map((signal) => [nurturingSignalKey(signal), signal]));
@@ -424,11 +439,12 @@ export function buildNurturingPipeline(deps: {
         nurturingBatchLane({
           eventType: EVALUATION_REPORTED_EVENT_TYPE,
           data: reportedEvaluationSchema,
+          limitedSlots: "first",
           handleBatch: (items) =>
             deps.evaluationsCompleted({
-              // A result written for history is no use of the product.
+              // A backfill or audit result is no use of the product.
               evaluations: items
-                .filter(({ data }) => data.origin !== "backfill")
+                .filter(({ data }) => !isUnreactedEvaluationOrigin(data.origin))
                 .map(({ data, context }) =>
                   settledEvaluationOfReported({
                     data,
@@ -481,6 +497,14 @@ export function buildNurturingPipeline(deps: {
         eventType: EVALUATION_ONLINE_EVALUATION_CAPPED_EVENT_TYPE,
         data: evaluationOnlineEvaluationCappedEventDataSchema,
         handle: (data) => tellOnlineEvaluationCapped({ data, deps, deliverSignal }),
+      })
+      .withPeerSubscriber("piiChecksMaximumNoticed", {
+        eventType: PII_CHECKS_MAXIMUM_NOTICED_EVENT_TYPE,
+        data: piiChecksMaximumNoticedEventDataSchema,
+        handle: async (data) => {
+          const adminUserIds = await deps.organizationAdmins(data.organizationId);
+          return deliverSignal(piiChecksMaximumSignal({ data, adminUserIds }));
+        },
       })
       .withPeerSubscriber("creditsPurchased", {
         eventType: CREDITS_PURCHASED_EVENT_TYPE,
@@ -547,6 +571,16 @@ export function buildNurturingPipeline(deps: {
           const signal = userCreatedSignal({ data });
           await deliverSignal(signal);
         },
+      })
+      // A held sign-up is not sent at creation; staff's Accept sends it here (ADR-223). Whether
+      // anything was held back is nurturing's own mark, so the fact says nothing of it. Each fact
+      // in its own group: a second Accept never waits behind a first whose retries blocked it.
+      .withPeerSubscriber("signUpAccepted", {
+        eventType: SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE,
+        data: signUpScreeningAcceptedEventDataSchema,
+        options: { groupKeyFn: (event) => event.id },
+        handle: (data, { deliveryAttempt }) =>
+          deliverSignal(signUpAcceptedSignal({ data }), deliveryAttempt),
       })
       .withPeerSubscriber("authSignedUp", {
         eventType: SIGNED_UP_EVENT_TYPE,
@@ -696,6 +730,8 @@ export function buildNurturingPipeline(deps: {
         eventType: APP_PAGE_OPENED_EVENT_TYPE,
         data: appPageOpenedEventDataSchema,
         handle: (data) => deliverEach(appOpenedSignals({ data })),
+        // A spent send must not block the person's later facts; a later one sends again.
+        options: { onExhausted: "dead-letter" },
       })
       // Gateway's key facts: the recipient is chosen from nurturing's own key and member copies.
       .withPeerSubscriber("virtualKeyCreated", {
@@ -733,6 +769,8 @@ export function buildNurturingPipeline(deps: {
         eventType: LANGY_FIRST_MESSAGE_SEEN_EVENT_TYPE,
         data: langyFirstMessageSeenEventDataSchema,
         handle: (data) => deliverSignal(langyFirstMessageSeenSignal({ data })),
+        // A spent send must not block the person's later facts; a later one sends again.
+        options: { onExhausted: "dead-letter" },
       })
       // Insight's facts for PostHog: one signal per event, never its words or ids.
       .withPeerSubscriber("insightFiled", {

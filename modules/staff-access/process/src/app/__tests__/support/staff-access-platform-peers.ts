@@ -14,6 +14,9 @@ import type {
   DataPrivacyApi,
   PiiRedactionOutcomeCount,
   PiiRedactionUsageCount,
+  ProjectContentDrop,
+  StoredContentCount,
+  StoredContentQuery,
 } from "@langwatch/data-privacy-contract";
 import type { DataRetentionApi } from "@langwatch/data-retention-contract";
 import type { BillingApi, CreditPayerRead } from "@langwatch/enterprise-billing-contract";
@@ -28,6 +31,8 @@ import type {
 import type { GatewayApi, GatewayPiiRedactionSpendDay } from "@langwatch/gateway-contract";
 import { HandledError } from "@langwatch/handled-error";
 import type { LangyApi } from "@langwatch/langy-contract";
+import type { LogApi, StoredLogContent } from "@langwatch/log-contract";
+import type { MetricApi } from "@langwatch/metric-contract";
 import type { Monitor, MonitorApi } from "@langwatch/monitor-contract";
 import type {
   BugReportScreeningSummary,
@@ -53,8 +58,19 @@ const SEEN = Date.parse("2026-11-02T09:59:00Z");
 
 type UpgradeTenantRow = OpsUpgradeTenantPage["items"][number];
 
+/** What the three stores answer for one project; a store left out holds nothing. */
+type StoredContentAnswers = {
+  logs?: StoredLogContent | "fails";
+  metrics?: StoredContentCount | "fails";
+  spans?: StoredContentCount | "fails";
+};
+
+const NOTHING_STORED: StoredContentCount = { records: 0, recordsSinceChange: 0, oldestAt: null };
+
 export type PlatformPeerState = {
   mirrorProjectId: string | null;
+  /** Why the monitor every project holds paused itself; null for a high error rate. */
+  monitorPausedCause: string | null;
   parkedTenants: number;
   /** Steps the ledger holds beside the failed, the waiting and the done one. */
   upgradeSteps: OpsUpgradeStep[];
@@ -92,6 +108,13 @@ export type PlatformPeerState = {
   /** Each fired trace's start (epoch ms), by trace id. */
   traceStarts: Record<string, number>;
   traceStartAsks: { projectId: string; traceIds: string[]; from: number; to: number }[];
+  /** Organizations holding a rule that drops content. */
+  droppingOrganizations: string[];
+  /** What each project drops; one missing here drops nothing. */
+  contentDrops: ProjectContentDrop[];
+  /** Each project's stored records that hold dropped content; "fails" makes that store throw. */
+  storedContent: Record<string, StoredContentAnswers>;
+  storedContentAsks: ({ store: keyof StoredContentAnswers } & StoredContentQuery)[];
 };
 
 export const PII_TYPE = "presidio/pii_detection";
@@ -151,7 +174,7 @@ function usageRow(
 
 /**
  * ACME's tallied usage on the first PII day: Strict spans answered in split calls, one held,
- * one timeout to Presidio, and one evaluator check. Globex has none tallied.
+ * one timeout to Presidio, one evaluator check, guardrails and refused API calls.
  */
 function piiUsage(): PiiRedactionUsageCount[] {
   const acme = { day: PII_DAY, organizationId: "org_acme" };
@@ -193,6 +216,23 @@ function piiUsage(): PiiRedactionUsageCount[] {
       texts: 1,
       characters: 200,
       calls: 1,
+    }),
+    usageRow({
+      ...acme,
+      use: "guardrail",
+      outcome: "ok",
+      batches: 4,
+      texts: 4,
+      characters: 320,
+      calls: 4,
+    }),
+    usageRow({
+      ...acme,
+      use: "gateway",
+      outcome: "price_not_accepted",
+      batches: 2,
+      texts: 2,
+      characters: 90,
     }),
   ];
 }
@@ -246,6 +286,7 @@ function piiLedger(): GatewayPiiRedactionSpendDay[] {
 export function platformPeerState(): PlatformPeerState {
   return {
     mirrorProjectId: "project_langy_mirror",
+    monitorPausedCause: null,
     parkedTenants: 3,
     upgradeSteps: [],
     upgradeTenants: [],
@@ -283,6 +324,10 @@ export function platformPeerState(): PlatformPeerState {
     alertFireAsks: [],
     traceStarts: traceStarts(),
     traceStartAsks: [],
+    droppingOrganizations: [],
+    contentDrops: [],
+    storedContent: {},
+    storedContentAsks: [],
   };
 }
 
@@ -580,6 +625,23 @@ function projectIdentity(projectId: string): ProjectIdentity | undefined {
   };
 }
 
+function storedAnswerOf<Store extends keyof StoredContentAnswers>({
+  state,
+  input,
+  store,
+  nothing,
+}: {
+  state: PlatformPeerState;
+  input: StoredContentQuery;
+  store: Store;
+  nothing: Exclude<Required<StoredContentAnswers>[Store], "fails">;
+}): Exclude<Required<StoredContentAnswers>[Store], "fails"> {
+  state.storedContentAsks.push({ store, ...input });
+  const answer: StoredContentAnswers[Store] = state.storedContent[input.projectId]?.[store];
+  if (answer === "fails") throw new Error(`${store} store unavailable`);
+  return (answer as typeof nothing | undefined) ?? nothing;
+}
+
 export const platformPeers = {
   ops: (
     state: PlatformPeerState,
@@ -626,10 +688,12 @@ export const platformPeers = {
   mirror: (state: PlatformPeerState): Pick<LangyApi, "getMirrorSettings"> => ({
     getMirrorSettings: () => ({ projectId: state.mirrorProjectId }),
   }),
-  monitors: (): MonitorApi =>
+  monitors: (state: PlatformPeerState): MonitorApi =>
     createApiFixture<MonitorApi>({
       getAllByIds: async ({ projectId, monitorIds }) =>
-        [monitor({ projectId })].filter((found) => monitorIds.includes(found.id)),
+        [monitor({ projectId, autoPausedCause: state.monitorPausedCause })].filter((found) =>
+          monitorIds.includes(found.id),
+        ),
     }),
   dataRetention: (): DataRetentionApi =>
     createApiFixture<DataRetentionApi>({
@@ -682,6 +746,31 @@ export const platformPeers = {
         (row) => row.day >= input.since - (input.since % DAY_MS) && row.day < input.until,
       );
     },
+  }),
+  contentDrops: (
+    state: PlatformPeerState,
+  ): Pick<DataPrivacyApi, "findOrganizationsDroppingContent" | "findProjectContentDrops"> => ({
+    findOrganizationsDroppingContent: async ({ organizationIds }) =>
+      organizationIds.filter((id) => state.droppingOrganizations.includes(id)),
+    findProjectContentDrops: async ({ projectIds }) =>
+      state.contentDrops.filter((drop) => projectIds.includes(drop.projectId)),
+  }),
+  storedLogs: (state: PlatformPeerState): Pick<LogApi, "countStoredLogContent"> => ({
+    countStoredLogContent: async (input) =>
+      storedAnswerOf({
+        state,
+        input,
+        store: "logs",
+        nothing: { codingAgents: NOTHING_STORED, otherApps: NOTHING_STORED },
+      }),
+  }),
+  storedMetrics: (state: PlatformPeerState): Pick<MetricApi, "countStoredMetricContent"> => ({
+    countStoredMetricContent: async (input) =>
+      storedAnswerOf({ state, input, store: "metrics", nothing: NOTHING_STORED }),
+  }),
+  storedSpans: (state: PlatformPeerState): Pick<TraceApi, "countStoredSpanContent"> => ({
+    countStoredSpanContent: async (input) =>
+      storedAnswerOf({ state, input, store: "spans", nothing: NOTHING_STORED }),
   }),
   creditPayers: (state: PlatformPeerState): Pick<BillingApi, "getCreditPayer"> => ({
     getCreditPayer: async ({ organizationId }) => {

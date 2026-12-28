@@ -75,6 +75,10 @@ const CASES = [
     "Instant Evals could not judge this trace: instant_eval_free_budget_exhausted. This organization has used its $1 of free Instant Evals. To keep judging, pick another model for this judge or contact us.",
     "evaluator_free_evals_used_up",
   ],
+  [
+    "Instant Evals could not judge this trace: instant_eval_hosted_disabled. LangWatch's hosted models are switched off for this organization. Contact LangWatch, or use a model of your own.",
+    "evaluator_hosted_models_off",
+  ],
   ["Evaluator cannot be reached", "evaluator_provider_unavailable"],
   ["Request timed out", "evaluator_timeout"],
   ["The security token included in the request is invalid.", "evaluator_credential_invalid"],
@@ -259,6 +263,13 @@ describe("evaluatorResultFailureOf", () => {
     expect(evaluatorResultErrorTextOf({ details, error_type })).toBe(details);
   });
 
+  /** @scenario "Every error type our own code sets names its cause without its text" */
+  it("files a check the project has no model for under a disabled model", () => {
+    const result = { details: "column order_401 over quota", error_type: "model_not_configured" };
+
+    expect(evaluatorResultFailureOf(result).cause).toBe("evaluator_model_disabled");
+  });
+
   it("still redacts a key a customer's own message quotes", () => {
     const text = evaluatorResultErrorTextOf({
       details: "ValueError: sk-proj-abcd1234wxyz refused",
@@ -268,12 +279,32 @@ describe("evaluatorResultFailureOf", () => {
     expect(text).toBe("ValueError: [redacted] refused");
   });
 
-  it("reads code stopped at its limit as a timeout, and an unknown type by its text", () => {
+  it("reads code stopped at its limit as a timeout, code with no turn as busy, and an unknown type by its text", () => {
     expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.timeout })).toBe(
       "evaluator_timeout",
+    );
+    expect(deriveEvaluatorResultCause({ error_type: CODE_ENGINE_ERROR_TYPES.busy })).toBe(
+      "evaluator_busy",
     );
     const provider = { details: "Error code: 401", error_type: "AuthenticationError" };
     expect(deriveEvaluatorResultCause(provider)).toBeUndefined();
     expect(evaluatorResultFailureOf(provider).cause).toBe("evaluator_credential_invalid");
+  });
+
+  /** @scenario "Code that got no turn in the sandbox reads as busy, with what to do" */
+  it("shows code that got no turn as busy, and says to try again", () => {
+    const busy = {
+      details: "Too many code evaluators are running at once. Try again in a moment.",
+      error_type: CODE_ENGINE_ERROR_TYPES.busy,
+    };
+
+    expect(evaluatorResultErrorTextOf(busy)).toBe(busy.details);
+    expect(evaluatorResultFailureOf(busy)).toMatchObject({
+      cause: "evaluator_busy",
+      kind: "evaluator_error",
+      hint: busy.details,
+    });
+    // A queued run throws the same sentence, so its stored text names the same cause.
+    expect(evaluatorFailureOf(busy.details).cause).toBe("evaluator_busy");
   });
 });

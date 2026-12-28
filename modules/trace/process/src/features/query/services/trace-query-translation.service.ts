@@ -18,7 +18,7 @@ export class TraceQueryTranslationService {
 
   /**
    * A liqe query as a parameterized WHERE fragment, or null. `searchContent` false and
-   * `isHiddenAttribute` keep a protected viewer's filter off what they may not read.
+   * the `isHidden` tests keep a protected viewer's filter off what they may not read.
    */
   translateFilter({
     queryText,
@@ -26,12 +26,14 @@ export class TraceQueryTranslationService {
     evalRuns,
     searchContent = true,
     isHiddenAttribute,
+    isHiddenEventAttribute,
   }: {
     queryText: string;
     timeRange: { from: number; to: number };
     evalRuns?: readonly ResolvedInstantEvalRun[];
     searchContent?: boolean;
     isHiddenAttribute?: (key: string) => boolean;
+    isHiddenEventAttribute?: (key: string) => boolean;
   }): { sql: string; params: Record<string, unknown> } | null {
     const ctx: TranslationContext = {
       paramCounter: 0,
@@ -55,6 +57,7 @@ export class TraceQueryTranslationService {
           fieldDefs: this.#fields.fieldDefByName,
           searchContent,
           ...(isHiddenAttribute ? { isHiddenAttribute } : {}),
+          ...(isHiddenEventAttribute ? { isHiddenEventAttribute } : {}),
         }),
       translateScope: (scope, scopeCtx, negated) =>
         translateEvaluationScope({ scope, ctx: scopeCtx, fields: this.#fields, negated }),

@@ -1,4 +1,4 @@
-import { AVAILABLE_EVALUATORS } from "@langwatch/evaluator-contract";
+import { findEvaluatorDefinitions } from "@langwatch/evaluator-contract";
 import type { Named } from "@langwatch/module";
 import type { Field } from "@langwatch/workflow-contract";
 import { fieldSchema } from "@langwatch/workflow-contract";
@@ -277,7 +277,7 @@ const DB_EVALUATOR_TYPE_PREFIXES = ["custom/", "code/"];
 const WORKFLOW_EVALUATOR_TYPE = "workflow";
 
 const isKnownEvaluatorType = (evaluatorType: string): boolean =>
-  Object.hasOwn(AVAILABLE_EVALUATORS, evaluatorType) ||
+  findEvaluatorDefinitions(evaluatorType).length > 0 ||
   evaluatorType === WORKFLOW_EVALUATOR_TYPE ||
   DB_EVALUATOR_TYPE_PREFIXES.some(
     (prefix) => evaluatorType.startsWith(prefix) && evaluatorType.length > prefix.length,

@@ -279,6 +279,19 @@ describe("converting the identity and authz migrations to their owners' steps", 
       await passes.runPass({});
       expect(await passes.hasTenantAwaitingRedrive()).toBe(false);
     });
+
+    /** @scenario "A step that waited for an older release starts within a minute of its end" */
+    it("answers that the skipped step can run once the older image is gone, until a pass ran it", async () => {
+      const { fleet, passes } = world({ oldWritersGone: false, isSaaS: true });
+      await passes.runPass({});
+      expect(await passes.hasSkippedStepReady()).toBe(false);
+
+      fleet.oldWritersGone = true;
+      expect(await passes.hasSkippedStepReady()).toBe(true);
+
+      await passes.runPass({});
+      expect(await passes.hasSkippedStepReady()).toBe(false);
+    });
   });
 
   describe("given an organization finalized the authorization engine step", () => {

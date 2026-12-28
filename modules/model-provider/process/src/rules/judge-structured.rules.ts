@@ -4,6 +4,7 @@ import {
   cacheUsageAttributesOf,
   customRateAttributesOf,
   estimateModelCost,
+  inputAudioUsageAttributesOf,
   isModelCostUnpriced,
   JUDGE_AUDIO_MEDIA_TYPES,
   type JudgeMediaKind,
@@ -249,6 +250,8 @@ interface JudgeCostRequest {
   usage: JudgeUsage;
   projectRates: readonly ModelCostRate[];
   catalogueRates: readonly ModelCostRate[];
+  /** The audio among the uncached input tokens, priced at the model's audio rate. */
+  inputAudioTokens?: number;
   /** The cache writes that last an hour, priced at that rate (ADR-249). */
   cacheWrite1hTokens?: number;
 }
@@ -269,11 +272,13 @@ export function judgeCostAtRatesOf({
   usage,
   projectRates,
   catalogueRates,
+  inputAudioTokens = 0,
   cacheWrite1hTokens = 0,
 }: JudgeCostRequest): JudgeCost {
   const input = {
     attrs: {
       ...customRateAttributesOf({ model, rates: projectRates }),
+      ...inputAudioUsageAttributesOf(inputAudioTokens),
       ...cacheUsageAttributesOf({
         cacheReadTokens: usage.cacheReadInputTokens,
         cacheWriteTokens: usage.cacheWriteInputTokens,
@@ -281,7 +286,7 @@ export function judgeCostAtRatesOf({
       }),
     },
     model,
-    promptTokens: usage.inputTokens,
+    promptTokens: usage.inputTokens - inputAudioTokens,
     completionTokens: usage.outputTokens,
   };
   const reported = Object.values(usage).some((quantity) => quantity > 0);

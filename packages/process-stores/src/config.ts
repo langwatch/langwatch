@@ -57,12 +57,19 @@ export interface ClickHouseConfig {
    * running so a rotation needs no restart. The URL still names the user. Private routes ignore it.
    */
   readonly passwordFile?: string;
+  /** `CLICKHOUSE_CLUSTER`: the name the shared server's replicas go by, where it has several. */
+  readonly cluster?: string;
   /** `CLICKHOUSE_URL__<label>__<orgId>`, the stores' secret family parsed once at boot. */
   readonly privateRoutes?: readonly ClickHousePrivateRoute[];
   /** Route variables that did not parse: those organizations are refused, never shared. */
   readonly malformedRoutes?: readonly MalformedPrivateVariable[];
   /** `CLICKHOUSE_RETIRED_URL__<label>__<orgId>`: organizations moved back to shared, by label. */
   readonly retiredRoutes?: readonly ClickHouseRetiredRoute[];
+  /**
+   * `CLICKHOUSE_STAGED_URL__<label>__<orgId>`: servers this process starts to serve once their
+   * label is recorded on the organization (specs/private-dataplane/clickhouse-live-switch.feature).
+   */
+  readonly stagedRoutes?: readonly ClickHousePrivateRoute[];
   /**
    * `CLICKHOUSE_READER_URL` — the shared server as the app reader (ADR-272). With any reader
    * credential set, tenant reads go as the reader and a target lacking one refuses them by name.
@@ -93,6 +100,8 @@ export interface ClickHouseConfig {
   readonly maxConcurrentStatements?: number;
   /** Share of those statements each of reads and inserts keeps from the other. */
   readonly statementLaneReserveShare?: number;
+  /** `CLICKHOUSE_FAST_STATEMENT_TRACE_SHARE`: share of fast statements that get a span. */
+  readonly fastStatementTraceShare?: number;
   /** Settings applied to every statement, before a statement's own. */
   readonly settings?: Readonly<Record<string, string>>;
   /** How many tenant-to-organization answers the router keeps. */

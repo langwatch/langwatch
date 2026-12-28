@@ -70,7 +70,7 @@ export function createSnapshotUpdateBroadcastSubscriber(
           {
             tenantId,
             scenarioRunId,
-            error: error instanceof Error ? error.message : String(error),
+            error,
           },
           "Failed to broadcast simulation update — non-fatal",
         );

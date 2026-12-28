@@ -47,12 +47,14 @@ describe("evaluation runner marks", () => {
       "backtestOnlineEvaluation",
       "backtestOnlineEvaluationOnTraces",
       "runEvaluation",
+      "testEvaluator",
       "testOnlineEvaluation",
       "warmupLambda",
     ]);
     expect(restRunsCode(evaluationsLegacyRest.router())).toEqual([
       "postApiEvaluationsByEvaluatorBySubpathEvaluate",
       "postApiEvaluationsByEvaluatorEvaluate",
+      "postApiGuardrailsByEvaluatorBySubpathEvaluate",
       "postApiGuardrailsByEvaluatorEvaluate",
     ]);
   });

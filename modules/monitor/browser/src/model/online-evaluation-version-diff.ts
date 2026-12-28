@@ -3,8 +3,19 @@
  * prompt module's version diff draws (copied from modules/prompt/browser prompt-version-diff.ts):
  * prose compared word by word, single settings as before and after. Pure.
  */
-import { isMessagesJudge, judgeOfEvaluator, type JudgeDraft } from "./online-evaluation-judge.ts";
-import { PII_ENTITY_CHOICES } from "./online-evaluation-pii.ts";
+
+import {
+  EXACT_CHECK_LABELS,
+  EXACT_MATCH_CHOICES,
+  isExactCheck,
+  isMessagesJudge,
+  type JudgeDraft,
+  judgeOfEvaluator,
+  PII_ENTITY_CHOICES,
+} from "@langwatch/monitor-contract/draft";
+
+import { exactWordsOf } from "./online-evaluation-judged-on.ts";
+import { exampleRowsOf, type ReviewExampleRow } from "./online-evaluation-review.ts";
 
 export type VersionChangeStatus = "added" | "removed" | "changed";
 
@@ -28,15 +39,21 @@ export type EvaluatorVersionSnapshot = Readonly<{
   workflowId?: string | null;
 }>;
 
+/** How much of an example's judged text a comparison shows. */
+const EXAMPLE_TEXT_SHOWN = 300;
+
 const RESULT_LABELS = { pass_fail: "Pass or fail", score: "Score", category: "Category" } as const;
 const ROLE_LABELS = { system: "System", user: "User", assistant: "Assistant" } as const;
 const ENGINE_LABELS = {
   llm_judge: "LLM judge",
   decision: "Decision model",
   code: "Code",
-  query: "Deterministic",
+  exact_match: EXACT_CHECK_LABELS.exact_match,
+  text_rules: EXACT_CHECK_LABELS.text_rules,
+  query: "Query result",
   pii: "PII detection",
   topics: "Topic clustering",
+  specialised: "Specialised model",
 } as const;
 
 /** A deterministic judge's parts: its result type, its column and whether a match fails. */
@@ -68,12 +85,38 @@ function withPiiFields(
   return fields;
 }
 
+/** An exact check's parts: each switch of Exact match, or the rules one per line. */
+function withExactFields(
+  fields: Map<string, { label: string; kind: "text" | "value"; text: string }>,
+  judge: JudgeDraft,
+) {
+  if (judge.engine === "text_rules") {
+    const text = exactWordsOf({ check: judge.engine, checks: judge.exact });
+    return fields.set("rules", { label: "Pass when", kind: "text", text });
+  }
+  for (const { key, label } of EXACT_MATCH_CHOICES) {
+    fields.set(key, { label, kind: "value", text: judge.exact.match[key] ? "On" : "Off" });
+  }
+  return fields;
+}
+
 /** The prompt as compared: a messages judge's messages each under its role. */
 function promptFieldText(judge: JudgeDraft): string {
   if (!isMessagesJudge(judge)) return judge.prompt;
   return judge.messages
     .map(({ role, content }) => `${ROLE_LABELS[role]}:\n${content}`)
     .join("\n\n");
+}
+
+/** An example as compared: the start of what was judged, then the answer and the note. */
+function exampleFieldText({
+  text,
+  expected,
+  note,
+}: Omit<ReviewExampleRow, "annotationId">): string {
+  const judged =
+    text.length > EXAMPLE_TEXT_SHOWN ? `${text.slice(0, EXAMPLE_TEXT_SHOWN)}...` : text;
+  return [judged, [`Should be ${expected}`, note].filter(Boolean).join(". ")].join("\n");
 }
 
 /** Each part of a judge a reader compares, as words; absent when the version does not have it. */
@@ -93,6 +136,7 @@ function fieldsOf(
   }
   if (judge.engine === "query") return withQueryFields(fields, judge);
   if (judge.engine === "pii") return withPiiFields(fields, judge);
+  if (isExactCheck(judge.engine)) return withExactFields(fields, judge);
   if (judge.engine === "topics") return fields;
   fields.set("model", {
     label: "Model",
@@ -139,6 +183,13 @@ function fieldsOf(
       text: judge.reasons.join(", "),
     });
   }
+  exampleRowsOf([...judge.examples]).forEach(({ annotationId, ...example }) => {
+    fields.set(`example:${annotationId}`, {
+      label: "Example",
+      kind: "text",
+      text: exampleFieldText(example),
+    });
+  });
   return fields;
 }
 

@@ -46,7 +46,7 @@ describe("given the Data Privacy page", () => {
 
       const dialog = await screen.findByRole("dialog", { name: "Turn on Strict?" });
       expect(dialog.textContent).toContain(
-        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters excl. VAT, pay as you go. Turn it on?",
+        "Strict uses the LangWatch PII Redaction Model at $0.50 per 1M characters, pay as you go. Turn it on?",
       );
       expect(api.setForScope).not.toHaveBeenCalled();
 
@@ -141,7 +141,9 @@ describe("given the Data Privacy page", () => {
       noPickerOrPrice();
       expect(effectivePii()).toBe("PII redactionEssential");
       const advert = await screen.findByTestId("pii-redaction-model-licence-advert");
-      expect(advert.textContent).toContain("Strict here uses the rule-based detector.");
+      expect(advert.textContent).toContain(
+        "Strict here uses the rule-based detector (Presidio), even if the LangWatch PII Redaction Model is deployed: the model needs an Enterprise license.",
+      );
       expect(advert.textContent).toContain(
         "The LangWatch PII Redaction Model is part of LangWatch Enterprise.",
       );

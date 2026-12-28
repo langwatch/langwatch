@@ -1,11 +1,13 @@
 import {
   ANNOTATION_KSUID_RESOURCE,
   annotationByIdInputSchema,
+  annotationCorrectionSchema,
   createAnnotationInputSchema,
   createUnattributedAnnotationSchema,
   deleteAnnotationInputSchema,
   listAnnotationsInputSchema,
   listProjectionAnnotationsInputSchema,
+  refineAnnotationCorrection,
   updateAnnotationInputSchema,
   type Annotation,
   type AnnotationByIdInput,
@@ -18,9 +20,17 @@ import {
   type UpdateAnnotationInput,
 } from "@langwatch/annotation-contract";
 import { generate } from "@langwatch/ksuid";
+import { z } from "zod";
 
 import type { AnnotationRepository } from "../repositories/annotation.repository.ts";
 import type { AnnotationFactsService } from "./annotation-facts.service.ts";
+
+const correctableSchema = z
+  .object({
+    anchorKind: z.string().nullable(),
+    correction: annotationCorrectionSchema.nullable().optional(),
+  })
+  .superRefine(refineAnnotationCorrection);
 
 /** Every write is recorded as annotation's fact once it is stored; a refused write records none. */
 export class AnnotationService {
@@ -58,8 +68,10 @@ export class AnnotationService {
     });
   }
 
-  update(input: UpdateAnnotationInput): Promise<Annotation> {
-    return this.#recordUpdated(this.#repository.update(updateAnnotationInputSchema.parse(input)));
+  async update(input: UpdateAnnotationInput): Promise<Annotation> {
+    const parsed = updateAnnotationInputSchema.parse(input);
+    if (parsed.correction) await this.#assertCorrectable(parsed);
+    return this.#recordUpdated(this.#repository.update(parsed));
   }
 
   delete(input: DeleteAnnotationInput): Promise<Annotation> {
@@ -78,6 +90,16 @@ export class AnnotationService {
 
   listForProjection(input: ListProjectionAnnotationsInput): Promise<ProjectionAnnotation[]> {
     return this.#repository.findForProjection(listProjectionAnnotationsInputSchema.parse(input));
+  }
+
+  /** An update names no anchor, so the stored one decides whether it may carry a correction. */
+  async #assertCorrectable({
+    id,
+    projectId,
+    correction,
+  }: Pick<UpdateAnnotationInput, "id" | "projectId" | "correction">): Promise<void> {
+    const { anchorKind } = await this.#repository.findById({ id, projectId });
+    correctableSchema.parse({ anchorKind, correction });
   }
 
   async #recordCreated(write: Promise<Annotation>): Promise<Annotation> {

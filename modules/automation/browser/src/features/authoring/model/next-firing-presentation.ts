@@ -6,11 +6,12 @@
 import type { WireOf } from "@langwatch/api/web";
 import {
   CADENCE_LABELS,
+  explainAutomationPause,
   isAutomationPauseReason,
+  isQueryRefusedPauseReason,
   type NextFiring,
   OWNER_HOLD_EXPLANATION,
   OWNER_HOLD_REASON,
-  RUNAWAY_PAUSE_EXPLANATION,
 } from "@langwatch/automation-contract";
 import { toEpochMs } from "@langwatch/time";
 
@@ -39,6 +40,13 @@ const SUBJECT_NOUN: Record<"schedule" | "alert" | "automation", "report" | "auto
 export function describeNextFiring(next: NextFiringWire): NextFiringPresentation {
   switch (next.kind) {
     case "paused":
+      if (isQueryRefusedPauseReason(next.pausedReason) && next.pausedAt) {
+        return {
+          summary: "Nothing: it stopped on",
+          at: toEpochMs(next.pausedAt),
+          caveat: `${explainAutomationPause(next.pausedReason)} Traces from then on were not acted on.`,
+        };
+      }
       return {
         summary: `Nothing, while this ${SUBJECT_NOUN[next.subject]} is paused`,
         at: undefined,
@@ -97,7 +105,7 @@ export function describeNextFiring(next: NextFiringWire): NextFiringPresentation
 
 /** A platform pause has something to fix; a person's pause only needs resuming. */
 function pausedCaveat(next: Extract<NextFiringWire, { kind: "paused" }>): string {
-  if (isAutomationPauseReason(next.pausedReason)) return RUNAWAY_PAUSE_EXPLANATION;
+  if (isAutomationPauseReason(next.pausedReason)) return explainAutomationPause(next.pausedReason);
   if (next.pausedReason === OWNER_HOLD_REASON) return OWNER_HOLD_EXPLANATION;
   if (next.subject === "schedule") return "Resume it to put it back on the calendar.";
   if (next.subject === "alert") return "Resume it to start checking the metric again.";

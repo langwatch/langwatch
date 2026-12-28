@@ -50,7 +50,7 @@ export class RetentionDriftRequestService {
       } catch (error) {
         failed += 1;
         this.logger.error(
-          { organizationId, error: error instanceof Error ? error.message : String(error) },
+          { organizationId, error },
           "Retention drift check could not be requested for an organization",
         );
       }

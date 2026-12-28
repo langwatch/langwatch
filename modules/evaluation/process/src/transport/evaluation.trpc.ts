@@ -41,6 +41,16 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.backtestOnlineEvaluation({ input, by: { id: actor.id } }),
     )
 
+    /**
+     * `evaluations:manage` is what saving code asks, as the draft's code runs in the same sandbox.
+     * `traces:view` on top: the files of the trace a row names are read as the member.
+     */
+    .procedure("testEvaluator")
+    .spends()
+    .runsCode()
+    .withPermission(["evaluations:manage", "traces:view"])
+    .handle(({ app, input, actor }) => app.testEvaluator({ input, by: { id: actor.id } }))
+
     // The test's own gate: the past traces are read as the member, through their protections.
     .procedure("backtestOnlineEvaluationOnTraces")
     .spends()
@@ -115,10 +125,29 @@ export const evaluationTrpcTransport: TrpcRouterDeclaration<EvaluationApi, typeo
       app.listOnlineEvaluationLatestResults(input, { id: actor.id }),
     )
 
-    /** Counts and statuses of each window, never a trace's content. */
+    /** Counts and statuses; error text only for a caller who may read captured content. */
     .procedure("listOnlineEvaluationBatches")
     .withPermission("evaluations:view")
-    .handle(({ app, input }) => app.listOnlineEvaluationBatches(input))
+    .handle(({ app, input, actor }) => app.listOnlineEvaluationBatches(input, { id: actor.id }))
+
+    /** Counts and progress; its amounts read null without `cost:view`. */
+    .procedure("getOnlineEvaluationBackfill")
+    .withPermission("evaluations:view")
+    .handle(({ app, input, actor }) => app.getOnlineEvaluationBackfill(input, { id: actor.id }))
+
+    /** What a backfill would judge and cost; confirming it needs the figure, so `cost:view`. */
+    .procedure("previewOnlineEvaluationBackfill")
+    .withPermission(["evaluations:manage", "traces:view", "cost:view"])
+    .handle(({ app, input, actor }) => app.previewOnlineEvaluationBackfill(input, { id: actor.id }))
+
+    .procedure("startOnlineEvaluationBackfill")
+    .spends()
+    .withPermission(["evaluations:manage", "traces:view", "cost:view"])
+    .handle(({ app, input, actor }) => app.startOnlineEvaluationBackfill(input, { id: actor.id }))
+
+    .procedure("stopOnlineEvaluationBackfill")
+    .withPermission("evaluations:manage")
+    .handle(({ app, input, actor }) => app.stopOnlineEvaluationBackfill(input, { id: actor.id }))
 
     /** Topic names, counts and pass shares, never a trace's content. */
     .procedure("listOnlineEvaluationTopics")

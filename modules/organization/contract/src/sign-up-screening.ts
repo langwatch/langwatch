@@ -135,7 +135,10 @@ export const signUpScreenedEventDataSchema: SignUpScreenedEventDataSchema =
   signUpScreenedEventDataSchemaDefinition;
 export type SignUpScreenedEventData = z.infer<typeof signUpScreenedEventDataSchema>;
 
-/** Staff accepted an unsure or refused sign-up: its review is cleared. Ids only (§9). */
+/**
+ * Staff accepted an unsure or refused sign-up: its review is cleared. Ids only (§9). A newer
+ * screening's allow that frees an unlinked one records it too, under operator `sign_up_screening`.
+ */
 export const SIGN_UP_SCREENING_ACCEPTED_EVENT_TYPE =
   "lw.organization.sign_up_screening_accepted" as const;
 const signUpScreeningAcceptedEventDataSchemaDefinition = z

@@ -1,11 +1,16 @@
 import type { AuthzApi } from "@langwatch/authz-contract";
 import type { AutomationLimitNextStep } from "@langwatch/automation-contract";
-import { type MailSender, sendAutomationLimitEmail } from "@langwatch/mail";
+import {
+  type MailSender,
+  sendAutomationLimitEmail,
+  sendAutomationQueryRefusedEmail,
+} from "@langwatch/mail";
 import { createLogger, type Logger } from "@langwatch/observability";
 import type { ProjectApi } from "@langwatch/project-contract";
 import type { TraceApi } from "@langwatch/trace-contract";
 import type { UserApi } from "@langwatch/user-contract";
 
+import type { AutomationQueryRefusalNotice } from "../../../channels/automation-query-refusal-notice.channel.ts";
 import type { AutomationContainmentClaimRepository } from "../../../repositories/automation-containment-claim.repository.ts";
 import {
   AutomationRunawayRepository,
@@ -111,7 +116,7 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
       // mail a recipient one message they might have muted, not a reason
       // to leave a runaway automation uncontained and nobody told.
       this.logger.warn(
-        { projectId, triggerId, error: error instanceof Error ? error.message : String(error) },
+        { projectId, triggerId, error },
         "Could not read the automation suppression list; notifying every recipient",
       );
 
@@ -159,6 +164,12 @@ export class AutomationRunawayService extends AutomationRunawayRepository {
     nextStep?: AutomationLimitNextStep;
   }): Promise<void> {
     return sendAutomationLimitEmail({ mailer: this.input.mailer, ...params });
+  }
+
+  sendQueryRefusedEmail(
+    params: Parameters<AutomationQueryRefusalNotice["sendQueryRefusedEmail"]>[0],
+  ): Promise<void> {
+    return sendAutomationQueryRefusedEmail({ mailer: this.input.mailer, ...params });
   }
 
   async findNextStep(projectId: string): Promise<AutomationLimitNextStep | undefined> {

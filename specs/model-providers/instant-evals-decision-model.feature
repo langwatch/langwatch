@@ -191,6 +191,18 @@ Feature: Instant Evals decision model column in Default models
     And "Inception Mercury Decide" is not offered
 
   @unit
+  Scenario: A check chooses no model that may not answer where the provider is set up
+    Given the flag is on for the organization
+    And the project's OpenAI row names an address other than api.openai.com
+    And the project's Azure OpenAI row names no deployment for a decision model
+    And no decision model is set for Instant Evals and no other provider offers one
+    When the project's pickable decision models are listed
+    Then the Decisions API models are offered, marked as only for a pick by a person
+    And a check that names no model asks the project's normal evaluator model instead
+    And with a second provider that is fully set up, it asks that provider's decision model
+    And a decision model already set for Instant Evals is still the one asked
+
+  @unit
   Scenario: A provider is asked for once however many of its models the catalogue holds
     Given the flag is on for the organization
     And the project has an enabled Perplexity row with a key
@@ -321,6 +333,17 @@ Feature: Instant Evals decision model column in Default models
     When the provider answers 401
     Then the text is skipped as "classifier_key_invalid" after one attempt
     And the provider's error text is not read
+
+  @unit
+  Scenario: A dead Gemini key answered with a 400 names the key as the reason
+    When the provider answers 400 with the machine reason "API_KEY_INVALID"
+    Then the text is skipped as "classifier_key_invalid" after one attempt
+    And the provider's error text is not read
+
+  @unit
+  Scenario: Any other 400 stays a failed read
+    When the provider answers 400 with any other reason
+    Then the text is skipped as "classifier_failed" after one attempt
 
   @unit
   Scenario: A model or deployment the account does not hold is skipped as not configured
@@ -511,6 +534,13 @@ Feature: Instant Evals decision model column in Default models
     When I open Settings, Model providers
     Then the Default models table is shown, so I can see and change what runs Instant Evals
     But where LangWatch Instant (preview) is not offered, the empty table stays hidden
+
+  @integration
+  Scenario: A project with no model provider still sees Default models where only LangWatch Judge (preview) is offered
+    Given my project has no model provider and no default model rule
+    And LangWatch Instant (preview) is not offered, but the judge preview flag is on for my organization
+    When I open Settings, Model providers
+    Then the Default models table is shown, so I can see and change the Judge default
 
   @unit
   Scenario: A decision model is described in a line a picker can show whole

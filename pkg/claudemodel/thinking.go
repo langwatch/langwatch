@@ -9,8 +9,8 @@ var firstAlwaysThinking = map[string][2]int{
 	"opus": {5, 5}, "sonnet": {5, 5}, "fable": {5, 0}, "mythos": {5, 0},
 }
 
-// IsClaude5 reports a release from Claude 5 on. These think unless told not to,
-// take their thinking level as an effort and refuse a thinking budget.
+// IsClaude5 reports a release from Claude 5 on. These think unless told not to
+// and refuse a thinking budget.
 func IsClaude5(model string) bool {
 	_, version, ok := release(model)
 	return ok && version[0] >= 5

@@ -1,6 +1,6 @@
 import { createLogger } from "@langwatch/observability";
 import {
-  hasErasureAttemptsLeft,
+  isErasureRetried,
   isMarkedForOwner,
   type TraceErasureTracesMarkedEventData,
   traceErasureFailureReason,
@@ -8,6 +8,7 @@ import {
   type TraceRowsEraseFailedEventData,
 } from "@langwatch/trace-contract";
 
+import type { EvaluationDailyCheckRepository } from "../repositories/evaluation-daily-check.repository.ts";
 import type { EvaluationInputRepository } from "../repositories/evaluation-input.repository.ts";
 import type {
   EvaluationRunRepository,
@@ -23,6 +24,8 @@ const logger = createLogger("langwatch:evaluation:trace-erasure");
 type EvaluationTraceErasureServiceDeps = {
   runs: Pick<EvaluationRunRepository, "eraseTraces" | "findInputObjectsOnlyOfTraces">;
   inputs: Pick<EvaluationInputRepository, "remove">;
+  /** The answers of results judged again, which name the trace (ADR-283). */
+  audits: Pick<EvaluationDailyCheckRepository, "deleteAuditResultsOfTraces">;
   /** Records `lw.evaluation.trace_rows_erased` on evaluation's own lifecycle pipeline. */
   record: (fact: TraceRowsErasedEventData) => Promise<void>;
   /** Records `lw.evaluation.trace_rows_erase_failed` once the retries ran out. */
@@ -55,7 +58,7 @@ export class EvaluationTraceErasureService {
     try {
       await this.eraseTraces({ tenantId: projectId, traceIds });
     } catch (error) {
-      if (hasErasureAttemptsLeft({ deliveryAttempt })) throw error;
+      if (isErasureRetried({ error, deliveryAttempt })) throw error;
       logger.error(
         { error, requestId, projectId, chunkIndex: chunk.index, deliveryAttempt },
         "gave up erasing evaluation's rows of a marked chunk; the request reads failed",
@@ -92,5 +95,7 @@ export class EvaluationTraceErasureService {
       }
     }
     await this.deps.runs.eraseTraces({ tenantId, traceIds, evaluationIds });
+    // Last, so the runs are gone also while the database that keeps these answers is down.
+    await this.deps.audits.deleteAuditResultsOfTraces({ projectId: tenantId, traceIds });
   }
 }

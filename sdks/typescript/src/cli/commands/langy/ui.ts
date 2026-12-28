@@ -14,6 +14,7 @@ import {
   type LocalToolName,
   type PermissionDecision,
 } from "../../../agent/local-control-protocol";
+import { EXACT_COMMAND } from "./policy";
 
 /**
  * Who owns the rows under the transcript: only one of the two draws there
@@ -349,9 +350,12 @@ export function fileOutcome({ call, text }: { call: LocalCall; text: string }): 
       return editOutcome(editCounts(call.params.edits));
     case "local_grep": {
       const found = contentLines(text);
-      return found.length === 0 || text.startsWith("No line matches")
-        ? "No match"
-        : `Found ${plural(found.length, "line")}`;
+      const outcome =
+        found.length === 0 || text.startsWith("No line matches")
+          ? "No match"
+          : `Found ${plural(found.length, "line")}`;
+      const leftOut = /\[(\d+) files? that may hold secrets (?:was|were) left out/.exec(text);
+      return leftOut === null ? outcome : `${outcome}, ${leftOut[1]} left out`;
     }
     case "local_find": {
       const found = contentLines(text);
@@ -417,7 +421,10 @@ export type AnswerSource = "terminal" | "panel";
 
 /** The patterns of a grant, as the settled line names them. */
 export function patternPhrase(patterns: string[]): string {
-  const quoted = patterns.map((pattern) => `"${pattern}"`);
+  // A grant of one exact line is named so, not printed: the line can be long.
+  const quoted = patterns.map((pattern) =>
+    pattern.startsWith(EXACT_COMMAND) ? "only this exact command" : `"${pattern}"`,
+  );
   if (quoted.length === 0) return "this";
   if (quoted.length === 1) return quoted[0]!;
   return `${quoted.slice(0, -1).join(", ")} and ${quoted[quoted.length - 1]!}`;
@@ -470,7 +477,7 @@ export interface LangyUi {
   reconnected: () => void;
   disconnected: (input: { reason: string }) => void;
   leaving: () => void;
-  backgroundKept: (input: { pid: number; logPath: string }[]) => void;
+  backgroundKept: (input: { pid: number; logPath?: string }[]) => void;
   note: (text: string) => void;
   /** Holds transcript lines back while a question owns the bottom of the screen. */
   hold: () => void;
@@ -651,13 +658,14 @@ const showBackgroundKept = ({
   processes,
 }: {
   transcript: Transcript;
-  processes: { pid: number; logPath: string }[];
+  processes: { pid: number; logPath?: string }[];
 }): void => {
   if (processes.length === 0) return;
   transcript.emit("");
   transcript.notice("These processes Langy started keep running:");
   for (const entry of processes) {
-    transcript.emit(continuationRow(`process ${entry.pid}, log ${entry.logPath}`));
+    const log = entry.logPath === undefined ? "" : `, log ${entry.logPath}`;
+    transcript.emit(continuationRow(`process ${entry.pid}${log}`));
   }
   transcript.detail(
     `Stop one with: kill ${processes.map((entry) => entry.pid).join(" ")}`,

@@ -750,7 +750,11 @@ export class IdentityModule
       }),
       addresses: setup.dependencies.users,
       waysIn: proofAdoption,
-      sessions: setup.channels.authCommands,
+      sessions: {
+        listBrowserSessions: (args) => setup.channels.authReads.listBrowserSessions(args),
+        revokeAllBrowserSessions: (args) =>
+          setup.channels.authCommands.revokeAllBrowserSessions(args),
+      },
       joins: SsoJoinFactService.create({ eventing: identityEventing }),
       notifications: SsoArrivalNoticeService.create({ notifier: joinRequestNotifier }),
     });

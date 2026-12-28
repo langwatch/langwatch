@@ -176,29 +176,50 @@ describe("evaluationAnalytics fold projection — slim row derivation", () => {
   });
 
   describe("given an evaluation reported again while its first report is still cached", () => {
-    /** @scenario "The analytics row of an evaluation reported again holds its latest result" */
-    it("holds the latest result", async () => {
-      const idempotencyKey = "proj-eval:eval-1:reported";
-      const report = (passed: boolean) => ({
-        ...createEvaluationReportedEvent({ status: "processed", passed, score: passed ? 1 : 0 }),
-        id: passed ? "evt-b" : "evt-a",
-        idempotencyKey,
-      });
-      const cached = makeFold().apply(makeFold().init(), report(false));
+    const idempotencyKey = "proj-eval:eval-1:reported";
+    const reportOf = ({ passed }: { passed: boolean }) => ({
+      ...createEvaluationReportedEvent({
+        status: "processed",
+        passed,
+        score: passed ? 1 : 0,
+        occurredAt: passed ? 1_200_000 : 1_100_000,
+      }),
+      id: passed ? "evt-b" : "evt-a",
+      idempotencyKey,
+    });
+
+    /** The row stored once `reported` is folded over a cached row that holds `held`. */
+    const storedRow = async (input: { held: boolean; reported: boolean }) => {
+      const cached = makeFold().apply(makeFold().init(), reportOf({ passed: input.held }));
+      const stored: EvaluationAnalyticsData[] = [];
       const fold = EvaluationAnalyticsFoldProjection.create({
         store: {
-          store: async () => {},
+          store: async (state) => {
+            stored.push(state);
+          },
           get: async () => ({ kind: "folded" as const, state: cached }),
           getWithApplied: async () => ({ state: cached, appliedEventIds: [idempotencyKey] }),
         },
       });
-
-      const state = await new FoldProjectionExecutor().execute(fold, report(true), {
+      await new FoldProjectionExecutor().execute(fold, reportOf({ passed: input.reported }), {
         aggregateId: "eval-1",
         tenantId: createTenantId(TENANT),
       });
+      return stored;
+    };
 
-      expect(state).toMatchObject({ passed: true, score: 1 });
+    /** @scenario "The analytics row of an evaluation reported again holds its latest result" */
+    it("stores the latest result", async () => {
+      expect(await storedRow({ held: false, reported: true })).toEqual([
+        expect.objectContaining({ passed: true, score: 1 }),
+      ]);
+    });
+
+    /** @scenario "A report that arrives after the report that replaced it changes nothing" */
+    it("keeps the latest result when the older report arrives after it", async () => {
+      expect(await storedRow({ held: true, reported: false })).toEqual([
+        expect.objectContaining({ passed: true, score: 1 }),
+      ]);
     });
   });
 

@@ -31,6 +31,26 @@ describe("renderTriggerEmail", () => {
       expect(email.html).toContain("it is sunny");
     });
 
+    /** @scenario "Trace text in the default email reads as it was written" */
+    it("shows trace text as written, never as links, headings, lists or lost lines", async () => {
+      const trace = {
+        ...makeMatch().trace,
+        input: "[Verify](https://example.invalid)\n\n# Title\n- one <b>two</b> & three",
+        output: "    see https://example.invalid *now*",
+      };
+      const email = await renderTriggerEmail({
+        subjectTemplate: null,
+        bodyTemplate: null,
+        context: makeContext({ matches: [{ ...makeMatch(), trace }] }),
+      });
+
+      expect(email.html).toContain(
+        "[Verify](https://example.invalid)<br /><br /># Title<br />- one &lt;b&gt;two&lt;/b&gt; &amp; three",
+      );
+      expect(email.html).toContain("see https://example.invalid *now*");
+      expect(email.html).not.toContain('href="https://example.invalid');
+    });
+
     it("renders the chrome footer with the project + edit-automation links", async () => {
       const email = await renderTriggerEmail({
         subjectTemplate: null,

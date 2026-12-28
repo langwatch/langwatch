@@ -11,7 +11,9 @@ import {
   type ResolvedApiKeyCredential,
   API_KEY_PREFIX,
   LANGY_SESSION_API_KEY_NAME,
+  LANGY_TEAM_API_KEY_NAME,
   WORKFLOW_RUN_API_KEY_NAME,
+  isLangyTeamApiKey,
   isStaffAccessApiKey,
 } from "@langwatch/api-key-contract";
 import type * as apiKeyContractModule from "@langwatch/api-key-contract";
@@ -317,6 +319,7 @@ export class ApiKeyTokenResolutionService {
             userId: apiKey.userId,
             organizationId: apiKey.organizationId,
             ...(apiKey.name === LANGY_SESSION_API_KEY_NAME ? { isLangySessionKey: true } : {}),
+            ...(isLangyTeamApiKey(apiKey) ? { isLangyTeamKey: true } : {}),
             ...(isStaffAccessApiKey(apiKey) ? { isStaffAccessKey: true } : {}),
           },
         });
@@ -399,7 +402,8 @@ export class ApiKeyTokenResolutionService {
         apiKey.isSystemManaged === true &&
         apiKey.userId === null &&
         !apiKey.parentApiKeyId &&
-        apiKey.name === WORKFLOW_RUN_API_KEY_NAME,
+        [WORKFLOW_RUN_API_KEY_NAME, LANGY_TEAM_API_KEY_NAME].includes(apiKey.name),
+      ...(isLangyTeamApiKey(apiKey) ? { isLangyTeamKey: true } : {}),
       ...(isStaffAccessApiKey(apiKey) ? { isStaffAccessKey: true } : {}),
       project,
     });

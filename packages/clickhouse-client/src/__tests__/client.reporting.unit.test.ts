@@ -66,9 +66,14 @@ describe("ClickHouseQueryClient reporting", () => {
       });
 
       expect(durations).toEqual([
-        { queryType: "SELECT", table: "stored_spans", durationSeconds: expect.any(Number) },
+        {
+          queryType: "SELECT",
+          table: "stored_spans",
+          target: "shared",
+          durationSeconds: expect.any(Number),
+        },
       ]);
-      expect(counts).toEqual([{ queryType: "SELECT", outcome: "success" }]);
+      expect(counts).toEqual([{ queryType: "SELECT", target: "shared", outcome: "success" }]);
       expect(lines.filter((line) => line.level === "warn")).toEqual([]);
       expect(lines.map((line) => line.message)).toEqual(["ClickHouse query succeeded"]);
     });
@@ -151,7 +156,7 @@ describe("ClickHouseQueryClient reporting", () => {
           params: { tenantId: "project_abc" },
         }),
       ).rejects.toBe(failure);
-      expect(counts).toEqual([{ queryType: "SELECT", outcome: "error" }]);
+      expect(counts).toEqual([{ queryType: "SELECT", target: "shared", outcome: "error" }]);
       expect(lines).toEqual([
         expect.objectContaining({ level: "warn", message: "ClickHouse query failed" }),
       ]);
@@ -170,9 +175,14 @@ describe("ClickHouseQueryClient reporting", () => {
       });
 
       expect(durations).toEqual([
-        { queryType: "INSERT", table: "stored_spans", durationSeconds: expect.any(Number) },
+        {
+          queryType: "INSERT",
+          table: "stored_spans",
+          target: "shared",
+          durationSeconds: expect.any(Number),
+        },
       ]);
-      expect(counts).toEqual([{ queryType: "INSERT", outcome: "success" }]);
+      expect(counts).toEqual([{ queryType: "INSERT", target: "shared", outcome: "success" }]);
     });
   });
 });

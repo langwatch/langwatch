@@ -24,17 +24,20 @@ const (
 	// or timed out. A spike here can also mean a misconfiguration on our
 	// side (e.g. a too-low gateway timeout), so it warrants a look.
 	faultProvider fault = "provider"
+	// faultCapacity: this service had no room for the run, which can be sent
+	// again. A steady rate means it needs more CPU or replicas.
+	faultCapacity fault = "capacity"
 	// faultPlatform: our bug (engine error, executor not wired).
 	faultPlatform fault = "platform"
 )
 
 // level maps fault attribution to log severity: customer→info,
-// provider→warn, platform→error.
+// provider and capacity→warn, platform→error.
 func (f fault) level() zapcore.Level {
 	switch f {
 	case faultCustomer:
 		return zapcore.InfoLevel
-	case faultProvider:
+	case faultProvider, faultCapacity:
 		return zapcore.WarnLevel
 	default:
 		return zapcore.ErrorLevel
@@ -56,6 +59,8 @@ func classifyNodeFault(ne *NodeError) fault {
 		"code_runner_error", "code_block_timeout", "ssrf_blocked",
 		"http_error", "upstream_http_error", "jsonpath_no_match", "context_canceled":
 		return faultCustomer
+	case "code_runner_busy":
+		return faultCapacity
 	case "llm_error", "evaluator_error", "agent_workflow_error", "custom_workflow_error":
 		// LLM-dependent blocks without a status failed on the way to or at
 		// the provider (transport error, timeout, malformed response).

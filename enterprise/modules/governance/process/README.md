@@ -14,14 +14,14 @@ Installed by api, worker, tasks, from each app's generated module list (`pnpm ge
 
 The ingestion-template operations the governance REST family calls.
 
-Peers call these through the token, declared at `../contract/src/governance.api.ts:229`; nothing else in this package is public.
+Peers call these through the token, declared at `../contract/src/governance.api.ts:231`; nothing else in this package is public.
 
 #### `registerMcpTools`
 
 Installs the governance MCP tools on one hosted MCP session (Alex, 2026-09-27).
 
 ```typescript
-registerMcpTools(input: GovernanceMcpSessionTools): void;
+registerMcpTools(input: GovernanceMcpSessionTools): Promise<void>;
 ```
 
 #### `cliBudgetStatus`
@@ -3079,13 +3079,13 @@ Declared at `src/eventing/governance-activity-monitor.pipeline.ts:164`.
 
 ### Pipeline `governance_trace_erasure` (aggregate `governance_trace_erasure`)
 
-Declared at `src/eventing/governance-trace-erasure.pipeline.ts:169`. Events: `governanceTraceRowsErasedEventSchema`, `governanceTraceRowsEraseFailedEventSchema`.
+Declared at `src/eventing/governance-trace-erasure.pipeline.ts:170`. Events: `governanceTraceRowsErasedEventSchema`, `governanceTraceRowsEraseFailedEventSchema`.
 
 | Kind            | Name                         | Handles                                                                            | Declared at                                             |
 | --------------- | ---------------------------- | ---------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| command         | `recordTraceRowsErased`      | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:174` |
-| command         | `recordTraceRowsEraseFailed` | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:175` |
-| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../../../modules/trace/README.md) | `src/eventing/governance-trace-erasure.pipeline.ts:176` |
+| command         | `recordTraceRowsErased`      | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:175` |
+| command         | `recordTraceRowsEraseFailed` | –                                                                                  | `src/eventing/governance-trace-erasure.pipeline.ts:176` |
+| peer subscriber | `eraseTraceRows`             | `lw.trace_erasure.traces_marked` from [trace](../../../../modules/trace/README.md) | `src/eventing/governance-trace-erasure.pipeline.ts:177` |
 
 ### Pipeline `ingestion_pull_reconcile` (aggregate `global`)
 
@@ -3183,7 +3183,7 @@ Declared at `src/features/registry/eventing/agent-registry.pipeline.ts:92`.
 
 | Kind   | Leaf                              | Environment variable                  | Declared at                               |
 | ------ | --------------------------------- | ------------------------------------- | ----------------------------------------- |
-| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:622`           |
+| secret | `–`                               | `GOVERNANCE_ERASURE_PSEUDONYM_SECRET` | `src/app/governance.app.ts:625`           |
 | config | `gatewayPublicUrl`                | `LW_GATEWAY_PUBLIC_URL`               | `../contract/src/governance.config.ts:41` |
 | config | `gatewayInternalUrl`              | `LW_GATEWAY_INTERNAL_URL`             | `../contract/src/governance.config.ts:42` |
 | config | `gatewayLegacyUrl`                | `LW_GATEWAY_BASE_URL`                 | `../contract/src/governance.config.ts:43` |

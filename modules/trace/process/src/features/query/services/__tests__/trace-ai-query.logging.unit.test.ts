@@ -17,6 +17,7 @@ const MARKER = "zq7marka";
 const INPUT = {
   projectId: "p1",
   authorization: ownProof({ projectId: "p1" }),
+  protections: { canSeeCapturedInput: true, canSeeCapturedOutput: true },
   timeRange: { from: 1_000, to: 2_000 },
 };
 

@@ -118,7 +118,6 @@ const buildKey = (changed) => keyOf({ project: "langwatch", root: SDK, target: "
 // A generator whose committed output is computed only from its inputs: a replay
 // writes what a run would, so the drift checks see the same file either way.
 const GENERATED_AND_COMMITTED = [
-  "modules/evaluator/contract/src/evaluators.generated.ts",
   "modules/langy/browser/src/model/shared/langy/feature-map.generated.json",
   "modules/langy/browser/src/model/shared/langy/langySkills.generated.json",
   "modules/langy/process/src/rules/setup-skill-bodies.rules.ts",

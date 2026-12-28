@@ -622,10 +622,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
         at: policy.updatedAt.getTime(),
       });
     } catch (error) {
-      logger.error(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
-        "Retention change could not be recorded",
-      );
+      logger.error({ organizationId, error }, "Retention change could not be recorded");
     }
   }
 
@@ -650,7 +647,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
       });
     } catch (error) {
       logger.error(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
+        { organizationId, error },
         "Lengthened retention could not be recorded for stored data",
       );
     }
@@ -722,7 +719,7 @@ export class DataRetentionModule implements DataRetentionApiContract {
       await this.#storageReport.syncLine({ organizationId, addLine });
     } catch (error) {
       logger.error(
-        { organizationId, error: error instanceof Error ? error.message : String(error) },
+        { organizationId, error },
         "Retention storage line could not follow the rule change",
       );
     }

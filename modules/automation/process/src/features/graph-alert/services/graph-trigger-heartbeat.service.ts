@@ -115,7 +115,7 @@ export class GraphTriggerHeartbeatService {
         // One project's failure must not abort the sweep for the others: this is the ONLY path
         // that fires no-data alerts. A transient refusal (ClickHouse busy) is a warning: the
         // next tick, 30 s later, sweeps the project again.
-        const fields = { projectId, error: error instanceof Error ? error.message : String(error) };
+        const fields = { projectId, error };
         if (isHandledTransientRefusal(error)) {
           deps.logger.warn(fields, "graphTriggerHeartbeat: project sweep refused for now");
         } else {
@@ -320,7 +320,7 @@ export class GraphTriggerHeartbeatService {
         {
           projectId,
           source,
-          error: error instanceof Error ? error.message : String(error),
+          error,
         },
         "graphTriggerHeartbeat: recency read failed, treating recency as unknown",
       );

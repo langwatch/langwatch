@@ -31,12 +31,13 @@ export function projectPriceOf({
   const cost = judgeCostAtRatesOf({
     model,
     usage: {
-      inputTokens: quantities.input_tokens,
+      inputTokens: quantities.input_tokens + quantities.input_audio_tokens,
       cacheReadInputTokens: quantities.cache_read_input_tokens,
       cacheWriteInputTokens: quantities.cache_creation_input_tokens,
       outputTokens: quantities.output_tokens,
       reasoningTokens: quantities.reasoning_tokens,
     },
+    inputAudioTokens: quantities.input_audio_tokens,
     cacheWrite1hTokens: quantities.cache_creation_1h_tokens,
     projectRates,
     catalogueRates: getStaticModelCostRates(),

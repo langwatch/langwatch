@@ -3,6 +3,7 @@ package seed
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -20,16 +21,19 @@ type oldApp struct {
 	headers  map[string]http.Header
 	refuse   map[string]bool
 	noCookie bool
+	plain    bool // speaks plain JSON, as a release in the apps/ layout does
+	bodies   map[string]string
 	answers  map[string]any
 }
 
 func newOldApp() *oldApp {
-	return &oldApp{headers: map[string]http.Header{}, refuse: map[string]bool{}, answers: map[string]any{
+	return &oldApp{headers: map[string]http.Header{}, bodies: map[string]string{}, refuse: map[string]bool{}, answers: map[string]any{
 		"onboarding.initializeOrganization": map[string]string{"organizationId": "org_1", "projectSlug": "rehearsal-slug"},
 		"organization.getAll": []any{map[string]any{"teams": []any{map[string]any{"projects": []any{
 			map[string]string{"id": "project_other", "slug": "other"}, map[string]string{"id": "project_1", "slug": "rehearsal-slug"},
 		}}}}},
 		"project.getProjectAPIKey": map[string]string{"apiKey": "sk-test-key"},
+		"apiKey.create":            map[string]string{"token": "sk-minted-key"},
 		"dataPrivacy.getSnapshot":  map[string]string{"projectId": "project_1"},
 		"dataRetention.getRules":   []any{map[string]string{"projectId": "project_1"}},
 		"annotation.getByTraceId":  []any{map[string]string{"comment": "rehearsal " + testLabel}},
@@ -43,8 +47,9 @@ func newOldApp() *oldApp {
 
 func (app *oldApp) ServeHTTP(writer http.ResponseWriter, request *http.Request) {
 	name := strings.TrimPrefix(request.URL.Path, "/api/trpc/")
+	body, _ := io.ReadAll(request.Body)
 	app.mu.Lock()
-	app.calls, app.headers[name] = append(app.calls, name), request.Header.Clone()
+	app.calls, app.headers[name], app.bodies[name] = append(app.calls, name), request.Header.Clone(), string(body)
 	refused, answer := app.refuse[name], app.answers[name]
 	app.mu.Unlock()
 	switch {
@@ -58,6 +63,8 @@ func (app *oldApp) ServeHTTP(writer http.ResponseWriter, request *http.Request) 
 		_, _ = writer.Write([]byte(`{"user":{}}`))
 	case name == "/api/collector":
 		_, _ = writer.Write([]byte(`{"message":"Trace received successfully."}`))
+	case app.plain:
+		_ = json.NewEncoder(writer).Encode(map[string]any{"result": map[string]any{"data": answer}})
 	default:
 		_ = json.NewEncoder(writer).Encode(map[string]any{"result": map[string]any{"data": map[string]any{"json": answer}}})
 	}
@@ -100,6 +107,29 @@ func TestSeedCreatesEachKindThroughTheOldDoors(t *testing.T) {
 	for _, kind := range ProductKinds {
 		if _, seeded := productDoors[kind.Kind]; !seeded && kind.Unseedable == "" {
 			t.Errorf("kind %s has no door and no reason", kind.Kind)
+		}
+	}
+}
+
+// @scenario "An old release in the apps/ layout is built, seeded and driven as the new release is"
+func TestSeedMintsItsOwnKeyOnAPlainJSONRelease(t *testing.T) {
+	app := newOldApp()
+	app.plain = true
+	seeder := seederFor(t, app)
+	seeder.PlainWire = true
+	if err := seeder.Seed(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	called := app.called()
+	if slices.Contains(called, "project.getProjectAPIKey") || !slices.Contains(called, "apiKey.create") {
+		t.Errorf("calls %v, want a minted key and no read of the project's own", called)
+	}
+	if got := app.headers["/api/collector"].Get("X-Auth-Token"); got != "sk-minted-key" {
+		t.Errorf("collector key %q, want the minted one", got)
+	}
+	for _, name := range []string{"onboarding.initializeOrganization", "apiKey.create", "suites.create"} {
+		if body := app.bodies[name]; body == "" || strings.HasPrefix(body, `{"json"`) {
+			t.Errorf("%s was sent %q, want plain JSON", name, body)
 		}
 	}
 }

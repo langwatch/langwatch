@@ -127,9 +127,11 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
   async findErasedTraceIds({
     tenantId,
     traceIds,
+    markedBy,
   }: {
     tenantId: string;
     traceIds: readonly string[];
+    markedBy?: number;
   }): Promise<Set<string>> {
     if (traceIds.length === 0) return new Set();
     const result = await this.#clickhouse.query<{ traceId: string }>({
@@ -141,10 +143,42 @@ export class ClickHouseTraceRemovalRepository extends TraceRemovalRepository {
         WHERE TenantId = {tenantId:String}
           AND TraceId IN {traceIds:Array(String)}
           AND State = 'deleted'
+          ${markedBy === undefined ? "" : "AND UpdatedAt <= fromUnixTimestamp64Milli({markedBy:Int64})"}
       `,
-      params: { tenantId, traceIds: [...traceIds] },
+      params: {
+        tenantId,
+        traceIds: [...traceIds],
+        ...(markedBy !== undefined && { markedBy }),
+      },
     });
     return new Set(result.rows.map((row) => row.traceId));
+  }
+
+  async findErasedPage({
+    tenantId,
+    afterTraceId,
+    limit,
+  }: {
+    tenantId: string;
+    afterTraceId: string;
+    limit: number;
+  }): Promise<{ traceId: string; requestId: string }[]> {
+    const result = await this.#clickhouse.query<{ traceId: string; requestId: string }>({
+      tenantId,
+      table: TABLE,
+      sql: `
+        SELECT TraceId AS traceId, argMax(RequestId, UpdatedAt) AS requestId
+        FROM ${TABLE}
+        WHERE TenantId = {tenantId:String}
+          AND TraceId > {afterTraceId:String}
+          AND State = 'deleted'
+        GROUP BY TraceId
+        ORDER BY TraceId
+        LIMIT {limit:UInt32}
+      `,
+      params: { tenantId, afterTraceId, limit },
+    });
+    return result.rows.map(({ traceId, requestId }) => ({ traceId, requestId }));
   }
 
   async findOccurredAt({

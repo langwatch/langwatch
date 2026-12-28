@@ -422,5 +422,6 @@ export function buildTestCodingAgentProcessingPipeline(
     github,
     installationBackfill,
     receivedFacts,
+    erasedTraces: { findErasedTraceIds: async () => [] },
   }).build();
 }

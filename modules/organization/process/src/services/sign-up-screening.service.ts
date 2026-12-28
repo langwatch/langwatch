@@ -25,15 +25,17 @@ import type {
   SignUpReviewRepository,
   SignUpReviewRow,
 } from "../repositories/sign-up-review.repository.ts";
-import { attemptOf } from "../rules/sign-up-attempt.rules.ts";
+import { addressOf, attemptOf } from "../rules/sign-up-attempt.rules.ts";
 import {
   companySeriesKeyOf,
   foldedCompanyNameOf,
+  reviewRowOf,
   refusalIsEnforced,
   type SignUpScreeningFacts,
 } from "../rules/sign-up-screening.rules.ts";
 import type { OrganizationSignals } from "./organization-signals.service.ts";
 import type { SignUpModelAnswer } from "./sign-up-decision-model.service.ts";
+import type { SignUpReviewService } from "./sign-up-review.service.ts";
 import {
   type SignUpDecisionModel,
   SignUpScreeningLayersService,
@@ -93,6 +95,8 @@ type SignUpScreeningDependencies = Readonly<{
   }>;
   attempts: SignUpAttemptRepository;
   reviews: SignUpReviewRepository;
+  /** Accepts the unlinked attempt a newer screening frees: every release replays to nurturing. */
+  addressHolds: Pick<SignUpReviewService, "acceptFreedAddressHold">;
   /** The address and name of an account made before screening, read at its first gated door. */
   users: Readonly<{
     findById(input: { id: string }): Promise<Readonly<{
@@ -167,7 +171,7 @@ export class SignUpScreeningService {
       const attempt = await this.dependencies.attempts.findById({ screeningId: input.screeningId });
       if (!attempt) return;
       try {
-        await this.#recordReview({ userId: input.userId, screening: attempt });
+        await this.#recordReview(this.#reviewOf({ userId: input.userId, screening: attempt }));
       } finally {
         await this.#eraseIfErased({ userId: input.userId, email: attempt.email });
       }
@@ -208,7 +212,9 @@ export class SignUpScreeningService {
       });
       const { verdict, reused, exempt: atWrite } = screened;
       try {
-        const review = await this.#recordReview({ userId, screening: verdict, exempt: atWrite });
+        const row = this.#reviewOf({ userId, screening: verdict, exempt: atWrite });
+        await this.#freeAddressHold({ row, reused });
+        const review = await this.#recordReview(row);
         const holds = this.dependencies.mode === "enforce" && !reused && verdict.underReview;
         if (holds && !review.underReview) {
           await this.dependencies.reviews.holdForReview({
@@ -261,7 +267,7 @@ export class SignUpScreeningService {
     // Decided first: a paying member is never sent to the model, and the attempt, the fact, the
     // card and the hold all agree.
     const exempt = await this.holdsPaidMembership({ userId });
-    const { verdict: screening } = await this.#screen({
+    const { verdict: screening, reused } = await this.#screen({
       email: account.email,
       name: account.name,
       door: "existing",
@@ -271,7 +277,9 @@ export class SignUpScreeningService {
     try {
       // A new attempt is written linked; one reused from the sign-up door is linked here.
       await this.dependencies.attempts.linkUser({ screeningId: screening.screeningId, userId });
-      return { kind: "reviewed", review: await this.#recordReview({ userId, screening, exempt }) };
+      const row = this.#reviewOf({ userId, screening, exempt });
+      await this.#freeAddressHold({ row, reused });
+      return { kind: "reviewed", review: await this.#recordReview(row) };
     } finally {
       await this.#eraseIfErased({ userId, email: account.email });
     }
@@ -300,34 +308,32 @@ export class SignUpScreeningService {
     return false;
   }
 
-  /**
-   * The account's review, the first screening linked to it winning: in enforce, unsure waits on
-   * review, and so does a refusal that still got in. Watch writes no hold, so a verdict it
-   * recorded never holds once enforce is on: the attempt and the fact keep "would be held".
-   */
-  async #recordReview({
-    userId,
-    screening,
-    exempt = false,
-  }: {
-    userId: string;
-    screening: Pick<SignUpScreening, "screeningId" | "decision" | "underReview">;
-    /** A paying organization's member: the verdict is kept, the account is never held. */
-    exempt?: boolean;
-  }): Promise<SignUpReviewRow> {
-    const row: SignUpReviewRow = {
-      userId,
-      screeningId: screening.screeningId,
-      decision: screening.decision,
-      underReview:
-        this.dependencies.mode === "enforce" &&
-        !exempt &&
-        (screening.underReview || screening.decision === "refuse"),
-      settledAt: null,
+  #reviewOf(input: Omit<Parameters<typeof reviewRowOf>[0], "mode" | "createdAt">) {
+    return reviewRowOf({
+      ...input,
+      mode: this.dependencies.mode,
       createdAt: this.dependencies.now(),
-    };
+    });
+  }
+
+  /** Writes the review unless one exists: the first screening linked to the account wins. */
+  async #recordReview(row: SignUpReviewRow): Promise<SignUpReviewRow> {
     await this.dependencies.reviews.recordIfAbsent({ row });
-    return (await this.dependencies.reviews.find({ userId })) ?? row;
+    return (await this.dependencies.reviews.find({ userId: row.userId })) ?? row;
+  }
+
+  /**
+   * Before a review that holds nobody is written: an account its address held through an unlinked
+   * attempt is freed by it, so that attempt is accepted first, as every release is. A paid seat's
+   * exempt review frees it too, so it is accepted the same way, even when it reuses that attempt.
+   */
+  async #freeAddressHold({ row, reused }: { row: SignUpReviewRow; reused: boolean }) {
+    if (this.dependencies.mode !== "enforce" || row.underReview) return;
+    await this.dependencies.addressHolds.acceptFreedAddressHold({
+      userId: row.userId,
+      freedBy: row.screeningId,
+      reused,
+    });
   }
 
   async #screen(request: ScreeningRequest, hooks: ScreenHooks = {}): Promise<Screened> {
@@ -486,9 +492,4 @@ export class SignUpScreeningService {
       allowed: !refusalIsEnforced({ mode: this.dependencies.mode, decision: row.decision }),
     };
   }
-}
-
-/** An address as attempts are stored and erased by: trimmed and lowercased. */
-function addressOf(email: string): string {
-  return email.trim().toLowerCase();
 }

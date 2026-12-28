@@ -26,6 +26,30 @@ function revealActiveEntry(scroller: HTMLElement) {
 
 /** How wide the rail is, open and folded to its icons. */
 export const SECTION_RAIL_WIDTH = 196;
+/** The lg rail: a catalogue whose long entry names wrap instead of cutting off. */
+export const SECTION_RAIL_LG_WIDTH = 264;
+
+/** md: the dense settings rail. lg: 14px entries that wrap, for a catalogue people browse. */
+export type SectionNavigationSize = "md" | "lg";
+
+const ENTRY_SIZES = {
+  md: {
+    paddingY: 0,
+    height: "28px",
+    minHeight: void 0,
+    gap: 2,
+    fontSize: "13px",
+    lineHeight: "20px",
+  },
+  lg: {
+    paddingY: 1.5,
+    height: "auto",
+    minHeight: "40px",
+    gap: 2.5,
+    fontSize: "14px",
+    lineHeight: "18px",
+  },
+} as const;
 export const SECTION_RAIL_COLLAPSED_WIDTH = 56;
 
 /** One entry on the rail: where it goes and how it reads. */
@@ -61,6 +85,7 @@ export function SectionNavigationItem({
   activeHref,
   collapsed = false,
   showIcon = false,
+  size = "md",
   onNavigate,
 }: {
   link: SectionNavigationLink;
@@ -68,10 +93,13 @@ export function SectionNavigationItem({
   collapsed?: boolean;
   /** Leads the open entry with its icon too; a folded entry always shows it. */
   showIcon?: boolean;
+  size?: SectionNavigationSize;
   onNavigate: (href: string) => void;
 }) {
   const active = link.href === activeHref;
   const actions = collapsed ? void 0 : link.actions;
+  const entry = ENTRY_SIZES[size];
+  const wraps = size === "lg";
   return (
     <Box className="group" position="relative" flexShrink={0}>
       <Link
@@ -89,7 +117,9 @@ export function SectionNavigationItem({
         display="flex"
         width="full"
         paddingX={2}
-        height="28px"
+        paddingY={entry.paddingY}
+        height={entry.height}
+        minHeight={entry.minHeight}
         alignItems="center"
         borderRadius="lg"
         color={active ? "fg" : "nav.fg"}
@@ -107,14 +137,21 @@ export function SectionNavigationItem({
           outlineOffset: "-2px",
         }}
       >
-        <HStack gap={2} minWidth={0} flex={1}>
+        <HStack gap={entry.gap} minWidth={0} flex={1}>
           {(collapsed || showIcon) && link.icon ? (
             <Box as="span" display="flex" flexShrink={0} color="inherit">
               {link.icon}
             </Box>
           ) : null}
           {collapsed ? null : (
-            <Text fontSize="13px" lineHeight="20px" truncate title={link.label} flex={1}>
+            <Text
+              fontSize={entry.fontSize}
+              lineHeight={entry.lineHeight}
+              truncate={!wraps}
+              title={wraps ? void 0 : link.label}
+              flex={1}
+              minWidth={0}
+            >
               {link.label}
             </Text>
           )}
@@ -197,14 +234,17 @@ export function SectionNavigationRail({
   onNavigate,
   collapsed = false,
   footer,
+  top,
   showTitle = true,
   showIcons = false,
+  size = "md",
 }: SectionNavigationRailProps) {
   const runs: readonly SectionNavigationGroup[] = [{ links }, ...groups].filter(
     (run) => run.links.length > 0 || (!collapsed && (run.extra !== void 0 || run.add !== void 0)),
   );
   const railStyle = useRecipe({ key: "sectionNavigationRail" });
-  const width = collapsed ? SECTION_RAIL_COLLAPSED_WIDTH : SECTION_RAIL_WIDTH;
+  const openWidth = size === "lg" ? SECTION_RAIL_LG_WIDTH : SECTION_RAIL_WIDTH;
+  const width = collapsed ? SECTION_RAIL_COLLAPSED_WIDTH : openWidth;
   const strip = useScrollEdges();
   const stripBox = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -250,6 +290,11 @@ export function SectionNavigationRail({
       ) : (
         <Box height={4} flexShrink={0} />
       )}
+      {top !== undefined && !collapsed && (
+        <Box paddingX={3} paddingBottom={3} flexShrink={0} data-section-rail-top>
+          {top}
+        </Box>
+      )}
       {/* On a phone the rail is a strip that scrolls sideways; the fades mark hidden entries. */}
       <Box
         ref={stripBox}
@@ -282,7 +327,7 @@ export function SectionNavigationRail({
                 {run.label && !collapsed ? (
                   <Text
                     display={{ base: "none", md: "block" }}
-                    fontSize="10px"
+                    fontSize={size === "lg" ? "11px" : "10px"}
                     lineHeight="16px"
                     fontWeight="semibold"
                     textTransform="uppercase"
@@ -301,6 +346,7 @@ export function SectionNavigationRail({
                     activeHref={activeHref}
                     collapsed={collapsed}
                     showIcon={showIcons}
+                    size={size}
                     onNavigate={onNavigate}
                   />
                 ))}
@@ -332,10 +378,13 @@ type SectionNavigationRailProps = {
   collapsed?: boolean;
   /** Pinned under the entries (a period picker, the fold toggle); the entries scroll above it. */
   footer?: ReactNode;
+  /** Over the entries while the rail is open: a search that filters what the page lists. */
+  top?: ReactNode;
   /** False when a page header above the rail already names the section. */
   showTitle?: boolean;
   /** Leads every open entry with its icon, for a list whose entries differ by kind. */
   showIcons?: boolean;
+  size?: SectionNavigationSize;
 };
 
 const SECTION_HEADER_HEIGHT = "pageHeader.lg";
